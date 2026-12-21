@@ -72,8 +72,9 @@ try {
   await focused(composer);
 
   const trigger = title("Thread actions");
-  const menu = page.getByRole("menu");
-  const rename = page.getByRole("menuitem", { name: "Rename thread" });
+  const menu = page.getByRole("menu", { name: "Thread actions" });
+  const actions = menu.getByRole("menuitem", { disabled: false });
+  const rename = menu.getByRole("menuitem", { name: "Rename thread", exact: true });
   await trigger.click();
   await focused(menu);
   await rename.hover();
@@ -86,11 +87,18 @@ try {
   await trigger.click();
   await menu.waitFor({ state: "detached" });
   await trigger.press("Enter");
-  await focused(page.getByRole("menuitem").first());
+  await focused(actions.first());
   await press("ArrowUp");
-  await focused(page.getByRole("menuitem").last());
+  await focused(actions.last());
   await press("Home");
-  await press("ArrowDown");
+  await focused(actions.first());
+  // Issue and pull request actions can precede Rename. Check each keyboard step.
+  const renameIndex = (await actions.allTextContents()).indexOf("Rename thread");
+  assert(renameIndex >= 0, "Rename thread must be an enabled action");
+  for (let i = 1; i <= renameIndex; i++) {
+    await press("ArrowDown");
+    await focused(actions.nth(i));
+  }
   await focused(rename);
   await press("Space");
   const prompt = page.getByRole("textbox", { name: "Thread title" });
