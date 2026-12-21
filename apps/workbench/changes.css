@@ -337,6 +337,8 @@
   --patch-remove: #331f1f;
   --patch-add-word: #2e5030;
   --patch-del-word: #6d3734;
+  --patch-add-whole: #2c4e2f;
+  --patch-del-whole: #6b3532;
 }
 [data-theme="midnight"] .patch-code .we-numeric {
   color: #b5cea8;
@@ -357,6 +359,8 @@
   --patch-remove: #ffebeb;
   --patch-add-word: #c1e7b5;
   --patch-del-word: #ffc9c9;
+  --patch-add-whole: var(--patch-add-word);
+  --patch-del-whole: var(--patch-del-word);
 }
 [data-theme="light"] .patch-code .we-flow {
   color: #af00db;
@@ -503,6 +507,9 @@
 .patch-code:not(.split) .patch-line[data-sign="-"] .patch-text {
   background: var(--patch-remove);
 }
+.patch-code:not(.split) .patch-line[data-sign=" "] .patch-text {
+  background: var(--patch-active-line, transparent);
+}
 .patch-code:not(.split) .patch-row:focus {
   outline: none;
 }
@@ -510,6 +517,19 @@
 [data-theme="midnight"] .patch-code:not(.split):not(:focus-within) .patch-row[data-first-edit] {
   --patch-insert: #344039;
   --patch-add-word: #3e6042;
+  --patch-add-whole: #3c5e41;
+  --patch-active-line: var(--hover);
+}
+/* W Code layers the whole-line decoration over the code area, including
+   empty and wrapped rows. Stacked deletions instead shade their text runs. */
+.patch-code.split .patch-line[data-whole] {
+  background: none;
+}
+.patch-code .patch-line[data-sign="+"][data-whole] .patch-text {
+  background: var(--patch-add-whole);
+}
+.patch-code.split .patch-line[data-sign="-"][data-whole] .patch-text {
+  background: var(--patch-del-whole);
 }
 .patch-code:not(.split) .patch-line[data-sign="-"] .patch-text::before {
   display: none;

@@ -1,5 +1,12 @@
 export type ChangePosition = { hunk: number; index: number };
-export type Line = { old?: number; next?: number; sign: string; text: string; change?: ChangePosition };
+export type Line = {
+  old?: number;
+  next?: number;
+  sign: string;
+  text: string;
+  change?: ChangePosition;
+  whole?: true;
+};
 export type Row = { left?: Line; right?: Line; hunk?: string; hunkIndex?: number };
 
 // Range selection follows the displayed rows. In split mode, a range in one
@@ -37,10 +44,18 @@ export function parsePatch(patch: string, split: boolean) {
     hunkIndex = 0,
     changeIndex = 0,
     inHunk = false;
-  const before: Line[] = [],
+  const block: Line[] = [],
+    before: Line[] = [],
     after: Line[] = [],
     metadata: string[] = [];
-  function flush() {
+  function flush(note = false) {
+    // W Code adds a whole-line decoration only when one side of the change
+    // is empty. A newline note can separate the two halves of a replacement.
+    if (!note) {
+      if (block.every((line) => line.sign === block[0].sign))
+        for (const line of block) line.whole = true;
+      block.length = 0;
+    }
     for (let i = 0; i < Math.max(before.length, after.length); i++) {
       rows.push({ left: before[i], right: after[i] });
     }
@@ -77,6 +92,7 @@ export function parsePatch(patch: string, split: boolean) {
         line.next = next++;
         added++;
       }
+      block.push(line);
       if (split) (sign === "-" ? before : after).push(line);
       else rows.push({ left: line });
     } else if (sign === " ") {
@@ -85,7 +101,7 @@ export function parsePatch(patch: string, split: boolean) {
       // The same context text may be inside a comment on only one side.
       rows.push({ left: line, right: split ? { ...line } : undefined });
     } else if (sign === "\\") {
-      flush();
+      flush(true);
       rows.push({ hunk: raw });
     }
   }

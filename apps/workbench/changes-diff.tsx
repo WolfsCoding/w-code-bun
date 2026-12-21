@@ -112,7 +112,7 @@ function Cell({
   const wrap = columns && columns > 2 && line.text.length <= 8000;
   const { indent, breaks } = wrap ? wrapLine(line.text, columns) : { indent: 0, breaks: [] };
   return (
-    <div className="patch-line" data-sign={line.sign} data-selected={selected}>
+    <div className="patch-line" data-sign={line.sign} data-selected={selected} data-whole={line.whole}>
       {!side && <span className="patch-gutter">{action}</span>}
       {(control || !side) && (
         <span className="patch-select">
@@ -286,6 +286,11 @@ function FilePatch({
     );
   }
   const first = rows.find((row) => row.left?.sign === "+" || row.right?.sign === "+");
+  // A leading deletion places the caret on the next surviving line, not on
+  // an unrelated addition farther down the file.
+  const start = split ? -1 : rows.findIndex((row) => row.left?.change);
+  const firstEdit =
+    start < 0 ? undefined : rows.find((row, i) => i >= start && row.left?.next !== undefined)?.left;
   return (
     <article ref={root} className={"patch-file" + (single ? " patch-single" : "")}>
       <div className="row patch-file-title">
@@ -351,7 +356,7 @@ function FilePatch({
                     className="patch-row"
                     key={i}
                     tabIndex={split ? undefined : -1}
-                    data-first-edit={(!split && first?.left === left) || undefined}
+                    data-first-edit={(!split && firstEdit === left) || undefined}
                   >
                     <Cell
                       line={left}

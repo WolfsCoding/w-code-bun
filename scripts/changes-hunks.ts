@@ -73,6 +73,12 @@ try {
   // The W Midnight open-diff reference uses two number columns, 18px rows
   // and a hanging indent for the last call. Measure relative to the editor.
   const stacked = preview.locator(".patch-code:not(.split)");
+  const fills = () =>
+    preview
+      .locator('.patch-line:not([data-sign=" "]) .patch-text')
+      .evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).backgroundColor));
+  const removed = "rgb(51, 31, 31)";
+  const wholeAdded = "rgb(44, 78, 47)";
   // Measure actual rendered line transitions, including breaks inside a token.
   const addedLines = stacked.locator('.patch-line[data-sign="+"] .patch-text');
   const wraps = () =>
@@ -130,6 +136,7 @@ try {
     [109, 486, 36],
   ]);
   assert.deepEqual(await wraps(), [[], [65]]);
+  assert.deepEqual(await fills(), [removed, "rgb(52, 64, 57)", removed, "rgb(29, 41, 31)"]);
   await capture("open-diff");
   await capture("stage-hunks");
   // Same additional lines captured in W Code at 1550x824. Respect the dot,
@@ -146,6 +153,7 @@ try {
   await addedLines.nth(3).waitFor();
   assert.deepEqual(await addedLines.allTextContents(), samples);
   assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
+  assert.deepEqual(await fills(), ["rgb(60, 94, 65)", wholeAdded, wholeAdded, wholeAdded]);
   await capture("wrap-punctuation");
   // Headless Chromium overlays scrollbars. Reserve the width that WebView2
   // takes from the scroll container when the same diff overflows vertically.
@@ -162,10 +170,42 @@ try {
   await page.setViewportSize({ width: 1550, height: 824 });
   await addedLines.first().locator(".patch-break").waitFor({ state: "attached" });
   assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
+  // The stacked view uses inline ranges on removed text. Split diff colors
+  // the entire deleted row. Empty lines have no token spans to carry a fill.
+  const oneSided = original
+    .replace("  if (!term) {\n    return projects.slice(0, limit);\n  }\n\n", "")
+    .replace("  return project.name", "  // Match names and tags.\n\n  return project.name");
+  await Bun.write(disk, oneSided);
+  await refresh();
+  await preview.getByText("// Match names and tags.").waitFor();
+  assert.deepEqual(await fills(), [...Array(4).fill(removed), wholeAdded, wholeAdded]);
+  const active = stacked.locator("[data-first-edit] .patch-text");
+  assert.equal(await active.textContent(), "  return projects");
+  assert.equal(
+    await active.evaluate((node) => getComputedStyle(node).backgroundColor),
+    "rgb(52, 54, 58)",
+  );
+  const deletions = stacked.locator('.patch-line[data-sign="-"] .patch-text');
+  assert.deepEqual(
+    await deletions.evaluateAll((nodes) =>
+      nodes.map((node) =>
+        [...node.querySelectorAll("[data-inline]")].map((span) => span.textContent).join(""),
+      ),
+    ),
+    ["if (!term) {", "    return projects.slice(0, limit);", "  }", ""],
+  );
+  assert.deepEqual(await addedLines.allTextContents(), ["  // Match names and tags.", " "]);
+  await capture("whole-lines");
+  await preview.getByTitle("Split diff view").click();
+  assert.deepEqual(await fills(), [...Array(4).fill("rgb(107, 53, 50)"), wholeAdded, wholeAdded]);
+  await capture("whole-lines-split");
+  await preview.getByTitle("Stacked diff view").click();
+  assert.equal(await disk.text(), oneSided);
   assert.equal(index(), original);
   assert.equal(requests.length, 0);
   await Bun.write(disk, both);
   await refresh();
+  await preview.getByText("limit = 20", { exact: false }).waitFor();
   await stage.nth(1).waitFor();
   await stage.nth(1).click();
   await page.locator('section[aria-label="Staged Changes"]').waitFor();
@@ -414,7 +454,7 @@ try {
   assert.equal(await disk.text(), external);
   assert.deepEqual(errors, []);
   console.log(
-    "Hunk and line UI passed: stacked punctuation and resize, split syntax and synchronized scrolling, multi-hunk stage/unstage, partial index, stale and dirty guards, no patch payload.",
+    "Hunk and line UI passed: paired and whole-line fills, empty rows, stacked punctuation and resize, split syntax and synchronized scrolling, multi-hunk stage/unstage, partial index, stale and dirty guards, no patch payload.",
   );
 } finally {
   await browser.close();

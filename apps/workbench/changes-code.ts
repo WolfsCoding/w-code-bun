@@ -107,7 +107,23 @@ export function patchCode(rows: Row[], path: string, split: boolean) {
     after: Line[] = [];
   let removed = 0,
     added = 0;
-  function pair() {
+  function pair(context?: Line) {
+    // Stacked deletions are rendered as inline changes in a view zone. Keep
+    // the shared prefix of the following line outside the deleted range.
+    if (!split && removed && !added) {
+      for (let i = 0; i < removed; i++) {
+        const line = before[before.length - removed + i];
+        if (!line.whole) continue;
+        let start = 0;
+        if (!i && context) {
+          for (const char of line.text) {
+            if (!context.text.startsWith(char, start)) break;
+            start += char.length;
+          }
+        }
+        if (start < line.text.length) edits.set(line, [{ start, end: line.text.length }]);
+      }
+    }
     for (let i = 0; i < Math.min(removed, added); i++) {
       const old = before[before.length - removed + i];
       const next = after[after.length - added + i];
@@ -142,7 +158,7 @@ export function patchCode(rows: Row[], path: string, split: boolean) {
       continue;
     }
     const next = split ? right : left?.sign === "-" ? undefined : left;
-    if (left?.sign === " ") pair();
+    if (left?.sign === " ") pair(left);
     if (left?.sign === "-") removed++;
     if (next?.sign === "+") added++;
     if (left && left.sign !== "+") before.push(left);

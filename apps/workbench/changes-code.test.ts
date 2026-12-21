@@ -81,6 +81,33 @@ test("split code colors both sides independently, including shared context and u
   expect(rows[6].right?.change).toEqual({ hunk: 1, index: 1 });
 });
 
+test("whole-line decorations follow one-sided blocks, including blank lines, in either layout", () => {
+  const patch =
+    "@@ -1,6 +1,7 @@\n-  if (x)\n-\n   return x;\n+\n+  extra();\n keep\n-old\n+new\n+more\n end\n" +
+    "@@ -20 +21 @@\n-gone\n\\ No newline at end of file\n+back\n\\ No newline at end of file\n";
+  for (const split of [false, true]) {
+    const { rows } = parsePatch(patch, split);
+    const code = patchCode(rows, "demo.ts", split);
+    const changed = rows.flatMap(({ left, right }) => [left, right]).filter((line) => line?.change);
+    expect(changed.filter((line) => line?.whole).map((line) => line?.text)).toEqual([
+      "  if (x)",
+      "",
+      "",
+      "  extra();",
+    ]);
+    expect(changed.filter((line) => line?.whole).map((line) => line?.change?.index)).toEqual([
+      0, 1, 2, 3,
+    ]);
+    const deletion = code.get(changed[0]!)!;
+    expect(
+      deletion
+        .filter((run) => run.changed)
+        .map((run) => run.text)
+        .join(""),
+    ).toBe(split ? "" : "if (x)");
+  }
+});
+
 test("monospace wrapping respects punctuation runs, spaces, tabs and forced breaks", () => {
   expect(wrapLine("item...field", 8).breaks).toEqual([7]);
   expect(wrapLine("call(a,  next)", 10).breaks).toEqual([9]);
