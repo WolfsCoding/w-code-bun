@@ -38,7 +38,7 @@ const host = startHost({
     await Bun.write(shared, rewrite("newValue"));
     await Bun.write(
       scattered,
-      declarations.map((line, i) => (i % 10 === 0 ? line.replace(" = 1", " = 2") : line)).join(""),
+      declarations.map((line, i) => (i % 5 === 0 ? line.replace(" = 1", " = 2") : line)).join(""),
     );
     await Bun.write(created, "export const active = true;\r\n");
     await Bun.write(
@@ -178,12 +178,12 @@ try {
   await nav.getByText("1 of 150").waitFor();
   await capture("repeated-context");
   await filePicker.selectOption("src/spread.ts");
-  assert.equal(await folds.count(), 300);
+  assert.equal(await folds.count(), 0);
   await nav.getByTitle("Previous change").click();
-  await nav.getByText("300 of 300").waitFor();
+  await nav.getByText("600 of 600").waitFor();
   for (const pane of await comparison.all()) {
-    assert.equal(await pane.locator("mark").count(), 300);
-    assert.equal(await pane.locator("[aria-current=true] .review-lines").textContent(), "2991");
+    assert.equal(await pane.locator("mark").count(), 600);
+    assert.equal(await pane.locator("[aria-current=true] .review-lines").textContent(), "2996");
   }
   await capture("scattered");
   // An external revert predates Restore. It must not be adopted by Undo.

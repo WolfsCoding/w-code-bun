@@ -72,7 +72,22 @@ export function lineChanges(left: string | null, right: string | null): [Span[],
 function alignRewrite(a: string[], b: string[], start: number, end: number): [Span[], Span[]] | null {
   const rows = a.length - end - start + 1;
   const cols = b.length - end - start + 1;
-  if (rows * cols > 1_000_000) return null;
+  if (rows * cols > 1_000_000) {
+    // Scattered substitutions can exceed both the trace and table budgets.
+    // If the unmatched sets are disjoint, the aligned rows already match
+    // every line as often as it occurs on the less frequent side.
+    if (rows !== cols) return null;
+    const edits = new Set<number>();
+    const removed = new Set<string>();
+    for (let i = start; i < a.length - end; i++) {
+      if (a[i] === b[i]) continue;
+      edits.add(i);
+      if (edits.size > 2_000) return null;
+      removed.add(a[i]);
+    }
+    for (const i of edits) if (removed.has(b[i])) return null;
+    return [spans(a, edits), spans(b, edits)];
+  }
   const lengths = new Uint16Array(rows * cols);
   for (let i = 1; i < rows; i++) {
     for (let j = 1; j < cols; j++) {

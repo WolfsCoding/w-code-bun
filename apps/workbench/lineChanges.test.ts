@@ -85,6 +85,18 @@ test("300 scattered replacements in 3,000 lines preserve numbered and collapsed 
     ).toBe(text.join(""));
   }
 });
+test("600 replacements spread over 3,000 lines preserve matching rows and both source texts", () => {
+  const before = Array.from({ length: 3000 }, (_, i) => (i % 5 ? "}\n" : "old\n")).join("");
+  const after = before.replaceAll("old", "new");
+  const diff = lineChanges(before, after);
+  expect(diff).not.toBeNull();
+  const rows = alignChanges(diff!);
+  const edits = rows.filter((row) => row.changed);
+  expect(edits).toHaveLength(600);
+  expect(edits.at(-1)?.sides.map((s) => s.start)).toEqual([2996, 2996]);
+  for (const [i, text] of [before, after].entries())
+    expect(rows.map((row) => row.sides[i].text).join("")).toBe(text);
+});
 test("a refactor beyond 1,024 edits aligns repeated closing braces and blank lines", () => {
   const edge = "// same\n".repeat(700);
   const source = (prefix: string) =>
