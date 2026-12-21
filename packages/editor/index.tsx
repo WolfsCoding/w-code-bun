@@ -132,6 +132,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     top: initial.top,
     left: initial.left,
     width: 0,
+    scrollbar: 0,
     height: 0,
     inset: 0,
   });

@@ -51,6 +51,8 @@ export class FindSpace {
       top: node.scrollTop - inset,
       left: node.scrollLeft,
       width: node.clientWidth,
+      // A classic vertical scrollbar (WebView2) sits over the row bands in W Code.
+      scrollbar: node.getBoundingClientRect().width - node.clientWidth,
       height: node.clientHeight,
       inset,
     };

@@ -1,4 +1,4 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, type CSSProperties } from "react";
 import { head, lineAt, type Selection } from "./model";
 import type { Problem } from "./language/protocol";
 import { syntax, type Token } from "./syntax";
@@ -102,6 +102,7 @@ export const Source = memo(function Source({
   left,
   height,
   width,
+  scrollbar,
   wrap,
   lineHeight,
   tabSize,
@@ -120,6 +121,7 @@ export const Source = memo(function Source({
   left: number;
   height: number;
   width: number;
+  scrollbar: number;
   wrap: boolean;
   lineHeight: number;
   tabSize: number;
@@ -202,7 +204,13 @@ export const Source = memo(function Source({
     <div
       aria-hidden="true"
       className="we-source"
-      style={{ width, transform: "translateY(" + (from * lineHeight - top) + "px)" }}
+      style={
+        {
+          width: width + scrollbar,
+          "--we-scrollbar": scrollbar + "px",
+          transform: "translateY(" + (from * lineHeight - top) + "px)",
+        } as CSSProperties
+      }
     >
       {lines}
     </div>

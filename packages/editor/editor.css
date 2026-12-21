@@ -133,6 +133,13 @@
 .we-input::-webkit-scrollbar-track:vertical {
   border-left: 1px solid #83848526;
 }
+/* W Code fades its horizontal slider out at rest. It would cover the last line. */
+.we-input::-webkit-scrollbar-thumb:horizontal {
+  background-color: transparent;
+}
+.we-input:hover::-webkit-scrollbar-thumb:horizontal {
+  background-color: #ffffff52;
+}
 .we-input::-webkit-scrollbar-thumb:hover {
   background-color: #ffffff69;
 }
@@ -209,6 +216,8 @@
 .we-code {
   position: relative;
   min-height: 1lh;
+  /* Bands run under the scrollbar. Text keeps the textarea's wrap width. */
+  margin-right: var(--we-scrollbar, 0);
   unicode-bidi: plaintext;
 }
 .we-guides {
