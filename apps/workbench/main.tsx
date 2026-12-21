@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
 import { TerminalButton, TerminalPanel, useTerminal } from "./terminal";
 import { createRoot } from "react-dom/client";
 import {
@@ -13,7 +13,6 @@ import {
   SquarePen,
 } from "lucide-react";
 import { EditorGroups } from "./editorGroups";
-import { detectEol } from "../../packages/editor/model";
 import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/groups";
 import { editDirtyBuffers, type BufferEdit } from "../../packages/editor/bufferEdits";
 import {
@@ -22,6 +21,7 @@ import {
   confirmEditorRead,
   revealLine,
   getEditorIndentation,
+  getEditorEol,
 } from "../../packages/editor";
 import { available, type Extension } from "../../packages/extensions";
 import type { Info, Thread, State, Repo } from "../../packages/protocol";
@@ -115,11 +115,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const active = t.active;
   const file = Object.hasOwn(buffers, active) ? buffers[active] : undefined;
   const statusPath = review ? review.path : file && active;
-  const fileEol = useMemo(() => detectEol(file?.text ?? ""), [file?.text]);
   const metadata = review
     ? reviewMetadata
     : file && {
-        eol: fileEol === "\r\n" ? "CRLF" : "LF",
+        eol: getEditorEol(active, file.text) === "\r\n" ? "CRLF" : "LF",
         indentation: getEditorIndentation(active, file.text).label,
       };
   const dirty = (path: string) => buffers[path]?.text !== buffers[path]?.saved;
