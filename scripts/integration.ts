@@ -72,8 +72,9 @@ try {
     [".sidebar", "background-color", "rgb(25, 26, 28)"],
     [".right", "background-color", "rgb(25, 26, 28)"],
     [".workbench", "color", "rgb(223, 225, 229)"],
-    [".rail .selected", "background-color", "rgb(38, 62, 99)"],
-    [".rail .selected", "color", "rgb(117, 170, 255)"],
+    [".rail", "background-color", "rgb(38, 40, 44)"],
+    [".rail .selected", "background-color", "rgb(71, 73, 77)"],
+    [".rail .selected", "color", "rgb(223, 225, 229)"],
     ["footer", "color", "rgb(168, 173, 189)"],
     [".log", "font-size", "13px"],
     [".composer textarea", "font-size", "14px"],
@@ -84,7 +85,7 @@ try {
   ] as const) {
     await checkStyle(selector, property, expected);
   }
-  await checkMixedColor(".composer", "background-color", [11, 12, 13, 255]);
+  await checkMixedColor(".composer", "background-color", [43, 45, 48, 204]);
   await checkMixedColor(".thread .meta", "color", [140, 142, 145, 255]);
   await checkMixedColor(".tab.active", "border-top-color", [117, 170, 255, 97]);
   await checkStyle(".log .user", "background-color", "rgb(43, 45, 48)");

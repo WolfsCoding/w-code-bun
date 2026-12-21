@@ -1,24 +1,34 @@
-# Desktop comparison
+# W Midnight comparison
 
-Both captures use a 1550 × 824 viewport with the same Orbit example, the search file selected and the cursor on line 14. The conversation and example code are test fixtures. They are never inserted into a real workspace.
+Open the [current W Code reference](w-code-current.png), the [browser replica](workbench.png) or the [Electrobun WebView2 capture](desktop.png). The [older marketing screenshot](w-code.png) is retained for historical context.
 
-## Original W Code
+The two browser captures show the Orbit project at 1550 × 824 with the same search file and conversation text. The W Code reference uses a simulated provider and masks the machine label. The replica uses local test data. These fixtures never enter a real workspace.
 
-![Original W Code marketing workspace](w-code.png)
+## What changed
+
+W Code sets the composer background at runtime. The replica now applies the W Midnight input color at 80% opacity over the panel. The right activity rail uses the window color (#26282C) and highlights its selected button in #47494D. The palette comes from W Code’s wc-midnight.json and the runtime overrides in wc-threads.
+
+Run `bun scripts/compare.ts` from the repository root to compare the checked-in browser images. The script counts a pixel when any RGB channel differs by more than 12 levels out of 255. Smaller percentages indicate fewer visible differences in that region.
+
+| Region | Before (f79e5f2) | After |
+| --- | ---: | ---: |
+| Composer | 98.09% | 7.14% |
+| Activity rail | 90.69% | 4.18% |
+| Full viewport | 17.66% | 11.93% |
+
+The counts include text, icons, and layout. W Code shows one thread and one tab with the cursor on line 1. This replica capture has five threads, two tabs and the cursor on line 14. The editor uses different line spacing and syntax colors. W Code also shows a work log, thread status, pull requests and issues. These differences prevent an exact visual match. This comparison measures a single screen and says nothing about feature completeness.
+
+## W Code
+
+![Current W Code with Orbit](w-code-current.png)
 
 ## W Code Bun
 
-![Electrobun WebView2 capture](desktop.png)
-
-The reference image is an older marketing capture. The default palette now follows W Code’s current W Midnight definition in `extensions/theme-defaults/themes/wc-midnight.json`, with #26282C chrome, #191A1C panels, #DFE1E5 text and #75AAFF focus accents. Automated checks cover rendered surfaces, type sizes, bubbles, thread and tab states, the composer focus border, and disabled, enabled and hovered send actions. These checks cover selected properties. A direct comparison against a current W Code fixture is still pending. The dark composer and selected thread use the wc-threads CSS mixes.
-
-The 44 px title bar, 322 px thread panel, dark editor, rounded composer and right activity rail follow the reference. The central editor begins at x=330 in both captures. Monaco uses its own tokenizer, so some identifiers and keywords have different colors. The title bar shows the actual project and native window controls. The footer links to files and commands. The composer exposes parallel runs, a model picker and read-only access. The extension store has its own rail entry.
-
-The smaller build omits the original terminal, voice input, editor splits, hosted PR and issue views, remote relay, and VS Code extension host.
+![W Code Bun with Orbit](workbench.png)
 
 ## Other views
 
-[Focused composer with enabled send and hovered thread](composer.png) · [Extension store](extensions.png) · [Explorer](explorer.png) · [Browser workbench](workbench.png)
+[Focused composer with enabled send and hovered thread](composer.png) · [Extension store](extensions.png) · [Explorer](explorer.png) · [Desktop](desktop.png)
 
 ## Test scope
 

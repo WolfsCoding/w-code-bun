@@ -37,7 +37,8 @@ body,
   --thread-secondary: color-mix(in srgb, var(--fg) 58%, var(--surface));
   --send: #6045ff;
   --send-hover: #735aff;
-  --composer: color-mix(in srgb, var(--surface) 45%, black);
+  /* wc-threads applies glassOpacity at runtime, over the editor surface. */
+  --composer: color-mix(in srgb, var(--raised) var(--glass-opacity, 80%), transparent);
   --composer-edge: rgb(255 255 255 / 5%);
   --shadow: #0007;
   color-scheme: dark;
@@ -58,7 +59,7 @@ body,
   --menu: var(--surface);
   --input-edge: var(--border);
   --placeholder: var(--muted);
-  --composer: var(--raised);
+  --glass-opacity: 100%;
   --composer-edge: var(--edge);
   --thread-active: white;
   --thread-hover: rgb(0 0 0 / 8%);
@@ -482,9 +483,10 @@ main {
   gap: 6px;
   align-items: center;
   color: var(--muted);
-  background: var(--surface);
+  background: var(--bg);
   width: 40px;
-  padding-left: 6px;
+  padding-left: 8px;
+  padding-top: 1px;
   flex: none;
 }
 .rail button {
@@ -501,7 +503,10 @@ main {
 }
 .rail button.selected {
   background: var(--active);
-  color: var(--blue);
+  color: var(--fg);
+}
+.workbench[data-theme="midnight"] .rail button.selected {
+  background: #47494d;
 }
 .chat-head,
 .panel-title {
