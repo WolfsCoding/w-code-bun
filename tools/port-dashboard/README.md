@@ -33,7 +33,7 @@ The [78e279b gallery](C:/Users/Poyixq/code/w-code-bun/.port/dashboard/milestone-
 
 The [ac7436b gallery](C:/Users/Poyixq/code/w-code-bun/.port/dashboard/milestone-ac7436b.html) includes eight WebView2 views, 23 Chromium views and three live references. It opens on the expanded **Preparing workspace** row. Select a comparison bar to inspect its scene, then use **Show live W Code** to switch to the corresponding reference. The four percentages measure separate fixtures. The native harness recorded no page errors during startup, reload or interaction.
 
-The dashboard reads archived judge reports under `.port/reviews/<commit>/`. A pending review of the current main revision appears alongside verdicts for older revisions. For sorting, timestamps more than one minute ahead of the report file's modification time fall back to that file time. The detail pane keeps the supplied timestamp.
+The [aa358f0 gallery](C:/Users/Poyixq/code/w-code-bun/.port/dashboard/milestone-aa358f0.html) follows the 43 selections in the manager report. The live dashboard checks `.port/reviews/<commit>/` for current verdicts before promotion when the judge's live report still names the previous revision. It keeps older verdicts visible. For sorting, timestamps more than one minute ahead of the report file's modification time fall back to that file time. The detail pane keeps the supplied timestamp.
 
 The local archive at `C:/Users/Poyixq/code/w-code-bun/.port/dashboard/baseline.json` preserves the Opus and Fable verdicts, dates and gap counts from the original reports for `0daeb6b`. Keep it alongside the generated files. When the judges review a later revision, each row shows the original verdict beneath the current one.
 
@@ -41,5 +41,10 @@ The watcher reads `C:/Users/Poyixq/code/w-code-bun/.port/threads.json` and `C:/U
 
 Counts are limited to the 14 feature areas. Reporting means a readable report with a status. Marked complete counts explicit completion statuses in `model.ts`. Reported gaps and evidence reflect supplied list entries. Evidence may include inspections or commits as well as tests. Theme, judges and coordination appear separately. Judge findings may overlap with each other and with feature reports.
 
-- Run `bun tools/port-dashboard/verify.ts` with the watcher active and the milestone snapshot generated to check report parsing, live refresh, archived verdicts, capture checksums and timestamps, links, screenshots and responsive layout in Playwright Chromium. Fixtures stay in `.port/dashboard/verify/`.
-- Run `bun tools/port-dashboard/snapshot.ts` for a point-in-time thread view at `C:/Users/Poyixq/code/w-code-bun/.port/dashboard/snapshot.html`. Preview that file with `html_preview`, then use `html_render` with the measured height. This compact view samples the newest four reports per section and truncates long entries. The live page has the full text.
+## Generate and verify a milestone
+
+1. Run `bun tools/port-dashboard/snapshot.ts`. It reads the manager's revision and ordered selections, test and interaction logs, comparison logs and available verdicts. It writes `.port/dashboard/snapshot.html` and the current revision's `milestone-<commit>.html`. Earlier revisions keep their own files.
+2. With the watcher active, run `bun tools/port-dashboard/verify.ts`. It checks the complete PNG inventory against `captures.json`, including hashes and timestamps. Playwright checks selection order, labels, archived verdicts, live updates, viewport sizes, reference switches and chart values. Isolated test data stays in `.port/dashboard/verify/`.
+3. Preview the snapshot with `html_preview`, then use `html_render` with the measured height.
+
+The scene catalog in [scenes.ts](C:/Users/Poyixq/code/w-code-bun/tools/port-dashboard/scenes.ts) defines comparison pairs and optional display labels. Unknown scenes use readable names from the relative path. Top-level desktop, composer, explorer and extensions captures and directories named `native` or starting with `native-` use WebView2. Other versioned captures use Chromium. Add an entry to `comparisons` for a new matched pair and its viewport log. Existing scenes need no revision-specific edits.

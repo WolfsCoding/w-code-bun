@@ -1,3 +1,4 @@
+import { comparisons, sceneLabel } from "./scenes";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -48,79 +49,18 @@ function screenshot(file: string) {
   if (!/^(?:[a-z]:[\\/]|\/(?!\/))/i.test(file) || !/\.(?:png|webp|jpe?g|gif)$/i.test(file)) return "";
   return pathToFileURL(file).href;
 }
-// The manager keeps older batches when main advances. Identify the captured revision by folder.
-const firstBatch: Record<string, string> = {
-  "desktop.png": "Native WebView2 · Desktop",
-  "workbench.png": "Chromium · Workbench",
-  "search/results.png": "Chromium · Search results",
-  "changes/staged-split.png": "Chromium · Staged split diff",
-  "dialogs/confirmation.png": "Chromium · Save confirmation",
-  "worktrees/create-worktree.png": "Chromium · Create worktree",
-};
-const secondBatch: Record<string, string> = {
-  "connect-demo/approval.png": "Local W Connect approval",
-  "issues/detail.png": "GitHub issue detail (fixture)",
-  "pulls/detail.png": "GitHub pull request detail (fixture)",
-  "dialogs/confirmation.png": "Save confirmation",
-  "search/occurrence.png": "Search occurrence",
-  "worktrees.integration/linked-worktree.png": "Linked worktree",
-};
-const nativeViews: Record<string, string> = {
-  "desktop.png": "Desktop",
-  "composer.png": "Conversation draft",
-  "explorer.png": "File Explorer",
-  "extensions.png": "Extensions",
-  "native-hunks/regex.png": "Regex capture replacement",
-  "native-hunks/regex-repeat.png": "Three rapid regex replacements",
-  "native-hunks/regex-invalid.png": "Invalid regular expression",
-  "native-hunks/stage-hunks.png": "Stage a Git hunk",
-  "native-hunks/partial-index.png": "Partially staged file",
-  "native-hunks/unstage-hunks.png": "Unstage a Git hunk",
-};
-const browserViews: Record<string, string> = {
-  ...secondBatch,
-  "workbench.png": "Workbench",
-  "aligned-expanded.png": "Aligned work log · Preparing workspace (supplemental)",
-  "chat-demo/approval.png": "Provider approval (simulated)",
-  "chat-demo/recovered.png": "Work log after reload",
-  "chat-demo/live-thinking.png": "Live timer and Thinking indicator",
-  "chat-demo/changes.png": "Chat changes (simulated)",
-  "chat-demo/text-only.png": "Text-only work log",
-  "chat-demo/text-only-expanded.png": "Expanded text-only work log",
-  "review/history.png": "Turn history",
-  "review/expanded.png": "Turn history with expanded diff context",
-  "review/conflict.png": "Save conflict comparison",
-  "editor-groups/quick-info.png": "TypeScript quick info",
-  "editor-groups/split.png": "Split editors",
-  "navigation/grouped-worktrees.png": "Grouped worktrees",
-  "threadbar/narrow-issues.png": "Narrow Issues view (fixture)",
-  "terminal/terminal-split.png": "Split terminal",
-  "settings/settings.png": "Settings",
-  "changes/staged-split.png": "Staged split diff",
-  "explorer/split-renamed.png": "Rename across split editors",
-  "explorer/matched.png": "File Explorer comparison",
-};
 function caption(url: string, key: string, commit: string) {
   const path = decodeURIComponent(new URL(url).pathname);
-  const versioned = path.match(/\/\.port\/shots\/manager\/([a-f0-9]{7,40})\/(.+)$/i);
+  const versioned = path.match(/\/\.port\/shots\/manager\/([a-f0-9]{7,40}|first|second)\/(.+)$/i);
   if (versioned) {
-    const [, revision, file] = versioned;
-    const source = "Integrated replica " + revision.slice(0, 7) + " · ";
-    if (file === "aligned.png" || file === "aligned-chat.png") {
-      const state = file === "aligned.png" ? "Aligned workbench" : "Aligned full-width chat";
-      return source + "Chromium · " + state + " (supplemental)";
-    }
-    if (nativeViews[file]) return source + "Native WebView2 · " + nativeViews[file];
-    if (browserViews[file]) return source + "Chromium · " + browserViews[file];
-    return source + file;
+    const [, folder, file] = versioned;
+    const revision =
+      folder === "first" ? "a38c254" : folder === "second" ? "dd27baa" : folder.slice(0, 7);
+    return "Integrated replica " + revision + " · " + sceneLabel(file);
   }
-  const first = path.split("/.port/shots/manager/first/")[1];
-  if (first && firstBatch[first]) return "Integrated replica a38c254 · " + firstBatch[first];
-  const second = path.split("/.port/shots/manager/second/")[1];
-  if (second && secondBatch[second])
-    return "Integrated replica dd27baa · Chromium · " + secondBatch[second];
+  const match = comparisons.find((scene) => path.endsWith("/reference/" + scene.reference));
+  if (match) return "Live W Code · " + match.referenceLabel;
   if (path.endsWith("/docs/w-code-current.png")) return "Live W Code · Editor and conversation";
-  if (path.endsWith("/reference/work/expanded.png")) return "Live W Code · Preparing workspace";
   const name = path
     .split("/")
     .at(-1)!
@@ -154,6 +94,7 @@ function tone(status: string) {
   if (/^(done|complete|completed|merged|verified|passed|accepted|approved|landed|shipped)$/.test(key))
     return "done";
   if (/^(blocked|failed|error|rejected|needs work|changes requested)$/.test(key)) return "blocked";
+  if (key === "pass with gaps") return "review";
   if (/review|ready|testing|validating|checking/.test(key)) return "review";
   if (/^(unknown|pending|queued|idle|not started|waiting|planned)$/.test(key)) return "idle";
   return "working";
@@ -216,35 +157,58 @@ export function readBoard(root = port) {
     : [];
   const rows = [...keys].map(([key, title]) => {
     const thread = roster.get(key);
-    const report = reports.get(key);
+    let report = reports.get(key);
+    const saved = baseline[key];
+    const main = str(reports.get("manager")?.commit);
+    const history: { label: string; time: number }[] = [];
+    if (["opus", "fable"].includes(key)) {
+      // A judge can deliver into the revision archive before the live report is promoted.
+      const archived = new Map<string, { data: Fields; modified: number }>();
+      for (const rev of revisions) {
+        const path = join(reviews, rev, key + ".json");
+        if (!existsSync(path)) continue;
+        try {
+          const data = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
+          if (
+            !object(data) ||
+            !str(data.commit).startsWith(rev) ||
+            data.key !== key ||
+            !str(data.status)
+          )
+            throw Error();
+          archived.set(rev, { data, modified: statSync(path).mtimeMs });
+        } catch {
+          warnings.push(`Cannot read the ${rev} review for ${title}.`);
+        }
+      }
+      const current = [...archived].find(([rev]) => main.startsWith(rev));
+      if (current && !str(report?.commit).startsWith(current[0])) {
+        const old = str(report?.commit);
+        if (
+          report &&
+          /^[a-f0-9]{7,40}$/.test(old) &&
+          ![...archived.keys()].some((rev) => old.startsWith(rev))
+        )
+          archived.set(old, { data: report, modified: sortTimes.get(key) || 0 });
+        report = current[1].data;
+        sortTimes.set(key, current[1].modified);
+      }
+      for (const [rev, { data, modified }] of archived) {
+        if (str(report?.commit).startsWith(rev) || (object(saved) && saved.commit === rev)) continue;
+        history.push({
+          time: modified,
+          label: `${rev} · ${str(data.status)} · ${list(data.gaps).length} gaps`,
+        });
+      }
+    }
     const status = str(report?.status) || "Unknown";
     const commit = str(report?.commit);
     const screenshots = list(report?.screenshots).map(screenshot).filter(Boolean);
-    const saved = baseline[key];
     const isBaseline = object(saved) && saved.commit === commit && saved.status === status;
     const prior =
       object(saved) && !isBaseline
         ? `Baseline ${str(saved.commit)} · ${str(saved.title)} · ${str(saved.status)} · ${saved.gaps} gaps`
         : "";
-    const history: { label: string; time: number }[] = [];
-    if (["opus", "fable"].includes(key)) {
-      for (const rev of revisions) {
-        if (commit.startsWith(rev) || (object(saved) && saved.commit === rev)) continue;
-        const path = join(reviews, rev, key + ".json");
-        if (!existsSync(path)) continue;
-        try {
-          const review = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
-          if (!str(review.commit).startsWith(rev) || review.key !== key || !str(review.status))
-            throw Error();
-          history.push({
-            time: statSync(path).mtimeMs,
-            label: `${rev} · ${str(review.status)} · ${list(review.gaps).length} gaps`,
-          });
-        } catch {
-          warnings.push(`Cannot read the ${rev} review for ${title}.`);
-        }
-      }
-    }
     return {
       key,
       title: ["opus", "fable"].includes(key) ? str(report?.title) || title : title,
