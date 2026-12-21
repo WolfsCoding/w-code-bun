@@ -521,6 +521,32 @@ function orbitComparison(row: Row, root: string) {
   );
   const positions = logText(root, "verify-positions.log").trim();
   const totals = positions.match(/Passed (\d+) position and layout checks, (\d+) marker checks/);
+  let matched = 0,
+    checked = 0;
+  if (totals) {
+    for (const mode of ["stacked", "split"]) {
+      const sample = comparisons.find(
+        (s) => s.region === "position" && s.file.startsWith("native-" + mode + "/"),
+      )!;
+      const fixture = join(port, "shots", referencePath(sample), "..");
+      type Marker = { id: string; y: number };
+      type Scene = { name: string; markers: Marker[] };
+      const expected: Scene[] = JSON.parse(logText(fixture, "measurements.json"));
+      for (const engine of ["native", "chromium"]) {
+        const actual: Scene[] = JSON.parse(logText(root, engine + "-" + mode + "/measurements.json"));
+        for (const row of expected) {
+          const scene = actual.find((s) => s.name === (row.name === "click-last" ? "click" : row.name));
+          // In a stacked replacement the deleted copy appears above the modified one.
+          for (const id of new Set(row.markers.map((m) => m.id))) {
+            const modifiedY = Math.max(...row.markers.filter((m) => m.id === id).map((m) => m.y));
+            if (scene?.markers.find((m) => m.id === id)?.y === modifiedY) matched++;
+            checked++;
+          }
+        }
+      }
+    }
+    if (checked !== Number(totals[2])) throw Error("Incomplete Git marker measurements");
+  }
   const positionTables = ["stacked", "split"]
     .map((mode) => {
       const rows = scenes
@@ -560,7 +586,7 @@ function orbitComparison(row: Row, root: string) {
           `<div class="examples"><h4>Reload and submission · simulated</h4>${links(questionExamples)}</div>`
         : "",
       note:
-        "Keyboard focus after reload is compared with the selected W Code option." +
+        "The replica uses keyboard focus after reload. The W Code reference uses pointer selection, so this comparison includes a focus-state difference." +
         (rerun
           ? " The initial WebView2 comparison is in native-question.log. The rerun in webview-input.log matched all three original card crops and confirmed a single submission in a read-only simulated Claude session."
           : ""),
@@ -569,7 +595,7 @@ function orbitComparison(row: Row, root: string) {
       name: "Git positions",
       content: positionTables,
       note: totals
-        ? `Coordinates only · ${totals[1]} footer and layout checks and ${totals[2]} vertical markers matched. The logs also cover manual scrolling at 45:1, an external edit at 121:1 and refresh at 124:1. The source return at 7:10 was checked separately. ${sizing ?? ""}`
+        ? `Coordinates only · ${totals[1]} footer positions and layout modes matched. ${matched} of ${checked} modified-side vertical markers matched. ${matched === checked ? "" : "In stacked view after staging, W Code still shows two rows for item120. The replica shows one, 18px above the modified row. "}The source return at 7:10 was checked separately. ${sizing ?? ""}`
         : "",
     },
     {
@@ -877,7 +903,11 @@ ${details("Evidence", recent, "evidence")}`
 }
 </body></html>`;
 mkdirSync(output, { recursive: true });
-if (threadCopy) writeFileSync(join(output, `thread-${revision}.html`), page);
+if (Bun.argv.includes("--correction") && integrated) {
+  const name = threadCopy ? "thread" : "milestone";
+  if (!existsSync(join(output, `${name}-${revision}.html`))) throw Error("Missing original gallery");
+  writeFileSync(join(output, `corrected-${name}-${revision}.html`), page, { flag: "wx" });
+} else if (threadCopy) writeFileSync(join(output, `thread-${revision}.html`), page);
 else if (Bun.argv.includes("--draft")) writeFileSync(join(output, `draft-${revision}.html`), page);
 else {
   if (integrated) writeFileSync(join(output, `milestone-${revision}.html`), page, { flag: "wx" });

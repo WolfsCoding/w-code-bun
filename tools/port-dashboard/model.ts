@@ -230,7 +230,9 @@ export function readBoard(root = port) {
       evidence: list(report?.evidence),
       screenshots,
       captions: screenshots.map((url) => caption(url, key, commit)),
-      milestone: milestone && existsSync(join(root, "dashboard", milestone)) ? milestone : undefined,
+      milestone: milestone
+        ? ["corrected-" + milestone, milestone].find((file) => existsSync(join(root, "dashboard", file)))
+        : undefined,
       commit,
       isBaseline,
       prior,

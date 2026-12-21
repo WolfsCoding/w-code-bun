@@ -47,7 +47,7 @@ export const comparisons: Comparison[] = [
     [
       ["question", "At rest"],
       ["question-pointer", "Pointer"],
-      ["question-reload", "Keyboard"],
+      ["question-reload", "Keyboard vs pointer"],
     ].map(([name, title]): Comparison => ({
       region: "question",
       title,
@@ -58,7 +58,7 @@ export const comparisons: Comparison[] = [
         " (simulated)",
       log: (folder === "native-question" ? "native-" : "") + name,
       reference: "8cff3f4/" + (name === "question" ? "question" : "selected") + ".png",
-      referenceLabel: name === "question" ? "Question at rest" : "Question with selected option",
+      referenceLabel: name === "question" ? "Question at rest" : "Question with pointer-selected option",
     })),
   ),
   ...[

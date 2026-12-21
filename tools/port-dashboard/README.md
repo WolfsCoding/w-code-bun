@@ -6,6 +6,8 @@ The page follows the latest timestamped report. Select any area, judge or coordi
 
 ## Run from the project root
 
+For a measurement correction, keep the original gallery and captures in place. Check the revised measurements with `bun tools/port-dashboard/snapshot.ts --draft` and `bun tools/port-dashboard/verify.ts --draft --no-screenshots`. Then use `bun tools/port-dashboard/snapshot.ts --correction` to create a separate corrected gallery. Add `--thread` for the highlights copy. Each corrected file is write-once. Run `bun tools/port-dashboard/watch.ts refresh` to update the live link without restarting the watcher.
+
 Check the existing watcher before restarting it. A second start reports the existing PID and exits.
 
 ```powershell

@@ -25,7 +25,8 @@ function log(file: string) {
 function verifyPositions(root: string) {
   const recorded = log(join(root, "verify-positions.log"));
   let positions = 0,
-    markers = 0;
+    markers = 0,
+    matched = 0;
   for (const mode of ["stacked", "split"]) {
     const ref = comparisons.find(
       (s) => s.region === "position" && s.file.startsWith("native-" + mode + "/"),
@@ -65,7 +66,18 @@ function verifyPositions(root: string) {
         const expected: { id: string; y: number }[] = w.markers;
         for (const id of new Set(expected.map((m) => m.id))) {
           const found = actual.markers.find((m: { id: string }) => m.id === id);
-          assert(found && expected.some((m) => m.id === id && m.y === found.y));
+          assert(found);
+          const modified = expected
+            .filter((m) => m.id === id)
+            .sort((a, b) => a.y - b.y)
+            .at(-1)!;
+          if (modified.y === found.y) matched++;
+          else {
+            assert.equal(mode, "stacked");
+            assert.equal(id, "item120");
+            assert(["staged", "external", "insert", "refresh"].includes(name));
+            assert.equal(modified.y - found.y, 18);
+          }
           markers++;
         }
       }
@@ -93,8 +105,9 @@ function verifyPositions(root: string) {
     assert(log(folder + ".log").includes("Save conflict preserved newer disk text and local undo."));
   }
   console.log(
-    `Matched ${positions} footer positions and layout modes, ${markers} vertical markers and both selection directions.`,
+    `Matched ${positions} footer positions and layout modes, ${matched} of ${markers} modified-side vertical markers and both selection directions.`,
   );
+  return { matched, markers };
 }
 mkdirSync(join(fixture, "reports"), { recursive: true });
 const write = (name: string, content: string) => writeFileSync(join(fixture, name), content);
@@ -313,7 +326,7 @@ try {
       if (!draft)
         assert.equal(
           await page.locator("#detail a.milestone").getAttribute("href"),
-          "milestone-" + report.commit.slice(0, 7) + ".html",
+          readBoard().rows.find((row) => row.key === "manager")!.milestone!,
         );
       const expected = report.screenshots.map((file: string) => pathToFileURL(file).href);
       assert.deepEqual(
@@ -423,7 +436,7 @@ try {
   }
   const milestone = join(
     output,
-    (draft ? "draft-" : "milestone-") + manager.commit.slice(0, 7) + ".html",
+    draft ? "draft-" + manager.commit.slice(0, 7) + ".html" : manager.milestone!,
   );
   await page.setViewportSize({ width: 728, height: 900 });
   await page.goto(pathToFileURL(milestone).href);
@@ -456,7 +469,9 @@ try {
   let paired = 0,
     measured = 0;
   const root = join(port, "shots", "manager", manager.commit);
-  if (existsSync(join(root, "verify-positions.log"))) verifyPositions(root);
+  const markerCounts = existsSync(join(root, "verify-positions.log"))
+    ? verifyPositions(root)
+    : undefined;
   const manifest = join(root, "pairs.json");
   const pairs: { file: string; other: string; kind: string; log: string }[] = existsSync(manifest)
     ? JSON.parse(readFileSync(manifest, "utf8").replace(/^\uFEFF/, ""))
@@ -696,8 +711,14 @@ try {
   assert.equal(await page.locator(".comparison button").count(), measured);
   if (coordinates) {
     assert.equal(coordinates, 28);
-    const notes = await page.locator(".positions").first().locator("../..").textContent();
+    const notes = await page.locator(".positions").first().locator("../..").innerText();
     assert(notes?.includes("695px") && notes.includes("297px") && notes.includes("333px"));
+    assert(
+      markerCounts &&
+        notes.includes(
+          `${markerCounts.matched} of ${markerCounts.markers} modified-side vertical markers matched`,
+        ),
+    );
   }
   if (pairs.some((pair) => pair.log === "native-question.log")) {
     assert(

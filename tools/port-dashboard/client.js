@@ -277,6 +277,8 @@ window.portDashboard = (data, time) => {
   const next = JSON.stringify(data);
   if (signature === next) return;
   const manager = data.rows.find((row) => row.key === "manager");
+  if (manager?.milestone && window.galleryCorrection === "corrected-" + manager.milestone)
+    manager.milestone = window.galleryCorrection;
   if (manager && window.galleryLabels)
     manager.captions = manager.screenshots.map(
       (url, i) => window.galleryLabels[url] ?? manager.captions[i],

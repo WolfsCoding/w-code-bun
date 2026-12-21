@@ -30,13 +30,16 @@ function owner() {
 }
 
 const command = process.argv[2] || "start";
-function template(labels?: Record<string, string>) {
+function template(labels?: Record<string, string>, milestone?: string) {
   const source = (name: string) => readFileSync(join(import.meta.dir, name), "utf8");
   return source("dashboard.html")
     .replace("/* styles */", () => source("dashboard.css"))
     .replace(
       "/* client */",
-      () => (labels ? "window.galleryLabels = " + serialize(labels) + ";\n" : "") + source("client.js"),
+      () =>
+        (labels ? "window.galleryLabels = " + serialize(labels) + ";\n" : "") +
+        (milestone ? "window.galleryCorrection = " + serialize(milestone) + ";\n" : "") +
+        source("client.js"),
     );
 }
 // Refresh the local HTML without replacing the process that owns data.js.
@@ -45,7 +48,7 @@ if (command === "refresh") {
   if (!row?.screenshots.length) throw Error("No gallery to refresh");
   publish(
     "index.html",
-    template(Object.fromEntries(row.screenshots.map((url, i) => [url, row.captions[i]]))),
+    template(Object.fromEntries(row.screenshots.map((url, i) => [url, row.captions[i]])), row.milestone),
   );
   process.exit(0);
 }
