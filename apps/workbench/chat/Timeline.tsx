@@ -16,8 +16,10 @@ import type { ToolStep } from "../../../packages/agents";
 import {
   commandFailure,
   commandText,
+  isCommand,
   isPreparation,
   isUserStop,
+  liveActivity,
   liveDuration,
   runningCommand,
   stepDetails,
@@ -123,21 +125,24 @@ function WorkIcon({ name }: { name: keyof typeof workIcons }) {
 
 function Step({ step, live }: { step: ToolStep; live: boolean }) {
   const details = stepDetails(step);
-  const command = ["Command", "Bash", "PowerShell"].includes(step.name) && !isPreparation(step);
-  const running = live && step.status === "running";
+  const command = isCommand(step);
   const failed = step.status === "failed";
   const display = command ? commandText(step.detail ?? "") : "";
   const label = command ? (
     <>
       <WorkIcon name={failed ? "failed" : "command"} />
       {failed && <span className="chat-command-status">{commandFailure(step.exitCode)}</span>}
-      <span className="clip fill">{running ? runningCommand(display) : display || step.name}</span>
+      <span className="clip fill">{live ? runningCommand(display) : display || step.name}</span>
+    </>
+  ) : failed ? (
+    <>
+      <WorkIcon name="failed" />
+      <span>Failed</span>
+      <span className="clip fill">{[step.name, step.detail].filter(Boolean).join(" ")}</span>
     </>
   ) : (
     <>
-      {failed ? (
-        <WorkIcon name="failed" />
-      ) : running ? (
+      {live ? (
         <LoaderCircle className="spin" />
       ) : isPreparation(step) ? (
         <WorkIcon name="command" />
@@ -146,7 +151,7 @@ function Step({ step, live }: { step: ToolStep; live: boolean }) {
       )}
       <span>{step.name}</span>
       {step.detail && <span className="clip fill">{step.detail}</span>}
-      {step.status === "failed" ? "Failed" : step.status === "interrupted" ? "Interrupted" : ""}
+      {step.status === "interrupted" && "Interrupted"}
     </>
   );
   const rowClass = failed ? "chat-activity failed" : "chat-activity";
@@ -170,12 +175,14 @@ function Step({ step, live }: { step: ToolStep; live: boolean }) {
 
 function Work({
   message,
-  live,
+  busy,
+  current,
   fold,
   stop,
 }: {
   message: Message;
-  live: boolean;
+  busy?: string;
+  current?: ToolStep;
   fold: boolean;
   stop?: ReactNode;
 }) {
@@ -185,12 +192,12 @@ function Work({
     steps?.length || stop ? (
       <div className="chat-work-list">
         {steps?.map((step) => (
-          <Step key={step.id} step={step} live={live} />
+          <Step key={step.id} step={step} live={step === current} />
         ))}
         {stop}
       </div>
     ) : null;
-  if (live)
+  if (busy)
     return (
       <>
         <div className="chat-working">
@@ -254,11 +261,12 @@ const Row = memo(function Row({
   const stopped = terminal && isUserStop(terminal);
   const notice = terminal && errorRow(terminal, index + 1);
   const user = m.role === "user";
+  const { current, thinking } = liveActivity(m.steps, busy);
   const stepsOnly = !busy && !m.text && m.steps?.length && !changes.size;
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (
     <article className={user ? "chat-user" : stepsOnly ? "chat-agent chat-steps-only" : "chat-agent"}>
-      {!user && <Work message={m} live={!!busy} fold={fold} stop={stopped && notice} />}
+      {!user && <Work message={m} busy={busy} current={current} fold={fold} stop={stopped && notice} />}
       {!stopped && notice}
       {user ? (
         <div className="chat-bubble">
@@ -336,16 +344,12 @@ const Row = memo(function Row({
           })}
         </details>
       )}
-      {busy &&
-        busy !== "Streaming…" &&
-        busy !== "Needs approval" &&
-        busy !== "Waiting for input" &&
-        !m.steps?.some((step) => step.status === "running") && (
-          <div className="chat-status chat-thinking">
-            <WorkIcon name="thinking" />
-            Thinking
-          </div>
-        )}
+      {thinking && (
+        <div className="chat-status chat-thinking">
+          <WorkIcon name="thinking" />
+          Thinking
+        </div>
+      )}
       {!busy && (
         <div className="chat-meta">
           {m.createdAt && (

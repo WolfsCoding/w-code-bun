@@ -5,6 +5,7 @@ import {
   commandText,
   completedText,
   isUserStop,
+  liveActivity,
   liveDuration,
   runningCommand,
   stepDetails,
@@ -26,6 +27,25 @@ test("command labels use the reported program, command and exit status", () => {
   expect(commandFailure(-1)).toBe("Exit -1");
   expect(commandFailure(0)).toBe("Failed");
   expect(commandFailure()).toBe("Failed");
+});
+
+test("the last completed command stays live only during the tool wait", () => {
+  const command = { id: "c", name: "Command", status: "completed", exitCode: 0 } as const;
+  const pending = { id: "r", name: "Read", status: "running" } as const;
+  const idle = { current: undefined, thinking: true };
+  const quiet = { current: undefined, thinking: false };
+  const working = "Working…";
+  expect(liveActivity([command], working)).toEqual({ current: command, thinking: false });
+  expect(liveActivity([pending, command], working).current).toBe(pending);
+  expect(liveActivity([command, { ...pending, status: "completed" }], working)).toEqual(idle);
+  expect(liveActivity([{ ...command, status: "failed", exitCode: 1 }], working)).toEqual(idle);
+  expect(liveActivity([{ ...command, id: "workspace-preparation:1" }], working)).toEqual(idle);
+  expect(liveActivity([command], "Thinking")).toEqual(idle);
+  expect(liveActivity([command], "Streaming…")).toEqual(quiet);
+  for (const busy of ["Needs approval", "Waiting for input", undefined]) {
+    expect(liveActivity([command], busy)).toEqual(quiet);
+    expect(liveActivity([pending], busy)).toEqual(quiet);
+  }
 });
 
 test("failures and stops keep only the latest partial answer unfolded", () => {

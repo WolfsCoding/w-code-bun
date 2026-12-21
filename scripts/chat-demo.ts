@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { Database } from "bun:sqlite";
 import { startHost, type HostOptions } from "../packages/host";
 import { runAgentWith } from "../packages/agents";
-import { codexStep } from "../packages/agents/activity";
+import { claudeStep, codexStep } from "../packages/agents/activity";
 import { workDuration } from "../apps/workbench/chat/work";
 import { fixture } from "./fixture";
 import type { Job, State, Message } from "../packages/protocol";
@@ -35,7 +35,7 @@ const unfinishedTool = "Summarize without a final tool event";
 const queryPrompt = "What happens when the query is empty?";
 const queryReply =
   "An empty query returns the first ten projects in their original order. You can change that with the `limit` option.";
-let partialCommands = false;
+let commandScenario: "empty" | "partial" | "completion" = "empty";
 const firstReply =
   "I updated `searchProjects` in `src/search.ts`. It trims the query and checks both project names and tags, ignoring case.\n\nFor example, searching for `MAPS` now finds Atlas through its `maps` tag.";
 let finish = () => {};
@@ -44,6 +44,11 @@ const options: HostOptions = {
   assets: resolve("dist"),
   run: async (input, emit) => {
     const { prompt, ask, signal } = input;
+    const pause = () =>
+      new Promise<void>((done) => {
+        finish = done;
+        signal.addEventListener("abort", () => done(), { once: true });
+      });
     if (prompt.endsWith(stopLikeError)) {
       emit({ type: "text", value: "Checking the provider." });
       throw Error("Stopped");
@@ -53,10 +58,41 @@ const options: HostOptions = {
       return;
     }
     if (prompt.endsWith(stopCommand) || prompt.endsWith(failCommand)) {
+      if (commandScenario === "completion" && prompt.endsWith(failCommand)) {
+        const tools = new Map();
+        const read = {
+          type: "tool_use",
+          id: "failed-test",
+          name: "Read",
+          input: { file_path: "notes.md" },
+        };
+        emit({ type: "tool", value: claudeStep(read, tools)! });
+        await Bun.sleep(850);
+        emit({
+          type: "tool",
+          value: claudeStep(
+            { type: "tool_result", tool_use_id: read.id, is_error: true, content: assertion },
+            tools,
+          )!,
+        });
+        await Bun.sleep(250);
+        throw Error(assertion);
+      }
       const command = { type: "command_execution", id: "fixture-test", command: "bun test" };
       emit({ type: "tool", value: codexStep(command, false)! });
       if (prompt.endsWith(stopCommand)) {
-        if (partialCommands) emit({ type: "text", value: "Checking the search tests." });
+        if (commandScenario === "completion") {
+          await Bun.sleep(2000);
+          emit({
+            type: "tool",
+            value: codexStep({ ...command, exit_code: 0, aggregated_output: "Fixture complete" }, true)!,
+          });
+          await Bun.sleep(5000);
+          emit({ type: "text", value: "All checks passed." });
+          await pause();
+          return;
+        }
+        if (commandScenario === "partial") emit({ type: "text", value: "Checking the search tests." });
         await new Promise<void>((done) =>
           signal.addEventListener("abort", () => done(), { once: true }),
         );
@@ -66,7 +102,7 @@ const options: HostOptions = {
         type: "tool",
         value: codexStep({ ...command, exit_code: 1, aggregated_output: assertion }, true)!,
       });
-      if (partialCommands) emit({ type: "text", value: "The search tests cover tags." });
+      if (commandScenario === "partial") emit({ type: "text", value: "The search tests cover tags." });
       throw Error(assertion);
     }
     if (prompt.endsWith(emptyPrompt)) return;
@@ -83,11 +119,6 @@ const options: HostOptions = {
     }
     emit({ type: "session", value: "test-session" });
     emit({ type: "status", value: "running" });
-    const pause = () =>
-      new Promise<void>((done) => {
-        finish = done;
-        signal.addEventListener("abort", () => done(), { once: true });
-      });
     if (prompt.endsWith(unfinishedTool)) {
       emit({
         type: "tool",
@@ -348,8 +379,9 @@ try {
   await input.fill("Keep this draft");
   await capture("queue");
   finish();
-  await thinking.waitFor();
-  assert.equal(await running.getByText("Running bun", { exact: true }).count(), 0);
+  await running.locator("pre").filter({ hasText: "8 passed, 0 failed" }).waitFor({ state: "attached" });
+  await running.getByText("Running bun", { exact: true }).waitFor();
+  assert.equal(await thinking.count(), 0);
   finish();
   await page.locator(".answer").filter({ hasText: "All eight passed." }).waitFor();
   await txt("Summarize the results").waitFor();
@@ -830,7 +862,7 @@ try {
   await capture("unfinished-final");
 
   // Repeat the W Code command transcript with partial answers before stop and failure.
-  partialCommands = true;
+  commandScenario = "partial";
   await page.keyboard.press("Control+n");
   await withholdSnapshotsAfterDraft(firstPrompt);
   await input.press("Enter");
@@ -891,6 +923,58 @@ try {
   await input.fill("");
   await partial.getByTitle("Restore prompt").click();
   assert.equal(await input.inputValue(), failCommand);
+
+  // Match W Code's two-second command, five-second result wait and failed read.
+  commandScenario = "completion";
+  await page.setViewportSize({ width: 1550, height: 824 });
+  await page.keyboard.press("Control+n");
+  await withholdSnapshotsAfterDraft(firstPrompt);
+  await input.press("Enter");
+  await chat.locator(".chat-agent .chat-meta").waitFor();
+  await input.fill(stopCommand);
+  await input.press("Enter");
+  const liveCommand = running.getByText("Running bun", { exact: true });
+  await liveCommand.waitFor();
+  const commandResult = running.locator(".chat-step pre").filter({ hasText: "Fixture complete" });
+  await commandResult.waitFor({ state: "attached" });
+  await liveCommand.waitFor();
+  assert.equal(await thinking.count(), 0);
+  await timer.filter({ hasText: /^Working for 4s$/ }).waitFor();
+  assert(await liveCommand.isVisible());
+  assert.equal(await thinking.count(), 0);
+  assert.equal(await running.locator(".answer").count(), 0);
+  await capture("tool-completed");
+  await running.getByText("All checks passed.").waitFor({ timeout: 8000 });
+  await running.getByText("bun test", { exact: true }).waitFor();
+  assert.equal(await liveCommand.count(), 0);
+  assert.equal(await thinking.count(), 0);
+  finish();
+  await checkOlderReply(running);
+  await input.fill(failCommand);
+  await input.press("Enter");
+  const failedRead = running.locator(".chat-step > summary.failed");
+  async function checkReadFailure() {
+    await chat.locator(".chat-error.failed").getByText(assertion, { exact: true }).waitFor();
+    assert.deepEqual(await failedRead.locator("span").allTextContents(), ["Failed", "Read notes.md"]);
+    assert.equal(await failedRead.locator("svg.chat-work-icon:first-child").count(), 1);
+    assert.equal(await running.locator(".chat-work").count(), 0);
+    assert.equal(await chat.locator(".chat-work").count(), 2);
+    assert.equal(await timer.count(), 0);
+    assert.equal(await thinking.count(), 0);
+    await checkTranscript();
+  }
+  await checkReadFailure();
+  await capture("tool-failed");
+  const toolCalls = calls.length;
+  const toolReplay = assistantReplies(await restart());
+  await checkReadFailure();
+  assert.equal(calls.length, toolCalls);
+  assert.equal(toolReplay[1].steps?.[0].status, "completed");
+  assert.equal(toolReplay[1].steps?.[0].exitCode, 0);
+  assert.equal(toolReplay[2].steps?.[0].status, "failed");
+  assert.equal(toolReplay[2].steps?.[0].exitCode, undefined);
+  await failedRead.click();
+  await running.locator(".chat-step pre").filter({ hasText: assertion }).waitFor();
   assert.deepEqual(errors, []);
   console.log(
     "Chat demo passed. Verified W Midnight styles, mentions, attachments, restore, plan, stream, queue, stop, model, approval, user input, changes, fork, command activity and journal replay.",
