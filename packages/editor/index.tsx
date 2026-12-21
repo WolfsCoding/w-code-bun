@@ -15,11 +15,12 @@ import {
   location,
   normalize,
   TextBuffer,
+  unchangedEdges,
   type Selection,
   type ViewState,
 } from "./model";
 import { editKey, home, replace, type Change } from "./commands";
-import { reloadSelection } from "./reload";
+import { moveSelection, reloadSelection } from "./reload";
 import { FindBar, findKeys, type FindOption } from "./find";
 import { resolveGoTo, selectedCharacters, statusColumn } from "./goto";
 import {
@@ -72,6 +73,11 @@ export function getEditorIndentation(path: string, initialValue: string) {
 export function closeFile(path: string) {
   if (buffers.delete(path)) projectChanged();
 }
+/** A completed host read can leave the cached value and all editor props unchanged. */
+export function confirmEditorRead(path: string, text: string) {
+  const buffer = buffers.get(path);
+  if (buffer && buffer.value === text) buffer.confirmedReads++;
+}
 /** Lines and columns are 1-based. Length is in UTF-16 code units. */
 export function revealLine(line: number, column = 1, length = 0) {
   mounted?.reveal(line, column, length);
@@ -112,6 +118,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   const [text, setText] = useState(buffer.text);
   // Opening a cached tab can render the old snapshot before the host read
   // completes. Treat an untouched restored selection as dormant for that read.
+  const [openingRead] = useState(() => buffer.confirmedReads);
   const restoring = useRef(buffer.views.has(viewId));
   const [selection, setSelection] = useState<Selection>(initial);
   const [findSpace] = useState(() => new FindSpace(session));
@@ -256,7 +263,9 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   }, [search?.mode, error, replacementError, lineHeight]);
   useLayoutEffect(() => {
     const node = input.current!;
-    const dormant = () => restoring.current || getComputedStyle(node).visibility === "hidden";
+    const dormant = () =>
+      (restoring.current && openingRead === buffer.confirmedReads) ||
+      getComputedStyle(node).visibility === "hidden";
     const reloaded = buffer.receive(value, read(node), dormant);
     if (reloaded) show(reloaded, false);
     else if (text !== buffer.text) {
@@ -265,10 +274,13 @@ function EditorView(props: EditorProps & { session: FindSession }) {
       const previous = read(node);
       node.value = buffer.text;
       setText(buffer.text);
-      select(
-        buffer.lastReload ? reloadSelection(text, buffer.text, previous, dormant()).after : previous,
-        null,
-      );
+      if (buffer.lastReload) {
+        select(reloadSelection(text, buffer.text, previous, dormant()).after, null);
+      } else {
+        // Sibling typing moves the passive selection by the changed character span.
+        const { at, suffix } = unchangedEdges(text, buffer.text);
+        select(moveSelection(previous, at, text.length - suffix, buffer.text.length - suffix), null);
+      }
       node.scrollTo(scrollLeft, scrollTop);
       measure();
     }

@@ -88,6 +88,7 @@ export class TextBuffer {
   private redoStack: Edit[] = [];
   private lastTyping = 0;
   private readonly restored = new WeakMap<ViewState, Selection>();
+  confirmedReads = 0;
   lastReload = false;
   views = new Map<string, ViewState>();
   text: string;

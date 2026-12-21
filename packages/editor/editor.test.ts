@@ -257,20 +257,28 @@ test("disk updates keep selection direction across focus, tab remount, undo and 
   expect(await page.locator("#saves").textContent()).toBe("0");
 });
 
-test("typing replaces the reloaded selection in a live editor and a restored tab", async () => {
-  for (const hidden of [false, true]) {
+test("a completed unchanged read ends restoration before the next external edit", async () => {
+  for (const mode of ["live", "hidden", "pending", "confirmed"]) {
     await page.goto(server.url.href + "?reload");
     const original = await content();
     const start = original.indexOf("const term");
+    const host = (id: string) =>
+      page.locator(id).evaluate((button: HTMLButtonElement) => button.click());
     await input().evaluate((node: HTMLTextAreaElement, offset) => {
       node.setSelectionRange(offset, offset + 5, "backward");
     }, start);
-    if (hidden) await page.click("#project");
-    await page.locator("#prepend").evaluate((button: HTMLButtonElement) => button.click());
-    if (hidden) await page.click("#search");
+    await host("#confirm");
+    if (mode !== "live") {
+      await page.click("#project");
+      if (mode !== "hidden") await page.click("#search");
+      if (mode === "confirmed") await host("#confirm");
+    }
+    await host("#prepend");
+    if (mode === "hidden") await page.click("#search");
     const updated = "// alpha\n// beta\n// gamma\n" + original;
     expect(await content()).toBe(updated);
-    const at = hidden ? updated.indexOf("import") + 2 : updated.indexOf("const term");
+    const dormant = mode === "hidden" || mode === "pending";
+    const at = dormant ? updated.indexOf("import") + 2 : updated.indexOf("const term");
     expect(await selection()).toBe(updated.slice(at, at + 5));
     expect(await input().evaluate((e: HTMLTextAreaElement) => e.selectionDirection)).toBe("backward");
     await page.keyboard.insertText("~");
@@ -280,6 +288,35 @@ test("typing replaces the reloaded selection in a live editor and a restored tab
     expect(await selection()).toBe(updated.slice(at, at + 5));
     await press("Control+y");
     expect(await content()).toBe(updated.slice(0, at) + "~" + updated.slice(at + 5));
+  }
+});
+
+test("sibling typing, undo and redo move a passive selection through character edits", async () => {
+  await page.goto(server.url.href + "?options");
+  await page.click("#split");
+  const left = input().first();
+  const right = input().nth(1);
+  const range = () =>
+    left.evaluate((node: HTMLTextAreaElement) => [
+      node.selectionStart,
+      node.selectionEnd,
+      node.selectionDirection,
+      node.value.slice(node.selectionStart, node.selectionEnd),
+    ]);
+  for (const direction of ["forward", "backward"] as const) {
+    await left.evaluate(
+      (node: HTMLTextAreaElement, dir) => node.setSelectionRange(7, 11, dir),
+      direction,
+    );
+    await right.focus();
+    await press("Control+Home");
+    await type("abc");
+    expect(await range()).toEqual([10, 14, direction, "type"]);
+    await press("Control+z");
+    expect(await range()).toEqual([7, 11, direction, "type"]);
+    await press("Control+y");
+    expect(await range()).toEqual([10, 14, direction, "type"]);
+    await press("Control+z");
   }
 });
 

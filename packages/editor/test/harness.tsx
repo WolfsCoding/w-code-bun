@@ -5,6 +5,7 @@ import {
   FindSession,
   type FindOptions,
   closeFile,
+  confirmEditorRead,
   getEditorIndentation,
   revealLine,
   runEditorAction,
@@ -50,14 +51,16 @@ function App() {
       </button>
       {location.search === "?reload" && (
         <>
+          <button id="confirm" onClick={() => confirmEditorRead(path, disk[path]!)}>
+            Confirm unchanged read
+          </button>
           <button
             id="prepend"
-            onClick={() =>
-              setDisk((current) => ({
-                ...current,
-                "/src/search.ts": "// alpha\n// beta\n// gamma\n" + current["/src/search.ts"],
-              }))
-            }
+            onClick={() => {
+              const next = "// alpha\n// beta\n// gamma\n" + disk["/src/search.ts"];
+              confirmEditorRead("/src/search.ts", next);
+              setDisk({ ...disk, "/src/search.ts": next });
+            }}
           >
             Prepend to search.ts
           </button>
@@ -124,6 +127,7 @@ function App() {
 // Simulate the workspace owning just the four booleans. Editor instances
 // remain mounted while a sibling changes the workspace defaults.
 function OptionsFixture() {
+  const [files, setFiles] = useState(initial);
   const [options, setOptions] = useState<Partial<FindOptions>>({});
   const [changes, setChanges] = useState<[keyof FindOptions, boolean][]>([]);
   const [split, setSplit] = useState(false);
@@ -151,7 +155,7 @@ function OptionsFixture() {
               <Editor
                 path={path}
                 viewId={id}
-                value={initial[path]!}
+                value={files[path]!}
                 active={id === "a"}
                 theme="midnight"
                 fontSize={13}
@@ -161,7 +165,7 @@ function OptionsFixture() {
                   setChanges((previous) => [...previous, change]);
                   setOptions((previous) => ({ ...previous, [change[0]]: change[1] }));
                 }}
-                onChange={() => {}}
+                onChange={(text) => setFiles((files) => ({ ...files, [path]: text }))}
                 onSave={() => {}}
                 onCursor={() => {}}
               />

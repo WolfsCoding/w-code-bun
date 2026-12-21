@@ -45,17 +45,21 @@ export function restoreSelection(old: string, next: string, range: Selection) {
   return mapRange(range, restoreOffset(old, next, range.start), restoreOffset(old, next, range.end));
 }
 
+export function moveSelection(range: Selection, start: number, oldEnd: number, newEnd: number) {
+  const move = (offset: number) => {
+    if (offset < start) return offset;
+    return newEnd + Math.max(0, offset - oldEnd);
+  };
+  return mapRange(range, move(range.start), move(range.end));
+}
+
 export function reloadSelection(old: string, next: string, range: Selection, dormant: boolean) {
   if (old === next) return { before: range, after: range };
   const { start, oldEnd, newEnd } = reloadSpan(old, next);
   const delta = newEnd - oldEnd;
-  const move = (offset: number) => {
-    if (offset < start) return offset;
-    return offset < oldEnd ? newEnd : offset + delta;
-  };
   const after = dormant
     ? restoreSelection(old, next, range)
-    : mapRange(range, move(range.start), move(range.end));
+    : moveSelection(range, start, oldEnd, newEnd);
   // Undo operates on the selection after restoration. A live selection
   // swallowed by a changed line stays collapsed at the next line. Keep the
   // pre-truncation range recoverable when an update removed the end of file.
