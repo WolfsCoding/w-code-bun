@@ -10,13 +10,13 @@ W Code sets the composer background at runtime. The replica now applies the W Mi
 
 Run `bun scripts/compare.ts` from the repository root to compare the checked-in browser images. The script counts a pixel when any RGB channel differs by more than 12 levels out of 255. Smaller percentages indicate fewer visible differences in that region.
 
-| Region | Before (f79e5f2) | After |
-| --- | ---: | ---: |
-| Composer | 98.09% | 7.14% |
-| Activity rail | 90.69% | 4.18% |
-| Full viewport | 17.66% | 11.93% |
+| Region | Before (f79e5f2) | 337b86b | Custom editor |
+| --- | ---: | ---: | ---: |
+| Composer | 98.09% | 7.14% | 7.14% |
+| Activity rail | 90.69% | 4.18% | 4.18% |
+| Full viewport | 17.66% | 11.93% | 9.55% |
 
-The counts include text, icons, and layout. W Code shows one thread and one tab with the cursor on line 1. This replica capture has five threads, two tabs and the cursor on line 14. The editor uses different line spacing and syntax colors. W Code also shows a work log, thread status, pull requests and issues. These differences prevent an exact visual match. This comparison measures a single screen and says nothing about feature completeness.
+The counts include text, icons, and layout. W Code shows one thread and one tab with the cursor on line 1. This replica capture has five threads, two tabs and the cursor on line 14. The custom editor uses a lightweight tokenizer and open-buffer suggestions. It lacks language services. W Code also shows a work log, thread status, pull requests and issues. These differences prevent an exact visual match. This comparison measures a single screen and says nothing about feature completeness.
 
 ## W Code
 
