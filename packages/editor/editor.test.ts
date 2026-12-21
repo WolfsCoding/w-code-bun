@@ -379,7 +379,8 @@ const replacement = () => page.getByRole("textbox", { name: "Replace", exact: tr
 const regex = () => page.getByRole("button", { name: "Use Regular Expression" });
 const inSelection = () => page.getByRole("button", { name: "Find in Selection" });
 const preserveCase = () => page.getByRole("button", { name: "Preserve Case" });
-const scopeText = async () => (await page.locator(".we-scope").allTextContents()).join("");
+const scopedRows = () => page.locator(".we-row.we-scope");
+const scopeLines = () => scopedRows().locator(".we-code").allTextContents();
 const count = (label: string) =>
   page.locator(".we-strip [role=status]").getByText(label, { exact: true }).waitFor();
 async function openReplace(text: string, start = 0, end = start) {
@@ -397,6 +398,97 @@ async function openReplace(text: string, start = 0, end = start) {
   await find().waitFor();
 }
 
+test("selection tint spans the viewport on every scoped row including blank lines, stopping at column one", async () => {
+  const text = "outside\nalpha\n\n\nomega\noutside";
+  await openReplace(text, text.indexOf("alpha") + 2, text.lastIndexOf("outside"));
+  await press("Alt+l");
+  await find().fill("alpha");
+  await count("1 of 1");
+  expect(await scopeLines()).toEqual(["alpha", "", "", "omega"]);
+  const source = await page.locator(".we-source").boundingBox();
+  const rows = await scopedRows().evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const { x, width, height } = node.getBoundingClientRect();
+      return { x, width, height, tint: getComputedStyle(node).backgroundImage };
+    }),
+  );
+  for (const row of rows) {
+    expect(row.x).toBe(source!.x);
+    expect(row.width).toBe(source!.width);
+    expect(row.height).toBe(18);
+    expect(row.tint).toContain("rgba(255, 255, 255, 0.075)");
+  }
+  await find().fill("outside");
+  await count("No results");
+  await press("Alt+l");
+  expect(await scopedRows().count()).toBe(0);
+  expect(await page.locator(".we-hit").count()).toBe(2);
+});
+
+test("all Find options use the same Alt shortcuts from Find, Replace and the editor", async () => {
+  await openReplace("cat Cat scatter");
+  await find().fill("cat");
+  for (const target of [find(), replacement(), input()]) {
+    await target.focus();
+    for (const [key, name] of [
+      ["c", "Match case"],
+      ["w", "Match whole word"],
+      ["l", "Find in Selection"],
+      ["p", "Preserve Case"],
+      ["r", "Use Regular Expression"],
+    ]) {
+      const option = page.getByRole("button", { name, exact: true });
+      expect(await option.getAttribute("aria-keyshortcuts")).toBe("Alt+" + key.toUpperCase());
+      await press("Alt+" + key);
+      expect(await option.getAttribute("aria-pressed")).toBe("true");
+      await count(key === "l" ? "1 of 1" : key === "w" || key === "c" ? "1 of 2" : "1 of 3");
+      await press("Alt+" + key);
+      expect(await option.getAttribute("aria-pressed")).toBe("false");
+      await count("1 of 3");
+      expect(await target.evaluate((node) => node === document.activeElement)).toBe(true);
+    }
+  }
+});
+
+test("AltGr, Ctrl+Alt and composing input bypass all five Find toggles", async () => {
+  await openReplace("cat Cat scatter");
+  await find().fill("cat");
+  for (const target of [find(), replacement(), input()]) {
+    await target.focus();
+    const intercepted = await target.evaluate((node) => {
+      const blocked: string[] = [];
+      for (const key of "cwrlp") {
+        for (const modifiers of [
+          { modifierAltGraph: true },
+          { ctrlKey: true },
+          { isComposing: true },
+          { shiftKey: true },
+          { metaKey: true },
+        ]) {
+          const event = new KeyboardEvent("keydown", {
+            key,
+            altKey: true,
+            bubbles: true,
+            cancelable: true,
+            ...modifiers,
+          });
+          if (!node.dispatchEvent(event)) blocked.push(key + JSON.stringify(modifiers));
+        }
+      }
+      return blocked;
+    });
+    expect(intercepted).toEqual([]);
+    expect(await page.locator('.we-find [aria-pressed="true"]').count()).toBe(0);
+  }
+  await press("Control+End");
+  await page.keyboard.down("Control");
+  await page.keyboard.down("Alt");
+  await page.keyboard.insertText("ł€");
+  await page.keyboard.up("Alt");
+  await page.keyboard.up("Control");
+  expect(await content()).toBe("cat Cat scatterł€");
+});
+
 test("selection columns constrain literal search, navigation, growing edits, undo and clearing scope", async () => {
   const original = "cat cat cat cat";
   await openReplace(original, 4, 11);
@@ -412,12 +504,15 @@ test("selection columns constrain literal search, navigation, growing edits, und
   await replacement().fill("kitten");
   await press("Control+Enter");
   expect(await content()).toBe("cat kitten kitten cat");
-  expect(await scopeText()).toBe("kitten kitten");
+  expect(await scopeLines()).toEqual(["cat kitten kitten cat"]);
   await count("No results");
+  await find().fill("kitten kitten");
+  await count("1 of 1");
+  await find().fill("cat");
   await input().focus();
   await press("Control+z");
   expect(await content()).toBe(original);
-  expect(await scopeText()).toBe("cat cat");
+  expect(await page.locator(".we-hit").count()).toBe(2);
   await inSelection().click();
   expect(await page.locator(".we-hit").count()).toBe(4);
   await press("Escape");
@@ -429,7 +524,7 @@ test("multiline scope includes touched lines, excludes a column-one end and keep
   const original = "row0\nrow1\nrow2\nrow3";
   await openReplace(original, 7, 15);
   await inSelection().click();
-  expect(await scopeText()).toBe("row1row2");
+  expect(await scopeLines()).toEqual(["row1", "row2"]);
   await regex().click();
   await find().fill("^row(?<id>\\d)$");
   await count("1 of 2");
@@ -733,16 +828,21 @@ test("rapid scoped replacements grow the range without touching adjacent hits", 
   await releaseRegex();
   await count("No results");
   expect(await content()).toBe("a1 value-2 value-3 a4");
-  expect(await scopeText()).toBe("value-2 value-3");
+  // Read the exact bounds through a scoped match, independently of row tint.
+  await find().fill("^.*$");
+  await count("1 of 1");
+  expect(await selection()).toBe("value-2 value-3");
   await input().focus();
   await press("Control+Home");
   await type("before ");
-  expect(await scopeText()).toBe("value-2 value-3");
+  await page.locator('.we-strip [aria-busy="false"]').waitFor();
+  expect(await page.locator(".we-hit").allTextContents()).toEqual(["value-2 value-3"]);
   await press("Control+z");
   await press("Control+z");
   await press("Control+z");
   expect(await content()).toBe("a1 a2 a3 a4");
-  expect(await scopeText()).toBe("a2 a3");
+  await page.locator('.we-strip [aria-busy="false"]').waitFor();
+  expect(await page.locator(".we-hit").allTextContents()).toEqual(["a2 a3"]);
 });
 
 test("rapid replacement respects changed lookbehind, then drops queued commands on query changes", async () => {

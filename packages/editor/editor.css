@@ -6,6 +6,7 @@
   --we-cursor: #75aaff;
   --we-select: #35578480;
   --we-muted: #43516b60;
+  --we-find-range: #ffffff13;
   --we-guide: #8384854d;
   --we-panel: #2b2d30;
   --we-edge: #393b40;
@@ -59,6 +60,7 @@
   --we-cursor: #202020;
   --we-select: #0069cc40;
   --we-muted: #0069cc20;
+  --we-find-range: #00000015;
   --we-guide: #e4e5e6;
   --we-panel: #fafafd;
   --we-edge: #e4e5e6;
@@ -150,6 +152,9 @@
 }
 .we-active {
   background: var(--we-line);
+}
+.we-row.we-scope {
+  background-image: linear-gradient(var(--we-find-range) 0 0);
 }
 .we-number {
   position: absolute;
@@ -244,9 +249,6 @@
 }
 .we-word {
   background: #3872be50;
-}
-.we-scope {
-  background: var(--we-muted);
 }
 .we-hit {
   background: #3872be80;

@@ -19,7 +19,7 @@ import {
   type ViewState,
 } from "./model";
 import { editKey, home, replace, type Change } from "./commands";
-import { FindBar } from "./find";
+import { FindBar, findKeys, type FindOption } from "./find";
 import { initialSearch, useMatches, type Search } from "./search";
 import { replaceMatches } from "./replacement";
 import { selectionScope, useFindScope } from "./findScope";
@@ -313,8 +313,12 @@ function EditorView(props: EditorProps) {
       return;
     requestedStart.current = { text, offset: scope && !search?.query ? scope.start : selection.start };
   }
-  function toggleScope() {
+  function toggleFind(option: FindOption) {
     if (!search || search.mode === "goto") return;
+    if (option !== "scope") {
+      updateSearch({ ...search, [option]: !search[option] });
+      return;
+    }
     const range = scope ? undefined : selectionScope(text, read(input.current!));
     if (!scope && !range) return;
     setQueue(null);
@@ -322,9 +326,24 @@ function EditorView(props: EditorProps) {
     requestedStart.current = { text, offset: range?.start ?? selection.start };
     setScope(range);
   }
-  function togglePreserve() {
-    if (search && search.mode !== "goto")
-      updateSearch({ ...search, preserveCase: !search.preserveCase });
+  // Capture once for the textarea, the Find and Replace fields, and their buttons.
+  function findShortcut(e: KeyboardEvent) {
+    if (
+      !search ||
+      search.mode === "goto" ||
+      !e.altKey ||
+      e.ctrlKey ||
+      e.metaKey ||
+      e.shiftKey ||
+      e.nativeEvent.isComposing ||
+      e.getModifierState("AltGraph")
+    )
+      return;
+    const option = findKeys[e.key.toLowerCase()];
+    if (!option) return;
+    e.preventDefault();
+    e.stopPropagation();
+    toggleFind(option);
   }
   function substitute(all: boolean) {
     if (!search || (!busy && !matches.length)) return;
@@ -399,8 +418,11 @@ function EditorView(props: EditorProps) {
     if (id === "actions.find") open("find");
     else if (id === "editor.action.startFindReplaceAction") open("replace");
     else if (id === "editor.action.gotoLine") open("goto");
-    else if (id === "toggleFindInSelection") toggleScope();
-    else if (id === "togglePreserveCase") togglePreserve();
+    else if (id === "toggleFindCaseSensitive") toggleFind("matchCase");
+    else if (id === "toggleFindWholeWord") toggleFind("whole");
+    else if (id === "toggleFindRegex") toggleFind("regex");
+    else if (id === "toggleFindInSelection") toggleFind("scope");
+    else if (id === "togglePreserveCase") toggleFind("preserveCase");
     else {
       focus();
       if (id === "undo" || id === "redo") history(id === "redo");
@@ -422,16 +444,10 @@ function EditorView(props: EditorProps) {
     };
   });
   function keyboard(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.nativeEvent.isComposing || e.getModifierState("AltGraph")) return;
+    if (e.nativeEvent.isComposing || e.getModifierState("AltGraph") || (e.ctrlKey && e.altKey)) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const k = ctrl ? e.key.toLowerCase() : e.key;
     const s = read(e.currentTarget);
-    if (search && search.mode !== "goto" && e.altKey && ["l", "p"].includes(e.key.toLowerCase())) {
-      e.preventDefault();
-      if (e.key.toLowerCase() === "l") toggleScope();
-      else togglePreserve();
-      return;
-    }
     if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
     const inspect = chord.current && ctrl && k === "i";
     chord.current = ctrl && !e.shiftKey && k === "k";
@@ -527,6 +543,7 @@ function EditorView(props: EditorProps) {
   return (
     <div
       className="we-editor"
+      onKeyDownCapture={findShortcut}
       data-theme={theme}
       data-wrap={wordWrap}
       style={
@@ -643,7 +660,8 @@ function EditorView(props: EditorProps) {
       )}
       {search && (
         <FindBar
-          {...{ search, move, busy, toggleScope, togglePreserve }}
+          {...{ search, move, busy }}
+          toggle={toggleFind}
           scoped={!!scope}
           canScope={selection.end - selection.start > Number(text[selection.end - 1] === "\n")}
           index={counterIndex}

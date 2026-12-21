@@ -15,6 +15,15 @@ import {
 import { useId, useLayoutEffect, useRef } from "react";
 import type { Search } from "./search";
 
+export type FindOption = "matchCase" | "whole" | "regex" | "scope" | "preserveCase";
+export const findKeys: Record<string, FindOption> = {
+  c: "matchCase",
+  w: "whole",
+  r: "regex",
+  l: "scope",
+  p: "preserveCase",
+};
+
 export function FindBar({
   search,
   update,
@@ -28,8 +37,7 @@ export function FindBar({
   lineCount,
   scoped,
   canScope,
-  toggleScope,
-  togglePreserve,
+  toggle,
 }: {
   search: Search;
   update: (s: Search) => void;
@@ -43,12 +51,10 @@ export function FindBar({
   lineCount: number;
   scoped: boolean;
   canScope: boolean;
-  toggleScope: () => void;
-  togglePreserve: () => void;
+  toggle: (option: FindOption) => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
   const errorId = useId();
-  const toggleRegex = () => update({ ...search, regex: !search.regex });
   const go = search.mode === "goto",
     expanded = search.mode === "replace";
   const lastResult = useRef("");
@@ -71,17 +77,7 @@ export function FindBar({
       aria-label={go ? "Line navigation" : "Find in file"}
       className={go ? "we-goto" : "we-find"}
       onKeyDown={(e) => {
-        if (
-          !go &&
-          e.altKey &&
-          !e.getModifierState("AltGraph") &&
-          ["r", "p", "l"].includes(e.key.toLowerCase())
-        ) {
-          e.preventDefault();
-          if (e.key.toLowerCase() === "l") toggleScope();
-          else if (e.key.toLowerCase() === "p") togglePreserve();
-          else toggleRegex();
-        }
+        if (e.nativeEvent.isComposing || e.getModifierState("AltGraph")) return;
         if (e.key === "Escape") {
           e.preventDefault();
           close();
@@ -132,16 +128,20 @@ export function FindBar({
                 onChange={(e) => update({ ...search, query: e.target.value })}
               />
               <button
-                title="Match case"
+                title="Match case (Alt+C)"
+                aria-label="Match case"
+                aria-keyshortcuts="Alt+C"
                 aria-pressed={search.matchCase}
-                onClick={() => update({ ...search, matchCase: !search.matchCase })}
+                onClick={() => toggle("matchCase")}
               >
                 <CaseSensitive />
               </button>
               <button
-                title="Match whole word"
+                title="Match whole word (Alt+W)"
+                aria-label="Match whole word"
+                aria-keyshortcuts="Alt+W"
                 aria-pressed={search.whole}
-                onClick={() => update({ ...search, whole: !search.whole })}
+                onClick={() => toggle("whole")}
               >
                 <WholeWord />
               </button>
@@ -150,7 +150,7 @@ export function FindBar({
                 aria-label="Use Regular Expression"
                 aria-keyshortcuts="Alt+R"
                 aria-pressed={search.regex}
-                onClick={toggleRegex}
+                onClick={() => toggle("regex")}
               >
                 <Regex />
               </button>
@@ -170,7 +170,7 @@ export function FindBar({
               aria-keyshortcuts="Alt+L"
               aria-pressed={scoped}
               disabled={!scoped && !canScope}
-              onClick={toggleScope}
+              onClick={() => toggle("scope")}
             >
               <TextSelect />
             </button>
@@ -197,7 +197,7 @@ export function FindBar({
                   aria-label="Preserve Case"
                   aria-keyshortcuts="Alt+P"
                   aria-pressed={search.preserveCase}
-                  onClick={togglePreserve}
+                  onClick={() => toggle("preserveCase")}
                 >
                   <CaseUpper />
                 </button>

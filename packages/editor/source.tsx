@@ -13,7 +13,6 @@ function runs(
   current: number,
   pair: number[],
   problems: Problem[],
-  scope?: Selection,
   word?: Token,
 ) {
   const nodes = [];
@@ -45,10 +44,8 @@ function runs(
       problem ? (problem.start > at ? problem.start : problem.end) : end,
       token ? (token.start > at ? token.start : token.end) : end,
       match ? (match.start > at ? match.start : match.end) : end,
-      scope && at < scope.end ? (at < scope.start ? scope.start : scope.end) : end,
     );
     let kind = token && token.start <= at ? "we-" + token.kind : "";
-    if (scope && scope.start <= at && at < scope.end) kind += " we-scope";
     if (match && match.start <= at) kind += mi === current ? " we-hit we-current" : " we-hit";
     if (word && token?.start === word.start && at >= word.start) kind += " we-word";
     if (problem && problem.start <= at) kind += " we-problem";
@@ -123,13 +120,20 @@ export const Source = memo(function Source({
   for (let i = from; i < to; i++) {
     const start = starts[i],
       end = (starts[i + 1] ?? text.length + 1) - 1;
+    // The search bounds remain column-exact. Paint the entire logical row,
+    // including empty rows and all of a wrapped line, independently of runs.
+    const scoped = scope && start <= scope.end && end >= scope.start;
     const indent =
       text
         .slice(start, end)
         .match(/^[\t ]+/)?.[0]
         .replaceAll("\t", " ".repeat(tabSize)).length ?? 0;
     lines.push(
-      <div key={i} data-row={i} className={i === active ? "we-row we-active" : "we-row"}>
+      <div
+        key={i}
+        data-row={i}
+        className={"we-row" + (i === active ? " we-active" : "") + (scoped ? " we-scope" : "")}
+      >
         <div
           className="we-number"
           onMouseDown={(e) => {
@@ -155,7 +159,6 @@ export const Source = memo(function Source({
             index,
             pair,
             problems,
-            scope,
             selection.start === selection.end ? word : undefined,
           )}
         </div>
