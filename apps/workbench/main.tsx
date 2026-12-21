@@ -10,6 +10,7 @@ import {
   GitBranch,
   GitFork,
   Blocks,
+  Cloud,
   Settings,
   Minus,
   Square,
@@ -44,6 +45,7 @@ const rail = [
   ["Search", Search],
   ["Source Control", GitBranch],
   ["Extensions", Blocks],
+  ["W Connect", Cloud],
   ["Settings", Settings],
 ] as const;
 
@@ -493,7 +495,7 @@ function Workbench({ info }: { info: Info }) {
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
-      if (worktreesOpen) return;
+      if (worktreesOpen || document.querySelector("dialog:modal")) return;
       if (e.isComposing || (!e.ctrlKey && !e.metaKey)) return;
       const key = e.key.toLowerCase();
       if (panel === "Issues" && e.altKey && key === "b") return;

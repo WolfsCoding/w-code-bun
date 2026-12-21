@@ -2,7 +2,7 @@ import { realpathSync } from "node:fs";
 import { startHost, type HostOptions } from "./index";
 
 // One origin, bearer capability, job registry and state key per verified checkout.
-export function startWebWorkbench(options: Pick<HostOptions, "assets" | "root" | "database" | "run">) {
+export function startWebWorkbench(options: Pick<HostOptions, "assets" | "root" | "database" | "run" | "connect">) {
   const hosts = new Map<string, ReturnType<typeof startHost>>();
   let closed = false;
   function open(root: string) {

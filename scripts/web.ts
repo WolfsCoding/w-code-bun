@@ -5,6 +5,7 @@ import { startWebWorkbench } from "../packages/host/webWorkbench";
 const profile = join(homedir(), ".w-code-bun");
 mkdirSync(profile, { recursive: true, mode: 0o700 });
 const host = startWebWorkbench({
+  connect: { ports: process.env.WCB_CONNECT_PORTS },
   root: resolve(process.argv[2] || "."),
   assets: resolve("dist"),
   database: join(profile, "web.sqlite"),

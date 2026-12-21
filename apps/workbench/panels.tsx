@@ -23,6 +23,7 @@ import { SearchView } from "./search";
 import type { Panel } from "./state";
 import { Changes } from "./changes";
 import type { Review } from "./changes-diff";
+import { ConnectPanel } from "./connect/ConnectPanel";
 
 type Props = {
   panel: Panel;
@@ -274,6 +275,7 @@ export function Panels(props: Props) {
   const { panel, info, refresh, create } = props;
   if (panel === "Search") return <SearchView {...props} icon={FileIcon} />;
   if (panel === "Source Control") return <Changes {...props} FileIcon={FileIcon} />;
+  if (panel === "W Connect") return <ConnectPanel />;
   return (
     <>
       <div className="panel-title row">

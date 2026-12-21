@@ -116,6 +116,9 @@ export type Methods = IssueMethods & {
   turnEvents: (thread: string, turn: string, afterSequence?: number) => TurnEvent[];
   turnChanges: (thread: string, turn: string) => TurnChange[];
   restoreFile: (thread: string, turn: string, path: string) => { version: string };
+  connect: (
+    action: import("../connect/types").ConnectAction,
+  ) => import("../connect/types").ConnectSnapshot;
   init: () => Info;
   persist: (state: State) => boolean;
   list: (path: string) => Entry[];
