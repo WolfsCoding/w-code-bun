@@ -183,12 +183,19 @@ try {
   const reviews = join(port, "reviews");
   const liveBoard = readBoard();
   const manager = liveBoard.rows.find((row) => row.key === "manager")!;
+  const blocked =
+    /monthly spend(ing)? limit/i.test(manager.summary) &&
+    /no verdict|before producing a verdict/i.test([manager.summary, ...manager.gaps].join(" "));
   assert.deepEqual(liveBoard.warnings, []);
   let checked = 0;
   for (const key of judges) {
     const judge = page.locator(`#reviews [data-key="${key}"]`);
     const lines = (await judge.innerText()).split("\n");
     const current = liveBoard.rows.find((row) => row.key === key)!;
+    if (blocked && !current.commit.startsWith(manager.commit.slice(0, 7))) {
+      assert.equal(await judge.locator(".state").innerText(), manager.commit.slice(0, 7) + " · Blocked");
+      assert(lines.some((line) => line.includes("No verdict")));
+    }
     for (const rev of readdirSync(reviews).filter((name) => /^[a-f0-9]{7,40}$/.test(name))) {
       const file = join(reviews, rev, key + ".json");
       if (!existsSync(file)) continue;
@@ -330,6 +337,21 @@ try {
   );
   await page.setViewportSize({ width: 728, height: 900 });
   await page.goto(pathToFileURL(milestone).href);
+  if (blocked) {
+    const cards = page.locator(".judges > div");
+    assert.equal(await cards.count(), judges.length);
+    for (const key of judges) {
+      const previous = liveBoard.rows.find((row) => row.key === key)!;
+      if (previous.commit.startsWith(manager.commit.slice(0, 7))) continue;
+      const card = cards.filter({ hasText: new RegExp(key, "i") });
+      assert.equal(await card.locator(".blocked").innerText(), "Blocked · No verdict");
+      assert(
+        (await card.innerText()).includes(
+          previous.commit + " · " + previous.status + " · " + previous.gaps.length + " gaps",
+        ),
+      );
+    }
+  }
   await page.evaluate(async () => Promise.all([...document.images].map((img) => img.decode())));
   const slides = page.locator("#slides img"),
     active = page.locator("#slides img:visible");
@@ -368,14 +390,26 @@ try {
   const findData = existsSync(findLog) ? readFileSync(findLog) : null;
   const findRows = findData?.toString(findData[0] === 255 ? "utf16le" : "utf8").split("\n") ?? [];
   const responsive = join(root, "responsive.jsonl");
-  const layouts: { shot: string; width: number; split: boolean; wraps: number[][] }[] = existsSync(
-    responsive,
-  )
+  const layouts: {
+    shot: string;
+    width: number;
+    split: boolean;
+    wraps: number[][];
+    widths?: number[];
+  }[] = existsSync(responsive)
     ? readFileSync(responsive, "utf8")
         .trim()
         .split(/\r?\n/)
         .map((line) => JSON.parse(line))
     : [];
+  if (!layouts.length && scores.length) {
+    const verified = JSON.parse(readFileSync(join(root, "verified.json"), "utf8"));
+    for (const v of verified) {
+      if (v.surface === "native" && v.name)
+        layouts.push({ shot: v.name, width: v.editorWidth, split: v.split, wraps: v.breaks });
+    }
+    assert(layouts.length, "No responsive records in verified.json");
+  }
   if (layouts.length) {
     for (const engine of ["native-hunks", "changes-hunks"]) {
       const data = readFileSync(join(root, engine + ".log"));
@@ -387,7 +421,17 @@ try {
         .filter((line) => line.startsWith('{"shot"'))
         .map((line) => JSON.parse(line))
         .filter((sample) => layouts.some((row) => row.shot === sample.shot));
-      assert.deepEqual(samples, layouts, engine + " responsive results");
+      assert.deepEqual(
+        samples.map(({ shot, width, split, wraps, widths }) => ({
+          shot,
+          width,
+          split,
+          wraps,
+          ...(layouts[0].widths ? { widths } : {}),
+        })),
+        layouts,
+        engine + " responsive results",
+      );
       if (scores.length) {
         const surface = engine === "native-hunks" ? "native" : "chromium";
         const verified = JSON.parse(readFileSync(join(root, "verified.json"), "utf8")).filter(
@@ -483,9 +527,23 @@ try {
       assert(values && values.length >= 4, name);
       return values;
     };
-    const values = region("viewport");
     const bar = page.locator(`.comparison [data-slide="${i}"]`);
+    const panel = await bar.evaluate((button) =>
+      button.closest("[data-panel]")?.getAttribute("data-panel"),
+    );
+    await page.selectOption("#index", String((i + 1) % captures.length));
+    if (panel) await page.click(`[data-view="${panel}"]`);
+    await bar.click();
+    assert.equal(await active.getAttribute("src"), captures[i]);
     assert.equal(await bar.locator("span").first().innerText(), scene.title);
+    if (scene.region === "hover") {
+      assert.equal(await bar.locator("strong").innerText(), region("approve")[2] + " px");
+      assert.equal(await bar.locator("b").innerText(), region("decline")[2] + " px");
+      assert(!(await bar.innerText()).includes("%"));
+      measured++;
+      continue;
+    }
+    const values = region("viewport");
     assert.equal(await bar.locator("b").innerText(), values[3] + "%");
     if (scene.file.startsWith("native-find/")) {
       const entry = findRows.find((s) => s.startsWith(scene.log + " "));
@@ -495,7 +553,15 @@ try {
       assert(manager.captions[i].endsWith("y" + y) && manager.captions[j].endsWith("y" + y));
       assert.equal(scene.widget, h === 62 ? "replace" : "find");
     }
-    if (scene.region === "single") {
+    if (scene.log === "single-pending" && lines.some((cells) => cells[1] === "approvalCard")) {
+      assert.equal(await bar.locator("strong").innerText(), region("approvalCard")[2] + " px");
+      assert.equal(await bar.locator("span").last().innerText(), region("conversation")[3] + "%");
+      assert(
+        (await bar.locator("..").innerText()).includes(
+          "Card and composer · " + region("approvalAndComposer")[2] + " differing pixels",
+        ),
+      );
+    } else if (scene.region === "single") {
       assert.equal(await bar.locator("strong").innerText(), region("group")[2] + " px");
       assert.equal(await bar.locator("span").last().innerText(), region("group")[3] + "%");
     } else if (scene.region) {
@@ -514,9 +580,6 @@ try {
       (img) => (img as HTMLImageElement).naturalWidth * (img as HTMLImageElement).naturalHeight,
     );
     assert.equal(((100 * Number(values[2])) / pixels).toFixed(2), values[3]);
-    await page.selectOption("#index", "0");
-    await bar.click();
-    assert.equal(await active.getAttribute("src"), captures[i]);
     measured++;
   }
   assert.equal(await page.locator(".comparison button").count(), measured);

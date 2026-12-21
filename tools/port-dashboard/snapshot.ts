@@ -89,6 +89,16 @@ function readPairs(row: Row) {
 // T3 inlines PNGs in the thread. Keep the local milestone complete and include
 // the comparison pairs and supporting examples in the smaller thread copy.
 const threadCopy = Bun.argv.includes("--thread");
+const recovery = [
+  "interrupted-restore",
+  "recovery-confirm",
+  "recovery-complete",
+  "undo-after-reload",
+  "undo-complete",
+].map((name) => "native-crash/" + name + ".png");
+const dialogue = ["live", "live-reload", "completed", "reloaded", "expanded"].map(
+  (name) => "native-dialogue/" + name + ".png",
+);
 const examples = [
   "native-options/find-options.png",
   "native-options/find-options-reloaded.png",
@@ -105,6 +115,8 @@ const examples = [
   "native-pending/undo-after-reload.png",
 ];
 const dragExamples = [
+  "wrap-delete-manual",
+  "wrap-delete-switch",
   "grow-hold-901",
   "reopen-wide",
   "stacked-reopen",
@@ -120,12 +132,14 @@ function threadSelection(row: Row) {
         (pair) =>
           !large ||
           pair.kind === "replay" ||
-          /^(single-|native-hunks-|changes-hunks-|find$|replace$)/.test(pair.log),
+          /^(single-|lone-|late-|hover-|native-hunks-|changes-hunks-|find$|replace$)/.test(pair.log),
       )
       .flatMap((pair) => [pair.index, pair.target]),
   );
   const files = [
     ...examples,
+    ...recovery,
+    ...dialogue,
     ...dragExamples,
     "native-hunks/whole-lines-split.png",
     "reference/git/changes.png",
@@ -144,7 +158,23 @@ function threadSelection(row: Row) {
     captions: row.captions.filter((_, i) => keep.has(i)),
   };
 }
-const selection = integrated && threadCopy ? threadSelection(manager) : manager;
+// Follow-up checks may share a gallery. Keep the notes for the build that produced the images.
+function capturedReport(row: Row): Row {
+  const archive = logText(join(port, "reviews", row.commit), "manager.json");
+  if (!archive) return row;
+  const saved = JSON.parse(archive.replace(/^\uFEFF/, ""));
+  if (
+    saved.commit !== row.commit ||
+    saved.key !== "manager" ||
+    !Array.isArray(saved.screenshots) ||
+    saved.screenshots.length !== row.screenshots.length ||
+    !row.screenshots.every((url, i) => url === pathToFileURL(saved.screenshots[i]).href)
+  )
+    return row;
+  return { ...row, summary: saved.summary, gaps: saved.gaps, evidence: saved.evidence };
+}
+const captured = integrated ? capturedReport(manager) : manager;
+const selection = captured && integrated && threadCopy ? threadSelection(captured) : captured;
 const mapped =
   integrated && selection
     ? readPairs(manager).flatMap((pair) => {
@@ -172,6 +202,9 @@ function gallery(row: Row) {
     .filter((scene) => scene.referenceIndex >= 0)
     .map((scene) => [scene.index, scene.referenceIndex]);
   const initial =
+    (scenes.some((s) => s.region === "hover")
+      ? scenes.find((s) => s.log === "single-pending")?.index
+      : undefined) ??
     scenes.find((s) => s.log === "single-failed-detail")?.index ??
     scenes.find((s) => s.log === "group-expanded" && s.referenceIndex >= 0)?.index ??
     scenes.find((s) => s.log === "partial-expanded" && s.referenceIndex >= 0)?.index ??
@@ -287,13 +320,21 @@ function gitScores(root: string) {
 }
 function orbitComparison(row: Row, root: string) {
   const scenes = selectedScenes(row).filter((scene) => scene.referenceIndex >= 0);
+  const hoverRows: string[] = [];
   const measures = scenes.flatMap((scene) => {
     if (mapped.length && !mapped.some((pair) => pair.index === scene.index)) return [];
     const log = logText(root, scene.log + ".log");
     if (!log) return [];
+    // Earlier turns differ in these captures. Only the two button crops are comparable.
+    if (scene.region === "hover") {
+      hoverRows.push(
+        `<button data-slide="${scene.index}"><span>${escape(scene.title)}</span><strong>${measurement(log, "approve").count} px</strong><b>${measurement(log, "decline").count} px</b></button>`,
+      );
+      return [];
+    }
     return [{ ...scene, data: log, viewport: measurement(log, "viewport") }];
   });
-  if (mapped.length && measures.length + replays.length !== mapped.length)
+  if (mapped.length && measures.length + hoverRows.length + replays.length !== mapped.length)
     throw Error("Some measured scenes are missing from the catalog");
   if (!measures.length) return "";
   const workbench = measures.filter((scene) => !scene.region);
@@ -405,6 +446,22 @@ function orbitComparison(row: Row, root: string) {
     .map((scene) => scene.title + " " + measurement(scene.data, "chat").percent)
     .join(" · ");
   const restore = links(examples);
+  const recovered = links(recovery);
+  const replies = links(dialogue);
+  const pending = measures.find((s) => s.log === "single-pending" && s.data.includes("approvalCard"));
+  const approval = pending
+    ? `<div class="comparison readings"><h4>One-shot approval · full comparison</h4>
+    <div><span>Scene</span><span>Card</span><span>Chat</span><span>Viewport</span></div>
+    <button data-slide="${pending.index}"><span>${escape(pending.title)}</span><strong>${measurement(pending.data, "approvalCard").count} px</strong><span>${measurement(pending.data, "conversation").percent}</span><b>${pending.viewport.percent}</b></button>
+    <p>Card and composer · ${measurement(pending.data, "approvalAndComposer").count} differing pixels. Chat covers the full conversation.</p></div>`
+    : "";
+  const controls = hoverRows.length
+    ? `<div class="comparison readings hovers"><h4>Hover · controls only</h4>
+    <div><span>Scene</span><span>Approve</span><span>Decline</span></div>${hoverRows.join("")}</div><p>Earlier messages differ. Only the two buttons are scored on hover.</p>`
+    : "";
+  const ordered = table("single", "Ordered activity · 482 × 300", "Pixels", "Activity", false, (file) =>
+    /\/(lone|late)-/.test(file),
+  );
   const singles = table(
     "single",
     "Read and Edit · 482 × 300 activity",
@@ -413,14 +470,24 @@ function orbitComparison(row: Row, root: string) {
     false,
     (file) => /single-(read|edit)/.test(file),
   );
-  const failure = table("single", "Pending and failed tools", "Pixels", "Activity", false, (file) =>
-    /single-(pending|failed)/.test(file),
+  const failure = table(
+    "single",
+    pending ? "Failed tools" : "Pending and failed tools",
+    "Pixels",
+    "Activity",
+    false,
+    (file) => /single-failed/.test(file) || (!pending && file.endsWith("/single-pending.png")),
   );
   const late = replays.find((pair) => pair.log === "late-two-turn-replay");
   const lateNote = late
     ? `<p>After restart, lint output closes. The two-turn conversation differs by ${measurement(logText(root, late.log + ".log"), "conversation").percent}. Both captures are replicas.</p>`
     : "";
   const views = [
+    {
+      name: "Approval & order",
+      content: approval || controls || ordered ? `<div>${approval}${controls}</div>${ordered}` : "",
+      note: "",
+    },
     {
       name: "Single tools",
       content: singles ? singles + `<div>${failure}${lateNote}</div>` : "",
@@ -434,17 +501,26 @@ function orbitComparison(row: Row, root: string) {
         : "",
     },
     {
-      name: "Find & restore",
+      name: recovered ? "Recovery & replies" : "Find & restore",
       content:
         find +
+        (recovered
+          ? `<div class="examples"><h4>Interrupted after two writes · WebView2</h4>${recovered}</div>`
+          : "") +
+        (replies
+          ? `<div class="examples"><h4>Simulated Codex reply · WebView2</h4>${replies}</div>`
+          : "") +
         (restore
-          ? `<div class="examples"><h4>Find and interrupted restore · replica</h4>${restore}</div>`
+          ? `<div class="examples"><h4>${recovered ? "Resume from history · WebView2" : "Find and interrupted restore · replica"}</h4>${restore}</div>`
           : ""),
-      note: logText(root, "native-pending.log").includes("Confirmed 1 disk write, 2 additions")
-        ? "A stale sibling updates only the changed Find flag. Reload keeps workspace flags and clears the query. Restore lists one disk write and two additions to Undo. Forget excludes the independent revert."
-        : logText(root, "native-pending.log").includes("Explicit Forget")
-          ? "Forget excluded the independent revert. Resume and Undo after reload affected only README.md."
-          : "",
+      note:
+        recovered && logText(root, "native-crash.log").includes("All four files undone after reload")
+          ? "Recovery wrote the two remaining files and added the first two to Undo without rewriting them. Undo reverted all four after reload."
+          : logText(root, "native-pending.log").includes("Confirmed 1 disk write, 2 additions")
+            ? "A stale sibling updates only the changed Find flag. Reload keeps workspace flags and clears the query. Restore lists one disk write and two additions to Undo. Forget excludes the independent revert."
+            : logText(root, "native-pending.log").includes("Explicit Forget")
+              ? "Forget excluded the independent revert. Resume and Undo after reload affected only README.md."
+              : "",
     },
     {
       name: "Git diffs",
@@ -488,7 +564,7 @@ function orbitComparison(row: Row, root: string) {
     <div class="views">${views.map((view, i) => `<button data-view="${i}" aria-pressed="${i === 0}">${escape(view.name)}</button>`).join("")}</div>
     ${views.map((view, i) => `<div data-panel="${i}" ${i ? "hidden" : ""}><div class="grid measures">${view.content}</div>${view.note ? `<p>${escape(view.note)}</p>` : ""}</div>`).join("")}
     ${replayLinks.length ? `<p>Replica replays · viewport differences &nbsp; ${replayLinks.join(" &nbsp; · &nbsp; ")}</p>` : ""}
-    ${row.evidence.some((line) => /no model requests|no live model calls/i.test(line)) ? "<p>Provider activity was simulated. No live model calls.</p>" : ""}</section>`;
+    ${[...row.evidence, ...row.gaps].some((line) => /no model requests|no live model calls/i.test(line)) ? "<p>Provider activity was simulated. No live model calls.</p>" : ""}</section>`;
 }
 function checks(root: string) {
   const log = logText(root, "verify.log");
@@ -507,7 +583,7 @@ function checks(root: string) {
     "Page errors []",
   ].every((text) => native.includes(text));
   const nativeNote = clean
-    ? "WebView2 recorded no page errors in the restore, Find and Git checks."
+    ? "WebView2 recorded no page errors during the native hunk checks."
     : native && /Native exception|Startup errors before interaction \[[^\]]+/.test(native)
       ? "The WebView2 log reports an exception."
       : "";
@@ -515,20 +591,22 @@ function checks(root: string) {
     ? readdirSync(root, { withFileTypes: true }).filter(
         (entry) =>
           entry.isDirectory() &&
-          !entry.name.startsWith("native-") &&
           (existsSync(join(root, entry.name, "run.log")) || existsSync(join(root, entry.name + ".log"))),
       ).length
     : 0;
   return { tests, nativeNote, scenarioCount };
 }
 function combinedReview(row: Row) {
+  const blocked =
+    /monthly spend(ing)? limit/i.test(row.summary) &&
+    /no verdict|before producing a verdict/i.test([row.summary, ...row.gaps].join(" "));
   const judges = review
     .filter((r) => r.key !== "theme")
     .map((r) => {
       const current = r.commit.startsWith(revision!);
       const history = [...r.reviewHistory, r.prior];
       if (!current && r.reported) history.unshift(`${r.commit} · ${r.status} · ${r.gaps.length} gaps`);
-      return `<div><b>${title(r)}</b> · <span class="${current ? r.tone : "review"}">${current ? escape(r.status) + " · " + r.gaps.length + " gaps" : "Pending"}</span>${history
+      return `<div><b>${title(r)}</b> · <span class="${current ? r.tone : blocked ? "blocked" : "review"}">${current ? escape(r.status) + " · " + r.gaps.length + " gaps" : blocked ? "Blocked · No verdict" : "Pending"}</span>${history
         .filter(Boolean)
         .map((label) => `<br><small>${escape(label)}</small>`)
         .join("")}</div>`;
@@ -550,7 +628,7 @@ function combinedReview(row: Row) {
     .split(/(?<=[.!?])\s+/)
     .filter(
       (sentence) =>
-        !/\b(Opus|Fable|judges|verdicts|reviews|both rated|separate .*follow-up)\b/i.test(sentence),
+        !/\b(Opus|Fable|judges|verdicts?|reviews|both rated|separate .*follow-up)\b/i.test(sentence),
     )
     .join(" ");
   const shortcut = logText(root, "screenshots.log").match(
@@ -605,6 +683,7 @@ function combinedReview(row: Row) {
       ${timing}</details>`
         : ""
     }
+    ${blocked ? "<p>Claude’s monthly spending limit stopped both review attempts before either judge issued a verdict.</p>" : ""}
     <div class="grid judges">${judges}</div></section>
     ${gallery(row)}
     <small>${threadCopy ? "Full selection · " : ""}${counts}${scenarioCount ? " · " + scenarioCount + " scenario logs" : ""}</small>
@@ -649,6 +728,7 @@ i{height:6px;flex:1;background:currentColor;border-radius:4px}
 .comparison{margin-top:8px}.comparison button{display:grid;align-items:center;gap:12px;grid-template-columns:125px 1fr 48px;text-align:left;background:none;color:inherit;width:100%;height:28px;padding:0 6px;border:none;border-radius:var(--radius);cursor:pointer;font:inherit}
 .comparison button:hover,.comparison button[aria-pressed=true]{background:var(--secondary)}.comparison b{text-align:right;font-variant-numeric:tabular-nums}.track{background:var(--border);border-radius:4px}.track i{display:block;color:var(--info)}
 .measures{row-gap:8px}.comparison h4{margin:0 0 6px;font-weight:600}
+.readings.hovers button,.readings.hovers>div{grid-template-columns:minmax(0,2.4fr) repeat(2,minmax(0,1fr))}
 .scores{border-collapse:collapse;font:12px/1.5 var(--font-sans);font-variant-numeric:tabular-nums}.scores :is(th,td){text-align:right;padding:2px;border-bottom:1px solid var(--border)}.scores :is(td,th):first-child{text-align:left}
 .views{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0 4px}
 .views button,.examples button{cursor:pointer;color:inherit;background:transparent;border:0;border-radius:var(--radius);padding:5px 8px;font:inherit}

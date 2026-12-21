@@ -134,10 +134,21 @@ function entry(row) {
   const main = board.rows.find((r) => r.key === "manager");
   const pending =
     judge && main?.commit && main.tone === "review" && !row.commit.startsWith(main.commit.slice(0, 7));
+  const blocked =
+    pending &&
+    /monthly spend(ing)? limit/i.test(main.summary) &&
+    /no verdict|before producing a verdict/i.test([main.summary, ...main.gaps].join(" "));
   button.append(
     node("span", "title", row.title),
-    pending ? node("span", "state review", main.commit.slice(0, 7) + " · Pending") : state(row),
+    pending
+      ? node(
+          "span",
+          blocked ? "state blocked" : "state review",
+          main.commit.slice(0, 7) + (blocked ? " · Blocked" : " · Pending"),
+        )
+      : state(row),
   );
+  if (blocked) button.append(node("small", "", "No verdict · Claude monthly spending limit"));
   if (row.reported && judge) {
     const meta = [
       row.isBaseline ? "Baseline " + row.commit : row.commit,

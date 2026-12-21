@@ -6,10 +6,33 @@ type Comparison = {
   log: string;
   reference: string;
   referenceLabel: string;
-  region?: "activity" | "transcript" | "editor" | "group" | "single";
+  region?: "activity" | "transcript" | "editor" | "group" | "single" | "hover";
   widget?: "find" | "replace";
 };
 export const comparisons: Comparison[] = [
+  ...[
+    ["lone-wait", "Failure waiting"],
+    ["lone-open", "Failure open"],
+    ["lone-failed", "Failure done"],
+    ["late-answer", "Late answer"],
+    ["late-wait", "Late waiting"],
+    ["late-finished", "Late finished"],
+    ["late-open", "Late expanded"],
+    ["hover-Approve", "Hover Approve"],
+    ["hover-Decline", "Hover Decline"],
+  ].map(([log, title]): Comparison => {
+    const hover = log.startsWith("hover-");
+    const label = hover ? title + " · controls only" : "Ordered activity · " + title;
+    return {
+      region: hover ? "hover" : "single",
+      title,
+      log,
+      file: "chat-demo/" + log + ".png",
+      label: label + " (simulated)",
+      reference: "2a0536b/" + log + ".png",
+      referenceLabel: label,
+    };
+  }),
   ...[
     ["read-running", "Read running"],
     ["read-live-open", "Read live detail"],
@@ -24,7 +47,7 @@ export const comparisons: Comparison[] = [
     ["edit-expanded", "Edit expanded"],
     ["edit-detail", "Edit detail"],
     ["edit-closed", "Edit closed"],
-    ["pending", "Pending"],
+    ["pending", "Pending approval"],
     ["failed-wait", "Failure waiting"],
     ["failed", "Failed"],
     ["failed-open", "Failure open"],
@@ -246,6 +269,18 @@ const labels: Record<string, string> = {
   "chat-demo/late-replay-open.png": "Reopened lint output · unscored",
   "review/interrupted-restore.png": "Interrupted restore",
   "review/resume-history.png": "Resume restore from Turn history",
+  "native-crash/interrupted-restore.png": "Restore interrupted after two writes",
+  "native-crash/recovery-confirm.png": "Confirm two writes and two additions to Undo",
+  "native-crash/recovery-complete.png": "Recovery complete across four files",
+  "native-crash/undo-after-reload.png": "Confirm Undo after recovery and reload",
+  "native-crash/undo-complete.png": "Undo complete across four files",
+  "native-dialogue/live.png": "Live reply and commentary",
+  "native-dialogue/live-reload.png": "Live reply after reload",
+  "native-dialogue/completed.png": "Completed reply",
+  "native-dialogue/reloaded.png": "Completed reply after reload",
+  "native-dialogue/expanded.png": "Expanded activity after reload",
+  "native-hunks/wrap-delete-manual.png": "Wrapped deletion · manual scroll",
+  "native-hunks/wrap-delete-switch.png": "Wrapped deletion · selection change",
   "native-pending/interrupted-restore.png": "Interrupted restore",
   "native-pending/pending-batch.png": "Pending restore across files",
   "native-pending/forget-attempt.png": "Forget attempt and keep an independent revert",
