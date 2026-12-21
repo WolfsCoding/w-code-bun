@@ -20,7 +20,7 @@ import {
 } from "./model";
 import { editKey, home, replace, type Change } from "./commands";
 import { FindBar, findKeys, type FindOption } from "./find";
-import { findSeed, initialSearch, useMatches, type Search } from "./search";
+import { FindSession, findSeed, initialSearch, useMatches, type Search } from "./search";
 import { replaceMatches } from "./replacement";
 import { selectionScope, useFindScope } from "./findScope";
 import { FindSpace } from "./findSpace";
@@ -30,7 +30,7 @@ import { useLanguage, LanguageHint, projectChanged } from "./language/useLanguag
 import "./editor.css";
 
 export type { ViewState };
-export { detectIndentation };
+export { detectIndentation, FindSession };
 export type EditorProps = {
   path: string;
   value: string;
@@ -41,6 +41,8 @@ export type EditorProps = {
   fontSize: number;
   wordWrap: boolean;
   viewId?: string;
+  /** Supply a group-owned session if the editor unmounts while a file loads. */
+  findSession?: FindSession;
   initialView?: ViewState;
   onViewChange?: (view: ViewState) => void;
   active?: boolean;
@@ -66,7 +68,11 @@ export function runEditorAction(id: string) {
 }
 
 export function Editor(props: EditorProps) {
-  return <EditorView key={JSON.stringify([props.viewId, props.path])} {...props} />;
+  const session = useMemo(
+    () => props.findSession ?? new FindSession(),
+    [props.findSession, props.viewId],
+  );
+  return <EditorView key={JSON.stringify([props.viewId, props.path])} {...props} session={session} />;
 }
 
 function read(input: HTMLTextAreaElement): Selection {
@@ -76,7 +82,8 @@ function read(input: HTMLTextAreaElement): Selection {
     backward: input.selectionDirection === "backward",
   };
 }
-function EditorView(props: EditorProps) {
+function EditorView(props: EditorProps & { session: FindSession }) {
+  const { session } = props;
   const { path, value, viewId = "", active = true, fontSize, theme, wordWrap } = props;
   const [buffer] = useState(() => {
     let model = buffers.get(path);
@@ -91,7 +98,7 @@ function EditorView(props: EditorProps) {
   );
   const [text, setText] = useState(buffer.text);
   const [selection, setSelection] = useState<Selection>(initial);
-  const [findSpace] = useState(() => new FindSpace());
+  const [findSpace] = useState(() => new FindSpace(session));
   const [viewport, setViewport] = useState({
     top: initial.top,
     left: initial.left,
@@ -99,8 +106,12 @@ function EditorView(props: EditorProps) {
     height: 0,
     inset: 0,
   });
-  const [search, setSearch] = useState<Search | null>(null);
-  const lastQuery = useRef("");
+  const [search, setSearch] = useState<Search | null>(() => (session.visible ? session.last : null));
+  const [focusOnOpen, setFocusOnOpen] = useState(false);
+  useLayoutEffect(() => {
+    session.visible = !!search && search.mode !== "goto";
+    if (search && search.mode !== "goto") session.last = search;
+  }, [search, session]);
   const input = useRef<HTMLTextAreaElement>(null);
   const language = useLanguage(path, text, buffers, input);
   const { list, suggest, problems, hint } = language;
@@ -118,7 +129,9 @@ function EditorView(props: EditorProps) {
   const { scope, setScope } = useFindScope(text);
   const { matches, preview, error, busy } = useMatches(text, search, scope);
   const [replacementError, setReplacementError] = useState<string>();
-  const requestedStart = useRef<{ text: string; offset: number } | null>(null);
+  const requestedStart = useRef<
+    { text: string; offset: number } | { text: string; step: 1 | -1 } | null
+  >(null);
   const [queue, setQueue] = useState<{
     search: Search;
     text: string;
@@ -177,18 +190,6 @@ function EditorView(props: EditorProps) {
 
   useLayoutEffect(() => {
     const node = input.current!;
-    const widget = node.parentElement!.querySelector<HTMLElement>(".we-find");
-    const layout = () => measure(findSpace.layout(node, widget, starts, !!search?.query));
-    layout();
-    const observer = new ResizeObserver(layout);
-    observer.observe(node);
-    observer.observe(node.parentElement!);
-    if (widget) observer.observe(widget);
-    return () => observer.disconnect();
-  }, [search?.mode, error, replacementError, lineHeight]);
-
-  useLayoutEffect(() => {
-    const node = input.current!;
     if (active) focus();
     select(initial, null);
     node.scrollTop = initial.top;
@@ -209,6 +210,18 @@ function EditorView(props: EditorProps) {
       node.removeEventListener("selectionchange", sync);
     };
   }, []);
+  // Restore the file's logical scroll above before applying a group widget.
+  useLayoutEffect(() => {
+    const node = input.current!;
+    const widget = node.parentElement!.querySelector<HTMLElement>(".we-find");
+    const layout = () => measure(findSpace.layout(node, widget, starts, !!search?.query));
+    layout();
+    const observer = new ResizeObserver(layout);
+    observer.observe(node);
+    observer.observe(node.parentElement!);
+    if (widget) observer.observe(widget);
+    return () => observer.disconnect();
+  }, [search?.mode, error, replacementError, lineHeight]);
   useLayoutEffect(() => {
     if (value !== callback.current.value && value !== buffer.value)
       show(buffer.reload(value, read(input.current!)), false);
@@ -264,9 +277,10 @@ function EditorView(props: EditorProps) {
   }, [pending, viewport, selection, starts]);
 
   function open(mode: Search["mode"]) {
+    setFocusOnOpen(true);
     if (mode === "goto") setScope();
     const query =
-      mode === "goto" ? "" : findSeed(text, read(input.current!), mode === "find") || lastQuery.current;
+      mode === "goto" ? "" : findSeed(text, read(input.current!), mode === "find") || session.last.query;
     setReplacementError(undefined);
     requestedStart.current = null;
     setSearch(
@@ -278,7 +292,6 @@ function EditorView(props: EditorProps) {
       input.current?.parentElement?.querySelector<HTMLInputElement>('[role="dialog"] input')?.select();
   }
   function dismiss() {
-    if (search && search.mode !== "goto") lastQuery.current = search.query;
     requestedStart.current = null;
     setScope();
     setSearch(null);
@@ -328,8 +341,7 @@ function EditorView(props: EditorProps) {
   // Capture once for the textarea, the Find and Replace fields, and their buttons.
   function findShortcut(e: KeyboardEvent) {
     if (
-      !search ||
-      search.mode === "goto" ||
+      search?.mode === "goto" ||
       e.ctrlKey ||
       e.metaKey ||
       e.nativeEvent.isComposing ||
@@ -339,10 +351,20 @@ function EditorView(props: EditorProps) {
     if (!e.altKey && e.key === "F3") {
       e.preventDefault();
       e.stopPropagation();
-      move(e.shiftKey ? -1 : 1);
+      const step = e.shiftKey ? -1 : 1;
+      if (search) move(step);
+      else {
+        const range = read(input.current!);
+        const query = session.last.query || findSeed(text, range, true);
+        setFocusOnOpen(false);
+        setReplacementError(undefined);
+        // Wait for this file's matches, including asynchronous regex results.
+        requestedStart.current = { text, step };
+        setSearch({ ...session.last, mode: "find", query });
+      }
       return;
     }
-    if (!e.altKey || e.shiftKey) return;
+    if (!search || !e.altKey || e.shiftKey) return;
     const option = findKeys[e.key.toLowerCase()];
     if (!option) return;
     e.preventDefault();
@@ -372,6 +394,10 @@ function EditorView(props: EditorProps) {
     requestedStart.current = null;
     let current = index;
     if (start?.text === text && matches.length) {
+      if ("step" in start) {
+        move(start.step);
+        return;
+      }
       current = Math.max(
         0,
         matches.findIndex((m) => m.start >= start.offset),
@@ -587,7 +613,7 @@ function EditorView(props: EditorProps) {
         className="we-input"
         aria-label={"Code editor, " + path}
         aria-description="Use Ctrl+M to toggle Tab focus navigation."
-        aria-keyshortcuts="Control+S Control+F Control+G Control+M Control+Space F8"
+        aria-keyshortcuts="Control+S Control+F Control+G Control+M Control+Space F3 Shift+F3 F8"
         aria-invalid={problems.length > 0}
         spellCheck={false}
         autoCorrect="off"
@@ -668,7 +694,7 @@ function EditorView(props: EditorProps) {
       )}
       {search && (
         <FindBar
-          {...{ search, move, busy }}
+          {...{ search, move, busy, focusOnOpen }}
           toggle={toggleFind}
           scoped={!!scope}
           canScope={selection.end - selection.start > Number(text[selection.end - 1] === "\n")}

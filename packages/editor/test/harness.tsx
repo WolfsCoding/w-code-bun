@@ -1,6 +1,13 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Editor, closeFile, getEditorIndentation, revealLine, runEditorAction } from "../index";
+import {
+  Editor,
+  FindSession,
+  closeFile,
+  getEditorIndentation,
+  revealLine,
+  runEditorAction,
+} from "../index";
 
 const initial: Record<string, string> = {
   "/src/search.ts":
@@ -22,7 +29,11 @@ function App() {
   const [disk, setDisk] = useState(initial);
   const [log, setLog] = useState({ text: "", saves: 0, cursor: "" });
   const [wrap, setWrap] = useState(false);
-  const [view, setView] = useState("a");
+  const [view, setView] = useState<"a" | "b">("a");
+  // Loading an uncached tab can unmount Editor while its group survives.
+  const [sessions] = useState(() =>
+    location.hash === "#group" ? { a: new FindSession(), b: new FindSession() } : undefined,
+  );
   return (
     <>
       {Object.keys(initial).map((file) => (
@@ -64,6 +75,8 @@ function App() {
       <output id="indentation">{getEditorIndentation(path, disk[path]).label}</output>
       <div id="frame" style={{ width: 800, height: 400 }}>
         <Editor
+          key={sessions ? path : undefined}
+          findSession={sessions?.[view]}
           path={path}
           viewId={view}
           value={disk[path]!}

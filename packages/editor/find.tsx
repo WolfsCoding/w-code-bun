@@ -38,8 +38,10 @@ export function FindBar({
   scoped,
   canScope,
   toggle,
+  focusOnOpen,
 }: {
   search: Search;
+  focusOnOpen: boolean;
   update: (s: Search) => void;
   close: () => void;
   move: (step: number) => void;
@@ -64,6 +66,7 @@ export function FindBar({
     if (!busy) lastResult.current = status;
   }, [busy, status]);
   useLayoutEffect(() => {
+    if (!focusOnOpen) return;
     const target = expanded && search.query ? replacement : field;
     target.current?.select();
   }, [go]);
@@ -158,7 +161,7 @@ export function FindBar({
               </button>
             </div>
             <span role="status" aria-busy={!!busy}>
-              {busy ? lastResult.current || "…" : status || (error || !search.query ? "" : "No results")}
+              {busy ? lastResult.current || "…" : status || (error ? "" : "No results")}
             </span>
             <button title="Previous match (Shift+Enter)" disabled={!count} onClick={() => move(-1)}>
               <ArrowUp />

@@ -1,4 +1,5 @@
 import { positionBounds } from "./source";
+import type { FindSession } from "./search";
 
 // W Code constructs its first view zone at the collapsed Find height, even
 // for Ctrl+H. The extra Replace row is measured after revealing the widget.
@@ -9,15 +10,15 @@ const initialHeight = 33;
 export class FindSpace {
   height = 0;
   private inset = 0;
-  private firstOpen = true;
+  constructor(private readonly session: FindSession) {}
 
   layout(node: HTMLTextAreaElement, widget: HTMLElement | null, starts: number[], seeded: boolean) {
     const bar = widget?.getBoundingClientRect();
     this.height = bar ? Math.ceil(bar.height) : 0;
-    if (!bar || !this.firstOpen) return 0;
+    if (!bar || this.session.opened) return 0;
     // Closing destroys the initial zone. Reopens, match navigation, and
     // changes to the widget height all keep the current text anchored.
-    this.firstOpen = false;
+    this.session.opened = true;
     // An empty Find field (including a multiline selection) opens in place.
     if (!seeded) return 0;
     const start = positionBounds(node, starts, node.selectionStart);

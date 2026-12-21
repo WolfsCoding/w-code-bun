@@ -507,6 +507,153 @@ test("F3 and Shift+F3 navigate from the Find field without scrolling visible mat
   await checkFindSpace();
 });
 
+const setRange = (start: number, end = start) =>
+  input().evaluate(
+    (node: HTMLTextAreaElement, range) => node.setSelectionRange(range[0], range[1]),
+    [start, end],
+  );
+const editorFocused = () => input().evaluate((node) => document.activeElement === node);
+
+for (const key of ["F3", "Shift+F3"]) {
+  for (const seed of ["word", "selection", "empty"]) {
+    test(key + " with Find closed seeds from " + seed + " and retains editor focus", async () => {
+      // Orbit's widget begins 149px after the first glyph (x545 vs x396).
+      await page.locator("#frame").evaluate((n) => (n.style.width = "661px"));
+      if (seed === "empty") await press("End");
+      else if (seed === "selection") await setRange(14, 21);
+      else await setRange(15);
+      await press(key);
+      expect(await find().inputValue()).toBe(seed === "empty" ? "" : "Project");
+      expect(await editorFocused()).toBe(true);
+      await checkFindSpace(seed === "selection" ? 33 : 0);
+      if (seed === "empty") {
+        await count("No results");
+        expect(await cursor()).toBe("1:42");
+      } else {
+        const starts = [...(await content()).matchAll(/project/gi)].map((m) => m.index);
+        const match = key === "F3" ? 1 : starts.length - 1;
+        await count(match + 1 + " of " + starts.length);
+        expect(await input().evaluate((node: HTMLTextAreaElement) => node.selectionStart)).toBe(
+          starts[match],
+        );
+        await press(key === "F3" ? "Shift+F3" : "F3");
+        expect(await selection()).toBe("Project");
+      }
+    });
+  }
+  test(key + " reuses a previous query before a different selection and across tabs", async () => {
+    await press("Control+f");
+    await find().fill("query");
+    await count("1 of 2");
+    await press("Escape");
+    await press(key);
+    await count("2 of 2");
+    expect(await editorFocused()).toBe(true);
+    await press("Escape");
+    await setRange(14, 21);
+    await press(key);
+    expect(await find().inputValue()).toBe("query");
+    expect(await selection()).toBe("query");
+    await count(key === "F3" ? "1 of 2" : "2 of 2");
+    await press("Escape");
+    await page.click("#project");
+    await press(key);
+    await count("No results");
+    expect(await editorFocused()).toBe(true);
+    expect(await find().inputValue()).toBe("query");
+    expect(await cursor()).toBe("1:1");
+    await press("Escape");
+    await setRange(17, 24);
+    await press("Control+f");
+    expect(await find().inputValue()).toBe("Project");
+    await press("Escape");
+    await page.click("#search");
+    await press("Control+Home");
+    await press(key);
+    expect(await find().inputValue()).toBe("Project");
+    expect((await selection()).toLowerCase()).toBe("project");
+  });
+}
+
+test("closed Find restores regex flags and waits for fresh worker matches", async () => {
+  await press("Control+f");
+  await find().fill("qu.ry");
+  await regex().click();
+  await count("1 of 2");
+  await press("Escape");
+  await press("F3");
+  await count("2 of 2");
+  expect(await selection()).toBe("query");
+  expect(await editorFocused()).toBe(true);
+  expect(await regex().getAttribute("aria-pressed")).toBe("true");
+  await press("Escape");
+  await press("Shift+F3");
+  await count("1 of 2");
+});
+
+test("group sessions retain closed Find through remounts without crossing into other groups", async () => {
+  await page.goto(server.url.href + "#group");
+  await page.reload();
+  await input().waitFor();
+  await press("Control+f");
+  await find().fill("query");
+  await press("Escape");
+  await page.click("#project");
+  await press("F3");
+  expect(await find().inputValue()).toBe("query");
+  await count("No results");
+  await page.click("#view");
+  expect(await find().count()).toBe(0);
+  await press("F3");
+  expect(await find().inputValue()).toBe("export");
+  await page.click("#view");
+  expect(await find().inputValue()).toBe("query");
+  expect(await editorFocused()).toBe(true);
+  await page.click("#search");
+  await press("F3");
+  await count("2 of 2");
+});
+
+test("group tabs share an open Find and consume the initial 33px exception only once", async () => {
+  await page.locator("#frame").evaluate((n) => (n.style.width = "663px"));
+  await setRange(24, 28);
+  await press("Control+f");
+  await checkFindSpace(33);
+  await page.click("#project");
+  await count("No results");
+  expect(await find().inputValue()).toBe("from");
+  expect(await editorFocused()).toBe(true);
+  await checkFindSpace();
+  await press("Escape");
+  await setRange(17, 24);
+  await press("Control+h");
+  expect(await find().inputValue()).toBe("Project");
+  await checkFindSpace();
+  await press("Escape");
+  await page.click("#search");
+  expect(await find().count()).toBe(0);
+  await press("Control+f");
+  expect(await find().inputValue()).toBe("from");
+  await checkFindSpace();
+});
+
+test("an unseeded multiline first open consumes the exception and prior queries survive multiline selections", async () => {
+  await page.locator("#frame").evaluate((n) => (n.style.width = "663px"));
+  await setRange(0, 43);
+  await press("Control+f");
+  expect(await find().inputValue()).toBe("");
+  await checkFindSpace();
+  await press("Escape");
+  await setRange(24, 28);
+  await press("Control+f");
+  await checkFindSpace();
+  await press("Escape");
+  await setRange(0, 42);
+  await press("Control+f");
+  expect(await find().inputValue()).toBe("from");
+  await checkFindSpace();
+});
+
 test("Find lets the user scroll the gap in and out on a single line", async () => {
   await openReplace("left" + " ".repeat(60) + "target");
   expect(await find().inputValue()).toBe("");

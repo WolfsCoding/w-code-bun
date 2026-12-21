@@ -21,6 +21,14 @@ export const initialSearch: Search = {
   preserveCase: false,
 };
 
+// An editor group reuses one Find controller when the active file changes.
+// Matches, pending navigation, and selection scope still belong to the file.
+export class FindSession {
+  opened = false;
+  visible = false;
+  last = initialSearch;
+}
+
 type Range = [number, number] | undefined;
 export type Match = Selection & { captures?: Range[]; groups?: Record<string, Range> };
 type Result = { matches: Match[]; error?: string; busy?: boolean; preview?: Selection[] };
