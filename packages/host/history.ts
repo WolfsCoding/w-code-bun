@@ -28,6 +28,9 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     CREATE TABLE IF NOT EXISTS restoredFiles(
       scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,path TEXT NOT NULL,
       PRIMARY KEY(scope,thread,id,path));
+    CREATE TABLE IF NOT EXISTS checkpointModes(
+      scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,path TEXT NOT NULL,createMode INTEGER NOT NULL,
+      PRIMARY KEY(scope,thread,id,path));
   `);
   const pending = db.query<Row, [string]>(
     "SELECT * FROM turns WHERE scope=? AND pending=1 ORDER BY started,rowid",
@@ -37,6 +40,11 @@ export function history(db: Database, scope: string, workspace: Workspace) {
   const recordSession = db.query("UPDATE turns SET session=? WHERE scope=? AND thread=? AND id=?");
   const finish = db.query("UPDATE turns SET status=?,coverage=? WHERE scope=? AND thread=? AND id=?");
   const writeFile = db.query("INSERT INTO turnChanges VALUES(?,?,?,?,?,?,?)");
+  const writeMode = db.query("INSERT INTO checkpointModes VALUES(?,?,?,?,?)");
+  function recordChange(thread: string, id: string, file: TurnChange) {
+    writeFile.run(scope, thread, id, file.path, file.before, file.after, file.version);
+    if (file.createMode != null) writeMode.run(scope, thread, id, file.path, file.createMode & 0o777);
+  }
   const markRestored = db.query("INSERT OR IGNORE INTO restoredFiles VALUES(?,?,?,?)");
   const unmark = db.query("DELETE FROM restoredFiles WHERE scope=? AND thread=? AND id=? AND path=?");
   function turnChanges(thread: string, id: string): TurnChange[] {
@@ -50,7 +58,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     );
     const rows = db
       .query<TurnChange, [string, string, string]>(
-        "SELECT path,before,after,version FROM turnChanges WHERE scope=? AND thread=? AND id=? ORDER BY path",
+        "SELECT path,before,after,version,createMode FROM turnChanges LEFT JOIN checkpointModes USING(scope,thread,id,path) WHERE scope=? AND thread=? AND id=? ORDER BY path",
       )
       .all(scope, thread, id);
     for (const row of rows) if (restored.has(row.path)) row.restored = true;
@@ -95,8 +103,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       );
       db.transaction(() => {
         if (!clearBaseline.run(scope, row.thread, row.id).changes) return;
-        for (const f of review.files)
-          writeFile.run(scope, row.thread, row.id, f.path, f.before, f.after, f.version);
+        for (const f of review.files) recordChange(row.thread, row.id, f);
         finish.run(
           "interrupted",
           "Compared at next workspace open. " + review.coverage,
@@ -116,7 +123,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       coverage: string,
       files: TurnChange[],
     ) => {
-      for (const f of files) writeFile.run(scope, thread, id, f.path, f.before, f.after, f.version);
+      for (const f of files) recordChange(thread, id, f);
       append(thread, id, event);
       finish.run(status, coverage, scope, thread, id);
     },

@@ -2,7 +2,7 @@ import type { Workspace } from "../workspace";
 import type { TurnChange } from "../protocol";
 
 export type Snapshot = {
-  files: Map<string, { text: string; version: string }>;
+  files: Map<string, { text: string; version: string; mode?: number }>;
   paths: Set<string>;
   incomplete: boolean;
 };
@@ -58,7 +58,7 @@ export async function snapshot(
       continue;
     }
     try {
-      const file = await workspace.read(path);
+      const file = await workspace.readCheckpoint(path);
       bytes += Buffer.byteLength(file.text);
       files.set(path, file);
     } catch (error) {
@@ -85,6 +85,7 @@ export function changes(before: Snapshot, after: Snapshot) {
       path,
       before: old?.text ?? null,
       after: next?.text ?? null,
+      createMode: !old || !next ? (old ?? next)?.mode : undefined,
       version: next?.version ?? null,
     });
   }

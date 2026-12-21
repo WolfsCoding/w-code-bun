@@ -109,11 +109,17 @@ export class Workspace {
     return { text: decode(bytes), version: versionOf(bytes) };
   }
 
+  async readCheckpoint(path: string) {
+    const file = await this.read(path);
+    if (process.platform === "win32") return file;
+    return { ...file, mode: lstatSync(this.target(path)).mode & 0o777 };
+  }
+
   async save(path: string, text: string, version: string | null) {
     return this.saveNow(path, text, version);
   }
 
-  private saveNow(path: string, text: string, version: string | null) {
+  private saveNow(path: string, text: string, version: string | null, createMode?: number | null) {
     if (typeof text !== "string" || text.includes("\0")) throw new Error("Expected text");
     if (Buffer.byteLength(text) > MAX_BYTES) throw new Error("File too large (1 MiB maximum)");
     const bytes = Buffer.from(text);
@@ -122,7 +128,8 @@ export class Workspace {
     // Keep comparison and publication synchronous so concurrent editor saves serialize.
     if (version === null) {
       if (stat) throw new Error("Conflict: file already exists");
-      writeFileSync(file, bytes, { flag: "wx" });
+      const mode = process.platform !== "win32" && createMode != null ? createMode & 0o777 : 0o666;
+      writeFileSync(file, bytes, { flag: "wx", mode });
     } else {
       if (!stat?.isFile() || stat.size > MAX_BYTES) throw new Error("Conflict: file missing or changed");
       const temp = join(dirname(file), "." + crypto.randomUUID() + ".tmp");
@@ -142,9 +149,14 @@ export class Workspace {
 
   restoreCheckpoint(rows: TurnChange[], target: "before" | "after") {
     const source = target === "before" ? "after" : "before";
-    const inspect = (path: string) => {
+    const inspect = ({ path, createMode }: TurnChange) => {
       const file = this.target(path);
       const stat = lstatSync(file, { throwIfNoEntry: false });
+      if (stat && process.platform !== "win32" && createMode != null) {
+        const mode = stat.mode & 0o777;
+        if (mode !== createMode && mode !== (createMode & ~process.umask()))
+          throw Error("Conflict: " + path + " permissions changed on disk");
+      }
       return { file, text: stat ? decode(readFileSync(file)) : null };
     };
     const publish = (row: TurnChange, side: "before" | "after") => {
@@ -152,11 +164,16 @@ export class Workspace {
       const text = row[side];
       if (text === null) {
         if (previous === null) throw Error("Missing checkpoint contents");
-        const { file, text } = inspect(row.path);
+        const { file, text } = inspect(row);
         if (text !== previous) throw Error("Conflict: " + row.path + " changed on disk");
         unlinkSync(file);
       } else {
-        this.saveNow(row.path, text, previous === null ? null : versionOf(Buffer.from(previous)));
+        this.saveNow(
+          row.path,
+          text,
+          previous === null ? null : versionOf(Buffer.from(previous)),
+          row.createMode,
+        );
       }
     };
     // No await between preflight and publication. Recheck each path at publication in
@@ -164,7 +181,7 @@ export class Workspace {
     // A previous attempt can reach disk before its SQLite marks commit. Adopt
     // exact target matches without rewriting them or including them in rollback.
     const pending = rows.filter((row) => {
-      const { text } = inspect(row.path);
+      const { text } = inspect(row);
       if (text === row[target]) return false;
       if (text !== row[source]) throw Error("Conflict: " + row.path + " changed on disk");
       return true;

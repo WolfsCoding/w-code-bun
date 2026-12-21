@@ -151,6 +151,33 @@ test("checkpoints respect ignore rules, retain dirty baselines and reject stale 
   expect(() => restoreOne(path)).toThrow("Conflict");
   expect((await workspace.read(path)).text).toBe("newer changes");
 });
+test("recreation retains ordinary file permissions through restore, undo and restart", async () => {
+  const path = "run.sh";
+  const file = join(project.root, path);
+  const script = "#!/bin/sh\nexit 0\n";
+  const uploaded = { text: script, version: "fixture", mode: 0o4700 };
+  const absent = { files: new Map(), paths: new Set<string>(), incomplete: false };
+  const present = { files: new Map([[path, uploaded]]), paths: new Set([path]), incomplete: false };
+  const deleted = changes(present, absent);
+  const log = history(db, project.root, workspace);
+  log.start(job).finish({ type: "end", value: "" }, "completed", deleted.coverage, deleted.files);
+  db.close();
+  db = new Database(project.database);
+  const reopened = history(db, project.root, workspace);
+  expect(reopened.turnChanges(job.id, "turn-1")[0].createMode).toBe(0o700);
+  reopened.restoreCheckpoint(job.id, "turn-1", path, "before");
+  expect(await Bun.file(file).text()).toBe(script);
+  if (process.platform !== "win32") expect((await Bun.file(file).stat()).mode & 0o7777).toBe(0o700);
+  const created = changes(absent, present);
+  reopened
+    .start({ ...job, turnId: "turn-2" })
+    .finish({ type: "end", value: "" }, "completed", created.coverage, created.files);
+  reopened.restoreCheckpoint(job.id, "turn-2", path, "before");
+  expect(await Bun.file(file).exists()).toBeFalse();
+  reopened.restoreCheckpoint(job.id, "turn-2", path, "after");
+  expect(await Bun.file(file).text()).toBe(script);
+  if (process.platform !== "win32") expect((await Bun.file(file).stat()).mode & 0o7777).toBe(0o700);
+});
 test("retries a partially written checkpoint and undo after reopening without rewriting completed files", async () => {
   const file = join(project.root, "src/project.ts");
   const pending = join(project.root, "src/search.ts");

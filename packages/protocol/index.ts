@@ -191,6 +191,8 @@ export type TurnSummary = {
 export type TurnEvent = { sequence: number; time: number; event: WireEvent };
 export type TurnChange = {
   path: string;
+  /** Ordinary POSIX permission bits for a file absent on one side of the change. */
+  createMode?: number | null;
   restored?: boolean;
   before: string | null;
   after: string | null;
