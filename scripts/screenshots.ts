@@ -125,9 +125,24 @@ try {
   await page.locator(".we-source").getByText("interface", { exact: true }).first().waitFor();
   if (native) await screenshot("explorer");
   if (native) {
-    // The initial WebView2 preload can run before CDP attaches. Observe a full startup too.
-    await page.reload({ waitUntil: "domcontentloaded" });
-    await page.getByRole("textbox", { name: /Code editor/ }).first().waitFor();
+    // Let WebView2 paint the new document without clicking or moving focus.
+    for (let i = 0; i < 3; i++) {
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page
+        .getByRole("textbox", { name: /Code editor/ })
+        .first()
+        .waitFor();
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      await page.keyboard.press("Control+p");
+      const palette = page.getByRole("combobox");
+      await palette.waitFor();
+      await page.keyboard.press("Escape");
+      await palette.waitFor({ state: "hidden" });
+    }
+    console.log("WebView2 Ctrl+P opened the palette after three reloads without a click.");
   }
   if (pageErrors.length) throw new AggregateError(pageErrors, "Unhandled workbench errors");
   console.log(
