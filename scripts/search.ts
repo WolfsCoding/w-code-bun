@@ -1,0 +1,180 @@
+// Run after build:web. Set WCB_SEARCH_SHOTS to capture this disposable workbench.
+import { chromium } from "playwright";
+import { mkdir, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import assert from "node:assert/strict";
+import { fixture } from "./fixture";
+import { startHost } from "../packages/host";
+
+const project = await fixture();
+const host = startHost({ ...project, assets: resolve("dist") });
+const browser = await chromium.launch();
+const shots = process.env.WCB_SEARCH_SHOTS;
+try {
+  const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => {
+    if (error.message !== "Canceled") errors.push(error.message);
+  });
+  page.setDefaultTimeout(5000);
+  const write = (path: string, text: string) => Bun.write(join(project.root, path), text);
+  const read = (path: string) => Bun.file(join(project.root, path)).text();
+  await write(".gitignore", "cache/\n");
+  await write("cache/index.ts", "project");
+  await write(
+    "src/tags.ts",
+    "import type { Project } from './project';\n\nexport function tags(project: Project) {\n  return [...new Set(project.tags)];\n}\n",
+  );
+  await write(
+    "README.md",
+    "# Orbit\n\nA project directory for your team.\n\nSearch by project name or tag.\n",
+  );
+  await page.goto(host.url);
+  const byTitle = (title: string) => page.getByTitle(title, { exact: true });
+  const search = page.getByLabel("Search in orbit");
+  const results = page.locator(".search-results");
+  const status = page.locator(".search-status");
+  const field = page.getByPlaceholder("Replace", { exact: true });
+  const all = page.getByRole("button", { name: "Replace All", exact: true });
+  const confirm = page.getByRole("dialog", { name: "Replace All" });
+  const shot = async (name: string) => {
+    if (!shots) return;
+    await mkdir(shots, { recursive: true });
+    await page.mouse.move(600, 36);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
+  };
+  await byTitle("Search").click();
+  await search.focus();
+  await shot("search");
+  await search.fill("project");
+  await byTitle("Match whole word").click();
+  await status.getByText(/results in 4 files/).waitFor();
+  await search.press("ArrowUp");
+  assert(
+    await results
+      .locator(".search-line")
+      .last()
+      .evaluate((n) => n.classList.contains("selected")),
+  );
+  await search.press("ArrowDown");
+  await shot("results");
+  await byTitle("Collapse All").click();
+  assert.equal(await results.locator(".search-line").count(), 0);
+  await byTitle("Expand All").click();
+  await byTitle("View as List").click();
+  await results.getByText("src/project.ts:1", { exact: true }).waitFor();
+  await byTitle("View as Tree").click();
+  await byTitle("Maximize Search").click();
+  await byTitle("Restore Search").click();
+  await byTitle("Filters").click();
+  const includes = page.getByLabel("Files to include");
+  await includes.fill("src/**/*.{ts,tsx}");
+  await status.getByText(/results in 3 files/).waitFor();
+  await shot("filters");
+  await byTitle("Search only in Open Editors").click();
+  await status.getByText(/results in 2 files/).waitFor();
+  await page.getByRole("button", { name: "Reset" }).click();
+  await page.keyboard.press("Escape");
+  await search.fill("tags\\(");
+  await byTitle("Use regular expression").click();
+  await status.getByText("1 result in 1 file").waitFor();
+  await search.press("Enter");
+  await page.locator("footer").getByText("3:1", { exact: true }).waitFor();
+  await page.keyboard.press("Control+Shift+f");
+  await search.fill("[");
+  await status.getByText("Invalid regular expression").waitFor();
+  await search.fill("project");
+  await byTitle("Use regular expression").click();
+  await page.keyboard.press("Control+Shift+h");
+  await field.fill("workspace");
+  await byTitle("Preserve Case").click();
+  await status.getByText(/results in 4 files/).waitFor();
+  const color = (selector: string) =>
+    results
+      .locator(selector)
+      .first()
+      .evaluate((n) => getComputedStyle(n).backgroundColor);
+  assert.notEqual(await color("del"), await color("ins"));
+  await shot("replace");
+  await field.press("Control+Alt+Enter");
+  await confirm.waitFor();
+  await shot("confirm");
+  await confirm.getByText("Cancel").click();
+  const before = await read("src/tags.ts");
+  await all.click();
+  await write("src/tags.ts", before + "// external edit\n");
+  await confirm.getByRole("button", { name: "Replace", exact: true }).click();
+  await status.getByText(/changed on disk/).waitFor();
+  assert((await read("README.md")).includes("project directory"));
+  await byTitle("Refresh search").click();
+  await status.getByText(/results in 4 files/).waitFor();
+  await all.click();
+  await confirm.getByRole("button", { name: "Replace", exact: true }).click();
+  await status.getByText(/Replaced .* across 4 files/).waitFor();
+  assert((await read("src/tags.ts")).includes("workspace: Workspace"));
+  assert.equal(await read("cache/index.ts"), "project");
+  await search.fill("workspace");
+  await status.getByText(/results in 4 files/).waitFor();
+  await field.fill("project");
+  await status.getByText(/results in 4 files/).waitFor();
+  await results.locator(".selected .search-action").first().click();
+  await status.getByText(/Replaced 1 occurrence/).waitFor();
+  assert((await read("src/project.ts")).includes("interface Project"));
+  await search.fill("workspace");
+  await status.getByText(/results in 3 files/).waitFor();
+  await field.press("Enter");
+  await status.getByText(/results in 3 files/).waitFor();
+  assert((await read("src/search.ts")).includes("Workspace"));
+  await page.keyboard.press("Control+Shift+e");
+  await page.keyboard.press("Control+Shift+f");
+  await page.waitForFunction(() => document.activeElement?.getAttribute("placeholder") === "Search");
+  for (const width of [900, 320, 170, 720]) {
+    await page.locator(".right").evaluate((n, width) => {
+      n.style.cssText = "min-width:0;max-width:none;width:" + width + "px";
+    }, width);
+    const sizes = await page.locator(".search-controls").evaluate((n) => ({
+      fits: n.scrollWidth <= n.clientWidth,
+      heights: Array.from(n.children)
+        .filter((el) => el.id !== "search-filters")
+        .map((el) => el.getBoundingClientRect().height),
+    }));
+    assert(sizes.fits, JSON.stringify({ width, sizes }));
+    assert(
+      sizes.heights.every((h) => h === 34),
+      JSON.stringify({ width, sizes }),
+    );
+  }
+  // The disk hit belongs to an inactive thread with a recovered, unsaved buffer.
+  await page.route("**/api/init", async (route) => {
+    const response = await route.fetch();
+    const info = await response.json();
+    const path = "src/search.ts";
+    const saved = await read(path);
+    info.state.recovery = { [path]: { saved, text: "// unsaved\n" + saved, version: "recovered" } };
+    info.state.threads[1].tabs = [path];
+    info.state.threads[1].active = path;
+    info.state.threads[0].tabs = ["src/tags.ts"];
+    info.state.threads[0].active = "src/tags.ts";
+    await route.fulfill({ response, json: info });
+  });
+  await page.reload();
+  await byTitle("Search").click();
+  await search.fill("workspace");
+  await byTitle("Toggle Replace").click();
+  await field.fill("team");
+  await all.click();
+  await confirm.getByRole("button", { name: "Replace", exact: true }).click();
+  await status.getByText(/Unsaved changes in src\/search.ts/).waitFor();
+  await status.getByText(/results in 3 files/).waitFor();
+  await shot("conflict");
+  assert((await read("src/search.ts")).includes("Workspace"));
+  assert.deepEqual(errors, []);
+  console.log(
+    "Search integration passed: grouped results, wrap, filters, line reveal, regex errors, replace preview, cancel, conflict, all, single, refresh, focus and responsive layout.",
+  );
+} finally {
+  await browser.close();
+  host.close();
+  await rm(project.profile, { recursive: true, force: true });
+}

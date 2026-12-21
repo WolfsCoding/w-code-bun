@@ -1,4 +1,5 @@
 import type { Access, Provider, AgentEvent } from "../agents";
+import type { SearchOptions, SearchResults } from "./search";
 export type { Access, Provider, AgentEvent };
 export type Message = { role: "user" | "assistant" | "error"; text: string; turnId?: string };
 export type Thread = {
@@ -88,6 +89,7 @@ export type Methods = {
   read: (path: string) => { text: string; version: string };
   save: (path: string, text: string, version: string | null) => { version: string };
   search: (query: string) => Match[];
+  searchContents: (options: SearchOptions) => SearchResults;
   git: () => Repo;
   worktrees: () => WorktreeCatalog;
   openWorktree: (request: WorktreeRequest) => { url?: string };

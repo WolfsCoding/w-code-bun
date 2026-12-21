@@ -34,6 +34,7 @@ export function startHost(options: HostOptions) {
   const assets = realpathSync(options.assets);
   assetPath(assets, "index.html");
   const workspace = new Workspace(root);
+  let search: AbortController | undefined;
   const db = new Database(options.database, { create: true });
   db.run("CREATE TABLE IF NOT EXISTS projects(root TEXT PRIMARY KEY, data TEXT NOT NULL)");
   const load = db.query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?");
@@ -76,6 +77,11 @@ export function startHost(options: HostOptions) {
     read: (path) => workspace.read(path),
     save: (path, text, version) => workspace.save(path, text, version),
     search: (q) => workspace.search(q),
+    searchContents(options) {
+      search?.abort();
+      search = new AbortController();
+      return workspace.searchContents(options, search.signal);
+    },
     git: () => workspace.git(),
     async worktrees() {
       if (!openWorktree) throw Error("Worktrees require the built-in workbench.");
@@ -229,6 +235,7 @@ export function startHost(options: HostOptions) {
     origin,
     url: origin + "/#" + token,
     close() {
+      search?.abort();
       for (const job of jobs.values()) job.abort();
       journal.close();
       server.stop(true);

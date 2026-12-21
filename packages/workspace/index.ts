@@ -9,10 +9,11 @@ import {
 } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
+import { searchContents } from "./search";
+import type { SearchOptions } from "../protocol/search";
 import { gitDiff, gitStatus } from "./git";
 
 const MAX_BYTES = 1024 * 1024;
-const MAX_MATCHES = 200;
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const versionOf = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 
@@ -113,32 +114,19 @@ export class Workspace {
     return { version: versionOf(bytes) };
   }
 
+  searchContents(options: SearchOptions, signal?: AbortSignal) {
+    return searchContents(this, this.target("", "directory"), options, signal);
+  }
+
   async search(query: string) {
-    const hits: { path: string; line: number; text: string }[] = [];
-    if (!query) return hits;
-    const needle = query.toLowerCase();
-    const visit = async (dir: string) => {
-      for (const entry of await this.list(dir)) {
-        if (entry.directory) {
-          if (
-            !["node_modules", ".hutch", "build", "dist", "out", ".next", "coverage", "target"].includes(
-              entry.name,
-            )
-          )
-            await visit(entry.path).catch(() => {});
-        } else {
-          const file = await this.read(entry.path).catch(() => null);
-          if (!file) continue;
-          for (const [i, text] of file.text.split(/\r?\n/).entries()) {
-            if (text.toLowerCase().includes(needle)) hits.push({ path: entry.path, line: i + 1, text });
-            if (hits.length >= MAX_MATCHES) return;
-          }
-        }
-        if (hits.length >= MAX_MATCHES) return;
-      }
-    };
-    await visit("");
-    return hits;
+    const { groups } = await searchContents(
+      this,
+      this.target("", "directory"),
+      { query },
+      undefined,
+      true,
+    );
+    return groups.flatMap(({ path, lines }) => lines.map(({ line, text }) => ({ path, line, text })));
   }
 
   async git() {

@@ -19,12 +19,15 @@ import {
   FolderInput,
 } from "lucide-react";
 import { available, parseExtension, type Extension } from "../../packages/extensions";
-import type { Info, State, Repo, Entry, Match } from "../../packages/protocol";
+import type { Info, State, Repo, Entry } from "../../packages/protocol";
 import { call } from "./api";
+import { SearchView } from "./search";
 import type { Panel } from "./state";
 
 type Props = {
   panel: Panel;
+  dirty: (path: string) => boolean;
+  searchRequest: { replace: boolean };
   info: Info;
   state: State;
   change: (patch: Partial<State>) => void;
@@ -91,63 +94,6 @@ function Tree({ path, depth, props }: { path: string; depth: number; props: Prop
           </div>
         );
       })}
-    </>
-  );
-}
-function SearchView({ open, error }: Props) {
-  const [query, set] = useState("");
-  const [hits, show] = useState<Match[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [last, submitted] = useState("");
-  async function search() {
-    setBusy(true);
-    try {
-      show(await call("search", query));
-      submitted(query);
-    } catch (e) {
-      error(e);
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <>
-      <form
-        className="field"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void search();
-        }}
-      >
-        <input
-          autoFocus
-          placeholder="Search files"
-          value={query}
-          onChange={(e) => set(e.target.value)}
-        />
-        <button title="Search files" disabled={!query || busy}>
-          <Search />
-        </button>
-      </form>
-      <p className="muted">
-        {busy
-          ? "Searching…"
-          : last
-            ? hits.length + " results for “" + last + "”"
-            : "Press Enter to search this project"}
-      </p>
-      {hits.map((hit) => (
-        <button
-          className="result"
-          key={hit.path + ":" + hit.line}
-          onClick={() => open(hit.path, hit.line)}
-        >
-          <small>
-            {hit.path}:{hit.line}
-          </small>
-          <code className="clip">{hit.text.trim()}</code>
-        </button>
-      ))}
     </>
   );
 }
@@ -380,6 +326,7 @@ function Settings({ info, state, change, error }: Props) {
 }
 export function Panels(props: Props) {
   const { panel, info, refresh, create } = props;
+  if (panel === "Search") return <SearchView {...props} icon={FileIcon} />;
   return (
     <>
       <div className="panel-title row">
@@ -407,8 +354,6 @@ export function Panels(props: Props) {
           </>
         ) : panel === "Source Control" ? (
           <Git {...props} />
-        ) : panel === "Search" ? (
-          <SearchView {...props} />
         ) : panel === "Extensions" ? (
           <Store {...props} />
         ) : (

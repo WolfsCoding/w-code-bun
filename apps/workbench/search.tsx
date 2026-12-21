@@ -1,0 +1,698 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentType,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
+import {
+  ChevronRight,
+  ChevronDown,
+  CopyMinus,
+  ListCollapse,
+  Funnel,
+  Replace,
+  ReplaceAll,
+  RefreshCw,
+  X,
+  Files,
+  GitBranch,
+  ListFilter,
+  CaseSensitive,
+  WholeWord,
+  Regex,
+  CaseUpper,
+  Maximize,
+  Minimize,
+  FilePlus2,
+  ListX,
+  AlignLeft,
+  ListTree,
+} from "lucide-react";
+import type { State, Repo, Info } from "../../packages/protocol";
+import type {
+  SearchGroup,
+  SearchLine,
+  SearchOptions,
+  SearchResults,
+} from "../../packages/protocol/search";
+import { call } from "./api";
+import { occurrenceCount, replaceMatches } from "./searchReplace";
+import "./search.css";
+
+type Props = {
+  state: State;
+  info: Info;
+  repo: Repo;
+  dirty: (path: string) => boolean;
+  revision: number;
+  refresh: () => void;
+  searchRequest: { replace: boolean };
+  open: (path: string, line?: number) => void;
+  icon: ComponentType<{ path: string }>;
+};
+
+const defaults = { include: "", exclude: "", openOnly: false, changedOnly: false, useIgnore: true };
+
+function Toggle({
+  title,
+  active,
+  onClick,
+  children,
+  disabled,
+}: {
+  title: string;
+  active: boolean;
+  onClick: () => void;
+  children: ReactNode;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      title={title}
+      aria-label={title}
+      aria-pressed={active}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={onClick}
+    >
+      {children}
+    </button>
+  );
+}
+
+function Filters({
+  value,
+  set,
+  changed,
+}: {
+  value: typeof defaults;
+  set: (filters: typeof defaults) => void;
+  changed: boolean;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const [expanded, expand] = useState(false);
+  const count = [
+    value.include,
+    value.exclude,
+    value.openOnly,
+    value.changedOnly,
+    !value.useIgnore,
+  ].filter(Boolean).length;
+  function change(patch: Partial<typeof defaults>) {
+    set({ ...value, ...patch });
+  }
+  return (
+    <>
+      <button
+        className="search-filters"
+        title="Filters"
+        aria-label={count ? "Filters (" + count + " active)" : "Filters"}
+        aria-haspopup="dialog"
+        aria-expanded={expanded}
+        popoverTarget="search-filters"
+      >
+        <Funnel />
+        <span>Filters</span>
+        {count > 0 && <b>{count}</b>}
+      </button>
+      <div
+        ref={box}
+        id="search-filters"
+        role="dialog"
+        aria-label="File Filters"
+        popover="auto"
+        onToggle={(e) => {
+          expand(e.newState === "open");
+          if (e.newState === "open") input.current?.focus();
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && e.target instanceof HTMLInputElement) box.current?.hidePopover();
+        }}
+      >
+        <div className="row">
+          <strong className="fill">File Filters</strong>
+          <button
+            onClick={() => {
+              set(defaults);
+              input.current?.focus();
+            }}
+          >
+            Reset
+          </button>
+        </div>
+        <div>
+          <label htmlFor="search-include">Files to include</label>
+          <div className="search-field">
+            <input
+              id="search-include"
+              ref={input}
+              placeholder="e.g. *.ts, src/**/include"
+              value={value.include}
+              onChange={(e) => change({ include: e.target.value })}
+            />
+            <Toggle
+              title="Search only in Open Editors"
+              active={value.openOnly}
+              onClick={() => change({ openOnly: !value.openOnly })}
+            >
+              <Files />
+            </Toggle>
+            <Toggle
+              title="Search only in Changed Files (Source Control)"
+              disabled={!changed && !value.changedOnly}
+              active={value.changedOnly}
+              onClick={() => change({ changedOnly: !value.changedOnly })}
+            >
+              <GitBranch />
+            </Toggle>
+          </div>
+        </div>
+        <div>
+          <label htmlFor="search-exclude">Files to exclude</label>
+          <div className="search-field">
+            <input
+              id="search-exclude"
+              placeholder="e.g. *.ts, src/**/exclude"
+              value={value.exclude}
+              onChange={(e) => change({ exclude: e.target.value })}
+            />
+            <Toggle
+              title="Use Exclude Settings and Ignore Files"
+              active={value.useIgnore}
+              onClick={() => change({ useIgnore: !value.useIgnore })}
+            >
+              <ListFilter />
+            </Toggle>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function Preview({ row }: { row: SearchLine }) {
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  for (const { start, end, replacement } of row.occurrences) {
+    const from = start - row.offset;
+    if (from >= row.text.length && from > 0) break;
+    const to = end - row.offset;
+    const text = row.text.slice(from, to);
+    parts.push(row.text.slice(cursor, from));
+    parts.push(
+      replacement === undefined ? (
+        <mark key={start}>{text || "▏"}</mark>
+      ) : (
+        <span key={start}>
+          <del>{text}</del>
+          <ins>{replacement.replaceAll("\n", "↵")}</ins>
+        </span>
+      ),
+    );
+    cursor = to;
+  }
+  parts.push(row.text.slice(cursor));
+  return (
+    <code className="clip">
+      {row.clipped ? "…" : ""}
+      {parts}
+    </code>
+  );
+}
+
+function plural(n: number, word: string) {
+  return n + " " + word + (n === 1 ? "" : "s");
+}
+
+export function SearchView({
+  state,
+  info,
+  repo,
+  dirty,
+  revision,
+  refresh,
+  searchRequest,
+  open,
+  icon: FileIcon,
+}: Props) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  const replaceInput = useRef<HTMLTextAreaElement>(null);
+  const container = useRef<HTMLDivElement>(null);
+  const confirm = useRef<HTMLDialogElement>(null);
+  const latestDirty = useRef(dirty);
+  latestDirty.current = dirty;
+  const [options, setOptions] = useState<SearchOptions>({ query: "" });
+  const [filters, setFilters] = useState(defaults);
+  const [replacing, toggleReplace] = useState(false);
+  const [replacement, setReplacement] = useState("");
+  const [selection, select] = useState(0);
+  const [flat, list] = useState(false);
+  const [maximized, maximize] = useState(false);
+  const [collapsed, fold] = useState<string[]>([]);
+  const [answer, setAnswer] = useState<{ key: string; result?: SearchResults; error?: string }>();
+  const [attempt, retry] = useState(0);
+  const [busy, saving] = useState(false);
+  const [message, notify] = useState("");
+  const [targets, review] = useState<SearchGroup[]>([]);
+  const [error, warn] = useState("");
+  const tabs = state.threads.find((t) => t.id === state.current)?.tabs ?? [];
+  const paths = filters.changedOnly
+    ? repo.changes.map((c) => c.path).filter((path) => !filters.openOnly || tabs.includes(path))
+    : filters.openOnly
+      ? tabs
+      : undefined;
+  const request: SearchOptions = {
+    ...options,
+    include: filters.include,
+    exclude: filters.exclude,
+    useIgnore: filters.useIgnore,
+    paths,
+    replace: replacing ? replacement : undefined,
+  };
+  const key = JSON.stringify([request, revision, attempt]);
+  const hasQuery = !!options.query.trim();
+  const pending = hasQuery && key !== answer?.key;
+  const results = hasQuery && !pending ? answer?.result : undefined;
+  const groups = results?.groups ?? [];
+  const rows = groups.flatMap((group) =>
+    collapsed.includes(group.path) ? [] : group.lines.map((row) => ({ group, row })),
+  );
+  const current = rows[selection];
+  const count = groups.reduce((n, g) => n + g.lines.length, 0);
+  const invalid = hasQuery && !pending && answer?.error;
+  const truncated = results?.truncated;
+  const blocked = busy || !groups.length || truncated;
+  const allCollapsed = !!groups.length && rows.length === 0;
+
+  useEffect(() => {
+    if (searchRequest.replace) toggleReplace(true);
+    const frame = requestAnimationFrame(() => {
+      const field = searchRequest.replace && input.current?.value ? replaceInput.current : input.current;
+      field?.focus();
+      field?.select();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [searchRequest]);
+
+  useEffect(() => {
+    if (!hasQuery) {
+      setAnswer(undefined);
+      return;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      call("searchContents", request)
+        .then((result) => {
+          if (active) {
+            setAnswer({ key, result });
+            select(0);
+            fold([]);
+          }
+        })
+        .catch((e) => {
+          if (active) setAnswer({ key, error: e.message });
+        });
+    }, 120);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [key]);
+
+  useEffect(() => {
+    warn("");
+    notify("");
+  }, [JSON.stringify(request), attempt]);
+
+  function update(patch: Partial<SearchOptions>) {
+    setOptions({ ...options, ...patch });
+  }
+  function reveal(path: string, line: number) {
+    maximize(false);
+    open(path, line);
+  }
+  function reset() {
+    setOptions({ query: "" });
+    setReplacement("");
+    toggleReplace(false);
+    setFilters(defaults);
+    input.current?.focus();
+  }
+  function move(delta: number) {
+    if (!rows.length) return;
+    const next = (selection + delta + rows.length) % rows.length;
+    select(next);
+    requestAnimationFrame(() =>
+      container.current?.querySelector(".search-line.selected")?.scrollIntoView({ block: "nearest" }),
+    );
+  }
+  function toggle(path: string) {
+    fold(collapsed.includes(path) ? collapsed.filter((p) => p !== path) : [...collapsed, path]);
+    select(0);
+  }
+  function dismiss(group: SearchGroup, row?: SearchLine) {
+    const next = groups
+      .map((g) => (g !== group ? g : { ...g, lines: g.lines.filter((l) => row && l !== row) }))
+      .filter((g) => g.lines.length);
+    setAnswer({ key, result: { groups: next, truncated: !!truncated } });
+    select(0);
+  }
+  function confirmReplace(files: SearchGroup[]) {
+    review(files);
+    confirm.current?.showModal();
+  }
+  async function apply(files: SearchGroup[]) {
+    if (busy) return;
+    saving(true);
+    warn("");
+    notify("");
+    try {
+      const changed = await replaceMatches(files, (path) => latestDirty.current(path), call);
+      notify(
+        changed
+          ? "Replaced " +
+              plural(occurrenceCount(files), "occurrence") +
+              " across " +
+              plural(changed, "file") +
+              "."
+          : "No files changed.",
+      );
+    } catch (e) {
+      warn(e instanceof Error ? e.message : String(e));
+    } finally {
+      saving(false);
+      refresh();
+    }
+  }
+  function one(group: SearchGroup, row: SearchLine) {
+    void apply([{ ...group, lines: [{ ...row, occurrences: row.occurrences.slice(0, 1) }] }]);
+  }
+  function keys(e: KeyboardEvent<HTMLDivElement>) {
+    if (
+      e.nativeEvent.isComposing ||
+      confirm.current?.open ||
+      (e.target as HTMLElement).closest("#search-filters")
+    )
+      return;
+    const key = e.key.toLowerCase();
+    if (e.altKey && key === "c") update({ caseSensitive: !options.caseSensitive });
+    else if (e.altKey && key === "w") update({ wholeWord: !options.wholeWord });
+    else if (e.altKey && key === "r") update({ useRegex: !options.useRegex });
+    else if (e.altKey && key === "p" && replacing) update({ preserveCase: !options.preserveCase });
+    else if (key === "escape" && maximized) maximize(false);
+    else if (key === "escape" && replacing) {
+      toggleReplace(false);
+      input.current?.focus();
+    } else if (key === "escape") {
+      input.current?.focus();
+      input.current?.select();
+    } else if (key === "f4") move(e.shiftKey ? -1 : 1);
+    else if (key === "enter" && (e.ctrlKey || e.metaKey) && e.altKey && replacing && !blocked)
+      confirmReplace(groups);
+    else if (e.target instanceof HTMLTextAreaElement) {
+      if (key === "arrowdown") move(1);
+      else if (key === "arrowup") move(-1);
+      else if (key === "tab" && !e.shiftKey && replacing && e.target === input.current)
+        replaceInput.current?.focus();
+      else if (key === "tab" && e.shiftKey && e.target === replaceInput.current) input.current?.focus();
+      else if (key === "enter" && (e.ctrlKey || e.metaKey) && !e.altKey) {
+        e.target.setRangeText("\n", e.target.selectionStart, e.target.selectionEnd, "end");
+        if (e.target === input.current) update({ query: e.target.value });
+        else setReplacement(e.target.value);
+      } else if (key === "enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+        if (e.target === replaceInput.current) retry((i) => i + 1);
+        else if (current && !busy) reveal(current.group.path, current.row.line);
+      } else return;
+    } else return;
+    e.preventDefault();
+  }
+  return (
+    <div
+      ref={container}
+      className={"project-search" + (maximized ? " search-maximized" : "")}
+      onKeyDown={keys}
+    >
+      <div className="panel-title row">
+        Search
+        <span className="fill" />
+        <button
+          title="Refresh search"
+          disabled={busy || !hasQuery}
+          onClick={() => {
+            refresh();
+            retry((i) => i + 1);
+          }}
+        >
+          <RefreshCw />
+        </button>
+        <button
+          title="Clear Search Results"
+          disabled={!hasQuery || busy}
+          onClick={() => {
+            update({ query: "" });
+            setReplacement("");
+            input.current?.focus();
+          }}
+        >
+          <ListX />
+        </button>
+        <button title="New Search" disabled={busy} onClick={reset}>
+          <FilePlus2 />
+        </button>
+        <button
+          title={flat ? "View as Tree" : "View as List"}
+          disabled={!groups.length}
+          onClick={() => {
+            list(!flat);
+            fold([]);
+            select(0);
+          }}
+        >
+          {flat ? <ListTree /> : <AlignLeft />}
+        </button>
+        <button
+          title={allCollapsed ? "Expand All" : "Collapse All"}
+          disabled={flat || !groups.length}
+          onClick={() => {
+            fold(allCollapsed ? [] : groups.map((g) => g.path));
+            select(0);
+          }}
+        >
+          {allCollapsed ? <ListCollapse /> : <CopyMinus />}
+        </button>
+        <i />
+        <button
+          title={maximized ? "Restore Search" : "Maximize Search"}
+          onClick={() => maximize(!maximized)}
+        >
+          {maximized ? <Minimize /> : <Maximize />}
+        </button>
+      </div>
+      <div className="search-controls">
+        <div className="search-field">
+          <textarea
+            ref={input}
+            rows={1}
+            placeholder="Search"
+            aria-label={"Search in " + info.name}
+            spellCheck={false}
+            value={options.query}
+            onChange={(e) => update({ query: e.target.value })}
+          />
+          <Toggle
+            title="Match case"
+            active={!!options.caseSensitive}
+            onClick={() => update({ caseSensitive: !options.caseSensitive })}
+          >
+            <CaseSensitive />
+          </Toggle>
+          <Toggle
+            title="Match whole word"
+            active={!!options.wholeWord}
+            onClick={() => update({ wholeWord: !options.wholeWord })}
+          >
+            <WholeWord />
+          </Toggle>
+          <Toggle
+            title="Use regular expression"
+            active={!!options.useRegex}
+            onClick={() => update({ useRegex: !options.useRegex })}
+          >
+            <Regex />
+          </Toggle>
+        </div>
+        <button
+          title="Toggle Replace"
+          aria-label="Toggle Replace"
+          aria-expanded={replacing}
+          className="search-toggle"
+          onClick={() => {
+            toggleReplace(!replacing);
+            requestAnimationFrame(() => (replacing ? input : replaceInput).current?.focus());
+          }}
+        >
+          <Replace />
+          <span>Replace</span>
+        </button>
+        <Filters value={filters} set={setFilters} changed={!!repo.changes.length} />
+        {replacing && (
+          <>
+            <div className="search-field search-replacement">
+              <textarea
+                ref={replaceInput}
+                rows={1}
+                placeholder="Replace"
+                aria-label="Replace"
+                spellCheck={false}
+                value={replacement}
+                onChange={(e) => setReplacement(e.target.value)}
+              />
+              <Toggle
+                title="Preserve Case"
+                active={!!options.preserveCase}
+                onClick={() => update({ preserveCase: !options.preserveCase })}
+              >
+                <CaseUpper />
+              </Toggle>
+            </div>
+            <button className="search-all" disabled={blocked} onClick={() => confirmReplace(groups)}>
+              Replace All
+            </button>
+          </>
+        )}
+      </div>
+      <div role="status" className="search-status">
+        {error && <div role="alert">{error}</div>}
+        {message && <div>{message}</div>}
+        {busy ? (
+          "Replacing…"
+        ) : !hasQuery ? null : pending ? (
+          "Searching…"
+        ) : invalid ? (
+          <div role="alert">{invalid}</div>
+        ) : !count ? (
+          "No results found."
+        ) : (
+          <>
+            {truncated ? count + "+ results" : plural(count, "result")} in{" "}
+            {plural(groups.length, "file")}
+            {truncated && <div>Narrow the search to see all matches and replace all.</div>}
+          </>
+        )}
+      </div>
+      <div className="scroll fill search-results">
+        {groups.map((group) => {
+          const { path, lines } = group;
+          const split = path.lastIndexOf("/");
+          const hidden = collapsed.includes(path);
+          return (
+            <section key={path}>
+              {!flat && (
+                <div className="search-group row">
+                  <button
+                    className="fill"
+                    title={path}
+                    aria-expanded={!hidden}
+                    onClick={() => toggle(path)}
+                  >
+                    {hidden ? <ChevronRight /> : <ChevronDown />}
+                    <FileIcon path={path} />
+                    <strong className="clip">{path.slice(split + 1)}</strong>
+                    <span className="clip">{path.slice(0, Math.max(0, split))}</span>
+                    <b>{lines.length}</b>
+                  </button>
+                  {replacing && (
+                    <button
+                      className="search-action"
+                      title="Replace All in File"
+                      disabled={blocked}
+                      onClick={() => confirmReplace([group])}
+                    >
+                      <ReplaceAll />
+                    </button>
+                  )}
+                  <button className="search-action" title="Dismiss file" onClick={() => dismiss(group)}>
+                    <X />
+                  </button>
+                </div>
+              )}
+              {!hidden &&
+                lines.map((row) => (
+                  <div
+                    key={row.line}
+                    className={"row search-line" + (current?.row === row ? " selected" : "")}
+                    onMouseMove={() => select(rows.findIndex((r) => r.row === row))}
+                  >
+                    <button
+                      className="result fill"
+                      disabled={busy}
+                      title={path + ":" + row.line + "  " + row.text}
+                      onClick={() => reveal(path, row.line)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Delete") dismiss(group, row);
+                        else if (
+                          e.shiftKey &&
+                          (e.ctrlKey || e.metaKey) &&
+                          e.code === "Digit1" &&
+                          replacing
+                        )
+                          one(group, row);
+                        else return;
+                        e.preventDefault();
+                      }}
+                    >
+                      <span className="clip">
+                        {flat ? path + ":" : ""}
+                        {row.line}
+                      </span>
+                      <Preview row={row} />
+                    </button>
+                    {replacing && (
+                      <button
+                        className="search-action"
+                        title="Replace occurrence"
+                        disabled={busy}
+                        onClick={() => one(group, row)}
+                      >
+                        <Replace />
+                      </button>
+                    )}
+                    <button
+                      className="search-action"
+                      title="Dismiss result"
+                      onClick={() => dismiss(group, row)}
+                    >
+                      <X />
+                    </button>
+                  </div>
+                ))}
+            </section>
+          );
+        })}
+      </div>
+      <dialog ref={confirm} aria-labelledby="search-confirm-title" className="search-confirm">
+        <strong id="search-confirm-title">Replace All</strong>
+        <p>
+          Replace {plural(occurrenceCount(targets), "occurrence")} across{" "}
+          {plural(targets.length, "file")}
+          {replacement ? " with “" + replacement + "”" : " with empty text"}?
+        </p>
+        <div className="row">
+          <button onClick={() => confirm.current?.close()}>Cancel</button>
+          <button
+            onClick={() => {
+              confirm.current?.close();
+              void apply(targets);
+            }}
+          >
+            Replace
+          </button>
+        </div>
+      </dialog>
+    </div>
+  );
+}

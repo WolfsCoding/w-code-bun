@@ -48,6 +48,7 @@ function Workbench({ info }: { info: Info }) {
   const [state, set] = useState(() => initial(info));
   const [visited, remember] = useState<Panel[]>([]);
   const [panel, switchPanel] = useState<Panel>("Threads");
+  const [searchRequest, focusSearch] = useState({ replace: false });
   const [repo, setRepo] = useState<Repo>({ branch: "", changes: [] });
   const [revision, rev] = useState(0);
   const [status, activity] = useState<Record<string, string>>({});
@@ -80,7 +81,8 @@ function Workbench({ info }: { info: Info }) {
       ),
     }));
   }
-  function view(name: Panel) {
+  function view(name: Panel, replace = false) {
+    if (name === "Search") focusSearch({ replace });
     if (name !== "Threads") remember((old) => (old.includes(name) ? old : [...old, name]));
     switchPanel(name);
     rightPane(true);
@@ -442,6 +444,7 @@ function Workbench({ info }: { info: Info }) {
       ["Open project", chooseProject],
       ["Toggle thread sidebar", () => sidebar(!left), "Ctrl+B"],
       ["Thread actions", threadMenu],
+      ["Replace in files", () => view("Search", true), "Ctrl+Shift+H"],
       ...rail.map(([p]) => [p, () => view(p)] as Action),
     ];
     if (hasWorktrees) items.push(["Manage Worktrees", () => showWorktrees(true), "Ctrl+Shift+L"]);
@@ -481,7 +484,12 @@ function Workbench({ info }: { info: Info }) {
         n: () => create(),
         s: save,
         ...(e.shiftKey
-          ? { f: () => view("Search"), e: () => view("Explorer"), x: () => view("Extensions") }
+          ? {
+              f: () => view("Search"),
+              h: () => view("Search", true),
+              e: () => view("Explorer"),
+              x: () => view("Extensions"),
+            }
           : {}),
       };
       if (shortcuts[key]) {
@@ -652,6 +660,8 @@ function Workbench({ info }: { info: Info }) {
                 <div className="panel-view" key={name} hidden={panel !== name}>
                   <Panels
                     panel={name}
+                    dirty={dirty}
+                    searchRequest={searchRequest}
                     {...{ info, state, change, open, repo, refresh, revision, activate }}
                     create={newFile}
                     error={report}

@@ -29,7 +29,11 @@ Install and sign in to the Codex or Claude Code CLI, then launch the app with th
 - Fork to branch the conversation. The new session receives up to 24,000 characters of earlier conversation. **Copy reply into parent draft** brings a child response back for review before you send it.
 - Stop cancels the running provider process. Pin, rename, settle or restore a thread from its actions menu.
 
-History, settings, extensions and unsaved recovery buffers are stored in SQLite under `~/.w-code-bun`. These files contain plaintext project data. Saves check for conflicting disk changes. Recovery is debounced, so save important edits before quitting. Files must be UTF-8 text up to 1 MiB. Search returns at most 200 results and skips common dependency and build folders. It does not interpret .gitignore.
+History, settings, extensions and unsaved recovery buffers are stored in SQLite under `~/.w-code-bun`. These files contain plaintext project data. Saves check for conflicting disk changes. Recovery is debounced, so save important edits before quitting. Files must be UTF-8 text up to 1 MiB.
+
+Search scans saved project files. Use the arrow keys to select a result and Enter to open its line. Filters accept comma-separated globs, such as `src/**/*.{ts,tsx}, docs`. By default Search honors `.gitignore` and `.ignore` and skips common dependency and build folders. Results are limited to 500 matching lines, 100 per file and 10,000 occurrences. Narrow a truncated search before replacing all.
+
+Replace previews edits and supports regular expression captures such as `$1`. The row action replaces the first match on that line. File and project actions ask for confirmation. Save or discard unsaved changes in affected files first. Each file is version-checked before writing. If a later save fails, earlier saves remain on disk.
 
 | Shortcut | Action |
 | --- | --- |
@@ -37,6 +41,7 @@ History, settings, extensions and unsaved recovery buffers are stored in SQLite 
 | Ctrl+N | New thread |
 | Ctrl+B | Toggle thread list |
 | Ctrl+Shift+E / F / X | Explorer / search / extensions |
+| Ctrl+Shift+H | Replace in files |
 | Ctrl+S | Save |
 | Ctrl+G / F | Go to line / find in editor |
 

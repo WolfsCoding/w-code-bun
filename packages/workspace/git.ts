@@ -38,6 +38,20 @@ async function git(root: string, args: string[], allowDifferences = false) {
   throw new Error(err.trim() || "Git command failed");
 }
 
+export async function ignoredPaths(root: string) {
+  const paths = await git(root, [
+    "ls-files",
+    "-z",
+    "--others",
+    "--ignored",
+    "--exclude-standard",
+    "--directory",
+    "--",
+    ".",
+  ]);
+  return new Set(paths.split("\0"));
+}
+
 const statusArgs = [
   "status",
   "--porcelain=v2",
