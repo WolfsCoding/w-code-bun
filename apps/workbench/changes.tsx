@@ -30,6 +30,7 @@ type Props = {
   refresh: () => Promise<void>;
   open: (path: string) => void;
   dirty: (path: string) => boolean;
+  buffers: Readonly<Record<string, object>>;
   review: Review | null;
   setReview: (value: Review | null) => void;
   error: (error: unknown) => void;
@@ -69,6 +70,7 @@ export function Changes({
   refresh,
   open,
   dirty,
+  buffers,
   review,
   setReview,
   error,
@@ -141,7 +143,9 @@ export function Changes({
   function preview(scope: GitScope, path?: string) {
     show(null);
     maximize(false);
-    setReview({ scope, path, refresh, error });
+    const buffer =
+      scope === "unstaged" && path && Object.hasOwn(buffers, path) ? buffers[path] : undefined;
+    setReview({ scope, path, buffer, refresh, error });
   }
   function renderGroup(scope: GitScope, files: GitEntry[]) {
     if (!files.length) return null;

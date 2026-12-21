@@ -1,5 +1,4 @@
 import {
-  createRef,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -38,6 +37,7 @@ import { wrapLine } from "./changes-wrap";
 export type Review = {
   scope: GitScope;
   path?: string;
+  buffer?: object;
   refresh: () => Promise<void>;
   error: (error: unknown) => void;
 };
@@ -53,6 +53,9 @@ type Selection = { anchor: ChangePosition; hunks: Map<number, Set<number>>; coun
 type ScrollPosition = { patch: string; top: number; line?: number; offset: number };
 type ViewMode = "auto" | "stacked" | "split";
 const modeKey = "wc.changes.diffLayout";
+// W Code stores manual wrapping on the live text model. A working tree
+// buffer open in an ordinary tab can outlive the preview that toggled it.
+const bufferWrap = new WeakMap<object, boolean>();
 function savedMode(): ViewMode {
   try {
     const mode = localStorage.getItem(modeKey);
@@ -456,12 +459,41 @@ function FilePatch({
   );
 }
 
-export function ChangesDiff({ review, repo, revision, open, dirty, close }: Props) {
-  const preview = useRef<HTMLDivElement>(null);
+export function ChangesDiff(props: Props) {
   const [mode, setMode] = useState(savedMode);
+  const [pending, setPending] = useState(false);
+  // Only a different comparison gets fresh resize history and navigation.
+  // Keep the user's view mode and any pending index action across switches.
+  return (
+    <Comparison
+      key={JSON.stringify([props.review.scope, props.review.path])}
+      {...props}
+      {...{ mode, setMode, pending, setPending }}
+    />
+  );
+}
+
+function Comparison({
+  review,
+  repo,
+  revision,
+  open,
+  dirty,
+  close,
+  mode,
+  setMode,
+  pending,
+  setPending,
+}: Props & {
+  mode: ViewMode;
+  setMode: (mode: ViewMode) => void;
+  pending: boolean;
+  setPending: (pending: boolean) => void;
+}) {
+  const preview = useRef<HTMLDivElement>(null);
   const [layout, setLayout] = useState<AutomaticLayout>();
   const [wasStacked, setWasStacked] = useState(false);
-  const [wrapSplit, setWrapSplit] = useState<boolean>();
+  const [wrapSplit, setWrapSplit] = useState(() => review.buffer && bufferWrap.get(review.buffer));
   const split = mode === "split" || (mode === "auto" && layout === "wide");
   // W Code turns off both wrap overrides when the original editor is hidden.
   // Restoring it leaves the second override off until the next diff opens.
@@ -473,7 +505,7 @@ export function ChangesDiff({ review, repo, revision, open, dirty, close }: Prop
     return observeDiffWidth(preview.current!, (width, start) => {
       setLayout((previous) => automaticLayout(previous, width, start));
     });
-  }, [mode, review.path, review.scope]);
+  }, [mode]);
   useLayoutEffect(() => {
     if (mode === "stacked" || (mode === "auto" && layout && !split)) setWasStacked(true);
   }, [mode, layout, split]);
@@ -486,11 +518,9 @@ export function ChangesDiff({ review, repo, revision, open, dirty, close }: Prop
       // Keep the choice in this preview even without persistent storage.
     }
   }
-  const [pending, setPending] = useState(false);
   const { scope, path } = review;
-  // A refresh replaces FilePatch, but closing or changing the comparison
-  // starts a new view with its own initial navigation.
-  const position = useMemo(() => (path ? createRef<ScrollPosition>() : undefined), [path, scope]);
+  // A refresh replaces FilePatch but retains the current scroll anchor.
+  const position = useRef<ScrollPosition>(null);
   const checkout = repo.checkout;
   const apply: NonNullable<HunkControl["apply"]> = async (path, patch, target) => {
     if (pending || dirty(path) || !checkout || checkout.readOnly) return;
@@ -557,7 +587,10 @@ export function ChangesDiff({ review, repo, revision, open, dirty, close }: Prop
         <button
           aria-pressed={wrapModified}
           title="Wrap split lines"
-          onClick={() => setWrapSplit(!wrapModified)}
+          onClick={() => {
+            if (review.buffer) bufferWrap.set(review.buffer, !wrapModified);
+            setWrapSplit(!wrapModified);
+          }}
         >
           <WrapText />
         </button>
@@ -584,12 +617,13 @@ export function ChangesDiff({ review, repo, revision, open, dirty, close }: Prop
           {toolbar}
         </div>
       )}
-      <div className="scroll fill" key={JSON.stringify(review)}>
+      <div className="scroll fill">
         {!files.length && <p className="muted">No remaining changes in this comparison.</p>}
         {files.map((entry) => (
           <FilePatch
             key={JSON.stringify([revision, repo.checkout?.revision, entry.path])}
-            {...{ entry, scope, split, wrapOriginal, wrapModified, open, dirty, pending, position }}
+            {...{ entry, scope, split, wrapOriginal, wrapModified, open, dirty, pending }}
+            position={path ? position : undefined}
             toolbar={path ? toolbar : undefined}
             apply={checkout?.readOnly ? undefined : apply}
           />

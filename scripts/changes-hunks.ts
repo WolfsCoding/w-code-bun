@@ -21,6 +21,12 @@ const original = await disk.text();
 const first = original.replace("limit = 10", "limit = 20");
 const last = original.replace("tag.toLowerCase()", "tag.trim().toLowerCase()");
 const both = first.replace("tag.toLowerCase()", "tag.trim().toLowerCase()");
+const withComment = (text: string) =>
+  text.replace("  const term", "  // " + "abcdefghijklmnopqrstuvwxyz".repeat(5) + "\n  const term");
+const otherFile = "src/terms.ts";
+const otherDisk = Bun.file(join(root, otherFile));
+const terms = (text: string) => withComment(text).replaceAll("searchProjects", "searchTerms");
+await Bun.write(otherDisk, terms(original));
 git("init", "-b", "main");
 for (const [key, value] of Object.entries({
   "user.name": "Example",
@@ -160,8 +166,6 @@ try {
   // Measure the preview, not the browser viewport. A long unchanged line
   // makes it possible to measure the original and modified sides separately.
   const refresh = () => page.locator(".changes").getByTitle("Refresh", { exact: true }).click();
-  const withComment = (text: string) =>
-    text.replace("  const term", "  // " + "abcdefghijklmnopqrstuvwxyz".repeat(5) + "\n  const term");
   const long = preview
     .locator(".patch-row")
     .filter({ hasText: "abcdefghijklmnopqrstuvwxyz" })
@@ -398,6 +402,45 @@ try {
   await chooseMode("Automatic");
   await assertLayout(660, false, [[5, 73]], "reset-660");
   await closeDiff();
+  // Switch directly between working tree models in a single preview.
+  // Only search.ts is also open as a regular editor in this fixture.
+  await Bun.write(otherDisk, terms(both));
+  await refresh();
+  await choose("Changes");
+  await assertLayout(660, false, [[5, 73]], "switch-a-660");
+  await assertLayout(1200, true, [[], [5, 75]], "switch-a-wide");
+  const wrapButton = preview.getByTitle("Wrap split lines");
+  const switchFile = async (path: string, wrap: boolean, shot: string) => {
+    await choose("Changes", path);
+    await preview
+      .locator(".patch-code")
+      .filter({ hasText: path === file ? "searchProjects" : "searchTerms" })
+      .waitFor();
+    await assertLayout(
+      1200,
+      true,
+      wrap
+        ? [
+            [5, 70],
+            [5, 75],
+          ]
+        : [[], []],
+      shot,
+    );
+    assert.equal(await wrapButton.getAttribute("aria-pressed"), String(wrap), shot);
+  };
+  await switchFile(otherFile, true, "switch-b-direct");
+  await switchFile(file, true, "switch-a-return");
+  await wrapButton.click();
+  await assertLayout(1200, true, [[], []], "switch-a-off");
+  await switchFile(otherFile, true, "switch-b-after-toggle");
+  await wrapButton.click();
+  await assertLayout(1100, true, [[], []], "switch-b-resize");
+  await assertLayout(1200, true, [[], []], "switch-b-wide");
+  await switchFile(file, false, "switch-a-retained");
+  await switchFile(otherFile, true, "switch-b-return");
+  await closeDiff();
+  await Bun.write(otherDisk, terms(original));
   await Bun.write(disk, original);
   git("add", file);
   await Bun.write(disk, both);
