@@ -1,0 +1,296 @@
+// Run after bun run build:web. The demo intercepts every forge call and never starts an agent.
+import assert from "node:assert/strict";
+import { rm } from "node:fs/promises";
+import { resolve, join } from "node:path";
+import { chromium } from "playwright";
+import { fixture } from "./fixture";
+import { startHost } from "../packages/host";
+import type { PullDetail, PullFilters, PullRow } from "../packages/pulls/model";
+
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString();
+const repository = "northstar/orbit";
+const examples = [
+  [
+    "Make project search match names and tags",
+    "maya",
+    "enhancement",
+    "82d6ae",
+    "SUCCESS",
+    "APPROVED",
+    86,
+    21,
+  ],
+  [
+    "Keep keyboard focus on the active result",
+    "kai",
+    "accessibility",
+    "bb96fa",
+    "PENDING",
+    "REVIEW_REQUIRED",
+    44,
+    10,
+  ],
+  ["Restore the activity feed after reconnecting", "jules", "bug", "f38d92", "FAILURE", null, 116, 43],
+  ["Group projects by their most recent activity", "lin", "workspace", "71b2ff", null, null, 215, 32],
+  [
+    "Cache the tag index across searches",
+    "kai",
+    "performance",
+    "e5ad60",
+    "SUCCESS",
+    "CHANGES_REQUESTED",
+    53,
+    9,
+  ],
+  ["Document workspace keyboard shortcuts", "nora", "documentation", "99c5ec", "SUCCESS", null, 38, 7],
+  ["Preserve filters when switching projects", "maya", "workspace", "71b2ff", "SUCCESS", null, 121, 68],
+  [
+    "Add a compact layout for the project picker",
+    "lin",
+    "design",
+    "bb96fa",
+    "SUCCESS",
+    "APPROVED",
+    177,
+    45,
+  ],
+  ["Avoid duplicate entries in recent projects", "jules", "bug", "f38d92", "PENDING", null, 17, 5],
+  [
+    "Support multiple selections in the tag editor",
+    "kai",
+    "enhancement",
+    "82d6ae",
+    "SUCCESS",
+    null,
+    83,
+    24,
+  ],
+  ["Make long branch names easier to read", "nora", "design", "bb96fa", "SUCCESS", null, 18, 3],
+] as const;
+const rows: PullRow[] = examples.map(
+  ([title, author, name, color, checks, review, additions, deletions], i) => ({
+    title,
+    author,
+    number: 284 - i,
+    repository,
+    url: "https://github.com/" + repository + "/pull/" + (284 - i),
+    state: "open",
+    draft: i === 3,
+    review,
+    checks,
+    conflicts: i === 6,
+    updatedAt: ago([4, 18, 43, 76, 151, 280, 365, 605, 980, 1511, 2300][i]),
+    labels: [{ name, color }],
+    additions,
+    deletions,
+  }),
+);
+function detail(row: PullRow): PullDetail {
+  return {
+    ...row,
+    body: "Search now trims extra spaces and matches **project names and tags** without regard to case. Empty searches still return the ten most recent projects.\n\n### Verification\n- Added coverage for mixed case and empty input.\n- Verified that tag matches respect the result limit.",
+    changedFiles: 2,
+    head: "feat/project-search",
+    base: "main",
+    sha: "8c29a6c",
+    assignees: [row.author],
+    requested: [],
+    partial: false,
+    partialChecks: false,
+    events: [
+      {
+        author: "kai",
+        state: "APPROVED",
+        body: "The new tag tests cover the edge cases I was looking for.",
+        date: ago(4),
+      },
+      { author: "maya", body: "Added a regression test for whitespace-only queries.", date: ago(36) },
+      {
+        author: "kai",
+        location: "src/search.ts:12",
+        resolved: true,
+        body: "Can we also cover empty input after trimming?",
+        date: ago(57),
+      },
+    ],
+    runs: ["TypeScript", "Unit tests", "Build workbench"].map((name) => ({ name, state: "SUCCESS" })),
+  };
+}
+
+const project = await fixture();
+const host = startHost({
+  ...project,
+  assets: resolve("dist"),
+  run: async () => {
+    throw Error("Unexpected agent run");
+  },
+});
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
+  page.setDefaultTimeout(4500);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => {
+    if (e.message !== "Canceled") errors.push(e.message);
+  });
+  const title = (name: string) => page.getByTitle(name, { exact: true });
+  const text = (name: string) => page.getByText(name, { exact: true });
+  const click = (name: string) => title(name).click();
+  async function shot(name: string) {
+    if (process.env.WCB_PULL_SHOTS) {
+      await page.evaluate(() => document.fonts.ready);
+      await page.mouse.move(2, 2);
+      await page.screenshot({
+        path: join(process.env.WCB_PULL_SHOTS, name + ".png"),
+        animations: "disabled",
+      });
+    }
+  }
+  let failed = false;
+  await page.route("**/api/pulls", async (route) => {
+    const [filters, after] = route.request().postDataJSON() as [PullFilters, string | null];
+    if (after && !failed) {
+      failed = true;
+      return route.fulfill({ status: 400, body: "Failed to load more." });
+    }
+    if (filters.search === "auth")
+      return route.fulfill({ status: 400, body: "Sign in to GitHub with gh auth login, then retry." });
+    const result =
+      filters.search === "none" || filters.state === "merged"
+        ? []
+        : after
+          ? rows.slice(10)
+          : rows.slice(0, 10);
+    await route.fulfill({
+      json: {
+        repository,
+        rows: result,
+        total: result.length ? 11 : 0,
+        next: result.length && !after ? "more" : null,
+      },
+    });
+  });
+  let detailFailure = false;
+  await page.route("**/api/pull", async (route) => {
+    const [{ number }] = route.request().postDataJSON();
+    if (detailFailure)
+      return route.fulfill({
+        status: 400,
+        body: "GitHub request failed. Check your connection and try again.",
+      });
+    if (number === 283) await Bun.sleep(350);
+    await route.fulfill({ json: detail(rows.find((r) => r.number === number)!) });
+  });
+  await page.route("**/api/pullFiles", (route) =>
+    route.fulfill({
+      json: [
+        {
+          filename: "src/search.ts",
+          additions: 21,
+          deletions: 13,
+          patch:
+            "@@ -10,5 +10,6 @@ function matches(project, term) {\n-  return project.name.includes(term);\n+  return project.name.toLowerCase().includes(term)\n+    || project.tags.some(tag => tag.toLowerCase().includes(term));\n }",
+        },
+        {
+          filename: "src/search.test.ts",
+          additions: 65,
+          deletions: 8,
+          patch:
+            "@@ -32,1 +32,3 @@\n+test('matches project tags', () => {\n+  expect(searchProjects(projects, {query: 'MAPS'})).toContain(atlas);\n+});",
+        },
+      ],
+    }),
+  );
+  await page.goto(host.url);
+  await page.locator(".view-line").first().waitFor();
+  await page.keyboard.press("Control+p");
+  await text("Show GitHub Pull Requests").click();
+  const first = page.locator(".pr-row").first();
+  await first.waitFor();
+  await shot("list");
+  await text("Load More").click();
+  await text("Retry").click();
+  await page.locator(".pr-row").nth(10).waitFor();
+  await page.locator(".pr-row").nth(1).click();
+  await first.click();
+  await page.locator(".pr-run").first().waitFor();
+  await page.waitForTimeout(380);
+  assert.equal(await page.locator(".pr-detail h2").innerText(), rows[0].title);
+  await shot("detail");
+  await text("Timeline").click();
+  await page.locator(".pr-comment").first().waitFor();
+  await shot("timeline");
+  await text("Code").click();
+  await page.locator(".pr-add").first().waitFor();
+  await shot("code");
+  await text("Summary").click();
+  await click("Manage in Thread");
+  await page.locator(".pr-choices button").first().click();
+  await click("Manage in Thread");
+  await page.locator(".pr-choices button[aria-pressed=true]").waitFor();
+  await shot("threads");
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 720, height: 760 });
+  await page.locator(".sidebar-host").waitFor({ state: "detached" });
+  await shot("narrow");
+  await click("Back to List");
+  await page.setViewportSize({ width: 1550, height: 824 });
+  await page.keyboard.press("Control+b");
+  await page.getByRole("searchbox").fill("#284");
+  await page.getByRole("searchbox").press("Enter");
+  await page.locator(".pr-run").first().waitFor();
+  await click("Back to List");
+  await click("Clear search");
+  await click("Filter pull requests");
+  await page.getByRole("combobox", { name: "State" }).selectOption("merged");
+  await page.keyboard.press("Escape");
+  await page.getByText("No pull requests match these filters.").waitFor();
+  await shot("empty");
+  await click("Saved views");
+  await page.getByLabel("View name").fill("Recent merges");
+  await text("Save View").click();
+  await page.locator(".pr-status button").click();
+  await first.waitFor();
+  await page.getByRole("searchbox").fill("auth");
+  await page.locator(".pulls").getByRole("alert").waitFor();
+  await shot("auth");
+  await page.reload();
+  await click("Thread actions");
+  await page.getByText("#284 Make project search", { exact: false }).click();
+  await page.locator(".pr-run").first().waitFor();
+  await click("Saved views");
+  await text("Recent merges").waitFor();
+  await page.keyboard.press("Escape");
+  await click("Linked pull requests");
+  await click("Unlink #284");
+  await click("Linked pull requests");
+  await page.getByText("No linked pull requests. Browse the project to link one.").waitFor();
+  await page.keyboard.press("Escape");
+  await click("Manage in Thread");
+  await text("Review this PR").click();
+  assert((await page.getByLabel("Message agent").inputValue()).includes(rows[0].url));
+  detailFailure = true;
+  await page.evaluate((detail) => window.dispatchEvent(new CustomEvent("wcb:open-pulls", { detail })), {
+    repository,
+    number: 284,
+  });
+  await page.locator(".pr-detail").getByRole("alert").waitFor();
+  await first.waitFor();
+  await shot("error");
+  detailFailure = false;
+  await text("Retry").click();
+  await page.locator(".pr-run").first().waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator(".pr-detail").waitFor({ state: "detached" });
+  await page.keyboard.press("Escape");
+  await page.locator(".pulls").waitFor({ state: "detached" });
+  assert((await page.getByLabel("Message agent").inputValue()).includes(rows[0].url));
+  assert.deepEqual(errors, []);
+  console.log(
+    "Verified PR browsing, pagination retry, stale responses, tabs, responsive layout, link and view persistence, empty/auth states and review draft.",
+  );
+} finally {
+  await browser.close();
+  host.close();
+  await rm(project.profile, { recursive: true, force: true });
+}

@@ -30,6 +30,8 @@ import { initial, createThread, titleSeed, promptFor, language, nameOf, type Pan
 import { Chat, Sidebar } from "./chat";
 import { Panels, FileIcon } from "./panels";
 import { call, run } from "./api";
+import { PullRequests } from "./pulls";
+import type { PullLink, PullRef } from "../../packages/pulls/model";
 
 type BufferState = { text: string; saved: string; version: string };
 type Action = [label: string, action: () => void, hint?: string];
@@ -106,6 +108,7 @@ function Workbench({ info }: { info: Info }) {
   const [state, set] = useState(() => initial(info));
   const [visited, remember] = useState<Panel[]>([]);
   const [panel, switchPanel] = useState<Panel>("Threads");
+  const [pullTarget, setPullTarget] = useState<PullRef | null>(null);
   const [repo, setRepo] = useState<Repo>({ branch: "", changes: [] });
   const [revision, rev] = useState(0);
   const [status, activity] = useState<Record<string, string>>({});
@@ -115,6 +118,7 @@ function Workbench({ info }: { info: Info }) {
   const [dialog, show] = useState<Dialog | null>(null);
   const [notice, notify] = useState("");
   const [left, sidebar] = useState(innerWidth >= 980);
+  const pullsOpen = panel === "Pull Requests";
   const [right, rightPane] = useState(true);
   const [widths, resize] = useState([
     Math.min(322, innerWidth * 0.208),
@@ -137,10 +141,24 @@ function Workbench({ info }: { info: Info }) {
     }));
   }
   function view(name: Panel) {
+    if (name === "Pull Requests") {
+      switchPanel(name);
+      return;
+    }
     if (name !== "Threads") remember((old) => (old.includes(name) ? old : [...old, name]));
     switchPanel(name);
     rightPane(true);
   }
+  function showPulls(target: PullRef | null | undefined) {
+    if (target === undefined) return view("Threads");
+    setPullTarget(target);
+    view("Pull Requests");
+  }
+  useEffect(() => {
+    const show = (event: Event) => showPulls((event as CustomEvent<PullRef>).detail ?? null);
+    window.addEventListener("wcb:open-pulls", show);
+    return () => window.removeEventListener("wcb:open-pulls", show);
+  }, []);
   function select(id: string) {
     change({ current: id });
     view("Threads");
@@ -153,6 +171,20 @@ function Workbench({ info }: { info: Info }) {
       next.tabs = t.tabs;
       next.active = t.active;
     }
+    set((s) => ({ ...s, threads: [next, ...s.threads], current: next.id }));
+    view("Threads");
+  }
+  function pullDraft(link: PullLink, draft: string) {
+    const next = {
+      ...createThread(t.provider),
+      model: t.model,
+      effort: t.effort,
+      tabs: t.tabs,
+      active: t.active,
+      title: "#" + link.number + " " + link.title,
+      pullRequests: [link],
+      draft,
+    };
     set((s) => ({ ...s, threads: [next, ...s.threads], current: next.id }));
     view("Threads");
   }
@@ -414,6 +446,10 @@ function Workbench({ info }: { info: Info }) {
       title: "Thread actions",
       items: [
         ["Fork thread with context", () => create(true)],
+        ["Link pull request…", () => showPulls(null)],
+        ...(t.pullRequests ?? []).map(
+          (link) => ["#" + link.number + " " + link.title, () => showPulls(link), "Linked"] as Action,
+        ),
         [
           "Rename thread",
           () =>
@@ -479,6 +515,7 @@ function Workbench({ info }: { info: Info }) {
       ["Open project", chooseProject],
       ["Toggle thread sidebar", () => sidebar(!left), "Ctrl+B"],
       ["Thread actions", threadMenu],
+      ["Show GitHub Pull Requests", () => showPulls(null)],
       ...rail.map(([p]) => [p, () => view(p)] as Action),
     ];
     if (file)
@@ -587,7 +624,15 @@ function Workbench({ info }: { info: Info }) {
             {divider(0)}
           </>
         )}
-        <section className="pane editor-pane fill">
+        {pullsOpen && (
+          <PullRequests
+            target={pullTarget}
+            choose={showPulls}
+            {...{ state, change, select, patch, thread: t, sidebar }}
+            draft={pullDraft}
+          />
+        )}
+        <section className="pane editor-pane fill" style={pullsOpen ? { display: "none" } : undefined}>
           <nav className="row tabs">
             <div className="row tab-strip fill">
               {t.tabs.map((path) => (
@@ -658,7 +703,7 @@ function Workbench({ info }: { info: Info }) {
             )}
           </div>
         </section>
-        {right && (
+        {right && !pullsOpen && (
           <>
             {divider(1)}
             <aside className="pane right" style={{ width: widths[1] }}>

@@ -2,6 +2,8 @@ import { Database } from "bun:sqlite";
 import { realpathSync, statSync } from "node:fs";
 import { basename, join, relative, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
+import { github } from "../github";
+import { pulls, pull, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
 import type { Job, Methods, State, WireEvent } from "../protocol";
 
@@ -57,6 +59,9 @@ export function startHost(options: Options) {
     save: (path, text, version) => workspace.save(path, text, version),
     search: (q) => workspace.search(q),
     git: () => workspace.git(),
+    pulls: async (filters, after) => pulls(await github(root), filters, after),
+    pull: async (ref) => pull(await github(root), ref),
+    pullFiles: async (ref, page) => pullFiles(await github(root), ref, page),
     diff: (p) => workspace.diff(p),
     async cancel(id) {
       const job = jobs.get(id);

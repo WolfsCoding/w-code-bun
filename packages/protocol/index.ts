@@ -1,7 +1,9 @@
 import type { Access, Provider, AgentEvent } from "../agents";
+import type { PullDetail, PullFile, PullFilters, PullLink, PullPage, PullRef } from "../pulls/model";
 export type { Access, Provider, AgentEvent };
 export type Message = { role: "user" | "assistant" | "error"; text: string };
 export type Thread = {
+  pullRequests?: PullLink[];
   id: string;
   title: string;
   provider: Provider;
@@ -20,6 +22,7 @@ export type Thread = {
 };
 export type Theme = "dark" | "light" | "midnight";
 export type State = {
+  pullViews?: { name: string; filters: PullFilters }[];
   local?: import("../extensions").LocalExtension[];
   recovery?: Record<string, { text: string; saved: string; version: string }>;
   threads: Thread[];
@@ -52,6 +55,9 @@ export type Methods = {
   save: (path: string, text: string, version: string | null) => { version: string };
   search: (query: string) => Match[];
   git: () => Repo;
+  pulls: (filters: PullFilters, after: string | null) => PullPage;
+  pull: (ref: PullRef) => PullDetail;
+  pullFiles: (ref: PullRef, page: number) => PullFile[];
   diff: (path: string) => string;
   open: (target: "workspace" | "frontend" | "builtin") => boolean;
   cancel: (id: string) => boolean;

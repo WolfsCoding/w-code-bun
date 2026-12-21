@@ -1,0 +1,152 @@
+import { test, expect } from "bun:test";
+import type { GitHub } from "../github";
+import { pulls, pull, pullFiles } from "./index";
+import { defaults, rowStatus, linkOf, samePull, pullReference } from "./model";
+
+const repository = "example/orbit";
+const ref = { repository, number: 17 };
+const sample = {
+  ...ref,
+  repository: { nameWithOwner: "Example/Orbit" },
+  title: "Add search",
+  state: "OPEN",
+  isDraft: true,
+  author: null,
+  labels: { nodes: [] },
+  updatedAt: "2026-04-04",
+  additions: 15,
+  deletions: 6,
+  mergeable: "CONFLICTING",
+  reviewDecision: "CHANGES_REQUESTED",
+  commits: {
+    nodes: [
+      {
+        commit: {
+          statusCheckRollup: {
+            state: "FAILURE",
+            contexts: {
+              totalCount: 120,
+              nodes: [
+                {
+                  name: "Lint",
+                  status: "COMPLETED",
+                  conclusion: "FAILURE",
+                  detailsUrl: "https://github.com/example/orbit/actions",
+                },
+                { context: "Preview", state: "PENDING", targetUrl: "javascript:bad()" },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  },
+  headRefName: "search",
+  baseRefName: "main",
+  changedFiles: 1,
+  body: "Description",
+  reviews: {
+    nodes: [{ author: { login: "Lee" }, createdAt: "2026-04-02", state: "APPROVED", body: "LGTM" }],
+    totalCount: 1,
+  },
+  reviewThreads: {
+    nodes: [
+      {
+        path: "src/search.ts",
+        line: 12,
+        isResolved: false,
+        comments: {
+          totalCount: 1,
+          nodes: [{ author: { login: "Ali" }, createdAt: "2026-04-01", body: "Trim input" }],
+        },
+      },
+    ],
+    totalCount: 1,
+  },
+  comments: { nodes: [{ author: null, createdAt: "2026-04-03", body: "Thanks" }], totalCount: 70 },
+  assignees: { nodes: [] },
+  reviewRequests: { nodes: [{ requestedReviewer: { slug: "Team" } }] },
+};
+function fixture(data: unknown) {
+  const calls: unknown[][] = [];
+  const client: GitHub = {
+    repository,
+    async query<T>(document: string, variables: Record<string, string | number | null>) {
+      expect(document).toStartWith("query Workspace");
+      expect(document).not.toContain("mutation");
+      calls.push([document, variables]);
+      return data as T;
+    },
+    async get<T>(path: string, query?: Record<string, string>) {
+      calls.push([path, query]);
+      return data as T;
+    },
+  };
+  return { calls, client };
+}
+test("scoped search uses cursor, involvement and closed excludes merged", async () => {
+  const { client, calls } = fixture({
+    search: {
+      nodes: [sample, null, {}, { ...sample, repository: { nameWithOwner: "elsewhere/demo" } }],
+      issueCount: 42,
+      pageInfo: { endCursor: "more", hasNextPage: true },
+    },
+  });
+  const result = await pulls(
+    client,
+    { search: "#17", state: "closed", involvement: "reviewing", sort: "comments" },
+    "start",
+  );
+  expect(calls[0][1]).toEqual({
+    q: "repo:example/orbit is:pr is:closed is:unmerged review-requested:@me sort:comments-desc 17",
+    after: "start",
+  });
+  expect(result.next).toBe("more");
+  expect(result.rows).toHaveLength(1);
+  const row = result.rows[0];
+  expect(row.author).toBe("Deleted user");
+  expect(rowStatus(row)).toBe("FAILURE");
+  expect(rowStatus({ ...row, checks: "SUCCESS" })).toBe("CONFLICTING");
+  expect(rowStatus({ ...row, state: "merged" })).toBeNull();
+  expect(samePull(linkOf(row), ref)).toBeTrue();
+  expect(linkOf(row)).not.toHaveProperty("checks");
+});
+test("rejects foreign repositories, invalid paths, pages and filters before any reads", async () => {
+  const { client, calls } = fixture(null);
+  await expect(pull(client, { ...ref, repository: "bad/repo" })).rejects.toThrow("different repository");
+  await expect(pullFiles(client, { ...ref, number: NaN }, 1)).rejects.toThrow("number");
+  await expect(pullFiles(client, ref, 101)).rejects.toThrow("page");
+  await expect(pulls(client, { ...defaults, search: "repo:bad/repo" }, null)).rejects.toThrow(
+    "current repository",
+  );
+  await expect(pulls(client, { ...defaults, search: "a".repeat(257) }, null)).rejects.toThrow("filters");
+  expect(calls).toHaveLength(0);
+});
+test("reviews, latest head checks, safe links and truncation markers", async () => {
+  const { client, calls } = fixture({ repository: { pullRequest: sample } });
+  const item = await pull(client, ref);
+  expect(calls[0][1]).toEqual({ owner: "example", name: "orbit", number: 17 });
+  expect(item.runs[0].state).toBe("FAILURE");
+  expect(item.runs[1].url).toBeUndefined();
+  expect(item.events.map((e) => e.author)).toEqual(["Deleted user", "Lee", "Ali"]);
+  expect(item.events[2].location).toBe("src/search.ts:12");
+  expect(item.events[2].resolved).toBeFalse();
+  expect(item.requested).toEqual(["Team"]);
+  expect(item.partial && item.partialChecks).toBeTrue();
+  await expect(pull(fixture({ repository: { pullRequest: null } }).client, ref)).rejects.toThrow(
+    "unavailable",
+  );
+});
+test("direct navigation accepts a GitHub PR URL or current repository number", () => {
+  expect(pullReference("https://github.com/example/orbit/pull/17#discussion")).toEqual(ref);
+  expect(pullReference("#17", repository)).toEqual(ref);
+  expect(pullReference("https://elsewhere/example/orbit/pull/17")).toBeNull();
+  expect(pullReference("17")).toBeNull();
+});
+test("changed files use the repository-relative GET, never a path supplied by a PR", async () => {
+  const { client, calls } = fixture([
+    { filename: "src/a.ts", additions: 3, deletions: 0, patch: "+ hi", extra: "ignored" },
+  ]);
+  expect((await pullFiles(client, ref, 2))[0]).not.toHaveProperty("extra");
+  expect(calls[0]).toEqual(["pulls/17/files", { page: "2", per_page: "30" }]);
+});
