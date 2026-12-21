@@ -1305,6 +1305,12 @@ try {
     await work.click();
   }
   await checkSuccessfulCommand();
+  // Compare identical transcripts. A later failed read changes the scroll position.
+  const successfulCalls = calls.length;
+  const completedReplay = assistantReplies(await restart({ keepWithholdingSnapshots: true }));
+  assert.equal(completedReplay[1].steps?.[0].output, "Fixture complete");
+  await checkSuccessfulCommand(true);
+  assert.equal(calls.length, successfulCalls);
   await input.fill(failCommand);
   await input.press("Enter");
   const failedRead = running.locator(".chat-step > summary.failed");
@@ -1327,8 +1333,6 @@ try {
   assert.equal(toolReplay[1].steps?.[0].status, "completed");
   assert.equal(toolReplay[1].steps?.[0].exitCode, 0);
   assert.equal(toolReplay[1].steps?.[0].output, "Fixture complete");
-  await checkSuccessfulCommand(true);
-  assert.equal(calls.length, toolCalls);
   assert.equal(toolReplay[2].steps?.[0].status, "failed");
   assert.equal(toolReplay[2].steps?.[0].exitCode, undefined);
   await failedRead.click();
