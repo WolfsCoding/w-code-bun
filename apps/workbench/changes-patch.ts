@@ -1,4 +1,4 @@
-import { alignChanges, lineChanges } from "./lineChanges";
+import { lineMappings } from "./changes-inline";
 
 export type ChangePosition = { hunk: number; index: number };
 export type Line = {
@@ -111,80 +111,82 @@ export function parsePatch(patch: string, split: boolean) {
   return { rows, added, removed, metadata };
 }
 
-// W Code's diff editor aligns lines by their trimmed text and never sees a
-// line ending. Realign each replaced run of a full-context patch that way.
-// A hidden pair becomes context without a Git ordinal, so no line action
-// reaches it. `hunks` names the Git hunks that hide an edit: staging one of
-// those whole would stage what is not shown. A run that hides nothing keeps
-// its Git rows.
+// W Code's diff editor compares the whole file by trimmed lines and never
+// sees a line ending. Show a full-context patch the way it does. Actions stay
+// Git's: a shown line has a Git ordinal only when Git changed that same line
+// on that side. `hunks` names the Git hunks whose shown lines are not exactly
+// their Git change lines, true where one of them is hidden. Staging such a
+// hunk whole would stage something else than is shown.
 export function whitespacePreview(rows: Row[], split: boolean, show: boolean) {
-  const result: Row[] = [];
-  const edit = (row: Row) => row.left?.change || row.right?.change;
-  const key = (lines: Line[]) => lines.map((line) => line.text.trim() + "\n").join("");
-  const hunks = new Set<number>();
-  let whitespace = false;
-  for (let i = 0; i < rows.length;) {
-    const start = i;
-    const before: Line[] = [],
-      after: Line[] = [];
-    for (; i < rows.length && edit(rows[i]); i++) {
-      const { left, right } = rows[i];
-      if (left?.sign === "-") before.push(left);
-      const modified = split ? right : left;
-      if (modified?.sign === "+") after.push(modified);
-    }
-    if (i === start) i++;
-    if (!before.length || !after.length) {
-      result.push(...rows.slice(start, i));
-      continue;
-    }
-    const changes = lineChanges(key(before), key(after));
-    if (!changes) return;
-    const at = result.length;
-    let hidden = false;
-    const removed: Line[] = [],
-      added: Line[] = [];
-    function flush() {
-      const whole = !removed.length || !added.length;
-      const mark = (line?: Line) => (line && whole ? { ...line, whole: true as const } : line);
-      if (split)
-        for (let j = 0; j < Math.max(removed.length, added.length); j++)
-          result.push({ left: mark(removed[j]), right: mark(added[j]) });
-      else for (const line of [...removed, ...added]) result.push({ left: mark(line) });
-      removed.length = added.length = 0;
-    }
-    for (const { sides, changed } of alignChanges(changes, "all")) {
-      const [old, next] = sides.map(({ start, count }, side) =>
-        (side ? after : before).slice(start - 1, start - 1 + count),
-      );
-      if (changed) {
-        removed.push(...old);
-        added.push(...next);
-        continue;
-      }
-      old.forEach((left, j) => {
-        const right = next[j];
-        if (show && left.text !== right.text) {
-          removed.push(left);
-          added.push(right);
-          return;
-        }
-        flush();
-        hidden = true;
-        for (const line of [left, right]) if (line.change) hunks.add(line.change.hunk);
-        whitespace ||= left.text !== right.text;
-        const context = { sign: " ", old: left.old, next: right.next };
-        result.push({
-          left: { ...context, text: split ? left.text : right.text },
-          right: split ? { ...context, text: right.text } : undefined,
-        });
-      });
-    }
-    flush();
-    const git = rows.slice(start, i);
-    const index = git.find((row) => row.hunkIndex !== undefined)?.hunkIndex;
-    if (!hidden) result.splice(at, Infinity, ...git);
-    else if (index !== undefined) result[at] = { ...result[at], hunkIndex: index };
+  const old: Line[] = [],
+    next: Line[] = [];
+  for (const row of rows) {
+    if (row.hunk) return;
+    if (row.left?.old !== undefined) old.push(row.left);
+    const line = split ? row.right : row.left;
+    if (line?.next !== undefined) next.push(line);
   }
-  if (hunks.size) return { rows: result, whitespace, plain: !result.some(edit), hunks };
+  if (!old.length || !next.length) return;
+  const text = (line: Line) => line.text;
+  const changes = lineMappings(old.map(text), next.map(text), !show);
+  const result: Row[] = [];
+  const hunks = new Map<number, boolean>(),
+    placed = new Set<number>();
+  let whitespace = false,
+    extra = false;
+  function push(row: Row, git: (Line | undefined)[]) {
+    const index = git.find((line) => line?.change && !placed.has(line.change.hunk))?.change?.hunk;
+    if (index !== undefined) placed.add(index);
+    result.push(index === undefined ? row : { ...row, hunkIndex: index });
+  }
+  let a = 0,
+    b = 0;
+  function unchanged(end: number) {
+    for (; a < end; a++, b++) {
+      const left = old[a],
+        right = next[b];
+      for (const line of [left, right]) if (line.change) hunks.set(line.change.hunk, true);
+      whitespace ||= left.text !== right.text;
+      const context = { sign: " ", old: a + 1, next: b + 1 };
+      const row = {
+        left: { ...context, text: split ? left.text : right.text },
+        right: split ? { ...context, text: right.text } : undefined,
+      };
+      push(row, [left, right]);
+    }
+  }
+  for (const { s1, e1, s2, e2 } of changes) {
+    unchanged(s1);
+    const whole = s1 === e1 || s2 === e2;
+    const shown = (line: Line, removed: boolean): Line => ({
+      sign: removed ? "-" : "+",
+      text: line.text,
+      ...(removed ? { old: line.old } : { next: line.next }),
+      ...(line.change && { change: line.change }),
+      ...(whole && { whole }),
+    });
+    const removed = old.slice(s1, e1),
+      added = next.slice(s2, e2);
+    const git = [...removed, ...added];
+    if (git.some((line) => !line.change)) {
+      extra = true;
+      for (const line of git)
+        if (line.change && !hunks.get(line.change.hunk)) hunks.set(line.change.hunk, false);
+    }
+    if (split)
+      for (let i = 0; i < Math.max(removed.length, added.length); i++)
+        push(
+          { left: removed[i] && shown(removed[i], true), right: added[i] && shown(added[i], false) },
+          [removed[i], added[i]],
+        );
+    else git.forEach((line, i) => push({ left: shown(line, i < removed.length) }, [line]));
+    a = e1;
+    b = e2;
+  }
+  unchanged(old.length);
+  if (!hunks.size && !extra) return;
+  // Without a hidden whitespace edit and with every shown line from Git, only
+  // line endings can differ.
+  const hidden = whitespace ? "Whitespace" : extra ? undefined : "Line ending";
+  return { rows: result, whitespace, plain: !changes.length, hunks, hidden };
 }

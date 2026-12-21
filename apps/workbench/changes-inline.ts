@@ -1,10 +1,16 @@
-// W Code's inline change ranges for one replaced run of lines: its character
-// comparison and the clean-up passes that follow it, without Monaco. `tail`
-// says a line follows the run on both sides, as W Code then compares the
-// closing line break too.
+// W Code's diff without Monaco: its line comparison, its character comparison
+// and the clean-up passes that follow each.
 // `rest` says the change runs on through the line break.
 export type Span = { start: number; end: number; rest?: true };
-type Diff = { s1: number; e1: number; s2: number; e2: number };
+// Zero-based ranges on both sides, ends exclusive.
+export type Diff = { s1: number; e1: number; s2: number; e2: number };
+// `same` is exact equality where `codes` only compare trimmed lines.
+type Sequence = {
+  codes: number[];
+  length: number;
+  boundary(at: number): number;
+  same(a: number, b: number): boolean;
+};
 
 const diff = (s1: number, e1: number, s2: number, e2: number): Diff => ({ s1, e1, s2, e2 });
 const move = (d: Diff, by: number) => diff(d.s1 + by, d.e1 + by, d.s2 + by, d.e2 + by);
@@ -31,18 +37,24 @@ function category(code?: number) {
 }
 const wordChar = (code?: number) => category(code) < end;
 
+// `tail` says a line follows on both sides, as W Code then compares the
+// closing line break too. `lead` starts at the end of the first line.
 class Slice {
   readonly codes: number[] = [];
   readonly first = [0];
   readonly cut: number[] = [];
+  readonly skip: number;
   constructor(
     readonly lines: string[],
     trim: boolean,
     tail: boolean,
+    lead = false,
   ) {
+    this.skip = lead ? lines[0].length : 0;
     lines.forEach((line, i) => {
-      const text = trim ? line.trim() : line;
-      this.cut.push(trim ? line.length - line.trimStart().length : 0);
+      const from = lead && !i ? "" : line;
+      const text = trim ? from.trim() : from;
+      this.cut.push(trim ? from.length - from.trimStart().length : 0);
       for (let j = 0; j < text.length; j++) this.codes.push(text.charCodeAt(j));
       if (tail || i < lines.length - 1) {
         this.codes.push(10);
@@ -78,15 +90,23 @@ class Slice {
     while (wordChar(this.codes[stop])) stop++;
     return [start, stop] as const;
   }
+  same(a: number, b: number) {
+    return this.codes[a] === this.codes[b];
+  }
   position(offset: number, left: boolean) {
     const line = this.line(offset);
     const column = offset - this.first[line];
-    return { line, column: column + (left && !column ? 0 : this.cut[line]) };
+    return { line, column: (line ? 0 : this.skip) + column + (left && !column ? 0 : this.cut[line]) };
+  }
+  range(start: number, stop: number) {
+    const to = this.position(stop, true);
+    const from = this.position(start, false);
+    return to.line < from.line || (to.line === from.line && to.column < from.column)
+      ? { from: to, to }
+      : { from, to };
   }
   spans(start: number, stop: number, result: Span[][]) {
-    const to = this.position(stop, true);
-    let from = this.position(start, false);
-    if (to.line < from.line || (to.line === from.line && to.column < from.column)) from = to;
+    const { from, to } = this.range(start, stop);
     const empty = from.line === to.line && from.column === to.column;
     for (let line = from.line; line <= to.line && line < this.lines.length; line++) {
       const text = this.lines[line];
@@ -104,10 +124,10 @@ class Slice {
   }
 }
 
-function dynamic(a: number[], b: number[]) {
+function dynamic(a: number[], b: number[], score = (_i: number, _j: number) => 1) {
   const n = a.length,
     m = b.length;
-  const best = new Int32Array(n * m),
+  const best = new Float64Array(n * m),
     run = new Int32Array(n * m),
     way = new Uint8Array(n * m);
   for (let i = 0; i < n; i++)
@@ -117,7 +137,7 @@ function dynamic(a: number[], b: number[]) {
         down = j ? best[at - 1] : 0;
       let extended = -1;
       if (a[i] === b[j]) {
-        extended = 1;
+        extended = score(i, j);
         if (i && j) extended += best[at - m - 1] + (way[at - m - 1] === 3 ? run[at - m - 1] : 0);
       }
       const value = Math.max(across, down, extended);
@@ -189,7 +209,9 @@ function myers(a: number[], b: number[]) {
   return result.reverse();
 }
 
-function joinByShifting(a: number[], b: number[], diffs: Diff[]) {
+function joinByShifting(one: Sequence, two: Sequence, diffs: Diff[]) {
+  const a = one.codes,
+    b = two.codes;
   if (!diffs.length) return diffs;
   const empty = (d: Diff) => d.s1 === d.e1 || d.s2 === d.e2;
   const result = [diffs[0]];
@@ -215,7 +237,7 @@ function joinByShifting(a: number[], b: number[], diffs: Diff[]) {
     if (empty(cur)) {
       const length = next.s1 - cur.e1;
       let d = 0;
-      while (d < length && a[cur.s1 + d] === a[cur.e1 + d] && b[cur.s2 + d] === b[cur.e2 + d]) d++;
+      while (d < length && one.same(cur.s1 + d, cur.e1 + d) && two.same(cur.s2 + d, cur.e2 + d)) d++;
       if (d === length) {
         result[i + 1] = diff(cur.s1 + length, next.e1, cur.s2 + length, next.e2);
         continue;
@@ -229,8 +251,8 @@ function joinByShifting(a: number[], b: number[], diffs: Diff[]) {
 }
 
 // Slide a pure insertion or deletion to the position with the best boundaries.
-function settle(d: Diff, a: Slice, b: Slice, valid1: number[], valid2: number[]) {
-  const same = (by: number) => b.codes[d.s2 + by] === b.codes[d.e2 + by];
+function settle(d: Diff, a: Sequence, b: Sequence, valid1: number[], valid2: number[]) {
+  const same = (by: number) => b.same(d.s2 + by, d.e2 + by);
   let before = 1;
   while (d.s1 - before >= valid1[0] && d.s2 - before >= valid2[0] && same(-before) && before < 100)
     before++;
@@ -246,7 +268,7 @@ function settle(d: Diff, a: Slice, b: Slice, valid1: number[], valid2: number[])
   return move(d, best);
 }
 
-function shiftAll(a: Slice, b: Slice, diffs: Diff[]) {
+function shiftAll(a: Sequence, b: Sequence, diffs: Diff[]) {
   for (let i = 0; i < diffs.length; i++) {
     const prev = diffs[i - 1],
       cur = diffs[i],
@@ -375,21 +397,134 @@ function joinLong(a: Slice, b: Slice, input: Diff[]) {
   return result;
 }
 
-export function inlineChanges(before: string[], after: string[], trim: boolean, tail: boolean) {
-  const a = new Slice(before, trim, tail),
-    b = new Slice(after, trim, tail);
+function refine(a: Slice, b: Slice) {
   let diffs =
     !a.length || !b.length
       ? [diff(0, a.length, 0, b.length)]
       : a.length + b.length < 500
         ? dynamic(a.codes, b.codes)
         : myers(a.codes, b.codes);
-  diffs = joinByShifting(a.codes, b.codes, joinByShifting(a.codes, b.codes, diffs));
-  diffs = joinLong(a, b, joinNear(extendWords(a, b, shiftAll(a, b, diffs))));
+  diffs = joinByShifting(a, b, joinByShifting(a, b, diffs));
+  return joinLong(a, b, joinNear(extendWords(a, b, shiftAll(a, b, diffs))));
+}
+
+// The inline change ranges for one replaced run of lines.
+export function inlineChanges(before: string[], after: string[], trim: boolean, tail: boolean) {
+  const a = new Slice(before, trim, tail),
+    b = new Slice(after, trim, tail);
   const result = [before.map((): Span[] => []), after.map((): Span[] => [])];
-  for (const d of diffs) {
+  for (const d of refine(a, b)) {
     a.spans(d.s1, d.e1, result[0]);
     b.spans(d.s2, d.e2, result[1]);
   }
   return result;
+}
+
+function lineSequence(lines: string[], codes: number[]): Sequence {
+  const indent = (line?: string) => (line === undefined ? 0 : /^[ \t]*/.exec(line)![0].length);
+  return {
+    codes,
+    length: lines.length,
+    boundary: (at) => 1000 - indent(lines[at - 1]) - indent(lines[at]),
+    same: (a, b) => lines[a] === lines[b],
+  };
+}
+
+// Two changes with at most four characters of unchanged text between them
+// become one when either is larger than five lines.
+function joinShort(lines: string[], input: Diff[]) {
+  let diffs = input;
+  for (let round = 0, repeat = diffs.length > 0; round <= 10 && repeat; round++) {
+    repeat = false;
+    const result = [diffs[0]];
+    for (const cur of diffs.slice(1)) {
+      const last = result.at(-1)!;
+      const size = (d: Diff) => d.e1 - d.s1 + d.e2 - d.s2;
+      const between = lines.slice(last.e1, cur.s1).join("\n").replace(/\s/g, "");
+      if (between.length <= 4 && (size(last) > 5 || size(cur) > 5)) {
+        repeat = true;
+        result[result.length - 1] = join(last, cur);
+      } else result.push(cur);
+    }
+    diffs = result;
+  }
+  return diffs;
+}
+
+// The changed line ranges of a whole file as W Code's diff editor shows them.
+// Lines are aligned by their trimmed text. With `trim` an edit of leading or
+// trailing whitespace is no change.
+export function lineMappings(original: string[], modified: string[], trim: boolean) {
+  if (original.length <= 1 && original.join() === modified.join() && modified.length <= 1) return [];
+  if (original.join("\n") === "" || modified.join("\n") === "")
+    return [diff(0, original.length, 0, modified.length)];
+  const hashes = new Map<string, number>();
+  const hash = (line: string) => {
+    const key = line.trim();
+    return hashes.get(key) ?? (hashes.set(key, hashes.size), hashes.size - 1);
+  };
+  const h1 = original.map(hash),
+    h2 = modified.map(hash);
+  let diffs =
+    h1.length + h2.length < 1700
+      ? dynamic(h1, h2, (i, j) =>
+          original[i] !== modified[j] ? 0.99 : modified[j] ? 1 + Math.log(1 + modified[j].length) : 0.1,
+        )
+      : myers(h1, h2);
+  const a = lineSequence(original, h1),
+    b = lineSequence(modified, h2);
+  diffs = joinShort(original, shiftAll(a, b, joinByShifting(a, b, joinByShifting(a, b, diffs))));
+
+  const ranges: Diff[] = [];
+  let last: Diff | undefined;
+  function compare(d: Diff) {
+    const tail = d.e1 < original.length && d.e2 < modified.length;
+    // A run that reaches the end of the file and is empty on one side starts
+    // at the end of the line before it.
+    const lead = !tail && (d.s1 === d.e1 || d.s2 === d.e2) ? 1 : 0;
+    const a = new Slice(original.slice(d.s1 - lead, d.e1), trim, tail, !!lead),
+      b = new Slice(modified.slice(d.s2 - lead, d.e2), trim, tail, !!lead);
+    for (const inner of refine(a, b)) {
+      const one = a.range(inner.s1, inner.e1),
+        two = b.range(inner.s2, inner.e2);
+      // A change that ends at the start of a line leaves that line alone, and
+      // so does one that starts at the end of a line.
+      const end = !one.to.column && !two.to.column ? 0 : 1;
+      const start =
+        one.from.column >= original[d.s1 - lead + one.from.line].length &&
+        two.from.column >= modified[d.s2 - lead + two.from.line].length &&
+        one.from.line < one.to.line + end &&
+        two.from.line < two.to.line + end
+          ? 1
+          : 0;
+      const range = diff(
+        d.s1 - lead + one.from.line + start,
+        d.s1 - lead + one.to.line + end,
+        d.s2 - lead + two.from.line + start,
+        d.s2 - lead + two.to.line + end,
+      );
+      // Ranges that touch on either side are one change.
+      const touch =
+        last &&
+        ((last.s1 <= range.e1 && range.s1 <= last.e1) || (last.s2 <= range.e2 && range.s2 <= last.e2));
+      last = range;
+      if (touch) ranges[ranges.length - 1] = join(ranges.at(-1)!, range);
+      else ranges.push(range);
+    }
+  }
+  function scan(from: number, to: number, offset: number) {
+    if (trim) return;
+    for (let i = from; i < to; i++)
+      if (original[i] !== modified[i + offset]) compare(diff(i, i + 1, i + offset, i + offset + 1));
+  }
+  let at = 0,
+    offset = 0;
+  for (const d of diffs) {
+    scan(at, d.s1, offset);
+    compare(d);
+    at = d.e1;
+    offset = d.e2 - d.e1;
+  }
+  scan(at, original.length, offset);
+  return ranges;
 }

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { parsePatch, rangeChanges, whitespacePreview } from "./changes-patch";
+import { withContext } from "./changes-code";
+import { parsePatch, rangeChanges, whitespacePreview, type Row } from "./changes-patch";
 
 const patch = [
   "diff --git a/file b/file",
@@ -62,34 +63,34 @@ test("ranges use displayed rows across hunks without confusing equal ordinals", 
   ]);
 });
 
-const rowsOf = (rows: ReturnType<typeof parsePatch>["rows"]) =>
-  rows
-    .filter((row) => !row.hunk)
-    .map(({ left, right }) => [left, right].map((l) => l && l.sign + l.text));
+const rowsOf = (rows: Row[]) =>
+  rows.map(({ left, right }) => [left, right].map((l) => l && l.sign + l.text));
+const stacked = (rows: Row[]) => rowsOf(rows).map(([left]) => left);
+const full = (patch: string, split: boolean, disk: string) =>
+  withContext(parsePatch(patch, split).rows, disk, split)!;
 
 test("a line ending conversion keeps only the real edit and its Git ordinals", () => {
   const control = "@@ -1,3 +1,3 @@\n-if (ok) {\n-  run();\n-}\n+if (ok) {\r\n+\tgo();\r\n+}\r\n";
-  const { rows } = parsePatch(control, false);
+  const rows = full(control, false, "if (ok) {\r\n\tgo();\r\n}\r\n");
   for (const show of [false, true]) {
     const view = whitespacePreview(rows, false, show)!;
-    expect(rowsOf(view.rows).map(([left]) => left)).toEqual([
-      " if (ok) {",
-      "-  run();",
-      "+\tgo();",
-      " }",
-    ]);
-    expect([view.whitespace, view.plain]).toEqual([false, false]);
-    expect(view.rows[1].left).toEqual({ sign: " ", old: 1, next: 1, text: "if (ok) {" });
-    expect(view.rows[2].left).toBe(rows[2].left!);
-    expect(view.rows[3].left).toBe(rows[5].left!);
-    expect(view.rows[3].left?.change).toEqual({ hunk: 0, index: 4 });
+    expect(stacked(view.rows)).toEqual([" if (ok) {", "-  run();", "+\tgo();", " }", " "]);
+    expect([view.whitespace, view.plain, view.hidden]).toEqual([false, false, "Line ending"]);
+    expect([...view.hunks]).toEqual([[0, true]]);
+    expect(view.rows[0]).toEqual({
+      left: { sign: " ", old: 1, next: 1, text: "if (ok) {" },
+      hunkIndex: 0,
+    });
+    expect(view.rows[1].left).toEqual(rows[1].left!);
+    expect(view.rows[2].left?.change).toEqual({ hunk: 0, index: 4 });
   }
-  const endings = parsePatch("@@ -1,2 +1,2 @@\n-x();\n-y();\n+x();\r\n+y();\r\n", true).rows;
+  const endings = "@@ -1,2 +1,2 @@\n-x();\n-y();\n+x();\r\n+y();\r\n";
   for (const show of [false, true]) {
-    const view = whitespacePreview(endings, true, show)!;
+    const view = whitespacePreview(full(endings, true, "x();\r\ny();\r\n"), true, show)!;
     expect(rowsOf(view.rows)).toEqual([
       [" x();", " x();"],
       [" y();", " y();"],
+      [" ", " "],
     ]);
     expect([view.whitespace, view.plain]).toEqual([false, true]);
   }
@@ -97,51 +98,105 @@ test("a line ending conversion keeps only the real edit and its Git ordinals", (
 
 test("trim whitespace hides by default and shows as replacements on request", () => {
   const spaces = "@@ -1,2 +1,2 @@\n-one  \n-\t  two\n+one\n+  two \n";
-  const stacked = parsePatch(spaces, false).rows;
-  const hidden = whitespacePreview(stacked, false, false)!;
-  expect(rowsOf(hidden.rows).map(([left]) => left)).toEqual([" one", "   two "]);
-  expect([hidden.whitespace, hidden.plain]).toEqual([true, true]);
+  const disk = "one\n  two \n";
+  const hidden = whitespacePreview(full(spaces, false, disk), false, false)!;
+  expect(stacked(hidden.rows)).toEqual([" one", "   two ", " "]);
+  expect([hidden.whitespace, hidden.plain, hidden.hidden]).toEqual([true, true, "Whitespace"]);
   expect(hidden.rows.some((row) => row.left?.change)).toBe(false);
-  const split = whitespacePreview(parsePatch(spaces, true).rows, true, false)!;
+  const split = whitespacePreview(full(spaces, true, disk), true, false)!;
   expect(rowsOf(split.rows)).toEqual([
     [" one  ", " one"],
     [" \t  two", "   two "],
+    [" ", " "],
   ]);
   // Nothing is hidden once every difference shows, so the Git rows stand.
-  expect(whitespacePreview(stacked, false, true)).toBeUndefined();
+  expect(whitespacePreview(full(spaces, false, disk), false, true)).toBeUndefined();
 
   const terms = "@@ -1,3 +1,3 @@\n-if (ok) {\n-  run();\n-}\n+if (ok) {\r\n+\trun();\r\n+}\r\n";
-  const shown = whitespacePreview(parsePatch(terms, true).rows, true, true)!;
+  const text = "if (ok) {\r\n\trun();\r\n}\r\n";
+  const shown = whitespacePreview(full(terms, true, text), true, true)!;
   expect(rowsOf(shown.rows)).toEqual([
     [" if (ok) {", " if (ok) {"],
     ["-  run();", "+\trun();"],
     [" }", " }"],
+    [" ", " "],
   ]);
-  expect(whitespacePreview(parsePatch(terms, false).rows, false, false)!.plain).toBe(true);
+  expect(whitespacePreview(full(terms, false, text), false, false)!.plain).toBe(true);
 });
 
 test("an insertion between hidden lines becomes a whole-line change", () => {
-  const { rows } = parsePatch("@@ -1,2 +1,3 @@\n-a\n-  b\n+a\r\n+x\r\n+\tb\r\n", false);
+  const rows = full("@@ -1,2 +1,3 @@\n-a\n-  b\n+a\r\n+x\r\n+\tb\r\n", false, "a\r\nx\r\n\tb\r\n");
   const view = whitespacePreview(rows, false, false)!;
-  expect(rowsOf(view.rows).map(([left]) => left)).toEqual([" a", "+x", " \tb"]);
-  expect(view.rows[2].left).toEqual({ ...rows[4].left!, whole: true });
-  expect(rows[4].left?.whole).toBeUndefined();
-  const pure = parsePatch("@@ -1 +1,2 @@\n one\n+two\n", false).rows;
+  expect(stacked(view.rows)).toEqual([" a", "+x", " \tb", " "]);
+  expect(view.rows[1].left).toEqual({ ...rows[3].left!, whole: true });
+  expect(rows[3].left?.whole).toBeUndefined();
+  const pure = full("@@ -1 +1,2 @@\n one\n+two\n", false, "one\ntwo\n");
   expect(whitespacePreview(pure, false, false)).toBeUndefined();
 });
 
 test("a hunk that hides nothing keeps its Git rows and its hunk control, a hunk that hides an edit is named", () => {
   const patch =
     "@@ -1,3 +1,3 @@\n one\n-  two\n+\ttwo\n three\n@@ -20,3 +20,3 @@\n keep\n-old\n+new\n last\n";
+  const filler = Array.from({ length: 16 }, (_, i) => "line " + (i + 4));
+  const disk = ["one", "\ttwo", "three", ...filler, "keep", "new", "last", ""].join("\n");
   for (const split of [false, true]) {
-    const { rows } = parsePatch(patch, split);
+    const rows = full(patch, split, disk);
     const view = whitespacePreview(rows, split, false)!;
-    expect([...view.hunks]).toEqual([0]);
+    expect([...view.hunks]).toEqual([[0, true]]);
     const real = rows.filter((row) => (row.left?.change ?? row.right?.change)?.hunk === 1);
-    expect(view.rows.slice(-real.length - 1, -1)).toEqual(real);
+    expect(real[0].hunkIndex).toBe(1);
     expect(view.rows.filter((row) => row.left?.change || row.right?.change)).toEqual(real);
     // The hidden pair keeps the place of its hunk control without a Git ordinal.
     const hidden = view.rows.find((row) => row.left?.text.trim() === "two")!;
-    expect([hidden.left?.change, hidden.left?.sign]).toEqual([undefined, " "]);
+    expect([hidden.left?.change, hidden.left?.sign, hidden.hunkIndex]).toEqual([undefined, " ", 0]);
+  }
+});
+
+test("where W Code and Git disagree the view is W Code's and only Git's own lines can be selected", () => {
+  const patch = [
+    "@@ -1,8 +1,10 @@",
+    " function run(items) {",
+    "-  for (const item of items) {",
+    "-    visit(item);",
+    "+  if (items) {",
+    "+    for (const item of items) {",
+    "+      visit(item);",
+    " ",
+    "-    count(item);",
+    "+      count(item);",
+    "+    }",
+    "   }",
+    "-  return items.length;",
+    "+  return items.size;",
+    " }",
+    "",
+  ].join("\n");
+  const disk =
+    "function run(items) {\n  if (items) {\n    for (const item of items) {\n      visit(item);\n\n      count(item);\n    }\n  }\n  return items.size;\n}\n";
+  const changed = (rows: Row[]) =>
+    rows.flatMap(({ left, right }) =>
+      [left, right].flatMap((line) =>
+        line && line.sign !== " " ? [[line.sign + line.text.trim(), line.change?.index]] : [],
+      ),
+    );
+  for (const split of [false, true]) {
+    const rows = full(patch, split, disk);
+    // Git moves the closing brace of the loop, W Code adds the one after it.
+    const view = whitespacePreview(rows, split, false)!;
+    expect(changed(view.rows)).toEqual([
+      ["+if (items) {", 2],
+      ["-return items.length;", 8],
+      ["+}", undefined],
+      ["+return items.size;", 9],
+    ]);
+    expect([[...view.hunks], view.hidden]).toEqual([[[0, true]], "Whitespace"]);
+    // With whitespace shown nothing is hidden, but two braces are not Git's lines.
+    const shown = whitespacePreview(rows, split, true)!;
+    expect(changed(shown.rows).filter(([, index]) => index === undefined)).toEqual([
+      ["-}", undefined],
+      ["+}", undefined],
+    ]);
+    expect(changed(shown.rows).length).toBe(12);
+    expect([[...shown.hunks], shown.hidden]).toEqual([[[0, false]], undefined]);
   }
 });

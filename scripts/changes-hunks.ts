@@ -1197,6 +1197,56 @@ try {
   assert.equal(await whitespace.getAttribute("aria-pressed"), "false");
   assert.equal(await otherDisk.text(), version("\t", "changed();"));
   assert.equal(requests.length, sent + 2);
+  // W Code and Git disagree about a wrapped block: Git moves the loop's
+  // closing brace, W Code adds the one nested it. The view is W Code's, and
+  // only lines Git changed too can be staged from it.
+  const filler = Array.from({ length: 100 }, (_, i) => "fill" + i + "();");
+  const wrapped = (body: string[], last: string, tail: string) =>
+    ["function run(items) {", ...body, last, "}", ...filler, tail, "end();", ""].join("\n");
+  const loop = ["for (const item of items) {", "  visit(item);", "", "  count(item);", "}"];
+  const flat = loop.map((line) => (line ? "  " + line : line));
+  const nested = ["  if (items) {", ...loop.map((line) => (line ? "    " + line : line)), "  }"];
+  await Bun.write(otherDisk, wrapped(flat, "  return items.length;", "tail();"));
+  git("add", otherFile);
+  await Bun.write(otherDisk, wrapped(nested, "  return items.size;", "changed();"));
+  await refresh();
+  await preview.getByLabel("Select added line 111", { exact: true }).waitFor();
+  // The raw patch chosen above is still this file's choice.
+  await hideRaw.click();
+  await showRaw.waitFor();
+  const edits = async () => (await texts()).filter((line) => !line.startsWith(" "));
+  assert.deepEqual(await edits(), [
+    "+  if (items) {",
+    "-  return items.length;",
+    "+  }",
+    "+  return items.size;",
+    "-tail();",
+    "+changed();",
+  ]);
+  assert.deepEqual([await stage.count(), await boxes.count(), await hiddenHunk.count()], [1, 5, 1]);
+  assert.equal(await preview.getByLabel("Select added line 8", { exact: true }).count(), 0);
+  await capture("whitespace-disagree");
+  // The far hunk is shown exactly as Git has it. Staging it keeps the scroll offset.
+  await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight - el.clientHeight - 100));
+  const offset = await scroller.evaluate((el) => el.scrollTop);
+  assert(offset > 500);
+  await stage.click();
+  await preview.getByLabel("Select added line 111", { exact: true }).waitFor({ state: "detached" });
+  assert.equal(await scroller.evaluate((el) => el.scrollTop), offset);
+  assert.equal(git("show", ":" + otherFile), wrapped(flat, "  return items.length;", "changed();"));
+  assert.equal(requests.at(-1)!.kind, "stageHunk");
+  await scroller.evaluate((el) => (el.scrollTop = 0));
+  await preview.getByLabel("Select removed line 7", { exact: true }).check();
+  await preview.getByLabel("Select added line 9", { exact: true }).check();
+  await preview.getByRole("button", { name: "Stage Selected Lines" }).click();
+  await preview.getByLabel("Select removed line 7", { exact: true }).waitFor({ state: "detached" });
+  assert.equal(git("show", ":" + otherFile), wrapped(flat, "  return items.size;", "changed();"));
+  assert.deepEqual([requests.at(-1)!.kind, requests.at(-1)!.lines], ["stageLines", [8, 9]]);
+  // With that line staged W Code picks the same brace as Git. The reindent stays hidden.
+  assert.deepEqual(await edits(), ["+  if (items) {", "+    }"]);
+  assert.deepEqual([await stage.count(), await boxes.count(), await hiddenHunk.count()], [0, 2, 1]);
+  assert.equal(await otherDisk.text(), wrapped(nested, "  return items.size;", "changed();"));
+  assert.equal(requests.length, sent + 4);
   await closeDiff();
   assert.equal(index(), first);
   assert.equal(await disk.text(), external);

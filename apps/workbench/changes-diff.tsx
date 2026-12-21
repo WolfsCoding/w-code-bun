@@ -448,15 +448,17 @@ function FilePatch({
   );
   function hunkButton(index?: number) {
     if (!apply || !parts || index === undefined || !parts.hunks[index]) return;
-    // Staging this hunk whole would stage an edit the view hides.
+    // Staging this hunk whole would stage something else than the view shows.
     if (projected && trimmed.hunks.has(index))
       return (
         <button
           className="patch-hidden"
           aria-label="Hidden changes in this hunk"
           title={
-            (trimmed.whitespace ? "Whitespace" : "Line ending") +
-            " changes in this hunk are hidden. Show the raw Git patch to " +
+            (trimmed.hidden && trimmed.hunks.get(index)
+              ? trimmed.hidden + " changes in this hunk are hidden."
+              : "This hunk is shown differently from the Git patch.") +
+            " Show the raw Git patch to " +
             (staged ? "unstage" : "stage") +
             " the hunk."
           }
@@ -638,8 +640,10 @@ function FilePatch({
             title={
               raw
                 ? "Hide whitespace and line ending changes again"
-                : (trimmed.whitespace ? "Whitespace" : "Line ending") +
-                  " changes are hidden. Stage hunks or lines from the raw Git patch."
+                : (trimmed.hidden
+                    ? trimmed.hidden + " changes are hidden."
+                    : "Some changes are shown differently from the Git patch.") +
+                  " Stage hunks or lines from the raw Git patch."
             }
             onClick={() => whitespace.setRaw(!raw)}
           >

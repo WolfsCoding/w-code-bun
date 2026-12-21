@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { inlineChanges } from "./changes-inline";
+import { inlineChanges, lineMappings } from "./changes-inline";
 
 // Expected values come from W Code's own diff computer on the same lines.
 function marks(before: string[], after: string[], trim = false, tail = true) {
@@ -60,4 +60,26 @@ test("a long line with nothing in common is marked whole instead of being compar
     [7000],
     [7000],
   ]);
+});
+
+test("whole-file line ranges are W Code's: trimmed alignment, its choice among equal braces, and the end of the file", () => {
+  const ranges = (a: string[], b: string[], trim: boolean) =>
+    lineMappings(a, b, trim).map(({ s1, e1, s2, e2 }) => [s1, e1, s2, e2]);
+  const index =
+    "function run(items) {\n  for (const item of items) {\n    visit(item);\n\n    count(item);\n  }\n  return items.length;\n}\n";
+  const disk =
+    "function run(items) {\n  if (items) {\n    for (const item of items) {\n      visit(item);\n\n      count(item);\n    }\n  }\n  return items.size;\n}\n";
+  expect(ranges(index.split("\n"), disk.split("\n"), true)).toEqual([
+    [1, 1, 1, 2],
+    [6, 7, 7, 9],
+  ]);
+  expect(ranges(index.split("\n"), disk.split("\n"), false)).toEqual([
+    [1, 3, 1, 4],
+    [4, 7, 5, 9],
+  ]);
+  expect(ranges(["a", "b"], ["a", "b", "c"], true)).toEqual([[2, 2, 2, 3]]);
+  expect(ranges(["one  ", "\t  two", "x"], ["one", "  two ", "x"], true)).toEqual([]);
+  expect(ranges(["one  ", "\t  two", "x"], ["one", "  two ", "x"], false)).toEqual([[0, 2, 0, 2]]);
+  expect(ranges(["\t}", "}", "", "run"], ["}", "", "run"], true)).toEqual([[0, 1, 0, 0]]);
+  expect(ranges([""], ["a", "b"], true)).toEqual([[0, 1, 0, 2]]);
 });
