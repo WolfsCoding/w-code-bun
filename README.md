@@ -85,7 +85,7 @@ Select text in the editor, open Find or Replace and press **Alt+L** to limit mat
 
 In **Source Control**, open a modified text file and check the added and removed lines you want to stage. Shift-click selects a range, including changes in separate hunks of the same file. For a replacement, select both the removed and added lines. **Stage Selected Lines** changes the Git index and leaves the working file untouched. Open **Staged Changes** to unstage lines. Save unsaved editor changes first.
 
-Working diffs hide leading and trailing whitespace changes and line ending changes, like W Code. While an edit is hidden, hunk and line staging need **Show Raw Changes**.
+Working diffs hide leading and trailing whitespace changes and line ending changes, like W Code. Shown lines can still be staged one by one. A hunk that hides an edit shows a hint instead of its hunk button, and **Show Raw Changes** stages it whole.
 
 The status bar shows the line and column in a single-file diff when the modified line is available. Click the modified text to change that position. Staging a hunk keeps the current viewport in place for full-context working tree previews. Staged previews omit the working file’s encoding, line endings and indentation because the index can differ from disk. Close the preview to see the source editor’s position again.
 
