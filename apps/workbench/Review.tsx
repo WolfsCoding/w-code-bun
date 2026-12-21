@@ -227,6 +227,9 @@ export function TurnReview({
   const [error, setError] = useState("");
   const current = turns?.find((t) => t.id === id);
   const file = files?.find((f) => f.path === path);
+  const thoughts = events.filter(
+    ({ event }) => event.type === "status" && event.value === "reasoning",
+  ).length;
   useEffect(() => {
     let live = true;
     call("turns", thread)
@@ -352,7 +355,10 @@ export function TurnReview({
             </>
           )}
           <details open={!file}>
-            <summary>Activity · {events.length}</summary>
+            <summary>
+              Activity · {events.length}
+              {thoughts > 0 && (thoughts === 1 ? " · Thought" : " · Thought (×" + thoughts + ")")}
+            </summary>
             {events.map((row) => (
               <div key={row.sequence}>
                 <time>{new Date(row.time).toLocaleTimeString()}</time> {eventLabel(row)}

@@ -18,6 +18,8 @@ const host = startHost({
   assets: resolve("dist"),
   run: async (input, emit) => {
     assert.equal(input.access, "workspace-write");
+    emit({ type: "status", value: "reasoning" });
+    emit({ type: "status", value: "reasoning" });
     await Bun.write(
       large,
       context + "// " + "x".repeat(140) + "\n" + "// after\n".repeat(599) + context,
@@ -71,6 +73,18 @@ try {
   await page.locator(".chat-log article").last().hover();
   await title("Review turn").last().click();
   await page.getByLabel("Changed file").waitFor();
+  const activity = page.locator(".turn-review details");
+  const summary = activity.locator("summary").filter({ hasText: /Thought \(×2\)$/ });
+  await summary.click();
+  assert.equal(
+    await activity
+      .locator("div:visible")
+      .filter({ hasText: /reasoning$/ })
+      .count(),
+    2,
+  );
+  await capture("activity");
+  await summary.click();
   for (const panel of await page.locator(".review-comparison pre").all()) {
     const highlights = await panel.locator("mark").allTextContents();
     assert.equal(highlights.length, 2);
