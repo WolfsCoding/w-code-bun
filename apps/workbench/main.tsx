@@ -48,6 +48,8 @@ import {
   type NavigationTools,
 } from "./navigation/commands";
 import { useProjects } from "./navigation/projects";
+import { PullRequests } from "./pulls";
+import type { PullLink, PullRef } from "../../packages/pulls/model";
 
 type BufferState = { text: string; saved: string; version: string };
 
@@ -60,6 +62,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [panel, switchPanel] = useState<Panel>("Threads");
   const [searchRequest, focusSearch] = useState({ replace: false });
   const [issue, selectIssue] = useState<IssueRef>();
+  const [pullTarget, setPullTarget] = useState<PullRef | null>(null);
   const [repo, setRepo] = useState<Repo>({ branch: "", changes: [] });
   const [review, setReview] = useState<Review | null>(null);
   const [revision, rev] = useState(0);
@@ -74,6 +77,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     const startup = info.preferences?.device.startSidebar ?? "auto";
     return startup === "auto" ? innerWidth >= 980 : startup === "open";
   });
+  const pullsOpen = panel === "Pull Requests";
   const [right, rightPane] = useState(true);
   const [widths, resize] = useState([
     Math.min(322, innerWidth * 0.208),
@@ -109,7 +113,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   function view(name: Panel, replace = false) {
     if (name === "Search") focusSearch({ replace });
     if (name !== "Source Control") setReview(null);
-    if (name === "Issues") {
+    if (name === "Issues" || name === "Pull Requests") {
       switchPanel(name);
       return;
     }
@@ -126,6 +130,16 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     const showIssues = () => view("Issues");
     window.addEventListener("wcb:open-issues", showIssues);
     return () => window.removeEventListener("wcb:open-issues", showIssues);
+  }, []);
+  function showPulls(target: PullRef | null | undefined) {
+    if (target === undefined) return view("Threads");
+    setPullTarget(target);
+    view("Pull Requests");
+  }
+  useEffect(() => {
+    const show = (event: Event) => showPulls((event as CustomEvent<PullRef>).detail ?? null);
+    window.addEventListener("wcb:open-pulls", show);
+    return () => window.removeEventListener("wcb:open-pulls", show);
   }, []);
   function select(id: string) {
     const target = state.threads.find((item) => item.id === id);
@@ -159,6 +173,20 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       next.editorGroups = source.editorGroups;
       next.activeGroup = source.activeGroup;
     }
+    set((s) => ({ ...s, threads: [next, ...s.threads], current: next.id }));
+    view("Threads");
+  }
+  function pullDraft(link: PullLink, draft: string) {
+    const next = {
+      ...createThread(t.provider),
+      model: t.model,
+      effort: t.effort,
+      tabs: t.tabs,
+      active: t.active,
+      title: "#" + link.number + " " + link.title,
+      pullRequests: [link],
+      draft,
+    };
     set((s) => ({ ...s, threads: [next, ...s.threads], current: next.id }));
     view("Threads");
   }
@@ -406,6 +434,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           },
         ]),
         ["Fork thread with context", () => create(true)],
+        ["Link pull request…", () => showPulls(null)],
+        ...(t.pullRequests ?? []).map(
+          (link) => ["#" + link.number + " " + link.title, () => showPulls(link), "Linked"] as Action,
+        ),
         [
           "Rename thread",
           () =>
@@ -532,6 +564,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         },
       ],
       ["Replace in files", () => view("Search", true), "Ctrl+Shift+H"],
+      ["Show GitHub Pull Requests", () => showPulls(null)],
       ["Issues", () => view("Issues")],
     );
     if (hasWorktrees) items.push(["Manage Worktrees", () => showWorktrees(true), "Ctrl+Shift+L"]);
@@ -633,7 +666,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       <main className={terminal.drawer.open ? "fill term-layout" : "fill"}>
         <div className="sidebar-host" hidden={!left} style={{ width: widths[0] }}>
           <Sidebar
-            {...{ info, status, state, select }}
+            {...{ info, status, state, select, preferences }}
             update={set}
             create={() => create()}
             fork={(source) => create(true, source)}
@@ -648,7 +681,15 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         {panel === "Issues" && (
           <IssuesPage {...{ state, change, select, issue, selectIssue }} close={() => view("Threads")} />
         )}
-        {!fullChat && panel !== "Issues" && (
+        {pullsOpen && (
+          <PullRequests
+            target={pullTarget}
+            choose={showPulls}
+            {...{ state, change, select, patch, thread: t, sidebar }}
+            draft={pullDraft}
+          />
+        )}
+        {!fullChat && !pullsOpen && panel !== "Issues" && (
           <EditorGroups
             review={
               review && (
@@ -685,7 +726,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             </div>
           </EditorGroups>
         )}
-        {right && panel !== "Issues" && (
+        {right && !pullsOpen && panel !== "Issues" && (
           <>
             {!fullChat && divider(1)}
             <aside className="pane right" style={fullChat ? {flex:1} : { width: widths[1] }}>

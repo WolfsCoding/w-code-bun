@@ -10,6 +10,8 @@ import { issueMethods } from "../issues";
 import { terminalServer, profiles } from "./terminal";
 import { preferenceStore } from "./preferences";
 import { projectNavigation } from "./projectNavigation";
+import { github } from "../github";
+import { pulls, pull, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
 import type { Job, Methods, State, WireEvent } from "../protocol";
 import { history } from "./history";
@@ -154,6 +156,9 @@ export function startHost(options: HostOptions) {
     async respond(id, requestId, reply) {
       return replies.get(id)?.respond(requestId, reply) ?? false;
     },
+    pulls: async (filters, after) => pulls(await github(root), filters, after),
+    pull: async (ref) => pull(await github(root), ref),
+    pullFiles: async (ref, page) => pullFiles(await github(root), ref, page),
     async cancel(id) {
       const job = jobs.get(id);
       job?.abort();

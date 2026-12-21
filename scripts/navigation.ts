@@ -131,7 +131,7 @@ if (import.meta.main) {
       reducedMotion: "reduce",
     });
     await page.goto(web.url);
-    await page.locator(".view-line, .editor-pane textarea").first().waitFor();
+    await page.locator(".we-input").first().waitFor();
     await verifyNavigation(page);
     await page.goto(host.url);
     await page.locator(".wc-titlebar").waitFor();

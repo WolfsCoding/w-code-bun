@@ -2,6 +2,7 @@ import type { SearchOptions, SearchResults } from "./search";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
 import type { Access, Provider, AgentEvent, AgentReply, ToolStep } from "../agents";
+import type { PullDetail, PullFile, PullFilters, PullLink, PullPage, PullRef } from "../pulls/model";
 export type { Access, Provider, AgentEvent };
 export type Attachment = { name: string; text?: string; image?: string };
 export type FollowUp = { id: string; text: string; attachments?: Attachment[]; plan?: boolean };
@@ -18,6 +19,7 @@ export type Message = {
 };
 export type Thread = {
   issues?: IssueLink[];
+  pullRequests?: PullLink[];
   id: string;
   title: string;
   provider: Provider;
@@ -55,6 +57,7 @@ export type State = {
     sort?: "updated_at" | "created_at";
     expanded?: Record<string, boolean>;
   };
+  pullViews?: { name: string; filters: PullFilters }[];
   local?: import("../extensions").LocalExtension[];
   recovery?: Record<string, { text: string; saved: string; version: string }>;
   threads: Thread[];
@@ -180,6 +183,9 @@ export type Methods = IssueMethods & {
   openWorktree: (request: WorktreeRequest) => { url?: string };
   diff: (path: string, scope?: GitScope, from?: string | null) => string;
   gitAction: (action: GitAction) => boolean;
+  pulls: (filters: PullFilters, after: string | null) => PullPage;
+  pull: (ref: PullRef) => PullDetail;
+  pullFiles: (ref: PullRef, page: number) => PullFile[];
   open: (target: "workspace" | "frontend" | "builtin") => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
   cancel: (id: string) => boolean;
