@@ -8,6 +8,7 @@ import {
   Search,
   Folder,
   GitBranch,
+  GitFork,
   Blocks,
   Settings,
   Minus,
@@ -30,6 +31,7 @@ import { initial, createThread, titleSeed, promptFor, language, nameOf, type Pan
 import { Chat, Sidebar } from "./chat";
 import { Panels, FileIcon } from "./panels";
 import { call, run } from "./api";
+import { Worktrees } from "./Worktrees";
 
 type BufferState = { text: string; saved: string; version: string };
 type Action = [label: string, action: () => void, hint?: string];
@@ -114,6 +116,8 @@ function Workbench({ info }: { info: Info }) {
   const [position, cursor] = useState("1:1");
   const [dialog, show] = useState<Dialog | null>(null);
   const [notice, notify] = useState("");
+  const [worktreesOpen, showWorktrees] = useState(false);
+  const hasWorktrees = info.worktrees && !!repo.branch;
   const [left, sidebar] = useState(innerWidth >= 980);
   const [right, rightPane] = useState(true);
   const [widths, resize] = useState([
@@ -481,6 +485,7 @@ function Workbench({ info }: { info: Info }) {
       ["Thread actions", threadMenu],
       ...rail.map(([p]) => [p, () => view(p)] as Action),
     ];
+    if (hasWorktrees) items.push(["Manage Worktrees", () => showWorktrees(true), "Ctrl+Shift+L"]);
     if (file)
       items.push(
         ["Save file", save, "Ctrl+S"],
@@ -495,12 +500,26 @@ function Workbench({ info }: { info: Info }) {
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
+      if (worktreesOpen) return;
       if (e.key === "Escape") {
         show(null);
         return;
       }
       if (!e.ctrlKey && !e.metaKey) return;
       const key = e.key.toLowerCase();
+      if (
+        hasWorktrees &&
+        key === "l" &&
+        e.shiftKey &&
+        !e.altKey &&
+        !dialog &&
+        !(e.target instanceof Element && e.target.closest(".monaco-editor, .xterm"))
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        showWorktrees(true);
+        return;
+      }
       const shortcuts: Record<string, () => void> = {
         p: commands,
         b: () => sidebar(!left),
@@ -714,6 +733,11 @@ function Workbench({ info }: { info: Info }) {
             {repo.changes.length ? " · " + repo.changes.length : ""}
           </button>
         )}
+        {hasWorktrees && (
+          <button title="Manage Worktrees (Ctrl+Shift+L)" onClick={() => showWorktrees(true)}>
+            <GitFork /> Worktrees
+          </button>
+        )}
         <span className="fill" />
         {file && (
           <>
@@ -724,6 +748,7 @@ function Workbench({ info }: { info: Info }) {
           </>
         )}
       </footer>
+      {worktreesOpen && <Worktrees desktop={info.desktop} close={() => showWorktrees(false)} />}
       {dialog && <Palette key={dialog.title} dialog={dialog} close={() => show(null)} />}
       {notice && (
         <button className="popup notice" onClick={() => notify("")}>

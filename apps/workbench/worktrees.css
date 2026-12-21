@@ -1,0 +1,140 @@
+.workbench dialog.worktrees {
+  margin: clamp(46px, 8vh, 90px) auto auto;
+  width: min(550px, 95vw);
+  padding: 0;
+  color: var(--fg);
+  background: var(--menu);
+  border: 1px solid var(--input-edge);
+  border-radius: 9px;
+  box-shadow: 0 12px 36px var(--shadow);
+}
+.worktrees::backdrop {
+  background: #0002;
+}
+.workbench dialog.worktrees[data-creating="true"] {
+  margin: auto;
+  width: min(468px, 95vw);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.worktrees[data-creating="true"]::backdrop {
+  background: #0008;
+}
+.worktrees[data-creating="true"] .wt-content {
+  padding: 18px 18px 0;
+}
+.worktrees[data-creating="true"] .wt-title {
+  font-size: 17px;
+  margin-left: 0;
+}
+.worktrees[data-creating="true"] .wt-actions {
+  margin: 22px -24px -5px;
+  padding: 16px 22px;
+  border-top: 1px solid var(--edge);
+  background: var(--menu);
+}
+.worktrees .wt-actions button[type="button"] {
+  background: var(--raised);
+  border: 1px solid var(--input-edge);
+}
+.worktrees .wt-actions button[type="button"]:hover {
+  background: var(--hover);
+}
+.worktrees .wt-content {
+  padding: 5px 8px 8px;
+}
+.worktrees .wt-title {
+  margin: 0 0 6px 6px;
+}
+.worktrees .wt-title button {
+  color: var(--muted);
+}
+.worktrees .wt-field {
+  gap: 7px;
+  padding: 0 8px;
+  height: 32px;
+  border-radius: 5px;
+  border: 1px solid var(--input-edge);
+  background: var(--raised);
+}
+.worktrees .wt-field:focus-within {
+  border-color: var(--blue);
+}
+.worktrees .wt-field svg,
+.worktrees code,
+.worktrees p {
+  color: var(--muted);
+}
+.worktrees .wt-field :is(input, select) {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+}
+.worktrees option {
+  background: var(--menu);
+}
+.worktrees .scroll {
+  max-height: 48vh;
+  margin-top: 6px;
+}
+.worktrees .scroll button {
+  width: 100%;
+  gap: 9px;
+  padding: 7px 9px;
+  justify-content: flex-start;
+  text-align: left;
+}
+.worktrees .scroll button:disabled {
+  opacity: 1;
+  color: var(--muted);
+}
+.worktrees .wt-tree span {
+  max-width: 53%;
+}
+.worktrees .scroll button[aria-selected="true"] {
+  background: var(--active);
+}
+.worktrees .wt-new {
+  margin-top: 5px;
+}
+.worktrees .wt-new svg {
+  color: var(--blue);
+}
+.worktrees form {
+  padding: 0 6px 5px;
+}
+.worktrees label {
+  display: block;
+  margin: 10px 0;
+}
+.worktrees label .wt-field {
+  margin-top: 4px;
+}
+.worktrees .wt-actions {
+  margin-top: 16px;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.worktrees .wt-actions button {
+  padding: 6px 12px;
+}
+.worktrees .wt-primary {
+  background: var(--button);
+  color: white;
+}
+.worktrees .wt-primary:not(:disabled):hover {
+  background: var(--button-hover);
+  color: white;
+}
+.worktrees p {
+  margin: 8px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.worktrees p[role="alert"] {
+  color: var(--negative);
+}
+.worktrees[data-creating="true"] p {
+  margin: 12px 6px;
+}

@@ -2,16 +2,18 @@ import { Database } from "bun:sqlite";
 import { realpathSync, statSync } from "node:fs";
 import { basename, join, relative, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
+import { resolveWorktree, worktrees } from "../workspace/worktrees";
 import { availableProviders, runAgent } from "../agents";
 import type { Job, Methods, State, WireEvent } from "../protocol";
 
-type Options = {
+export type HostOptions = {
   root: string;
   assets: string;
   database: string;
   windows?: boolean;
   stateKey?: string;
   open?: (...args: Parameters<Methods["open"]>) => Promise<boolean>;
+  openWorktree?: (path: string) => { url?: string };
   run?: typeof runAgent;
 };
 
@@ -23,9 +25,10 @@ export function assetPath(dir: string, path: string) {
   return resolved;
 }
 
-export function startHost(options: Options) {
+export function startHost(options: HostOptions) {
   const root = realpathSync(options.root);
   const stateKey = options.stateKey ?? root;
+  const openWorktree = stateKey === root ? options.openWorktree : undefined;
   const assets = realpathSync(options.assets);
   assetPath(assets, "index.html");
   const workspace = new Workspace(root);
@@ -44,6 +47,7 @@ export function startHost(options: Options) {
         name: basename(root) || root,
         providers: await availableProviders(),
         desktop: !!options.open,
+        worktrees: !!openWorktree,
         windows: !!options.windows,
         state: JSON.parse(load.get(stateKey)?.data ?? "null"),
       };
@@ -57,6 +61,14 @@ export function startHost(options: Options) {
     save: (path, text, version) => workspace.save(path, text, version),
     search: (q) => workspace.search(q),
     git: () => workspace.git(),
+    async worktrees() {
+      if (!openWorktree) throw Error("Worktrees require the built-in workbench.");
+      return worktrees(root);
+    },
+    async openWorktree(request) {
+      if (!openWorktree) throw Error("Worktrees require the built-in workbench.");
+      return openWorktree(await resolveWorktree(root, request));
+    },
     diff: (p) => workspace.diff(p),
     async cancel(id) {
       const job = jobs.get(id);

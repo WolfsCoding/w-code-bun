@@ -32,7 +32,22 @@ export type State = {
 export type Entry = { name: string; path: string; directory: boolean };
 export type Repo = { branch: string; changes: { path: string; status: string }[] };
 export type Match = { path: string; line: number; text: string };
+export type Worktree = {
+  path: string;
+  branch: string;
+  head: string;
+  current: boolean;
+  locked: boolean;
+  unavailable: boolean;
+};
+export type WorktreeCatalog = {
+  trees: Worktree[];
+  bases: { ref: string; commit: string }[];
+};
+export type WorktreeRequest =
+  { kind: "open"; path: string } | { kind: "create"; branch: string; ref: string; commit: string };
 export type Info = {
+  worktrees?: boolean;
   root: string;
   name: string;
   providers: Record<Provider, boolean>;
@@ -52,6 +67,8 @@ export type Methods = {
   save: (path: string, text: string, version: string | null) => { version: string };
   search: (query: string) => Match[];
   git: () => Repo;
+  worktrees: () => WorktreeCatalog;
+  openWorktree: (request: WorktreeRequest) => { url?: string };
   diff: (path: string) => string;
   open: (target: "workspace" | "frontend" | "builtin") => boolean;
   cancel: (id: string) => boolean;
