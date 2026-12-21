@@ -1,14 +1,10 @@
 import type { Message } from "./index";
 import type { ToolStep } from "../agents";
 
-// Adapted from T3 Code packages/client-runtime/src/operations/threadTitle.ts.
+// Match wc-threads launch.ts for both new requests and journal replay.
 export function titleSeed(value: string) {
-  const text = value.trim().replace(/\s+/gu, " ").normalize("NFC");
-  const chars = Array.from(
-    new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text),
-    (part) => part.segment,
-  );
-  return chars.length > 50 ? chars.slice(0, 50).join("").trimEnd() + "…" : text || "New thread";
+  const firstLine = value.trim().split(/\r?\n/, 1)[0];
+  return Array.from(firstLine).slice(0, 100).join("").trim() || "New thread";
 }
 
 export function isPreparation(step: ToolStep) {

@@ -164,12 +164,19 @@ test("replay derives the first title from the user request without overwriting a
   const thread = state.threads[0];
   thread.messages = [];
   thread.title = "New thread";
-  const userText = "  Cafe\u0301\n" + "🌱".repeat(50);
+  const userText = "  Cafe\u0301  Test  \r\n" + "🌱".repeat(50);
   const turn = log.start({ ...job, userText });
   turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
-  expect(log.recover(state)!.threads[0].title).toBe("Café " + "🌱".repeat(45) + "…");
+  expect(log.recover(state)!.threads[0].title).toBe("Cafe\u0301  Test");
   thread.title = "Manual title";
   expect(log.recover(state)!.threads[0].title).toBe("Manual title");
+});
+test("replay clips a desktop title at 100 code points without an ellipsis", () => {
+  const log = history(db, project.root, workspace);
+  const title = "a".repeat(99) + "🌱";
+  const turn = log.start({ ...job, userText: title + " after the limit" });
+  turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
+  expect(log.recover(null)!.threads[0].title).toBe(title);
 });
 test("replay labels empty responses with or without a workspace check", () => {
   const log = history(db, project.root, workspace);
