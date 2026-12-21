@@ -80,6 +80,23 @@ test("recovers partial client writes exactly once and pages long streams", async
   expect(thread.messages.filter((m) => m.turnId === job.turnId)).toHaveLength(2);
   expect(thread.messages.at(-1)?.text).toBe("x".repeat(501));
 });
+test("closing the journal flushes unread event pages and interruption before the database closes", async () => {
+  const log = history(db, project.root, workspace);
+  const turn = log.start(job);
+  const stream = log.follow(job.id, "turn-1");
+  db.transaction(() => {
+    for (let i = 0; i < 1001; i++) turn.append({ type: "text", value: String(i) });
+  })();
+  log.close();
+  db.close();
+  const events = (await new Response(stream).text())
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  expect(events).toHaveLength(1002);
+  expect(events.at(-2)).toEqual({ type: "text", value: "1000" });
+  expect(events.at(-1).value).toContain("Interrupted when the workspace closed");
+});
 test("checkpoints respect ignore rules, retain dirty baselines and reject stale restores", async () => {
   const cwd = project.root;
   expect(Bun.spawnSync(["git", "init", "-q"], { cwd }).exitCode).toBe(0);

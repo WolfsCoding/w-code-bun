@@ -137,6 +137,21 @@ test("runs separate threads, blocks duplicate turns and cancels one stream", asy
   expect(await (await api("cancel", ["a"])).json()).toBeTrue();
   expect(await a.text()).toContain("Stopped");
 });
+test("closing the workspace delivers the recorded interruption to a reconnected client", async () => {
+  const ids = { id: "shutdown", turnId: "active" };
+  const original = await api("run", { ...ids, provider: "codex", access: "read-only", prompt: "stop" });
+  const follower = await api("follow", ids);
+  const received = Promise.all([follower.text(), original.text()]);
+  host.close();
+  for (const stream of await received) {
+    const events = stream
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(events.map((event) => event.type)).toEqual(["status", "error"]);
+    expect(events[1].value).toContain("Interrupted when the workspace closed");
+  }
+});
 test("manifest accepts a prompt only and strips extraneous keys", async () => {
   const sample = await Bun.file(resolve(assets, "../explain.json")).json();
   const ext = parseExtension(JSON.stringify({ ...sample, exec: "never run" }));

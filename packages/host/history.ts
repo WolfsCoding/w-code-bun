@@ -41,6 +41,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       .all(scope, thread, id, after)
       .map(({ sequence, time, payload }) => ({ sequence, time, event: JSON.parse(payload) }));
   }
+  const drains = new Set<() => void>();
   const listeners = new Set<(thread: string, id: string) => void>();
   function append(thread: string, id: string, event: WireEvent) {
     const time = event.type === "end" || event.type === "error" ? event.finishedAt : undefined;
@@ -122,21 +123,44 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     const notify = (owner: string, turn: string) => {
       if (thread === owner && id === turn) wake?.();
     };
+    let controller: ReadableStreamDefaultController<Uint8Array>;
+    function detach() {
+      cancelled = true;
+      drains.delete(drain);
+      listeners.delete(notify);
+      wake?.();
+    }
+    function page() {
+      const rows = turnEvents(thread, id, cursor);
+      const last = rows.at(-1);
+      if (last) {
+        cursor = last.sequence;
+        controller.enqueue(encoder.encode(rows.map((row) => JSON.stringify(row.event) + "\n").join("")));
+      }
+      if (
+        last?.event.type === "error" ||
+        last?.event.type === "end" ||
+        (!last && active.get(thread) !== id)
+      ) {
+        detach();
+        controller.close();
+      }
+      return !!last;
+    }
+    // A delayed pull cannot access the database after host teardown. Queue the
+    // last committed pages synchronously, including any interrupted turn.
+    function drain() {
+      while (!cancelled && page()) {}
+    }
     return new ReadableStream<Uint8Array>({
-      async pull(controller) {
-        while (!closed && !cancelled) {
-          const rows = turnEvents(thread, id, cursor);
-          if (rows.length) {
-            const last = rows[rows.length - 1];
-            cursor = last.sequence;
-            controller.enqueue(
-              encoder.encode(rows.map((row) => JSON.stringify(row.event) + "\n").join("")),
-            );
-            if (last.event.type === "error" || last.event.type === "end") controller.close();
-            return;
-          }
-          if (active.get(thread) !== id) break;
-          // There is no await between reading the last page and subscribing.
+      start(output) {
+        controller = output;
+        drains.add(drain);
+      },
+      async pull() {
+        while (!cancelled) {
+          if (page() || cancelled) return;
+          // No await between reading the last page and subscribing.
           await new Promise<void>((resolve) => {
             wake = resolve;
             listeners.add(notify);
@@ -144,12 +168,8 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           listeners.delete(notify);
           wake = undefined;
         }
-        if (!cancelled) controller.close();
       },
-      cancel() {
-        cancelled = true;
-        wake?.();
-      },
+      cancel: detach,
     });
   }
   function start(job: Job) {
@@ -339,6 +359,8 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       for (const [thread, id] of active)
         end(thread, id, interrupted, "interrupted", "No final checkpoint.", []);
       active.clear();
+      for (const drain of drains) drain();
+      return interrupted;
     },
     turns(thread: string): TurnSummary[] {
       return db

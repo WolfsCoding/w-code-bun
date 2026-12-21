@@ -12,7 +12,7 @@ const host = startWebWorkbench({
   database: join(profile, "web.sqlite"),
 });
 console.log("Keep this URL private. Anyone with it can run commands as your user.\n" + host.url);
-process.once("SIGINT", () => {
-  host.close();
+process.once("SIGINT", async () => {
+  await host.close();
   process.exit(0);
 });

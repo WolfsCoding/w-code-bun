@@ -2,7 +2,9 @@ import { realpathSync } from "node:fs";
 import { startHost, type HostOptions } from "./index";
 
 // One origin, bearer capability, job registry and state key per verified checkout.
-export function startWebWorkbench(options: Pick<HostOptions, "assets" | "root" | "database" | "run" | "connect" | "terminal">) {
+export function startWebWorkbench(
+  options: Pick<HostOptions, "assets" | "root" | "database" | "run" | "connect" | "terminal">,
+) {
   const hosts = new Map<string, ReturnType<typeof startHost>>();
   let closed = false;
   function open(root: string) {
@@ -16,10 +18,11 @@ export function startWebWorkbench(options: Pick<HostOptions, "assets" | "root" |
   }
   return {
     ...open(realpathSync(options.root)),
-    close() {
+    async close() {
       closed = true;
-      for (const host of hosts.values()) host.close();
+      const stopping = Array.from(hosts.values(), (host) => host.close());
       hosts.clear();
+      await Promise.all(stopping);
     },
   };
 }

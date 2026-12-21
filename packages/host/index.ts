@@ -92,6 +92,8 @@ export function startHost(options: HostOptions) {
   const journal = history(db, stateKey, workspace);
   const recovered = journal.recoverCheckpoints(root);
   const replies = new Map<string, ReturnType<typeof createReplies>>();
+  let stopping: Promise<void> | undefined;
+  const writers = new Set<(event: WireEvent) => void>();
   const jobs = new Map<string, AbortController>();
   const connections =
     options.connect &&
@@ -247,6 +249,7 @@ export function startHost(options: HostOptions) {
     const job = new AbortController();
     jobs.set(id, job);
     let closed = false;
+    let finish: (event: WireEvent) => void;
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         const send = (event: WireEvent) => {
@@ -258,6 +261,13 @@ export function startHost(options: HostOptions) {
             }
           }
         };
+        finish = (event) => {
+          writers.delete(finish);
+          send(event);
+          if (!closed) controller.close();
+          closed = true;
+        };
+        writers.add(finish);
         const emit = (event: WireEvent) => {
           turn.append(event);
           send(event);
@@ -338,18 +348,18 @@ export function startHost(options: HostOptions) {
             review.coverage,
             review.files,
           );
-          send(result);
+          finish(result);
         }
         void execute()
-          .catch((e) => send({ type: "error", value: String(e) }))
+          .catch((e) => finish({ type: "error", value: String(e) }))
           .finally(() => {
             channel.close();
             replies.delete(id);
             jobs.delete(id);
-            if (!closed) controller.close();
           });
       },
       cancel() {
+        writers.delete(finish);
         closed = true;
         // The stream is a subscriber. Only the stop RPC or host shutdown cancels a provider.
       },
@@ -407,6 +417,7 @@ export function startHost(options: HostOptions) {
         const method = url.pathname.slice(5);
         if (!url.pathname.startsWith("/api/")) throw Error("Unknown request");
         const args = await req.json();
+        if (stopping) throw Error("Workspace closed");
         if (method === "run") return run(args);
         if (method === "follow") return streamResponse(journal.follow(args.id, args.turnId));
         if (!Object.hasOwn(methods, method) || !Array.isArray(args)) throw Error("Unknown method");
@@ -422,13 +433,20 @@ export function startHost(options: HostOptions) {
     origin,
     url: origin + "/#" + token,
     close() {
+      if (stopping) return stopping;
       search?.abort();
       connections?.close();
       terminals.close();
       for (const job of jobs.values()) job.abort();
-      journal.close();
-      server.stop(true);
+      const interruption = journal.close();
+      for (const finish of writers) finish(interruption);
       db.close();
+      // Let connected clients receive their terminal event before closing sockets.
+      stopping = server.stop();
+      const force = setTimeout(() => void server.stop(true), 1500);
+      force.unref();
+      void stopping.finally(() => clearTimeout(force));
+      return stopping;
     },
   };
 }
