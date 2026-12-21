@@ -5,6 +5,7 @@ import {
   CaseUpper,
   ChevronDown,
   ChevronRight,
+  Ellipsis,
   Regex,
   Replace,
   ReplaceAll,
@@ -12,7 +13,7 @@ import {
   WholeWord,
   X,
 } from "lucide-react";
-import { useId, useLayoutEffect, useRef } from "react";
+import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { Search } from "./search";
 
 export type FindOption = "matchCase" | "whole" | "regex" | "scope" | "preserveCase";
@@ -57,6 +58,11 @@ export function FindBar({
 }) {
   const field = useRef<HTMLInputElement>(null);
   const replacement = useRef<HTMLInputElement>(null);
+  const optionsButton = useRef<HTMLButtonElement>(null);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  useLayoutEffect(() => {
+    if (optionsOpen) field.current?.parentElement?.querySelector("button")?.focus();
+  }, [optionsOpen]);
   const errorId = useId();
   const go = search.mode === "goto",
     expanded = search.mode === "replace";
@@ -81,10 +87,16 @@ export function FindBar({
       role="dialog"
       aria-label={go ? "Line navigation" : "Find in file"}
       className={go ? "we-goto" : "we-find"}
+      data-options={optionsOpen}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing || e.getModifierState("AltGraph")) return;
         if (e.key === "Escape") {
           e.preventDefault();
+          if (optionsOpen && optionsButton.current?.offsetWidth) {
+            setOptionsOpen(false);
+            optionsButton.current.focus();
+            return;
+          }
           close();
         }
         if (e.key === "Enter") {
@@ -170,6 +182,7 @@ export function FindBar({
               <ArrowDown />
             </button>
             <button
+              className="we-scope-toggle"
               title="Find in Selection (Alt+L)"
               aria-label="Find in Selection"
               aria-keyshortcuts="Alt+L"
@@ -178,6 +191,17 @@ export function FindBar({
               onClick={() => toggle("scope")}
             >
               <TextSelect />
+            </button>
+            <button
+              className="we-find-options"
+              ref={optionsButton}
+              title="Find options"
+              aria-label="Find options"
+              aria-expanded={optionsOpen}
+              data-active={search.matchCase || search.whole || search.regex || scoped}
+              onClick={() => setOptionsOpen(!optionsOpen)}
+            >
+              <Ellipsis />
             </button>
             <button title="Close (Escape)" onClick={close}>
               <X />

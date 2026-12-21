@@ -654,6 +654,54 @@ test("an unseeded multiline first open consumes the exception and prior queries 
   await checkFindSpace();
 });
 
+test("Find and Replace follow measured width caps and gutter overlap at split boundaries", async () => {
+  await press("Control+f");
+  await find().fill("query");
+  for (const height of [33, 62]) {
+    if (height === 62) await page.getByLabel("Toggle replace").click();
+    for (const [width, expected] of [
+      [274, 170],
+      [327, 170],
+      [328, 170],
+      [328.03, 170],
+      [329, 257],
+      [330, 257],
+      [377, 257],
+      [378, 257],
+      [379, 336],
+      [380, 337],
+      [382, 339],
+      [447, 404],
+      [448, 405],
+      [462, 419],
+      [500, 419],
+      [800, 419],
+    ]) {
+      await page.locator("#frame").evaluate((n, size) => (n.style.width = size + "px"), width);
+      const box = (await page.locator(".we-find").boundingBox())!;
+      const pane = (await page.locator(".we-editor").boundingBox())!;
+      expect([width, box.width, box.height]).toEqual([width, expected, height]);
+      expect(pane.x + pane.width - box.x - box.width).toBe(width <= 462 ? 28 : 27);
+      expect(await page.getByLabel("Find options").isVisible()).toBe(width <= 328.5);
+      expect(await page.locator(".we-strip [role=status]").evaluate((n) => n.clientWidth > 1)).toBe(
+        width > 447,
+      );
+      if (width === 274 || width === 382) {
+        const code = (await rowAt(0).locator(".we-code").boundingBox())!;
+        const digit = await rowAt(0)
+          .locator(".we-number")
+          .evaluate((n) => {
+            const r = document.createRange();
+            r.selectNodeContents(n);
+            return r.getBoundingClientRect().right;
+          });
+        expect(box.x < digit).toBe(width === 382);
+        expect(box.x - code.x).toBe(width === 382 ? -50 : 11);
+      }
+    }
+  }
+});
+
 test("resized splits keep Find and Replace text visible and every control reachable", async () => {
   await press("Control+h");
   await find().fill("query");
@@ -664,7 +712,9 @@ test("resized splits keep Find and Replace text visible and every control reacha
     await page.locator("#frame").evaluate((n, size) => (n.style.width = size + "px"), width);
     const layout = await page.locator(".we-find").evaluate((widget) => {
       const box = widget.getBoundingClientRect();
-      const controls = [...widget.querySelectorAll<HTMLElement>("input,button")];
+      const controls = [...widget.querySelectorAll<HTMLElement>("input,button")].filter(
+        (n) => n.getClientRects().length,
+      );
       return {
         overflow: widget.scrollWidth - widget.clientWidth,
         clipped: controls
@@ -685,7 +735,22 @@ test("resized splits keep Find and Replace text visible and every control reacha
     });
     expect({ width, ...layout }).toEqual({ width, overflow: 0, clipped: [] });
     if (width === 274) {
+      const more = page.getByRole("button", { name: "Find options" });
+      await more.focus();
+      await press("Enter");
+      expect(await more.getAttribute("aria-expanded")).toBe("true");
+      expect(
+        await page
+          .getByRole("button", { name: "Match case", exact: true })
+          .evaluate((n) => n === document.activeElement),
+      ).toBe(true);
+      expect(await inSelection().isVisible()).toBe(true);
+      expect(await regex().isVisible()).toBe(true);
       await page.getByRole("button", { name: "Match case", exact: true }).click();
+      await press("Escape");
+      expect(await more.getAttribute("aria-expanded")).toBe("false");
+      expect(await more.evaluate((n) => n === document.activeElement)).toBe(true);
+      expect(await more.getAttribute("data-active")).toBe("true");
       await page.getByTitle("Next match (Enter)").click();
       await count("2 of 2");
       await page.getByTitle("Replace (Enter)").click();

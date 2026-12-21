@@ -388,8 +388,11 @@
   border: 1px solid transparent;
   border-radius: 4px;
 }
-.we-find button[aria-expanded="true"] {
+.we-find button:first-child[aria-expanded="true"] {
   transform: translateY(14px);
+}
+.we-editor .we-find .we-find-options {
+  display: none;
 }
 .we-find button svg {
   width: 16px;
@@ -399,7 +402,8 @@
 .we-editor .we-find button:hover {
   background: #8883;
 }
-.we-editor .we-find button[aria-pressed="true"] {
+.we-editor .we-find button[aria-pressed="true"],
+.we-editor .we-find button[data-active="true"] {
   background: var(--we-select);
   border-color: var(--we-accent);
 }
@@ -410,8 +414,15 @@
   margin: 3px 0 1px 24px;
   padding-right: 120px;
 }
+/* W Code uses integer layout widths. Account for fractional split sizes. */
+@container (width < 462.5px) {
+  .we-find {
+    width: min(419px, calc(100% - 43px));
+    right: 28px;
+  }
+}
 /* W Code drops the count in reduced mode. Keep its live region accessible. */
-@container (max-width: 447px) {
+@container (width < 447.5px) {
   .we-strip > span {
     position: absolute;
     width: 1px;
@@ -424,40 +435,59 @@
     padding-right: 48px;
   }
 }
-@container (max-width: 328px) {
+@container (width < 378.5px) {
   .we-find {
-    width: calc(100% - 17px);
-    right: 14px;
+    width: min(257px, calc(100% - 31px));
     padding-inline: 2px;
+  }
+  .we-editor .we-field input {
+    padding-inline: 2px;
+  }
+}
+/* Retain navigation, replacement, and access to options in collapsed mode. */
+@container (width < 328.5px) {
+  .we-find {
+    width: 170px;
   }
   .we-strip,
   .we-field {
-    gap: 1px;
+    gap: 0;
+  }
+  .we-editor .we-find .we-find-options {
+    display: grid;
+  }
+  .we-editor
+    .we-find[data-options="false"]
+    :is(.we-strip:first-child .we-field button, .we-scope-toggle) {
+    display: none;
   }
   .we-replace {
-    margin-left: 23px;
+    margin-left: 22px;
     padding-right: 0;
   }
-}
-/* In smaller splits, keep all actions reachable by mouse and keyboard. */
-@container (max-width: 269px) {
   .we-strip {
     flex-wrap: wrap;
     justify-content: flex-end;
   }
-  .we-strip:first-child > .we-field {
-    flex-basis: calc(100% - 23px);
+  .we-find[data-options="true"] .we-strip:first-child > .we-field {
+    flex-basis: calc(100% - 22px);
   }
-  .we-find button[aria-expanded="true"] {
+  .we-find[data-options="true"] button:first-child[aria-expanded="true"] {
     transform: none;
   }
 }
-@container (max-width: 184px) {
+@container (width < 201px) {
   .we-find {
-    width: calc(100% - 6px);
+    width: min(170px, calc(100% - 6px));
     right: 3px;
     max-height: calc(100% - 4px);
     overflow: auto;
+  }
+  .we-strip:first-child > .we-field {
+    flex-basis: calc(100% - 22px);
+  }
+  .we-find button:first-child[aria-expanded="true"] {
+    transform: none;
   }
   .we-field {
     flex-wrap: wrap;
