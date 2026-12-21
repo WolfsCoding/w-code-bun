@@ -893,9 +893,16 @@ try {
   ).join("");
   const lastOnly = base.replace("120 = 120;", "120 = 1200;");
   const changed = lastOnly.replace("045 = 45;", "045 = 450;").replace("082 = 82;", "082 = 820;");
+  const footerPosition = () =>
+    page
+      .locator("footer")
+      .last()
+      .getByText(/^\d+:\d+$/)
+      .innerText();
   for (const mode of ["Stacked", "Split"]) {
     await chooseMode(mode);
     await closeDiff();
+    const sourcePosition = await footerPosition();
     await Bun.write(otherDisk, base);
     git("add", otherFile);
     await Bun.write(otherDisk, changed);
@@ -920,10 +927,12 @@ try {
       assert.deepEqual(actual, { top: initial + 1350, y: (split ? 157 : 175) + shift });
     };
     await checkPosition("manual");
+    assert.equal(await footerPosition(), "45:1");
     await stage.nth(2).click();
     await stage.nth(2).waitFor({ state: "detached" });
     await stage.nth(1).waitFor();
     await checkPosition("stage-last");
+    assert.equal(await footerPosition(), "121:1");
     assert.equal(git("show", ":" + otherFile), lastOnly);
     assert.equal(await otherDisk.text(), changed);
     const edited = changed.replace("158 = 158;", "158 = 1580;");
@@ -931,6 +940,7 @@ try {
     await refresh();
     await stage.nth(2).waitFor();
     await checkPosition("external-edit");
+    assert.equal(await footerPosition(), "121:1");
     // W Code retains the numbered viewport when an external insertion
     // shifts the text down by three rows.
     await Bun.write(
@@ -940,14 +950,17 @@ try {
     await refresh();
     await stage.nth(3).waitFor();
     await checkPosition("insert", 54);
+    assert.equal(await footerPosition(), "124:1");
     const oldCode = await preview.locator(".patch-code").elementHandle();
     await refresh();
     await oldCode!.waitForElementState("hidden");
     await checkPosition("refresh", 54);
     await closeDiff();
+    assert.equal(await footerPosition(), sourcePosition);
     await choose("Changes", otherFile);
     await stage.nth(3).waitFor();
     await assertReveal(45, initial, 337);
+    assert.equal(await footerPosition(), "45:1");
   }
   assert.equal(index(), first);
   assert.equal(await disk.text(), external);

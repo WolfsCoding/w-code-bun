@@ -26,6 +26,7 @@ import { placement } from "./threadbar/model";
 import { Panels } from "./panels";
 import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
 import { ChangesDiff, type Review } from "./changes-diff";
+import type { DiffPosition } from "./changes-layout";
 import { useExplorerActions } from "./explorer/useExplorerActions";
 import { reconcileThread } from "./explorer/tabs";
 import { call } from "./api";
@@ -80,6 +81,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   latestBuffers.current = buffers;
   const [errors, readError] = useState<Record<string, string>>({});
   const [position, cursor] = useState("1:1");
+  const [reviewPosition, setReviewPosition] = useState<DiffPosition | null>(null);
   const [dialog, show] = useState<WorkbenchDialog | null>(null);
   const [notice, notify] = useState("");
   const [historyId, reviewTurn] = useState<string>();
@@ -100,6 +102,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const terminal = useTerminal(info, t.id);
   const active = t.active;
   const file = Object.hasOwn(buffers, active) ? buffers[active] : undefined;
+  const statusPath = review ? review.path : file && active;
   const indentation = getEditorIndentation(active, file?.text ?? "").label;
   const dirty = (path: string) => buffers[path]?.text !== buffers[path]?.saved;
   const requestedLine = useRef<{ path: string; line: number; column?: number; length?: number } | null>(
@@ -802,6 +805,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               review && (
                 <ChangesDiff
                   {...{ review, repo, revision, open, dirty }}
+                  onPositionChange={setReviewPosition}
                   close={() => setReview(null)}
                 />
               )
@@ -898,15 +902,23 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           </button>
         )}
         <span className="fill" />
-        {file && (
+        {review
+          ? reviewPosition && (
+              <span>
+                {reviewPosition.line}:{reviewPosition.column}
+              </span>
+            )
+          : file && (
+              <button onClick={() => runEditorAction("editor.action.gotoLine")}>{position}</button>
+            )}
+        {file && statusPath === active && (
           <>
-            <button onClick={() => runEditorAction("editor.action.gotoLine")}>{position}</button>
             <span>{file.text.includes("\r\n") ? "CRLF" : "LF"}</span>
             <span>UTF-8</span>
             <span>{indentation}</span>
-            <span>{"{} " + language(active)}</span>
           </>
         )}
+        {statusPath && <span>{"{} " + language(statusPath)}</span>}
       </footer>
       {historyId !== undefined && (
         <TurnReview
