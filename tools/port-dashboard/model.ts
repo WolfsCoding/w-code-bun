@@ -56,7 +56,7 @@ function caption(url: string, key: string, commit: string) {
     const [, folder, file] = versioned;
     const revision =
       folder === "first" ? "a38c254" : folder === "second" ? "dd27baa" : folder.slice(0, 7);
-    return "Integrated replica " + revision + " · " + sceneLabel(file);
+    return "Integrated replica " + revision + " · " + sceneLabel(file, revision);
   }
   const match = comparisons.find((scene) => path.endsWith("/shots/" + referencePath(scene)));
   if (match) return "Live W Code · " + match.referenceLabel;

@@ -19,6 +19,7 @@ type Comparison = {
     | "command"
     | "status"
     | "goto"
+    | "prompt"
     | "selection";
   source?: string;
   widget?: "find" | "replace";
@@ -55,6 +56,38 @@ const positionScenes = [
 export const comparisons: Comparison[] = [
   ...["chromium", "native"].flatMap((engine) =>
     [
+      ["thread-forward", "Thread switch"],
+      ["start-forward-replaced", "Replace All"],
+      ["start-forward", "Start forward"],
+      ["end-backward", "End backward"],
+      ["start-backward", "Start backward"],
+    ].map(([name, title]): Comparison => {
+      const edge = name === "start-backward" ? "edges/" : "";
+      const stem = "edits/" + edge + engine + "/" + name;
+      return {
+        region: "status",
+        title,
+        log: stem.replaceAll("/", "-"),
+        file: stem + ".png",
+        label: "Selection · " + title,
+        source: "editor/split-edits/" + edge + "reference/",
+        reference: name + ".png",
+        referenceLabel: "Selection · " + title,
+      };
+    }),
+  ),
+  ...["chromium", "native"].map((engine): Comparison => ({
+    region: "prompt",
+    title: "45#5",
+    log: "",
+    file: engine + "-lf/hash-prompt.png",
+    source: gotoSource,
+    reference: "hash-prompt.png",
+    label: "Go to Line · 45#5 prompt · LF",
+    referenceLabel: gotoContext.get(gotoSource + "hash-prompt.png")!,
+  })),
+  ...["chromium", "native"].flatMap((engine) =>
+    [
       ["reopen-forward", "Reopen forward"],
       ["wheel-backward", "Wheel backward"],
       ["split-forward", "Split forward"],
@@ -75,7 +108,7 @@ export const comparisons: Comparison[] = [
       };
     }),
   ),
-  ...["chromium", "native"].flatMap((engine) =>
+  ...["chromium-goto", "native-goto", "chromium-lf", "native-lf"].flatMap((folder) =>
     [
       ["high", "high", "9999"],
       ["low", "zero", "0"],
@@ -86,7 +119,7 @@ export const comparisons: Comparison[] = [
       region: "goto",
       title,
       log: "",
-      file: engine + "-goto/" + file + ".png",
+      file: folder + "/" + file + ".png",
       source: gotoSource,
       reference: ref + ".png",
       label: "Go to Line · " + title + " (destination and focus only)",
@@ -585,16 +618,27 @@ const labels: Record<string, string> = {
   "search/recovered-batch.png": "Search · Recover replacements after reload",
 };
 
-// Native captures are either top-level desktop views or collected under native-*.
-export function sceneLabel(file: string) {
+// Earlier galleries used these filenames for different transcripts.
+const commandReplay: Record<string, string> = {
+  "chat-demo/success-detail.png": "Command input · before restart",
+  "chat-demo/success-detail-replay.png": "Command input · replay",
+  "chat-demo/success-output.png": "Open output · before restart",
+  "chat-demo/success-output-replay.png": "Open output · keyboard replay",
+  "chat-demo/success-output-focus.png": "Command output · keyboard focus",
+};
+export function sceneLabel(file: string, revision?: string) {
   const native =
-    /^(?:desktop|composer|extensions|explorer)\.png$|^native(?:-[^/]+)?\/|^(?:editor-moves|reload-\w+)\/native\/|^(?:gutter|fixed)-native-|^scroll-\w+-native\//.test(
+    /^(?:desktop|composer|extensions|explorer)\.png$|^native(?:-[^/]+)?\/|^(?:editor-moves|reload-\w+|edits(?:\/edges)?)\/native\/|^(?:gutter|fixed)-native-|^scroll-\w+-native\//.test(
       file,
     );
   const scroll = file.match(/^scroll-(staged|large)-(?:native|chromium)\/(before|after)\.png$/);
   const gutter = file.match(/^gutter-(?:native|chromium)-(split|stacked)\/(fresh|external)\.png$/);
   const timing = file.match(/^fixed-(?:native|chromium)-(truncated|working)\/scroll\.png$/);
   const gotoLabels: Record<string, string> = {
+    "source-prompt": "Source · Go to Line prompt",
+    dirty: "Unsaved source",
+    staged: "Staged · 2 spaces",
+    working: "Working · CRLF · tab size 4",
     "source-selection": "Source selection before Git preview",
     "file-menu": "File menu in Git preview",
     "hash-prompt": "Go to Line · 45#5 prompt",
@@ -613,8 +657,15 @@ export function sceneLabel(file: string) {
   };
   const backward = file.match(/^(?:chromium|native)-backward\/(close|conflict|remount|restore)\.png$/);
   const source = file.match(/^(?:chromium|native)-(split|stacked)\/no-source\.png$/);
+  const git = file.match(/^(?:native|chromium)-(lf|crlf)\/([\w-]+)\.png$/);
+  const split = file.match(/^(?:native|chromium)-split-(3|4)\/line-(\d+)\.png$/);
   const title =
+    (revision === "031c9c8" && commandReplay[file]) ||
     comparisons.find((scene) => scene.file === file)?.label ||
+    (git &&
+      gotoLabels[git[2]] &&
+      "Git · " + (git[2] === "dirty" ? git[1].toUpperCase() + " · " : "") + gotoLabels[git[2]]) ||
+    (split && "Split gutter · " + split[1] + " digits · line " + split[2]) ||
     (scroll &&
       `Compact preview · ${scroll[1]} · ${scroll[2]} ${scroll[1] === "staged" ? "unstaging" : "staging"}`) ||
     (gutter && `Gutter · ${gutter[1]} · ${gutter[2] === "fresh" ? "initial" : "after external edit"}`) ||

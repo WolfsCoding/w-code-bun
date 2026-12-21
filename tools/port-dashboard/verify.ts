@@ -155,6 +155,103 @@ type Destination = {
   position: string;
   focused: boolean;
 };
+function verifyDestinations(root: string, folder: string, engine: string, destinations: Destination[]) {
+  const answers = JSON.parse(log(join(port, "shots", gotoSource, "answers.json")));
+  assert.equal(answers.length, 5);
+  assert.equal(destinations.length, 10);
+  const selected = destinations.filter((d) => d.engine === engine);
+  const results = JSON.parse(log(join(root, folder, "results.json")));
+  assert.equal(selected.length, answers.length);
+  assert.equal(results.length, answers.length);
+  for (const [i, w] of answers.entries()) {
+    const position = w.after.line + ":" + w.after.column;
+    assert(w.focused && results[i].focused && results[i].label.split("\n").includes(position));
+    assert.deepEqual(
+      [results[i].value, selected[i].query, selected[i].position, selected[i].focused],
+      [w.value, w.value, position, true],
+    );
+  }
+}
+function verifySplitEdits(root: string, destinations: Destination[]) {
+  const json = (path: string) => JSON.parse(log(join(root, path)));
+  const engines = ["chromium", "native"];
+  for (const suite of ["edits", "edits/edges"]) {
+    const ref = json(suite + "/reference/measurements.json");
+    const records = json(suite + "/comparison.json");
+    assert.deepEqual(
+      ref,
+      JSON.parse(log(join(port, "shots/editor", "split-" + suite, "reference/measurements.json"))),
+    );
+    assert.equal(ref.length, suite === "edits" ? 6 : 4);
+    assert.equal(records.length, ref.length * 2);
+    for (const engine of engines) {
+      const observed = json(suite + "/" + engine + "/measurements.json");
+      assert.equal(observed.length, ref.length);
+      for (const w of ref) {
+        const { reads, ...actual } = observed.find((r: { name: string }) => r.name === w.name);
+        assert.deepEqual(actual, w);
+        const match = records.find(
+          (r: { platform: string; name: string }) => r.platform === engine && r.name === w.name,
+        );
+        assert.deepEqual([match.actual, match.expected], [actual.typed, w.typed]);
+        if (w.name.startsWith("thread"))
+          assert.deepEqual([reads, match.reads, w.initial.start[0], w.changed.start[0]], [2, 2, 7, 10]);
+        else if (suite === "edits") assert.equal(w.replaced.selected, "port co");
+      }
+    }
+  }
+  const prompts = log(join(root, "prompt.jsonl"))
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.equal(prompts.length, 2);
+  for (const engine of engines) {
+    for (const ending of ["lf", "crlf"]) {
+      const folder = engine + "-" + ending;
+      verifyDestinations(root, folder, engine, destinations);
+      const events = log(join(root, folder + ".log"));
+      assert(events.includes("Hidden file changed false"));
+      const footer = (state: string): string[] =>
+        JSON.parse(events.match(new RegExp("metadata " + state + " (.*)"))![1]);
+      assert(footer("dirty").includes(ending.toUpperCase()));
+      const metadata = (cells: string[]) => cells.slice(cells.indexOf("1:1"), -1);
+      assert.deepEqual(metadata(footer("staged")), ["1:1", "2 spaces"]);
+      assert.deepEqual(metadata(footer("working")), ["1:1", "CRLF", "UTF-8", "Tab Size: 4"]);
+    }
+    const { paths, results } = prompts.find((p) => p.engine === engine);
+    assert.deepEqual(
+      paths.map((s: string) => resolve(s)),
+      [
+        resolve(port, "shots", gotoSource, "hash-prompt.png"),
+        resolve(root, engine + "-lf/hash-prompt.png"),
+      ],
+    );
+    assert.deepEqual(results.sizes, [
+      [1549, 824],
+      [1550, 824],
+    ]);
+    for (const key of ["fixed", "aligned"]) {
+      const c = results[key];
+      assert.deepEqual([c.x1, c.x2, c.y, c.w, c.h], [475, key === "fixed" ? 475 : 474, 44, 602, 130]);
+      assert.equal(c.percent, Number(((100 * c.different) / (c.w * c.h)).toFixed(2)));
+    }
+    for (const digits of [3, 4]) {
+      const boxes = json(engine + "-split-" + digits + "/boxes.json");
+      assert.deepEqual(
+        boxes.map((b: { origin: number }) => b.origin),
+        digits === 3 ? [384, 700] : [392, 708],
+      );
+      assert.deepEqual(
+        boxes.map((b: { side: string }) => b.side),
+        ["removed", "added"],
+      );
+      for (const box of boxes) assert.deepEqual(box.hits, [true, true, true]);
+    }
+  }
+  console.log(
+    "Matched 20 split selections, 10 LF and 10 CRLF destinations, four prompt crops, Git metadata and 24 checkbox hits.",
+  );
+}
 function verifyReload(root: string, destinations: Destination[]) {
   const json = (path: string) => JSON.parse(log(join(root, path)));
   const selections =
@@ -162,12 +259,9 @@ function verifyReload(root: string, destinations: Destination[]) {
   const { origins, perf } = json("comparison.json");
   assert.equal(origins.length, 24);
   assert.equal(perf.length, 6);
-  const answers = JSON.parse(log(join(port, "shots", gotoSource, "answers.json")));
   const oldKeys = json("../b3a7c04/comparison.json");
   const vertical = json("../b3a7c04-follow-up/keyboard-y.json");
   const oldScroll = json("../b3a7c04-follow-up/scroll/results.json");
-  assert.equal(answers.length, 5);
-  assert.equal(destinations.length, 10);
   assert(
     log(join(root, "../b3a7c04-follow-up/go-to/baseline-chromium.log")).includes(
       "Hidden file changed true",
@@ -177,17 +271,7 @@ function verifyReload(root: string, destinations: Destination[]) {
   for (const engine of ["chromium", "native"]) {
     const events = log(join(root, engine + "-goto.log"));
     assert(events.includes("Hidden file changed false") && events.includes("Ln 7, Col 10 (7 selected)"));
-    const got = json(engine + "-goto/results.json");
-    const selected = destinations.filter((r) => r.engine === engine);
-    assert.equal(got.length, answers.length);
-    for (const [i, w] of answers.entries()) {
-      const position = w.after.line + ":" + w.after.column;
-      assert(w.focused && got[i].focused && got[i].label.split("\n").includes(position));
-      assert.deepEqual(
-        [got[i].value, selected[i].query, selected[i].position, selected[i].focused],
-        [w.value, w.value, position, true],
-      );
-    }
+    verifyDestinations(root, engine + "-goto", engine, destinations);
     for (const kind of ["staged", "large"]) {
       const folder = "scroll-" + kind + "-" + engine;
       const m = json(folder + "/metrics.json");
@@ -637,7 +721,7 @@ try {
         assert.equal(l.group, "Integrated replica " + report.commit.slice(0, 7));
         const relative = file.slice(root.length + 1).replaceAll("\\", "/");
         if (
-          /^(?:desktop|composer|explorer|extensions)\.png$|^native(?:-[^/]+)?\/|^(?:editor-moves|reload-reopen|reload-moves)\/native\/|^(?:gutter|fixed)-native-|^scroll-(?:staged|large)-native\//.test(
+          /^(?:desktop|composer|explorer|extensions)\.png$|^native(?:-[^/]+)?\/|^(?:editor-moves|reload-reopen|reload-moves|edits(?:\/edges)?)\/native\/|^(?:gutter|fixed)-native-|^scroll-(?:staged|large)-native\//.test(
             relative,
           )
         ) {
@@ -731,7 +815,32 @@ try {
   const destinations: Destination[] = existsSync(join(root, "goto.json"))
     ? JSON.parse(log(join(root, "goto.json")))
     : [];
-  if (destinations.length) {
+  if (existsSync(join(root, "prompt.jsonl"))) {
+    verifySplitEdits(root, destinations);
+    assert.equal(await page.locator(".destinations button").count(), destinations.length);
+    const notes = await page.locator("[data-panel]").allTextContents();
+    const content = notes.join(" ");
+    for (const label of [
+      "8.21% to 30.18%",
+      "6.19%",
+      "5.08%",
+      "6.21%",
+      "5.10%",
+      "x 475 → 474",
+      "two spaces",
+      "tab size 4",
+      "384 / 700",
+      "392 / 708",
+    ])
+      assert(content.includes(label), label);
+    const replayText = await page.locator("p").filter({ hasText: "Replica replays" }).textContent();
+    for (const label of ["same transcript", "0 px (0.00%) chat", "572 px (0.19%) chat"])
+      assert(replayText?.includes(label), label);
+    assert(!(await page.locator("#index").textContent())?.includes("different turn count"));
+    const frozen = await page.locator("body").textContent();
+    assert(frozen && frozen.includes("273 tests passed") && frozen.includes("more than 12"));
+    assert(!/67a1b1a|268\/268|277 tests/.test(frozen));
+  } else if (destinations.length) {
     verifyReload(root, destinations);
     assert.equal(await page.locator(".destinations button").count(), destinations.length);
     for (const other of gotoContext.keys()) {
@@ -948,11 +1057,15 @@ try {
     await page.click("#compare");
     assert.equal(await active.getAttribute("src"), captures[i]);
     paired++;
-    if (scene.region === "goto") {
+    if (scene.region === "prompt" || scene.region === "goto") {
       assert(!mapping);
       assert.deepEqual(dimensions[i], [1550, 824]);
       assert.deepEqual(dimensions[j], [1549, 824]);
       assert.equal(await page.locator(selector).count(), 0);
+      if (scene.region === "prompt") {
+        assert.equal(await page.locator('.examples [data-slide="' + i + '"]').count(), 1);
+        continue;
+      }
       const dest = destinations.find((d) => d.file === scene.file);
       assert(dest && dest.focused);
       assert.equal(captures[j], pathToFileURL(dest.reference).href);
@@ -1156,9 +1269,11 @@ try {
     }
     assert.equal(await active.getAttribute("src"), captures[i]);
     if (pair) {
-      assert.equal(await page.innerText("#compare"), "Show original replica");
+      const forward = pair.other.endsWith("-replay.png");
+      assert.equal(await page.innerText("#compare"), forward ? "Show replay" : "Show original replica");
       await page.click("#compare");
       assert.equal(await active.getAttribute("src"), pathToFileURL(join(root, pair.other)).href);
+      assert.equal(await page.innerText("#compare"), forward ? "Back to original" : "Back to replay");
       await page.click("#compare");
       assert.equal(await active.getAttribute("src"), captures[i]);
     } else assert(await page.locator("#compare").isHidden(), suffix);

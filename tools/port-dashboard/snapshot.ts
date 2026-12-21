@@ -208,7 +208,13 @@ function capturedReport(row: Row): Row {
     !row.screenshots.every((url, i) => url === pathToFileURL(saved.screenshots[i]).href)
   )
     return row;
-  return { ...row, summary: saved.summary, gaps: saved.gaps, evidence: saved.evidence };
+  return {
+    ...row,
+    summary: saved.summary,
+    completed: saved.completed,
+    gaps: saved.gaps,
+    evidence: saved.evidence,
+  };
 }
 const captured = integrated ? capturedReport(manager) : manager;
 const selection = captured && integrated && threadCopy ? threadSelection(captured) : captured;
@@ -279,7 +285,7 @@ function gallery(row: Row) {
   if(location.protocol==="file:") for(const img of slides) img.src="file:///"+img.getAttribute("src");
   const picker=document.getElementById("index"), compare=document.getElementById("compare");
   const pairs=${JSON.stringify(pairs)};
-  const replays=${JSON.stringify(replays.map((pair) => [pair.index, pair.target]))};
+  const replays=${JSON.stringify(replays.map((pair) => [pair.index, pair.target, pair.other.endsWith("-replay.png")]))};
   let current=0, replica=-1, target=-1, returning=-1;
   function panel(name){
     document.querySelectorAll("[data-panel]").forEach(p=>p.hidden=p.dataset.panel!==name);
@@ -297,10 +303,11 @@ function gallery(row: Row) {
     compare.hidden=target===undefined;
     compare.textContent=live?"Back to replica":"Show live W Code";
     const replay=replays.find(([index])=>index===current);
-    if(replay || returning>=0){
-      target=replay?replay[1]:returning;
+    const back=replays.find(([index,other,forward])=>other===current && (index===returning || forward));
+    if(replay || back){
+      target=replay?replay[1]:back[0];
       compare.hidden=false;
-      compare.textContent=replay?"Show original replica":"Back to replay";
+      compare.textContent=replay?(replay[2]?"Show replay":"Show original replica"):(back[2]?"Back to original":"Back to replay");
     }
     returning=-1;
     document.querySelectorAll("[data-slide]").forEach(b=>{
@@ -492,6 +499,131 @@ function reloadViews(
       .join("");
     return `<div class="comparison readings"><div><span>Scene</span><span>Editor</span><span>Status</span><span>Viewport</span></div>${buttons}</div>`;
   });
+  const destinations: {
+    engine: string;
+    file: string;
+    query: string;
+    position: string;
+    focused: boolean;
+  }[] = JSON.parse(logText(root, "goto.json"));
+  const destinationButtons = columns((engine) => {
+    const buttons = destinations
+      .filter((d) => d.engine === engine)
+      .map((d) => {
+        const index = row.screenshots.indexOf(pathToFileURL(join(root, d.file)).href);
+        if (index < 0 || !d.focused) throw Error("Missing focused destination " + d.file);
+        return `<button data-slide="${index}"><span>${escape(d.query)}</span><b>${escape(d.position)} · focused</b></button>`;
+      })
+      .join("");
+    return `<div class="examples destinations">${buttons}</div>`;
+  });
+  const prompts = logText(root, "prompt.jsonl").trim();
+  if (prompts) {
+    const fable = review.find((r) => r.key === "fable" && r.commit === row.commit)?.gaps ?? [];
+    const rowShift = fable.some((gap) => gap.includes("preview row at y 440, after Enter 422"))
+      ? " Fable measured the 45#5 row at y 440 before Enter and y 422 afterward. W Code held y 441."
+      : "";
+    const tabs = fable.some((gap) => gap.includes("preview draws tabs two cells wide"))
+      ? " Fable found that this build still displayed tabs two cells wide."
+      : "";
+    type Crop = { x1: number; x2: number; different: number; percent: number };
+    const crops: { engine: string; results: { fixed: Crop; aligned: Crop } }[] = prompts
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    const rates = status.map((s) => parseFloat(measurement(s.data, "editor").percent));
+    const cases = ["edits", "edits/edges"].flatMap(
+      (folder) =>
+        JSON.parse(logText(root, folder + "/comparison.json")) as {
+          platform: string;
+          name: string;
+          actual: { removed: string };
+        }[],
+    );
+    const rows = columns((engine) => {
+      const records = cases.filter((c) => c.platform === engine);
+      const lines = ["thread", "start", "end"].map((kind, i) => {
+        const matches = records.filter((c) => c.name.startsWith(kind + "-"));
+        return `<tr><td>${["Thread switch", "Insert at start", "Insert at end"][i]}</td><td><code>${escape(matches[0].actual.removed)}</code></td><td>${matches.length}</td></tr>`;
+      });
+      return `<table class="scores"><thead><tr><th>Action</th><th>Replaced text</th><th>Matches</th></tr></thead><tbody>${lines.join("")}</tbody></table>`;
+    });
+    const prompt = columns((engine) => {
+      const { fixed, aligned } = crops.find((c) => c.engine === engine)!.results;
+      const score = (c: Crop) =>
+        `x ${c.x1} → ${c.x2} · ${c.different.toLocaleString("en-US")} px · <b>${c.percent.toFixed(2)}%</b>`;
+      return (
+        `<p>Fixed · ${score(fixed)}</p><p>Aligned · ${score(aligned)}</p>` +
+        examples([engine + "-lf/hash-prompt.png", engine + "-lf/source-prompt.png"])
+      );
+    });
+    const gutters = columns((engine) =>
+      [3, 4]
+        .map((digits) => {
+          const folder = engine + "-split-" + digits;
+          const boxes: { origin: number; name: string }[] = JSON.parse(
+            logText(root, folder + "/boxes.json"),
+          );
+          return (
+            `<p>${digits} digits · text starts at x ${boxes.map((b) => b.origin).join(" / ")} px</p>` +
+            examples([folder + "/" + boxes[0].name + ".png"])
+          );
+        })
+        .join(""),
+    );
+    return [
+      {
+        name: "Split edits",
+        content: selected,
+        note: `All ${cases.length} selection cases matched W Code in behavior. Across ${rates.length} paired screenshots, the editor differed by ${Math.min(...rates).toFixed(2)}% to ${Math.max(...rates).toFixed(2)}%. Status measures the right side of the footer.`,
+      },
+      {
+        name: "Selections",
+        content: rows,
+        note: "Both directions matched through typing, Undo and Redo. Switching threads moved the selection from line 7 to 10. Replace All preserved “port co” between edits. Inserting X on either boundary included it in the selection.",
+      },
+      {
+        name: "Go to Line",
+        content:
+          destinationButtons + examples(engines.map((engine) => engine + "-lf/source-selection.png")),
+        note: "The ten LF comparisons cover destination and modified-side focus only. A separate CRLF run repeated all ten results. Vertical position can still differ. Ctrl+S left the hidden source file unchanged.",
+      },
+      {
+        name: "Prompt crops",
+        content: prompt,
+        note:
+          "Git prompt · 602 × 130 px at y 44. The b3a7c04 W Code reference was 1549 px wide and the replica 1550 px. Alignment shifts the replica crop one pixel left. Source prompts are shown for context only." +
+          rowShift,
+      },
+      {
+        name: "Git metadata",
+        content: columns((engine) =>
+          examples(
+            ["lf/dirty", "crlf/dirty", "lf/staged", "lf/working"].map(
+              (path) => engine + "-" + path + ".png",
+            ),
+          ),
+        ),
+        note:
+          "The staged footer showed two spaces and omitted line ending and encoding. The working footer showed CRLF, UTF-8 and tab size 4. The preview reads metadata from disk even when the source has unsaved edits." +
+          tabs,
+      },
+      {
+        name: "Split gutters",
+        content: gutters,
+        note: "All eight checkboxes responded at the left edge, center and right edge. Each pair of coordinates gives the removed and added text origins.",
+      },
+    ];
+  }
+  const goto =
+    destinationButtons +
+    columns((engine) =>
+      examples(
+        ["source-selection", "file-menu", "hash-prompt"].map(
+          (name) => engine + "-goto/" + name + ".png",
+        ),
+      ),
+    ) +
+    examples([...gotoContext.keys()]);
   type Move = { name: string; key: string; range: number[][] };
   const suites = ["reload-reopen", "reload-moves"].map(
     (folder) => JSON.parse(logText(root, folder + "/comparison.json")) as Move[],
@@ -518,32 +650,6 @@ function reloadViews(
       return `<div class="ranges"><h4>${i ? "Regression" : "Reopen and split"} · ${rows.length} matches</h4><table class="scores"><thead><tr><th>Case</th><th>Forward</th><th>Backward</th></tr></thead><tbody>${lines}</tbody></table></div>`;
     })
     .join("");
-  const destinations: {
-    engine: string;
-    file: string;
-    query: string;
-    position: string;
-    focused: boolean;
-  }[] = JSON.parse(logText(root, "goto.json"));
-  const goto =
-    columns((engine) => {
-      const buttons = destinations
-        .filter((d) => d.engine === engine)
-        .map((d) => {
-          const index = row.screenshots.indexOf(pathToFileURL(join(root, d.file)).href);
-          if (index < 0 || !d.focused) throw Error("Missing focused destination " + d.file);
-          return `<button data-slide="${index}"><span>${escape(d.query)}</span><b>${escape(d.position)} · focused</b></button>`;
-        })
-        .join("");
-      return (
-        `<div class="examples destinations">${buttons}</div>` +
-        examples(
-          ["source-selection", "file-menu", "hash-prompt"].map(
-            (name) => engine + "-goto/" + name + ".png",
-          ),
-        )
-      );
-    }) + examples([...gotoContext.keys()]);
   const scroll = columns((engine) =>
     ["staged", "large"]
       .map((kind) => {
@@ -705,6 +811,8 @@ function orbitComparison(row: Row, root: string) {
     "late-two-turn-replay": "Open vs closed",
     "late-reopened": "Both open",
     "single-failed-output-replay": "Failed output",
+    "chat-demo-success-detail": "Input only",
+    "chat-demo-success-output": "Output open",
   };
   const replayLinks = (
     mapped.length
@@ -716,14 +824,17 @@ function orbitComparison(row: Row, root: string) {
   )
     .map(({ log, index }) => {
       const data = logText(root, log + ".log");
-      return index >= 0 && data
-        ? `<button class="jump" data-slide="${index}">${escape(replayTitles[log] || log)}</button> · ${measurement(data, "viewport").count} px`
-        : "";
+      if (index < 0 || !data) return "";
+      const chat = log.startsWith("chat-demo-success-") ? measurement(data, "chat") : undefined;
+      return (
+        `<button class="jump" data-slide="${index}">${escape(replayTitles[log] || log)}</button> · ${measurement(data, "viewport").count} px` +
+        (chat ? ` viewport · <b>${chat.count} px (${chat.percent}) chat</b>` : "")
+      );
     })
     .filter(Boolean);
   const threshold = [...row.evidence, ...row.completed, ...row.gaps]
     .join(" ")
-    .match(/(?:RGB tolerance\s+|RGB difference over\s+|>\s*)(\d+)/i)?.[1];
+    .match(/(?:(?:RGB |at )tolerance\s+|RGB difference over\s+|>\s*)(\d+)/i)?.[1];
   function links(files: string[], grouped = false) {
     return files
       .map((file) => {
@@ -1030,7 +1141,8 @@ function orbitComparison(row: Row, root: string) {
     <p>Choose a scene to inspect the captures.${threshold ? " A pixel counts when any RGB channel differs by more than " + threshold + "." : ""}</p>
     <div class="views">${views.map((view, i) => `<button data-view="${i}" aria-pressed="${i === 0}">${escape(view.name)}</button>`).join("")}</div>
     ${views.map((view, i) => `<div data-panel="${i}" ${i ? "hidden" : ""}><div class="grid measures">${view.content}</div>${view.note ? `<p>${escape(view.note)}</p>` : ""}</div>`).join("")}
-    ${replayLinks.length ? `<p>Replica replays · viewport differences &nbsp; ${replayLinks.join(" &nbsp; · &nbsp; ")}</p>` : ""}
+    ${replayLinks.length ? `<p>Replica replays · ${replays.some((p) => p.log.startsWith("chat-demo-success-")) ? "same transcript" : "viewport differences"} &nbsp; ${replayLinks.join(" &nbsp; · &nbsp; ")}</p>` : ""}
+    ${replays.some((p) => p.log === "chat-demo-success-output") ? `<div class="examples">${links(["chat-demo/success-output-focus.png"], true)}<p>After the journal restarted, the keyboard reopened the recorded output before the next turn.</p></div>` : ""}
     ${reopened ? lateNote : ""}
     ${[...row.evidence, ...row.gaps].some((line) => /no (live )?model (or cloud )?(requests|calls)/i.test(line)) ? "<p>Provider activity was simulated. No live model calls.</p>" : ""}</section>`;
 }
