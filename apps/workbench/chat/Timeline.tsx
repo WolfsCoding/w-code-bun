@@ -144,22 +144,15 @@ function Step({ step, live }: { step: ToolStep; live: boolean }) {
 }
 
 function Work({ message, live }: { message: Message; live: boolean }) {
-  const { steps, providerStatuses } = message;
-  const count = providerStatuses?.filter((status) => status === "reasoning").length ?? 0;
-  const list =
-    steps?.length || count ? (
-      <div className="chat-work-list">
-        {steps?.map((step) => (
-          <Step key={step.id} step={step} live={live} />
-        ))}
-        {count > 0 && (
-          <div className="chat-status">
-            <WorkIcon name="thinking" />
-            {count === 1 ? "Thought" : "Thought (×" + count + ")"}
-          </div>
-        )}
-      </div>
-    ) : null;
+  // Provider markers belong to turn history. Only real steps create transcript work.
+  const { steps } = message;
+  const list = steps?.length ? (
+    <div className="chat-work-list">
+      {steps.map((step) => (
+        <Step key={step.id} step={step} live={live} />
+      ))}
+    </div>
+  ) : null;
   if (live)
     return (
       <>

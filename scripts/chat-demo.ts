@@ -21,6 +21,7 @@ const echo = "List the search fields";
 const textOnly = "Project names and tags.";
 const noActivity = "Return only the field count";
 const codexPrompt = "Check the field list";
+const codexFollowUp = "Which fields are searchable?";
 const emptyPrompt = "Return no content";
 let finish = () => {};
 const options: HostOptions = {
@@ -29,7 +30,7 @@ const options: HostOptions = {
   run: async (input, emit) => {
     const { prompt, ask, signal } = input;
     if (prompt.endsWith(emptyPrompt)) return;
-    if (prompt.endsWith(codexPrompt))
+    if (prompt.endsWith(codexPrompt) || prompt.endsWith(codexFollowUp))
       return runAgentWith(input, emit, [
         process.execPath,
         resolve("packages/agents/fixtures/fake-cli.ts"),
@@ -148,6 +149,10 @@ try {
   const chat = page.locator(".agent-chat");
   const timer = chat.getByRole("timer");
   const thinking = chat.getByText("Thinking", { exact: true });
+  async function checkTranscript() {
+    // Include collapsed work contents, which innerText would omit.
+    assert.doesNotMatch((await chat.locator(".chat-log").textContent()) ?? "", /\bThought\b|SENTINEL/);
+  }
   async function withholdSnapshotsAfterDraft(draft: string) {
     const saved = page.waitForResponse(
       (response) =>
@@ -283,7 +288,7 @@ try {
   assert.equal(await input.inputValue(), "Keep this draft");
   const command = chat.locator(".chat-agent").filter({ hasText: "All eight passed." });
   await command.locator(".chat-work > summary").click();
-  await command.getByText("Thought", { exact: true }).waitFor();
+  await checkTranscript();
   await command.locator(".chat-step > summary").click();
   await command.locator("pre").filter({ hasText: "8 passed, 0 failed" }).waitFor();
   await command.locator(".chat-work > summary").click();
@@ -308,7 +313,8 @@ try {
   await page.waitForTimeout(300);
   await page.reload();
   await txt("Resume").waitFor();
-  assert.deepEqual(await command.locator(".chat-status").allTextContents(), ["Thought"]);
+  assert.equal(await command.locator(".chat-step").count(), 1);
+  await checkTranscript();
   assert.equal(calls.length, 4);
   await title("Remove follow-up").click();
   await title("Select agent and model").click();
@@ -364,6 +370,7 @@ try {
   await timer.filter({ hasText: /^Working for [1-9]\d*s$/ }).waitFor();
   await chat.locator(".chat-step").getByText("Preparing workspace").waitFor();
   assert.equal(await chat.locator(".chat-agent details, .chat-agent .lucide-chevron-right").count(), 0);
+  await checkTranscript();
   await capture("live-thinking");
   const activeCalls = calls.length;
   await page.reload();
@@ -391,8 +398,7 @@ try {
   assert.equal(await summary.innerText(), "Worked for " + workDuration(recorded));
   assert.equal(await timer.count(), 0);
   await summary.click();
-  await thought.getByText("Thought", { exact: true }).waitFor();
-  assert.deepEqual(await thought.locator(".chat-status").allTextContents(), ["Thought"]);
+  await checkTranscript();
   const preparation = thought.locator(".chat-step");
   await preparation.getByText("Preparing workspace").waitFor();
   assert.equal(await preparation.locator("summary, .lucide-chevron-right").count(), 0);
@@ -448,7 +454,7 @@ try {
   assert.equal(await reply.locator(".chat-work,.chat-status").count(), 0);
   assert.equal(await summary.innerText(), "Worked for " + workDuration(recovered));
   await summary.click();
-  await thought.getByText("Thought", { exact: true }).waitFor();
+  await checkTranscript();
   assert.equal(await chat.locator(".chat-step").count(), 1);
   await chat.locator(".chat-step").getByText("Preparing workspace").waitFor();
   assert.doesNotMatch(await chat.innerText(), /Provider started|Provider finished/);
@@ -475,19 +481,46 @@ try {
   await withholdSnapshotsAfterDraft(codexPrompt);
   await input.press("Enter");
   const parsed = chat.locator(".chat-agent").filter({ hasText: "prompt=" + codexPrompt });
+  const followUp = chat.locator(".chat-agent").filter({ hasText: "prompt=" + codexFollowUp });
+  await parsed.locator(".chat-meta").waitFor();
+  function markerReplies(state: State) {
+    return state.threads
+      .find((t) => t.id === state.current)!
+      .messages.filter((m) => m.role === "assistant");
+  }
+  const completion = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      !!markerReplies(response.request().postDataJSON()[0])[1]?.finishedAt,
+  );
+  await input.fill(codexFollowUp);
+  await input.press("Enter");
+  const snapshot = markerReplies((await completion).request().postDataJSON()[0]);
+  assert.deepEqual(snapshot[0].providerStatuses, ["reasoning", "reasoning"]);
+  assert.deepEqual(snapshot[1].providerStatuses, ["running", "reasoning", "reasoning", "done"]);
+  assert(!snapshot[1].steps?.length);
   async function checkMarkers() {
+    await followUp.locator(".chat-meta").waitFor();
+    assert.equal(await followUp.locator(".chat-work,.chat-work-list,.chat-status").count(), 0);
+    assert.equal(await chat.locator(".chat-work").count(), 1);
     await parsed.locator(".chat-work > summary").click();
-    await parsed.getByText("Thought (×2)", { exact: true }).waitFor();
     assert.deepEqual(await parsed.locator(".chat-step").allInnerTexts(), ["Preparing workspace"]);
-    assert.doesNotMatch((await parsed.textContent()) ?? "", /SENTINEL/);
+    await checkTranscript();
   }
   await checkMarkers();
+  await capture("markers");
   assert.equal(calls.at(-1)?.provider, "codex");
   const codexCalls = calls.length;
   const replay = await restart();
   assert.equal(replay.threads.find((t) => t.id === replay.current)?.title, codexPrompt);
-  const markers = replay.threads.find((t) => t.id === replay.current)?.messages.at(-1);
-  assert.deepEqual(markers?.providerStatuses, ["reasoning", "reasoning"]);
+  const recoveredMarkers = markerReplies(replay);
+  assert.equal(recoveredMarkers.length, 2);
+  assert(!recoveredMarkers[1].steps?.length);
+  for (const [i, message] of recoveredMarkers.entries()) {
+    assert.deepEqual(message.providerStatuses, snapshot[i].providerStatuses);
+    assert.equal(message.createdAt, snapshot[i].createdAt);
+    assert.equal(message.finishedAt, snapshot[i].finishedAt);
+  }
   const db = new Database(project.database, { readonly: true });
   try {
     assert.equal(db.query("SELECT 1 FROM turnEvents WHERE payload LIKE '%SENTINEL%'").get(), null);
