@@ -1,5 +1,5 @@
 import { BrowserWindow } from "electrobun/main/browser-window";
-import { openFileDialog, showMessageBox, quit } from "electrobun/main/utils";
+import { openFileDialog, showMessageBox, showItemInFolder, quit } from "electrobun/main/utils";
 import { join, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import { mkdirSync, realpathSync } from "node:fs";
@@ -27,6 +27,7 @@ function openWindow(folder: string, assets = bundled) {
     assets,
     stateKey: assets === bundled ? root : key,
     windows: chrome,
+    revealEntry: showItemInFolder,
     database: join(profile, "state.sqlite"),
     async open(target) {
       if (target === "builtin") {

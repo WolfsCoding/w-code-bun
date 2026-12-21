@@ -63,6 +63,27 @@ test("custom frontend state is isolated on the same workspace", async () => {
     other.close();
   }
 });
+test("Explorer only passes validated, existing workspace entries to desktop reveal", async () => {
+  const revealed: string[] = [];
+  const desktop = startHost({ ...project, assets, revealEntry: (path) => revealed.push(path) });
+  try {
+    expect((await api("revealEntry", ["src"], desktop)).ok).toBeTrue();
+    expect((await api("revealEntry", ["../state.sqlite"], desktop)).status).toBe(400);
+    expect((await api("revealEntry", ["missing"], desktop)).status).toBe(400);
+    expect(revealed).toEqual([resolve(project.root, "src")]);
+    expect(
+      (
+        await api(
+          "changeEntry",
+          [{ kind: "delete", path: "../state.sqlite", directory: false }],
+          desktop,
+        )
+      ).status,
+    ).toBe(400);
+  } finally {
+    desktop.close();
+  }
+});
 test("runs separate threads, blocks duplicate turns and cancels one stream", async () => {
   const job = { provider: "codex", access: "read-only", id: "a", prompt: "stop" };
   const a = await api("run", job);

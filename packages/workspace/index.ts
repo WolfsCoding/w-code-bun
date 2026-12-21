@@ -10,6 +10,8 @@ import {
 import { readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { gitDiff, gitStatus } from "./git";
+import { changeEntry, explorerEntries, findPaths } from "./explorer";
+import type { ExplorerOperation } from "../protocol";
 
 const MAX_BYTES = 1024 * 1024;
 const MAX_MATCHES = 200;
@@ -45,7 +47,7 @@ export class Workspace {
   }
 
   // Inspect each component, including dangling links and Windows junctions.
-  private target(path: string, kind: "file" | "directory" | "create" = "file") {
+  private target(path: string, kind: "file" | "directory" | "create" | "entry" = "file") {
     if (!lstatSync(this.root).isDirectory()) throw new Error("Workspace root changed");
     if (kind === "directory" && path === "") return this.root;
     const parts = path.split("/");
@@ -58,7 +60,7 @@ export class Workspace {
       if (i < parts.length - 1 || kind === "directory") {
         if (!stat && kind === "create") mkdirSync(file);
         else if (stat && !stat.isDirectory()) throw new Error("Expected directory");
-      } else if (stat) {
+      } else if (stat && kind !== "entry") {
         if (!stat.isFile()) throw new Error("Expected regular file");
         if (stat.size > MAX_BYTES) throw new Error("File too large (1 MiB maximum)");
       }
@@ -76,6 +78,25 @@ export class Workspace {
         directory: e.isDirectory(),
       }))
       .sort((a, b) => Number(b.directory) - Number(a.directory) || a.name.localeCompare(b.name));
+  }
+
+  async explore(path: string) {
+    return explorerEntries(this.root, await this.list(path));
+  }
+
+  async findPaths(query: string) {
+    return findPaths(this.root, (path) => this.list(path), query);
+  }
+
+  async changeEntry(operation: ExplorerOperation) {
+    return changeEntry(operation, (path) => this.target(path, "entry"));
+  }
+
+  existingEntry(path: string) {
+    const entry = this.target(path, "entry");
+    const stat = lstatSync(entry);
+    if (!stat.isFile() && !stat.isDirectory()) throw Error("Expected file or directory");
+    return entry;
   }
 
   async read(path: string) {

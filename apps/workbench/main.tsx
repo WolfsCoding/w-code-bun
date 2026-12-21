@@ -29,6 +29,7 @@ import type { Info, Thread, State, Repo } from "../../packages/protocol";
 import { initial, createThread, titleSeed, promptFor, language, nameOf, type Panel } from "./state";
 import { Chat, Sidebar } from "./chat";
 import { Panels, FileIcon } from "./panels";
+import { useExplorerActions } from "./explorer/useExplorerActions";
 import { call, run } from "./api";
 
 type BufferState = { text: string; saved: string; version: string };
@@ -219,10 +220,27 @@ function Workbench({ info }: { info: Info }) {
       requestAnimationFrame(() => revealLine(target.line));
     }
   }, [active, !!file]);
+  const explorer = useExplorerActions({
+    root: info.root,
+    thread: t,
+    threads: state.threads,
+    buffers,
+    set,
+    update,
+    patch,
+    open,
+    release: closeFile,
+    chat: () => view("Threads"),
+  });
   function open(path: string, line?: number) {
+    explorer.reveal();
     if (line && path === active && file) revealLine(line);
     else requestedLine.current = line ? { path, line } : null;
-    patch((x) => ({ active: path, tabs: x.tabs.includes(path) ? x.tabs : [...x.tabs, path] }));
+    patch((x) => ({
+      active: path,
+      preview: x.preview === path ? undefined : x.preview,
+      tabs: x.tabs.includes(path) ? x.tabs : [...x.tabs, path],
+    }));
   }
   function closeTab(path: string, force = false) {
     const shared = state.threads.some((x) => x.id !== t.id && x.tabs.includes(path));
@@ -250,7 +268,11 @@ function Workbench({ info }: { info: Info }) {
       return;
     }
     const tabs = t.tabs.filter((p) => p !== path);
-    patch({ tabs, active: path === active ? tabs.at(-1) || "" : active });
+    patch({
+      tabs,
+      preview: t.preview === path ? undefined : t.preview,
+      active: path === active ? tabs.at(-1) || "" : active,
+    });
     if (!shared) {
       update((b) => {
         const next = { ...b };
@@ -261,6 +283,7 @@ function Workbench({ info }: { info: Info }) {
     }
   }
   function edit(text: string) {
+    if (t.preview === active) patch({ preview: undefined });
     update((b) => ({ ...b, [active]: { ...b[active], text } }));
   }
   async function save() {
@@ -495,6 +518,7 @@ function Workbench({ info }: { info: Info }) {
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
+      if (document.querySelector(".explorer-dialog[open]")) return;
       if (e.key === "Escape") {
         show(null);
         return;
@@ -593,6 +617,7 @@ function Workbench({ info }: { info: Info }) {
               {t.tabs.map((path) => (
                 <div
                   key={path}
+                  data-preview={(path === t.preview && !dirty(path)) || undefined}
                   className={"tab row " + (path === active ? "active" : "")}
                   onMouseDown={(e) => {
                     if (e.button === 1) closeTab(path);
@@ -678,7 +703,8 @@ function Workbench({ info }: { info: Info }) {
                   <Panels
                     panel={name}
                     {...{ info, state, change, open, repo, refresh, revision, activate }}
-                    create={newFile}
+                    visible={panel === name}
+                    explorer={explorer.actions}
                     error={report}
                   />
                 </div>

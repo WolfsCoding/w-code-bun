@@ -1,0 +1,138 @@
+.explorer,
+.explorer .explorer-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  padding: 0;
+}
+.explorer-maximized {
+  position: fixed;
+  inset: 44px 44px 28px 4px;
+  background: var(--surface);
+  border-radius: 8px;
+  z-index: 12;
+}
+.explorer-toolbar {
+  height: 34px;
+  flex: none;
+  padding: 0 3px 0 5px;
+  gap: 2px;
+  color: var(--fg);
+}
+.explorer-separator {
+  height: 16px;
+  width: 1px;
+  background: var(--muted);
+  opacity: 0.7;
+  margin: 0 2px 0 4px;
+}
+.explorer-toolbar button {
+  padding: 4px;
+  width: 24px;
+  min-height: 24px;
+  flex: none;
+}
+.explorer .explorer-toolbar svg {
+  width: 16px;
+  height: 16px;
+}
+.explorer-toolbar input:not(:focus)::placeholder {
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 550;
+}
+.explorer-toolbar input {
+  height: 28px;
+  border-radius: 5px;
+  padding: 0 5px;
+  flex: 1;
+  color: var(--fg);
+}
+.explorer-toolbar input:focus {
+  background: var(--raised);
+  outline: 1px solid var(--input-edge);
+}
+.explorer-tree {
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+.explorer-error,
+.explorer-dialog [role="alert"] {
+  color: var(--negative);
+  overflow-wrap: anywhere;
+  white-space: normal;
+  text-align: left;
+}
+.explorer-dialog {
+  color: var(--fg);
+  font: inherit;
+  width: min(400px, 90vw);
+  overflow-wrap: anywhere;
+  max-height: 85vh;
+}
+.explorer-dialog::backdrop {
+  background: #0005;
+}
+.explorer-dialog.explorer-menu {
+  width: 218px;
+  position: fixed;
+  margin: 0;
+  inset: auto;
+}
+.explorer-menu::backdrop {
+  background: transparent;
+}
+.explorer-menu .item {
+  gap: 10px;
+}
+.explorer-menu .item svg {
+  color: var(--muted);
+}
+.explorer-menu .item:last-child:has(kbd) {
+  color: var(--negative);
+}
+.explorer-dialog form {
+  display: grid;
+  gap: 14px;
+  padding: 12px;
+}
+.explorer-dialog form label {
+  color: var(--muted);
+  font-size: 12px;
+}
+.explorer-dialog form input {
+  font-size: 13px;
+  color: var(--fg);
+  margin-top: 5px;
+  background: var(--surface);
+  border: 1px solid var(--blue);
+  border-radius: 5px;
+  padding: 7px;
+}
+.explorer-dialog .row {
+  gap: 8px;
+}
+.explorer-dialog form button {
+  padding: 6px 12px;
+}
+.explorer-delete {
+  background: #ae353b;
+  color: white;
+}
+.explorer-dialog.explorer-markdown {
+  width: min(760px, 88vw);
+  padding: 16px 24px;
+  user-select: text;
+}
+.explorer-markdown article {
+  font-size: 15px;
+  line-height: 1.6;
+}
+.explorer-markdown pre {
+  overflow: auto;
+}
+.tab[data-preview] .clip {
+  font-style: italic;
+}

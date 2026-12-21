@@ -1,0 +1,238 @@
+import { chromium } from "playwright";
+import { rm, mkdir, rename } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import assert from "node:assert/strict";
+import { fixture } from "./fixture";
+import { startHost } from "../packages/host";
+
+// Run after build:web. Pass a screenshot directory to capture the disposable Orbit workspace.
+const shots = process.argv[2];
+if (shots) await mkdir(shots, { recursive: true });
+const project = await fixture();
+const write = (name: string, text = "") => Bun.write(join(project.root, name), text);
+async function populate() {
+  await Promise.all([
+    write(
+      "README.md",
+      "# Orbit\n\nSearch projects by name or tag.\n\n## Development\n\nRun **bun test** to check the search index.\n",
+    ),
+    write("package.json", '{"name":"orbit","private":true}'),
+    write("tsconfig.json", "{}"),
+    write(".gitignore", "cache/\nnode_modules/\n"),
+    write("bun.lock"),
+    write("LICENSE"),
+    write("src/components/ProjectList.tsx", "export const ProjectList = () => null;\n"),
+    write("src/components/Tag.tsx"),
+    write("src/components/Toolbar.tsx"),
+    write("src/app.css"),
+    write("src/main.tsx", "export const version = 1;\n"),
+    write("src/search.test.ts"),
+    write("public/orbit.svg"),
+    write("public/index.html"),
+    write("docs/guides/My notes.md", "# Notes"),
+    write("tests/search.spec.ts"),
+    write("node_modules/ignored.txt"),
+  ]);
+  git("add", ".");
+  git("commit", "-qm", "Orbit fixture");
+  await write("src/search.test.ts", "// Check case insensitive tag matching\n");
+  await write("src/components/Filter.tsx", "export const Filter = () => null;\n");
+}
+function git(...args: string[]) {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+  const result = Bun.spawnSync(
+    [
+      "git",
+      "-c",
+      "user.name=Test",
+      "-c",
+      "user.email=test@example.invalid",
+      "-c",
+      "commit.gpgSign=false",
+      "-c",
+      "core.hooksPath=/dev/null",
+      "-c",
+      "core.autocrlf=false",
+      ...args,
+    ],
+    { cwd: project.root, env },
+  );
+  assert.equal(result.exitCode, 0, result.stderr.toString());
+}
+git("init", "-q", "-b", "main");
+const host = startHost({ ...project, assets: resolve("dist") });
+const browser = await chromium.launch();
+const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
+const errors: string[] = [];
+page.on("pageerror", (e) => {
+  if (e.message !== "Canceled") errors.push(e.message);
+});
+page.setDefaultTimeout(4000);
+const tree = page.locator(".explorer");
+const row = (path: string) => tree.locator('[data-item-path="' + path + '"]').first();
+const title = (name: string) => page.getByTitle(name, { exact: true });
+const menu = (name: string) => page.getByRole("menuitem", { name, exact: true });
+const search = tree.getByRole("searchbox");
+async function capture(name: string) {
+  if (!shots) return;
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: join(shots, name + ".png") });
+}
+try {
+  await page.goto(host.url);
+  await page.locator(".view-lines").getByText("searchProjects", { exact: true }).first().waitFor();
+  await page.keyboard.press("Control+Shift+E");
+  await tree.locator('[data-item-path="src/search.ts"][aria-selected="true"]').first().waitFor();
+  await title("Collapse all folders").click();
+  await row("src/search.ts").waitFor({ state: "hidden" });
+  await tree.locator('[data-folder-change="untracked"]').first().waitFor();
+  await page.mouse.move(840, 500);
+  await capture("matched");
+  await title("Maximize Files").click();
+  assert((await tree.boundingBox())!.width > 1000);
+  await title("Restore Files").click();
+  await populate();
+  await title("Refresh").click();
+  await row("README.md").waitFor();
+  await title("src/search.ts").click();
+  await row("src/components/").click();
+  await row("src/components/Tag.tsx").waitFor();
+  await title("src/search.ts").click();
+  await tree.locator('[data-item-path="src/search.ts"][aria-selected="true"]').first().waitFor();
+  await page.mouse.move(900, 480);
+  await capture("tree");
+  const dragged = await row("README.md").evaluate((node) => {
+    const dataTransfer = new DataTransfer();
+    const options = { bubbles: true, composed: true, cancelable: true, dataTransfer };
+    node.dispatchEvent(new DragEvent("dragstart", options));
+    const mention = dataTransfer.getData("application/x-t3code-composer-mention");
+    node.dispatchEvent(new DragEvent("dragend", options));
+    return mention;
+  });
+  assert.equal(dragged, "[README.md](README.md)");
+  assert.equal(await page.locator(".tab").count(), 2);
+  await row("README.md").click({ button: "right" });
+  await menu("Open preview").waitFor();
+  await capture("context");
+  await menu("Open preview").click();
+  await page.getByRole("heading", { name: "Orbit" }).waitFor();
+  await capture("markdown");
+  await page.keyboard.press("Escape");
+  await row("README.md").click({ button: "right" });
+  const downloaded = page.waitForEvent("download");
+  await menu("Download").click();
+  assert.equal((await downloaded).suggestedFilename(), "README.md");
+  await row("src/").focus();
+  await page.keyboard.press("ArrowLeft");
+  await row("src/search.ts").waitFor({ state: "hidden" });
+  await page.keyboard.press("ArrowRight");
+  await row("src/search.ts").waitFor();
+  await page.keyboard.press("ArrowDown");
+  assert.equal(
+    await tree.locator("button[data-item-path]:focus").getAttribute("data-item-path"),
+    "src/components/",
+  );
+  await page.keyboard.press("Control+f");
+  assert(await search.evaluate((node) => document.activeElement === node));
+  await search.fill("missing.item");
+  await tree.getByText("No matching files.").waitFor();
+  await page.keyboard.press("Escape");
+  await row("src/main.tsx").click();
+  await page.locator(".tab[data-preview]").getByText("main.tsx").waitFor();
+  await row("README.md").click();
+  await page.locator(".tab[data-preview]").getByText("README.md").waitFor();
+  await capture("preview");
+  assert.equal(await page.locator(".tab").count(), 3);
+  await row("README.md").dblclick();
+  await page.locator(".tab[data-preview]").waitFor({ state: "detached" });
+  await search.fill("My notes");
+  await row("docs/guides/My notes.md").waitFor();
+  await capture("search");
+  await row("docs/guides/My notes.md").click();
+  assert.equal(await search.inputValue(), "My notes");
+  await title("Clear search").click();
+  await tree
+    .locator('[data-item-path="docs/guides/My notes.md"][aria-selected="true"]')
+    .first()
+    .waitFor();
+  await search.fill("My notes");
+  await row("docs/guides/My notes.md").waitFor();
+  await title("src/search.ts").click();
+  await row("src/search.ts").waitFor();
+  assert.equal(await search.inputValue(), "");
+  await title("Expand all folders").click();
+  await row("public/index.html").waitFor();
+  await row("docs/guides/My notes.md").waitFor();
+  assert.equal(await row("node_modules/ignored.txt").count(), 0);
+  await title("Collapse all folders").click();
+  await row("src/search.ts").waitFor({ state: "hidden" });
+  await title("src/search.ts").click();
+  await row("src/search.ts").waitFor();
+  await row("src/").click({ button: "right" });
+  await menu("New folder").click();
+  const field = page.getByLabel("Workspace path");
+  assert.equal(await field.inputValue(), "src/");
+  await field.fill("src/utils");
+  await field.press("Enter");
+  await row("src/utils/").click({ button: "right" });
+  await menu("New file").click();
+  await field.fill("src/utils/token.ts");
+  await field.press("Enter");
+  await row("src/utils/token.ts").waitFor();
+  await page.keyboard.press("Control+n");
+  await title("Explorer").click();
+  await row("src/utils/token.ts").waitFor();
+  await row("src/utils/token.ts").focus();
+  await page.keyboard.press("F2");
+  await field.fill("src/utils/tokenize.ts");
+  await capture("rename");
+  await field.press("Enter");
+  await title("src/utils/tokenize.ts").waitFor();
+  await page.getByTitle("Improve project search", { exact: true }).click();
+  await title("src/utils/tokenize.ts").waitFor();
+  await title("Explorer").click();
+  await row("src/utils/tokenize.ts").focus();
+  await page.keyboard.press("Delete");
+  await page.getByRole("button", { name: "Delete", exact: true }).click();
+  await row("src/utils/tokenize.ts").waitFor({ state: "hidden" });
+  assert.equal(await Bun.file(join(project.root, "src/utils/tokenize.ts")).exists(), false);
+  await write("src/new.ts");
+  await title("Refresh").click();
+  await row("src/new.ts").waitFor();
+  await rename(join(project.root, "src/new.ts"), join(project.root, "src/moved.ts"));
+  await title("Refresh").click();
+  await row("src/moved.ts").waitFor();
+  assert.equal(await row("src/new.ts").count(), 0);
+  await row("src/moved.ts").click();
+  await page.locator(".monaco-editor textarea").first().waitFor({ state: "attached" });
+  await page.locator(".view-lines").first().click();
+  await page.keyboard.type("unsaved");
+  await row("src/").click({ button: "right" });
+  await page.getByRole("menuitem", { name: /Rename/ }).click();
+  await field.fill("lib");
+  await field.press("Enter");
+  await page
+    .getByRole("alert")
+    .getByText(/unsaved changes/)
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await row("README.md").click({ button: "right" });
+  await menu("Add to chat").click();
+  await page.locator(".composer textarea").waitFor();
+  assert.match(await page.locator(".composer textarea").inputValue(), /\[README.md\]\(README.md\)/);
+  assert.deepEqual(errors, []);
+  console.log("Explorer integration passed");
+} catch (e) {
+  console.error(
+    errors,
+    await tree.innerText({ timeout: 500 }).catch(() => "No tree"),
+    await page.locator("dialog").allTextContents(),
+  );
+  await capture("failure");
+  throw e;
+} finally {
+  await browser.close();
+  host.close();
+  await rm(project.profile, { recursive: true, force: true, maxRetries: 3 });
+}

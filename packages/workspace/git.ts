@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 
-async function git(root: string, args: string[], allowDifferences = false) {
+async function git(root: string, args: string[], allowDifferences = false, input?: string) {
   const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: "C" };
   // A host launched by a Git hook can otherwise point at a different checkout.
   delete env.GIT_DIR;
@@ -12,7 +12,7 @@ async function git(root: string, args: string[], allowDifferences = false) {
     [
       "git",
       "--no-optional-locks",
-      "--literal-pathspecs",
+      ...(args[0] === "check-ignore" ? [] : ["--literal-pathspecs"]),
       "-c",
       "core.fsmonitor=false",
       "-c",
@@ -22,6 +22,7 @@ async function git(root: string, args: string[], allowDifferences = false) {
     {
       cwd: root,
       env,
+      stdin: input === undefined ? "ignore" : Buffer.from(input),
       stdout: "pipe",
       stderr: "pipe",
       timeout: 10_000,
@@ -36,6 +37,12 @@ async function git(root: string, args: string[], allowDifferences = false) {
   if (code === 0 || (code === 1 && allowDifferences)) return out;
   if (code === 128 && err.includes("not a git repository")) return "";
   throw new Error(err.trim() || "Git command failed");
+}
+
+export async function ignoredPaths(root: string, paths: string[]) {
+  if (!paths.length) return new Set<string>();
+  const result = await git(root, ["check-ignore", "--stdin", "-z"], true, paths.join("\0") + "\0");
+  return new Set(result.split("\0"));
 }
 
 const statusArgs = [
