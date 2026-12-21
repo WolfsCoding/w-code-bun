@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { lineChanges } from "./lineChanges";
+import { useMemo, useEffect, useState } from "react";
 import { History, RotateCcw, X } from "lucide-react";
 import type { TurnSummary, TurnChange, TurnEvent } from "../../packages/protocol";
 import { Modal, ConfirmDialog, type Confirmation } from "./dialogs";
@@ -14,37 +15,29 @@ function Comparison({
   right: string | null;
   labels?: string[];
 }) {
-  const a = left?.split("\n") ?? [],
-    b = right?.split("\n") ?? [];
-  let first = 0,
-    last = 0;
-  while (first < a.length && a[first] === b[first]) first++;
-  while (
-    last < Math.min(a.length, b.length) - first &&
-    a[a.length - last - 1] === b[b.length - last - 1]
-  )
-    last++;
+  const changes = useMemo(() => lineChanges(left, right), [left, right]);
   return (
-    <div className="review-comparison">
-      {[a, b].map((lines, i) => (
-        <div key={i}>
-          <strong>{labels[i]}</strong>
-          <pre tabIndex={0}>
-            {!lines.length ? (
-              <i>File absent</i>
-            ) : (
-              <>
-                {lines.slice(0, first).join("\n")}
-                {first > 0 ? "\n" : ""}
-                <mark>{lines.slice(first, lines.length - last).join("\n")}</mark>
-                {last > 0 ? "\n" : ""}
-                {lines.slice(lines.length - last).join("\n")}
-              </>
-            )}
-          </pre>
-        </div>
-      ))}
-    </div>
+    <>
+      {!changes && <p>Large change. Showing both versions without line highlights.</p>}
+      <div className="review-comparison">
+        {[left, right].map((text, i) => (
+          <div key={i}>
+            <strong>{labels[i]}</strong>
+            <pre tabIndex={0}>
+              {text === null ? (
+                <i>File absent</i>
+              ) : changes ? (
+                changes[i].map((span, index) =>
+                  span.changed ? <mark key={index}>{span.text}</mark> : span.text,
+                )
+              ) : (
+                text
+              )}
+            </pre>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }
 

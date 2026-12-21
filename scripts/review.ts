@@ -19,7 +19,7 @@ const host = startHost({
       file,
       before
         .replace("limit = 10", "limit = 20")
-        .replace("const term", "// Normalize the query\n  const term"),
+        .replace("query: string;", "query: string; // Normalized before matching"),
     );
     emit({
       type: "tool",
@@ -64,6 +64,11 @@ try {
   await page.locator(".chat-log article").last().hover();
   await title("Review turn").last().click();
   await page.getByLabel("Changed file").waitFor();
+  for (const panel of await page.locator(".review-comparison pre").all()) {
+    const highlights = await panel.locator("mark").allTextContents();
+    assert.equal(highlights.length, 2);
+    assert.ok(!highlights.join("").includes("function searchProjects"));
+  }
   await capture("history");
   assert.notEqual(await Bun.file(file).text(), before);
   await click("Restore file");
