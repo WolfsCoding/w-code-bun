@@ -905,6 +905,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   menu={threadMenu}
                   menuOpen={menuOpen}
                   onReviewTurn={reviewTurn}
+                  unsaved={(path) =>
+                    Object.keys(buffers).some((open) => pathKey(open) === pathKey(path) && dirty(open))
+                  }
+                  onFilesRestored={checkpointChanged}
                   cancel={() => call("cancel", t.id).catch(report)}
                   fork={(through) => create(true, t, through)}
                   openParent={() => select(t.parent!)}

@@ -120,6 +120,7 @@ export function useChatRuns(
           effort,
           access,
           sessionId,
+          resumeSessionAt: sessionId ? thread.resumeSessionAt : undefined,
           prompt: composePrompt({ ...thread, sessionId }, draft),
           userText: draft.text,
           prepareWorkspace: !thread.messages.length && !sessionId,
@@ -137,7 +138,9 @@ export function useChatRuns(
             access === thread.access &&
             (!resume || resume.provider === thread.provider)
           )
-            patch({ sessionId: event.value }, id);
+            // The provider has resumed at the rewind point. Sending it again would
+            // rewind once more and drop the turns in between.
+            patch({ sessionId: event.value, resumeSessionAt: undefined }, id);
           if (event.type === "text" && event.value) {
             working("Streaming…");
             reply((m) => ({ ...m, ...appendReplyText(m, event) }));

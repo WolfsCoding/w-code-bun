@@ -6,8 +6,10 @@ import {
   Clipboard,
   FileCode,
   GitFork,
+  History,
   LoaderCircle,
   PanelRightOpen,
+  Pencil,
   RotateCcw,
   X,
 } from "lucide-react";
@@ -103,6 +105,7 @@ type Actions = {
   fork: (through?: number) => void;
   root: string;
   onReviewTurn?: (turnId: string) => void;
+  rewind?: (index: number, edit: boolean) => void;
 };
 function WorkingTimer({ started }: { started?: number }) {
   const [now, setNow] = useState(Date.now);
@@ -522,9 +525,23 @@ const Row = memo(function Row({
           )}
           {m.text && <Copy text={m.text} />}
           {user ? (
-            <button title="Use in draft" onClick={() => reuse(m.text)}>
-              <RotateCcw />
-            </button>
+            <>
+              <button title="Use in draft" onClick={() => reuse(m.text)}>
+                <RotateCcw />
+              </button>
+              {m.turnId && actions.rewind && (
+                <>
+                  {m.text.trim() && (
+                    <button title="Edit from Here" onClick={() => actions.rewind!(index, true)}>
+                      <Pencil />
+                    </button>
+                  )}
+                  <button title="Rewind Conversation" onClick={() => actions.rewind!(index, false)}>
+                    <History />
+                  </button>
+                </>
+              )}
+            </>
           ) : (
             <button title="Fork from here" onClick={() => actions.fork(index)}>
               <GitFork />

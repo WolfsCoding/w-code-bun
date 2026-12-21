@@ -7,6 +7,7 @@ import {
   useCallback,
   type CSSProperties,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   ArchiveRestore,
   ArrowUp,
@@ -28,6 +29,8 @@ import {
 import type { Info, Thread, Attachment } from "../../../packages/protocol";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
 import { call } from "../api";
+import { ConfirmDialog, type Confirmation } from "../dialogs";
+import { keptSession, restorablePaths, rewindCopy, rewindTarget, rewound } from "./rewind";
 import { Timeline } from "./Timeline";
 import { display, Logo, ModelPicker, names, Permissions, Queue, Request } from "./Controls";
 import {
@@ -58,6 +61,10 @@ type ChatProps = {
   respond: (id: string, answer: AgentReply) => Promise<void>;
   preferences?: Preferences;
   onReviewTurn?: (turnId: string) => void;
+  /** Whether a workspace file has unsaved editor changes. */
+  unsaved?: (path: string) => boolean;
+  /** Called after a rewind wrote files, with the paths it removed. */
+  onFilesRestored?: (removed: string[]) => void;
 };
 type Picker = "model" | "attach" | "permissions" | "confirm" | "resume";
 
@@ -91,14 +98,56 @@ export function Chat(props: ChatProps) {
   });
   const latest = useRef(props);
   latest.current = props;
+  const [confirmation, confirm] = useState<Confirmation>();
+  async function rewind(index: number, edit: boolean) {
+    const working = () => {
+      const { status, requests, thread } = latest.current;
+      if (status[thread.id] || requests.length)
+        throw Error("Finish or stop pending turns before rewinding.");
+    };
+    try {
+      working();
+      const { thread, info } = latest.current;
+      const target = rewindTarget(thread, index, await call("turns", thread.id));
+      if (!target) throw Error("Only messages sent from this thread can be rewound.");
+      const changes = await Promise.all(target.turns.map((id) => call("turnChanges", thread.id, id)));
+      const files = restorablePaths(changes.flat());
+      const apply = async (restoreFiles: boolean) => {
+        working();
+        const now = latest.current;
+        if (now.thread.messages[target.index] !== target.message)
+          throw Error("The conversation changed. Select the message again.");
+        const open = restoreFiles && files.find((path) => now.unsaved?.(path));
+        if (open) throw Error("Save or discard unsaved changes in " + open + " first.");
+        const result = await call("rewindThread", thread.id, target.turn, restoreFiles, {
+          turns: target.turns,
+          sessionId: keptSession(now.thread),
+        });
+        now.patch(rewound(now.thread, target, result, edit));
+        if (restoreFiles) now.onFilesRestored?.(result.removed);
+        warn("");
+      };
+      const copy = rewindCopy(thread, target, edit, files.length, info.name);
+      confirm({
+        title: copy.title,
+        description: copy.description,
+        confirmLabel: copy.keep,
+        onConfirm: () => apply(false),
+        secondary: files.length ? [copy.restore, () => apply(true)] : undefined,
+      });
+    } catch (e) {
+      warn(e instanceof Error ? e.message : String(e));
+    }
+  }
   const actions = useMemo(
     () => ({
       root: info.root,
       open: (path: string, line?: number) => latest.current.open(path, line),
       fork: (through?: number) => latest.current.fork(through),
       onReviewTurn: props.onReviewTurn ? (id: string) => latest.current.onReviewTurn?.(id) : undefined,
+      rewind: t.settled ? undefined : (index: number, edit: boolean) => void rewind(index, edit),
     }),
-    [info.root, !!props.onReviewTurn],
+    [info.root, !!props.onReviewTurn, t.settled],
   );
   const reuse = useCallback((text: string, before?: number) => {
     const { thread, patch } = latest.current;
@@ -590,6 +639,16 @@ export function Chat(props: ChatProps) {
             </button>
           </div>
         </div>
+      )}
+      {confirmation && (
+        <ConfirmDialog
+          dialog={confirmation}
+          close={() => {
+            flushSync(() => confirm(undefined));
+            // A rewind removes the message action that focus would return to.
+            if (document.activeElement === document.body) input.current?.focus();
+          }}
+        />
       )}
     </div>
   );

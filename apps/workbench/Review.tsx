@@ -236,7 +236,10 @@ export function TurnReview({
   const restored = files?.filter((f) => f.restored) ?? [];
   const batchLabel = restored.length ? "Restore remaining files" : "Restore all files";
   const alreadyMatches = !!file && matched === file;
-  const canRestoreBatch = remaining.length > 1 || (remaining.length === 1 && !alreadyMatches);
+  // A rewound turn is no longer part of the conversation. Only Undo stays for its restored files.
+  const rewound = current?.status === "rolled_back";
+  const canRestoreBatch =
+    !rewound && (remaining.length > 1 || (remaining.length === 1 && !alreadyMatches));
   const thoughts = events.filter(
     ({ event }) => event.type === "status" && event.value === "reasoning",
   ).length;
@@ -428,6 +431,7 @@ export function TurnReview({
             {turns.map((t) => (
               <option key={t.id} value={t.id}>
                 {new Date(t.started).toLocaleString()} · {t.userText.slice(0, 80) || t.provider}
+                {t.status === "rolled_back" ? " · rewound" : ""}
               </option>
             ))}
           </select>
@@ -442,7 +446,7 @@ export function TurnReview({
       {current && (
         <>
           <p>
-            {current.provider} · {current.status} · {current.coverage}
+            {current.provider} · {rewound ? "rewound" : current.status} · {current.coverage}
           </p>
           {files?.length === 0 && <p>No recorded file changes.</p>}
           {file && (
@@ -464,16 +468,18 @@ export function TurnReview({
                     </option>
                   ))}
                 </select>
-                <button disabled={dirty(path)} onClick={() => restore(false, !!file.restored)}>
-                  <RotateCcw />
-                  {file.restored
-                    ? "Undo restore"
-                    : file.pendingRestore
-                      ? "Resume restore"
-                      : alreadyMatches
-                        ? "Check again"
-                        : "Restore file"}
-                </button>
+                {(!rewound || file.restored || file.pendingRestore) && (
+                  <button disabled={dirty(path)} onClick={() => restore(false, !!file.restored)}>
+                    <RotateCcw />
+                    {file.restored
+                      ? "Undo restore"
+                      : file.pendingRestore
+                        ? "Resume restore"
+                        : alreadyMatches
+                          ? "Check again"
+                          : "Restore file"}
+                  </button>
+                )}
                 {files && files.length > 1 && canRestoreBatch && (
                   <button
                     disabled={remaining.some((f) => dirty(f.path))}
@@ -503,15 +509,18 @@ export function TurnReview({
               )}
               {(dirty(path) ||
                 alreadyMatches ||
+                (rewound && !file.restored && !file.pendingRestore) ||
                 (file.before === null && !file.restored && !file.pendingRestore) ||
                 notice) && (
                 <p role="status">
                   {notice ||
-                    (dirty(path)
-                      ? "Unsaved editor changes block restore."
-                      : alreadyMatches
-                        ? "This file already matches its version before this turn."
-                        : "Created in this turn. Restoring removes this file from the workspace.")}
+                    (rewound && !file.restored && !file.pendingRestore
+                      ? "This turn was rewound with its files kept. Restore is no longer offered."
+                      : dirty(path)
+                        ? "Unsaved editor changes block restore."
+                        : alreadyMatches
+                          ? "This file already matches its version before this turn."
+                          : "Created in this turn. Restoring removes this file from the workspace.")}
                 </p>
               )}
               <Comparison key={path} left={file.before} right={file.after} />
