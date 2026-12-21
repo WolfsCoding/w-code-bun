@@ -240,6 +240,7 @@ export function startHost(options: HostOptions) {
       return openWorktree(target);
     },
     diff: (p, scope, from) => workspace.diff(p, scope, from),
+    indexIndentation: (p) => workspace.indexIndentation(p),
     gitAction: (action) => workspace.gitAction(action),
     async respond(id, requestId, reply) {
       return replies.get(id)?.respond(requestId, reply) ?? false;

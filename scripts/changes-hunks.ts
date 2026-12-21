@@ -902,6 +902,16 @@ try {
       .last()
       .getByText(/^\d+:\d+$/)
       .innerText();
+  async function checkMetadata(staged: boolean, indentation: string, eol = "LF") {
+    const footer = page.locator("footer").last();
+    await footer.getByText(indentation, { exact: true }).waitFor();
+    const labels = (await footer.innerText()).split("\n");
+    assert.equal(labels.includes("UTF-8"), !staged);
+    assert.deepEqual(
+      labels.filter((label) => /^(?:LF|CRLF)$/.test(label)),
+      staged ? [] : [eol],
+    );
+  }
   for (const mode of ["Stacked", "Split"]) {
     await chooseMode(mode);
     await closeDiff();
@@ -912,6 +922,7 @@ try {
     await refresh();
     await choose("Changes", otherFile);
     await stage.nth(2).waitFor();
+    await checkMetadata(false, "4 spaces");
     const split = mode === "Split";
     const initial = split ? 455 : 473;
     await assertReveal(45, initial, 337);
@@ -1039,6 +1050,7 @@ try {
     const action = staged ? unstage : stage;
     await choose(group, otherFile);
     await action.nth(2).waitFor();
+    await checkMetadata(staged, "4 spaces");
     const code = preview.locator(".patch-code");
     assert.equal(await code.getAttribute("data-expanded"), null);
     const top = () => scroller.evaluate((el) => el.scrollTop);
@@ -1057,6 +1069,19 @@ try {
     assert.equal(await top(), 0);
     await closeDiff();
   }
+  // Compare the same file with different index and disk indentation, with
+  // neither version open in the underlying source editor.
+  await Bun.write(otherDisk, "if (ok) {\n  run();\n}\n");
+  git("add", otherFile);
+  await Bun.write(otherDisk, "if (ok) {\r\n\trun();\r\n}\r\n");
+  await refresh();
+  await choose("Staged Changes", otherFile);
+  await checkMetadata(true, "2 spaces");
+  await capture("metadata-staged");
+  await choose("Changes", otherFile);
+  await checkMetadata(false, "Tab Size: 4", "CRLF");
+  await capture("metadata-working");
+  await closeDiff();
   assert.equal(index(), first);
   assert.equal(await disk.text(), external);
   assert.deepEqual(errors, []);

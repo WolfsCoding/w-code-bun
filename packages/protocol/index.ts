@@ -248,6 +248,7 @@ export type Methods = IssueMethods & {
   worktrees: (thread?: string) => WorktreeCatalog;
   openWorktree: (request: WorktreeRequest) => { url?: string };
   diff: (path: string, scope?: GitScope, from?: string | null) => string;
+  indexIndentation: (path: string) => string | null;
   gitAction: (action: GitAction) => boolean;
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;

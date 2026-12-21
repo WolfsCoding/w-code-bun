@@ -26,6 +26,7 @@ import {
   X,
 } from "lucide-react";
 import type { GitEntry, GitScope, Repo } from "../../packages/protocol";
+import { detectIndentation } from "../../packages/editor/model";
 import { hunkId, textHunks } from "../../packages/workspace/git-hunks";
 import { call } from "./api";
 import { patchCode, withContext, type Run } from "./changes-code";
@@ -45,6 +46,7 @@ import { wrapLine } from "./changes-wrap";
 import { useDiffNavigation, type Caret } from "./changes-navigation";
 import type { GoToDiff } from "./changes-keys";
 
+export type DiffMetadata = { indentation: string; eol?: "LF" | "CRLF" };
 export type Review = {
   scope: GitScope;
   path?: string;
@@ -90,6 +92,7 @@ type Props = {
   dirty: (path: string) => boolean;
   close: () => void;
   onPositionChange?: (position: DiffPosition | null) => void;
+  onMetadataChange?: (metadata: DiffMetadata | null) => void;
   goToRef?: RefObject<GoToDiff | null>;
 };
 
@@ -224,7 +227,8 @@ function FilePatch({
   caret,
   setCaret,
   goToRef,
-}: Pick<Props, "open" | "dirty" | "goToRef"> &
+  onMetadataChange,
+}: Pick<Props, "open" | "dirty" | "goToRef" | "onMetadataChange"> &
   HunkControl & {
     entry: GitEntry;
     scope: GitScope;
@@ -258,9 +262,22 @@ function FilePatch({
         observer.disconnect();
         call("diff", path, scope, from)
           .then(async (data) => {
-            if (active && showContext && data.includes("\n@@ ")) {
+            if (active && single && !deleted && data.includes("\n@@ ") && scope === "staged") {
+              // The index can differ from both disk and the open editor buffer.
+              void call("indexIndentation", path)
+                .then((indentation) => {
+                  if (active && indentation) onMetadataChange?.({ indentation });
+                })
+                .catch(() => {}); // Missing metadata must not hide an otherwise valid patch.
+            }
+            if (active && single && !deleted && scope === "unstaged" && data.includes("\n@@ ")) {
               const file = await call("read", path).catch(() => undefined);
-              if (active && file) {
+              if (active && file)
+                onMetadataChange?.({
+                  indentation: detectIndentation(file.text, path).label,
+                  eol: file.text.includes("\r\n") ? "CRLF" : "LF",
+                });
+              if (active && file && showContext) {
                 // Keep the length for sparse previews without retaining large files.
                 let count = 1;
                 for (let i = file.text.indexOf("\n"); i >= 0; i = file.text.indexOf("\n", i + 1))
@@ -283,8 +300,9 @@ function FilePatch({
     return () => {
       active = false;
       observer.disconnect();
+      onMetadataChange?.(null);
     };
-  }, [path, scope, from, unavailable, showContext]);
+  }, [path, scope, from, unavailable, showContext, single, deleted, onMetadataChange]);
   const parts = useMemo(() => textHunks(entry, patch), [entry, patch]);
   const { rows, added, removed, metadata, expanded } = useMemo(() => {
     const parsed = parsePatch(patch, split);
@@ -590,6 +608,7 @@ function Comparison({
   dirty,
   close,
   onPositionChange,
+  onMetadataChange,
   goToRef,
   mode,
   setMode,
@@ -764,6 +783,7 @@ function Comparison({
             caret={caret}
             setCaret={path ? setCaret : undefined}
             goToRef={path ? goToRef : undefined}
+            onMetadataChange={path ? onMetadataChange : undefined}
             toolbar={path ? toolbar : undefined}
             apply={checkout?.readOnly ? undefined : apply}
           />

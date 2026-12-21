@@ -14,7 +14,8 @@ import { readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { searchContents } from "./search";
 import type { SearchOptions } from "../protocol/search";
-import { applyGitAction, gitDiff, gitStatus } from "./git";
+import { applyGitAction, gitDiff, gitStatus, indexBytes } from "./git";
+import { detectIndentation } from "../editor/model";
 import type { GitAction, GitScope, TurnChange } from "../protocol";
 import { changeEntry, explorerEntries, findPaths } from "./explorer";
 import type { ExplorerOperation } from "../protocol";
@@ -292,6 +293,17 @@ export class Workspace {
       return await applyGitAction(this.target("", "directory"), action, (path) => this.target(path));
     } finally {
       this.changingGit = false;
+    }
+  }
+
+  async indexIndentation(path: string) {
+    this.target(path);
+    const bytes = await indexBytes(this.root, path, MAX_BYTES);
+    if (!bytes) return null;
+    try {
+      return detectIndentation(decode(bytes), path).label;
+    } catch {
+      return null;
     }
   }
 

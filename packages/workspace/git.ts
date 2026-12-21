@@ -3,7 +3,7 @@ import { join } from "node:path";
 import type { GitAction, GitEntry, GitScope, Repo } from "../protocol";
 import { hunkId, isolatedHunk, selectedPatch, textHunks } from "./git-hunks";
 
-async function git(root: string, args: string[], input?: string, allowDifferences = false) {
+async function gitBytes(root: string, args: string[], input?: string, allowDifferences = false) {
   // A host launched by Git must never inherit a different index or working tree.
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
   const proc = Bun.spawn(
@@ -19,7 +19,12 @@ async function git(root: string, args: string[], input?: string, allowDifference
     ],
     {
       cwd: root,
-      env: { ...env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0" },
+      env: {
+        ...env,
+        LC_ALL: "C",
+        GIT_TERMINAL_PROMPT: "0",
+        ...(args[0] === "cat-file" ? { GIT_NO_LAZY_FETCH: "1", GIT_NO_REPLACE_OBJECTS: "1" } : {}),
+      },
       stdin: input === undefined ? "ignore" : Buffer.from(input),
       stdout: "pipe",
       stderr: "pipe",
@@ -28,13 +33,18 @@ async function git(root: string, args: string[], input?: string, allowDifference
     },
   );
   const [out, err, code] = await Promise.all([
-    new Response(proc.stdout).text(),
+    new Response(proc.stdout).bytes(),
     new Response(proc.stderr).text(),
     proc.exited,
   ]);
   if (code === 0 || (code === 1 && allowDifferences)) return out;
-  if (args[0] === "status" && code === 128 && err.includes("not a git repository")) return "";
+  if (args[0] === "status" && code === 128 && err.includes("not a git repository"))
+    return new Uint8Array();
   throw new Error(err.trim() || "Git command failed");
+}
+
+async function git(root: string, args: string[], input?: string, allowDifferences = false) {
+  return new TextDecoder().decode(await gitBytes(root, args, input, allowDifferences));
 }
 
 export async function ignoredPaths(root: string) {
@@ -138,6 +148,17 @@ export async function gitStatus(root: string, validate: Validate): Promise<Repo>
   for (const files of [checkout.staged, checkout.unstaged])
     files.sort((a, b) => a.path.localeCompare(b.path));
   return repo;
+}
+
+// Resolve a single regular stage-zero entry. Read by object ID so a concurrent
+// index update cannot change the blob between checking its size and reading it.
+export async function indexBytes(root: string, path: string, maxBytes: number) {
+  const entry = await git(root, ["ls-files", "--stage", "-z", "--", path]);
+  const match = /^100(?:644|755) ([0-9a-f]{40}(?:[0-9a-f]{24})?) 0\t/.exec(entry);
+  if (!match || entry.slice(match[0].length) !== path + "\0") return null;
+  const size = Number(await git(root, ["cat-file", "-s", match[1]]));
+  if (!Number.isSafeInteger(size) || size < 0 || size > maxBytes) return null;
+  return gitBytes(root, ["cat-file", "blob", match[1]]);
 }
 
 export async function gitDiff(root: string, path: string, scope?: GitScope, from?: string) {

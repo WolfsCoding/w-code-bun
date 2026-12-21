@@ -31,7 +31,7 @@ import { Sidebar } from "./threadbar/Sidebar";
 import { placement } from "./threadbar/model";
 import { Panels } from "./panels";
 import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
-import { ChangesDiff, type Review } from "./changes-diff";
+import { ChangesDiff, type DiffMetadata, type Review } from "./changes-diff";
 import type { GoToDiff } from "./changes-keys";
 import type { DiffPosition } from "./changes-layout";
 import { useExplorerActions } from "./explorer/useExplorerActions";
@@ -89,6 +89,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [errors, readError] = useState<Record<string, string>>({});
   const [position, cursor] = useState("1:1");
   const [reviewPosition, setReviewPosition] = useState<DiffPosition | null>(null);
+  const [reviewMetadata, setReviewMetadata] = useState<DiffMetadata | null>(null);
   const goToDiff = useRef<GoToDiff | null>(null);
   const [dialog, show] = useState<WorkbenchDialog | null>(null);
   const [notice, notify] = useState("");
@@ -111,7 +112,12 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const active = t.active;
   const file = Object.hasOwn(buffers, active) ? buffers[active] : undefined;
   const statusPath = review ? review.path : file && active;
-  const indentation = getEditorIndentation(active, file?.text ?? "").label;
+  const metadata = review
+    ? reviewMetadata
+    : file && {
+        eol: file.text.includes("\r\n") ? "CRLF" : "LF",
+        indentation: getEditorIndentation(active, file.text).label,
+      };
   const dirty = (path: string) => buffers[path]?.text !== buffers[path]?.saved;
   const requestedLine = useRef<{ path: string; line: number; column?: number; length?: number } | null>(
     null,
@@ -843,6 +849,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 <ChangesDiff
                   {...{ review, repo, revision, open, dirty }}
                   onPositionChange={setReviewPosition}
+                  onMetadataChange={setReviewMetadata}
                   goToRef={goToDiff}
                   close={() => setReview(null)}
                 />
@@ -949,15 +956,13 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           : file && (
               <button onClick={() => runEditorAction("editor.action.gotoLine")}>{position}</button>
             )}
-        {file &&
-          statusPath === active &&
-          (!review || (review.scope === "unstaged" && !dirty(active))) && (
-            <>
-              <span>{file.text.includes("\r\n") ? "CRLF" : "LF"}</span>
-              <span>UTF-8</span>
-              <span>{indentation}</span>
-            </>
-          )}
+        {metadata?.eol && (
+          <>
+            <span>{metadata.eol}</span>
+            <span>UTF-8</span>
+          </>
+        )}
+        {metadata && <span>{metadata.indentation}</span>}
         {statusPath && <span>{"{} " + language(statusPath)}</span>}
       </footer>
       {historyId !== undefined && (

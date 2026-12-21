@@ -32,6 +32,34 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
+test("staged indentation uses a literal index entry independently of disk", async () => {
+  const file = "-sample[1].ts";
+  write(file, "if (ok) {\n  call();\n}\n");
+  write("-sample1.ts", "\tcall();\n");
+  git("add", ".");
+  write(file, "if (ok) {\n    other();\n}\n");
+  expect(await ws.indexIndentation(file)).toBe("2 spaces");
+  expect(await ws.indexIndentation("-sample1.ts")).toBe("Tab Size: 4");
+  git("--literal-pathspecs", "add", "--", file);
+  unlinkSync(join(root, file));
+  expect(await ws.indexIndentation(file)).toBe("4 spaces");
+  expect(await ws.indexIndentation("missing")).toBeNull();
+  await expect(ws.indexIndentation("../secret")).rejects.toThrow("Invalid workspace path");
+  await expect(ws.indexIndentation(".git/config")).rejects.toThrow("Invalid workspace path");
+});
+
+test("staged indentation ignores binary, invalid, oversized and non-regular blobs", async () => {
+  write("binary", "a\0b");
+  writeFileSync(join(root, "invalid"), new Uint8Array([0xff, 0xfd]));
+  write("large", "a".repeat(1024 * 1024 + 1));
+  git("add", ".");
+  write("large", "small");
+  const object = git("rev-parse", ":binary").trim();
+  git("update-index", "--add", "--cacheinfo", "120000," + object + ",link");
+  for (const path of ["binary", "invalid", "large", "link"])
+    expect(await ws.indexIndentation(path)).toBeNull();
+});
+
 async function selectHunk(path: string, scope: "staged" | "unstaged", hunk: number) {
   const state = await checkout();
   const entry = state[scope].find((item) => item.path === path)!;
