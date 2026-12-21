@@ -30,6 +30,8 @@ import { initial, createThread, titleSeed, promptFor, language, nameOf, type Pan
 import { Chat, Sidebar } from "./chat";
 import { Panels, FileIcon } from "./panels";
 import { call, run } from "./api";
+import { IssuesPage } from "./issues/IssuesPage";
+import type { IssueRef } from "../../packages/issues/types";
 
 type BufferState = { text: string; saved: string; version: string };
 type Action = [label: string, action: () => void, hint?: string];
@@ -106,6 +108,7 @@ function Workbench({ info }: { info: Info }) {
   const [state, set] = useState(() => initial(info));
   const [visited, remember] = useState<Panel[]>([]);
   const [panel, switchPanel] = useState<Panel>("Threads");
+  const [issue, selectIssue] = useState<IssueRef>();
   const [repo, setRepo] = useState<Repo>({ branch: "", changes: [] });
   const [revision, rev] = useState(0);
   const [status, activity] = useState<Record<string, string>>({});
@@ -137,10 +140,19 @@ function Workbench({ info }: { info: Info }) {
     }));
   }
   function view(name: Panel) {
+    if (name === "Issues") {
+      switchPanel(name);
+      return;
+    }
     if (name !== "Threads") remember((old) => (old.includes(name) ? old : [...old, name]));
     switchPanel(name);
     rightPane(true);
   }
+  useEffect(() => {
+    const showIssues = () => view("Issues");
+    window.addEventListener("wcb:open-issues", showIssues);
+    return () => window.removeEventListener("wcb:open-issues", showIssues);
+  }, []);
   function select(id: string) {
     change({ current: id });
     view("Threads");
@@ -413,6 +425,13 @@ function Workbench({ info }: { info: Info }) {
     show({
       title: "Thread actions",
       items: [
+        ...(t.issues ?? []).map((link): Action => [
+          `Issue #${link.number} · ${link.title}`,
+          () => {
+            selectIssue(link);
+            view("Issues");
+          },
+        ]),
         ["Fork thread with context", () => create(true)],
         [
           "Rename thread",
@@ -479,6 +498,7 @@ function Workbench({ info }: { info: Info }) {
       ["Open project", chooseProject],
       ["Toggle thread sidebar", () => sidebar(!left), "Ctrl+B"],
       ["Thread actions", threadMenu],
+      ["Issues", () => view("Issues")],
       ...rail.map(([p]) => [p, () => view(p)] as Action),
     ];
     if (file)
@@ -501,6 +521,7 @@ function Workbench({ info }: { info: Info }) {
       }
       if (!e.ctrlKey && !e.metaKey) return;
       const key = e.key.toLowerCase();
+      if (panel === "Issues" && e.altKey && key === "b") return;
       const shortcuts: Record<string, () => void> = {
         p: commands,
         b: () => sidebar(!left),
@@ -587,7 +608,13 @@ function Workbench({ info }: { info: Info }) {
             {divider(0)}
           </>
         )}
-        <section className="pane editor-pane fill">
+        {panel === "Issues" && (
+          <IssuesPage {...{ state, change, select, issue, selectIssue }} close={() => view("Threads")} />
+        )}
+        <section
+          className="pane editor-pane fill"
+          style={panel === "Issues" ? { display: "none" } : undefined}
+        >
           <nav className="row tabs">
             <div className="row tab-strip fill">
               {t.tabs.map((path) => (
@@ -658,7 +685,7 @@ function Workbench({ info }: { info: Info }) {
             )}
           </div>
         </section>
-        {right && (
+        {right && panel !== "Issues" && (
           <>
             {divider(1)}
             <aside className="pane right" style={{ width: widths[1] }}>

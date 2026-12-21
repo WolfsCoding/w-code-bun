@@ -1,7 +1,9 @@
 import type { Access, Provider, AgentEvent } from "../agents";
+import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 export type { Access, Provider, AgentEvent };
 export type Message = { role: "user" | "assistant" | "error"; text: string };
 export type Thread = {
+  issues?: IssueLink[];
   id: string;
   title: string;
   provider: Provider;
@@ -20,6 +22,7 @@ export type Thread = {
 };
 export type Theme = "dark" | "light" | "midnight";
 export type State = {
+  issuePreferences?: IssuePreferences;
   local?: import("../extensions").LocalExtension[];
   recovery?: Record<string, { text: string; saved: string; version: string }>;
   threads: Thread[];
@@ -44,7 +47,7 @@ export type Job = Pick<Thread, "id" | "provider" | "model" | "effort" | "access"
   prompt: string;
 };
 export type WireEvent = AgentEvent | { type: "error" | "end"; value: string };
-export type Methods = {
+export type Methods = IssueMethods & {
   init: () => Info;
   persist: (state: State) => boolean;
   list: (path: string) => Entry[];
