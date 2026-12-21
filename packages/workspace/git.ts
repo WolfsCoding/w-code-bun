@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { GitAction, GitEntry, GitScope, Repo } from "../protocol";
-import { hunkId, isolatedHunk, textHunks } from "./git-hunks";
+import { hunkId, isolatedHunk, selectedHunk, textHunks } from "./git-hunks";
 
 async function git(root: string, args: string[], input?: string, allowDifferences = false) {
   // A host launched by Git must never inherit a different index or working tree.
@@ -177,8 +177,13 @@ export async function applyGitAction(root: string, action: GitAction, validate: 
     return checkout;
   };
   const checkout = await verify();
-  if (action.kind === "stageHunk" || action.kind === "unstageHunk") {
-    const reverse = action.kind === "unstageHunk";
+  if (
+    action.kind === "stageHunk" ||
+    action.kind === "unstageHunk" ||
+    action.kind === "stageLines" ||
+    action.kind === "unstageLines"
+  ) {
+    const reverse = action.kind === "unstageHunk" || action.kind === "unstageLines";
     const scope = reverse ? "staged" : "unstaged";
     const entry = checkout[scope].find((file) => file.path === action.path);
     if (!entry || entry.unavailable || entry.deleted || entry.status !== "M" || entry.from)
@@ -192,11 +197,15 @@ export async function applyGitAction(root: string, action: GitAction, validate: 
       (await hunkId(scope, patch.header, hunk)) !== action.hunkId
     )
       throw Error("Hunk changed or unavailable. Review the file and try again.");
+    const body =
+      action.kind === "stageLines" || action.kind === "unstageLines"
+        ? selectedHunk(hunk, reverse, action.lines)
+        : isolatedHunk(hunk, reverse);
     await verify();
     await git(
       root,
       ["apply", "--cached", "--whitespace=nowarn", ...(reverse ? ["--reverse"] : []), "-"],
-      patch.header + isolatedHunk(hunk, reverse),
+      patch.header + body,
     );
     return true;
   }

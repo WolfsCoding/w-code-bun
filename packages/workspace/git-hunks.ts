@@ -38,3 +38,71 @@ export function isolatedHunk(hunk: string, reverse: boolean) {
     return "@@ -" + start + (before ?? "") + " +" + start + (after ?? "") + " @@";
   });
 }
+
+// Ordinals count only +/- lines in the verified, unified hunk. The client never
+// supplies context or replacement text, even when the preview is side by side.
+export function selectedHunk(hunk: string, reverse: boolean, lines: number[]) {
+  const invalid = "Select changed lines from the current hunk.";
+  if (!Array.isArray(lines) || !lines.length || lines.length > hunk.length) throw Error(invalid);
+  const selected = new Set(lines);
+  if (selected.size !== lines.length || lines.some((n) => !Number.isSafeInteger(n) || n < 0))
+    throw Error(invalid);
+
+  const [header, ...raw] = hunk.slice(0, -1).split("\n");
+  const range = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/.exec(header);
+  if (!range) throw Error(invalid);
+  const start = Math.max(1, Number(range[reverse ? 2 : 1]));
+  const result: string[] = [];
+  let before = 0,
+    after = 0,
+    ordinal = 0;
+  let oldEnd = false,
+    newEnd = false;
+  function emit(line: string) {
+    const old = line[0] !== "+",
+      next = line[0] !== "-";
+    if ((old && oldEnd) || (next && newEnd))
+      throw Error("Select both sides of the last edit to preserve the missing final newline.");
+    const ends = line.includes("\n\\ ");
+    if (old) {
+      before++;
+      oldEnd = ends;
+    }
+    if (next) {
+      after++;
+      newEnd = ends;
+    }
+    result.push(line);
+  }
+
+  // Keep unselected index lines as context and omit unselected edits from the
+  // other side. Pair adjacent replacements so choosing the first of two edits
+  // doesn't move its new text below the second, unchanged line.
+  const removed: string[] = [],
+    added: string[] = [];
+  function flush() {
+    for (let i = 0; i < Math.max(removed.length, added.length); i++) {
+      if (removed[i]) emit(removed[i]);
+      if (added[i]) emit(added[i]);
+    }
+    removed.length = added.length = 0;
+  }
+  for (let i = 0; i < raw.length; i++) {
+    let line = raw[i];
+    if (raw[i + 1]?.startsWith("\\ ")) line += "\n" + raw[++i];
+    const sign = line[0];
+    if (sign === " ") {
+      flush();
+      emit(line);
+      continue;
+    }
+    if (sign !== "-" && sign !== "+") throw Error(invalid);
+    const fromIndex = sign === (reverse ? "+" : "-");
+    const keep = selected.delete(ordinal++);
+    (sign === "-" ? removed : added).push(keep ? line : fromIndex ? " " + line.slice(1) : "");
+  }
+  flush();
+  if (selected.size) throw Error(invalid);
+  const span = (count: number) => `${count ? start : 0},${count}`;
+  return `@@ -${span(before)} +${span(after)} @@\n${result.join("\n")}\n`;
+}
