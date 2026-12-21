@@ -31,7 +31,37 @@ export type State = {
   wordWrap: boolean;
 };
 export type Entry = { name: string; path: string; directory: boolean };
-export type Repo = { branch: string; changes: { path: string; status: string }[] };
+export type GitScope = "staged" | "unstaged";
+export type GitEntry = {
+  path: string;
+  status: string;
+  from?: string;
+  unavailable?: string;
+  deleted?: boolean;
+};
+export type Repo = {
+  branch: string;
+  changes: { path: string; status: string }[];
+  checkout?: {
+    revision: string;
+    head: string;
+    ahead: number;
+    behind: number;
+    readOnly?: string;
+    staged: GitEntry[];
+    unstaged: GitEntry[];
+  };
+};
+export type CommitOptions = {
+  author?: string;
+  signOff?: boolean;
+  whitespace?: boolean;
+  todos?: boolean;
+};
+export type GitAction = { revision: string } & (
+  | { kind: "stage" | "unstage"; paths: string[] }
+  | { kind: "commit"; message: string; options: CommitOptions }
+);
 export type Match = { path: string; line: number; text: string };
 export type Worktree = {
   path: string;
@@ -93,7 +123,8 @@ export type Methods = {
   git: () => Repo;
   worktrees: () => WorktreeCatalog;
   openWorktree: (request: WorktreeRequest) => { url?: string };
-  diff: (path: string) => string;
+  diff: (path: string, scope?: GitScope, from?: string | null) => string;
+  gitAction: (action: GitAction) => boolean;
   open: (target: "workspace" | "frontend" | "builtin") => boolean;
   cancel: (id: string) => boolean;
 };

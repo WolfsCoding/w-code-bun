@@ -91,7 +91,8 @@ export function startHost(options: HostOptions) {
       if (!openWorktree) throw Error("Worktrees require the built-in workbench.");
       return openWorktree(await resolveWorktree(root, request));
     },
-    diff: (p) => workspace.diff(p),
+    diff: (p, scope, from) => workspace.diff(p, scope, from),
+    gitAction: (action) => workspace.gitAction(action),
     async cancel(id) {
       const job = jobs.get(id);
       job?.abort();
