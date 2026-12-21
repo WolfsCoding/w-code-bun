@@ -19,6 +19,7 @@ import {
   type ViewState,
 } from "./model";
 import { editKey, home, replace, type Change } from "./commands";
+import { reloadSelection } from "./reload";
 import { FindBar, findKeys, type FindOption } from "./find";
 import {
   FindSession,
@@ -105,9 +106,12 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     return model;
   });
   const [initial] = useState(
-    () => props.initialView ?? buffer.views.get(viewId) ?? { ...caret(0), top: 0, left: 0 },
+    () => buffer.viewFor(viewId, props.initialView) ?? { ...caret(0), top: 0, left: 0 },
   );
   const [text, setText] = useState(buffer.text);
+  // Opening a cached tab can render the old snapshot before the host read
+  // completes. Treat an untouched restored selection as dormant for that read.
+  const restoring = useRef(buffer.views.has(viewId));
   const [selection, setSelection] = useState<Selection>(initial);
   const [findSpace] = useState(() => new FindSpace(session));
   const [viewport, setViewport] = useState({
@@ -175,6 +179,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   }
   function sync() {
     const next = read(input.current!);
+    if (next.start !== initial.start || next.end !== initial.end) restoring.current = false;
     before.current = next;
     setSelection((s) =>
       s.start === next.start && s.end === next.end && s.backward === next.backward ? s : next,
@@ -247,19 +252,24 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     return () => observer.disconnect();
   }, [search?.mode, error, replacementError, lineHeight]);
   useLayoutEffect(() => {
-    const reloaded = buffer.receive(value, read(input.current!));
+    const node = input.current!;
+    const dormant = () => restoring.current || getComputedStyle(node).visibility === "hidden";
+    const reloaded = buffer.receive(value, read(node), dormant);
     if (reloaded) show(reloaded, false);
     else if (text !== buffer.text) {
       // A sibling group edited this buffer. Keep the passive viewport where the reader left it.
-      const node = input.current!;
       const { scrollTop, scrollLeft } = node;
       const previous = read(node);
       node.value = buffer.text;
       setText(buffer.text);
-      select(previous, null);
+      select(
+        buffer.lastReload ? reloadSelection(text, buffer.text, previous, dormant()).after : previous,
+        null,
+      );
       node.scrollTo(scrollLeft, scrollTop);
       measure();
     }
+    if (reloaded || text !== buffer.text) restoring.current = false;
     callback.current = props;
   });
   useLayoutEffect(() => {
@@ -601,7 +611,13 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   return (
     <div
       className="we-editor"
-      onKeyDownCapture={findShortcut}
+      onKeyDownCapture={(e) => {
+        restoring.current = false;
+        findShortcut(e);
+      }}
+      onPointerDownCapture={() => {
+        restoring.current = false;
+      }}
       data-theme={theme}
       data-wrap={wordWrap}
       style={

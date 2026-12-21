@@ -257,6 +257,32 @@ test("disk updates keep selection direction across focus, tab remount, undo and 
   expect(await page.locator("#saves").textContent()).toBe("0");
 });
 
+test("typing replaces the reloaded selection in a live editor and a restored tab", async () => {
+  for (const hidden of [false, true]) {
+    await page.goto(server.url.href + "?reload");
+    const original = await content();
+    const start = original.indexOf("const term");
+    await input().evaluate((node: HTMLTextAreaElement, offset) => {
+      node.setSelectionRange(offset, offset + 5, "backward");
+    }, start);
+    if (hidden) await page.click("#project");
+    await page.locator("#prepend").evaluate((button: HTMLButtonElement) => button.click());
+    if (hidden) await page.click("#search");
+    const updated = "// alpha\n// beta\n// gamma\n" + original;
+    expect(await content()).toBe(updated);
+    const at = hidden ? updated.indexOf("import") + 2 : updated.indexOf("const term");
+    expect(await selection()).toBe(updated.slice(at, at + 5));
+    expect(await input().evaluate((e: HTMLTextAreaElement) => e.selectionDirection)).toBe("backward");
+    await page.keyboard.insertText("~");
+    expect(await content()).toBe(updated.slice(0, at) + "~" + updated.slice(at + 5));
+    await press("Control+z");
+    expect(await content()).toBe(updated);
+    expect(await selection()).toBe(updated.slice(at, at + 5));
+    await press("Control+y");
+    expect(await content()).toBe(updated.slice(0, at) + "~" + updated.slice(at + 5));
+  }
+});
+
 test("reload of a pinned comparison source preserves both endpoints and clamps truncations", () => {
   const source = Array.from(
     { length: 180 },

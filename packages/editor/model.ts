@@ -1,3 +1,5 @@
+import { reloadSelection, restoreSelection } from "./reload";
+
 export type Selection = { start: number; end: number; backward?: boolean };
 export type ViewState = Selection & { top: number; left: number };
 export const caret = (start: number): Selection => ({ start, end: start });
@@ -85,6 +87,8 @@ export class TextBuffer {
   private undoStack: Edit[] = [];
   private redoStack: Edit[] = [];
   private lastTyping = 0;
+  private readonly restored = new WeakMap<ViewState, Selection>();
+  lastReload = false;
   views = new Map<string, ViewState>();
   text: string;
   constructor(value: string, path = "") {
@@ -100,8 +104,23 @@ export class TextBuffer {
   boundary() {
     this.lastTyping = 0;
   }
+  viewFor(id: string, supplied?: ViewState) {
+    const view = supplied ?? this.views.get(id);
+    if (!view) return;
+    const selection = this.restored.get(view);
+    return selection ? { ...view, ...selection } : view;
+  }
+  private trackViews(next: string) {
+    // A second split can receive the new host value while this tab is away.
+    // Never mutate the view object shared with the host's saved state.
+    for (const view of this.views.values()) {
+      this.restored.set(view, restoreSelection(this.text, next, this.restored.get(view) ?? view));
+    }
+  }
   change(text: string, before: Selection, after: Selection, typing = false, format = this.format) {
     if (text === this.text && format === this.format) return;
+    this.lastReload = format !== this.format;
+    if (this.lastReload) this.trackViews(text);
     const { at, suffix } = unchangedEdges(this.text, text);
     const removed = this.text.slice(at, this.text.length - suffix);
     const added = text.slice(at, text.length - suffix);
@@ -138,16 +157,14 @@ export class TextBuffer {
   }
   // The host may keep passing an unchanged disk snapshot while the user
   // types. Remember it across view unmounts without discarding local edits.
-  receive(raw: string, before: Selection) {
+  receive(raw: string, before: Selection, dormant: () => boolean = () => false) {
     if (raw === this.hostValue) return;
     this.hostValue = raw;
-    if (raw !== this.value) return this.reload(raw, before);
+    if (raw !== this.value) return this.reload(raw, before, dormant());
   }
-  reload(raw: string, before: Selection) {
+  reload(raw: string, selection: Selection, dormant = false) {
     const next = baseline(raw);
-    // Keep both ends and their direction. A truncation through the range
-    // leaves a caret at the new EOF in W Code, even for a backward selection.
-    const after = before.end > next.text.length ? caret(next.text.length) : before;
+    const { before, after } = reloadSelection(this.text, next.text, selection, dormant);
     this.change(next.text, before, after, false, next);
     return after;
   }
@@ -157,10 +174,13 @@ export class TextBuffer {
     if (!step) return;
     (redo ? this.undoStack : this.redoStack).push(step);
     const { at, removed, added } = step;
-    this.text =
+    this.lastReload = step.oldFormat !== step.newFormat;
+    const next =
       this.text.slice(0, at) +
       (redo ? added : removed) +
       this.text.slice(at + (redo ? removed : added).length);
+    if (this.lastReload) this.trackViews(next);
+    this.text = next;
     this.format = redo ? step.newFormat : step.oldFormat;
     return redo ? step.after : step.before;
   }
