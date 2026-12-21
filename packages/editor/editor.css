@@ -156,6 +156,12 @@
 .we-row.we-scope {
   background-image: linear-gradient(var(--we-find-range) 0 0);
 }
+.we-row[data-preview-line] {
+  background: #ffffff12;
+}
+.we-editor[data-theme="light"] .we-row[data-preview-line] {
+  background: var(--we-find-range);
+}
 .we-number {
   position: absolute;
   top: 0;

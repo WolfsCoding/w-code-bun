@@ -106,8 +106,13 @@ try {
   assert(await location.evaluate((el) => el === document.activeElement));
   assert.deepEqual(await view(1), beforeJump);
   await location.fill("1:1");
+  const marker = page.locator('.we-row[data-preview-line][data-row="0"]');
+  await marker.waitFor();
+  assert.equal(await marker.locator(".we-word").count(), 0);
+  assert.equal(await marker.evaluate((row) => row.classList.contains("we-active")), false);
   assert.deepEqual((await view(1)).slice(0, 2), beforeJump.slice(0, 2));
   await press("Escape");
+  assert.equal(await marker.count(), 0);
   assert.deepEqual(await view(1), beforeJump);
   assert.deepEqual(await view(0), original);
   await press("Control+g");

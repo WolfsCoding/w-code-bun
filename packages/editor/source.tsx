@@ -92,6 +92,7 @@ export const Source = memo(function Source({
   path,
   starts,
   selection,
+  previewLine,
   scope,
   top,
   left,
@@ -109,6 +110,7 @@ export const Source = memo(function Source({
   path: string;
   starts: number[];
   selection: Selection;
+  previewLine?: number;
   scope?: Selection;
   top: number;
   left: number;
@@ -152,6 +154,7 @@ export const Source = memo(function Source({
       <div
         key={i}
         data-row={i}
+        data-preview-line={i === previewLine || undefined}
         className={"we-row" + (i === active ? " we-active" : "") + (scoped ? " we-scope" : "")}
       >
         <div

@@ -187,7 +187,8 @@ function EditorView(props: EditorProps & { session: FindSession }) {
           (m) => m.start < selection.start || (!search?.regex && m.start === selection.start),
         )
       : index;
-  const [pending, setPending] = useState<"center" | "nearest" | null>(null);
+  type Reveal = "center" | "nearest" | "location" | null;
+  const [pending, setPending] = useState<Reveal>(null);
   const [linePreview, setLinePreview] = useState<Selection>();
 
   function measure(delta = 0) {
@@ -201,7 +202,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
       s.start === next.start && s.end === next.end && s.backward === next.backward ? s : next,
     );
   }
-  function select(next: Selection, reveal: "center" | "nearest" | null = "nearest") {
+  function select(next: Selection, reveal: Reveal = "nearest") {
     input.current!.setSelectionRange(next.start, next.end, next.backward ? "backward" : "forward");
     sync();
     setPending(reveal);
@@ -327,7 +328,12 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     const y = rect.top - box.top;
     const x = rect.left - box.left;
     const outside = y < 0 || y + lineHeight > node.clientHeight;
-    if (pending === "center" && (!search || search.mode === "goto" || outside))
+    if (pending === "location") {
+      // Center the line box, not the glyph's inset within it. Keep the
+      // preview and the accepted position on the same pixel.
+      const top = Math.round((node.scrollTop + y - viewport.inset) / lineHeight) * lineHeight;
+      node.scrollTop = viewport.inset + top - Math.ceil((node.clientHeight - lineHeight) / 2);
+    } else if (pending === "center" && (!search || search.mode === "goto" || outside))
       node.scrollTop += y - (node.clientHeight - lineHeight + viewport.inset) / 2;
     else if (outside) node.scrollTop += y < 0 ? y : y + lineHeight - node.clientHeight;
     if (!wordWrap && (x < 0 || x > node.clientWidth - 4)) node.scrollLeft += x - node.clientWidth / 2;
@@ -365,7 +371,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
           // A modal can restore the textarea's selection when focus returns.
           // Preview in the rendered layer only, leaving the input untouched.
           setLinePreview(next);
-          setPending("center");
+          setPending("location");
           return () => {
             setLinePreview(undefined);
             setPending(null);
@@ -378,7 +384,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
           const next = destination(value);
           if (!next) return cancel();
           focus();
-          select(next, "center");
+          select(next, "location");
         },
       });
       return;
@@ -710,7 +716,8 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     >
       <Source
         {...{ text, path, starts, ...viewport, lineHeight, tabSize, scope }}
-        selection={linePreview ?? selection}
+        selection={selection}
+        previewLine={linePreview && lineAt(starts, head(linePreview))}
         index={preview ? preview.findIndex(isSelected) : index}
         matches={preview ?? matches}
         problems={problems}
