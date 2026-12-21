@@ -10,36 +10,39 @@ export function lineChanges(left: string | null, right: string | null): [Span[],
     const whole = (text: string | null) => (text ? [{ text, changed: true }] : []);
     return [whole(left), whole(right)];
   }
-  const limit = 512,
-    offset = limit + 1;
-  const reach = new Int32Array(2 * limit + 3);
+  // Distance d reaches only d + 1 diagonals (-d, -d+2, ..., d). Packing
+  // those entries doubles the edit limit within the same ~2 MiB trace budget.
+  const limit = 1024;
   const trace: Int32Array[] = [];
   let budget = 2_000_000;
-  function previous(row: Int32Array, d: number, k: number) {
-    return k === -d || (k !== d && row[offset + k - 1] < row[offset + k + 1]) ? k + 1 : k - 1;
+  function removal(row: Int32Array, index: number) {
+    return index > 0 && (index === row.length || row[index - 1] >= row[index]);
   }
   for (let d = 0; d <= limit; d++) {
-    trace.push(reach.slice());
-    for (let k = -d; k <= d; k += 2) {
-      const prev = previous(reach, d, k);
-      let x = reach[offset + prev] + Number(prev < k),
-        y = x - k;
+    const previous = trace[d - 1];
+    const reach = new Int32Array(d + 1);
+    trace.push(reach);
+    for (let i = 0; i <= d; i++) {
+      const diagonal = 2 * i - d;
+      let x = !previous ? 0 : removal(previous, i) ? previous[i - 1] + 1 : previous[i];
+      let y = x - diagonal;
       while (x < a.length && y < b.length && a[x] === b[y]) {
         if (--budget < 0) return null;
         x++;
         y++;
       }
-      reach[offset + k] = x;
+      reach[i] = x;
       if (x !== a.length || y !== b.length) continue;
       const removed = new Set<number>(),
         added = new Set<number>();
       for (let step = d; step > 0; step--) {
-        const row = trace[step],
-          diagonal = x - y;
-        const prior = previous(row, step, diagonal);
-        x = row[offset + prior];
-        y = x - prior;
-        if (prior < diagonal) removed.add(x);
+        const row = trace[step - 1];
+        const index = (x - y + step) / 2;
+        const remove = removal(row, index);
+        const prior = remove ? index - 1 : index;
+        x = row[prior];
+        y = x - (2 * prior - (step - 1));
+        if (remove) removed.add(x);
         else added.add(y);
       }
       return [spans(a, removed), spans(b, added)];

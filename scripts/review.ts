@@ -12,6 +12,9 @@ const file = join(project.root, "src/search.ts");
 const before = await Bun.file(file).text();
 const large = join(project.root, "src/second.ts");
 const shared = join(project.root, "src/third.ts");
+const scattered = join(project.root, "src/spread.ts");
+const declarations = Array.from({ length: 3000 }, (_, i) => `const value${i} = 1;\n`);
+await Bun.write(scattered, declarations.join(""));
 const created = join(project.root, "src/utility.ts");
 const context = "// surrounding context\n".repeat(700);
 function rewrite(name: string) {
@@ -33,6 +36,10 @@ const host = startHost({
     emit({ type: "status", value: "reasoning" });
     emit({ type: "status", value: "reasoning" });
     await Bun.write(shared, rewrite("newValue"));
+    await Bun.write(
+      scattered,
+      declarations.map((line, i) => (i % 10 === 0 ? line.replace(" = 1", " = 2") : line)).join(""),
+    );
     await Bun.write(created, "export const active = true;\r\n");
     await Bun.write(
       large,
@@ -170,6 +177,15 @@ try {
   await nav.getByTitle("Next change").click();
   await nav.getByText("1 of 150").waitFor();
   await capture("repeated-context");
+  await filePicker.selectOption("src/spread.ts");
+  assert.equal(await folds.count(), 300);
+  await nav.getByTitle("Previous change").click();
+  await nav.getByText("300 of 300").waitFor();
+  for (const pane of await comparison.all()) {
+    assert.equal(await pane.locator("mark").count(), 300);
+    assert.equal(await pane.locator("[aria-current=true] .review-lines").textContent(), "2991");
+  }
+  await capture("scattered");
   // Simulate a previous attempt that wrote one file before its Undo mark committed.
   await Bun.write(shared, rewrite("oldValue"));
   const existing = await Bun.file(shared).stat();
@@ -179,7 +195,7 @@ try {
   await confirm.getByText(/Remove src\/utility.ts/).waitFor();
   await capture("restore-checkpoint");
   await confirm.getByRole("button", { name: "Restore all files" }).click();
-  await page.getByText("Restored 4 recorded files").waitFor();
+  await page.getByText("Restored 5 recorded files").waitFor();
   assert.equal(await Bun.file(created).exists(), false);
   assert.equal(await Bun.file(shared).text(), rewrite("oldValue"));
   assert.equal((await Bun.file(shared).stat()).ino, existing.ino);
@@ -194,7 +210,7 @@ try {
   await page.keyboard.press("Enter");
   await click("Undo all restores");
   await confirm.getByRole("button", { name: "Undo all restores" }).click();
-  await page.getByText("Undid restore for 4 recorded files").waitFor();
+  await page.getByText("Undid restore for 5 recorded files").waitFor();
   assert.equal(await Bun.file(created).text(), "export const active = true;\r\n");
   assert.equal(await Bun.file(shared).text(), rewrite("newValue"));
   await filePicker.selectOption("src/utility.ts");

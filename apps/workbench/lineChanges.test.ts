@@ -65,6 +65,26 @@ test("a 600-line replacement keeps the surrounding 1400 lines independently expa
   for (const [i, text] of [old, next].entries())
     expect(changes[i].map((span) => span.text).join("")).toBe(text);
 });
+test("300 scattered replacements in 3,000 lines preserve numbered and collapsed context", () => {
+  const before = Array.from({ length: 3000 }, (_, i) => `const value${i} = 1;\n`);
+  const after = before.map((text, i) => (i % 10 === 0 ? text.replace(" = 1", " = 2") : text));
+  const diff = lineChanges(before.join(""), after.join(""));
+  expect(diff).not.toBeNull();
+  const rows = alignChanges(diff!);
+  const edits = rows.filter((row) => row.changed);
+  expect(edits).toHaveLength(300);
+  expect(rows.filter((row) => row.hidden)).toHaveLength(300);
+  expect(
+    edits.every((row, i) => row.height === 1 && row.sides.every((side) => side.start === 10 * i + 1)),
+  ).toBeTrue();
+  for (const [i, text] of [before, after].entries()) {
+    expect(
+      alignChanges(diff!, "all")
+        .map((row) => row.sides[i].text)
+        .join(""),
+    ).toBe(text.join(""));
+  }
+});
 test("a large refactor aligns repeated closing braces and blank lines", () => {
   const edge = "// same\n".repeat(700);
   const source = (prefix: string) =>
