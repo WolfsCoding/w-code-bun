@@ -1,5 +1,24 @@
 import { expect, test } from "bun:test";
-import { liveDuration, workDuration } from "./work";
+import { completedText, liveDuration, stepDetails, workDuration } from "./work";
+
+test("successful workspace checks stay compact without hiding failures or extra output", () => {
+  const preparation = {
+    id: "workspace-preparation:123",
+    name: "Preparing workspace",
+    status: "completed",
+    output: "Workspace preparation completed.",
+  } as const;
+  expect(stepDetails(preparation)).toBe("");
+  expect(stepDetails({ ...preparation, output: "Setup log" })).toBe("Setup log");
+  expect(stepDetails({ ...preparation, status: "failed", output: undefined, detail: "Cancelled" })).toBe(
+    "Cancelled",
+  );
+  const empty = { role: "assistant", text: "" } as const;
+  expect(completedText(empty)).toBe("(empty response)");
+  expect(completedText({ ...empty, steps: [preparation] })).toBe("(empty response)");
+  expect(completedText({ ...empty, steps: [preparation, { ...preparation, id: "command" }] })).toBe("");
+  expect(completedText({ ...empty, text: "Done", steps: [preparation] })).toBe("Done");
+});
 
 test("live duration uses whole elapsed seconds from the original start across clock jumps", () => {
   expect(liveDuration(undefined, 1000)).toBeUndefined();

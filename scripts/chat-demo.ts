@@ -2,6 +2,7 @@ import { chromium } from "playwright";
 import { join, resolve } from "node:path";
 import { mkdir, rm } from "node:fs/promises";
 import assert from "node:assert/strict";
+import { Database } from "bun:sqlite";
 import { startHost, type HostOptions } from "../packages/host";
 import { runAgentWith } from "../packages/agents";
 import { workDuration } from "../apps/workbench/chat/work";
@@ -20,12 +21,14 @@ const echo = "List the search fields";
 const textOnly = "Project names and tags.";
 const noActivity = "Return only the field count";
 const codexPrompt = "Check the field list";
+const emptyPrompt = "Return no content";
 let finish = () => {};
 const options: HostOptions = {
   ...project,
   assets: resolve("dist"),
   run: async (input, emit) => {
     const { prompt, ask, signal } = input;
+    if (prompt.endsWith(emptyPrompt)) return;
     if (prompt.endsWith(codexPrompt))
       return runAgentWith(input, emit, [
         process.execPath,
@@ -50,6 +53,7 @@ const options: HostOptions = {
       emit({ type: "text", value: explanation });
       await pause();
     } else if (prompt.endsWith(echo)) {
+      await pause();
       emit({ type: "text", value: textOnly });
       await pause();
     } else if (prompt.includes("Review the update")) {
@@ -97,6 +101,7 @@ const options: HostOptions = {
         type: "tool",
         value: { id: "run", name: "Command", detail: "bun test src/search.test.ts", status: "running" },
       });
+      if (prompt.endsWith("Check the search tests")) await pause();
       emit({ type: "text", value: "Checking the search tests." });
       await new Promise<void>((done, fail) => {
         finish = done;
@@ -112,6 +117,7 @@ const options: HostOptions = {
           status: "completed",
         },
       });
+      await pause();
       emit({ type: "text", value: " All eight passed." });
     } else emit({ type: "text", value: "Done with this follow-up." });
     emit({ type: "status", value: "done" });
@@ -141,6 +147,26 @@ try {
   const input = page.getByLabel("Message agent");
   const chat = page.locator(".agent-chat");
   const timer = chat.getByRole("timer");
+  const thinking = chat.getByText("Thinking", { exact: true });
+  async function withholdSnapshotsAfterDraft(draft: string) {
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/persist") &&
+        response.request().postDataJSON()[0].threads[0].draft === draft,
+    );
+    await input.fill(draft);
+    await saved;
+    await page.route("**/api/persist", (route) => route.fulfill({ json: true }));
+  }
+  async function restart() {
+    await page.goto("about:blank");
+    await page.unroute("**/api/persist");
+    host.close();
+    host = startHost(options);
+    const init = page.waitForResponse((response) => response.url().endsWith("/api/init"));
+    await page.goto(host.url);
+    return (await (await init).json()).state as State;
+  }
   async function capture(name: string) {
     if (!shots) return;
     await page.mouse.move(1, 1);
@@ -232,6 +258,11 @@ try {
   await title("Exit plan mode").click();
   await input.fill("Check the search tests");
   await input.press("Enter");
+  const running = chat.locator(".chat-agent").last();
+  await running.locator(".chat-step .spin").waitFor();
+  assert.equal(await thinking.count(), 0, "A running tool suppresses Thinking before any text");
+  assert.equal(await running.locator(".chat-work").count(), 0);
+  finish();
   await txt("Checking the search tests.").waitFor();
   assert.match(await timer.innerText(), /^Working for /);
   assert.equal(await chat.getByText("Thinking", { exact: true }).count(), 0);
@@ -240,6 +271,9 @@ try {
   await txt("1 queued").waitFor();
   await input.fill("Keep this draft");
   await capture("queue");
+  finish();
+  await thinking.waitFor();
+  assert.equal(await running.locator(".chat-step .spin").count(), 0);
   finish();
   await page.locator(".answer").filter({ hasText: "All eight passed." }).waitFor();
   await txt("Summarize the results").waitFor();
@@ -289,6 +323,8 @@ try {
   assert.equal(calls.length, 4);
   await send.click();
   await txt("Allow once").click();
+  await chat.getByText("Waiting for input", { exact: true }).waitFor();
+  assert.equal(await thinking.count(), 0);
   await txt("Names and tags").click();
   await txt("Submit answers").click();
   await txt("Approval required · Edit").waitFor();
@@ -324,9 +360,10 @@ try {
 
   await input.fill(reason);
   await input.press("Enter");
-  const thinking = chat.getByText("Thinking", { exact: true });
   await thinking.waitFor();
   await timer.filter({ hasText: /^Working for [1-9]\d*s$/ }).waitFor();
+  await chat.locator(".chat-step").getByText("Preparing workspace").waitFor();
+  assert.equal(await chat.locator(".chat-agent details, .chat-agent .lucide-chevron-right").count(), 0);
   await capture("live-thinking");
   const activeCalls = calls.length;
   await page.reload();
@@ -356,12 +393,32 @@ try {
   await summary.click();
   await thought.getByText("Thought", { exact: true }).waitFor();
   assert.deepEqual(await thought.locator(".chat-status").allTextContents(), ["Thought"]);
-  await thought.locator(".chat-step").getByText("Preparing workspace").waitFor();
+  const preparation = thought.locator(".chat-step");
+  await preparation.getByText("Preparing workspace").waitFor();
+  assert.equal(await preparation.locator("summary, .lucide-chevron-right").count(), 0);
+  const box = (await preparation.boundingBox())!;
+  const header = (await summary.boundingBox())!;
+  assert.equal(box.x, header.x);
+  assert.equal(box.y, header.y + header.height);
+  assert.equal(box.height, 26);
+  assert.equal((await preparation.locator("svg").boundingBox())!.x, header.x + 4);
+  const meta = thought.locator(".chat-meta");
+  await page.mouse.move(1, 1);
+  assert.equal(await meta.evaluate((el) => getComputedStyle(el).opacity), "0");
+  await page.keyboard.press("Tab");
+  assert.equal(await meta.evaluate((el) => getComputedStyle(el).opacity), "1");
+  await input.focus();
   await capture("reasoning");
   await summary.click();
 
   await input.fill(echo);
   await input.press("Enter");
+  await thinking.waitFor();
+  await timer.filter({ hasText: /^Working for [1-9]\d*s$/ }).waitFor();
+  assert.equal(calls.at(-1)?.provider, "claude");
+  assert.equal(await running.locator("details, .lucide-chevron-right").count(), 0);
+  await capture("waiting");
+  finish();
   const reply = chat.locator(".chat-agent").filter({ hasText: textOnly });
   await reply.waitFor();
   await timer.filter({ hasText: /^Working for [1-9]\d*s$/ }).waitFor();
@@ -378,13 +435,7 @@ try {
   assert.equal(await timer.count(), 0);
   await capture("text-only");
 
-  await page.goto("about:blank");
-  await page.unroute("**/api/persist");
-  host.close();
-  host = startHost(options);
-  const init = page.waitForResponse((response) => response.url().endsWith("/api/init"));
-  await page.goto(host.url);
-  const { state } = await (await init).json();
+  const state = await restart();
   const recovered = savedReply(state, explanation)!;
   assert.equal(recorded.createdAt, recovered.createdAt);
   assert.equal(recorded.finishedAt, recovered.finishedAt);
@@ -421,14 +472,64 @@ try {
   await title("Select agent and model").click();
   await title("Codex").click();
   await txt("CLI default").click();
-  await input.fill(codexPrompt);
+  await withholdSnapshotsAfterDraft(codexPrompt);
   await input.press("Enter");
   const parsed = chat.locator(".chat-agent").filter({ hasText: "prompt=" + codexPrompt });
-  await parsed.locator(".chat-work > summary").click();
-  await parsed.getByText("Thought", { exact: true }).waitFor();
+  async function checkMarkers() {
+    await parsed.locator(".chat-work > summary").click();
+    await parsed.getByText("Thought (×2)", { exact: true }).waitFor();
+    assert.deepEqual(await parsed.locator(".chat-step").allInnerTexts(), ["Preparing workspace"]);
+    assert.doesNotMatch((await parsed.textContent()) ?? "", /SENTINEL/);
+  }
+  await checkMarkers();
   assert.equal(calls.at(-1)?.provider, "codex");
-  assert.deepEqual(await parsed.locator(".chat-step summary").allInnerTexts(), ["Preparing workspace"]);
-  assert.doesNotMatch((await parsed.textContent()) ?? "", /SENTINEL/);
+  const codexCalls = calls.length;
+  const replay = await restart();
+  const markers = replay.threads.find((t) => t.id === replay.current)?.messages.at(-1);
+  assert.deepEqual(markers?.providerStatuses, ["reasoning", "reasoning"]);
+  const db = new Database(project.database, { readonly: true });
+  try {
+    assert.equal(db.query("SELECT 1 FROM turnEvents WHERE payload LIKE '%SENTINEL%'").get(), null);
+  } finally {
+    db.close();
+  }
+  await checkMarkers();
+  assert.equal(calls.length, codexCalls);
+  await capture("replayed-count");
+
+  // The host checks a new workspace on the first send. Neither provider invocation emits any events.
+  await page.keyboard.press("Control+n");
+  await withholdSnapshotsAfterDraft(emptyPrompt);
+  const empty = chat.locator(".answer").getByText("(empty response)", { exact: true });
+  for (const index of [0, 1]) {
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/persist") &&
+        response.request().postDataJSON()[0].threads[0].messages[index * 2 + 1]?.text ===
+          "(empty response)",
+    );
+    if (index) await input.fill(emptyPrompt);
+    await input.press("Enter");
+    await empty.nth(index).waitFor();
+    const message = (await saved).request().postDataJSON()[0].threads[0].messages[
+      index * 2 + 1
+    ] as Message;
+    assert.equal(message.steps?.length ?? 0, index === 0 ? 1 : 0);
+    assert.equal(message.providerStatuses, undefined);
+  }
+  const emptyReplay = await restart();
+  const replies = emptyReplay.threads
+    .find((t) => t.id === emptyReplay.current)
+    ?.messages.filter((m) => m.role === "assistant");
+  assert.deepEqual(
+    replies?.map((m) => m.text),
+    ["(empty response)", "(empty response)"],
+  );
+  assert.equal(replies?.[0]?.steps?.[0]?.output, "Workspace preparation completed.");
+  await empty.nth(1).waitFor();
+  assert.equal(await chat.locator(".chat-work").count(), 1);
+  assert.equal(calls.length, codexCalls + 2);
+  await capture("empty");
   await page.setViewportSize({ width: 540, height: 650 });
   assert(await chat.evaluate((n) => n.scrollWidth === n.clientWidth));
   assert.deepEqual(errors, []);

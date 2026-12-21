@@ -2,7 +2,6 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } fr
 import Markdown from "react-markdown";
 import {
   ArrowDown,
-  Brain,
   Check,
   ChevronRight,
   Clipboard,
@@ -11,11 +10,11 @@ import {
   LoaderCircle,
   PanelRightOpen,
   RotateCcw,
-  Terminal,
   X,
 } from "lucide-react";
 import type { Message, Thread } from "../../../packages/protocol";
-import { liveDuration, workDuration } from "./work";
+import type { ToolStep } from "../../../packages/agents";
+import { isPreparation, liveDuration, stepDetails, workDuration } from "./work";
 
 function Copy({ text, title = "Copy message" }: { text: string; title?: string }) {
   const [state, set] = useState("");
@@ -96,56 +95,89 @@ function WorkingTimer({ started }: { started?: number }) {
   return <span role="timer">{elapsed ? "Working for " + elapsed : "Working"}</span>;
 }
 
-function Work({ message, busy }: { message: Message; busy?: string }) {
-  const { steps, providerStatuses } = message;
-  const live = !!busy;
-  const reasoning = live ? busy === "Thinking" : providerStatuses?.includes("reasoning");
-  const marker = reasoning && (
-    <div className={live ? "chat-status chat-thinking" : "chat-status"}>
-      <Brain />
-      {live ? "Thinking" : "Thought"}
-    </div>
-  );
-  const timer = live && <WorkingTimer key={message.createdAt} started={message.createdAt} />;
-  if (!steps?.length) {
-    if (live)
-      return (
-        <>
-          <div className="chat-working">{timer}</div>
-          {marker}
-        </>
-      );
-    if (!reasoning) return null;
-  }
-  const duration = workDuration(message);
+// wc-threads uses 16px activity icons and a smaller arrow on fold headings.
+const workIcons = {
+  command: "m4 6 6 6-6 6m9 0h7",
+  thinking:
+    "M12 5a4 4 0 0 0-7 3 5 5 0 0 0-1 8 4 4 0 0 0 8 3V5a4 4 0 0 1 7 3 5 5 0 0 1 1 8 4 4 0 0 1-8 3M5 8l2 1m12-1-2 1M9 14l3-3 3 3",
+};
+function WorkIcon({ name }: { name: keyof typeof workIcons }) {
   return (
-    <details className="chat-work" key={live ? "active" : "done"} open={live}>
-      <summary>
-        {live ? timer : duration ? "Worked for " + duration : "Worked"}
+    <svg className="chat-work-icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d={workIcons[name]} />
+    </svg>
+  );
+}
+
+function Step({ step, live }: { step: ToolStep; live: boolean }) {
+  const details = stepDetails(step);
+  const label = (
+    <>
+      {step.status === "running" && live ? (
+        <LoaderCircle className="spin" />
+      ) : step.name === "Command" || isPreparation(step) ? (
+        <WorkIcon name="command" />
+      ) : (
+        <FileCode />
+      )}
+      <span>{step.name}</span>
+      {step.detail && <span className="clip fill">{step.detail}</span>}
+      {step.status === "failed" ? "Failed" : step.status === "interrupted" ? "Interrupted" : ""}
+    </>
+  );
+  const rowClass = step.status === "failed" ? "chat-activity failed" : "chat-activity";
+  if (!details)
+    return (
+      <div className={"chat-step " + rowClass} title={step.output}>
+        {label}
+      </div>
+    );
+  return (
+    <details className="chat-step">
+      <summary className={rowClass}>
+        {label}
         <ChevronRight />
       </summary>
-      <div>
-        {!live && marker}
+      <pre>{details}</pre>
+    </details>
+  );
+}
+
+function Work({ message, live }: { message: Message; live: boolean }) {
+  const { steps, providerStatuses } = message;
+  const count = providerStatuses?.filter((status) => status === "reasoning").length ?? 0;
+  const list =
+    steps?.length || count ? (
+      <div className="chat-work-list">
         {steps?.map((step) => (
-          <details key={step.id} className="chat-step">
-            <summary className={step.status === "failed" ? "failed" : ""}>
-              {step.status === "running" && live ? (
-                <LoaderCircle className="spin" />
-              ) : step.name === "Command" || step.id.startsWith("workspace-preparation:") ? (
-                <Terminal />
-              ) : (
-                <FileCode />
-              )}
-              <span>{step.name}</span>
-              <span className="clip fill">{step.detail}</span>
-              {step.status === "failed" ? "Failed" : step.status === "interrupted" ? "Interrupted" : ""}
-              <ChevronRight />
-            </summary>
-            <pre>{[step.detail, step.output].filter(Boolean).join("\n") || step.status}</pre>
-          </details>
+          <Step key={step.id} step={step} live={live} />
         ))}
-        {live && marker}
+        {count > 0 && (
+          <div className="chat-status">
+            <WorkIcon name="thinking" />
+            {count === 1 ? "Thought" : "Thought (×" + count + ")"}
+          </div>
+        )}
       </div>
+    ) : null;
+  if (live)
+    return (
+      <>
+        <div className="chat-working">
+          <WorkingTimer key={message.createdAt} started={message.createdAt} />
+        </div>
+        {list}
+      </>
+    );
+  if (!list) return null;
+  const duration = workDuration(message);
+  return (
+    <details className="chat-work">
+      <summary>
+        {duration ? "Worked for " + duration : "Worked"}
+        <ChevronRight />
+      </summary>
+      {list}
     </details>
   );
 }
@@ -184,7 +216,7 @@ const Row = memo(function Row({
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (
     <article className={user ? "chat-user" : "chat-agent"}>
-      {!user && <Work message={m} busy={busy} />}
+      {!user && <Work message={m} live={!!busy} />}
       {user ? (
         <div className="chat-bubble">
           {m.plan && <small>Plan</small>}
@@ -261,6 +293,16 @@ const Row = memo(function Row({
           })}
         </details>
       )}
+      {busy &&
+        busy !== "Streaming…" &&
+        busy !== "Needs approval" &&
+        busy !== "Waiting for input" &&
+        !m.steps?.some((step) => step.status === "running") && (
+          <div className="chat-status chat-thinking">
+            <WorkIcon name="thinking" />
+            Thinking
+          </div>
+        )}
       {!busy && (
         <div className="chat-meta">
           {m.createdAt && (

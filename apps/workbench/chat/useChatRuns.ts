@@ -10,6 +10,7 @@ import type {
 } from "../../../packages/protocol";
 import { call, run } from "../api";
 import { promptFor, titleSeed, createThread } from "../state";
+import { completedText } from "./work";
 
 type Patch = (changes: Partial<Thread> | ((t: Thread) => Partial<Thread>), id?: string) => void;
 
@@ -128,19 +129,21 @@ export function useChatRuns(
             const status = event.value;
             if (status === "running" || status === "done" || status === "reasoning")
               providerStatuses.push(status);
-            working(status === "reasoning" ? "Thinking" : "Working…");
+            if (status !== "done") working(status === "reasoning" ? "Thinking" : "Working…");
           }
-          if (currentStatus === "Thinking" && (event.type === "text" || event.type === "tool"))
-            working("Working…");
           if (
             event.type === "session" &&
             access === thread.access &&
             (!resume || resume.provider === thread.provider)
           )
             patch({ sessionId: event.value }, id);
-          if (event.type === "text") reply((m) => ({ ...m, text: m.text + event.value }));
+          if (event.type === "text" && event.value) {
+            working("Streaming…");
+            reply((m) => ({ ...m, text: m.text + event.value }));
+          }
           if (event.type === "usage") reply((m) => ({ ...m, usage: event.value }));
           if (event.type === "tool") {
+            working("Working…");
             const step = event.value;
             reply((m) => {
               const steps = m.steps ?? [];
@@ -195,10 +198,7 @@ export function useChatRuns(
                 ? providerStatuses
                 : providerStatuses.filter((status) => status === "reasoning");
             if (statuses.length) done.providerStatuses = statuses;
-            if (!failure)
-              return [
-                { ...done, text: m.text || (steps?.length ? "" : "Completed without a text response.") },
-              ];
+            if (!failure) return [{ ...done, text: completedText(done) }];
             return [
               ...(m.text || steps?.length ? [done] : []),
               { role: "error", text: failure, turnId, createdAt: finishedAt },

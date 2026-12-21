@@ -246,7 +246,7 @@ export function Chat(props: ChatProps) {
       {!draft && (
         <Timeline
           thread={t}
-          busy={busy}
+          busy={request ? (request.questions?.length ? "Waiting for input" : "Needs approval") : busy}
           actions={actions}
           reuse={reuse}
           atEnd={preferences?.openAtLastMessage ?? true}

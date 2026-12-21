@@ -1,4 +1,24 @@
 import type { Message } from "../../../packages/protocol";
+import type { ToolStep } from "../../../packages/agents";
+
+export function isPreparation(step: ToolStep) {
+  return step.id.startsWith("workspace-preparation:");
+}
+
+export function completedText({ text, steps }: Message) {
+  return text || (steps?.some((step) => !isPreparation(step)) ? "" : "(empty response)");
+}
+
+export function stepDetails(step: ToolStep) {
+  if (
+    isPreparation(step) &&
+    step.status === "completed" &&
+    !step.detail &&
+    step.output === "Workspace preparation completed."
+  )
+    return "";
+  return [step.detail, step.output].filter(Boolean).join("\n");
+}
 
 // Match wc-threads' completed-turn precision, including the transition to whole seconds.
 export function workDuration({ createdAt, finishedAt }: Message) {
