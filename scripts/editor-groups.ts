@@ -1,0 +1,126 @@
+import assert from "node:assert/strict";
+import { rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { chromium } from "playwright";
+import { fixture } from "./fixture";
+import { startHost } from "../packages/host";
+
+// Run after build:web. Uses an isolated Orbit workspace and a disposable database.
+const project = await fixture();
+const host = startHost({ ...project, assets: resolve("dist") });
+const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+try {
+  const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
+  const failures: string[] = [];
+  page.on("pageerror", (error) => failures.push(error.message));
+  page.setDefaultTimeout(4500);
+  await page.goto(host.url);
+  const title = (name: string) => page.getByTitle(name, { exact: true });
+  const inputs = page.getByRole("textbox", { name: /Code editor/ });
+  const first = inputs.first(),
+    second = inputs.nth(1);
+  const press = (key: string) => page.keyboard.press(key);
+  const view = (index: number) =>
+    inputs
+      .nth(index)
+      .evaluate((n: HTMLTextAreaElement) => [
+        n.selectionStart,
+        n.selectionEnd,
+        n.scrollTop,
+        n.scrollLeft,
+      ]);
+  const capture = async (name: string) => {
+    const dir = process.env.WCB_EDITOR_SHOTS;
+    if (dir) {
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({
+        path: join(dir, name + ".png"),
+        caret: "initial",
+        animations: "disabled",
+      });
+    }
+  };
+  await first.waitFor();
+  await capture("workbench");
+  await title("src/project.ts").click({ button: "right" });
+  await page.getByText("Pin tab", { exact: true }).click();
+  await title("Unpin project.ts").waitFor();
+  assert.equal(await page.locator(".tab").first().getAttribute("data-pinned"), "true");
+  await first.focus();
+  await press("Control+Home");
+  await press("Shift+End");
+  const original = await view(0);
+  assert(original[1] > original[0]);
+  await title("Split Editor Right").click();
+  await second.waitFor();
+  assert.deepEqual(await view(1), original);
+  await press("Control+End");
+  await page.keyboard.type("// shared edit");
+  assert((await first.inputValue()).endsWith("// shared edit"));
+  assert.deepEqual(await view(0), original);
+  await press("Control+z");
+  assert(!(await first.inputValue()).includes("shared edit"));
+  await press("Control+g");
+  await page.keyboard.type("18:5");
+  await press("Enter");
+  await press("Shift+End");
+  const right = await view(1);
+  assert.notDeepEqual(right, original);
+  const sash = page.getByRole("separator", { name: "Resize editor groups" });
+  await sash.press("ArrowRight");
+  assert.equal(await sash.getAttribute("aria-valuenow"), "55");
+  await sash.dblclick();
+  assert.equal(await sash.getAttribute("aria-valuenow"), "50");
+  const rect = (await sash.boundingBox())!;
+  await page.mouse.move(rect.x + 2, rect.y + 100);
+  await page.mouse.down();
+  await page.mouse.move(rect.x + 54, rect.y + 100);
+  await page.mouse.up();
+  const width = (await first.boundingBox())!.width;
+  assert(width > (await second.boundingBox())!.width + 80);
+  await title("Add keyboard shortcuts").click();
+  await first.waitFor({ state: "detached" });
+  await title("Improve project search").click();
+  await second.waitFor();
+  assert.deepEqual(await view(0), original);
+  assert.deepEqual(await view(1), right);
+  await page.waitForTimeout(350);
+  await page.reload();
+  await second.waitFor();
+  assert.deepEqual(await view(0), original);
+  assert.deepEqual(await view(1), right);
+  assert.equal((await first.boundingBox())!.width, width);
+  assert(await second.evaluate((n) => document.activeElement === n));
+  await title("Unpin project.ts").waitFor();
+  await title("src/project.ts").click();
+  await first.waitFor();
+  await page.getByRole("textbox", { name: /Code editor.*project.ts/ }).waitFor();
+  assert((await second.inputValue()).includes("searchProjects"));
+  await capture("split");
+  await title("More Editor Actions").first().click();
+  await capture("tab-actions");
+  await page.getByText("Join All Editor Groups", { exact: true }).click();
+  assert.equal(await inputs.count(), 1);
+  assert.equal(await page.locator(".tab").count(), 2);
+  await first.focus();
+  await press("Control+End");
+  await page.keyboard.type("// shared draft");
+  await title("Split Editor Right").click();
+  await second.waitFor();
+  await title("More Editor Actions").last().click();
+  await page.getByRole("button", { name: "Close project.ts", exact: true }).click();
+  assert.equal(await inputs.count(), 1);
+  assert((await first.inputValue()).endsWith("// shared draft"));
+  assert.equal(await page.getByRole("alertdialog").count(), 0);
+  await first.focus();
+  await press("Control+z");
+  assert(!(await first.inputValue()).includes("shared draft"));
+  assert.deepEqual(failures, []);
+  console.log(
+    "Editor groups passed: pins, shared text, undo, independent views, split resize, thread switch, reload, focus and join.",
+  );
+} finally {
+  await browser.close();
+  host.close();
+  await rm(project.profile, { recursive: true, force: true });
+}

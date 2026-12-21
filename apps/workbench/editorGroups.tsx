@@ -1,0 +1,293 @@
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Columns2, Ellipsis, Pin, PinOff, Save, X } from "lucide-react";
+import { Editor } from "../../packages/editor";
+import { groupsOf, type GroupAction, type EditorGroup } from "../../packages/editor/groups";
+import type { Thread, State, Repo } from "../../packages/protocol";
+import { FileIcon } from "./panels";
+import { nameOf } from "./state";
+import "./editorGroups.css";
+
+type Props = {
+  thread: Thread;
+  state: State;
+  repo: Repo;
+  buffers: Record<string, { text: string; saved: string }>;
+  errors: Record<string, string>;
+  dispatch: (action: GroupAction) => void;
+  edit: (text: string, path: string) => void;
+  save: () => void;
+  close: (path: string, group: string) => void;
+  cursor: (text: string) => void;
+  togglePanel: () => void;
+  children: ReactNode;
+};
+
+function Group({
+  group,
+  focused,
+  thread,
+  state,
+  buffers,
+  errors,
+  repo,
+  dispatch,
+  edit,
+  save,
+  close,
+  cursor,
+  togglePanel,
+  children,
+}: Props & { group: EditorGroup; focused: boolean }) {
+  const { id, active, tabs, pinned } = group;
+  const input = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const wasFocused = useRef(focused);
+  const [menu, setMenu] = useState<string | null>(null);
+  const file = Object.hasOwn(buffers, active) ? buffers[active] : undefined;
+  const failed = Object.hasOwn(errors, active) ? errors[active] : undefined;
+  const dirty = (path: string) => buffers[path]?.text !== buffers[path]?.saved;
+  const split = () => dispatch({ type: "split", id, newId: crypto.randomUUID() });
+  const focus = () => {
+    if (!focused) dispatch({ type: "focus", id });
+  };
+  function open(path: string) {
+    dispatch({ type: "open", id, path });
+    if (path === active) input.current?.querySelector("textarea")?.focus({ preventScroll: true });
+  }
+  useLayoutEffect(() => {
+    // When closing a split removes the focused node, hand keyboard input to the survivor.
+    if (focused && !wasFocused.current && document.activeElement === document.body)
+      input.current?.querySelector("textarea")?.focus({ preventScroll: true });
+    wasFocused.current = focused;
+  }, [focused]);
+  useLayoutEffect(() => {
+    strip.current?.querySelector(".tab.active")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [active, pinned]);
+  useLayoutEffect(() => {
+    if (menu === null) return;
+    const dismiss = () => setMenu(null);
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        dismiss();
+        input.current?.querySelector("textarea")?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", dismiss);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [menu]);
+  return (
+    <section
+      className="we-group"
+      style={{ flexGrow: group.size ?? 1 }}
+      aria-label="Editor group"
+      data-focused={focused}
+      onFocusCapture={focus}
+      onPointerDownCapture={focus}
+    >
+      <nav className="row tabs" aria-label="Open files">
+        <div
+          className="row tab-strip fill"
+          ref={strip}
+          onWheel={(e) => {
+            if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
+          }}
+        >
+          {tabs.map((path) => {
+            const pin = pinned.includes(path);
+            const status = repo.changes.find((change) => change.path === path)?.status;
+            const name = nameOf(path);
+            return (
+              <div
+                key={path}
+                className={"tab row " + (path === active ? "active" : "")}
+                data-pinned={pin}
+                onMouseDown={(e) => {
+                  if (e.button === 1) {
+                    e.preventDefault();
+                    close(path, id);
+                  }
+                }}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  setMenu(path);
+                }}
+              >
+                <button
+                  onClick={() => open(path)}
+                  title={path}
+                  aria-current={path === active ? "page" : undefined}
+                >
+                  <FileIcon path={path} />
+                  <span className="clip">{name}</span>
+                  {status && <span className="we-git">{status === "??" ? "U" : status}</span>}
+                </button>
+                <button
+                  title={(pin ? "Unpin " : "Close ") + name}
+                  onClick={() => (pin ? dispatch({ type: "pin", id, path }) : close(path, id))}
+                >
+                  {pin ? <Pin /> : dirty(path) ? <i className="dot" /> : <X />}
+                  {pin && dirty(path) && <i className="dot" />}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+        {file && dirty(active) && (
+          <button title="Save" onClick={save}>
+            <Save />
+          </button>
+        )}
+        {file && (
+          <button title="Split Editor Right" onClick={split}>
+            <Columns2 />
+          </button>
+        )}
+        <button
+          title="More Editor Actions"
+          onPointerDown={(e) => e.stopPropagation()}
+          aria-expanded={menu !== null}
+          onClick={() => setMenu(menu === null ? active : null)}
+        >
+          <Ellipsis />
+        </button>
+      </nav>
+      {menu !== null && (
+        <div
+          className="we-actions"
+          role="group"
+          aria-label="Editor actions"
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => setMenu(null)}
+        >
+          {menu && (
+            <>
+              <button autoFocus onClick={() => dispatch({ type: "pin", id, path: menu })}>
+                {pinned.includes(menu) ? (
+                  <>
+                    <PinOff />
+                    Unpin tab
+                  </>
+                ) : (
+                  <>
+                    <Pin />
+                    Pin tab
+                  </>
+                )}
+              </button>
+              <button onClick={() => close(menu, id)}>Close {nameOf(menu)}</button>
+            </>
+          )}
+          {file && <button onClick={split}>Split Editor Right</button>}
+          {(thread.editorGroups?.length ?? 0) > 1 && (
+            <button onClick={() => dispatch({ type: "join", id })}>Join All Editor Groups</button>
+          )}
+          <button onClick={togglePanel}>Toggle side panel</button>
+        </div>
+      )}
+      <div className="fill editor-space" ref={input}>
+        {file ? (
+          <Editor
+            path={active}
+            value={file.text}
+            active={focused}
+            viewId={thread.id + "/" + id}
+            initialView={Object.hasOwn(group.views, active) ? group.views[active] : undefined}
+            onViewChange={(view) => dispatch({ type: "view", view, id, path: active })}
+            onChange={(text) => edit(text, active)}
+            onSave={save}
+            onCursor={(line, col) => cursor(line + ":" + col)}
+            theme={state.theme}
+            fontSize={state.fontSize}
+            wordWrap={state.wordWrap}
+          />
+        ) : active ? (
+          <div className="welcome">
+            {failed || "Opening file…"}
+            {failed && <button onClick={() => close(active, id)}>Close tab</button>}
+          </div>
+        ) : (
+          children
+        )}
+      </div>
+    </section>
+  );
+}
+
+export function EditorGroups(props: Props) {
+  const { thread, dispatch, close } = props;
+  const groups = groupsOf(thread);
+  const selected = groups.find((g) => g.id === thread.activeGroup) ?? groups[0];
+  return (
+    <section
+      className="pane editor-pane fill"
+      onKeyDown={(e) => {
+        if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+        const { id, tabs, active } = selected;
+        if (e.key === "\\" && active) dispatch({ type: "split", id, newId: crypto.randomUUID() });
+        else if (e.key === "Tab" && tabs.length)
+          dispatch({
+            type: "open",
+            id,
+            path: tabs[(tabs.indexOf(active) + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length],
+          });
+        else if (e.key === "w" && active) close(active, id);
+        else if (/^[1-9]$/.test(e.key) && groups[Number(e.key) - 1]) {
+          const index = Number(e.key) - 1;
+          dispatch({ type: "focus", id: groups[index].id });
+          e.currentTarget.querySelectorAll("textarea")[index]?.focus({ preventScroll: true });
+        } else return;
+        e.preventDefault();
+      }}
+    >
+      {groups.map((group, i) => (
+        <Fragment key={thread.id + "/" + group.id}>
+          {i > 0 && (
+            <div
+              className="divider"
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize editor groups"
+              tabIndex={0}
+              aria-valuenow={Math.round(
+                (100 * (groups[i - 1].size ?? 1)) / ((groups[i - 1].size ?? 1) + (group.size ?? 1)),
+              )}
+              onKeyDown={(e) => {
+                if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                e.preventDefault();
+                const current = groups[i - 1].size ?? 1;
+                const total = current + (group.size ?? 1);
+                const left =
+                  Math.max(
+                    0.15,
+                    Math.min(0.85, current / total + (e.key === "ArrowLeft" ? -0.05 : 0.05)),
+                  ) * total;
+                dispatch({ type: "resize", id: groups[i - 1].id, left, right: total - left });
+              }}
+              onDoubleClick={() => dispatch({ type: "resize", id: groups[i - 1].id, left: 1, right: 1 })}
+              onPointerDown={(e) => {
+                const el = e.currentTarget;
+                const previous = el.previousElementSibling!.getBoundingClientRect();
+                const width = previous.width + el.nextElementSibling!.getBoundingClientRect().width;
+                const total = (groups[i - 1].size ?? 1) + (group.size ?? 1);
+                el.setPointerCapture(e.pointerId);
+                el.onpointermove = (event) => {
+                  const left =
+                    Math.max(0.15, Math.min(0.85, (event.clientX - previous.left) / width)) * total;
+                  dispatch({ type: "resize", id: groups[i - 1].id, left, right: total - left });
+                };
+                el.onlostpointercapture = () => {
+                  el.onpointermove = null;
+                };
+              }}
+            />
+          )}
+          <Group {...props} group={group} focused={group.id === selected.id} />
+        </Fragment>
+      ))}
+    </section>
+  );
+}

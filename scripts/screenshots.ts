@@ -76,7 +76,11 @@ try {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(350);
   const screenshot = async (name: string) =>
-    page.screenshot({ path: "docs/" + name + ".png", animations: "disabled", timeout: 6000 });
+    page.screenshot({
+      path: join(process.env.WCB_SCREENSHOT_DIR ?? "docs", name + ".png"),
+      animations: "disabled",
+      timeout: 6000,
+    });
   await screenshot(native ? "desktop" : "workbench");
   if (native) {
     // Capture focus and the enabled send action without invoking the provider.

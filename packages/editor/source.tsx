@@ -32,7 +32,7 @@ function runs(
     );
     let kind = token && token.start <= at ? "we-" + token.kind : "";
     if (match && match.start <= at) kind += mi === current ? " we-hit we-current" : " we-hit";
-    if (word && token?.start === word.start) kind += " we-word";
+    if (word && token?.start === word.start && at >= word.start) kind += " we-word";
     if (pair.includes(at)) kind += " we-pair";
     const content = text.slice(at, stop);
     nodes.push(

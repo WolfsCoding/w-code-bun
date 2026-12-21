@@ -15,7 +15,7 @@ const types = new Set(
   ),
 );
 const lexeme =
-  /\/\/.*|\/\*|#.*|["'\x60]|[a-zA-Z_$][\w$]*|(?:0[xob][\da-fA-F_]+|\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?)n?|[()[\]{}]|=>|[=!?&|+*%<>:-]+/g;
+  /\/\/.*|\/\*|#|["'\x60]|[a-zA-Z_$][\w$]*|(?:0[xob][\da-fA-F_]+|\d[\d_]*(?:\.\d+)?(?:e[+-]?\d+)?)n?|[()[\]{}]|=>|[=!?&|+*%<>:-]+/g;
 const closer: Record<string, string> = { "(": ")", "[": "]", "{": "}" };
 
 export function syntax(text: string, path: string, starts: number[]) {
@@ -62,8 +62,10 @@ export function syntax(text: string, path: string, starts: number[]) {
             : json && /^\s*:/.test(line.slice(lexeme.lastIndex))
               ? "tag"
               : "string";
-      } else if (word.startsWith("//") || (hash && word.startsWith("#"))) kind = "comment";
-      else if (word.startsWith("#")) lexeme.lastIndex = start + 1;
+      } else if (word.startsWith("//") || (hash && word === "#")) {
+        lexeme.lastIndex = line.length;
+        kind = "comment";
+      } else if (word === "#") continue;
       else if (Object.hasOwn(closer, word)) {
         kind = "bracket" + (stack.length % 3);
         stack.push({ at: offset + start, close: closer[word] });
