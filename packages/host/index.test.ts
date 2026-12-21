@@ -7,6 +7,7 @@ import { fixture } from "../../scripts/fixture";
 import { startHost, assetPath } from "./index";
 import { parseExtension } from "../extensions";
 import type { Info } from "../protocol";
+import { appendReplyText, type ReplyText } from "../protocol/transcript";
 
 let project: Awaited<ReturnType<typeof fixture>>;
 let host: ReturnType<typeof startHost>;
@@ -138,6 +139,49 @@ test("runs separate threads, blocks duplicate turns and cancels one stream", asy
   );
   expect(await (await api("cancel", ["a"])).json()).toBeTrue();
   expect(await a.text()).toContain("Stopped");
+});
+test("provider JSONL, live text, follow and reopened journals agree on the final answer", async () => {
+  await host.close();
+  const fake = resolve(import.meta.dir, "../agents/fixtures/fake-cli.ts");
+  host = startHost({
+    ...project,
+    assets,
+    run: (input, emit) =>
+      agents.runAgentWith(input, emit, [process.execPath, fake, input.provider, "messages"]),
+  });
+  const examples = [
+    {
+      provider: "codex",
+      text: "final_answer",
+      prior: { stepIndex: 0, text: "commentary", commentary: true },
+    },
+    { provider: "claude", text: "Next\n\nblock", prior: { stepIndex: 0, text: "First second" } },
+  ];
+  for (const { provider, text, prior } of examples) {
+    const key = { id: provider, turnId: "messages" };
+    const stream = await (
+      await api("run", { ...key, provider, access: "read-only", prompt: "hi", userText: "hi" })
+    ).text();
+    expect(await (await api("follow", key)).text()).toBe(stream);
+    let reply: ReplyText = { text: "" };
+    for (const line of stream.trim().split("\n")) {
+      const event: agents.AgentEvent = JSON.parse(line);
+      if (event.type === "text") reply = appendReplyText(reply, event);
+    }
+    expect(reply).toMatchObject({ text, answerStepIndex: 0, workMessages: [prior] });
+  }
+  await host.close();
+  host = startHost({ ...project, assets });
+  const info: Info = await (await api("init")).json();
+  for (const { provider, text, prior } of examples) {
+    const thread = info.state!.threads.find((t) => t.id === provider)!;
+    expect(thread.messages.at(-1)).toMatchObject({
+      role: "assistant",
+      text,
+      answerStepIndex: 0,
+      workMessages: [prior],
+    });
+  }
 });
 test("initialization suspended across shutdown stops before reading the closed database", async () => {
   const started = Promise.withResolvers<void>();
