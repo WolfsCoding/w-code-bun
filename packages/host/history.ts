@@ -1,3 +1,4 @@
+import { changes, snapshot, type Snapshot } from "./checkpoints";
 import type { Database } from "bun:sqlite";
 import type { Job, Message, State, TurnEvent, TurnChange, TurnSummary, WireEvent } from "../protocol";
 import type { Workspace } from "../workspace";
@@ -17,6 +18,9 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       sequence INTEGER PRIMARY KEY, scope TEXT NOT NULL, thread TEXT NOT NULL, id TEXT NOT NULL,
       time INTEGER NOT NULL, payload TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS eventStream ON turnEvents(scope,thread,id,sequence);
+    CREATE TABLE IF NOT EXISTS turnBaselines(
+      scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,baseline TEXT NOT NULL,
+      PRIMARY KEY(scope,thread,id));
     CREATE TABLE IF NOT EXISTS turnChanges(
       scope TEXT NOT NULL, thread TEXT NOT NULL, id TEXT NOT NULL, path TEXT NOT NULL,
       before TEXT, after TEXT, version TEXT, PRIMARY KEY(scope,thread,id,path));
@@ -40,6 +44,41 @@ export function history(db: Database, scope: string, workspace: Workspace) {
   function append(thread: string, id: string, event: WireEvent) {
     insert.run(scope, thread, id, Date.now(), JSON.stringify(event));
     if (event.type === "session") recordSession.run(event.value, scope, thread, id);
+  }
+  const clearBaseline = db.query("DELETE FROM turnBaselines WHERE scope=? AND thread=? AND id=?");
+  let closed = false;
+  async function recoverCheckpoints(root: string) {
+    const interrupted = db
+      .query<{ thread: string; id: string; baseline: string }, [string]>(
+        "SELECT b.thread,b.id,b.baseline FROM turnBaselines b JOIN turns t USING(scope,thread,id) WHERE b.scope=? AND t.status='interrupted'",
+      )
+      .all(scope);
+    if (!interrupted.length) return;
+    const after = await snapshot(root, workspace, AbortSignal.timeout(4500)).catch(() => null);
+    if (closed || !after) return;
+    for (const row of interrupted) {
+      const baseline = JSON.parse(row.baseline);
+      const review = changes(
+        {
+          files: new Map(baseline.files),
+          paths: new Set(baseline.paths),
+          incomplete: baseline.incomplete,
+        },
+        after,
+      );
+      db.transaction(() => {
+        if (!clearBaseline.run(scope, row.thread, row.id).changes) return;
+        for (const f of review.files)
+          writeFile.run(scope, row.thread, row.id, f.path, f.before, f.after, f.version);
+        finish.run(
+          "interrupted",
+          "Compared at next workspace open. " + review.coverage,
+          scope,
+          row.thread,
+          row.id,
+        );
+      })();
+    }
   }
   const end = db.transaction(
     (
@@ -91,27 +130,73 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     ]);
     active.set(job.id, id);
     return {
+      baseline(before: Snapshot) {
+        if (active.get(job.id) !== id) return;
+        db.run("INSERT INTO turnBaselines VALUES(?,?,?,?)", [
+          scope,
+          job.id,
+          id,
+          JSON.stringify({
+            files: [...before.files],
+            paths: [...before.paths],
+            incomplete: before.incomplete,
+          }),
+        ]);
+      },
       append(event: WireEvent) {
         if (active.get(job.id) === id) append(job.id, id, event);
       },
       finish(event: WireEvent, status: TurnSummary["status"], coverage: string, files: TurnChange[]) {
         if (active.get(job.id) !== id) return;
-        end(job.id, id, event, status, coverage, files);
+        db.transaction(() => {
+          end(job.id, id, event, status, coverage, files);
+          clearBaseline.run(scope, job.id, id);
+        })();
         active.delete(job.id);
       },
     };
   }
   function recover(state: State | null) {
-    if (!state) return state;
     for (const turn of pending.all(scope)) {
-      const thread = state.threads.find((t) => t.id === turn.thread);
-      if (!thread || turn.status === "running") continue;
+      state ??= {
+        threads: [],
+        current: turn.thread,
+        installed: [],
+        theme: "midnight",
+        fontSize: 13,
+        wordWrap: false,
+      };
+      let thread = state.threads.find((t) => t.id === turn.thread);
+      if (!thread) {
+        thread = {
+          id: turn.thread,
+          provider: turn.provider,
+          access: "read-only",
+          model: "",
+          title: turn.userText.slice(0, 50) || "Recovered thread",
+          messages: [],
+          tabs: [],
+          active: "",
+          pinned: false,
+          settled: false,
+          updated: turn.started,
+          createdAt: turn.started,
+          draft: "",
+        };
+        state.threads.unshift(thread);
+      }
+      const steps = new Map<string, NonNullable<Message["steps"]>[number]>();
+      let usage: Message["usage"],
+        finishedAt = turn.started;
       let text = "",
         error = "",
         cursor = 0;
       for (;;) {
         const page = turnEvents(turn.thread, turn.id, cursor);
-        for (const { event, sequence } of page) {
+        for (const { event, sequence, time } of page) {
+          finishedAt = time;
+          if (event.type === "tool") steps.set(event.value.id, event.value);
+          if (event.type === "usage") usage = event.value;
           cursor = sequence;
           if (event.type === "text") text += event.value;
           if (event.type === "error") error = event.value;
@@ -122,19 +207,33 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       const user = messages.find((m) => m.turnId === turn.id && m.role === "user");
       if (!user) {
         messages.push({ role: "user", turnId: turn.id, text: turn.userText });
-        if (thread.draft === turn.userText) thread.draft = "";
+        if (thread.draft === turn.userText) {
+          thread.draft = "";
+          thread.attachments = [];
+        }
       }
       const reply = messages.find((m) => m.turnId === turn.id && m.role === "assistant");
       const response: Message = {
         role: "assistant",
         turnId: turn.id,
-        text: text || (error ? "" : "Completed without a text response."),
+        text:
+          text ||
+          (error || steps.size || turn.status === "running" ? "" : "Completed without a text response."),
+        steps: [...steps.values()].map((step) =>
+          step.status === "running" && turn.status !== "running"
+            ? { ...step, status: "interrupted" }
+            : step,
+        ),
+        usage,
+        createdAt: turn.started,
+        finishedAt: turn.status === "running" ? undefined : finishedAt,
       };
-      if (reply) reply.text = response.text;
-      else if (response.text) messages.push(response);
+      if (reply) Object.assign(reply, response);
+      else if (response.text || steps.size || turn.status === "running") messages.push(response);
       if (error && !messages.some((m) => m.turnId === turn.id && m.role === "error"))
         messages.push({ role: "error", turnId: turn.id, text: error });
-      if (turn.session && thread.provider === turn.provider) thread.sessionId = turn.session;
+      if (turn.session && thread.provider === turn.provider && thread.access === turn.access)
+        thread.sessionId = turn.session;
     }
     return state;
   }
@@ -146,7 +245,9 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         messages?.some(
           (m) =>
             m.turnId === turn.id &&
-            (turn.status === "completed" ? m.role === "assistant" && !!m.text : m.role === "error"),
+            (turn.status === "completed"
+              ? m.role === "assistant" && !!m.finishedAt
+              : m.role === "error"),
         )
       )
         saved.run(scope, turn.thread, turn.id);
@@ -154,10 +255,25 @@ export function history(db: Database, scope: string, workspace: Workspace) {
   }
   return {
     start,
+    activeTurns() {
+      return pending
+        .all(scope)
+        .filter((t) => t.status === "running")
+        .map(({ id, thread, provider, access, userText, started }) => ({
+          id,
+          thread,
+          provider,
+          access,
+          userText,
+          started,
+        }));
+    },
     recover,
+    recoverCheckpoints,
     acknowledge,
     turnEvents,
     close() {
+      closed = true;
       for (const [thread, id] of active)
         end(thread, id, interrupted, "interrupted", "No final checkpoint.", []);
       active.clear();

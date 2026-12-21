@@ -15,7 +15,10 @@ export function projectNavigation(
       // INSERT OR REPLACE on persist gives the last active project the largest rowid.
       // Exclude custom frontend keys (JSON arrays) before inspecting thread counts.
       const rows = db
-        .query<{ root: string; count: number;createdAt:number|null;updatedAt:number|null }, [string]>(
+        .query<
+          { root: string; count: number; createdAt: number | null; updatedAt: number | null },
+          [string]
+        >(
           `
         SELECT root, (SELECT count(*) FROM json_each(data, '$.threads')
           WHERE NOT json_extract(value, '$.settled')) AS count,
@@ -28,7 +31,12 @@ export function projectNavigation(
         .all(root);
       return rows
         .filter((row) => isAbsolute(row.root))
-        .map((row) => ({ ...row,createdAt:row.createdAt??undefined,updatedAt:row.updatedAt??undefined, name: basename(row.root) || row.root }));
+        .map((row) => ({
+          ...row,
+          createdAt: row.createdAt ?? undefined,
+          updatedAt: row.updatedAt ?? undefined,
+          name: basename(row.root) || row.root,
+        }));
     },
     async openRecent(folder: string, newThread: boolean) {
       if (

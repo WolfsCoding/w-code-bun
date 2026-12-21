@@ -67,6 +67,7 @@ test("recovers partial client writes exactly once and pages long streams", () =>
   })();
   turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
   expect(log.turnEvents(job.id, "turn-1")).toHaveLength(500);
+  log.acknowledge(state); // A partial response persisted after run completion must still replay.
   const thread = log.recover(log.recover(state))!.threads[0];
   expect(thread.messages.filter((m) => m.turnId === job.turnId)).toHaveLength(2);
   expect(thread.messages.at(-1)?.text).toBe("x".repeat(501));
@@ -102,4 +103,34 @@ test("checkpoints respect ignore rules, retain dirty baselines and reject stale 
   await Bun.write(join(cwd, path), "newer changes");
   await expect(log.restoreFile(job.id, "turn-1", path)).rejects.toThrow("Conflict");
   expect((await workspace.read(path)).text).toBe("newer changes");
+});
+test("recovers a first turn before the first state write, including tool status without granting access", () => {
+  const log = history(db, project.root, workspace);
+  const turn = log.start({ ...job, access: "workspace-write" });
+  turn.append({ type: "session", value: "write-session" });
+  turn.append({ type: "tool", value: { id: "edit", name: "edit", status: "running" } });
+  turn.append({ type: "usage", value: { input: 4, output: 2 } });
+  expect(log.activeTurns()[0].id).toBe(job.turnId!);
+  log.close();
+  const recovered = log.recover(null)!.threads[0];
+  expect(recovered.access).toBe("read-only");
+  expect(recovered.sessionId).toBeUndefined();
+  expect(recovered.messages[1].steps?.[0].status).toBe("interrupted");
+  expect(recovered.messages[1].usage?.output).toBe(2);
+});
+test("rebuilds the review from a durable baseline after a workspace crash", async () => {
+  const cwd = project.root;
+  expect(Bun.spawnSync(["git", "init", "-q"], { cwd }).exitCode).toBe(0);
+  const log = history(db, cwd, workspace);
+  const turn = log.start({ ...job, access: "workspace-write" });
+  const before = await snapshot(cwd, workspace, new AbortController().signal);
+  turn.baseline(before!);
+  await Bun.write(join(cwd, "src/search.ts"), "partial edit");
+  db.close();
+  db = new Database(project.database);
+  const reopened = history(db, cwd, workspace);
+  await reopened.recoverCheckpoints(cwd);
+  expect(reopened.turnChanges(job.id, job.turnId!)[0].after).toBe("partial edit");
+  expect(reopened.turns(job.id)[0].coverage).toContain("next workspace open");
+  expect(db.query("SELECT * FROM turnBaselines").all()).toHaveLength(0);
 });

@@ -53,7 +53,6 @@ import type { PullLink, PullRef } from "../../packages/pulls/model";
 
 type BufferState = { text: string; saved: string; version: string };
 
-
 function Workbench({ info: initialInfo }: { info: Info }) {
   const [providers, detected] = useState(initialInfo.providers);
   const info = providers === initialInfo.providers ? initialInfo : { ...initialInfo, providers };
@@ -171,7 +170,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     change({ current: id });
     view("Threads");
   }
-  function create(fork = false, source = t, through?:number) {
+  function create(fork = false, source = t, through?: number) {
     const next = createThread(source.provider, fork ? source : undefined);
     if (fork && through !== undefined) next.messages = next.messages.slice(0, through + 1);
     if (!fork) {
@@ -406,15 +405,27 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       report(e);
     }
   }
-  const { status, requests, send, respond } = useChatRuns(state, set, patch, refresh, report, (id,title,failed) => {
-        const message = title + (failed ? " failed" : " finished");
-        const current = activeThread.current;
-        if (document.hasFocus()) {
-          if (current.preferences.notifications && current.id !== id) notify(message);
-        } else {
-          try { threadAlert(current.preferences,message,id,()=>select(id)) } catch(error){report(error)}
+  const { status, requests, send, respond } = useChatRuns(
+    state,
+    set,
+    patch,
+    refresh,
+    report,
+    (id, title, failed) => {
+      const message = title + (failed ? " failed" : " finished");
+      const current = activeThread.current;
+      if (document.hasFocus()) {
+        if (current.preferences.notifications && current.id !== id) notify(message);
+      } else {
+        try {
+          threadAlert(current.preferences, message, id, () => select(id));
+        } catch (error) {
+          report(error);
         }
-      });
+      }
+    },
+    info.activeTurns,
+  );
   function confirmAction(ask: boolean, title: string, action: () => void) {
     if (ask)
       show({
@@ -517,7 +528,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const { chooseProject } = projects;
   const history = useThreadHistory(state.threads, t.id, select);
   const tools: NavigationTools = {
-    terminal: terminal.profiles.length ? {run:terminal.toggle, active:terminal.drawer.open} : undefined,
+    terminal: terminal.profiles.length
+      ? { run: terminal.toggle, active: terminal.drawer.open }
+      : undefined,
     connect: () => view("W Connect"),
     usage: {
       run: () =>
@@ -552,7 +565,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     toggleLeft,
     toggleRight,
     create: () => create(),
-    editor: file ? { save, close: () => closeTab(active,t.activeGroup ?? "main"), run: runEditorAction } : undefined,
+    editor: file
+      ? { save, close: () => closeTab(active, t.activeGroup ?? "main"), run: runEditorAction }
+      : undefined,
     shortcuts: () =>
       show({ title: "Keyboard shortcuts", items: menuActions.filter((action) => action[2]) }),
   });
@@ -636,9 +651,22 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         e.stopPropagation();
         shortcuts[id]();
       } else if (!e.altKey) {
-        const run = e.shiftKey ? ({p:commands,o:()=>create()} as Record<string,()=>void>)[rawKey] :
-          ({k:commands,o:chooseProject, "[":history.back, "]":history.forward, u:tools.usage?.run} as Record<string,(()=>void)|undefined>)[rawKey];
-        if (run) { e.preventDefault(); e.stopPropagation();run(); }
+        const run = e.shiftKey
+          ? ({ p: commands, o: () => create() } as Record<string, () => void>)[rawKey]
+          : (
+              {
+                k: commands,
+                o: chooseProject,
+                "[": history.back,
+                "]": history.forward,
+                u: tools.usage?.run,
+              } as Record<string, (() => void) | undefined>
+            )[rawKey];
+        if (run) {
+          e.preventDefault();
+          e.stopPropagation();
+          run();
+        }
       }
     }
     window.addEventListener("keydown", keys, true);
@@ -737,7 +765,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         {right && !pullsOpen && panel !== "Issues" && (
           <>
             {!fullChat && divider(1)}
-            <aside className={fullChat ? "pane right full-chat" : "pane right"} style={fullChat ? undefined : { width: widths[1] }}>
+            <aside
+              className={fullChat ? "pane right full-chat" : "pane right"}
+              style={fullChat ? undefined : { width: widths[1] }}
+            >
               {panel === "Threads" ? (
                 <Chat
                   key={t.id}
@@ -750,7 +781,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   menu={threadMenu}
                   menuOpen={menuOpen}
                   cancel={() => call("cancel", t.id).catch(report)}
-                  fork={(through) => create(true,t,through)}
+                  fork={(through) => create(true, t, through)}
                   openParent={() => select(t.parent!)}
                 />
               ) : null}

@@ -89,6 +89,7 @@ export function startHost(options: HostOptions) {
     return { thread, text };
   }
   const journal = history(db, stateKey, workspace);
+  const recovered = journal.recoverCheckpoints(root);
   const replies = new Map<string, ReturnType<typeof createReplies>>();
   const jobs = new Map<string, AbortController>();
   const connections =
@@ -125,6 +126,7 @@ export function startHost(options: HostOptions) {
     async init() {
       const startThread = newThread;
       newThread = false;
+      await recovered;
       const providers = await availableProviders();
       const state = journal.recover(JSON.parse(load.get(stateKey)?.data ?? "null"));
       return {
@@ -138,6 +140,7 @@ export function startHost(options: HostOptions) {
         terminalProfiles: options.terminal ? profiles : [],
         windows: !!options.windows,
         state,
+        activeTurns: journal.activeTurns(),
         worktreeDraft: state ? undefined : pendingDraft,
       };
     },
@@ -241,20 +244,33 @@ export function startHost(options: HostOptions) {
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
         const send = (event: WireEvent) => {
-          if (!closed) controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+          if (!closed) {
+            try {
+              controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
+            } catch {
+              closed = true;
+            }
+          }
         };
-        const emit = (event: WireEvent) => { turn.append(event);send(event); };
-        const channel=createReplies(job.signal,emit);
-        replies.set(id,channel);
+        const emit = (event: WireEvent) => {
+          turn.append(event);
+          send(event);
+        };
+        const channel = createReplies(job.signal, emit);
+        replies.set(id, channel);
         const capture = () => snapshot(root, workspace, job.signal).catch(() => null);
         async function execute() {
+          await recovered;
           const before = access === "workspace-write" ? await capture() : null;
           let result: WireEvent = { type: "end", value: "" };
           try {
             job.signal.throwIfAborted();
+            if (before) turn.baseline(before);
             await (options.run ?? runAgent)(
               {
-                cwd: root, ask: channel.ask, images:body.images,
+                cwd: root,
+                ask: channel.ask,
+                images: body.images,
                 provider,
                 prompt,
                 access,
@@ -269,7 +285,9 @@ export function startHost(options: HostOptions) {
             result = { type: "error", value: e instanceof Error ? e.message : String(e) };
           }
           channel.close();
-          const after = before ? await snapshot(root, workspace, AbortSignal.timeout(4500)).catch(()=>null) : null;
+          const after = before
+            ? await snapshot(root, workspace, AbortSignal.timeout(4500)).catch(() => null)
+            : null;
           const review =
             before && after
               ? changes(before, after)
@@ -300,7 +318,7 @@ export function startHost(options: HostOptions) {
       },
       cancel() {
         closed = true;
-        job.abort();
+        // The stream is a subscriber. Only the stop RPC or host shutdown cancels a provider.
       },
     });
     return new Response(stream, {

@@ -103,11 +103,17 @@ test("only the bundled desktop can list and activate saved local projects", asyn
     expect((await (await api("init", [], desktop)).json()).newThread).toBeFalse();
     const info = (await (await api("init")).json()) as Info;
     info.state!.threads[0].settled = true;
-    info.state!.threads[0].createdAt=1;
+    info.state!.threads[0].createdAt = 1;
     await api("persist", [info.state]);
     await api("persist", [info.state], custom);
     expect(await (await api("recentProjects", [], desktop)).json()).toEqual([
-      { name: "orbit", root, count: 4,createdAt:1,updatedAt:Math.max(...info.state!.threads.map(t=>t.updated)) },
+      {
+        name: "orbit",
+        root,
+        count: 4,
+        createdAt: 1,
+        updatedAt: Math.max(...info.state!.threads.map((t) => t.updated)),
+      },
     ]);
     for (const target of [host, custom]) {
       expect(await (await api("recentProjects", [], target)).json()).toEqual([]);
@@ -137,4 +143,35 @@ test("manifest accepts a prompt only and strips extraneous keys", async () => {
   expect(ext.id).toBe("local.explain");
   expect(ext).not.toHaveProperty("exec");
   expect(() => parseExtension('{"kind":"script"}')).toThrow();
+});
+test("a detached browser does not stop a turn, explicit stop captures its writes", async () => {
+  const cwd = project.root;
+  expect(Bun.spawnSync(["git", "init", "-q"], { cwd }).exitCode).toBe(0);
+  const path = "src/search.ts";
+  const original = await Bun.file(resolve(cwd, path)).text();
+  const run = await api("run", {
+    id: "detach",
+    turnId: "write",
+    provider: "codex",
+    access: "workspace-write",
+    prompt: "stop",
+    userText: "change",
+  });
+  const reader = run.body!.getReader();
+  await reader.read();
+  await reader.cancel();
+  await Bun.write(resolve(cwd, path), "Stopped change");
+  const info: Info = await (await api("init")).json();
+  expect(info.activeTurns?.map((t) => t.id)).toEqual(["write"]);
+  expect(await (await api("cancel", ["detach"])).json()).toBeTrue();
+  for (let i = 0; i < 100; i++) {
+    const [turn] = await (await api("turns", ["detach"])).json();
+    if (turn.status !== "running") break;
+    await Bun.sleep(20);
+  }
+  const [change] = await (await api("turnChanges", ["detach", "write"])).json();
+  expect(change.before).toBe(original);
+  expect(change.after).toBe("Stopped change");
+  expect((await api("restoreFile", ["detach", "write", path])).ok).toBeTrue();
+  expect(await Bun.file(resolve(cwd, path)).text()).toBe(original);
 });

@@ -256,6 +256,9 @@ try {
   await txt("Names and tags").click();
   await txt("Submit answers").click();
   await txt("Approval required · Edit").waitFor();
+  await page.reload();
+  await txt("Approval required · Edit").waitFor();
+  assert.equal(calls.length, 5, "Reload must not run a second provider");
   await capture("approval");
   await txt("Allow once").click();
   await txt("1 file changed").waitFor();

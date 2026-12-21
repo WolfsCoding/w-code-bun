@@ -1,14 +1,14 @@
 import type { Workspace } from "../workspace";
 import type { TurnChange } from "../protocol";
 
-type Snapshot = {
+export type Snapshot = {
   files: Map<string, { text: string; version: string }>;
   paths: Set<string>;
   incomplete: boolean;
 };
 
 // Use the project's Git ignore rules without creating objects, altering its index or touching refs.
-// Only bounded text changes are retained. The complete baseline lives in memory for the turn.
+// Only bounded text changes are retained. The journal retains the baseline until the after-snapshot commits.
 export async function snapshot(
   root: string,
   workspace: Workspace,

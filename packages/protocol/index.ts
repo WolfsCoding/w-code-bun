@@ -105,7 +105,13 @@ export type ExplorerOperation =
   | { kind: "rename"; path: string; to: string; directory: boolean }
   | { kind: "delete"; path: string; directory: boolean };
 export type Match = { path: string; line: number; text: string };
-export type RecentProject = { root: string; name: string; count: number;createdAt?:number;updatedAt?:number };
+export type RecentProject = {
+  root: string;
+  name: string;
+  count: number;
+  createdAt?: number;
+  updatedAt?: number;
+};
 export type Worktree = {
   status: "Clean" | "Modified" | "Missing" | "Locked" | "Unavailable";
   link?: "From this thread" | "Source checkout";
@@ -130,7 +136,11 @@ export type WorktreeRequest =
       commit: string;
       context?: WorktreeCatalog["context"];
     };
+export type ActiveTurn = Pick<TurnSummary, "id" | "access" | "provider" | "userText" | "started"> & {
+  thread: string;
+};
 export type Info = {
+  activeTurns?: ActiveTurn[];
   worktrees?: boolean;
   worktreeDraft?: string;
   terminalProfiles?: import("./terminal").TerminalProfile[];

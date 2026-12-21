@@ -50,7 +50,21 @@ export async function call<M extends keyof Methods>(
 ): Promise<ReturnType<Methods[M]>> {
   return (await post(name, args)).json();
 }
-export async function run(job: Job, emit: (event: WireEvent) => void) {
+export async function run(job: Job, emit: (event: WireEvent) => void, reconnect = false) {
+  // A reload subscribes to an existing turn by sequence. Never submit the prompt twice.
+  if (reconnect && job.turnId) {
+    let cursor = 0;
+    for (;;) {
+      const events = await call("turnEvents", job.id, job.turnId, cursor);
+      for (const { event, sequence } of events) {
+        if (event.type === "end") return;
+        if (event.type === "error") throw Error(event.value);
+        emit(event);
+        cursor = sequence;
+      }
+      if (events.length < 500) await new Promise((resolve) => setTimeout(resolve, 300));
+    }
+  }
   const response = await post("run", job);
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";

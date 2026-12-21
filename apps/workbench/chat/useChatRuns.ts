@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
-import type { Thread, State, FollowUp, Message } from "../../../packages/protocol";
+import type { Thread, State, FollowUp, Message, ActiveTurn } from "../../../packages/protocol";
 import { call, run } from "../api";
 import { promptFor, titleSeed, createThread } from "../state";
 
@@ -26,7 +26,8 @@ export function useChatRuns(
   patch: Patch,
   refresh: () => void,
   report: (error: unknown) => void,
-  onFinish: (id:string,title:string,failed:boolean)=>void,
+  onFinish: (id: string, title: string, failed: boolean) => void,
+  running: ActiveTurn[] = [],
 ) {
   const [status, activity] = useState<Record<string, string>>({});
   const [requests, updateRequests] = useState<Record<string, AgentRequest[]>>({});
@@ -36,13 +37,19 @@ export function useChatRuns(
   function working(id: string, text: string) {
     activity((prev) => ({ ...prev, [id]: text }));
   }
-  async function launch(thread: Thread, draft: FollowUp, queued = false) {
+  useEffect(() => {
+    for (const turn of running) {
+      const thread = state.threads.find((t) => t.id === turn.thread);
+      if (thread) void launch(thread, { id: turn.id, text: turn.userText }, false, turn);
+    }
+  }, []);
+  async function launch(thread: Thread, draft: FollowUp, queued = false, resume?: ActiveTurn) {
     const { id, provider, model, effort } = thread;
-    if (active.current.has(id) || thread.settled) return;
-    const turnId = crypto.randomUUID();
-    const access = draft.plan ? "read-only" : thread.access;
+    if (active.current.has(id) || (thread.settled && !resume)) return;
+    const turnId = resume?.id ?? crypto.randomUUID();
+    const access = resume?.access ?? (draft.plan ? "read-only" : thread.access);
     const sessionId = access === thread.access ? thread.sessionId : undefined;
-    const now = Date.now();
+    const now = resume?.started ?? Date.now();
     const user: Message = {
       role: "user",
       text: draft.text,
@@ -54,18 +61,30 @@ export function useChatRuns(
     const assistant: Message = { role: "assistant", text: "", turnId, createdAt: now };
     active.current.add(id);
     working(id, "Starting…");
-    patch(
-      (t) => ({
-        ...(queued
-          ? { queueHeld: false, queue: t.queue?.filter((item) => item.id !== draft.id) }
-          : { draft: "", attachments: [] }),
-        title: t.title === "New thread" ? titleSeed(user.text) : t.title,
-        updated: now, unread:false, snoozedUntil:undefined,
-        messages: [...t.messages, user, assistant],
-        sessionId,
-      }),
-      id,
-    );
+    if (resume)
+      patch(
+        (t) => ({
+          messages: t.messages.map((m) =>
+            m.turnId === turnId && m.role === "assistant" ? assistant : m,
+          ),
+        }),
+        id,
+      );
+    else
+      patch(
+        (t) => ({
+          ...(queued
+            ? { queueHeld: false, queue: t.queue?.filter((item) => item.id !== draft.id) }
+            : { draft: "", attachments: [] }),
+          title: t.title === "New thread" ? titleSeed(user.text) : t.title,
+          updated: now,
+          unread: false,
+          snoozedUntil: undefined,
+          messages: [...t.messages, user, assistant],
+          sessionId,
+        }),
+        id,
+      );
     function reply(update: (message: Message) => Message) {
       patch(
         (t) => ({
@@ -92,7 +111,11 @@ export function useChatRuns(
           images: draft.attachments?.flatMap((a) => (a.image ? [a.image] : [])),
         },
         (event) => {
-          if (event.type === "session" && access === thread.access)
+          if (
+            event.type === "session" &&
+            access === thread.access &&
+            (!resume || resume.provider === thread.provider)
+          )
             patch({ sessionId: event.value }, id);
           if (event.type === "status" && event.value !== "done")
             working(
@@ -128,8 +151,9 @@ export function useChatRuns(
             working(id, "Working…");
           }
         },
+        !!resume,
       );
-      if (access === "read-only" && thread.access === "read-only") advance.current.add(id);
+      if (!resume && access === "read-only" && thread.access === "read-only") advance.current.add(id);
     } catch (e) {
       failure = e instanceof Error ? e.message : String(e);
     } finally {
@@ -157,8 +181,11 @@ export function useChatRuns(
       );
       active.current.delete(id);
       updateRequests((prev) => ({ ...prev, [id]: [] }));
-      set(s=>({...s,threads:s.threads.map(t=>t.id===id?{...t,unread:s.current!==id}:t)}));
-      onFinish(id,thread.title,!!failure);
+      set((s) => ({
+        ...s,
+        threads: s.threads.map((t) => (t.id === id ? { ...t, unread: s.current !== id } : t)),
+      }));
+      onFinish(id, thread.title, !!failure);
       working(id, "");
       refresh();
     }
