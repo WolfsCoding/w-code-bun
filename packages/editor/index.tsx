@@ -398,12 +398,11 @@ function EditorView(props: EditorProps & { session: FindSession }) {
           // Preview in the rendered layer only, leaving the input untouched.
           setLinePreview(next);
           setPending("location");
+          // Like W Code, an invalid or empty value only drops the marker.
+          // The view returns to its origin on cancel.
           return () => {
             setLinePreview(undefined);
             setPending(null);
-            if (input.current !== node || buffer.text !== text) return;
-            node.scrollTo(scrollLeft, scrollTop);
-            measure();
           };
         },
         submit(value) {
