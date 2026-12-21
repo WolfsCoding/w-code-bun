@@ -15,7 +15,15 @@ import type { Worktree, WorktreeCatalog, WorktreeRequest } from "../../packages/
 import { call } from "./api";
 import "./worktrees.css";
 
-export function Worktrees({ desktop, close }: { desktop: boolean; close: () => void }) {
+export function Worktrees({
+  desktop,
+  thread,
+  close,
+}: {
+  desktop: boolean;
+  thread: string;
+  close: () => void;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [catalog, setCatalog] = useState<WorktreeCatalog>();
@@ -26,14 +34,16 @@ export function Worktrees({ desktop, close }: { desktop: boolean; close: () => v
   const [creating, create] = useState(false);
   const [branch, setBranch] = useState("");
   const [base, setBase] = useState("");
+  const [copyContext, setCopyContext] = useState(false);
   const selectedBase = catalog?.bases.find((item) => item.ref === base);
   const destination = desktop ? "window" : "tab";
 
   async function refresh() {
+    setCopyContext(false);
     setBusy("Loading worktrees…");
     setError("");
     try {
-      const data = await call("worktrees");
+      const data = await call("worktrees", thread);
       setCatalog(data);
       const current = data.trees.find((tree) => tree.current);
       const fallback = data.bases.find((item) => item.ref === current?.branch) ?? data.bases[0];
@@ -87,11 +97,15 @@ export function Worktrees({ desktop, close }: { desktop: boolean; close: () => v
   }
 
   function switchMode(value: boolean) {
+    setCopyContext(false);
     setError("");
     create(value);
   }
   const filtered = (catalog?.trees ?? []).filter((tree) =>
-    (tree.branch + " " + tree.path + " " + tree.head).toLowerCase().includes(query.trim().toLowerCase()),
+    [tree.branch, tree.path, tree.head, tree.status, tree.link]
+      .join(" ")
+      .toLowerCase()
+      .includes(query.trim().toLowerCase()),
   );
   const choices = filtered.filter((tree) => !tree.unavailable && !tree.current);
   const canCreate = !!catalog?.bases.length;
@@ -137,7 +151,12 @@ export function Worktrees({ desktop, close }: { desktop: boolean; close: () => v
             onSubmit={(event) => {
               event.preventDefault();
               if (selectedBase && branch.trim())
-                void launch({ kind: "create", branch: branch.trim(), ...selectedBase });
+                void launch({
+                  kind: "create",
+                  branch: branch.trim(),
+                  ...selectedBase,
+                  context: copyContext ? catalog?.context : undefined,
+                });
             }}
           >
             <label>
@@ -179,6 +198,24 @@ export function Worktrees({ desktop, close }: { desktop: boolean; close: () => v
               </div>
             </label>
             <small>Opens a fresh thread in a new {destination}. Uncommitted changes stay here.</small>
+            {catalog?.context && (
+              <section className="wt-context">
+                <strong>Last request in this thread</strong>
+                <p>{catalog.context.text}</p>
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={copyContext}
+                    disabled={!!busy}
+                    onChange={(event) => setCopyContext(event.target.checked)}
+                  />
+                  Copy this request to a local draft
+                </label>
+                <small>
+                  Check for secrets first. The read-only draft stays local until you send it.
+                </small>
+              </section>
+            )}
             <div className="row wt-actions">
               <button type="button" disabled={!!busy} onClick={() => switchMode(false)}>
                 Cancel
@@ -242,17 +279,20 @@ export function Worktrees({ desktop, close }: { desktop: boolean; close: () => v
                   >
                     {tree.current ? <Check /> : <GitBranch />}
                     <span className="clip">{tree.branch || "Detached HEAD"}</span>
-                    {tree.locked && <LockKeyhole aria-label="Locked" />}
-                    <small className="clip fill">{tree.path.split(/[\\/]/).pop()}</small>
+                    <small className="clip fill">{tree.link ?? tree.path.split(/[\\/]/).pop()}</small>
+                    <small className="wt-status" data-status={tree.status}>
+                      {tree.locked && <LockKeyhole aria-hidden="true" />}
+                      {tree.status}
+                    </small>
                     {tree.current ? (
                       <small>Current</small>
-                    ) : tree.unavailable ? (
-                      <small>Unavailable</small>
                     ) : (
-                      <>
-                        <code>{tree.head.slice(0, 8)}</code>
-                        <ArrowUpRight />
-                      </>
+                      !tree.unavailable && (
+                        <>
+                          <code>{tree.head.slice(0, 8)}</code>
+                          <ArrowUpRight />
+                        </>
+                      )
                     )}
                   </button>
                 );

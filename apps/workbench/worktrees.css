@@ -138,3 +138,36 @@
 .worktrees[data-creating="true"] p {
   margin: 12px 6px;
 }
+.worktrees .wt-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.worktrees .wt-status[data-status="Modified"] {
+  color: var(--blue);
+}
+.worktrees .wt-status[data-status="Clean"] {
+  color: var(--positive);
+}
+.worktrees .wt-context {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--edge);
+}
+.worktrees[data-creating="true"] .wt-context p {
+  margin: 6px 0 10px;
+  max-height: 18vh;
+  overflow: auto;
+  color: var(--fg);
+}
+.worktrees .wt-context label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 4px;
+  cursor: pointer;
+}
+.worktrees .wt-context input {
+  margin: 0;
+  accent-color: var(--button);
+}

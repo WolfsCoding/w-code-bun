@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdir, realpath } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, normalize, relative } from "node:path";
-import type { WorktreeCatalog, WorktreeRequest } from "../protocol";
+import type { Worktree, WorktreeCatalog, WorktreeRequest } from "../protocol";
 
 const execute = promisify(execFile);
 const same = (left: string, right: string) => relative(left, right) === "";
@@ -56,26 +56,49 @@ async function checkouts(root: string) {
   return records
     .split("\0\0")
     .filter(Boolean)
-    .map((record) => {
+    .map((record): Worktree => {
       const fields = record.split("\0");
       const field = (name: string) =>
         fields.find((item) => item.startsWith(name + " "))?.slice(name.length + 1);
       const path = normalize(field("worktree") ?? "");
       const head = field("HEAD") ?? "";
+      const missing = fields.some((item) => /^prunable( |$)/.test(item));
       return {
         path,
         head,
         branch: field("branch")?.replace(/^refs\/heads\//, "") ?? "",
         current: same(path, root),
         locked: fields.some((item) => /^locked( |$)/.test(item)),
-        unavailable: !isAbsolute(path) || fields.some((item) => /^(prunable|bare)( |$)/.test(item)),
+        unavailable: !isAbsolute(path) || missing || fields.includes("bare"),
+        status: missing ? "Missing" : "Unavailable",
       };
     });
 }
 
 export async function worktrees(root: string): Promise<WorktreeCatalog> {
-  await repository(root);
-  return catalog(root);
+  const common = await repository(root);
+  const result = await catalog(root);
+  // Match W Code's manage() and isDirty(). Limit Git processes on projects with many checkouts.
+  const queue = result.trees.filter((tree) => !tree.unavailable);
+  async function inspect() {
+    for (let tree = queue.pop(); tree; tree = queue.pop()) {
+      try {
+        if (!tree.current && !same(await repository(tree.path), common)) {
+          tree.unavailable = true;
+          continue;
+        }
+        tree.status = tree.locked
+          ? "Locked"
+          : (await git(tree.path, "status", "--porcelain", "-z", "--untracked-files=normal"))
+            ? "Modified"
+            : "Clean";
+      } catch {
+        tree.unavailable = true;
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, queue.length) }, inspect));
+  return result;
 }
 
 async function catalog(root: string): Promise<WorktreeCatalog> {

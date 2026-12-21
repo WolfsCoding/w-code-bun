@@ -8,7 +8,12 @@ The desktop opens or activates a window. The web launcher opens a tab and keeps 
 
 ## Integration and verification
 
-- `Info.worktrees` gates the UI. `worktrees()` returns checkouts and local branch tips. `openWorktree` accepts an existing checkout path or a new branch, local base ref and matching commit. Desktop returns an empty object. The web host returns a private URL. Keep the desktop callback restricted to bundled assets.
+The picker follows W Code's `extension.ts` worktree menu and `project.ts` status check. **Modified** includes staged, unstaged and untracked files. Ignored files and unsaved editor buffers do not count. Missing, locked or unavailable checkouts have separate labels. Refresh rescans the checkouts.
+
+**Copy this request to a local draft** is off by default. When available, review the entire displayed request for secrets before opting in. Only the last saved user request is eligible. The host excludes long or non-prose messages, known session IDs and common credential patterns. These checks cannot identify every secret in ordinary prose. A fresh read-only thread opens with the reviewed text unsent. The source conversation and its files stay unchanged. Look for **From this thread** in the source picker or **Source checkout** in the new checkout.
+
+- `Info.worktrees` gates the UI. `worktrees(thread?)` returns checkout status, local branch tips, link labels and an optional context preview for the current thread. Only `openWorktree({kind: "create", branch, ref, commit, context?})` can carry the returned `{thread, text}` pair. The host verifies it again against the saved source before creating a checkout. Existing-checkout opens accept only a path. Desktop returns an empty object. The web host returns a private URL. Keep the desktop callback restricted to bundled assets.
+- SQLite stores the local checkout relationship and a temporary draft. The new host supplies only the text in `Info.worktreeDraft` when no saved project exists. Its first project save clears the temporary copy in the same transaction. No provider session, history, permissions, credentials, editor state or attachments are imported from the source project.
 - Each host uses its canonical root as the project state key and provider working directory. Retain the custom frontend key, window close handler, and the per-root host callback when merging navigation, terminal and persistence changes.
 - Run `bun run check`, `bun test`, `bun run build:web`, then `bun scripts/worktrees.integration.ts` with an optional screenshot directory. The browser test uses disposable repositories and no provider calls.
 

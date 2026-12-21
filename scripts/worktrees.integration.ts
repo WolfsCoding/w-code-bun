@@ -12,6 +12,7 @@ const host = startWebWorkbench({ ...project, assets: resolve("dist") });
 const browser = await chromium.launch();
 try {
   const context = await browser.newContext({ viewport: { width: 1550, height: 824 } });
+  await Bun.write(join(project.profile, "Activity feed", "notes.md"), "Local design notes");
   context.setDefaultTimeout(7500);
   const errors: string[] = [];
   context.on("page", (p) => p.on("pageerror", (e) => errors.push(e.message)));
@@ -26,6 +27,17 @@ try {
   await page.keyboard.press("Control+Shift+l");
   const search = page.getByRole("combobox", { name: "Search worktrees" });
   await page.getByText("feature/activity-feed", { exact: true }).waitFor();
+  for (const [branch, status] of [
+    ["main", "Clean"],
+    ["activity-feed", "Modified"],
+    ["search-index", "Locked"],
+  ]) {
+    await page
+      .locator(".wt-tree")
+      .filter({ hasText: branch })
+      .getByText(status, { exact: true })
+      .waitFor();
+  }
   await page.evaluate(() => document.fonts.ready);
   await screenshot("worktrees");
   await search.fill("activity");
@@ -34,6 +46,9 @@ try {
   await search.press("Enter");
   await page.getByLabel("Base branch").selectOption("release");
   await page.getByLabel("New branch", { exact: true }).fill("w/tag-filter");
+  const copy = page.getByLabel("Copy this request to a local draft");
+  assert.equal(await copy.isChecked(), false);
+  await copy.check();
   await screenshot("create-worktree");
   await page.keyboard.press("Escape");
   await search.waitFor();
@@ -42,6 +57,11 @@ try {
   await page.keyboard.press("Control+p");
   await page.getByText("Manage Worktrees", { exact: false }).first().click();
   await page.locator(".wt-new").click();
+  assert.equal(await copy.isChecked(), false);
+  await copy.check();
+  await page.getByTitle("Refresh worktrees").click();
+  await page.locator(".wt-context input:enabled:not(:checked)").waitFor();
+  await copy.check();
   await page.getByLabel("Base branch").selectOption("release");
   await page.getByLabel("New branch", { exact: true }).fill("w/tag-filter");
   const [fresh] = await Promise.all([
@@ -52,12 +72,26 @@ try {
   assert.equal(await fresh.evaluate(() => window.opener), null);
   assert.notEqual(new URL(page.url()).origin, new URL(fresh.url()).origin);
   assert.equal(await fresh.getByText("Improve project search", { exact: true }).count(), 0);
+  assert.equal(
+    await fresh.getByLabel("Message agent").inputValue(),
+    "What happens when the query is empty?",
+  );
+  await fresh.getByText("Read only", { exact: true }).waitFor();
+  await fresh.getByTitle("Manage Worktrees (Ctrl+Shift+L)").click();
+  await fresh.getByText("Source checkout", { exact: true }).waitFor();
+  await fresh.keyboard.press("Escape");
+  await fresh.getByLabel("Message agent").fill("");
+  await fresh.waitForResponse((response) => response.url().endsWith("/api/persist"));
+  await fresh.reload();
+  assert.equal(await fresh.getByLabel("Message agent").inputValue(), "");
   assert.equal(project.git("branch", "--show-current"), "main");
   await page.getByTitle("Manage Worktrees (Ctrl+Shift+L)").click();
+  await page.getByText("From this thread", { exact: true }).waitFor();
+  await screenshot("linked-worktree");
   await search.fill("activity");
   await page.getByText("feature/activity-feed", { exact: true }).waitFor();
   const [existing] = await Promise.all([context.waitForEvent("page"), search.press("Enter")]);
-  await existing.locator("footer").getByText("feature/activity-feed", { exact: true }).waitFor();
+  await existing.locator("footer").getByText("feature/activity-feed · 1", { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log(
     "Verified worktree picker, keyboard navigation, branch selection, creation and opening existing checkouts in isolated browser tabs.",

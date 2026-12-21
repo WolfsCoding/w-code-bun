@@ -51,6 +51,36 @@ export function startHost(options: HostOptions) {
   db.run("CREATE TABLE IF NOT EXISTS projects(root TEXT PRIMARY KEY, data TEXT NOT NULL)");
   const load = db.query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?");
   const save = db.query("INSERT OR REPLACE INTO projects VALUES (?,?)");
+  db.run(
+    "CREATE TABLE IF NOT EXISTS worktreeLinks(root TEXT PRIMARY KEY, source TEXT NOT NULL, thread TEXT NOT NULL, draft TEXT)",
+  );
+  const worktreeOrigin = db.query<{ source: string; draft: string | null }, [string]>(
+    "SELECT source,draft FROM worktreeLinks WHERE root=?",
+  );
+  const linkedCheckouts = db.query<{ root: string }, [string, string]>(
+    "SELECT root FROM worktreeLinks WHERE source=? AND thread=?",
+  );
+  let pendingDraft = openWorktree ? (worktreeOrigin.get(root)?.draft ?? undefined) : undefined;
+  // Only offer the last saved user request. Never serialize a thread, title, provider output,
+  // draft, attachment, or recovery data. Restrict eligible requests to short, plain prose.
+  function worktreeContext(thread?: string) {
+    if (!thread || typeof thread !== "string") return;
+    const state: State | null = JSON.parse(load.get(stateKey)?.data ?? "null");
+    if (!state || state.current !== thread) return;
+    const source = state.threads.find((item) => item.id === thread);
+    const text = source?.messages.findLast((message) => message.role === "user")?.text;
+    if (
+      !text ||
+      text.length > 500 ||
+      !/^[\p{L} ,.!?'’\-]+$/u.test(text) ||
+      /[\p{L}\-]{20}|password|passphrase|passcode|secret|token|key|auth|bearer|session|credential|cookie|login|private|mnemonic|seed phrase|one.time|pin\b/iu.test(
+        text,
+      ) ||
+      state.threads.some((item) => item.sessionId && text.includes(item.sessionId))
+    )
+      return;
+    return { thread, text };
+  }
   const journal = history(db, stateKey, workspace);
   const jobs = new Map<string, AbortController>();
   const connections =
@@ -73,23 +103,28 @@ export function startHost(options: HostOptions) {
       return args.length ? preferences.update(...args) : preferences.read();
     },
     async init() {
+      const providers = await availableProviders();
+      const state = journal.recover(JSON.parse(load.get(stateKey)?.data ?? "null"));
       return {
         preferences: preferences.read(),
         root,
         name: basename(root) || root,
-        providers: await availableProviders(),
+        providers,
         desktop: !!options.open,
         worktrees: !!openWorktree,
         terminalProfiles: options.terminal ? profiles : [],
         windows: !!options.windows,
-        state: journal.recover(JSON.parse(load.get(stateKey)?.data ?? "null")),
+        state,
+        worktreeDraft: state ? undefined : pendingDraft,
       };
     },
     async persist(state: State) {
       db.transaction(() => {
         save.run(stateKey, JSON.stringify(state));
+        if (pendingDraft) db.run("UPDATE worktreeLinks SET draft=NULL WHERE root=?", [root]);
         journal.acknowledge(state);
       })();
+      pendingDraft = undefined;
       return true;
     },
     async turns(thread) {
@@ -120,13 +155,33 @@ export function startHost(options: HostOptions) {
       return workspace.searchContents(options, search.signal);
     },
     git: () => workspace.git(),
-    async worktrees() {
+    async worktrees(thread) {
       if (!openWorktree) throw Error("Worktrees require the built-in workbench.");
-      return worktrees(root);
+      const catalog = await worktrees(root);
+      const source = worktreeOrigin.get(root)?.source;
+      const linked = new Set(linkedCheckouts.all(root, thread ?? "").map((row) => row.root));
+      for (const tree of catalog.trees) {
+        if (tree.path === source) tree.link = "Source checkout";
+        else if (linked.has(tree.path)) tree.link = "From this thread";
+      }
+      return { ...catalog, context: worktreeContext(thread) };
     },
     async openWorktree(request) {
       if (!openWorktree) throw Error("Worktrees require the built-in workbench.");
-      return openWorktree(await resolveWorktree(root, request));
+      const context = request.kind === "create" ? request.context : undefined;
+      const reviewed = context && worktreeContext(context.thread);
+      if (context !== undefined && (!reviewed || reviewed.text !== context.text))
+        throw Error("The request changed or is unavailable. Refresh and review the context again.");
+      const target = await resolveWorktree(root, request);
+      if (reviewed && !load.get(target)) {
+        db.run("INSERT INTO worktreeLinks(root,source,thread,draft) VALUES(?,?,?,?)", [
+          target,
+          root,
+          reviewed.thread,
+          reviewed.text,
+        ]);
+      }
+      return openWorktree(target);
     },
     diff: (p, scope, from) => workspace.diff(p, scope, from),
     gitAction: (action) => workspace.gitAction(action),
