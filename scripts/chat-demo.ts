@@ -2054,6 +2054,9 @@ try {
     const heading = (turns: string) => `Rewind “${outline}” by ${turns}?`;
     const removes =
       "This removes the selected turn and all later turns from the conversation and provider history. External actions and separate provider memory remain.";
+    // Shown instead when the provider has no message to resume its session at.
+    const restarts =
+      "This removes the selected turn and all later turns from the conversation. The next request starts a new provider session with up to 24,000 characters of the kept conversation. External actions and separate provider memory remain.";
     // The resume arguments of a request, by default the latest one.
     const resumeArgs = (request = rewindArgs.length) => {
       const args = rewindArgs[request - 1];
@@ -2307,7 +2310,7 @@ try {
     assert.deepEqual(await rewindButtons.allTextContents(), ["Cancel", "Rewind and Keep Files"]);
     assert.deepEqual(await rewindCopy(), [
       nextRelease,
-      removes,
+      restarts,
       "Files will stay as they are. The selected turn recorded no file changes to restore.",
     ]);
     await capture("rewind-keep-only");
@@ -2324,6 +2327,7 @@ try {
     await rewindSend(nextRelease);
     assert.deepEqual(resumeArgs(), ["--resume", "rewind-session"]);
     await openRewind(nextRelease, "Rewind Conversation", "one turn");
+    assert.equal((await rewindCopy())[1], restarts);
     await keepFiles.click();
     await rewindDialog.waitFor({ state: "detached" });
     await rewindSend(summarize);

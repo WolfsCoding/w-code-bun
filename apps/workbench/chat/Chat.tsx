@@ -26,11 +26,11 @@ import {
   Square,
   X,
 } from "lucide-react";
-import type { Info, Thread, Attachment } from "../../../packages/protocol";
+import type { Info, Thread, Attachment, WireEvent } from "../../../packages/protocol";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
 import { call } from "../api";
 import { ConfirmDialog, type Confirmation } from "../dialogs";
-import { keptSession, restorablePaths, rewindCopy, rewindTarget, rewound } from "./rewind";
+import { keptSession, restorablePaths, resumable, rewindCopy, rewindTarget, rewound } from "./rewind";
 import { Timeline } from "./Timeline";
 import { display, Logo, ModelPicker, names, Permissions, Queue, Request } from "./Controls";
 import {
@@ -112,6 +112,15 @@ export function Chat(props: ChatProps) {
       if (!target) throw Error("Only messages sent from this thread can be rewound.");
       const changes = await Promise.all(target.turns.map((id) => call("turnChanges", thread.id, id)));
       const files = restorablePaths(changes.flat());
+      const kept: WireEvent[] = [];
+      for (let after = 0; keptSession(thread) && target.kept?.status === "completed";) {
+        const page = await call("turnEvents", thread.id, target.kept.id, after);
+        for (const { event } of page)
+          if (event.type === "session" || event.type === "end") kept.push(event);
+        if (page.length < 500) break;
+        after = page.at(-1)!.sequence;
+      }
+      const resumes = resumable(thread, target.kept, kept);
       const apply = async (restoreFiles: boolean) => {
         working();
         const now = latest.current;
@@ -127,11 +136,11 @@ export function Chat(props: ChatProps) {
           if (restoreFiles) now.onFilesRestored?.([]);
           throw error;
         });
-        now.patch(rewound(now.thread, target, result, edit));
+        now.patch(rewound(now.thread, target, result, edit, resumes));
         if (restoreFiles) now.onFilesRestored?.(result.removed);
         warn("");
       };
-      const copy = rewindCopy(thread, target, edit, files.length, info.name);
+      const copy = rewindCopy(thread, target, edit, files.length, info.name, resumes);
       confirm({
         title: copy.title,
         description: copy.description,

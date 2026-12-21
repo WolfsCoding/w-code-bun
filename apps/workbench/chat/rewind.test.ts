@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { buildArgs } from "../../../packages/agents";
-import type { Thread, TurnChange, TurnSummary } from "../../../packages/protocol";
+import type { Thread, TurnChange, TurnSummary, WireEvent } from "../../../packages/protocol";
 import { createThread, promptFor } from "../state";
-import { restorablePaths, rewindCopy, rewindTarget, rewound, sentHere } from "./rewind";
+import { restorablePaths, resumable, rewindCopy, rewindTarget, rewound, sentHere } from "./rewind";
 
 const turn = (id: string, status: TurnSummary["status"] = "completed") =>
   ({ id, status }) as TurnSummary;
@@ -66,20 +66,20 @@ test("a fork offers rewind only on the messages it sent itself", () => {
 test("a Claude rewind resumes once at the kept message and keeps the draft", () => {
   const thread = conversation();
   const target = rewindTarget(thread, 3, turns)!;
-  const kept = { ...thread, ...rewound(thread, target, { resumeSessionAt: "head-1" }, false) };
+  const kept = { ...thread, ...rewound(thread, target, { resumeSessionAt: "head-1" }, false, true) };
   expect(kept.messages).toEqual(thread.messages.slice(0, 3));
   expect(kept.draft).toBe("Unsent");
   expect(args(kept, "Next").slice(-4)).toEqual(["--resume", "session", "--resume-session-at", "head-1"]);
-  const edited = rewound(thread, target, { resumeSessionAt: "head-1" }, true);
+  const edited = rewound(thread, target, { resumeSessionAt: "head-1" }, true, true);
   expect(edited.draft).toBe("Unsent\n\nSecond");
-  expect(rewound({ ...thread, draft: "" }, target, {}, true).draft).toBe("Second");
+  expect(rewound({ ...thread, draft: "" }, target, {}, true, true).draft).toBe("Second");
 });
 
 test("a rewind without a kept message starts a new session from the kept transcript", () => {
   const thread = conversation();
   // A session from before cursors were recorded, and a rewind to the first sent message.
   for (const index of [3, 1]) {
-    const kept = { ...thread, ...rewound(thread, rewindTarget(thread, index, turns)!, {}, false) };
+    const kept = { ...thread, ...rewound(thread, rewindTarget(thread, index, turns)!, {}, false, true) };
     expect(kept.sessionId).toBeUndefined();
     expect(kept.resumeSessionAt).toBeUndefined();
     expect(args(kept, "Next").join(" ")).not.toContain("--resume");
@@ -89,14 +89,48 @@ test("a rewind without a kept message starts a new session from the kept transcr
   }
   // Codex has no native rewind, even when the host knows a cursor.
   const codex = conversation("codex");
-  const kept = rewound(codex, rewindTarget(codex, 3, turns)!, { resumeSessionAt: "head-1" }, false);
+  const kept = rewound(
+    codex,
+    rewindTarget(codex, 3, turns)!,
+    { resumeSessionAt: "head-1" },
+    false,
+    true,
+  );
   expect(kept).toMatchObject({ sessionId: undefined, resumeSessionAt: undefined });
+  // The confirmation announced a new session. A cursor from the host does not change that.
+  const announced = rewound(
+    thread,
+    rewindTarget(thread, 3, turns)!,
+    { resumeSessionAt: "head-1" },
+    false,
+    false,
+  );
+  expect(announced).toMatchObject({ sessionId: undefined, resumeSessionAt: undefined });
+});
+
+test("only a completed turn that recorded a message in the kept session can be resumed at", () => {
+  const thread = conversation();
+  const events: WireEvent[] = [
+    { type: "session", value: "session" },
+    { type: "end", value: "", messageRecorded: true },
+  ];
+  expect(rewindTarget(thread, 3, turns)?.kept?.id).toBe("turn-1");
+  expect(rewindTarget(thread, 1, turns)?.kept).toBeUndefined();
+  expect(resumable(thread, turn("turn-1"), events)).toBeTrue();
+  expect(resumable(thread, undefined, events)).toBeFalse();
+  expect(resumable(thread, turn("turn-1", "interrupted"), events)).toBeFalse();
+  expect(resumable(thread, turn("turn-1", "failed"), events)).toBeFalse();
+  // A turn from before message ids were recorded, and one from an earlier session.
+  expect(resumable(thread, turn("turn-1"), [events[0], { type: "end", value: "" }])).toBeFalse();
+  expect(resumable(thread, turn("turn-1"), [{ type: "session", value: "old" }, events[1]])).toBeFalse();
+  expect(resumable({ ...thread, sessionId: undefined }, turn("turn-1"), events)).toBeFalse();
+  expect(resumable(conversation("codex"), turn("turn-1"), events)).toBeFalse();
 });
 
 test("the confirmation names the turns, the draft and the files it would restore", () => {
   const thread = conversation();
   const target = rewindTarget(thread, 3, turns)!;
-  const copy = rewindCopy(thread, target, true, 2, "orbit");
+  const copy = rewindCopy(thread, target, true, 2, "orbit", true);
   expect(copy.title).toBe("Rewind “Search” by 2 turns?");
   expect(copy.description.split("\n\n")).toEqual([
     "Second",
@@ -104,17 +138,29 @@ test("the confirmation names the turns, the draft and the files it would restore
     "Only the message text returns to the draft. Reattach any files or context manually.",
     "Restoring files returns 2 recorded files in orbit to the contents from before these turns. If one was edited since, nothing is restored or rewound.",
   ]);
-  const last = rewindCopy(thread, rewindTarget(thread, 5, turns)!, true, 0, "orbit");
+  const last = rewindCopy(thread, rewindTarget(thread, 5, turns)!, true, 0, "orbit", true);
   expect(last.title).toBe("Rewind “Search” by one turn?");
   expect(last.description.split("\n\n").slice(2)).toEqual([
     "The message returns to your draft without sending it.",
     "Files will stay as they are. The selected turn recorded no file changes to restore.",
   ]);
-  expect(rewindCopy(thread, target, false, 0, "orbit").description).toEndWith(
+  expect(rewindCopy(thread, target, false, 0, "orbit", true).description).toEndWith(
     "The selected turns recorded no file changes to restore.",
   );
-  expect(rewindCopy(thread, target, false, 1, "orbit").description).toContain(
+  expect(rewindCopy(thread, target, false, 1, "orbit", true).description).toContain(
     "returns one recorded file in orbit to the contents from before these turns",
+  );
+  // Without a point to resume at, the second paragraph says what the provider gets instead.
+  expect(rewindCopy(thread, target, false, 0, "orbit", false).description.split("\n\n")[1]).toBe(
+    "This removes the selected turn and all later turns from the conversation. The next request starts a new provider session with up to 24,000 characters of the kept conversation. External actions and separate provider memory remain.",
+  );
+  const first = { ...thread, messages: thread.messages.slice(1) };
+  expect(
+    rewindCopy(first, rewindTarget(first, 0, turns)!, false, 0, "orbit", false).description.split(
+      "\n\n",
+    )[1],
+  ).toBe(
+    "This removes the selected turn and all later turns from the conversation. The next request starts a new provider session. External actions and separate provider memory remain.",
   );
   const change = (path: string, restored?: boolean) => ({ path, restored }) as TurnChange;
   expect(restorablePaths([change("a.ts"), change("b.ts", true), change("a.ts")])).toEqual(["a.ts"]);

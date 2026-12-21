@@ -1,10 +1,12 @@
-import type { Message, Thread, TurnChange, TurnSummary } from "../../../packages/protocol";
+import type { Message, Thread, TurnChange, TurnSummary, WireEvent } from "../../../packages/protocol";
 
 export type RewindTarget = {
   index: number;
   turn: string;
   /** The selected turn and every later turn, oldest first. */
   turns: string[];
+  /** The newest turn that stays. */
+  kept?: TurnSummary;
   message: Message;
 };
 
@@ -23,13 +25,16 @@ export function rewindTarget(
   const message = thread.messages[index];
   if (message?.role !== "user" || !message.turnId) return;
   // The host lists the newest turn first.
-  const live = turns
-    .filter((turn) => turn.status !== "rolled_back")
-    .map((turn) => turn.id)
-    .reverse();
-  const at = live.indexOf(message.turnId);
+  const live = turns.filter((turn) => turn.status !== "rolled_back").reverse();
+  const at = live.findIndex((turn) => turn.id === message.turnId);
   if (at < 0) return;
-  return { index, turn: message.turnId, turns: live.slice(at), message };
+  return {
+    index,
+    turn: message.turnId,
+    turns: live.slice(at).map((turn) => turn.id),
+    kept: live[at - 1],
+    message,
+  };
 }
 
 export function restorablePaths(changes: TurnChange[]) {
@@ -41,6 +46,19 @@ export function keptSession(thread: Thread) {
   return thread.provider === "claude" ? thread.sessionId : undefined;
 }
 
+// Whether the provider can resume its own session at the kept turn. The host decides
+// the same from its journal: that turn completed in the session the thread still uses
+// and the provider recorded a message in it.
+export function resumable(thread: Thread, kept: TurnSummary | undefined, events: WireEvent[]) {
+  const session = keptSession(thread);
+  return (
+    !!session &&
+    kept?.status === "completed" &&
+    events.findLast((event) => event.type === "session")?.value === session &&
+    events.some((event) => event.type === "end" && event.messageRecorded)
+  );
+}
+
 // wc-threads forks.ts preview
 function preview(text: string) {
   const line = text.trim().replace(/\s+/g, " ");
@@ -49,12 +67,15 @@ function preview(text: string) {
 
 // Title, first three paragraphs and both actions follow wc-threads forks.ts. W Code
 // restores a whole isolated worktree. Here each recorded file is checked instead.
+// W Code refuses a provider that cannot rewind. Here its session starts over, and the
+// second paragraph says so.
 export function rewindCopy(
   thread: Thread,
   target: RewindTarget,
   edit: boolean,
   files: number,
   project: string,
+  resumes: boolean,
 ) {
   const turns = target.turns.length;
   return {
@@ -64,7 +85,13 @@ export function rewindCopy(
         : `Rewind “${thread.title}” by ${turns} turns?`,
     description: [
       preview(target.message.text),
-      "This removes the selected turn and all later turns from the conversation and provider history. External actions and separate provider memory remain.",
+      resumes
+        ? "This removes the selected turn and all later turns from the conversation and provider history. External actions and separate provider memory remain."
+        : `This removes the selected turn and all later turns from the conversation. ${
+            target.index
+              ? "The next request starts a new provider session with up to 24,000 characters of the kept conversation."
+              : "The next request starts a new provider session."
+          } External actions and separate provider memory remain.`,
       edit &&
         (target.message.files?.length
           ? "Only the message text returns to the draft. Reattach any files or context manually."
@@ -85,10 +112,12 @@ export function rewound(
   target: RewindTarget,
   result: { resumeSessionAt?: string },
   edit: boolean,
+  /** What the confirmation announced. */
+  resumes: boolean,
 ): Partial<Thread> {
   // Without a message to resume at, the session still remembers the removed turns.
   // The next request then starts a new one from the kept transcript.
-  const resumeSessionAt = keptSession(thread) ? result.resumeSessionAt : undefined;
+  const resumeSessionAt = resumes && keptSession(thread) ? result.resumeSessionAt : undefined;
   return {
     messages: thread.messages.slice(0, target.index),
     sessionId: resumeSessionAt ? thread.sessionId : undefined,
