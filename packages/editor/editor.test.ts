@@ -654,6 +654,51 @@ test("an unseeded multiline first open consumes the exception and prior queries 
   await checkFindSpace();
 });
 
+test("resized splits keep Find and Replace text visible and every control reachable", async () => {
+  await press("Control+h");
+  await find().fill("query");
+  await replacement().fill("term");
+  await count("1 of 2");
+  const normal = await page.locator(".we-find").boundingBox();
+  for (const width of [447, 380, 329, 328, 274, 270, 269, 210, 185, 184, 145, 98, 800]) {
+    await page.locator("#frame").evaluate((n, size) => (n.style.width = size + "px"), width);
+    const layout = await page.locator(".we-find").evaluate((widget) => {
+      const box = widget.getBoundingClientRect();
+      const controls = [...widget.querySelectorAll<HTMLElement>("input,button")];
+      return {
+        overflow: widget.scrollWidth - widget.clientWidth,
+        clipped: controls
+          .filter((n) => {
+            const r = n.getBoundingClientRect();
+            return (
+              r.width < 20 ||
+              r.left < box.left ||
+              r.right > box.right ||
+              r.top < box.top ||
+              r.bottom > box.bottom ||
+              (n instanceof HTMLInputElement && n.scrollWidth > n.clientWidth) ||
+              !n.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+            );
+          })
+          .map((n) => n.ariaLabel || n.title),
+      };
+    });
+    expect({ width, ...layout }).toEqual({ width, overflow: 0, clipped: [] });
+    if (width === 274) {
+      await page.getByRole("button", { name: "Match case", exact: true }).click();
+      await page.getByTitle("Next match (Enter)").click();
+      await count("2 of 2");
+      await page.getByTitle("Replace (Enter)").click();
+      expect(await content()).toContain("term.trim()");
+    }
+  }
+  expect(await page.locator(".we-find").boundingBox()).toEqual(normal);
+  expect(await find().inputValue()).toBe("query");
+  await press("Escape");
+  await press("Control+z");
+  expect(await content()).toContain("query.trim()");
+});
+
 test("Find lets the user scroll the gap in and out on a single line", async () => {
   await openReplace("left" + " ".repeat(60) + "target");
   expect(await find().inputValue()).toBe("");

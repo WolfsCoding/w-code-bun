@@ -410,12 +410,68 @@
   margin: 3px 0 1px 24px;
   padding-right: 120px;
 }
-@container (max-width:380px) {
+/* W Code drops the count in reduced mode. Keep its live region accessible. */
+@container (max-width: 447px) {
   .we-strip > span {
-    width: auto;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
   .we-replace {
     padding-right: 48px;
+  }
+}
+@container (max-width: 328px) {
+  .we-find {
+    width: calc(100% - 17px);
+    right: 14px;
+    padding-inline: 2px;
+  }
+  .we-strip,
+  .we-field {
+    gap: 1px;
+  }
+  .we-replace {
+    margin-left: 23px;
+    padding-right: 0;
+  }
+}
+/* In smaller splits, keep all actions reachable by mouse and keyboard. */
+@container (max-width: 269px) {
+  .we-strip {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .we-strip:first-child > .we-field {
+    flex-basis: calc(100% - 23px);
+  }
+  .we-find button[aria-expanded="true"] {
+    transform: none;
+  }
+}
+@container (max-width: 184px) {
+  .we-find {
+    width: calc(100% - 6px);
+    right: 3px;
+    max-height: calc(100% - 4px);
+    overflow: auto;
+  }
+  .we-field {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    height: auto;
+  }
+  .we-editor .we-field input {
+    flex-basis: 100%;
+  }
+  .we-replace {
+    margin-left: 0;
+  }
+  .we-replace > .we-field {
+    flex-basis: 100%;
   }
 }
 @media (forced-colors: active) {
