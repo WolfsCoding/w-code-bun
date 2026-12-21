@@ -1178,6 +1178,45 @@ try {
     ["-line13();", "+changed();"],
   );
   await capture("whitespace-mixed");
+  // A line ticked in the raw patch is not selected in a view that hides it,
+  // and it does not ride along when a shown line is staged.
+  const bar = preview.locator(".patch-selection");
+  const stageSelected = preview.getByRole("button", { name: "Stage Selected Lines" });
+  await hiddenHunk.click();
+  await hideRaw.waitFor();
+  await preview.getByLabel("Select removed line 2", { exact: true }).check();
+  await preview.getByLabel("Select added line 2", { exact: true }).check();
+  assert.match(await bar.innerText(), /^2 selected/);
+  await hideRaw.click();
+  await showRaw.waitFor();
+  assert.deepEqual([await bar.count(), await boxes.count(), await stage.count()], [0, 2, 1]);
+  assert(await stage.isEnabled());
+  await preview.getByLabel("Select removed line 13", { exact: true }).check();
+  await preview.getByLabel("Select added line 13", { exact: true }).check();
+  assert.match(await bar.innerText(), /^2 selected/);
+  await stageSelected.click();
+  await preview.getByLabel("Select added line 13", { exact: true }).waitFor({ state: "detached" });
+  assert.equal(git("show", ":" + otherFile), version("  ", "changed();"));
+  assert.equal(requests.at(-1)!.kind, "stageLines");
+  // The same from the whitespace view: ticked there, gone with the toggle off.
+  await whitespace.click();
+  await preview.getByLabel("Select removed line 2", { exact: true }).check();
+  await preview.getByLabel("Select added line 2", { exact: true }).check();
+  assert.match(await bar.innerText(), /^2 selected/);
+  await whitespace.click();
+  await preview.getByLabel("Select removed line 2", { exact: true }).waitFor({ state: "detached" });
+  assert.deepEqual([await bar.count(), await boxes.count(), await stageSelected.count()], [0, 0, 0]);
+  assert.equal(git("show", ":" + otherFile), version("  ", "changed();"));
+  await whitespace.click();
+  assert.match(await bar.innerText(), /^2 selected/);
+  await preview.getByRole("button", { name: "Clear selection" }).click();
+  await whitespace.click();
+  assert.equal(requests.length, sent + 2);
+  await Bun.write(otherDisk, version("  ", "line13();"));
+  git("add", otherFile);
+  await Bun.write(otherDisk, version("\t", "changed();"));
+  await refresh();
+  await preview.getByLabel("Select added line 13", { exact: true }).waitFor();
   await hiddenHunk.click();
   await hideRaw.waitFor();
   assert.deepEqual([await stage.count(), await boxes.count()], [2, 4]);
@@ -1196,7 +1235,7 @@ try {
   await whitespace.click();
   assert.equal(await whitespace.getAttribute("aria-pressed"), "false");
   assert.equal(await otherDisk.text(), version("\t", "changed();"));
-  assert.equal(requests.length, sent + 2);
+  assert.equal(requests.length, sent + 3);
   // W Code and Git disagree about a wrapped block: Git moves the loop's
   // closing brace, W Code adds the one nested it. The view is W Code's, and
   // only lines Git changed too can be staged from it.
@@ -1246,7 +1285,7 @@ try {
   assert.deepEqual(await edits(), ["+  if (items) {", "+    }"]);
   assert.deepEqual([await stage.count(), await boxes.count(), await hiddenHunk.count()], [0, 2, 1]);
   assert.equal(await otherDisk.text(), wrapped(nested, "  return items.size;", "changed();"));
-  assert.equal(requests.length, sent + 4);
+  assert.equal(requests.length, sent + 5);
   await closeDiff();
   assert.equal(index(), first);
   assert.equal(await disk.text(), external);

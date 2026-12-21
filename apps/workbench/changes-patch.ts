@@ -190,3 +190,22 @@ export function whitespacePreview(rows: Row[], split: boolean, show: boolean) {
   const hidden = whitespace ? "Whitespace" : extra ? undefined : "Line ending";
   return { rows: result, whitespace, plain: !changes.length, hunks, hidden };
 }
+
+export type Selection = { anchor: ChangePosition; hunks: Map<number, Set<number>>; count: number };
+
+// A selection made in another view can name Git lines that have no row here.
+// Leave those out, so neither the bar nor a stage request can include them.
+export function shownSelection(selection: Selection | undefined, rows: Row[]) {
+  if (!selection) return;
+  const hunks = new Map<number, Set<number>>();
+  let count = 0;
+  for (const { left, right } of rows)
+    for (const change of [left?.change, right?.change]) {
+      if (!change || !selection.hunks.get(change.hunk)?.has(change.index)) continue;
+      const lines = hunks.get(change.hunk) ?? new Set();
+      hunks.set(change.hunk, lines.add(change.index));
+      count++;
+    }
+  if (count === selection.count) return selection;
+  if (count) return { anchor: selection.anchor, hunks, count };
+}

@@ -46,7 +46,9 @@ import {
 import {
   parsePatch,
   rangeChanges,
+  shownSelection,
   whitespacePreview,
+  type Selection,
   type ChangePosition,
   type Line,
 } from "./changes-patch";
@@ -71,7 +73,6 @@ type HunkControl = {
     stageLine?: number,
   ) => void;
 };
-type Selection = { anchor: ChangePosition; hunks: Map<number, Set<number>>; count: number };
 type ScrollPosition = { top: number; line?: number; offset: number };
 type ViewMode = "auto" | "stacked" | "split";
 // W Code hides leading and trailing whitespace differences by default. The
@@ -376,7 +377,9 @@ function FilePatch({
     };
   }, [patch, split, context, !!parts, show, whitespace?.raw]);
   const projected = !!trimmed && !raw;
-  const selection = selected;
+  // The raw and whitespace views show different Git lines. A line ticked in
+  // one of them is not selected in a view that does not show it.
+  const selection = useMemo(() => shownSelection(selected, rows), [selected, rows]);
   const visible = useMemo(() => rows.slice(0, limit), [rows, limit]);
   const digits = useMemo(
     () => gutterDigits(rows, split, added, removed, fileLines),

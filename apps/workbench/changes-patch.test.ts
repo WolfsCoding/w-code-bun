@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { withContext } from "./changes-code";
-import { parsePatch, rangeChanges, whitespacePreview, type Row } from "./changes-patch";
+import { parsePatch, rangeChanges, shownSelection, whitespacePreview, type Row } from "./changes-patch";
 
 const patch = [
   "diff --git a/file b/file",
@@ -199,4 +199,27 @@ test("where W Code and Git disagree the view is W Code's and only Git's own line
     expect(changed(shown.rows).length).toBe(12);
     expect([[...shown.hunks], shown.hidden]).toEqual([[[0, false]], undefined]);
   }
+});
+
+test("a selection made in the raw view loses the lines a projected view hides", () => {
+  const patch =
+    "@@ -1,3 +1,3 @@\n one\n-  two\n+\ttwo\n three\n@@ -20,3 +20,3 @@\n keep\n-old\n+new\n last\n";
+  const filler = Array.from({ length: 16 }, (_, i) => "line " + (i + 4));
+  const disk = ["one", "\ttwo", "three", ...filler, "keep", "new", "last", ""].join("\n");
+  const raw = full(patch, false, disk);
+  const view = whitespacePreview(raw, false, false)!.rows;
+  const anchor = { hunk: 0, index: 0 };
+  const indent = { anchor, hunks: new Map([[0, new Set([0, 1])]]), count: 2 };
+  expect(shownSelection(indent, raw)).toBe(indent);
+  expect(shownSelection(indent, view)).toBeUndefined();
+  const both = {
+    anchor,
+    hunks: new Map([
+      [0, new Set([0, 1])],
+      [1, new Set([1])],
+    ]),
+    count: 3,
+  };
+  expect(shownSelection(both, view)).toEqual({ anchor, hunks: new Map([[1, new Set([1])]]), count: 1 });
+  expect(shownSelection(undefined, view)).toBeUndefined();
 });
