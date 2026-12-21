@@ -15,7 +15,13 @@ import {
 import { EditorGroups } from "./editorGroups";
 import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/groups";
 import { editDirtyBuffers, type BufferEdit } from "../../packages/editor/bufferEdits";
-import { runEditorAction, closeFile, revealLine, getEditorIndentation } from "../../packages/editor";
+import {
+  runEditorAction,
+  closeFile,
+  confirmEditorRead,
+  revealLine,
+  getEditorIndentation,
+} from "../../packages/editor";
 import { available, type Extension } from "../../packages/extensions";
 import type { Info, Thread, State, Repo } from "../../packages/protocol";
 import { initial, createThread, language, nameOf, type Panel } from "./state";
@@ -263,13 +269,14 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       if (dirty(path)) continue;
       call("read", path)
         .then((data) => {
-          if (alive)
-            update((b) => {
-              const old = Object.hasOwn(b, path) ? b[path] : undefined;
-              return old && (old.version === data.version || old.text !== old.saved)
-                ? b
-                : { ...b, [path]: { ...data, saved: data.text } };
-            });
+          if (!alive) return;
+          confirmEditorRead(path, data.text);
+          update((b) => {
+            const old = Object.hasOwn(b, path) ? b[path] : undefined;
+            return old && (old.version === data.version || old.text !== old.saved)
+              ? b
+              : { ...b, [path]: { ...data, saved: data.text } };
+          });
         })
         .catch((e) => {
           if (alive) {
