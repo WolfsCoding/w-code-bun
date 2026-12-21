@@ -23,6 +23,7 @@ import { FindBar, findKeys, type FindOption } from "./find";
 import { initialSearch, useMatches, type Search } from "./search";
 import { replaceMatches } from "./replacement";
 import { selectionScope, useFindScope } from "./findScope";
+import { FindSpace } from "./findSpace";
 import { Source } from "./source";
 import { useLanguage, LanguageHint, projectChanged } from "./language/useLanguage";
 import "./editor.css";
@@ -90,11 +91,13 @@ function EditorView(props: EditorProps) {
   );
   const [text, setText] = useState(buffer.text);
   const [selection, setSelection] = useState<Selection>(initial);
+  const [findSpace] = useState(() => new FindSpace());
   const [viewport, setViewport] = useState({
     top: initial.top,
     left: initial.left,
     width: 0,
     height: 0,
+    inset: 0,
   });
   const [search, setSearch] = useState<Search | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -129,13 +132,7 @@ function EditorView(props: EditorProps) {
   const [pending, setPending] = useState<"center" | "nearest" | null>(null);
 
   function measure() {
-    const node = input.current!;
-    setViewport({
-      top: node.scrollTop,
-      left: node.scrollLeft,
-      width: node.clientWidth,
-      height: node.clientHeight,
-    });
+    setViewport(findSpace.measure(input.current!, lineHeight));
   }
   function sync() {
     const next = read(input.current!);
@@ -175,14 +172,26 @@ function EditorView(props: EditorProps) {
 
   useLayoutEffect(() => {
     const node = input.current!;
-    node.style.paddingBottom = Math.max(8, node.clientHeight - lineHeight) + "px";
+    const widget = node.parentElement!.querySelector<HTMLElement>(".we-find");
+    const layout = () => {
+      findSpace.height = widget ? Math.ceil(widget.getBoundingClientRect().height) : 0;
+      measure();
+    };
+    layout();
+    const observer = new ResizeObserver(layout);
+    observer.observe(node);
+    observer.observe(node.parentElement!);
+    if (widget) observer.observe(widget);
+    return () => observer.disconnect();
+  }, [search?.mode, error, replacementError, lineHeight]);
+
+  useLayoutEffect(() => {
+    const node = input.current!;
     if (active) focus();
     select(initial, null);
     node.scrollTop = initial.top;
     node.scrollLeft = initial.left;
     measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(node);
     const prepare = (e: InputEvent) => {
       before.current = read(node);
       if (e.inputType === "historyUndo" || e.inputType === "historyRedo") {
@@ -194,7 +203,6 @@ function EditorView(props: EditorProps) {
     node.addEventListener("selectionchange", sync);
     return () => {
       buffer.boundary();
-      observer.disconnect();
       node.removeEventListener("beforeinput", prepare);
       node.removeEventListener("selectionchange", sync);
     };
@@ -221,7 +229,8 @@ function EditorView(props: EditorProps) {
     if (active) callback.current.onCursor(row + 1, pos - starts[row] + 1);
   }, [selection, starts, active]);
   useLayoutEffect(() => {
-    const view = { ...selection, top: viewport.top, left: viewport.left };
+    // A view restored without Find must never inherit the temporary gap.
+    const view = { ...selection, top: Math.max(0, viewport.top), left: viewport.left };
     buffer.views.set(viewId, view);
     callback.current.onViewChange?.(view);
   }, [selection, viewport.top, viewport.left]);
@@ -235,9 +244,9 @@ function EditorView(props: EditorProps) {
       row = lineAt(starts, pos);
     const code = node.parentElement!.querySelector<HTMLElement>('[data-row="' + row + '"] .we-code');
     if (!code) {
-      node.scrollTop = row * lineHeight - node.clientHeight / 2;
+      node.scrollTop = viewport.inset + row * lineHeight - node.clientHeight / 2;
       measure();
-      if (node.clientHeight === 0 || node.scrollTop === viewport.top) setPending(null);
+      if (node.clientHeight === 0 || node.scrollTop === viewport.top + viewport.inset) setPending(null);
       return;
     }
     const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
@@ -256,9 +265,10 @@ function EditorView(props: EditorProps) {
     const box = node.getBoundingClientRect();
     const y = rect.top - box.top;
     const x = rect.left - box.left;
-    if (pending === "center") node.scrollTop += y - (node.clientHeight - lineHeight) / 2;
-    else if (y < 0 || y + lineHeight > node.clientHeight)
-      node.scrollTop += y < 0 ? y : y + lineHeight - node.clientHeight;
+    if (pending === "center")
+      node.scrollTop += y - (node.clientHeight - lineHeight + viewport.inset) / 2;
+    else if (y < viewport.inset || y + lineHeight > node.clientHeight)
+      node.scrollTop += y < viewport.inset ? y - viewport.inset : y + lineHeight - node.clientHeight;
     if (!wordWrap && (x < 0 || x > node.clientWidth - 4)) node.scrollLeft += x - node.clientWidth / 2;
     setPending(null);
     measure();
@@ -582,7 +592,6 @@ function EditorView(props: EditorProps) {
       <textarea
         ref={input}
         className="we-input"
-        style={{ paddingBottom: Math.max(8, viewport.height - lineHeight) }}
         aria-label={"Code editor, " + path}
         aria-description="Use Ctrl+M to toggle Tab focus navigation."
         aria-keyshortcuts="Control+S Control+F Control+G Control+M Control+Space F8"

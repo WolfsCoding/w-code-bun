@@ -383,6 +383,140 @@ const scopedRows = () => page.locator(".we-row.we-scope");
 const scopeLines = () => scopedRows().locator(".we-code").allTextContents();
 const count = (label: string) =>
   page.locator(".we-strip [role=status]").getByText(label, { exact: true }).waitFor();
+
+const rowAt = (index: number) => page.locator('[data-row="' + index + '"]');
+async function checkFindSpace() {
+  const bar = (await page.locator(".we-find").boundingBox())!;
+  const first = (await rowAt(0).locator(".we-code").boundingBox())!;
+  const gutter = (await rowAt(0).locator(".we-number").boundingBox())!;
+  const area = (await input().boundingBox())!;
+  const gap = Math.ceil(bar.height);
+  expect(first.y).toBe(area.y + gap);
+  expect(gutter.y).toBe(first.y);
+  expect(first.y).toBeGreaterThanOrEqual(bar.y + bar.height);
+  expect(await input().evaluate((n) => parseFloat(getComputedStyle(n).paddingTop))).toBe(gap);
+  return gap;
+}
+
+test("Find, Replace and validation reserve their measured height above the first line", async () => {
+  const origin = (await rowAt(0).boundingBox())!.y;
+  const height = (await input().boundingBox())!.height;
+  await press("Control+f");
+  const findHeight = await checkFindSpace();
+  await input().dblclick({ position: { x: 14, y: findHeight + 9 } });
+  expect((await selection()).trim()).toBe("import");
+  await page.getByLabel("Toggle replace").click();
+  const expanded = await checkFindSpace();
+  expect(expanded).toBeGreaterThan(findHeight);
+  await rowAt(2).locator(".we-number").click();
+  expect(await selection()).toBe(
+    "export function searchProjects(projects: Project[], query: string) {\n",
+  );
+  await regex().click();
+  await find().fill("(");
+  await page.getByRole("alert").waitFor();
+  expect(await checkFindSpace()).toBeGreaterThan(expanded);
+  await find().fill("import");
+  await count("1 of 1");
+  expect(await checkFindSpace()).toBe(expanded);
+  await page.getByLabel("Toggle replace").click();
+  expect(await checkFindSpace()).toBe(findHeight);
+  await press("Escape");
+  expect((await rowAt(0).boundingBox())!.y).toBe(origin);
+  expect((await input().boundingBox())!.height).toBe(height);
+  expect(await selection()).toBe("import");
+  await press("Control+g");
+  expect((await rowAt(0).boundingBox())!.y).toBe(origin);
+});
+
+test("Find offsets wrapped text, pointer hits and the following gutter together after resize", async () => {
+  await page.click("#notes");
+  await press("Control+a");
+  const long = "word ".repeat(30) + "marker";
+  await page.keyboard.insertText(long + "\nnext row");
+  await press("Control+Home");
+  await page.click("#wrap");
+  await page.click("#find");
+  await checkFindSpace();
+  await page.getByLabel("Toggle replace").click();
+  await page.locator("#frame").evaluate((n) => {
+    n.style.width = "475px";
+    n.style.height = "230px";
+  });
+  await page.waitForFunction(() => {
+    const area = document.querySelector(".we-input")!;
+    return (
+      area.clientHeight === 230 && document.querySelector(".we-source")!.clientWidth === area.clientWidth
+    );
+  });
+  const gap = await checkFindSpace();
+  const line = (await rowAt(0).boundingBox())!;
+  const next = (await rowAt(1).locator(".we-number").boundingBox())!;
+  expect(line.height).toBeGreaterThan(18);
+  expect(next.y).toBe(line.y + line.height);
+  await input().dblclick({ position: { x: 13, y: gap + 18 + 9 } });
+  expect((await selection()).trim()).toBe("word");
+  expect(await input().evaluate((n: HTMLTextAreaElement) => n.selectionStart)).toBeGreaterThan(35);
+  await input().dblclick({ position: { x: 13, y: gap + line.height + 9 } });
+  expect((await selection()).trim()).toBe("next");
+  await press("Escape");
+  expect((await rowAt(1).locator(".we-number").boundingBox())!.y).toBe(next.y - gap);
+  expect((await input().boundingBox())!.height).toBe(230);
+});
+
+test("Find preserves scrolled text, horizontal offset and saved views across open, resize and close", async () => {
+  await page.click("#long");
+  await page.click("#reveal");
+  const row = rowAt(409);
+  await row.waitFor();
+  const readScroll = () => input().evaluate((n) => [n.scrollTop, n.scrollLeft]);
+  await input().evaluate((n) => {
+    n.scrollLeft = 85;
+  });
+  await page.waitForFunction(
+    () => document.querySelector<HTMLElement>('[data-row="409"] .we-code')?.style.left === "-85px",
+  );
+  const [top, left] = await readScroll();
+  const before = await row.locator(".we-code").boundingBox();
+  await press("Control+f");
+  for (const expanded of [false, true]) {
+    expect(await page.getByLabel("Toggle replace").getAttribute("aria-expanded")).toBe(String(expanded));
+    const bar = (await page.locator(".we-find").boundingBox())!;
+    expect(await readScroll()).toEqual([top + Math.ceil(bar.height), left]);
+    expect(await row.locator(".we-code").boundingBox()).toEqual(before);
+    expect(await selection()).toBe("sample409");
+    await page.getByLabel("Toggle replace").click();
+  }
+  await press("Escape");
+  expect(await readScroll()).toEqual([top, left]);
+  await press("Control+h");
+  await page.click("#view");
+  await page.click("#view");
+  await row.waitFor();
+  expect(await readScroll()).toEqual([top, left]);
+  expect(await row.locator(".we-code").boundingBox()).toEqual(before);
+});
+
+test("the last line stays anchored and scrolling back to the top reveals Find space", async () => {
+  await page.click("#long");
+  await input().evaluate((n) => {
+    n.scrollTop = n.scrollHeight;
+  });
+  const last = rowAt(499);
+  await last.waitFor();
+  const y = (await last.boundingBox())!.y;
+  await page.click("#find");
+  expect((await last.boundingBox())!.y).toBe(y);
+  await page.getByLabel("Toggle replace").click();
+  expect((await last.boundingBox())!.y).toBe(y);
+  await input().evaluate((n) => {
+    n.scrollTop = 0;
+  });
+  await rowAt(0).waitFor();
+  await checkFindSpace();
+  await press("Escape");
+  expect(await input().evaluate((n) => n.scrollTop)).toBe(0);
+});
 async function openReplace(text: string, start = 0, end = start) {
   await page.click("#notes");
   await input().focus();
