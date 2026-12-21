@@ -23,7 +23,7 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const doubleWidth =
   /^[\u2e80-\ud7af\uf900-\ufaff\uff01-\uff5e\uffe0-\uffe6\u231a\u231b\u23f0\u23f3\u2600-\u27bf\u2b50\u2b55\u{1f1e6}-\u{1f1ff}\u{1f300}-\u{1f64f}\u{1f680}-\u{1f6fc}\u{1f7e0}-\u{1f7f0}\u{1f900}-\u{1f9ff}\u{1fa70}-\u{1faf6}]/u;
 
-function width(s: string, x: number, tabSize: number) {
+export function width(s: string, x: number, tabSize: number) {
   return s === "\t" ? tabSize - (x % tabSize) : doubleWidth.test(s) ? 2 : 1;
 }
 
