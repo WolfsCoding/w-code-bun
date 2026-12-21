@@ -155,7 +155,7 @@ body,
   font: 11.5px Inter;
   color: var(--muted);
 }
-.workbench :is(.muted, .settings p) {
+.workbench .muted {
   color: var(--muted);
   font-size: 12px;
   padding: 0 10px;
@@ -746,8 +746,7 @@ main {
   gap: 13px;
   padding: 16px 8px;
 }
-.extension p,
-.settings p {
+.extension p {
   color: var(--muted);
   font-size: 12px;
   margin: 5px 0 10px;
@@ -776,24 +775,6 @@ main {
 .workbench .primary:hover {
   background: var(--button-hover) !important;
   color: #fff !important;
-}
-.settings h4 {
-  margin-top: 20px;
-}
-.settings label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin: 10px;
-  gap: 8px;
-}
-.settings select {
-  background: var(--raised) !important;
-  padding: 6px;
-  border-radius: 4px;
-}
-.settings input[type="range"] {
-  max-width: 33%;
 }
 .diff {
   user-select: text;

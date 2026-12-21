@@ -1,6 +1,7 @@
 import type { Access, Provider, AgentEvent } from "../agents";
 import type { SearchOptions, SearchResults } from "./search";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
+import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
 export type { Access, Provider, AgentEvent };
 export type Message = { role: "user" | "assistant" | "error"; text: string; turnId?: string };
 export type Thread = {
@@ -100,6 +101,7 @@ export type WorktreeRequest =
 export type Info = {
   worktrees?: boolean;
   terminalProfiles?: import("./terminal").TerminalProfile[];
+  preferences?: StoredPreferences;
   root: string;
   name: string;
   providers: Record<Provider, boolean>;
@@ -137,6 +139,7 @@ export type Methods = IssueMethods & {
   connect: (
     action: import("../connect/types").ConnectAction,
   ) => import("../connect/types").ConnectSnapshot;
+  preferences: (...args: [] | [scope: Scope, patch: PreferencePatch]) => StoredPreferences;
   init: () => Info;
   persist: (state: State) => boolean;
   list: (path: string) => Entry[];

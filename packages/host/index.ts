@@ -6,6 +6,7 @@ import { Workspace } from "../workspace";
 import { resolveWorktree, worktrees } from "../workspace/worktrees";
 import { issueMethods } from "../issues";
 import { terminalServer, profiles } from "./terminal";
+import { preferenceStore } from "./preferences";
 import { availableProviders, runAgent } from "../agents";
 import type { Job, Methods, State, WireEvent } from "../protocol";
 import { history } from "./history";
@@ -46,6 +47,7 @@ export function startHost(options: HostOptions) {
   const workspace = new Workspace(root);
   let search: AbortController | undefined;
   const db = new Database(options.database, { create: true });
+  const preferences = preferenceStore(db, root, stateKey);
   db.run("CREATE TABLE IF NOT EXISTS projects(root TEXT PRIMARY KEY, data TEXT NOT NULL)");
   const load = db.query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?");
   const save = db.query("INSERT OR REPLACE INTO projects VALUES (?,?)");
@@ -67,8 +69,12 @@ export function startHost(options: HostOptions) {
       if (!connections) throw Error("W Connect is unavailable in this frontend.");
       return connections.connect(action);
     },
+    async preferences(...args) {
+      return args.length ? preferences.update(...args) : preferences.read();
+    },
     async init() {
       return {
+        preferences: preferences.read(),
         root,
         name: basename(root) || root,
         providers: await availableProviders(),

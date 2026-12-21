@@ -41,6 +41,15 @@ import { call, run } from "./api";
 import { Worktrees } from "./Worktrees";
 import { IssuesPage } from "./issues/IssuesPage";
 import type { IssueRef } from "../../packages/issues/types";
+import { Settings as SettingsDialog } from "./settings/Settings";
+import { chord, useSettings } from "./settings/preferences";
+import { threadAlert } from "./settings/notifications";
+import {
+  binding,
+  commands as bindings,
+  freshThreadDefaults,
+  type Command as CommandId,
+} from "../../packages/preferences";
 
 type BufferState = { text: string; saved: string; version: string };
 const rail = [
@@ -53,7 +62,9 @@ const rail = [
   ["Settings", Settings],
 ] as const;
 
-function Workbench({ info }: { info: Info }) {
+function Workbench({ info: initialInfo }: { info: Info }) {
+  const [providers, detected] = useState(initialInfo.providers);
+  const info = providers === initialInfo.providers ? initialInfo : { ...initialInfo, providers };
   const [state, set] = useState(() => initial(info));
   const [visited, remember] = useState<Panel[]>([]);
   const [panel, switchPanel] = useState<Panel>("Threads");
@@ -70,7 +81,10 @@ function Workbench({ info }: { info: Info }) {
   const [notice, notify] = useState("");
   const [worktreesOpen, showWorktrees] = useState(false);
   const hasWorktrees = info.worktrees && !!repo.branch;
-  const [left, sidebar] = useState(innerWidth >= 980);
+  const [left, sidebar] = useState(() => {
+    const startup = info.preferences?.device.startSidebar ?? "auto";
+    return startup === "auto" ? innerWidth >= 980 : startup === "open";
+  });
   const [right, rightPane] = useState(true);
   const [widths, resize] = useState([
     Math.min(322, innerWidth * 0.208),
@@ -85,6 +99,15 @@ function Workbench({ info }: { info: Info }) {
   const requestedLine = useRef<{ path: string; line: number } | null>(null);
   const report = (e: unknown) => notify(e instanceof Error ? e.message : String(e));
   const change = (patch: Partial<State>) => set((s) => ({ ...s, ...patch }));
+  const settings = useSettings(info, state, change, report);
+  const { preferences } = settings;
+  const activeThread = useRef({ id: t.id, preferences });
+  activeThread.current = { id: t.id, preferences };
+  const hint = (id: CommandId) => binding(preferences, id);
+  function panelChange(patch: Partial<State>) {
+    if (patch.theme) settings.applyTheme(patch.theme);
+    change(patch);
+  }
   function patch(p: Partial<Thread> | ((thread: Thread) => Partial<Thread>), id = t.id) {
     set((s) => ({
       ...s,
@@ -98,6 +121,11 @@ function Workbench({ info }: { info: Info }) {
     if (name !== "Source Control") setReview(null);
     if (name === "Issues") {
       switchPanel(name);
+      return;
+    }
+    if (name === "Settings") {
+      show(null);
+      settings.setOpen(true);
       return;
     }
     if (name !== "Threads") remember((old) => (old.includes(name) ? old : [...old, name]));
@@ -134,10 +162,7 @@ function Workbench({ info }: { info: Info }) {
   function create(fork = false, source = t) {
     const next = createThread(source.provider, fork ? source : undefined);
     if (!fork) {
-      next.model = t.model;
-      next.effort = t.effort;
-      next.tabs = t.tabs;
-      next.active = t.active;
+      Object.assign(next, freshThreadDefaults(t, preferences));
     }
     set((s) => ({ ...s, threads: [next, ...s.threads], current: next.id }));
     view("Threads");
@@ -318,7 +343,7 @@ function Workbench({ info }: { info: Info }) {
   }
   function activate(ext: Extension) {
     if (ext.kind === "Theme") {
-      change({ theme: ext.theme });
+      settings.applyTheme(ext.theme);
       return;
     }
     if (!file) {
@@ -367,6 +392,7 @@ function Workbench({ info }: { info: Info }) {
       id,
     );
     let response = "";
+    let failed = false;
     try {
       await run(
         {
@@ -405,6 +431,7 @@ function Workbench({ info }: { info: Info }) {
           id,
         );
     } catch (e) {
+      failed = true;
       patch(
         (x) => ({
           messages: [
@@ -425,6 +452,17 @@ function Workbench({ info }: { info: Info }) {
       }));
       working(id, "");
       refresh();
+      const message = title + (failed ? " failed" : " finished");
+      const current = activeThread.current;
+      if (document.hasFocus()) {
+        if (current.preferences.notifications && current.id !== id) notify(message);
+      } else {
+        try {
+          threadAlert(current.preferences, message, id, () => select(id));
+        } catch (error) {
+          report(error);
+        }
+      }
     }
   }
   function send(compare: boolean, attach: boolean) {
@@ -449,6 +487,17 @@ function Workbench({ info }: { info: Info }) {
       void launch(safe, prompt);
     } else void launch(t, prompt);
     void launch(other, prompt);
+  }
+  function confirmAction(ask: boolean, title: string, action: () => void) {
+    if (ask)
+      show({
+        title: title + "?",
+        items: [
+          ["Cancel", () => {}],
+          [title, action],
+        ],
+      });
+    else action();
   }
   const menuOpen = !!(dialog && "anchor" in dialog && dialog.anchor);
   function threadMenu(event?: MouseEvent<HTMLButtonElement>) {
@@ -478,20 +527,24 @@ function Workbench({ info }: { info: Info }) {
         ],
         [
           t.pinned ? "Unpin thread" : "Pin thread",
-          () => patch(placement(t.pinned ? "Active" : "Pinned", Date.now())),
+          () =>
+            confirmAction(t.pinned && preferences.confirmUnpin, "Unpin thread", () =>
+              patch(placement(t.pinned ? "Active" : "Pinned", Date.now())),
+            ),
         ],
         ...(status[t.id]
           ? []
           : [
               [
                 t.settled ? "Restore thread" : "Settle thread",
-                () => {
-                  patch(placement(t.settled ? "Active" : "Settled", Date.now()));
-                  if (!t.settled) {
-                    const other = state.threads.find((x) => x.id !== t.id && !x.settled);
-                    other ? select(other.id) : create();
-                  }
-                },
+                () =>
+                  confirmAction(!t.settled && preferences.confirmArchive, "Settle thread", () => {
+                    patch(placement(t.settled ? "Active" : "Settled", Date.now()));
+                    if (!t.settled) {
+                      const other = state.threads.find((x) => x.id !== t.id && !x.settled && !x.archivedAt);
+                      other ? select(other.id) : create();
+                    }
+                  }),
               ] as Action,
             ]),
         ...(t.parent && !status[t.id] && t.messages.at(-1)?.role === "assistant"
@@ -529,7 +582,7 @@ function Workbench({ info }: { info: Info }) {
     });
   function commands() {
     const items: Action[] = [
-      ["New thread", () => create(), "Ctrl+N"],
+      ["New thread", () => create(), hint("newThread")],
       [
         "Find Thread",
         () => {
@@ -541,17 +594,19 @@ function Workbench({ info }: { info: Info }) {
       ],
       ["New file", newFile],
       ["Open project", chooseProject],
-      ["Toggle thread sidebar", () => sidebar(!left), "Ctrl+B"],
+      ["Toggle thread sidebar", () => sidebar(!left), hint("sidebar")],
       ["Thread actions", threadMenu],
       ["Replace in files", () => view("Search", true), "Ctrl+Shift+H"],
       ["Issues", () => view("Issues")],
       ...(terminal.profiles.length ? [["Terminal", terminal.toggle, "Ctrl+J"] as Action] : []),
-      ...rail.map(([p]) => [p, () => view(p)] as Action),
+      ...rail.map(
+        ([p]) => [p, () => view(p), p === "Settings" ? hint("settings") : undefined] as Action,
+      ),
     ];
     if (hasWorktrees) items.push(["Manage Worktrees", () => showWorktrees(true), "Ctrl+Shift+L"]);
     if (file)
       items.push(
-        ["Save file", save, "Ctrl+S"],
+        ["Save file", save, hint("save")],
         ["Find in file", () => runEditorAction("actions.find"), "Ctrl+F"],
         ["Go to line", () => runEditorAction("editor.action.gotoLine"), "Ctrl+G"],
         ["Reload from disk" + (dirty(active) ? " and discard edits" : ""), reload],
@@ -563,14 +618,14 @@ function Workbench({ info }: { info: Info }) {
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
-      if (worktreesOpen || document.querySelector("dialog:modal")) return;
+      if (settings.open || e.defaultPrevented || worktreesOpen || document.querySelector("dialog:modal")) return;
       if (terminal.closing || (!dialog && terminal.keys(e))) return;
       if (e.isComposing || (!e.ctrlKey && !e.metaKey)) return;
-      const key = e.key.toLowerCase();
-      if (panel === "Issues" && e.altKey && key === "b") return;
+      const rawKey = e.key.toLowerCase();
+      if (panel === "Issues" && e.altKey && rawKey === "b") return;
       if (
         hasWorktrees &&
-        key === "l" &&
+        rawKey === "l" &&
         e.shiftKey &&
         !e.altKey &&
         !dialog &&
@@ -581,26 +636,26 @@ function Workbench({ info }: { info: Info }) {
         showWorktrees(true);
         return;
       }
-      if (e.shiftKey && (key === "s" || key === "p")) return;
-      const shortcuts: Record<string, () => void> = {
-        p: commands,
-        b: () => sidebar(!left),
-        n: () => create(),
-        s: save,
-        ...(e.shiftKey
-          ? {
-              f: () => view("Search"),
-              h: () => view("Search", true),
-              e: () => view("Explorer"),
-              x: () => view("Extensions"),
-              g: () => view("Source Control"),
-            }
-          : {}),
+      if(e.shiftKey && rawKey==="h"){ e.preventDefault(); view("Search", true); return; }
+      const key = chord(e);
+      if (!key) return;
+      const shortcuts: Record<CommandId, () => void> = {
+        palette: commands,
+        sidebar: () => sidebar(!left),
+        newThread: () => create(),
+        save,
+        search: () => view("Search"),
+        explorer: () => view("Explorer"),
+        extensions: () => view("Extensions"),
+        settings: () => view("Settings"),
+        changes: () => view("Source Control"),
+        panel: () => rightPane(!right),
       };
-      if (shortcuts[key]) {
+      const id = (Object.keys(bindings) as CommandId[]).find((id) => hint(id) === key);
+      if (id) {
         e.preventDefault();
         e.stopPropagation();
-        if (!document.querySelector("dialog:modal")) shortcuts[key]();
+        shortcuts[id]();
       }
     }
     window.addEventListener("keydown", keys, true);
@@ -624,7 +679,14 @@ function Workbench({ info }: { info: Info }) {
     );
   }
   return (
-    <div className="workbench" data-theme={state.theme}>
+    <div
+      className="workbench"
+      data-theme={settings.theme}
+      data-reduced-motion={preferences.reducedMotion}
+      data-diff-colors={preferences.diffColors}
+      data-wrap-diff={preferences.wrapDiff}
+      style={{ "--chat-font-size": preferences.chatFontSize + "px" } as React.CSSProperties}
+    >
       <header className="wc-titlebar row">
         <img className="brand" src="/mark.svg" alt="W Code" />
         <button title="Menu" onClick={commands}>
@@ -738,7 +800,7 @@ function Workbench({ info }: { info: Info }) {
                 <strong>{info.name}</strong>
                 <button onClick={() => view("Explorer")}>
                   <Files />
-                  Browse files<kbd>Ctrl Shift E</kbd>
+                  Browse files<kbd>{hint("explorer")}</kbd>
                 </button>
                 <button onClick={newFile}>
                   <FilePlus2 />
@@ -746,7 +808,7 @@ function Workbench({ info }: { info: Info }) {
                 </button>
                 <button onClick={commands}>
                   <Command />
-                  Commands<kbd>Ctrl P</kbd>
+                  Commands<kbd>{hint("palette")}</kbd>
                 </button>
                 <button onClick={() => view("Threads")}>
                   <SquarePen />
@@ -763,7 +825,7 @@ function Workbench({ info }: { info: Info }) {
               {panel === "Threads" ? (
                 <Chat
                   key={t.id}
-                  {...{ info, thread: t, status, patch, send }}
+                  {...{ info, thread: t, status, patch, send, preferences }}
                   fileReady={!!file}
                   menu={threadMenu}
                   menuOpen={menuOpen}
@@ -778,7 +840,7 @@ function Workbench({ info }: { info: Info }) {
                     panel={name}
                     searchRequest={searchRequest}
                     {...{ review, setReview, dirty }}
-                    {...{ info, state, change, open, repo, refresh, revision, activate }}
+                    {...{ info, state, change: panelChange, open, repo, refresh, revision, activate }}
                     visible={panel === name}
                     explorer={explorer.actions}
                     error={report}
@@ -840,6 +902,13 @@ function Workbench({ info }: { info: Info }) {
           key={dialog.title}
           dialog={dialog}
           close={() => show((current) => (current === dialog ? null : current))}
+        />
+      )}
+      {settings.open && (
+        <SettingsDialog
+          controller={settings}
+          {...{ info, state, detected }}
+          restore={(id) => patch(placement("Active",Date.now()), id)}
         />
       )}
       {notice && (

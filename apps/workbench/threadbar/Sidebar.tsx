@@ -331,7 +331,7 @@ export function Sidebar({
         !e.shiftKey &&
         key === "z" &&
         notice &&
-        !target.closest?.("input,textarea,[contenteditable=true],.monaco-editor")
+        !target.closest?.("input,textarea,[contenteditable=true],.we-editor")
       )
         apply(notice.previous);
       else return;
