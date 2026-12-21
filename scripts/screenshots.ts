@@ -28,7 +28,8 @@ try {
         WCB_FOLDER: root,
         WCB_PROFILE: profile,
         WEBVIEW2_USER_DATA_FOLDER: join(profile, "webview"),
-        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + port,
+        // Without the sRGB profile a capture carries the display's colour shift.
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --force-color-profile=srgb`,
       },
       stdout: "inherit",
       stderr: "inherit",
