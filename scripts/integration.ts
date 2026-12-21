@@ -33,25 +33,79 @@ try {
       json: { ...(await res.json()), providers: { codex: true, claude: true } },
     });
   });
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(host.url);
   const title = (name: string) => page.getByTitle(name, { exact: true });
   const lines = page.locator(".view-line").first();
   await page.locator('.workbench[data-theme="midnight"]').waitFor();
-  // W Code theme-defaults/themes/wc-midnight.json. Check the rendered UI, not just theme IDs.
-  for (const [selector, property, expected] of [
-    [".workbench", "backgroundColor", "rgb(38, 40, 44)"],
-    [".sidebar", "backgroundColor", "rgb(25, 26, 28)"],
-    [".right", "backgroundColor", "rgb(25, 26, 28)"],
-    [".workbench", "color", "rgb(223, 225, 229)"],
-    [".rail .selected", "backgroundColor", "rgb(38, 62, 99)"],
-    [".rail .selected", "color", "rgb(117, 170, 255)"],
-    ["footer", "color", "rgb(168, 173, 189)"],
-  ] as const) {
+  // Compare rendered colors to W Midnight and wc-threads, including interactive states.
+  async function checkStyle(selector: string, property: string, expected: string) {
     const value = await page
       .locator(selector)
-      .evaluate((node, key) => getComputedStyle(node)[key], property);
+      .first()
+      .evaluate((node, key) => getComputedStyle(node).getPropertyValue(key), property);
     assert.equal(value, expected, selector + " " + property);
   }
+  async function checkMixedColor(selector: string, property: string, expected: number[]) {
+    const rgba = await page
+      .locator(selector)
+      .first()
+      .evaluate((node, key) => {
+        // CSS color-mix() can serialize to different color spaces across webviews.
+        const ctx = document.createElement("canvas").getContext("2d")!;
+        ctx.fillStyle = getComputedStyle(node).getPropertyValue(key);
+        ctx.fillRect(0, 0, 1, 1);
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+      }, property);
+    assert(
+      // Compare premultiplied bytes. A 9% opacity edge has only 24 channel levels.
+      rgba.every((value, i) =>
+        i === 3
+          ? Math.abs(value - expected[3]) <= 1
+          : Math.abs(value * rgba[3] - expected[i] * expected[3]) <= 255,
+      ),
+      selector + " " + property + " " + rgba,
+    );
+  }
+  for (const [selector, property, expected] of [
+    [".workbench", "background-color", "rgb(38, 40, 44)"],
+    [".sidebar", "background-color", "rgb(25, 26, 28)"],
+    [".right", "background-color", "rgb(25, 26, 28)"],
+    [".workbench", "color", "rgb(223, 225, 229)"],
+    [".rail .selected", "background-color", "rgb(38, 62, 99)"],
+    [".rail .selected", "color", "rgb(117, 170, 255)"],
+    ["footer", "color", "rgb(168, 173, 189)"],
+    [".log", "font-size", "13px"],
+    [".composer textarea", "font-size", "14px"],
+    [".composer", "border-radius", "15px"],
+    [".tab.active", "background-color", "rgb(37, 54, 83)"],
+    [".thread.current", "background-color", "rgba(255, 255, 255, 0.11)"],
+    [".submit:disabled", "background-color", "rgb(43, 45, 48)"],
+  ] as const) {
+    await checkStyle(selector, property, expected);
+  }
+  await checkMixedColor(".composer", "background-color", [11, 12, 13, 255]);
+  await checkMixedColor(".thread .meta", "color", [140, 142, 145, 255]);
+  await checkMixedColor(".tab.active", "border-top-color", [117, 170, 255, 97]);
+  await checkStyle(".log .user", "background-color", "rgb(43, 45, 48)");
+  await checkStyle(".log .user", "border-radius", "14px");
+  await checkStyle(".log .user", "padding", "8px 10px");
+  await checkStyle(".log .user", "max-width", "80%");
+  await checkStyle(".subject", "font-weight", "500");
+  await page.locator(".thread:not(.current)").first().hover();
+  await checkStyle(".thread:not(.current):hover", "background-color", "rgba(255, 255, 255, 0.08)");
+  await page.locator(".tab:not(.active)").first().hover();
+  await checkStyle(".tab:not(.active):hover", "background-color", "rgb(48, 50, 55)");
+  await page.locator(".tab.active").hover();
+  await checkStyle(".tab.active", "background-color", "rgb(44, 65, 101)");
+  const composer = page.getByLabel("Message agent");
+  await composer.fill("Draft for visual verification");
+  await checkStyle(".submit:enabled", "background-color", "rgb(96, 69, 255)");
+  await checkMixedColor(".composer:focus-within", "border-top-color", [223, 225, 229, 23]);
+  await checkStyle(".submit:enabled", "color", "rgb(255, 255, 255)");
+  await page.locator(".submit:enabled").hover();
+  await checkStyle(".submit:enabled", "background-color", "rgb(115, 90, 255)");
+  await composer.fill("");
   await lines.click();
   await page.keyboard.press("Control+Home");
   await page.keyboard.type("// unsaved");

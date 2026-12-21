@@ -10,7 +10,7 @@ Both captures use a 1550 × 824 viewport with the same Orbit example, the search
 
 ![Electrobun WebView2 capture](desktop.png)
 
-The reference image is an older marketing capture. The default palette now follows W Code’s current W Midnight definition in `extensions/theme-defaults/themes/wc-midnight.json`, with #26282C chrome, #191A1C panels, #DFE1E5 text and #75AAFF focus accents. Automated checks cover rendered surfaces, text and activity selection. The dark composer and selected thread use the wc-threads CSS mixes.
+The reference image is an older marketing capture. The default palette now follows W Code’s current W Midnight definition in `extensions/theme-defaults/themes/wc-midnight.json`, with #26282C chrome, #191A1C panels, #DFE1E5 text and #75AAFF focus accents. Automated checks cover rendered surfaces, type sizes, bubbles, thread and tab states, the composer focus border, and disabled, enabled and hovered send actions. These checks cover selected properties. A direct comparison against a current W Code fixture is still pending. The dark composer and selected thread use the wc-threads CSS mixes.
 
 The 44 px title bar, 322 px thread panel, dark editor, rounded composer and right activity rail follow the reference. The central editor begins at x=330 in both captures. Monaco uses its own tokenizer, so some identifiers and keywords have different colors. The title bar shows the actual project and native window controls. The footer links to files and commands. The composer exposes parallel runs, a model picker and read-only access. The extension store has its own rail entry.
 
@@ -18,7 +18,7 @@ The smaller build omits the original terminal, voice input, editor splits, hoste
 
 ## Other views
 
-[Extension store](extensions.png) · [Explorer](explorer.png) · [Browser workbench](workbench.png)
+[Focused composer with enabled send and hovered thread](composer.png) · [Extension store](extensions.png) · [Explorer](explorer.png) · [Browser workbench](workbench.png)
 
 ## Test scope
 

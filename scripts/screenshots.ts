@@ -79,6 +79,16 @@ try {
     page.screenshot({ path: "docs/" + name + ".png", animations: "disabled", timeout: 6000 });
   await screenshot(native ? "desktop" : "workbench");
   if (native) {
+    // Capture focus and the enabled send action without invoking the provider.
+    const draft = page.getByLabel("Message agent");
+    await draft.fill("Can you add a test for mixed-case tags?");
+    if (await page.getByTitle("Send message").isEnabled()) {
+      await page.locator(".thread:not(.current)").first().hover();
+      await screenshot("composer");
+    }
+    await draft.fill("");
+  }
+  if (native) {
     await page.locator(".view-line").first().click();
     await page.keyboard.press("Control+Home");
     const before = await Bun.file(join(root, "src/search.ts")).text();

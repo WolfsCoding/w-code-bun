@@ -33,6 +33,10 @@ body,
   --positive: #82d6ae;
   --negative: #f38d92;
   --thread-active: rgb(255 255 255 / 11%);
+  --thread-hover: rgb(255 255 255 / 8%);
+  --thread-secondary: color-mix(in srgb, var(--fg) 58%, var(--surface));
+  --send: #6045ff;
+  --send-hover: #735aff;
   --composer: color-mix(in srgb, var(--surface) 45%, black);
   --composer-edge: rgb(255 255 255 / 5%);
   --shadow: #0007;
@@ -57,6 +61,10 @@ body,
   --composer: var(--raised);
   --composer-edge: var(--edge);
   --thread-active: white;
+  --thread-hover: rgb(0 0 0 / 8%);
+  --thread-secondary: var(--muted);
+  --send: var(--button);
+  --send-hover: var(--button-hover);
   --positive: #227344;
   --negative: #ad3137;
   --surface: #fff;
@@ -281,16 +289,19 @@ main {
   padding: 6px 10px;
   height: 49px;
 }
+.workbench .thread:not(.current):hover {
+  background: var(--thread-hover);
+}
 .workbench .thread.current {
   background: var(--thread-active);
   color: var(--fg);
 }
-.thread .meta,
 .project,
 .slash {
   color: var(--muted);
 }
 .thread .meta {
+  color: var(--thread-secondary);
   gap: 5px;
   font-size: 12px;
   line-height: 16px;
@@ -305,7 +316,8 @@ main {
 .subject {
   font-size: 14px;
   letter-spacing: -0.24px;
-  font-weight: 470;
+  font-weight: 500;
+  line-height: 20px;
   gap: 8px;
 }
 .provider {
@@ -372,13 +384,28 @@ main {
   flex: none;
   height: 28px;
 }
-.tab.active {
-  background: var(--active);
-  border-color: color-mix(in srgb, var(--blue) 45%, transparent);
-  color: var(--fg);
+.workbench[data-theme="midnight"] .tabs {
+  --tab-active: #253653;
+  --tab-active-fg: #dfe7f5d6;
+  --tab-active-hover: #2c4165;
+  --tab-hover: #303237;
+  --tab-hover-fg: #dfe1e5d6;
 }
-.tab:hover {
-  background-color: var(--hover);
+.tab.active {
+  background: var(--tab-active, var(--active));
+  border-color: color-mix(in srgb, var(--blue) 38%, transparent);
+  color: var(--tab-active-fg, var(--fg));
+}
+.tab:not(.active):hover {
+  background-color: var(--tab-hover, var(--hover));
+  color: var(--tab-hover-fg, var(--fg));
+}
+.tab.active:hover {
+  background-color: var(--tab-active-hover, var(--hover));
+}
+.workbench .tab button:first-child:hover {
+  background: transparent;
+  color: inherit;
 }
 .workbench .tab button {
   padding: 2px;
@@ -505,7 +532,7 @@ main {
 }
 .log {
   font:
-    15px/1.6 Inter,
+    13px/1.625 Inter,
     sans-serif;
   letter-spacing: -0.08px;
   user-select: text;
@@ -514,13 +541,18 @@ main {
 }
 .log .user {
   text-align: left;
-  margin: 8px 0 48px auto;
-  max-width: 78%;
+  margin: 0 0 10px auto;
+  max-width: 80%;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--raised);
   width: fit-content;
   white-space: pre-wrap;
 }
 .answer {
-  margin-bottom: 45px;
+  padding: 2px 4px 10px;
+  margin-bottom: 10px;
+  color: color-mix(in srgb, var(--fg) 90%, transparent);
 }
 .answer p {
   margin: 0 0 10px;
@@ -593,23 +625,29 @@ main {
   padding: 12px 7px 7px;
   box-shadow: 0 14px 32px -18px var(--shadow);
 }
+.workbench:not([data-theme="light"]) .composer {
+  box-shadow:
+    inset 0 1px rgb(255 255 255 / 3%),
+    0 14px 32px -18px rgb(0 0 0 / 75%);
+}
 .composer:focus-within {
-  border-color: color-mix(in srgb, var(--fg) 22%, transparent);
+  border-color: color-mix(in srgb, currentColor 9%, transparent);
 }
 .workbench .composer textarea {
   font:
-    15px/1.55 Inter,
+    14px/1.625 Inter,
     sans-serif;
   resize: none;
   display: block;
-  min-height: 50px;
+  min-height: 43px;
   field-sizing: content;
-  max-height: 24vh;
-  padding: 0 7px 6px;
+  max-height: min(208px, 32vh);
+  padding: 0 7px;
   scrollbar-width: thin;
 }
 .compose-tools {
-  gap: 3px;
+  margin-top: 8px;
+  gap: 6px;
   color: var(--muted);
 }
 .compose-tools .model {
@@ -625,18 +663,17 @@ main {
   border-radius: 50%;
   width: 30px;
   height: 30px;
-  background: var(--fg);
-  color: var(--bg);
-  margin-left: 3px;
+  background: var(--send);
+  color: white;
 }
 .workbench .submit:disabled {
-  background: var(--bg);
-  color: var(--fg);
-  opacity: 0.56;
+  background: var(--raised);
+  color: var(--muted);
+  opacity: 1;
 }
 .workbench .submit:not(:disabled):hover {
-  background: var(--blue) !important;
-  color: var(--bg) !important;
+  background: var(--send-hover);
+  color: white;
 }
 .access {
   justify-content: flex-end;
