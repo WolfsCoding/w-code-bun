@@ -1,11 +1,15 @@
 // Myers shortest edit path on lines. Stop before a large rewrite can block the UI.
 // Keep all original text visible when there's no affordable alignment.
 export type Span = { text: string; changed: boolean };
+const split = (s: string | null): string[] => s?.match(/[^\n]*\n|[^\n]+$/g) ?? [];
 export function lineChanges(left: string | null, right: string | null): [Span[], Span[]] | null {
-  const split = (s: string | null) => s?.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   const a = split(left),
     b = split(right);
   if (a.length + b.length > 100_000) return null;
+  if (!left || !right) {
+    const whole = (text: string | null) => (text ? [{ text, changed: true }] : []);
+    return [whole(left), whole(right)];
+  }
   const limit = 512,
     offset = limit + 1;
   const reach = new Int32Array(2 * limit + 3);
@@ -53,4 +57,55 @@ function spans(lines: string[], edits: Set<number>) {
     }
   }
   return result;
+}
+
+// One block per run, so a long insertion needs only a single highlight and gutter.
+export type ComparisonBlock = {
+  sides: { text: string; start: number; count: number }[];
+  height: number;
+  changed: boolean;
+  hidden?: number;
+};
+export function alignChanges(changes: [Span[], Span[]], expanded = false) {
+  const sides = changes.map((spans) =>
+    spans.map((span) => ({
+      changed: span.changed,
+      lines: split(span.text),
+      offset: 0,
+    })),
+  );
+  const position = [1, 1];
+  const blocks: ComparisonBlock[] = [];
+  const next = [0, 0];
+  const heads = () => sides.map((side, i) => side[next[i]]);
+  while (true) {
+    const pair = heads();
+    if (!pair[0] && !pair[1]) break;
+    // An insertion on one side can split an unchanged run on the other.
+    const changed = pair.some((span) => span?.changed);
+    const available = pair.map((span) =>
+      span?.changed === changed ? span.lines.length - span.offset : 0,
+    );
+    const length = changed ? Math.max(...available) : Math.min(...available);
+    if (!length) throw Error("Inconsistent comparison context");
+    function take(size: number, collapse = false) {
+      const sides = pair.map((span, i) => {
+        const count = Math.min(available[i], size);
+        const start = position[i];
+        if (!count) return { text: "", start, count };
+        const text = collapse ? "" : span.lines.slice(span.offset, span.offset + count).join("");
+        position[i] += count;
+        span.offset += count;
+        if (span.offset === span.lines.length) next[i]++;
+        return { text, start, count };
+      });
+      blocks.push({ sides, changed, height: collapse ? 1 : size, hidden: collapse ? size : undefined });
+    }
+    if (!changed && !expanded && length > 8) {
+      take(3);
+      take(length - 6, true);
+      take(3);
+    } else take(length);
+  }
+  return blocks;
 }

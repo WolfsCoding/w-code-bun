@@ -1,5 +1,5 @@
-import { lineChanges } from "./lineChanges";
-import { useMemo, useEffect, useState } from "react";
+import { alignChanges, lineChanges } from "./lineChanges";
+import { useMemo, useEffect, useRef, useState } from "react";
 import { History, RotateCcw, X } from "lucide-react";
 import type { TurnSummary, TurnChange, TurnEvent } from "../../packages/protocol";
 import { Modal, ConfirmDialog, type Confirmation } from "./dialogs";
@@ -16,23 +16,55 @@ function Comparison({
   labels?: string[];
 }) {
   const changes = useMemo(() => lineChanges(left, right), [left, right]);
+  const [expanded, expand] = useState(false);
+  const blocks = useMemo(() => changes && alignChanges(changes, expanded), [changes, expanded]);
+  const panes = useRef<(HTMLPreElement | null)[]>([]);
   return (
     <>
-      {!changes && <p>Large change. Showing both versions without line highlights.</p>}
+      {!blocks && <p>Large change. Showing both versions without line highlights.</p>}
       <div className="review-comparison">
         {[left, right].map((text, i) => (
           <div key={i}>
-            <strong>{labels[i]}</strong>
-            <pre tabIndex={0}>
-              {text === null ? (
-                <i>File absent</i>
-              ) : changes ? (
-                changes[i].map((span, index) =>
-                  span.changed ? <mark key={index}>{span.text}</mark> : span.text,
-                )
-              ) : (
-                text
-              )}
+            <strong>
+              {labels[i]}
+              {text === null && <i> · File absent</i>}
+            </strong>
+            <pre
+              tabIndex={0}
+              aria-label={labels[i]}
+              ref={(node) => {
+                panes.current[i] = node;
+              }}
+              onScroll={(event) => {
+                const other = panes.current[1 - i];
+                if (blocks && other && other.scrollTop !== event.currentTarget.scrollTop)
+                  other.scrollTop = event.currentTarget.scrollTop;
+              }}
+            >
+              {blocks
+                ? blocks.map((block, index) => {
+                    if (block.hidden)
+                      return (
+                        <button className="review-expand" key={index} onClick={() => expand(true)}>
+                          Show {block.hidden} unchanged lines
+                        </button>
+                      );
+                    const { text, count, start } = block.sides[i];
+                    const value = text.replace(/\r?\n$/, "");
+                    return (
+                      <span key={index} className="review-block" style={{ height: block.height * 20 }}>
+                        <span className="review-lines" aria-hidden="true">
+                          {Array.from({ length: count }, (_, n) => start + n).join("\n")}
+                        </span>
+                        {block.changed && count ? (
+                          <mark style={{ height: count * 20 }}>{value}</mark>
+                        ) : (
+                          <span>{value}</span>
+                        )}
+                      </span>
+                    );
+                  })
+                : text}
             </pre>
           </div>
         ))}
