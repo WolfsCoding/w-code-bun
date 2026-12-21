@@ -160,19 +160,20 @@
   border-radius: 8px;
   overflow-wrap: anywhere;
 }
-.workbench .wc-confirm-actions button:hover {
+/* W Code paints a focused dialog button with its hover fill. */
+.workbench .wc-confirm-actions button:is(:hover, :focus) {
   background: var(--hover);
 }
 .workbench .wc-confirm-actions button:focus {
   outline: 1px solid var(--blue);
-  outline-offset: 2px;
+  outline-offset: 1px;
 }
 .workbench .wc-confirm-actions .wc-danger {
   background: color-mix(in srgb, var(--negative) 12%, transparent);
   color: var(--negative);
   border-color: color-mix(in srgb, var(--negative) 30%, transparent);
 }
-.workbench .wc-confirm-actions .wc-danger:hover {
+.workbench .wc-confirm-actions .wc-danger:is(:hover, :focus) {
   background: color-mix(in srgb, var(--negative) 22%, transparent);
 }
 .workbench .wc-confirm-actions .wc-primary {
@@ -180,10 +181,10 @@
   border-color: transparent;
   color: white;
 }
-.workbench .wc-confirm-actions .wc-primary:hover {
+.workbench .wc-confirm-actions .wc-primary:is(:hover, :focus) {
   background: #7058ff;
 }
-.workbench[data-theme="light"] .wc-confirm-actions .wc-primary:hover {
+.workbench[data-theme="light"] .wc-confirm-actions .wc-primary:is(:hover, :focus) {
   background: var(--button-hover);
 }
 .wc-palette[open] {
