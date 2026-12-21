@@ -368,6 +368,22 @@ test("painted selection fills full rows under text, drops the line band and dims
     .first()
     .evaluate((n) => getComputedStyle(n, "::after").width);
   expect(parseFloat(eol)).toBeGreaterThan(6);
+  // Edges round where they stick out past the neighbour line and notch where they step in.
+  expect(
+    await pane
+      .locator("[class*='we-notch'], .we-tl, .we-tr, .we-bl, .we-br")
+      .evaluateAll((nodes) =>
+        nodes.map((n) => n.className.match(/we-(notch-\w+|n[tb]|[tb][lr])\b/g)!.join(" ")),
+      ),
+  ).toEqual([
+    "we-notch-start we-nb",
+    "we-tl",
+    "we-tr we-br",
+    // The blank line's cell and the last line both end at column 1.
+    "we-tl",
+    "we-notch-eol we-notch-end we-nt",
+    "we-bl we-br",
+  ]);
   await select(7, 11, "type");
   await right.focus();
   await press("Control+Home");

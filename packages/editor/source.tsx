@@ -25,6 +25,57 @@ export function positionBounds(node: HTMLTextAreaElement, starts: number[], pos:
 }
 
 const none = { start: -1, end: -1 };
+// One logical line's piece of the selection: corner radius and concave notch classes.
+// `to` is -1 when the piece continues into the end-of-line cell.
+type Edge = {
+  from: number;
+  to: number;
+  start: string;
+  end: string;
+  startNotch: string;
+  endNotch: string;
+};
+// The columns a selection covers on one logical line, counting the end-of-line cell.
+function piece(text: string, starts: number[], s: Selection, i: number, tabSize: number) {
+  if (i < 0 || i >= starts.length) return;
+  const start = starts[i],
+    end = (starts[i + 1] ?? text.length + 1) - 1;
+  if (s.start > end || s.end <= start) return;
+  const width = (p: number) => text.slice(start, p).replaceAll("\t", " ".repeat(tabSize)).length;
+  const from = Math.max(s.start, start);
+  const eol = s.end > end;
+  return { from, to: eol ? -1 : s.end, left: width(from), right: eol ? width(end) + 1 : width(s.end) };
+}
+// Like W Code: a corner is round where a piece sticks out past its neighbour line, flat where
+// they line up, and notched where the neighbour sticks out.
+function edge(
+  text: string,
+  starts: number[],
+  s: Selection,
+  i: number,
+  tabSize: number,
+): Edge | undefined {
+  const c = piece(text, starts, s, i, tabSize);
+  if (!c) return;
+  const p = piece(text, starts, s, i - 1, tabSize),
+    n = piece(text, starts, s, i + 1, tabSize);
+  const corner = (mine: number, other: number | undefined, out: number) =>
+    other === undefined || (mine - other) * out > 0 ? "round" : mine === other ? "" : "notch";
+  const top = [corner(c.left, p?.left, -1), corner(c.right, p?.right, 1)];
+  const bottom = [corner(c.left, n?.left, -1), corner(c.right, n?.right, 1)];
+  const classes = (side: number, kind: string, a: string, b: string) =>
+    (top[side] === kind ? a : "") + (bottom[side] === kind ? b : "");
+  const notch = (side: number, name: string) =>
+    classes(side, "notch", " we-nt", " we-nb") && name + classes(side, "notch", " we-nt", " we-nb");
+  return {
+    from: c.from,
+    to: c.to,
+    start: classes(0, "round", " we-tl", " we-bl"),
+    end: classes(1, "round", " we-tr", " we-br"),
+    startNotch: notch(0, " we-notch-start"),
+    endNotch: notch(1, " we-notch-end"),
+  };
+}
 // Merge syntax runs, search ranges and the painted selection without touching the text input.
 function runs(
   text: string,
@@ -37,6 +88,7 @@ function runs(
   problems: Problem[],
   selection: Selection,
   marks: Mark[],
+  edge?: Edge,
 ) {
   const nodes = [];
   let ti = 0,
@@ -82,28 +134,31 @@ function runs(
     if (problem && problem.start <= at) kind += " we-problem";
     if (pair.includes(at)) kind += " we-pair";
     const content = text.slice(at, stop);
+    const selected = kind.includes(" we-sel");
+    if (edge?.startNotch && at === edge.from)
+      nodes.push(<span key={"notch-" + at} className={"we-notch" + edge.startNotch} />);
     // Spaces inside a selection show dots like W Code. The text stays spaces, or wrapping changes.
-    if (kind.includes(" we-sel") && content.includes(" "))
-      for (const part of content.matchAll(/ +|[^ ]+/g))
-        nodes.push(
-          <span
-            key={at + part.index}
-            className={part[0][0] === " " ? kind + " we-ws" : kind}
-            data-we-at={at + part.index}
-          >
-            {part[0]}
-          </span>,
-        );
-    else
+    const parts = selected ? content.match(/ +|[^ ]+/g)! : [content];
+    let offset = at;
+    for (const [i, part] of parts.entries()) {
+      const className =
+        kind +
+        (selected && part[0] === " " ? " we-ws" : "") +
+        (edge && i === 0 && at === edge.from ? edge.start : "") +
+        (edge && i === parts.length - 1 && stop === edge.to ? edge.end : "");
       nodes.push(
-        kind ? (
-          <span key={at} className={kind} data-we-at={at}>
-            {content}
+        className ? (
+          <span key={offset} className={className} data-we-at={offset}>
+            {part}
           </span>
         ) : (
-          content
+          part
         ),
       );
+      offset += part.length;
+    }
+    if (edge?.endNotch && stop === edge.to)
+      nodes.push(<span key={"notch-" + stop} className={"we-notch" + edge.endNotch} />);
     if (stop === token?.end) ti++;
     if (stop === match?.end && match.start !== match.end) mi++;
     at = stop;
@@ -168,6 +223,7 @@ export const Source = memo(function Source({
     // The search bounds remain column-exact. Paint the entire logical row,
     // including empty rows and all of a wrapped line, independently of runs.
     const scoped = scope && start <= scope.end && end >= scope.start;
+    const piece = empty ? undefined : edge(text, starts, selection, i, tabSize);
     const indent =
       text
         .slice(start, end)
@@ -211,8 +267,17 @@ export const Source = memo(function Source({
             problems,
             empty ? none : selection,
             shown.filter((m) => m.end > start && m.start < end),
+            piece,
           )}
-          {!empty && selection.start <= end && end < selection.end && <span className="we-eol" />}
+          {piece?.to === -1 && (
+            <>
+              {piece.from === end && piece.startNotch && (
+                <span className={"we-notch" + piece.startNotch} />
+              )}
+              <span className={"we-eol" + (piece.from === end ? piece.start : "") + piece.end} />
+              {piece.endNotch && <span className={"we-notch we-notch-eol" + piece.endNotch} />}
+            </>
+          )}
         </div>
       </div>,
     );

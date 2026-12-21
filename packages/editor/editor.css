@@ -194,6 +194,65 @@
   width: 1ch;
   background: var(--we-sel-bg);
 }
+/* W Code rounds selection corners by 3px and fills concave corners with an inverse radius. */
+.we-tl,
+.we-eol.we-tl::after {
+  border-top-left-radius: 3px;
+}
+.we-bl,
+.we-eol.we-bl::after {
+  border-bottom-left-radius: 3px;
+}
+.we-tr,
+.we-eol.we-tr::after {
+  border-top-right-radius: 3px;
+}
+.we-br,
+.we-eol.we-br::after {
+  border-bottom-right-radius: 3px;
+}
+/* An empty inline, not an inline-block, so it adds no wrap opportunity. */
+.we-notch {
+  position: relative;
+  padding-block: var(--we-sel-top, 0) var(--we-sel-bottom, 0);
+}
+.we-notch::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto;
+  width: 3px;
+  z-index: -1;
+  --we-fillet: transparent 2.5px, var(--we-sel-bg) 3.5px;
+  background: none 0 0 / 3px 3px no-repeat;
+}
+.we-notch-start::before {
+  left: -3px;
+}
+.we-notch-eol::before {
+  left: 1ch;
+}
+.we-notch-start.we-nt::before {
+  background-image: radial-gradient(circle at 0 100%, var(--we-fillet));
+}
+.we-notch-start.we-nb::before {
+  background-image: radial-gradient(circle at 0 0, var(--we-fillet));
+  background-position: 0 100%;
+}
+.we-notch-end.we-nt::before {
+  background-image: radial-gradient(circle at 100% 100%, var(--we-fillet));
+}
+.we-notch-end.we-nb::before {
+  background-image: radial-gradient(circle at 100% 0, var(--we-fillet));
+  background-position: 0 100%;
+}
+.we-notch-end.we-nt.we-nb::before {
+  background-image:
+    radial-gradient(circle at 100% 100%, var(--we-fillet)),
+    radial-gradient(circle at 100% 0, var(--we-fillet));
+  background-position:
+    0 0,
+    0 100%;
+}
 .we-row.we-scope {
   background-image: linear-gradient(var(--we-find-range) 0 0);
 }
