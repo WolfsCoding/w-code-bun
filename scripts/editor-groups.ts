@@ -55,6 +55,14 @@ try {
   await press("Escape");
   await page.locator("footer").getByText("2 spaces", { exact: true }).waitFor();
   const baselineText = await first.inputValue();
+  for (const direction of ["forward", "backward"] as const) {
+    await first.evaluate((node: HTMLTextAreaElement, dir) => {
+      node.setSelectionRange(2, 9, dir);
+    }, direction);
+    const col = direction === "forward" ? 10 : 3;
+    await page.locator("footer").getByText(`Ln 1, Col ${col} (7 selected)`, { exact: true }).waitFor();
+  }
+  await press("Control+Home");
   await press("Control+h");
   const find = page.getByRole("textbox", { name: "Find", exact: true });
   await find.fill("(");

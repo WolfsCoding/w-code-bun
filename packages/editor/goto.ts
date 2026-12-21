@@ -4,6 +4,20 @@ type Document = { text: string; starts: number[] };
 type PartialDocument = { lineText: (line: number) => string | undefined };
 export type Destination = { hint: string; target?: { line: number; column: number } };
 
+// The status bar counts Unicode code points and tab stops. The editor's
+// selection and navigation APIs use UTF-16 offsets.
+export function statusColumn(prefix: string, tabSize: number) {
+  let x = 0;
+  for (const char of prefix) x += char === "\t" ? tabSize - (x % tabSize) : 1;
+  return x + 1;
+}
+
+export function selectedCharacters(value: string, eol: string) {
+  let count = 0;
+  for (const char of value) count += char === "\n" ? eol.length : 1;
+  return count;
+}
+
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 const doubleWidth = /^[\u2e80-\ud7af\uf900-\ufaff\uff01-\uff5e]|^\p{Extended_Pictographic}/u;
 

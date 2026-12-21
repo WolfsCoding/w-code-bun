@@ -97,6 +97,9 @@ export class TextBuffer {
     this.text = this.format.text;
     this.indentation = detectIndentation(value, path);
   }
+  get eol() {
+    return this.format.eol;
+  }
   get value() {
     if (this.text === this.format.text) return this.format.raw;
     return this.format.eol === "\n" ? this.text : this.text.replaceAll("\n", this.format.eol);

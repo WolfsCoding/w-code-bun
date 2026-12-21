@@ -1,10 +1,16 @@
 import { expect, test } from "bun:test";
-import { resolveGoTo } from "./goto";
+import { resolveGoTo, selectedCharacters, statusColumn } from "./goto";
 import { lineStarts } from "./model";
 
 const text = "one\r\n\tline 2\r\n🍅x\r\n";
 const source = { text, starts: lineStarts(text) };
 const go = (query: string) => resolveGoTo(query, source, 4).target;
+
+test("the status bar counts code points, tabs and document line endings", () => {
+  expect(statusColumn("a\t🍅", 4)).toBe(6);
+  expect(selectedCharacters("a\n🍅", "\r\n")).toBe(4);
+  expect(selectedCharacters("a\n🍅", "\n")).toBe(3);
+});
 
 test("full documents clamp lines and accept reverse positions and visual columns", () => {
   expect(go("0")).toEqual({ line: 1, column: 1 });

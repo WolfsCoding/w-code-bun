@@ -225,7 +225,9 @@ function GroupView({
             onViewChange={(view) => dispatch({ type: "view", view, id, path: active })}
             onChange={(text) => edit(text, active)}
             onSave={save}
-            onCursor={(line, col) => cursor(line + ":" + col)}
+            onCursor={(line, col, selected) =>
+              cursor(selected ? `Ln ${line}, Col ${col} (${selected} selected)` : `${line}:${col}`)
+            }
             theme={state.theme}
             fontSize={state.fontSize}
             wordWrap={state.wordWrap}

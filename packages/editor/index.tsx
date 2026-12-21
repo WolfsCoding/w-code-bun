@@ -21,7 +21,7 @@ import {
 import { editKey, home, replace, type Change } from "./commands";
 import { reloadSelection } from "./reload";
 import { FindBar, findKeys, type FindOption } from "./find";
-import { resolveGoTo } from "./goto";
+import { resolveGoTo, selectedCharacters, statusColumn } from "./goto";
 import {
   FindSession,
   findSeed,
@@ -45,7 +45,7 @@ export type EditorProps = {
   value: string;
   onChange: (text: string) => void;
   onSave: () => void;
-  onCursor: (line: number, column: number) => void;
+  onCursor: (line: number, column: number, selected: number) => void;
   theme: "dark" | "light" | "midnight";
   fontSize: number;
   wordWrap: boolean;
@@ -278,8 +278,13 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   useLayoutEffect(() => {
     const pos = head(selection);
     const row = lineAt(starts, pos);
-    if (active) callback.current.onCursor(row + 1, pos - starts[row] + 1);
-  }, [selection, starts, active]);
+    if (active)
+      callback.current.onCursor(
+        row + 1,
+        statusColumn(text.slice(starts[row], pos), tabSize),
+        selectedCharacters(text.slice(selection.start, selection.end), buffer.eol),
+      );
+  }, [selection, starts, active, text, tabSize, buffer]);
   useLayoutEffect(() => {
     // A view restored without Find must never inherit the temporary gap.
     const view = { ...selection, top: Math.max(0, viewport.top), left: viewport.left };

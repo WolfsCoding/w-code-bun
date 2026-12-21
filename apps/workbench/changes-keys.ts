@@ -1,5 +1,5 @@
 import type { DiffPosition } from "./changes-layout";
-import type { Destination } from "../../packages/editor/goto";
+import { statusColumn, type Destination } from "../../packages/editor/goto";
 import type { Row } from "./changes-patch";
 import { wrapLine } from "./changes-wrap";
 
@@ -30,9 +30,7 @@ export function modelOffset(text: string, offset: number) {
 // W Code's status bar counts code points, while the editor model uses
 // UTF-16 offsets. The diff renderer uses a two-cell tab stop.
 export function footerColumn(text: string, column: number) {
-  let x = 0;
-  for (const char of text.slice(0, column - 1)) x += char === "\t" ? 2 - (x % 2) : 1;
-  return x + 1;
+  return statusColumn(text.slice(0, column - 1), 2);
 }
 
 function segments(text: string, columns: number) {
