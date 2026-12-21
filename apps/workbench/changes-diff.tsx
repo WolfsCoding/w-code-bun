@@ -50,7 +50,7 @@ type HunkControl = {
   ) => void;
 };
 type Selection = { anchor: ChangePosition; hunks: Map<number, Set<number>>; count: number };
-type ScrollPosition = { patch: string; top: number; line?: number; offset: number };
+type ScrollPosition = { top: number; line?: number; offset: number };
 type ViewMode = "auto" | "stacked" | "split";
 const modeKey = "wc.changes.diffLayout";
 // W Code stores manual wrapping on the live text model. A working tree
@@ -242,8 +242,13 @@ function FilePatch({
   const visible = useMemo(() => rows.slice(0, limit), [rows, limit]);
   const digits = useMemo(
     () =>
-      String(visible.reduce((n, row) => Math.max(n, row.left?.old ?? 0, row.left?.next ?? 0), 0)).length,
-    [visible],
+      String(
+        visible.reduce(
+          (n, row) => Math.max(n, row.left?.old ?? 0, (split ? row.right : row.left)?.next ?? 0),
+          0,
+        ),
+      ).length,
+    [visible, split],
   );
   const codeByLine = useMemo(() => patchCode(visible, path, split), [visible, path, split]);
   // Measure each code column independently. Only unwrapped text pans with
@@ -347,7 +352,9 @@ function FilePatch({
       top: y(lines[i]),
     }));
     const saved = position.current;
-    if (saved && saved.patch === patch) {
+    // The comparison owns this anchor. Staging a hunk or reloading a
+    // changed file replaces the patch without opening a new comparison.
+    if (saved) {
       const anchor = saved.line && anchors.find((a) => a.line === saved.line);
       scroller.scrollTop = anchor ? anchor.top + saved.offset : saved.top;
     } else {
@@ -356,9 +363,9 @@ function FilePatch({
     return () => {
       const top = scroller.scrollTop;
       const anchor = anchors.findLast((a) => a.top <= top);
-      position.current = { patch, top, line: anchor?.line, offset: top - (anchor?.top ?? 0) };
+      position.current = { top, line: anchor?.line, offset: top - (anchor?.top ?? 0) };
     };
-  }, [expanded, position, range, measured, collapsed, visible, split, patch, columns]);
+  }, [expanded, position, range, measured, collapsed, visible, split, columns]);
   return (
     <article ref={root} className={"patch-file" + (single ? " patch-single" : "")}>
       <div className="row patch-file-title">
@@ -406,9 +413,7 @@ function FilePatch({
           ) : (
             <pre
               ref={code}
-              style={
-                digits > 2 && !split ? ({ "--number-width": digits + "ch" } as CSSProperties) : undefined
-              }
+              style={digits > 2 ? ({ "--number-width": digits + "ch" } as CSSProperties) : undefined}
               tabIndex={split ? 0 : undefined}
               className={split ? "patch-code split" : "patch-code"}
               data-expanded={expanded || undefined}

@@ -417,6 +417,7 @@
 }
 .patch-line [data-number] {
   text-align: right;
+  white-space: pre;
   color: var(--muted);
   opacity: 0.82;
   user-select: none;
@@ -426,7 +427,6 @@
 }
 .patch-line .patch-sign {
   text-align: center;
-  white-space: pre;
 }
 .patch-line[data-sign="+"] {
   background: color-mix(in srgb, var(--positive) 14%, transparent);
@@ -481,7 +481,12 @@
 .split .patch-line,
 .split .patch-empty {
   display: grid;
-  grid-template-columns: 21px 18px 14px minmax(0, 1fr);
+  /* Three digits still fit the 39px gutter. Never double a row's height
+     by wrapping the line number just as a hunk comes into view. */
+  grid-template-columns: max(17px, 39px - var(--number-width, 18px)) var(
+      --number-width,
+      18px
+    ) 14px minmax(0, 1fr);
   grid-template-rows: max-content 1fr;
   padding-right: 0;
 }

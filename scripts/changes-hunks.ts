@@ -878,6 +878,73 @@ try {
   assert(await line("removed", 12).isDisabled());
   assert.equal(index(), first);
   assert.equal(await disk.text(), external);
+
+  // Keep the dirty source file untouched. Stage the last of three changes
+  // in the other fixture file, then reload edits above and below the viewport.
+  const base = Array.from(
+    { length: 180 },
+    (_, i) => `export const item${String(i + 1).padStart(3, "0")} = ${i + 1};\n`,
+  ).join("");
+  const lastOnly = base.replace("120 = 120;", "120 = 1200;");
+  const changed = lastOnly.replace("045 = 45;", "045 = 450;").replace("082 = 82;", "082 = 820;");
+  for (const mode of ["Stacked", "Split"]) {
+    await chooseMode(mode);
+    await closeDiff();
+    await Bun.write(otherDisk, base);
+    git("add", otherFile);
+    await Bun.write(otherDisk, changed);
+    await refresh();
+    await choose("Changes", otherFile);
+    await stage.nth(2).waitFor();
+    const split = mode === "Split";
+    const initial = split ? 455 : 473;
+    await assertReveal(45, initial, 337);
+    await scroller.evaluate((el) => (el.scrollTop += 1350));
+    const checkPosition = async (step: string, shift = 0) => {
+      const marker = scroller.locator(".patch-row").filter({ hasText: "item110" });
+      await marker.waitFor();
+      const actual = await marker.evaluate((row) => {
+        const view = row.closest(".scroll")!;
+        return {
+          top: view.scrollTop,
+          y: row.getBoundingClientRect().top - view.getBoundingClientRect().top,
+        };
+      });
+      console.log(JSON.stringify({ mode, step, ...actual }));
+      assert.deepEqual(actual, { top: initial + 1350, y: (split ? 157 : 175) + shift });
+    };
+    await checkPosition("manual");
+    await stage.nth(2).click();
+    await stage.nth(2).waitFor({ state: "detached" });
+    await stage.nth(1).waitFor();
+    await checkPosition("stage-last");
+    assert.equal(git("show", ":" + otherFile), lastOnly);
+    assert.equal(await otherDisk.text(), changed);
+    const edited = changed.replace("158 = 158;", "158 = 1580;");
+    await Bun.write(otherDisk, edited);
+    await refresh();
+    await stage.nth(2).waitFor();
+    await checkPosition("external-edit");
+    // W Code retains the numbered viewport when an external insertion
+    // shifts the text down by three rows.
+    await Bun.write(
+      otherDisk,
+      edited.replace("export const item068", "// alpha\n// beta\n// gamma\nexport const item068"),
+    );
+    await refresh();
+    await stage.nth(3).waitFor();
+    await checkPosition("insert", 54);
+    const oldCode = await preview.locator(".patch-code").elementHandle();
+    await refresh();
+    await oldCode!.waitForElementState("hidden");
+    await checkPosition("refresh", 54);
+    await closeDiff();
+    await choose("Changes", otherFile);
+    await stage.nth(3).waitFor();
+    await assertReveal(45, initial, 337);
+  }
+  assert.equal(index(), first);
+  assert.equal(await disk.text(), external);
   assert.deepEqual(errors, []);
   console.log(
     "Hunk and line UI passed: paired and whole-line fills, empty rows, stacked punctuation and resize, split syntax and synchronized scrolling, multi-hunk stage/unstage, partial index, stale and dirty guards, no patch payload.",
