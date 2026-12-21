@@ -151,3 +151,17 @@ export function revealOffset(firstTop: number, endTop: number, lineHeight: numbe
   if (bottom - firstTop > height) return firstTop;
   return Math.max(0, Math.floor((firstTop + bottom - height) / 2));
 }
+
+// W Code truncates the centered scroll offset, leaving the extra pixel
+// above the line. Keep the whole line clear of our sticky actions as well.
+export function caretScrollDelta(
+  top: number,
+  lineHeight: number,
+  height: number,
+  toolbarHeight: number,
+  center: boolean,
+) {
+  const bottom = Math.max(0, height - toolbarHeight - lineHeight);
+  const target = center ? Math.ceil((height - lineHeight) / 2) : top;
+  return top - Math.max(0, Math.min(target, bottom));
+}

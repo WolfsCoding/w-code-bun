@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   afterStage,
   automaticLayout,
+  caretScrollDelta,
   firstChangeRange,
   gutterDigits,
   revealOffset,
@@ -46,6 +47,23 @@ test("initial navigation centers the rendered modified range and clamps near the
   expect(revealOffset(612, 612, 18, 609)).toBe(316);
   expect(revealOffset(270, 576, 18, 709)).toBe(77);
   expect(revealOffset(270, 1000, 18, 709)).toBe(270);
+});
+
+test("Go to Line centers a single caret with the same rounding as the initial reveal", () => {
+  for (const height of [708, 709, 710]) {
+    const scroll = 473;
+    const delta = caretScrollDelta(810 - scroll, 18, height, 35, true);
+    expect(scroll + delta).toBe(revealOffset(810, 810, 18, height));
+  }
+  expect(caretScrollDelta(810, 18, 709, 35, true)).toBe(464);
+});
+
+test("movement leaves visible lines alone and clears sticky actions even in a short view", () => {
+  for (const y of [0, 7, 337, 656]) expect(caretScrollDelta(y, 18, 709, 35, false)).toBe(0);
+  expect(caretScrollDelta(-1, 18, 709, 35, false)).toBe(-1);
+  expect(caretScrollDelta(673, 18, 709, 35, false)).toBe(17);
+  expect(caretScrollDelta(100, 18, 90, 60, true)).toBe(88);
+  expect(caretScrollDelta(100, 90, 90, 35, true)).toBe(100);
 });
 
 test("staging uses the selected hunk's modified start in both layouts", () => {

@@ -19,6 +19,7 @@ import {
   type Target,
 } from "./changes-keys";
 import type { Row } from "./changes-patch";
+import { caretScrollDelta } from "./changes-layout";
 import { selectedCharacters } from "../../packages/editor/goto";
 import { lineStarts } from "../../packages/editor/model";
 
@@ -76,18 +77,24 @@ function markCaret(pane: HTMLElement, { column, wrapEnd }: Caret, reveal?: "move
   const rect = range.getBoundingClientRect();
   const box = cell.getBoundingClientRect();
   const x = rect.height ? rect.left - box.left : 0;
-  const y = rect.height ? rect.top - box.top : 0;
   const height = parseFloat(getComputedStyle(cell).lineHeight);
+  // The text range starts inside the line box. Scroll to the same visual
+  // line as the painted caret, including on soft-wrapped continuations.
+  const y = rect.height ? Math.round((rect.top - box.top) / height) * height : 0;
   cell.style.setProperty("--caret-x", x + (cell.classList.contains("pan") ? pane.scrollLeft : 0) + "px");
-  cell.style.setProperty("--caret-y", Math.round(y / height) * height + "px");
+  cell.style.setProperty("--caret-y", y + "px");
   if (!reveal) return;
   const view = pane.closest<HTMLElement>(".scroll")!;
   const top = box.top + y - view.getBoundingClientRect().top;
   const toolbar = pane.parentElement!.querySelector<HTMLElement>(".patch-file-title")!;
-  const bottom = view.clientHeight - toolbar.offsetHeight - height;
-  if (reveal === "center") view.scrollTop += top - (view.clientHeight - height) / 2;
-  else if (top < 0) view.scrollTop += top;
-  else if (top > bottom) view.scrollTop += top - bottom;
+  const delta = caretScrollDelta(
+    top,
+    height,
+    view.clientHeight,
+    toolbar.offsetHeight,
+    reveal === "center",
+  );
+  if (delta) view.scrollTop += delta;
   if (cell.classList.contains("pan")) {
     if (x < 0) pane.scrollLeft += x;
     else if (x > box.width - 3) pane.scrollLeft += x - box.width + 3;
@@ -172,8 +179,15 @@ export function useDiffNavigation({
       if (!row || !view) return;
       const original = view.scrollTop;
       const top = row.getBoundingClientRect().top - view.getBoundingClientRect().top;
-      if (top < 0 || top + row.offsetHeight > view.clientHeight - 36)
-        view.scrollTop += top - (view.clientHeight - row.offsetHeight) / 2;
+      const toolbar = code.current.parentElement!.querySelector<HTMLElement>(".patch-file-title")!;
+      if (top < 0 || top + row.offsetHeight > view.clientHeight - toolbar.offsetHeight)
+        view.scrollTop += caretScrollDelta(
+          top,
+          row.offsetHeight,
+          view.clientHeight,
+          toolbar.offsetHeight,
+          true,
+        );
       row.dataset.previewLine = "true";
       return () => {
         delete row.dataset.previewLine;
