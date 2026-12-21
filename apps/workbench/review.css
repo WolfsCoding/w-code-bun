@@ -97,7 +97,9 @@
 .review-comparison pre {
   height: clamp(145px, 44vh, 540px);
   margin: 0;
-  overflow: scroll;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--input-edge) transparent;
   padding: 8px 0;
   line-height: 20px;
   white-space: pre;

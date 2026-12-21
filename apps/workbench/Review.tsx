@@ -36,6 +36,7 @@ function Comparison({
     // Both panes need the same horizontal range even if only one has a long line.
     const measure = () => {
       for (const pane of columns) pane.style.removeProperty("--review-width");
+      if (!columns.some((pane) => pane.scrollWidth > pane.clientWidth)) return;
       const width = Math.max(...columns.map((pane) => pane.scrollWidth));
       for (const pane of columns) pane.style.setProperty("--review-width", width + "px");
     };
@@ -187,6 +188,8 @@ export function SaveConflict({
 
 function eventLabel({ event }: TurnEvent) {
   switch (event.type) {
+    case "status":
+      return event.value === "reasoning" ? "Thought" : event.value;
     case "tool":
       return event.value.name + " · " + event.value.status;
     case "usage":

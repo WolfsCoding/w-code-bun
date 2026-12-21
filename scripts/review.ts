@@ -100,7 +100,7 @@ try {
   assert.equal(
     await activity
       .locator("div:visible")
-      .filter({ hasText: /reasoning$/ })
+      .filter({ hasText: /Thought$/ })
       .count(),
     2,
   );
@@ -190,6 +190,18 @@ try {
   await Bun.write(shared, rewrite("oldValue"));
   const existing = await Bun.file(shared).stat();
   await filePicker.selectOption("src/utility.ts");
+  for (const pane of await comparison.all()) {
+    assert.ok(
+      await pane.evaluate(
+        (p) =>
+          getComputedStyle(p).overflow === "auto" &&
+          getComputedStyle(p).scrollbarWidth === "thin" &&
+          p.scrollWidth === p.clientWidth &&
+          p.scrollHeight === p.clientHeight,
+      ),
+    );
+  }
+  await capture("short-file");
   await click("Restore all files");
   const confirm = page.getByRole("alertdialog");
   await confirm.getByText(/Remove src\/utility.ts/).waitFor();

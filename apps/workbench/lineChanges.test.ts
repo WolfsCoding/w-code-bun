@@ -85,13 +85,14 @@ test("300 scattered replacements in 3,000 lines preserve numbered and collapsed 
     ).toBe(text.join(""));
   }
 });
-test("a large refactor aligns repeated closing braces and blank lines", () => {
+test("a refactor beyond 1,024 edits aligns repeated closing braces and blank lines", () => {
   const edge = "// same\n".repeat(700);
   const source = (prefix: string) =>
     edge +
     Array.from(
-      { length: 150 },
-      (_, i) => `function ${prefix}${i}() {\n  return "${prefix}";\n}\n\n`,
+      { length: 180 },
+      (_, i) =>
+        `function ${prefix}${i}() {\n  const value = "${prefix}";\n  return value + "${prefix}";\n}\n\n`,
     ).join("") +
     edge;
   const before = source("before"),
@@ -100,7 +101,7 @@ test("a large refactor aligns repeated closing braces and blank lines", () => {
   expect(diff).not.toBeNull();
   const rows = alignChanges(diff!);
   expect(rows.filter((row) => row.hidden)).toHaveLength(2);
-  expect(rows.filter((row) => row.changed)).toHaveLength(150);
+  expect(rows.filter((row) => row.changed)).toHaveLength(180);
   const expanded = alignChanges(diff!, "all");
   expect(
     expanded.filter((row) => !row.changed).every((row) => row.sides[0].text === row.sides[1].text),
