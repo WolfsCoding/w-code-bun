@@ -142,3 +142,18 @@ test("monospace wrapping respects punctuation runs, spaces, tabs and forced brea
   expect(wrapLine("abc🍎def", 4).breaks).toEqual([3, 7]);
   expect(wrapLine("abc漢字de", 6).breaks).toEqual([4]);
 });
+
+test("inline changes leave out edge whitespace only while trim whitespace is ignored", () => {
+  const { rows } = parsePatch("@@ -1,2 +1,2 @@\n-  run();\n-one  \n+\tgo();\n+ one\n", false);
+  const marked = (ignoreTrim: boolean) => {
+    const code = patchCode(rows, "a.txt", false, ignoreTrim);
+    return rows.slice(1).map(({ left }) =>
+      (code.get(left!) ?? [])
+        .filter((run) => run.changed)
+        .map((run) => run.text)
+        .join("|"),
+    );
+  };
+  expect(marked(true)).toEqual(["run", "", "go", ""]);
+  expect(marked(false)).toEqual(["  run", "  ", "\tgo", " "]);
+});

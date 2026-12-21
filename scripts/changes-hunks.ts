@@ -1095,6 +1095,70 @@ try {
   await choose("Changes", otherFile);
   await checkMetadata(false, "Tab Size: 4", "CRLF");
   await capture("metadata-working");
+  // W Code hides trim whitespace and line endings. Partial staging exists
+  // only on the raw Git patch, so it can never include a hidden edit.
+  const texts = () =>
+    preview
+      .locator(".patch-line")
+      .evaluateAll((lines) =>
+        lines.map(
+          (line) => (line as HTMLElement).dataset.sign! + line.querySelector(".patch-text")!.textContent,
+        ),
+      );
+  const boxes = preview.getByRole("checkbox");
+  const whitespace = preview.getByRole("button", {
+    name: "Show Leading/Trailing Whitespace Differences",
+    exact: true,
+  });
+  const showAll = preview.getByRole("button", { name: "Show Whitespace Differences", exact: true });
+  const showRaw = preview.getByRole("button", { name: "Show Raw Changes", exact: true });
+  const hideRaw = preview.getByRole("button", { name: "Hide Raw Changes", exact: true });
+  const plain = [" if (ok) {", " \trun();", " }", "  "];
+  assert.deepEqual(await texts(), plain);
+  assert.equal(await footerPosition(), "1:1");
+  assert.equal(await whitespace.getAttribute("aria-pressed"), "false");
+  assert.deepEqual([await stage.count(), await boxes.count()], [0, 0]);
+  const sent = requests.length;
+  await showAll.click();
+  await showAll.waitFor({ state: "detached" });
+  assert.deepEqual(await texts(), [" if (ok) {", "-  run();", "+\trun();", " }", "  "]);
+  assert.equal(await whitespace.getAttribute("aria-pressed"), "true");
+  assert(await preview.locator(".patch-code").evaluate((el) => document.activeElement === el));
+  assert.deepEqual([await stage.count(), await boxes.count()], [0, 0]);
+  await capture("whitespace-shown");
+  await showRaw.click();
+  await stage.waitFor();
+  assert.deepEqual(await texts(), [
+    "-if (ok) {",
+    "-  run();",
+    "-}",
+    "+if (ok) {",
+    "+\trun();",
+    "+}",
+    "  ",
+  ]);
+  assert.equal(await boxes.count(), 6);
+  assert(await whitespace.isDisabled());
+  await capture("whitespace-raw");
+  await preview.getByLabel("Select removed line 2", { exact: true }).check();
+  await preview.getByLabel("Select added line 2", { exact: true }).check();
+  await preview.getByRole("button", { name: "Stage Selected Lines" }).click();
+  await preview.getByLabel("Select removed line 2", { exact: true }).waitFor({ state: "detached" });
+  // The comparison stays on the Git patch through the refresh.
+  await hideRaw.waitFor();
+  assert.deepEqual(await texts(), ["-if (ok) {", "+if (ok) {", " \trun();", "-}", "+}", "  "]);
+  assert.equal(git("show", ":" + otherFile), "if (ok) {\n\trun();\r\n}\n");
+  const action = requests.at(-1)!;
+  assert.equal(requests.length, sent + 1);
+  assert.deepEqual([action.kind, action.lines], ["stageLines", [1, 4]]);
+  await hideRaw.click();
+  await showRaw.waitFor();
+  assert.deepEqual(await texts(), plain);
+  assert.deepEqual([await stage.count(), await boxes.count(), await showAll.count()], [0, 0, 0]);
+  await whitespace.click();
+  assert.equal(await whitespace.getAttribute("aria-pressed"), "false");
+  assert.equal(await otherDisk.text(), "if (ok) {\r\n\trun();\r\n}\r\n");
+  assert.equal(requests.length, sent + 1);
   await closeDiff();
   assert.equal(index(), first);
   assert.equal(await disk.text(), external);

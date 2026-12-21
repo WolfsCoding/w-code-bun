@@ -101,7 +101,9 @@ function runs(text: string, offset: number, tokens: Token[], ranges: Range[]) {
 
 // Lex the old and new sides independently so removed comments and brackets
 // cannot change the syntax of the new side. Restart at gaps in Git context.
-export function patchCode(rows: Row[], path: string, split: boolean) {
+// W Code leaves leading and trailing whitespace out of inline changes while
+// it ignores trim whitespace.
+export function patchCode(rows: Row[], path: string, split: boolean, ignoreTrim = false) {
   const code = new Map<Line, Run[]>();
   const edits = new Map<Line, Range[]>();
   const before: Line[] = [],
@@ -129,9 +131,16 @@ export function patchCode(rows: Row[], path: string, split: boolean) {
       const old = before[before.length - removed + i];
       const next = after[after.length - added + i];
       if (old.text.length + next.text.length > 8000) continue;
-      const [left, right] = changedWords(old.text, next.text);
-      edits.set(old, left);
-      edits.set(next, right);
+      const sides = [old, next];
+      const texts = sides.map((line) => (ignoreTrim ? line.text.trim() : line.text));
+      changedWords(texts[0], texts[1]).forEach((ranges, side) => {
+        const line = sides[side];
+        const offset = ignoreTrim ? line.text.length - line.text.trimStart().length : 0;
+        edits.set(
+          line,
+          ranges.map(({ start, end }) => ({ start: start + offset, end: end + offset })),
+        );
+      });
     }
     removed = added = 0;
   }

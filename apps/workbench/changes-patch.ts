@@ -1,3 +1,5 @@
+import { alignChanges, lineChanges } from "./lineChanges";
+
 export type ChangePosition = { hunk: number; index: number };
 export type Line = {
   old?: number;
@@ -107,4 +109,73 @@ export function parsePatch(patch: string, split: boolean) {
   }
   flush();
   return { rows, added, removed, metadata };
+}
+
+// W Code's diff editor aligns lines by their trimmed text and never sees a
+// line ending. Realign each replaced run of a full-context patch that way.
+// A hidden pair becomes context without a Git ordinal, so no action reaches
+// it. The caller keeps the unprojected rows available for staging.
+export function whitespacePreview(rows: Row[], split: boolean, show: boolean) {
+  const result: Row[] = [];
+  const edit = (row: Row) => row.left?.change || row.right?.change;
+  const key = (lines: Line[]) => lines.map((line) => line.text.trim() + "\n").join("");
+  let hidden = false,
+    whitespace = false;
+  for (let i = 0; i < rows.length;) {
+    const start = i;
+    const before: Line[] = [],
+      after: Line[] = [];
+    for (; i < rows.length && edit(rows[i]); i++) {
+      const { left, right } = rows[i];
+      if (left?.sign === "-") before.push(left);
+      const modified = split ? right : left;
+      if (modified?.sign === "+") after.push(modified);
+    }
+    if (i === start) i++;
+    if (!before.length || !after.length) {
+      result.push(...rows.slice(start, i));
+      continue;
+    }
+    const changes = lineChanges(key(before), key(after));
+    if (!changes) return;
+    const removed: Line[] = [],
+      added: Line[] = [];
+    function flush() {
+      const whole = !removed.length || !added.length;
+      const mark = (line?: Line) => (line && whole ? { ...line, whole: true as const } : line);
+      if (split)
+        for (let j = 0; j < Math.max(removed.length, added.length); j++)
+          result.push({ left: mark(removed[j]), right: mark(added[j]) });
+      else for (const line of [...removed, ...added]) result.push({ left: mark(line) });
+      removed.length = added.length = 0;
+    }
+    for (const { sides, changed } of alignChanges(changes, "all")) {
+      const [old, next] = sides.map(({ start, count }, side) =>
+        (side ? after : before).slice(start - 1, start - 1 + count),
+      );
+      if (changed) {
+        removed.push(...old);
+        added.push(...next);
+        continue;
+      }
+      old.forEach((left, j) => {
+        const right = next[j];
+        if (show && left.text !== right.text) {
+          removed.push(left);
+          added.push(right);
+          return;
+        }
+        flush();
+        hidden = true;
+        whitespace ||= left.text !== right.text;
+        const context = { sign: " ", old: left.old, next: right.next };
+        result.push({
+          left: { ...context, text: split ? left.text : right.text },
+          right: split ? { ...context, text: right.text } : undefined,
+        });
+      });
+    }
+    flush();
+  }
+  if (hidden) return { rows: result, whitespace, plain: !result.some(edit) };
 }

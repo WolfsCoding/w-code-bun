@@ -20,6 +20,7 @@ import {
   FileDiff,
   FileSymlink,
   Minus,
+  Pilcrow,
   Plus,
   Rows2,
   WrapText,
@@ -41,7 +42,13 @@ import {
   type AutomaticLayout,
   type DiffPosition,
 } from "./changes-layout";
-import { parsePatch, rangeChanges, type ChangePosition, type Line } from "./changes-patch";
+import {
+  parsePatch,
+  rangeChanges,
+  whitespacePreview,
+  type ChangePosition,
+  type Line,
+} from "./changes-patch";
 import { wrapLine } from "./changes-wrap";
 import { useDiffNavigation, type Caret } from "./changes-navigation";
 import type { GoToDiff } from "./changes-keys";
@@ -66,7 +73,24 @@ type HunkControl = {
 type Selection = { anchor: ChangePosition; hunks: Map<number, Set<number>>; count: number };
 type ScrollPosition = { top: number; line?: number; offset: number };
 type ViewMode = "auto" | "stacked" | "split";
+// W Code hides leading and trailing whitespace differences by default. The
+// raw rows are the Git patch, the only view that offers partial staging
+// while the other one hides an edit.
+type Whitespace = {
+  show: boolean;
+  raw: boolean;
+  setShow: (show: boolean) => void;
+  setRaw: (raw: boolean) => void;
+};
 const modeKey = "wc.changes.diffLayout";
+const whitespaceKey = "wc.changes.whitespace";
+function savedWhitespace() {
+  try {
+    return localStorage.getItem(whitespaceKey) === "show";
+  } catch {
+    return false;
+  }
+}
 // W Code stores manual wrapping on the live text model. A working tree
 // buffer open in an ordinary tab can outlive the preview that toggled it.
 const bufferWrap = new WeakMap<object, boolean>();
@@ -225,6 +249,7 @@ function FilePatch({
   pending,
   apply,
   toolbar,
+  whitespace,
   position,
   caret,
   setCaret,
@@ -238,6 +263,7 @@ function FilePatch({
     wrapOriginal: boolean;
     wrapModified: boolean;
     toolbar?: ReactNode;
+    whitespace?: Whitespace;
     position?: RefObject<ScrollPosition | null>;
     caret?: Caret;
     setCaret?: Dispatch<SetStateAction<Caret | undefined>>;
@@ -250,7 +276,7 @@ function FilePatch({
   const [message, setMessage] = useState(entry.unavailable || "Loading changes…");
   const [limit, setLimit] = useState(2000);
   const [columns, setColumns] = useState([0, 0]);
-  const [selection, select] = useState<Selection>();
+  const [selected, select] = useState<Selection>();
   const root = useRef<HTMLElement>(null);
   const code = useRef<HTMLPreElement>(null);
   const { path, from, unavailable, deleted } = entry;
@@ -313,17 +339,31 @@ function FilePatch({
     };
   }, [path, scope, from, unavailable, showContext, single, deleted, onMetadataChange]);
   const parts = useMemo(() => textHunks(entry, patch), [entry, patch]);
-  const { rows, added, removed, metadata, expanded } = useMemo(() => {
+  const show = !!whitespace?.show,
+    raw = !!whitespace?.raw;
+  const { rows, added, removed, metadata, expanded, trimmed } = useMemo(() => {
     const parsed = parsePatch(patch, split);
     const full = parts && context !== undefined ? withContext(parsed.rows, context, split) : undefined;
-    return { ...parsed, rows: full ?? parsed.rows, expanded: !!full };
-  }, [patch, split, context, !!parts]);
+    const trimmed = full && whitespacePreview(full, split, show);
+    return {
+      ...parsed,
+      rows: (raw ? undefined : trimmed?.rows) ?? full ?? parsed.rows,
+      expanded: !!full,
+      trimmed,
+    };
+  }, [patch, split, context, !!parts, show, raw]);
+  // Hidden edits have no row to select. Offer no partial action without them.
+  const projected = !!trimmed && !raw;
+  const selection = projected ? undefined : selected;
   const visible = useMemo(() => rows.slice(0, limit), [rows, limit]);
   const digits = useMemo(
     () => gutterDigits(rows, split, added, removed, fileLines),
     [rows, split, added, removed, fileLines],
   );
-  const codeByLine = useMemo(() => patchCode(visible, path, split), [visible, path, split]);
+  const codeByLine = useMemo(
+    () => patchCode(visible, path, split, expanded && !show && !raw),
+    [visible, path, split, expanded, show, raw],
+  );
   // Measure each code column independently. Only unwrapped text pans with
   // the scrollbar, so the gutters and a wrapped opposite column stay fixed.
   useLayoutEffect(() => {
@@ -381,11 +421,11 @@ function FilePatch({
     select(count ? { anchor: point, hunks, count } : undefined);
   }
   const control = useMemo(
-    () => (apply && parts ? { selection, disabled, toggle } : undefined),
-    [!!apply, parts, selection, disabled, rows],
+    () => (apply && parts && !projected ? { selection, disabled, toggle } : undefined),
+    [!!apply, parts, projected, selection, disabled, rows],
   );
   function hunkButton(index?: number) {
-    if (!apply || !parts || index === undefined || !parts.hunks[index]) return;
+    if (!apply || !parts || projected || index === undefined || !parts.hunks[index]) return;
     return (
       <button
         aria-label={action}
@@ -411,7 +451,12 @@ function FilePatch({
   }
   const first = rows.find((row) => row.left?.sign === "+" || row.right?.sign === "+");
   const range = useMemo(() => firstChangeRange(rows, split), [rows, split]);
-  const firstLine = range && (split ? rows[range.active].right : rows[range.active].left)?.next;
+  // W Code leaves the caret on the first line when it has no change to reveal.
+  const firstLine = range
+    ? (split ? rows[range.active].right : rows[range.active].left)?.next
+    : projected && trimmed.plain
+      ? 1
+      : undefined;
   const text = expanded ? context : undefined;
   useLayoutEffect(() => {
     if (!firstLine || !setCaret) return;
@@ -520,6 +565,41 @@ function FilePatch({
             </button>
           </div>
         )}
+        {whitespace && trimmed && !collapsed && (
+          <button
+            className="patch-raw"
+            title={
+              raw
+                ? "Hide whitespace and line ending changes again"
+                : (trimmed.whitespace ? "Whitespace" : "Line ending") +
+                  " changes are hidden. Stage hunks or lines from the raw Git patch."
+            }
+            onClick={() => whitespace.setRaw(!raw)}
+          >
+            {raw ? "Hide Raw Changes" : "Show Raw Changes"}
+          </button>
+        )}
+        {whitespace && expanded && !collapsed && (
+          <button
+            aria-pressed={show}
+            disabled={raw}
+            title="Show Leading/Trailing Whitespace Differences"
+            onClick={() => whitespace.setShow(!show)}
+          >
+            <Pilcrow />
+          </button>
+        )}
+        {whitespace && projected && trimmed.plain && trimmed.whitespace && !collapsed && (
+          <button
+            className="patch-whitespace"
+            onClick={() => {
+              code.current?.focus({ preventScroll: true });
+              whitespace.setShow(true);
+            }}
+          >
+            Show Whitespace Differences
+          </button>
+        )}
         {toolbar}
       </div>
       {!collapsed && (
@@ -604,13 +684,14 @@ function FilePatch({
 export function ChangesDiff(props: Props) {
   const [mode, setMode] = useState(savedMode);
   const [pending, setPending] = useState(false);
+  const [showWhitespace, setShowWhitespace] = useState(savedWhitespace);
   // Only a different comparison gets fresh resize history and navigation.
   // Keep the user's view mode and any pending index action across switches.
   return (
     <Comparison
       key={JSON.stringify([props.review.scope, props.review.path])}
       {...props}
-      {...{ mode, setMode, pending, setPending }}
+      {...{ mode, setMode, pending, setPending, showWhitespace, setShowWhitespace }}
     />
   );
 }
@@ -629,11 +710,15 @@ function Comparison({
   setMode,
   pending,
   setPending,
+  showWhitespace,
+  setShowWhitespace,
 }: Props & {
   mode: ViewMode;
   setMode: (mode: ViewMode) => void;
   pending: boolean;
   setPending: (pending: boolean) => void;
+  showWhitespace: boolean;
+  setShowWhitespace: (show: boolean) => void;
 }) {
   const preview = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -667,6 +752,21 @@ function Comparison({
     }
   }
   const { scope, path } = review;
+  // FilePatch remounts after every stage. Stay on the raw patch meanwhile.
+  const [raw, setRaw] = useState(false);
+  const whitespace: Whitespace = {
+    show: showWhitespace,
+    raw,
+    setRaw,
+    setShow(show) {
+      setShowWhitespace(show);
+      try {
+        localStorage.setItem(whitespaceKey, show ? "show" : "ignore");
+      } catch {
+        // Keep the choice in this window even without persistent storage.
+      }
+    },
+  };
   // A refresh replaces FilePatch but retains the current scroll anchor.
   const position = useRef<ScrollPosition>(null);
   const [caret, setCaret] = useState<Caret>();
@@ -803,6 +903,7 @@ function Comparison({
             goToRef={path ? goToRef : undefined}
             onMetadataChange={path ? onMetadataChange : undefined}
             toolbar={path ? toolbar : undefined}
+            whitespace={path ? whitespace : undefined}
             apply={checkout?.readOnly ? undefined : apply}
           />
         ))}
