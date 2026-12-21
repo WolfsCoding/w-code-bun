@@ -3,6 +3,7 @@ import { resolve, relative, isAbsolute, sep, join } from "node:path";
 import type { RunInput } from "./index";
 
 export type AgentQuestion = {
+  header?: string;
   question: string;
   options?: { label: string; description?: string }[];
   multiSelect?: boolean;
@@ -47,11 +48,14 @@ export async function permission(frame: ControlRequest, input: RunInput) {
           !q ||
           typeof q.question !== "string" ||
           !q.question.trim() ||
+          (q.header !== undefined && typeof q.header !== "string") ||
+          (q.multiSelect !== undefined && typeof q.multiSelect !== "boolean") ||
           (q.options !== undefined &&
             (!Array.isArray(q.options) ||
               q.options.some(
                 (o) =>
                   typeof o?.label !== "string" ||
+                  !o.label.trim() ||
                   (o.description !== undefined && typeof o.description !== "string"),
               ))),
       )

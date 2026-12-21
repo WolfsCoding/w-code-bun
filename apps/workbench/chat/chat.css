@@ -713,6 +713,10 @@
 .chat-request input:focus-visible {
   outline: 1px solid var(--blue);
 }
+.chat-request label input:focus-visible {
+  outline-color: -webkit-focus-ring-color;
+  outline-offset: -1px;
+}
 .chat-request input[type="text"] {
   background: var(--chat-widget);
   color: inherit;
@@ -727,6 +731,9 @@
   background: var(--chat-widget);
   color: var(--muted);
   opacity: 1;
+}
+.chat-request .chat-approval-actions button:focus-visible {
+  outline-offset: 2px;
 }
 @media (hover: hover) and (pointer: fine) {
   .chat-request:not(:hover) .chat-approval-actions:not(:focus-within) button:last-child {

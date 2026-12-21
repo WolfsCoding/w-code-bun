@@ -244,17 +244,16 @@ export function Request({
     <div className="chat-request scroll" role="group" aria-label="Agent questions">
       {questions.map((q, i) => {
         const { choices, custom } = fields[i] ?? { choices: [], custom: "" };
-        const header = "header" in q && typeof q.header === "string" && q.header;
         return (
           <div key={i} role="group" aria-label={q.question}>
-            <strong>{header || "Waiting for input"}</strong>
+            <strong>{q.header?.trim() || "Waiting for input"}</strong>
             <p>{q.question}</p>
-            {q.options?.map((o, j) => (
+            {q.options?.map((o) => (
               <label key={o.label} title={o.description}>
                 <input
                   type={q.multiSelect ? "checkbox" : "radio"}
+                  aria-description={o.description}
                   name={"question-" + i}
-                  autoFocus={!i && !j}
                   checked={choices.includes(o.label)}
                   onChange={(event) => {
                     const selected = q.multiSelect ? new Set(choices) : new Set<string>();
@@ -271,7 +270,6 @@ export function Request({
             ))}
             <input
               type="text"
-              autoFocus={!i && !q.options?.length}
               aria-label={q.question}
               placeholder="Write an answer…"
               value={custom}

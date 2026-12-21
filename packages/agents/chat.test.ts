@@ -65,6 +65,65 @@ test("Claude input answers are scoped to the question and command requests stay 
   request.request.tool_name = "Bash";
   expect((await permission(request, input)).behavior).toBe("deny");
 });
+test("Claude passes valid question metadata and only returns named string answers", async () => {
+  const questions = [
+    {
+      header: "Fields",
+      question: "Search which fields?",
+      multiSelect: true,
+      options: [
+        { label: "Names", description: "Match project names" },
+        { label: "Tags", description: "Match project tags" },
+      ],
+    },
+  ];
+  const frame = {
+    request_id: "fields",
+    request: {
+      subtype: "can_use_tool",
+      tool_name: "AskUserQuestion",
+      tool_use_id: "tool-1",
+      input: { questions },
+    },
+  };
+  const result = await permission(frame, {
+    ...base,
+    ask: async (request) => {
+      expect(request.questions).toEqual(questions);
+      return { allow: true, answers: { "Search which fields?": "Names, Tags", unrelated: "ignored" } };
+    },
+  });
+  expect(result).toEqual({
+    behavior: "allow",
+    toolUseID: "tool-1",
+    updatedInput: { questions, answers: { "Search which fields?": "Names, Tags" } },
+  });
+  for (const reply of [{ allow: false }, { allow: true, answers: { "Search which fields?": "  " } }]) {
+    expect((await permission(frame, { ...base, ask: async () => reply })).behavior).toBe("deny");
+  }
+});
+test("malformed Claude question metadata is denied before prompting", async () => {
+  for (const invalid of [
+    { header: 1 },
+    { header: null },
+    { multiSelect: "false" },
+    { options: [{ label: "Names", description: 42 }] },
+    { options: [{ label: "  " }] },
+  ]) {
+    const questions = [{ question: "Which files?", ...invalid }];
+    const frame = {
+      request_id: "malformed",
+      request: { subtype: "can_use_tool", tool_name: "AskUserQuestion", input: { questions } },
+    };
+    const result = await permission(frame, {
+      ...base,
+      ask: async () => {
+        throw Error("Unexpected prompt");
+      },
+    });
+    expect(result.behavior).toBe("deny");
+  }
+});
 test("request channels reject duplicate, cross-run and stale answers and cancel outstanding questions", async () => {
   const controller = new AbortController();
   const a = createReplies(controller.signal, () => {});

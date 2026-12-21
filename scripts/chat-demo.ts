@@ -6,6 +6,7 @@ import { Database } from "bun:sqlite";
 import { startHost, type HostOptions } from "../packages/host";
 import { runAgentWith } from "../packages/agents";
 import { claudeStep, codexStep } from "../packages/agents/activity";
+import { permission, type AgentQuestion } from "../packages/agents/requests";
 import { workDuration } from "../apps/workbench/chat/work";
 import { fixture } from "./fixture";
 import type { Job, State, Message } from "../packages/protocol";
@@ -279,28 +280,47 @@ const options: HostOptions = {
     } else if ([questionsPrompt, skipQuestions, stopQuestions].some((p) => prompt.endsWith(p))) {
       emit({ type: "text", commentary: true, value: "Checking options." });
       await pause();
-      const answer = await ask!({
-        id: "fields",
-        name: "AskUserQuestion",
-        detail: "",
-        questions: [
-          {
-            question: "Search which fields?",
-            multiSelect: true,
-            options: [{ label: "Names" }, { label: "Tags" }],
+      assert.equal(input.provider, "claude");
+      assert.equal(input.access, "read-only");
+      const questions: AgentQuestion[] = [
+        {
+          header: "Fields",
+          question: "Search which fields?",
+          multiSelect: true,
+          options: [
+            { label: "Names", description: "Match project names" },
+            { label: "Tags", description: "Match project tags" },
+          ],
+        },
+        { header: "Query", question: "What is the query?" },
+      ];
+      // Route the simulated Claude frame through the restricted provider handler.
+      const answer = await permission(
+        {
+          request_id: "fields",
+          request: {
+            subtype: "can_use_tool",
+            tool_name: "AskUserQuestion",
+            tool_use_id: "pick-fields",
+            input: { questions },
           },
-          { question: "What is the query?" },
-        ],
-      });
+        },
+        input,
+      );
       if (signal.aborted || prompt.endsWith(skipQuestions)) {
-        assert.deepEqual(answer, { allow: false });
+        assert.equal(answer.behavior, "deny");
         if (!signal.aborted) emit({ type: "text", value: "Selection skipped." });
         return;
       }
       assert.deepEqual(answer, {
-        allow: true,
-        answers: { "Search which fields?": "Names, Tags, Notes", "What is the query?": "Orbit" },
+        behavior: "allow",
+        toolUseID: "pick-fields",
+        updatedInput: {
+          questions,
+          answers: { "Search which fields?": "Names, Tags, Notes", "What is the query?": "Orbit" },
+        },
       });
+      console.log("Simulated Claude updatedInput", JSON.stringify(answer.updatedInput));
       emit({ type: "text", value: "Search options received." });
     } else if ([commentaryOnly, commentaryError, commentaryStop].some((p) => prompt.endsWith(p))) {
       emit({ type: "text", startsMessage: true, commentary: true, value: "Inspecting " });
@@ -644,6 +664,7 @@ try {
   const submitAnswers = questions.getByRole("button", { name: "Submit answers" });
   async function checkQuestions() {
     await questions.waitFor();
+    assert.equal(await questions.evaluate((el) => el.contains(document.activeElement)), false);
     assert.equal(await input.isVisible(), false);
     assert.equal(await chat.locator(".chat-context").isVisible(), false);
     assert.equal(await title("Stop agent").isVisible(), true);
@@ -659,12 +680,42 @@ try {
     [1010, 577, 482, 206],
   );
   await capture("question");
+  const skip = questions.getByRole("button", { name: "Skip" });
+  async function questionAction(name: string) {
+    await capture(name, true);
+    const state = await questions.locator("button").evaluateAll((buttons) =>
+      buttons.map((el) => {
+        const style = getComputedStyle(el);
+        return {
+          text: el.textContent,
+          hover: el.matches(":hover"),
+          focus: el.matches(":focus-visible"),
+          opacity: style.opacity,
+          bg: style.backgroundColor,
+          outline: style.outline,
+          offset: style.outlineOffset,
+        };
+      }),
+    );
+    console.log("ACTION", name, JSON.stringify(state));
+    assert.equal(state[1].opacity, "1");
+    assert(await title("Stop agent").isVisible());
+    return state[0];
+  }
+  await questions.getByText("Which fields should match?", { exact: true }).hover();
+  await questionAction("question-hover");
   await page.reload();
   await checkQuestions();
   const choice = questions.getByRole("radio", { name: "Names and tags" });
-  await choice.press("Space");
-  assert(await choice.isChecked());
   const custom = questions.getByRole("textbox", { name: "Which fields should match?" });
+  // Tab out of the group and back in without selecting an answer.
+  await choice.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  assert(await choice.evaluate((el) => el.matches(":focus-visible")));
+  await page.keyboard.press("Space");
+  assert(await choice.isChecked());
+  await capture("question-radio-focus");
   await custom.fill("Other");
   assert.equal(await choice.isChecked(), false);
   await choice.press("Space");
@@ -673,7 +724,15 @@ try {
   await questions.getByRole("radio", { name: "Names only" }).click();
   await choice.click();
   await capture("question-pointer");
-  await submitAnswers.press("Enter");
+  await submitAnswers.hover();
+  assert((await questionAction("question-action-hover")).hover);
+  await page.mouse.move(1, 1);
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Tab");
+  const focused = await questionAction("question-action-focus");
+  assert(focused.focus);
+  assert.equal(focused.offset, "2px");
+  await page.keyboard.press("Enter");
   const approval = chat.getByRole("group", { name: "Approval required", exact: true });
   const approve = approval.getByRole("button", { name: "Approve", exact: true });
   const decline = approval.getByRole("button", { name: "Decline", exact: true });
@@ -1812,6 +1871,9 @@ try {
   await input.waitFor();
   assert.deepEqual(decisions, [true, false, false]);
   await page.keyboard.press("Control+n");
+  await title("Select agent and model").click();
+  await title("Claude Code").click();
+  await txt("Opus 5.5").click();
   for (const prompt of [questionsPrompt, skipQuestions, stopQuestions]) {
     await input.fill(prompt);
     await input.press("Enter");
@@ -1829,7 +1891,14 @@ try {
     if (prompt === questionsPrompt) {
       await page.reload();
       await checkQuestions();
-      await questions.getByRole("checkbox", { name: "Names" }).press("Space");
+      assert.deepEqual(await questions.locator("strong").allTextContents(), ["Fields", "Query"]);
+      const names = questions.getByRole("checkbox", { name: "Names" });
+      assert.equal(await names.getAttribute("aria-description"), "Match project names");
+      assert.equal(
+        await questions.locator("label").first().getAttribute("title"),
+        "Match project names",
+      );
+      await names.press("Space");
       await page.keyboard.press("Tab");
       await page.keyboard.press("Space");
       assert(await questions.getByRole("checkbox", { name: "Tags" }).isChecked());
@@ -1844,7 +1913,6 @@ try {
     } else if (prompt === skipQuestions) {
       await questions.getByRole("textbox", { name: "What is the query?" }).fill("Unsubmitted");
       await page.keyboard.press("Tab");
-      const skip = questions.getByRole("button", { name: "Skip" });
       assert(
         await skip.evaluate(
           (el) => el === document.activeElement && getComputedStyle(el).opacity === "1",
