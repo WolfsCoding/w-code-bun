@@ -143,7 +143,7 @@ function Step({ step, live }: { step: ToolStep; live: boolean }) {
   );
 }
 
-function Work({ message, live, failed }: { message: Message; live: boolean; failed: boolean }) {
+function Work({ message, live, latestEnd }: { message: Message; live: boolean; latestEnd?: Message }) {
   // Provider markers belong to turn history. Only real steps create transcript work.
   const { steps } = message;
   const list = steps?.length ? (
@@ -162,7 +162,7 @@ function Work({ message, live, failed }: { message: Message; live: boolean; fail
         {list}
       </>
     );
-  if (!list || !canFoldWork(message, failed)) return list;
+  if (!list || !canFoldWork(message, latestEnd)) return list;
   const duration = workDuration(message);
   return (
     <details className="chat-work">
@@ -178,14 +178,14 @@ const Row = memo(function Row({
   m,
   index,
   busy,
-  failed,
+  latestEnd,
   actions,
   reuse,
 }: {
   m: Message;
   index: number;
   busy?: string;
-  failed: boolean;
+  latestEnd?: Message;
   actions: Actions;
   reuse: (text: string, before?: number) => void;
 }) {
@@ -211,7 +211,7 @@ const Row = memo(function Row({
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (
     <article className={user ? "chat-user" : "chat-agent"}>
-      {!user && <Work message={m} live={!!busy} failed={failed} />}
+      {!user && <Work message={m} live={!!busy} latestEnd={latestEnd} />}
       {user ? (
         <div className="chat-bubble">
           {m.plan && <small>Plan</small>}
@@ -350,9 +350,7 @@ export function Timeline({
   const [count, show] = useState(atEnd ? 80 : Infinity);
   const start = Math.max(0, thread.messages.length - count);
   const visible = thread.messages.slice(start);
-  const failedTurns = new Set(
-    visible.filter((m) => m.role === "error" && m.turnId).map((m) => m.turnId),
-  );
+  const lastPrompt = visible.findLastIndex((m) => m.role === "user");
   function bottom() {
     const el = log.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -405,7 +403,7 @@ export function Timeline({
             m={m}
             index={start + i}
             busy={start + i === thread.messages.length - 1 ? busy : undefined}
-            failed={m.turnId ? failedTurns.has(m.turnId) : visible[i + 1]?.role === "error"}
+            latestEnd={i > lastPrompt ? visible.at(-1) : undefined}
             actions={actions}
             reuse={reuse}
           />

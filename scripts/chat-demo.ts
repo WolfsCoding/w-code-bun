@@ -189,9 +189,9 @@ try {
     await saved;
     await page.route("**/api/persist", (route) => route.fulfill({ json: true }));
   }
-  async function restart() {
+  async function restart({ keepWithholdingSnapshots = false } = {}) {
     await page.goto("about:blank");
-    await page.unroute("**/api/persist");
+    if (!keepWithholdingSnapshots) await page.unroute("**/api/persist");
     host.close();
     host = startHost(options);
     const init = page.waitForResponse((response) => response.url().endsWith("/api/init"));
@@ -605,12 +605,23 @@ try {
   await withholdSnapshotsAfterDraft(toolsOnly);
   const toolReply = chat.locator(".chat-agent").first();
   const partial = chat.locator(".chat-agent").filter({ hasText: "The search tests cover" });
-  async function checkUnfolded() {
+  const stopped = chat.locator(".chat-agent").filter({ hasText: "Checking the search tests." });
+  async function checkToolsOnly() {
     await toolReply.locator(".chat-step > summary").waitFor();
     assert.equal(await toolReply.locator(".answer,.chat-work").count(), 0);
-    await partial.locator(".chat-step > summary").waitFor();
+  }
+  async function checkOlderReply(row: typeof partial) {
+    const summary = row.locator(".chat-work > summary");
+    await summary.waitFor();
+    assert.match(await summary.innerText(), /^Worked for /);
+    assert.equal(await row.locator(".chat-work[open]").count(), 0);
+    assert.equal(await row.locator(".chat-step > summary").isVisible(), false);
+    await row.locator(".answer").waitFor();
+  }
+  async function checkOlderFailure() {
+    await checkToolsOnly();
+    await checkOlderReply(partial);
     await chat.locator(".chat-error").getByText("Provider connection lost").waitFor();
-    assert.equal(await partial.locator(".chat-work").count(), 0);
   }
   await input.press("Enter");
   await toolReply.locator(".chat-meta").waitFor();
@@ -619,22 +630,50 @@ try {
   await toolReply.locator(".chat-step > summary").click();
   await input.fill(failAfterText);
   await input.press("Enter");
-  await checkUnfolded();
+  await checkToolsOnly();
+  await chat.locator(".chat-error").getByText("Provider connection lost").waitFor();
+  await partial.locator(".chat-step > summary").waitFor();
+  assert.equal(await partial.locator(".chat-work").count(), 0);
   await capture("unfolded");
   await input.fill("Stop here");
+  assert.equal(await partial.locator(".chat-work").count(), 0, "A draft is not a new turn");
   await input.press("Enter");
   await running.locator(".chat-step .spin").waitFor();
   await running.locator(".answer").waitFor();
+  await checkOlderFailure();
   await title("Stop agent").click();
   await checkStopped();
   const beforeRestart = calls.length;
-  await restart();
-  await checkUnfolded();
+  await restart({ keepWithholdingSnapshots: true });
+  await checkOlderFailure();
   await checkStopped();
-  assert.equal(await chat.locator(".chat-work").count(), 0);
+  assert.equal(await chat.locator(".chat-work").count(), 1);
   assert.equal(calls.length, beforeRestart);
   await page.setViewportSize({ width: 1550, height: 940 });
   await capture("unfolded-replay");
+
+  await input.fill(echo);
+  await checkStopped();
+  await input.press("Enter");
+  await thinking.waitFor();
+  await checkOlderReply(stopped);
+  await timer.filter({ hasText: /^Working for [1-9]\d*s$/ }).waitFor();
+  await capture("next-turn");
+  finish();
+  await reply.locator(".answer").waitFor();
+  finish();
+  await reply.locator(".chat-meta").waitFor();
+  await checkOlderReply(stopped);
+  await restart();
+  await reply.locator(".chat-meta").waitFor();
+  await checkOlderFailure();
+  await checkOlderReply(stopped);
+  assert.equal(await chat.locator(".chat-work").count(), 2);
+  assert.equal(calls.length, beforeRestart + 1);
+  await page.setViewportSize({ width: 1550, height: 1080 });
+  await capture("older-interruptions");
+  await stopped.locator(".chat-work > summary").click();
+  await stopped.locator(".chat-step > summary").filter({ hasText: "Interrupted" }).waitFor();
   await page.setViewportSize({ width: 540, height: 650 });
   assert(await chat.evaluate((n) => n.scrollWidth === n.clientWidth));
   assert.deepEqual(errors, []);

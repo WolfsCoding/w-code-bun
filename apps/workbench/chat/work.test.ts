@@ -1,15 +1,27 @@
 import { expect, test } from "bun:test";
 import { canFoldWork, completedText, liveDuration, stepDetails, workDuration } from "./work";
 
-test("only uninterrupted work with a finished answer can fold", () => {
+test("failures and stops keep only the latest partial answer unfolded", () => {
   const step = { id: "run", name: "Command", status: "completed" } as const;
-  const answer = { role: "assistant" as const, text: "Done", finishedAt: 123, steps: [step] };
-  expect(canFoldWork(answer, false)).toBe(true);
-  expect(canFoldWork(answer, true)).toBe(false);
-  expect(canFoldWork({ ...answer, finishedAt: undefined }, false)).toBe(false);
-  expect(canFoldWork({ ...answer, text: "  " }, false)).toBe(false);
+  const answer = {
+    role: "assistant" as const,
+    turnId: "a",
+    text: "Done",
+    finishedAt: 123,
+    steps: [step],
+  };
+  const error = { role: "error", turnId: "a", text: "Failed" } as const;
+  expect(canFoldWork(answer, answer)).toBe(true);
+  expect(canFoldWork(answer, error)).toBe(false);
+  expect(canFoldWork(answer, { ...error, turnId: "b" })).toBe(true);
+  expect(canFoldWork(answer)).toBe(true);
+  expect(canFoldWork({ ...answer, finishedAt: undefined })).toBe(false);
+  expect(canFoldWork({ ...answer, text: "  " })).toBe(false);
   for (const status of ["running", "interrupted"] as const) {
-    expect(canFoldWork({ ...answer, steps: [{ ...step, status }] }, false)).toBe(false);
+    const stopped = { ...answer, steps: [{ ...step, status }] };
+    expect(canFoldWork(stopped, stopped)).toBe(false);
+    expect(canFoldWork(stopped)).toBe(true);
+    expect(canFoldWork({ ...stopped, text: "" })).toBe(false);
   }
 });
 
