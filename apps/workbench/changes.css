@@ -237,11 +237,54 @@
 .patch-file-title {
   position: sticky;
   top: 0;
+  z-index: 1;
+  flex-wrap: wrap;
   background: var(--raised);
   border-block: 1px solid var(--edge);
 }
 .patch-file-title button.fill {
   justify-content: flex-start;
+}
+.patch-selection {
+  flex-wrap: wrap;
+  margin-left: auto;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.patch-selection button:first-of-type {
+  background: var(--button);
+  color: white;
+  padding-inline: 8px;
+}
+.patch-selection button:first-of-type:not(:disabled):hover {
+  background: var(--button-hover);
+  color: white;
+}
+.patch-select {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  user-select: none;
+}
+.patch-select input[type="checkbox"] {
+  margin: 4px 0 0;
+  width: 13px;
+  height: 13px;
+  accent-color: var(--blue);
+  cursor: pointer;
+}
+.patch-select input:disabled {
+  cursor: default;
+}
+.patch-select input:focus-visible {
+  outline: 1px solid var(--blue);
+  outline-offset: 2px;
+}
+.patch-line[data-selected="true"] {
+  box-shadow:
+    inset 3px 0 var(--blue),
+    inset 0 0 0 100vmax color-mix(in srgb, var(--blue) 12%, transparent);
 }
 .patch-added {
   color: var(--positive);
@@ -318,6 +361,12 @@
 }
 .split .patch-line {
   grid-template-columns: 4ch 3ch 1fr;
+}
+.selectable .patch-line {
+  grid-template-columns: 25px 4ch 4ch 3ch 1fr;
+}
+.selectable.split .patch-line {
+  grid-template-columns: 25px 4ch 3ch 1fr;
 }
 .split .patch-row > :last-child {
   border-left: 1px solid var(--edge);

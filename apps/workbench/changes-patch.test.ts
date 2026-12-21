@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { parsePatch } from "./changes-patch";
+import { parsePatch, rangeChanges } from "./changes-patch";
 
 const patch = [
   "diff --git a/file b/file",
@@ -19,9 +19,16 @@ const patch = [
 test("stacked patches count content and restart line numbers at each hunk", () => {
   const { rows, added, removed } = parsePatch(patch, false);
   expect([added, removed]).toEqual([2, 2]);
-  expect(rows[4].left).toEqual({ sign: "+", next: 10, text: "++literal" });
+  expect(rows[4].left).toEqual({
+    sign: "+",
+    next: 10,
+    text: "++literal",
+    change: { hunk: 0, index: 2 },
+  });
   expect(rows[5].left).toEqual({ sign: " ", old: 10, next: 11, text: "three" });
   expect(rows[7].left?.old).toBe(22);
+  expect(rows[7].left?.change).toEqual({ hunk: 1, index: 0 });
+  expect(rows[8].left?.change).toBeUndefined();
   expect(rows.at(-1)?.hunk).toContain("No newline");
 });
 test("split patches align unequal runs and preserve rename metadata", () => {
@@ -29,9 +36,21 @@ test("split patches align unequal runs and preserve rename metadata", () => {
   expect([rows[2].left?.text, rows[2].right?.text]).toEqual(["old", "new"]);
   expect(rows[3].left).toBeUndefined();
   expect(rows[3].right?.text).toBe("++literal");
+  expect(rows[2].left?.change).toEqual({ hunk: 0, index: 0 });
+  expect(rows[2].right?.change).toEqual({ hunk: 0, index: 1 });
+  expect(rows[3].right?.change).toEqual({ hunk: 0, index: 2 });
   expect(rows[4].left?.text).toBe(rows[4].right?.text);
   expect(parsePatch("similarity index 100%\nrename from a\nrename to b", true).metadata).toEqual([
     "rename from a",
     "rename to b",
   ]);
+});
+
+test("ranges use displayed rows and stop at hunk boundaries", () => {
+  const changes = "@@ -1,2 +1,2 @@\n-a\n-b\n+A\n+B\n@@ -12 +12 @@\n-old\n+new\n";
+  const { rows } = parsePatch(changes, true);
+  expect(rangeChanges(rows, 0, 1, 3)).toEqual([1, 3]);
+  expect(rangeChanges(rows, 0, 3, 2)).toEqual([2, 3]);
+  expect(rangeChanges(rows, 1, 0, 1)).toEqual([0, 1]);
+  expect(rangeChanges(parsePatch(changes, false).rows, 0, 3, 0)).toEqual([0, 1, 2, 3]);
 });

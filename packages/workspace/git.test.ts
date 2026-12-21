@@ -45,6 +45,97 @@ async function selectHunk(path: string, scope: "staged" | "unstaged", hunk: numb
   };
 }
 
+async function selectLines(path: string, scope: "staged" | "unstaged", lines: number[], hunk = 0) {
+  return {
+    ...(await selectHunk(path, scope, hunk)),
+    kind: scope === "unstaged" ? ("stageLines" as const) : ("unstageLines" as const),
+    lines,
+  };
+}
+
+test("stages and unstages adjacent replacements and separate edits within one hunk", async () => {
+  const path = "src [1].txt";
+  const base = "old A\r\nold B\r\nkeep\r\nold C\r\n";
+  const edited = "new A\r\nnew B\r\nkeep\r\nnew C\r\n";
+  write(path, base);
+  git("add", ".");
+  git("commit", "-m", "base");
+  write(path, edited);
+  const index = () => git("show", ":" + path);
+  // -A -B +A +B, context, -C +C
+  await ws.gitAction(await selectLines(path, "unstaged", [0, 2, 4, 5]));
+  expect(index()).toBe("new A\r\nold B\r\nkeep\r\nnew C\r\n");
+  expect((await ws.read(path)).text).toBe(edited);
+  await ws.gitAction(await selectLines(path, "unstaged", [0, 1]));
+  expect(index()).toBe(edited);
+  await ws.gitAction(await selectLines(path, "staged", [0, 2]));
+  expect(index()).toBe("old A\r\nnew B\r\nkeep\r\nnew C\r\n");
+  expect((await ws.read(path)).text).toBe(edited);
+  await ws.gitAction(await selectLines(path, "staged", [2, 3]));
+  expect(index()).toBe("old A\r\nnew B\r\nkeep\r\nold C\r\n");
+  expect(git("show", "HEAD:" + path)).toBe(base);
+});
+
+test("single additions and deletions in a shifted hunk preserve disk bytes and final newline markers", async () => {
+  const path = "list";
+  const gap = "anchor\n".repeat(12);
+  const base = gap + "alpha\nbeta\nkeep\nend";
+  const edited = "start\n" + gap + "keep\none\ntwo\nend";
+  write(path, base);
+  git("add", ".");
+  git("commit", "-m", "base");
+  write(path, edited);
+  const index = () => git("show", ":" + path);
+  await ws.gitAction(await selectLines(path, "unstaged", [1, 2], 1));
+  expect(index()).toBe(gap + "alpha\nkeep\none\nend");
+  await ws.gitAction(await selectLines(path, "staged", [0]));
+  expect(index()).toBe(gap + "alpha\nbeta\nkeep\none\nend");
+  await ws.gitAction(await selectLines(path, "staged", [0]));
+  expect(index()).toBe(base);
+  expect((await ws.read(path)).text).toBe(edited);
+});
+
+test("line selection handles empty index files and a final line without a newline", async () => {
+  const path = "empty";
+  write(path, "");
+  git("add", ".");
+  git("commit", "-m", "base");
+  write(path, "first\nsecond\nlast");
+  await ws.gitAction(await selectLines(path, "unstaged", [0, 2]));
+  expect(git("show", ":" + path)).toBe("first\nlast");
+  await ws.gitAction(await selectLines(path, "staged", [0]));
+  expect(git("show", ":" + path)).toBe("last");
+  await ws.gitAction(await selectLines(path, "staged", [0]));
+  expect(git("diff", "--cached")).toBe("");
+  expect((await ws.read(path)).text).toBe("first\nsecond\nlast");
+});
+
+test("line selection refuses invalid ordinals, stale state, wrong identity and unsupported files", async () => {
+  const path = "file";
+  write(path, "before\nlast");
+  git("add", ".");
+  git("commit", "-m", "base");
+  write(path, "after\nchanged");
+  write("untracked", "new");
+  const action = await selectLines(path, "unstaged", [0, 2]);
+  for (const lines of [[], [-1], [4], [1, 1], [0.5], [0, 9], ["0"], null, undefined]) {
+    await expect(ws.gitAction({ ...action, lines: lines as number[] })).rejects.toThrow(
+      /Select changed lines/,
+    );
+  }
+  await expect(ws.gitAction({ ...action, lines: [3] })).rejects.toThrow(/final newline/);
+  await expect(ws.gitAction({ ...action, hunkId: "wrong" })).rejects.toThrow(/Hunk changed/);
+  await expect(ws.gitAction({ ...action, path: "untracked" })).rejects.toThrow();
+  await expect(ws.gitAction({ ...action, path: "../other" })).rejects.toThrow();
+  write(path, "external\nchanged");
+  await expect(ws.gitAction(action)).rejects.toThrow(/Git status changed/);
+  await expect(ws.gitAction({ ...action, revision: (await checkout()).revision })).rejects.toThrow(
+    /Hunk changed/,
+  );
+  expect(git("diff", "--cached")).toBe("");
+  expect((await ws.read(path)).text).toBe("external\nchanged");
+});
+
 test("stages and reverses only the selected hunk with shifted lines, CRLF and no final newline", async () => {
   const path = "-[a] file.txt";
   const gap = Array.from({ length: 16 }, (_, i) => "line " + i).join("\r\n");

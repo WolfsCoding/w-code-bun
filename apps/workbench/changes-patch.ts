@@ -1,5 +1,29 @@
-export type Line = { old?: number; next?: number; sign: string; text: string };
+export type ChangePosition = { hunk: number; index: number };
+export type Line = { old?: number; next?: number; sign: string; text: string; change?: ChangePosition };
 export type Row = { left?: Line; right?: Line; hunk?: string; hunkIndex?: number };
+
+// Range selection follows the displayed rows. In split mode, a range in one
+// column stays in that column; crossing the divider includes both sides.
+export function rangeChanges(rows: Row[], hunk: number, anchor: number, index: number) {
+  const cells: { row: number; side: "left" | "right"; index: number }[] = [];
+  for (const [row, value] of rows.entries()) {
+    for (const side of ["left", "right"] as const) {
+      const position = value[side]?.change;
+      if (position?.hunk === hunk) cells.push({ row, side, index: position.index });
+    }
+  }
+  const a = cells.find((cell) => cell.index === anchor);
+  const b = cells.find((cell) => cell.index === index);
+  if (!a || !b) return [index];
+  return cells
+    .filter(
+      (cell) =>
+        cell.row >= Math.min(a.row, b.row) &&
+        cell.row <= Math.max(a.row, b.row) &&
+        (a.side !== b.side || cell.side === a.side),
+    )
+    .map((cell) => cell.index);
+}
 
 // Only parse +/- inside a hunk. Headers, pure renames and mode-only changes have no numbered lines.
 export function parsePatch(patch: string, split: boolean) {
@@ -9,6 +33,7 @@ export function parsePatch(patch: string, split: boolean) {
     added = 0,
     removed = 0,
     hunkIndex = 0,
+    changeIndex = 0,
     inHunk = false;
   const before: Line[] = [],
     after: Line[] = [],
@@ -24,6 +49,7 @@ export function parsePatch(patch: string, split: boolean) {
     if (header) {
       flush();
       inHunk = true;
+      changeIndex = 0;
       old = Number(header[1]);
       next = Number(header[2]);
       rows.push({ hunk: raw, hunkIndex: hunkIndex++ });
@@ -40,7 +66,8 @@ export function parsePatch(patch: string, split: boolean) {
     const sign = raw[0],
       text = raw.slice(1);
     if (sign === "-" || sign === "+") {
-      const line: Line = { sign, text };
+      // Assign the unified ordinal before pairing old and new lines for split mode.
+      const line: Line = { sign, text, change: { hunk: hunkIndex - 1, index: changeIndex++ } };
       if (sign === "-") {
         line.old = old++;
         removed++;
