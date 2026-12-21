@@ -148,7 +148,14 @@ function orbitComparison(row: Row, root: string) {
   const note = row.evidence.find((line) => /RGB channel/i.test(line)) || "";
   const dimensions = note.match(/\d+\s*×\s*\d+/)?.[0];
   const threshold = note.match(/>\s*(\d+)\s*max RGB/i)?.[1];
+  const aligned = logText(root, "aligned.log");
+  const fixture =
+    aligned.includes("CLI resume with fixture session") &&
+    row.evidence.some((line) => /synthetic CLI/i.test(line) && /no model requests/i.test(line))
+      ? "<p>The aligned scenes used a synthetic local CLI. The app discovered it and resumed the session without calling a live model.</p>"
+      : "";
   return `<section><h3>Pixels differing from live W Code${dimensions ? " · " + dimensions : ""}</h3>
+    ${fixture}
     <p>Select a scene to inspect it above. Each percentage covers one fixture${threshold ? " with a difference of more than " + threshold + " levels in any RGB channel" : ""}.</p>
     <div class="comparison">${buttons}</div></section>`;
 }

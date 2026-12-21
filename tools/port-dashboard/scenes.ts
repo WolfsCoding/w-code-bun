@@ -80,6 +80,18 @@ const labels: Record<string, string> = {
   "native-hunks/unstage-lines.png": "Unstage selected lines",
   "native-hunks/find-selection.png": "Find in Selection",
   "native-hunks/preserve-case.png": "Preserve Case in selection",
+  "native-hunks/restore-checkpoint.png": "Confirm restore of two recorded files",
+  "native-hunks/undo-checkpoint.png": "Confirm Undo after reload",
+  "native-hunks/stage-across-hunks.png": "Stage four lines across two hunks",
+  "native-hunks/partial-across-hunks.png": "Remaining changes after staging across hunks",
+  "native-hunks/unstage-across-hunks.png": "Unstage four lines across two hunks",
+  "native-hunks/split-horizontal.png": "Synchronized horizontal scrolling in split diff",
+  "review/repeated-context.png": "Align repeated lines in a large rewrite",
+  "review/activity.png": "Turn history with two reasoning markers",
+  "chat-demo/unfolded-replay.png": "Failed and stopped work after restart",
+  "chat-demo/stopped-reload.png": "Stopped response after reload",
+  "chat-demo/markers.png": "Follow-up without a second work row",
+  "search/unsaved.png": "Search unsaved edits across threads",
 };
 
 // Native captures are either top-level desktop views or collected under native-*.
