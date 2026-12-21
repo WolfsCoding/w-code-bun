@@ -607,6 +607,9 @@
 [data-theme="midnight"] .patch-code .patch-line[data-sign="+"] {
   --patch-guide: #778379;
 }
+[data-theme="midnight"] .patch-code.split .patch-line[data-sign="-"] {
+  --patch-guide: #8e7a7a;
+}
 /* Its stacked view draws removed lines without guides. */
 .patch-code:not(.split) .patch-line[data-sign="-"] .patch-text.measured::before {
   content: none;
