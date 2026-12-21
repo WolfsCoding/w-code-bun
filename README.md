@@ -28,6 +28,7 @@ Install and sign in to the Codex or Claude Code CLI, then launch the app with th
 - Pick a provider, model and reasoning level in the composer. Enter sends and Shift+Enter inserts a newline. The paperclip includes the active editor contents, including unsaved edits.
 - New threads begin read-only. Choose **Workspace write** to permit edits. Claude uses a restricted file-tool list. Codex uses its workspace sandbox. Use trusted projects and review diffs, since provider CLIs control enforcement and all threads share the working tree.
 - When a tool asks for permission, **Approve** allows that request once and **Decline** refuses it. Your unsent draft returns when the request clears. Use **Stop agent** in the header to cancel the turn. Codex runs in its sandbox without interactive approvals.
+- When Claude asks a question, choose an option or type an answer for each question, then select **Submit answers**. Use **Skip** to decline the request. The question replaces the composer while it is pending. Reloading the window reconnects to the question if the host is still running.
 - The two-arrow button asks both providers in parallel with read-only access. It requires both CLIs. From a write-enabled thread it creates two read-only children. Use the thread list to compare their responses.
 - Fork to branch the conversation. The new session receives up to 24,000 characters of earlier conversation. **Copy reply into parent draft** brings a child response back for review before you send it.
 - Stop cancels the running provider process. Pin, rename, settle or restore a thread from its actions menu.
@@ -68,6 +69,8 @@ For files with unsaved edits, Replace updates the editor buffer. Use Undo in eac
 Select text in the editor, open Find or Replace and press **Alt+L** to limit matches to that selection. Press **Alt+P** in Replace to preserve case, or **Alt+R** to toggle regular expressions. Regex replacements accept numbered and named captures and the case directives `\u`, `\l`, `\U` and `\L`. The status bar shows the indentation detected when you opened the file. It stays fixed as you edit.
 
 In **Source Control**, open a modified text file and check the added and removed lines you want to stage. Shift-click selects a range, including changes in separate hunks of the same file. For a replacement, select both the removed and added lines. **Stage Selected Lines** changes the Git index and leaves the working file untouched. Open **Staged Changes** to unstage lines. Save unsaved editor changes first.
+
+The status bar shows the line and column in a single-file diff. Click the modified text to change that position. Staging a hunk keeps the current viewport in place. Close the preview to see the source editor’s position again.
 
 Right-click a tab to pin it or use More Editor Actions to join split groups. Each thread remembers its groups, tabs, active file, selection and scroll position. Edits and undo history are shared across views of the same file. Undo history lasts until the last tab for the file closes or the app reloads.
 
