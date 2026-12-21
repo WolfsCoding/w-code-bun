@@ -313,11 +313,6 @@
 }
 .workbench pre.patch-code {
   font:
-    13px/1.65 Consolas,
-    monospace;
-}
-.workbench pre.patch-code:not(.split) {
-  font:
     13px/18px Consolas,
     "SF Mono",
     Menlo,
@@ -328,7 +323,7 @@
   letter-spacing: normal;
 }
 /* Use the editor's token classes and W Midnight palette outside the editable surface. */
-.patch-code:not(.split) {
+.patch-code {
   --we-keyword: #ff7b72;
   --we-function: #d2a8ff;
   --we-type: #79c0ff;
@@ -348,7 +343,7 @@
 [data-theme="midnight"] .patch-code .we-operator {
   color: #d4d4d4;
 }
-[data-theme="light"] .patch-code:not(.split) {
+[data-theme="light"] .patch-code {
   --we-keyword: #cf222e;
   --we-function: #8250df;
   --we-type: #0550ae;
@@ -472,18 +467,31 @@
   color: var(--muted);
   opacity: 1;
 }
+.patch-unit {
+  position: absolute;
+  width: 1ch;
+  height: 0;
+}
 .patch-code:not(.split) .patch-text {
-  --inset: min(var(--indent, 0ch), 35%);
   position: relative;
-  padding-left: var(--inset);
-  text-indent: calc(-1 * var(--inset));
-  padding-right: min(44px, 10%);
+  padding-right: 16px;
+}
+.patch-text.measured {
+  white-space: pre;
+}
+.patch-break::before {
+  content: "\A";
+}
+.patch-break::after {
+  content: "";
+  display: inline-block;
+  width: var(--indent, 0ch);
 }
 .patch-code:not(.split) .patch-text::before {
   content: "";
   position: absolute;
   inset: 0 auto 0 0;
-  width: var(--inset);
+  width: var(--indent, 0ch);
   background: repeating-linear-gradient(to right, #8384854d 0 1px, transparent 1px 2ch);
   pointer-events: none;
 }
@@ -532,7 +540,7 @@
 .patch-gutter button span {
   display: none;
 }
-.patch-code:not(.split) .patch-select input[type="checkbox"] {
+.patch-code .patch-select input[type="checkbox"] {
   margin: 2px 0 0;
 }
 @media (hover: hover) {

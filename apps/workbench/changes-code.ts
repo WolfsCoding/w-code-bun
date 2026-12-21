@@ -100,7 +100,7 @@ function runs(text: string, offset: number, tokens: Token[], ranges: Range[]) {
 
 // Lex the old and new sides independently so removed comments and brackets
 // cannot change the syntax of the new side. Restart at gaps in Git context.
-export function stackedCode(rows: Row[], path: string) {
+export function patchCode(rows: Row[], path: string, split: boolean) {
   const code = new Map<Line, Run[]>();
   const edits = new Map<Line, Range[]>();
   const before: Line[] = [],
@@ -124,7 +124,7 @@ export function stackedCode(rows: Row[], path: string) {
     const starts = lineStarts(text);
     const tokens = syntax(text, path, starts).rows;
     lines.forEach((line, i) => {
-      if ((original && line.sign !== "-") || line.text.length > 8000) return;
+      if ((!split && original && line.sign !== "-") || line.text.length > 8000) return;
       if (tokens[i]?.length || edits.get(line)?.length)
         code.set(line, runs(line.text, starts[i], tokens[i] ?? [], edits.get(line) ?? []));
     });
@@ -135,17 +135,18 @@ export function stackedCode(rows: Row[], path: string) {
     paint(before, true);
     paint(after, false);
   }
-  for (const { left, hunkIndex } of rows) {
-    if (!left) {
+  for (const { left, right, hunkIndex } of rows) {
+    if (!left && !right) {
       // A missing-final-newline note can sit between the two sides of one edit.
       if (hunkIndex !== undefined) finish();
       continue;
     }
-    if (left.sign === "-") removed++;
-    else if (left.sign === "+") added++;
-    else pair();
-    if (left.sign !== "+") before.push(left);
-    if (left.sign !== "-") after.push(left);
+    const next = split ? right : left?.sign === "-" ? undefined : left;
+    if (left?.sign === " ") pair();
+    if (left?.sign === "-") removed++;
+    if (next?.sign === "+") added++;
+    if (left && left.sign !== "+") before.push(left);
+    if (next) after.push(next);
   }
   finish();
   return code;

@@ -1,5 +1,4 @@
 import {
-  Fragment,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -22,8 +21,9 @@ import {
 import type { GitEntry, GitScope, Repo } from "../../packages/protocol";
 import { hunkId, textHunks } from "../../packages/workspace/git-hunks";
 import { call } from "./api";
-import { stackedCode, withContext, type Run } from "./changes-code";
+import { patchCode, withContext, type Run } from "./changes-code";
 import { parsePatch, rangeChanges, type ChangePosition, type Line } from "./changes-patch";
+import { wrapLine } from "./changes-wrap";
 
 export type Review = {
   scope: GitScope;
@@ -54,24 +54,63 @@ type Props = {
   close: () => void;
 };
 
+// CSS-generated line breaks keep copied text and Git line numbers intact.
+function renderCode(text: string, runs: Run[] | undefined, breaks: number[]) {
+  if (!runs && !breaks.length) return text || " ";
+  const nodes: ReactNode[] = [];
+  let at = 0,
+    index = 0;
+  for (const run of runs ?? [{ text }]) {
+    const end = at + run.text.length;
+    while (at < end) {
+      if (breaks[index] === at) {
+        nodes.push(<span key={"wrap" + at} className="patch-break" aria-hidden />);
+        index++;
+      }
+      const stop = Math.min(end, breaks[index] ?? end);
+      const content = text.slice(at, stop);
+      nodes.push(
+        run.kind || run.changed ? (
+          <span
+            key={at}
+            className={run.kind ? "we-" + run.kind : undefined}
+            data-inline={run.changed || undefined}
+          >
+            {content}
+          </span>
+        ) : (
+          content
+        ),
+      );
+      at = stop;
+    }
+  }
+  return nodes;
+}
+
 function Cell({
   line,
   side,
   control,
   code,
   action,
+  columns,
 }: {
   line?: Line;
   side?: "left" | "right";
   control?: LineControl;
   code?: Run[];
   action?: ReactNode;
+  columns?: number;
 }) {
   if (!line) return <div className="patch-empty" />;
   const { change } = line;
   const selected = change && control?.selection?.hunks.get(change.hunk)?.has(change.index);
   const label = line.sign === "+" ? "Select added line " + line.next : "Select removed line " + line.old;
-  const indent = side ? 0 : (line.text.match(/^[ \t]+/)?.[0].replaceAll("\t", "  ").length ?? 0);
+  // Keep the existing plain-text fallback for minified lines. Generating a
+  // DOM marker per column in a narrow pane could otherwise stall the UI.
+  const wrap = columns && columns > 2 && line.text.length <= 8000;
+  const { indent, breaks } = wrap ? wrapLine(line.text, columns) : { indent: 0, breaks: [] };
   return (
     <div className="patch-line" data-sign={line.sign} data-selected={selected}>
       {!side && <span className="patch-gutter">{action}</span>}
@@ -93,24 +132,10 @@ function Cell({
       {side !== "left" && <span data-number={line.next} />}
       <span className="patch-sign" data-number={line.sign === "-" ? "−" : line.sign} />
       <span
-        className="patch-text"
+        className={wrap ? "patch-text measured" : "patch-text"}
         style={indent ? ({ "--indent": indent + "ch" } as CSSProperties) : undefined}
       >
-        <span>
-          {code?.map(({ text, kind, changed }, i) =>
-            kind || changed ? (
-              <Fragment key={i}>
-                {text === "(" && <wbr />}
-                <span className={kind ? "we-" + kind : undefined} data-inline={changed || undefined}>
-                  {text}
-                </span>
-              </Fragment>
-            ) : (
-              text
-            ),
-          ) ??
-            (line.text || " ")}
-        </span>
+        <span>{renderCode(line.text, code, breaks)}</span>
       </span>
     </div>
   );
@@ -132,6 +157,7 @@ function FilePatch({
   const [context, setContext] = useState<string>();
   const [message, setMessage] = useState(entry.unavailable || "Loading changes…");
   const [limit, setLimit] = useState(2000);
+  const [columns, setColumns] = useState(0);
   const [selection, select] = useState<Selection>();
   const root = useRef<HTMLElement>(null);
   const code = useRef<HTMLPreElement>(null);
@@ -180,15 +206,28 @@ function FilePatch({
       String(visible.reduce((n, row) => Math.max(n, row.left?.old ?? 0, row.left?.next ?? 0), 0)).length,
     [visible],
   );
-  const codeByLine = useMemo(
-    () => (split ? undefined : stackedCode(visible, path)),
-    [visible, path, split],
-  );
+  const codeByLine = useMemo(() => patchCode(visible, path, split), [visible, path, split]);
   // One native scrollbar pans both text columns. Gutters and hunk actions
   // stay put, even if only one side of the comparison contains a long line.
   useLayoutEffect(() => {
     const pane = code.current;
-    if (!pane || !split) return;
+    if (!pane) return;
+    if (!split) {
+      const cell = pane.querySelector<HTMLElement>(".patch-text");
+      const unit = pane.querySelector<HTMLElement>(".patch-unit");
+      if (!cell || !unit) return;
+      const measure = () => {
+        const width =
+          cell.getBoundingClientRect().width - parseFloat(getComputedStyle(cell).paddingRight);
+        const ch = unit.getBoundingClientRect().width;
+        if (ch && width > 0) setColumns(Math.max(1, Math.floor(width / ch)));
+      };
+      const observer = new ResizeObserver(measure);
+      observer.observe(cell);
+      observer.observe(unit);
+      measure();
+      return () => observer.disconnect();
+    }
     const sync = () => pane.style.setProperty("--patch-offset", -pane.scrollLeft + "px");
     const measure = () => {
       let extra = 0;
@@ -300,6 +339,7 @@ function FilePatch({
               tabIndex={split ? 0 : undefined}
               className={"patch-code" + (split ? " split" : "") + (control ? " selectable" : "")}
             >
+              {!split && <span className="patch-unit" aria-hidden />}
               {visible.map(({ left, right, hunk, hunkIndex }, i) =>
                 hunk ? (
                   <div className="patch-hunk row" key={i}>
@@ -317,10 +357,18 @@ function FilePatch({
                       line={left}
                       control={control}
                       side={split ? "left" : undefined}
-                      code={left && codeByLine?.get(left)}
+                      columns={split ? undefined : columns}
+                      code={left && codeByLine.get(left)}
                       action={hunkButton(hunkIndex)}
                     />
-                    {split && <Cell line={right} control={control} side="right" />}
+                    {split && (
+                      <Cell
+                        line={right}
+                        control={control}
+                        side="right"
+                        code={right && codeByLine.get(right)}
+                      />
+                    )}
                   </div>
                 ),
               )}

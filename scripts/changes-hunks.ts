@@ -73,6 +73,28 @@ try {
   // The W Midnight open-diff reference uses two number columns, 18px rows
   // and a hanging indent for the last call. Measure relative to the editor.
   const stacked = preview.locator(".patch-code:not(.split)");
+  // Measure actual rendered line transitions, including breaks inside a token.
+  const addedLines = stacked.locator('.patch-line[data-sign="+"] .patch-text');
+  const wraps = () =>
+    addedLines.evaluateAll((lines) =>
+      lines.map((line) => {
+        const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        const offsets: number[] = [];
+        let offset = 0,
+          top = 0;
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          for (let i = 0; i < node.textContent!.length; i++, offset++) {
+            range.setStart(node, i);
+            range.setEnd(node, i + 1);
+            const y = range.getBoundingClientRect().top;
+            if (offset && y > top + 9) offsets.push(offset);
+            top = y;
+          }
+        }
+        return offsets;
+      }),
+    );
   await page.evaluate(() => document.fonts.ready);
   const layout = await stacked.evaluate((pane) => {
     const origin = pane.getBoundingClientRect();
@@ -107,8 +129,35 @@ try {
     [109, 468, 18],
     [109, 486, 36],
   ]);
+  assert.deepEqual(await wraps(), [[], [65]]);
   await capture("open-diff");
   await capture("stage-hunks");
+  // Same additional lines captured in W Code at 1550x824. Respect the dot,
+  // comma, opening bracket and a forced break inside one long comment.
+  const samples = [
+    "  const projectsByStatus = workspace.currentProject.searchResults.filterProjectsByStatus();",
+    "  const summary = combineResults(firstProject,mostRecentProject,remainingProjects);",
+    "  const selectedProject = workspace.currentProject.searchResults[selectedProjectIndex];",
+    "  // " + "abcdefghijklmnopqrstuvwxyz".repeat(5),
+  ];
+  const refresh = () => page.locator(".changes").getByTitle("Refresh", { exact: true }).click();
+  await Bun.write(disk, original.replace("  const term", samples.join("\n") + "\n  const term"));
+  await refresh();
+  await addedLines.nth(3).waitFor();
+  assert.deepEqual(await addedLines.allTextContents(), samples);
+  assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
+  await capture("wrap-punctuation");
+  await page.setViewportSize({ width: 1850, height: 824 });
+  await addedLines.first().locator(".patch-break").waitFor({ state: "detached" });
+  assert.deepEqual((await wraps()).slice(0, 3), [[], [], []]);
+  await page.setViewportSize({ width: 1550, height: 824 });
+  await addedLines.first().locator(".patch-break").waitFor({ state: "attached" });
+  assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
+  assert.equal(index(), original);
+  assert.equal(requests.length, 0);
+  await Bun.write(disk, both);
+  await refresh();
+  await stage.nth(1).waitFor();
   await stage.nth(1).click();
   await page.locator('section[aria-label="Staged Changes"]').waitFor();
   await preview.getByText("limit = 20", { exact: false }).waitFor();
@@ -122,6 +171,24 @@ try {
   await choose("Staged Changes");
   await preview.getByTitle("Split diff view").click();
   await unstage.nth(1).waitFor();
+  const columns = preview.locator(".patch-code.split");
+  assert.equal(await columns.locator(".patch-break").count(), 0);
+  for (const [sign, expected] of [
+    ["-", "10"],
+    ["+", "20"],
+  ]) {
+    const side = columns.locator('.patch-line[data-sign="' + sign + '"]');
+    const numeric = side.locator(".we-numeric[data-inline]").first();
+    assert.equal(await numeric.textContent(), expected);
+    assert.equal(await numeric.evaluate((el) => getComputedStyle(el).color), layout.colors[2]);
+    assert.equal(
+      await side
+        .locator(".we-function")
+        .first()
+        .evaluate((el) => getComputedStyle(el).color),
+      layout.colors[1],
+    );
+  }
   await capture("unstage-hunks");
   await unstage.first().click();
   await page
@@ -338,7 +405,7 @@ try {
   assert.equal(await disk.text(), external);
   assert.deepEqual(errors, []);
   console.log(
-    "Hunk and line UI passed: multi-hunk stage/unstage, horizontal split scrolling, partial index, stale and dirty guards, no patch payload.",
+    "Hunk and line UI passed: stacked punctuation and resize, split syntax and synchronized scrolling, multi-hunk stage/unstage, partial index, stale and dirty guards, no patch payload.",
   );
 } finally {
   await browser.close();

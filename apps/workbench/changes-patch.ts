@@ -82,7 +82,8 @@ export function parsePatch(patch: string, split: boolean) {
     } else if (sign === " ") {
       flush();
       const line = { old: old++, next: next++, sign, text };
-      rows.push({ left: line, right: split ? line : undefined });
+      // The same context text may be inside a comment on only one side.
+      rows.push({ left: line, right: split ? { ...line } : undefined });
     } else if (sign === "\\") {
       flush();
       rows.push({ hunk: raw });

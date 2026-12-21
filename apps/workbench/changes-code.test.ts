@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { changedWords, stackedCode, withContext } from "./changes-code";
+import { changedWords, patchCode, withContext } from "./changes-code";
 import { parsePatch } from "./changes-patch";
+import { wrapLine } from "./changes-wrap";
 
 test("full context preserves Git coordinates and attaches each hunk control to its first changed line", () => {
   const patch = "@@ -2,2 +2,3 @@\n two\n+extra\n three\n@@ -6,2 +7,2 @@\n-old\n+new\n seven\n";
@@ -43,7 +44,7 @@ test("stacked syntax keeps each side independent, preserves token text, and rest
   const patch =
     "@@ -1,2 +1,2 @@\n-/* old\n+const value = 20;\n return value;\n@@ -22 +22 @@\n-const x = 'old word';\n\\ No newline at end of file\n+const x = 'new word';\n\\ No newline at end of file\n";
   const { rows } = parsePatch(patch, false);
-  const code = stackedCode(rows, "demo.ts");
+  const code = patchCode(rows, "demo.ts", false);
   for (const [line, runs] of code) expect(runs.map((r) => r.text).join("")).toBe(line.text);
   const tokens = [...code.values()];
   expect(tokens.map((runs) => runs[0].kind)).toEqual([
@@ -55,5 +56,39 @@ test("stacked syntax keeps each side independent, preserves token text, and rest
   ]);
   expect(tokens[3].filter((r) => r.changed)).toEqual([{ text: "old", changed: true, kind: "string" }]);
   expect(tokens[4].filter((r) => r.changed)).toEqual([{ text: "new", changed: true, kind: "string" }]);
-  expect([...stackedCode(rows, "demo.txt").values()].flat().every((r) => !r.kind)).toBe(true);
+  expect([...patchCode(rows, "demo.txt", false).values()].flat().every((r) => !r.kind)).toBe(true);
+});
+
+test("split code colors both sides independently, including shared context and unpaired lines", () => {
+  const { rows } = parsePatch(
+    "@@ -1,3 +1,4 @@\n-/* old\n+const count = 20;\n+const more = 30;\n return count;\n-*/\n+end();\n@@ -12 +13 @@\n-const x = 10;\n+const x = 20;\n",
+    true,
+  );
+  const code = patchCode(rows, "demo.ts", true);
+  const tokens = (row: number, side: "left" | "right") => code.get(rows[row][side]!)!;
+  expect(tokens(1, "left")[0].kind).toBe("comment");
+  expect(tokens(1, "right")[0].kind).toBe("keyword");
+  expect(rows[2].left).toBeUndefined();
+  expect(tokens(2, "right").find((t) => t.kind === "numeric")?.text).toBe("30");
+  expect(tokens(3, "left")[0].kind).toBe("comment");
+  expect(tokens(3, "right")[0].kind).toBe("flow");
+  expect(tokens(6, "left").filter((r) => r.changed)).toEqual([
+    { text: "10", kind: "numeric", changed: true },
+  ]);
+  expect(tokens(6, "right").filter((r) => r.changed)).toEqual([
+    { text: "20", kind: "numeric", changed: true },
+  ]);
+  expect(rows[6].right?.change).toEqual({ hunk: 1, index: 1 });
+});
+
+test("monospace wrapping respects punctuation runs, spaces, tabs and forced breaks", () => {
+  expect(wrapLine("item...field", 8).breaks).toEqual([7]);
+  expect(wrapLine("call(a,  next)", 10).breaks).toEqual([9]);
+  expect(wrapLine("array[([key])]", 9).breaks[0]).toBe(5);
+  expect(wrapLine("name+suffix", 8).breaks).toEqual([4]);
+  expect(wrapLine("foo-bar-baz", 7).breaks).toEqual([7]);
+  expect(wrapLine(" \tx.yyyyyy", 8)).toEqual({ indent: 2, breaks: [4] });
+  expect(wrapLine("  // " + "x".repeat(130), 70)).toEqual({ indent: 2, breaks: [5, 73] });
+  expect(wrapLine("abc🍎def", 4).breaks).toEqual([3, 7]);
+  expect(wrapLine("abc漢字de", 6).breaks).toEqual([4]);
 });
