@@ -16,11 +16,13 @@ Run `bun scripts/compare.ts` from the repository root to compare the checked-in 
 | Activity rail | 90.69% | 4.18% | 4.18% |
 | Full viewport | 17.66% | 11.93% | 9.55% |
 
-The full integrated workbench differs at 94,801 pixels (7.42% of the viewport), including 5.97% in the composer and 2.37% on the rail. The counts include text, icons and layout. W Code shows one thread and one tab with the cursor on line 1. This replica has five threads, two tabs and its cursor on line 14. The fixtures differ in provider, work log, permission label, and Git state. The replica has a local TS/JS worker, while the reference also displays editor actions and status entries still absent here. These counts describe one screen only.
+The checked-in workbench from ac7436b differs at 94,581 pixels (7.41% of the viewport), including 2.01% in the composer and 2.37% on the rail. The counts include text, icons and layout. W Code shows one thread and one tab with the cursor on line 1. This replica has five threads, two tabs and its cursor on line 14. The fixtures differ in provider, work log, permission label, and Git state. The replica has a local TS/JS worker, while the reference also displays editor actions and status entries still absent here. These counts describe one screen only.
+
+A separate Orbit run used a single thread, one tab and two simulated text replies submitted through the composer. The reference used a local ACP fixture. At the same threshold, 1.45% of the split viewport and 0.77% of the full-width viewport differed. Expanding the first work row revealed **Preparing workspace** on both sides. The expanded views differed at 2.59% of pixels, including differences in indentation and message actions. The replica checks the local checkout identity. Upstream also supports deferred workspace setup.
 
 ## Integrated workflows
 
-Use `bun run verify` for type checking, tests, the isolated desktop build and the main Chromium flow. With those web assets available, `bun scripts/review.ts` checks turn inspection, single-file restore, a stale restore, conflict comparison and another edit during overwrite confirmation. `bun scripts/chat-demo.ts` reloads the client during an approval and checks that only one provider turn was submitted. Both use disposable local projects and simulated agents. `bun run screenshots` exercises browser and native interactions using the isolated build.
+Use `bun run verify` for type checking, tests, the isolated desktop build and the main Chromium flow. With those web assets available, `bun scripts/review.ts` checks line alignment after insertion, expanding unchanged lines, synchronized scrolling, single-file restore, a stale restore, conflict comparison and another edit during overwrite confirmation. `bun scripts/chat-demo.ts` reloads the client during an approval and checks that only one provider turn was submitted. It also withholds final snapshots, restarts the host and compares the recorded activity and timestamps with the recovered messages. Both use disposable local projects and simulated agents. `bun run screenshots` exercises browser and native interactions using the isolated build.
 
 ## W Code
 
@@ -38,5 +40,5 @@ Use `bun run verify` for type checking, tests, the isolated desktop build and th
 
 - Bun tests cover provider stream parsing and aborts, text editing, highlighting and keyboard commands, filesystem validation, Git, host authorization, custom UI state isolation and manifest validation.
 - The integration script checks draft recovery and save, local extensions, concurrent simulated providers, reply handoff, cancellation, fork, search, refresh after external changes, relaunch and the example frontend.
-- Native automation attaches Playwright to a disposable Windows WebView2 profile, saves a change, checks the file on disk, undoes it, verifies the original bytes, installs an extension, switches files and closes the application.
+- Native automation attaches Playwright to a disposable Windows WebView2 profile, saves a change, checks the file on disk, undoes it, verifies the original bytes, installs an extension, switches files, checks startup and reload for page errors and closes the application.
 - Provider adapters were exercised with test CLIs. Authenticated inference, non-Windows packaging and remote hosting have not been verified.

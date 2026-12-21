@@ -54,11 +54,13 @@ Replace previews edits and supports regular expression captures such as `$1`. Cl
 | Ctrl+K then Ctrl+I / F8 | Type information / next diagnostic in a TS or JS editor |
 | Ctrl+M | Toggle whether Tab indents or moves keyboard focus |
 
+In editor Find or Replace, press **Alt+R** to toggle regular expressions. Replace supports numbered and named captures. The status bar shows the indentation detected when you opened the file. It stays fixed as you edit.
+
 Right-click a tab to pin it or use More Editor Actions to join split groups. Each thread remembers its groups, tabs, active file, selection and scroll position. Edits and undo history are shared across views of the same file. Undo history lasts until the last tab for the file closes or the app reloads.
 
 ## Extend the app
 
-Open **Extensions** in the right rail to install, run and uninstall the five bundled extensions. To add your own agent command, use **Import JSON** and choose [the example manifest](examples/explain.json). Imported commands put a prompt into the composer. Inspect it before sending. The store is local, with no executable third-party plugins or remote marketplace.
+Choose **View → Extensions** from the application menu or press **Ctrl+Shift+X** to install, run and uninstall the five bundled extensions. To add your own agent command, use **Import JSON** and choose [the example manifest](examples/explain.json). Imported commands put a prompt into the composer. Inspect it before sending. The store is local, with no executable third-party plugins or remote marketplace.
 
 Under **Settings**, choose **Open custom frontend** and select [examples/frontend](examples/frontend). The desktop host checks the built folder, asks for trust and opens it in a separate window. Custom frontends have workspace and agent access. Their saved UI state is separate. Only grant access to trusted builds.
 
