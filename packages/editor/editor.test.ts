@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
-import { TextBuffer, caret, lineStarts, location } from "./model";
+import { TextBuffer, caret, detectIndentation, lineStarts, location } from "./model";
 import { syntax } from "./syntax";
 
 let server: ReturnType<typeof Bun.serve>;
@@ -372,6 +372,157 @@ test("W Midnight operator, numeric and guide geometry follow the Orbit fixture",
     const guide = await el.locator(".we-guides").boundingBox();
     const token = await el.locator("span").first().boundingBox();
     expect(guide!.x + guide!.width).toBeLessThan(token!.x);
+  }
+});
+const find = () => page.getByRole("textbox", { name: "Find", exact: true });
+const replacement = () => page.getByRole("textbox", { name: "Replace", exact: true });
+const regex = () => page.getByRole("button", { name: "Use Regular Expression" });
+const count = (label: string) =>
+  page.locator(".we-strip [role=status]").getByText(label, { exact: true }).waitFor();
+async function openReplace(text: string) {
+  await page.click("#notes");
+  await press("Control+a");
+  await page.keyboard.insertText(text);
+  await press("Control+Home");
+  await press("Control+h");
+  await find().waitFor();
+}
+
+test("literal default, invalid expression disables edits, then literal replacement and undo", async () => {
+  const original = "(x) (y)";
+  await openReplace(original);
+  expect(await regex().getAttribute("aria-pressed")).toBe("false");
+  await find().fill("(");
+  expect(await selection()).toBe("(");
+  await press("Alt+r");
+  await page.getByRole("alert").getByText("Invalid regular expression").waitFor();
+  expect(await find().getAttribute("aria-invalid")).toBe("true");
+  expect(await page.getByTitle("Replace all (Ctrl+Enter)").isDisabled()).toBe(true);
+  await replacement().fill("$1");
+  await press("Control+Enter");
+  expect(await content()).toBe(original);
+  await regex().click();
+  expect(await page.getByRole("alert").count()).toBe(0);
+  await replacement().press("Control+Enter");
+  expect(await content()).toBe("$1x) $1y)");
+  await press("Escape");
+  await press("Control+z");
+  expect(await content()).toBe(original);
+});
+
+test("captures from the original text, replace one, replace all and undo each change", async () => {
+  const original = "#alpha-7 #beta-42 #gamma";
+  await openReplace(original);
+  await regex().click();
+  await find().fill("(?<=#)(?<name>[a-z]+)(?:-(\\d+))?");
+  await count("1 of 3");
+  await replacement().fill("$2:$<name>");
+  await press("Enter");
+  await count("1 of 2");
+  expect(await selection()).toBe("beta-42");
+  expect(await content()).toBe("#7:alpha #beta-42 #gamma");
+  await replacement().fill("$1=$2 ($0) $$ $&\\n");
+  await press("Control+Enter");
+  expect(await content()).toBe("#7:alpha #beta=42 (beta-42) $ beta-42\n #gamma= (gamma) $ gamma\n");
+  await press("Escape");
+  await press("Control+z");
+  expect(await content()).toBe("#7:alpha #beta-42 #gamma");
+  await press("Control+z");
+  expect(await content()).toBe(original);
+});
+
+test("whole word and case flags apply to every regex alternative", async () => {
+  await openReplace("cat scatter Cat dog doghouse");
+  await regex().click();
+  await find().fill("cat|dog");
+  await count("1 of 5");
+  await page.getByTitle("Match whole word").click();
+  await count("1 of 3");
+  await page.getByTitle("Match case").click();
+  await count("1 of 2");
+  await replacement().fill("$0!");
+  await press("Control+Enter");
+  expect(await content()).toBe("cat! scatter Cat dog! doghouse");
+});
+
+test("zero-width matches navigate empty lines and EOF, then insert once per boundary", async () => {
+  await openReplace("😀\n\n");
+  await regex().click();
+  await find().fill("^");
+  await count("1 of 3");
+  expect(await page.locator(".we-zero").count()).toBe(3);
+  expect(
+    await page
+      .locator(".we-zero")
+      .evaluateAll((nodes) =>
+        nodes.every((node) => parseFloat(getComputedStyle(node, "::before").height) > 10),
+      ),
+  ).toBe(true);
+  await press("Enter");
+  expect(await cursor()).toBe("2:1");
+  await press("Enter");
+  expect(await cursor()).toBe("3:1");
+  await press("Enter");
+  expect(await cursor()).toBe("1:1");
+  await find().fill("(?:)");
+  await count("1 of 4");
+  await replacement().fill("|");
+  await press("Control+Enter");
+  expect(await content()).toBe("|😀|\n|\n|");
+  await press("Escape");
+  await press("Control+z");
+  expect(await content()).toBe("😀\n\n");
+});
+
+test("a single lookahead replacement advances past the original boundary", async () => {
+  await openReplace("aa");
+  await regex().click();
+  await find().fill("(?=a)");
+  await count("1 of 2");
+  await replacement().fill("_");
+  await press("Enter");
+  await count("2 of 2");
+  expect(await cursor()).toBe("1:3");
+  await press("Enter");
+  expect(await content()).toBe("_a_a");
+});
+
+test("slow regex work is cancellable, times out and leaves search usable", async () => {
+  const original = "a".repeat(90) + "!";
+  await openReplace(original);
+  await regex().click();
+  await find().fill("(a+)+$");
+  await find().fill("!");
+  await count("1 of 1");
+  expect(await selection()).toBe("!");
+  await find().fill("(a+)+$");
+  await page.getByRole("alert").getByText("Regular expression timed out").waitFor();
+  expect(await content()).toBe(original);
+  await find().fill("a+");
+  await count("1 of 1");
+  expect(await selection()).toBe("a".repeat(90));
+});
+
+test("indentation label, Tab and undo agree on spaces and tabs", async () => {
+  expect(detectIndentation("plain text").label).toBe("2 spaces");
+  expect(detectIndentation("        a\n    b\nc").label).toBe("4 spaces");
+  for (const [unit, label] of [
+    ["\t", "Tabs"],
+    ["    ", "4 spaces"],
+    ["  ", "2 spaces"],
+  ]) {
+    const text = "top\n" + unit + "one\n" + unit.repeat(2) + "two\n";
+    expect(detectIndentation(text.replaceAll("\n", "\r\n"))).toEqual({
+      unit,
+      label,
+      tabSize: Math.max(unit.length, 2),
+    });
+    await press("Control+a");
+    await page.keyboard.insertText(text);
+    await press("Tab");
+    expect(await content()).toBe(text + unit);
+    await press("Control+z");
+    expect(await content()).toBe(text);
   }
 });
 test("no asset or runtime failures", () => expect(problems).toEqual([]));

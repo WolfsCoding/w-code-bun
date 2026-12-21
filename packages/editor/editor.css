@@ -252,6 +252,29 @@
   background: #3872be90;
   outline: 1px solid var(--we-accent);
 }
+.we-zero {
+  position: relative;
+  outline: none;
+}
+.we-zero:only-child {
+  position: absolute;
+  top: 1px;
+  height: calc(1lh - 2px);
+}
+.we-zero::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 -1px;
+  border-left: 2px solid var(--we-accent);
+  opacity: 0.6;
+}
+.we-zero:first-child::before {
+  left: 0;
+}
+.we-zero.we-current::before {
+  opacity: 1;
+  box-shadow: 0 0 0 1px var(--we-fg);
+}
 .we-status {
   position: absolute;
   clip-path: inset(100%);
@@ -309,6 +332,13 @@
 .we-goto input:focus {
   border-color: var(--we-accent);
 }
+.we-field:has(input[aria-invalid="true"]) {
+  border-color: var(--we-keyword);
+}
+.we-find-error {
+  color: var(--we-keyword);
+  padding: 3px 4px 1px 24px;
+}
 .we-editor .we-field input,
 .we-editor .we-goto input {
   background: transparent;
@@ -357,7 +387,7 @@
 }
 .we-replace {
   margin: 4px 0 0 24px;
-  padding-right: 119px;
+  padding-right: 97px;
 }
 @container (max-width:380px) {
   .we-strip > span {
