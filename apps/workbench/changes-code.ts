@@ -72,7 +72,7 @@ function runs(text: string, offset: number, tokens: Token[], ranges: Span[]) {
       changed: range && range.start <= at,
     });
     if (end + offset === token?.end) t++;
-    if (end === range?.end) {
+    if (range && range.start < end && end === range.end) {
       result.at(-1)!.rest = range.rest;
       r++;
     }

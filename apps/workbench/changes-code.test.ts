@@ -126,6 +126,22 @@ test("monospace wrapping respects punctuation runs, spaces, tabs and forced brea
   expect(wrapLine("abc漢字de", 6).breaks).toEqual([4]);
 });
 
+test("a removed line gets an empty mark where text was added, in split only", () => {
+  const patch = "@@ -1,3 +1,3 @@\n keep\n-    const item045 = 45;\n+    const item045 = 450;\n keep\n";
+  const marks = (split: boolean) => {
+    const { rows } = parsePatch(patch, split);
+    const code = patchCode(rows, "a.ts", split, true);
+    return [rows[2].left, split ? rows[2].right : rows[3].left].map((line) =>
+      code
+        .get(line!)!
+        .filter((run) => run.changed)
+        .map((run) => run.text),
+    );
+  };
+  expect(marks(true)).toEqual([[""], ["0"]]);
+  expect(marks(false)).toEqual([[], ["0"]]);
+});
+
 test("inline changes leave out edge whitespace only while trim whitespace is ignored", () => {
   const { rows } = parsePatch("@@ -1,2 +1,2 @@\n-  run();\n-one  \n+\tgo();\n+ one\n", false);
   const marked = (ignoreTrim: boolean) => {
@@ -138,5 +154,6 @@ test("inline changes leave out edge whitespace only while trim whitespace is ign
     );
   };
   expect(marked(true)).toEqual(["run", "", "go", ""]);
-  expect(marked(false)).toEqual(["  run", "  ", "\tgo", " "]);
+  // The added line ends with an empty mark where the removed one had spaces.
+  expect(marked(false)).toEqual(["  run", "  ", "\tgo", " |"]);
 });
