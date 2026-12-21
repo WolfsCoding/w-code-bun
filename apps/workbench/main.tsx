@@ -794,6 +794,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         )}
         {!fullChat && !pullsOpen && panel !== "Issues" && (
           <EditorGroups
+            onFindOptionChange={(key, enabled) =>
+              set((s) => ({ ...s, findOptions: { ...s.findOptions, [key]: enabled } }))
+            }
             review={
               review && (
                 <ChangesDiff

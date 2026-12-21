@@ -39,6 +39,8 @@ If a restore was interrupted, select a marked file in **Turn history**. Choose *
 
 History, checkpoints, settings, extensions and unsaved recovery buffers are stored in SQLite under `~/.w-code-bun`. These files contain plaintext project data. If a save conflicts, compare the editor text with the current disk version before choosing which to keep. Search Commands for **Open unsaved file** to find buffers across threads. Recovery is debounced, so save important edits before quitting. Files must be UTF-8 text up to 1 MiB.
 
+Editor Find remembers Match case, Match whole word, Use Regular Expression and Preserve Case for the project. Each split keeps its own options until you switch files. Find and Replace text stays in the editor group and clears on reload.
+
 Search includes unsaved text from open files across threads when the file is readable, within the project and under the 1 MiB limit. Unsaved matches are computed in the workbench. Use the arrow keys to select a result and Enter to reveal the match. Filters accept comma-separated globs, such as `src/**/*.{ts,tsx}, docs`. By default Search honors `.gitignore` and `.ignore` and skips common dependency and build folders. Results are limited to 500 matching lines, 100 per file and 10,000 occurrences. Narrow a truncated search before replacing all.
 
 Replace previews edits and supports regular expression captures such as `$1`. Click a highlight or use the arrow keys to select a match, then choose **Replace occurrence**. On lines with multiple matches, the counter cycles through them. File and project actions ask for confirmation.

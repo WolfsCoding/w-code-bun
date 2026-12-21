@@ -126,6 +126,9 @@ try {
   // tab switch alone does not exercise the group's Find session lifetime.
   const groups = page.getByRole("region", { name: "Editor group", exact: true });
   const groupFind = (i: number) => groups.nth(i).getByRole("textbox", { name: "Find", exact: true });
+  // Regex mode can survive the earlier reload. Wait for navigation to finish.
+  const waitForMatches = (i: number) =>
+    groups.nth(i).locator('.we-strip [role=status][aria-busy="false"]').waitFor({ state: "attached" });
   await first.focus();
   await press("Control+f");
   await groupFind(0).fill("Project");
@@ -160,6 +163,7 @@ try {
   await press("Control+Home");
   await press("F3");
   assert.equal(await groupFind(0).inputValue(), "Project");
+  await waitForMatches(0);
   assert(await first.evaluate((n) => document.activeElement === n));
   const projectStart = (await first.inputValue()).indexOf("Project");
   assert(projectStart >= 0);
@@ -170,6 +174,7 @@ try {
   await press("Control+End");
   await press("Shift+F3");
   assert.equal(await groupFind(1).inputValue(), "query");
+  await waitForMatches(1);
   const queryStart = baselineText.lastIndexOf("query");
   assert.deepEqual((await view(1)).slice(0, 2), [queryStart, queryStart + "query".length]);
   await press("Escape");
@@ -207,9 +212,81 @@ try {
   await press("Control+Home");
   await press("F3");
   assert.equal(await find.inputValue(), "export");
+  await waitForMatches(0);
+  await press("Escape");
+
+  // Workspace flags seed a new file, but each mounted editor keeps its own
+  // options. A toggle in a stale sibling must only update that one flag.
+  const flags = async (group: number) =>
+    groups
+      .nth(group)
+      .locator(".we-strip button[aria-pressed]")
+      .evaluateAll((buttons) =>
+        Object.fromEntries(
+          buttons.map((b) => [b.getAttribute("aria-label"), b.getAttribute("aria-pressed") === "true"]),
+        ),
+      );
+  const enabled = {
+    "Match case": true,
+    "Match whole word": true,
+    "Use Regular Expression": true,
+    "Preserve Case": true,
+    "Find in Selection": false,
+  };
+  await first.press("Control+h");
+  await groupFind(0).fill("group-only-query");
+  await replace.fill("group-only-replacement");
+  for (const [label, key] of Object.entries({
+    "Match case": "c",
+    "Match whole word": "w",
+    "Use Regular Expression": "r",
+    "Preserve Case": "p",
+  })) {
+    if (!(await flags(0))[label]) await groupFind(0).press("Alt+" + key);
+  }
+  assert.deepEqual(await flags(0), enabled);
+  await title("Split Editor Right").click();
+  await second.waitFor();
+  await second.press("Control+h");
+  assert.deepEqual(await flags(1), enabled);
+  assert.notEqual(await groupFind(1).inputValue(), "group-only-query");
+  await groupFind(1).press("Alt+r");
+  assert.equal((await flags(1))["Use Regular Expression"], false);
+  await groupFind(0).press("Escape");
+  await first.press("Control+h");
+  assert.deepEqual(await flags(0), enabled);
+  const saved = page.waitForResponse((response) => {
+    if (!response.url().endsWith("/api/persist") || !response.ok()) return false;
+    const [state] = response.request().postDataJSON();
+    return state.findOptions?.whole === false && state.findOptions.regex === false;
+  });
+  await groupFind(0).press("Alt+w");
+  assert.deepEqual(await flags(0), { ...enabled, "Match whole word": false });
+  const [snapshot] = (await saved).request().postDataJSON();
+  assert.deepEqual(snapshot.findOptions, {
+    matchCase: true,
+    whole: false,
+    regex: false,
+    preserveCase: true,
+  });
+  assert(!JSON.stringify(snapshot).includes("group-only-"));
+  await capture("find-options");
+  await page.reload();
+  await second.waitFor();
+  assert.equal(await find.count(), 0);
+  await first.press("Control+Home");
+  await first.press("Control+h");
+  assert.deepEqual(await flags(0), {
+    ...enabled,
+    "Match whole word": false,
+    "Use Regular Expression": false,
+  });
+  assert.equal(await groupFind(0).inputValue(), "");
+  assert.equal(await replace.inputValue(), "");
+  await capture("find-options-reloaded");
   assert.deepEqual(failures, []);
   console.log(
-    "Editor groups passed: pins, shared text, undo, independent views, split resize, reload, focus, join, cold tab Find, F3, Shift+F3 and fork isolation.",
+    "Editor groups passed: pins, shared text, undo, independent views, split resize, reload, focus, join, cold tab Find, F3, Shift+F3, fork isolation, workspace flags and stale sibling toggles.",
   );
 } finally {
   await browser.close();

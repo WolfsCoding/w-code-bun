@@ -56,6 +56,7 @@ export type Thread = {
 };
 export type Theme = "dark" | "light" | "midnight";
 export type State = {
+  findOptions?: Partial<import("../editor/search").FindOptions>;
   issuePreferences?: IssuePreferences;
   threadbar?: {
     folders?: boolean;
