@@ -3,22 +3,58 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  type ClipboardEvent,
   type KeyboardEvent,
   type RefObject,
 } from "react";
 import {
   footerColumn,
+  diffDestination,
   modelOffset,
   modifiedLines,
   movePosition,
+  selectedText,
+  selectionRange,
   type GoToDiff,
   type Target,
 } from "./changes-keys";
 import type { Row } from "./changes-patch";
-import { resolveGoTo } from "../../packages/editor/goto";
+import { selectedCharacters } from "../../packages/editor/goto";
 import { lineStarts } from "../../packages/editor/model";
 
 export type Caret = Target & { text?: string; display?: number };
+
+// One DOM range per modified line avoids selecting hunk buttons, removed
+// text and the opposite pane. A syntax token may span either endpoint.
+function highlightSelection(pane: HTMLElement, caret: Caret) {
+  const selection = selectionRange(caret);
+  if (!selection || !CSS.highlights) return;
+  const { start, end } = selection;
+  const highlight = new Highlight();
+  for (const row of pane.querySelectorAll<HTMLElement>("[data-modified-line]")) {
+    const line = Number(row.dataset.modifiedLine);
+    if (line < start.line || line > end.line) continue;
+    const cell = row.querySelector(".patch-line:last-child .patch-text > span");
+    if (!cell) continue;
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+    let offset = 1;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const last = offset + node.textContent!.length;
+      if (line === start.line && start.column >= offset && start.column <= last)
+        range.setStart(node, start.column - offset);
+      if (line === end.line && end.column >= offset && end.column <= last)
+        range.setEnd(node, end.column - offset);
+      offset = last;
+    }
+    if (!range.collapsed) highlight.add(range);
+  }
+  CSS.highlights.set("diff-selection", highlight);
+  return () => {
+    CSS.highlights.delete("diff-selection");
+  };
+}
 
 // Measure through syntax tokens, including the empty spans that introduce
 // soft wraps. Do not disturb the DOM selection in the underlying editor.
@@ -49,7 +85,7 @@ function markCaret(pane: HTMLElement, { column, wrapEnd }: Caret, reveal?: "move
   const top = box.top + y - view.getBoundingClientRect().top;
   const toolbar = pane.parentElement!.querySelector<HTMLElement>(".patch-file-title")!;
   const bottom = view.clientHeight - toolbar.offsetHeight - height;
-  if (reveal === "center") view.scrollTop += top - bottom / 2;
+  if (reveal === "center") view.scrollTop += top - (view.clientHeight - height) / 2;
   else if (top < 0) view.scrollTop += top;
   else if (top > bottom) view.scrollTop += top - bottom;
   if (cell.classList.contains("pan")) {
@@ -61,6 +97,7 @@ function markCaret(pane: HTMLElement, { column, wrapEnd }: Caret, reveal?: "move
 export function useDiffNavigation({
   code,
   text,
+  tabSize,
   visible,
   split,
   columns,
@@ -71,6 +108,7 @@ export function useDiffNavigation({
 }: {
   code: RefObject<HTMLPreElement | null>;
   text?: string;
+  tabSize: number;
   visible: Row[];
   split: boolean;
   columns: number;
@@ -88,6 +126,7 @@ export function useDiffNavigation({
     [text, lines],
   );
   const reveal = useRef<"move" | "center" | undefined>(undefined);
+  const eol = text?.includes("\r\n") ? "\r\n" : "\n";
   const single = !!move;
   const ready = single && !collapsed && !!lines.length;
   useLayoutEffect(() => {
@@ -106,10 +145,15 @@ export function useDiffNavigation({
       if (!move || !target || !code.current) return false;
       code.current.focus({ preventScroll: true });
       reveal.current = center ? "center" : "move";
-      move({ ...point, display: footerColumn(target.text, point.column) });
+      const selected = selectedCharacters(selectedText(lines, point), eol);
+      move({
+        ...point,
+        display: footerColumn(target.text, point.column, tabSize),
+        selected: selected || undefined,
+      });
       return true;
     },
-    [code, lines, move],
+    [code, lines, move, tabSize, eol],
   );
   useLayoutEffect(() => {
     if (!goToRef || !ready) return;
@@ -119,7 +163,7 @@ export function useDiffNavigation({
       if (!target) return false;
       return navigate({ line, column: modelOffset(target.text, column - 1) + 1 }, true);
     };
-    const resolve = (value: string) => resolveGoTo(value, source, 2);
+    const resolve = (value: string) => diffDestination(value, source, lines, tabSize);
     const preview = (value: string) => {
       const { target } = resolve(value);
       if (!target || !code.current) return;
@@ -140,12 +184,22 @@ export function useDiffNavigation({
     return () => {
       goToRef.current = null;
     };
-  }, [goToRef, ready, lines, navigate, source]);
+  }, [goToRef, ready, lines, navigate, source, tabSize]);
   useLayoutEffect(() => {
     if (!ready || !caret || !code.current) return;
     markCaret(code.current, caret, reveal.current);
     reveal.current = undefined;
-  }, [ready, code, caret, lines, columns]);
+    return highlightSelection(code.current, caret);
+  }, [ready, code, caret, lines, columns, tabSize]);
+
+  function copy(event: ClipboardEvent<HTMLPreElement>) {
+    if (!caret?.anchor || event.target !== event.currentTarget || !document.getSelection()?.isCollapsed)
+      return;
+    const value = selectedText(lines, caret);
+    if (!value) return;
+    event.preventDefault();
+    event.clipboardData.setData("text/plain", value.replaceAll("\n", eol));
+  }
 
   function keys(event: KeyboardEvent<HTMLPreElement>) {
     if (
@@ -153,14 +207,40 @@ export function useDiffNavigation({
       event.defaultPrevented ||
       !caret ||
       event.altKey ||
-      event.shiftKey ||
       event.nativeEvent.isComposing
     )
       return;
-    const next = movePosition(lines, caret, event.key, columns, event.ctrlKey || event.metaKey);
+    const control = event.ctrlKey || event.metaKey;
+    const selection = selectionRange(caret);
+    if (
+      selection &&
+      !event.shiftKey &&
+      !control &&
+      ["Escape", "ArrowLeft", "ArrowRight"].includes(event.key)
+    ) {
+      const point =
+        event.key === "Escape" ? caret : event.key === "ArrowLeft" ? selection.start : selection.end;
+      event.preventDefault();
+      event.stopPropagation();
+      navigate({ line: point.line, column: point.column });
+      return;
+    }
+    let pageSize = 1;
+    if (event.key === "PageUp" || event.key === "PageDown") {
+      const height = event.currentTarget.closest<HTMLElement>(".scroll")!.clientHeight;
+      pageSize = Math.max(
+        1,
+        Math.floor(height / parseFloat(getComputedStyle(event.currentTarget).lineHeight)) - 2,
+      );
+    }
+    const next = movePosition(lines, caret, event.key, columns, control, tabSize, pageSize);
     if (!next) return;
     event.preventDefault();
+    if (event.shiftKey) {
+      const anchor = caret.anchor ?? { line: caret.line, column: caret.column };
+      if (anchor.line !== next.line || anchor.column !== next.column) next.anchor = anchor;
+    }
     navigate(next);
   }
-  return { keys, navigate: single ? navigate : undefined };
+  return { keys, copy, navigate: single ? navigate : undefined };
 }

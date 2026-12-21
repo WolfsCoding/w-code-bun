@@ -11,22 +11,22 @@ function group(char: string) {
   return "ordinary";
 }
 
-function width(char: string, column: number) {
-  if (char === "\t") return 2 - (column % 2);
+function width(char: string, column: number, tabSize: number) {
+  if (char === "\t") return tabSize - (column % tabSize);
   return char.length === 2 || /[\u2e80-\ud7af\uf900-\ufaff\uff01-\uff5e]/.test(char) ? 2 : 1;
 }
 
 // Keep punctuation runs together. If the last opportunity would leave too
 // much text for the continuation, force a break at the overflowing character.
-export function wrapLine(text: string, columns: number) {
+export function wrapLine(text: string, columns: number, tabSize = 4) {
   let indent = 0;
   for (const char of text) {
     if (char !== " " && char !== "\t") break;
-    indent += width(char, indent);
+    indent += width(char, indent, tabSize);
   }
   if (indent + 2 > columns) indent = 0;
   const breaks: number[] = [];
-  if (!columns || text.length * 2 <= columns) return { indent, breaks };
+  if (!columns || (text.length * 2 <= columns && !text.includes("\t"))) return { indent, breaks };
   let previous: ReturnType<typeof group> = "ordinary";
   let at = 0,
     column = 0,
@@ -43,7 +43,7 @@ export function wrapLine(text: string, columns: number) {
       candidate = at;
       candidateColumn = column;
     }
-    const next = column + width(char, column);
+    const next = column + width(char, column, tabSize);
     if (next > limit && at > 0) {
       const soft = candidate > 0 && next - candidateColumn <= columns - indent;
       breaks.push(soft ? candidate : at);

@@ -332,7 +332,6 @@
   --old-gutter: round(nearest, var(--old-number-width), 1px);
   --new-gutter: round(nearest, var(--new-number-width), 1px);
   margin: 0 0 10px;
-  tab-size: 2;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -596,8 +595,13 @@
 .patch-code:focus .patch-row[data-current-edit] .patch-text.pan::after {
   transform: translateX(var(--patch-offset, 0px));
 }
+.patch-code ::highlight(diff-selection) {
+  background-color: color-mix(in srgb, var(--blue) 40%, transparent);
+}
 [data-theme="midnight"] .patch-code .patch-row:focus-within,
-[data-theme="midnight"] .patch-code:is(:focus, :not(:focus-within)) .patch-row[data-current-edit] {
+[data-theme="midnight"]
+  .patch-code:not([data-text-selection]):is(:focus, :not(:focus-within))
+  .patch-row[data-current-edit] {
   --patch-insert: #344039;
   --patch-add-word: #3e6042;
   --patch-add-whole: #3c5e41;

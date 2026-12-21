@@ -137,7 +137,7 @@ test("monospace wrapping respects punctuation runs, spaces, tabs and forced brea
   expect(wrapLine("array[([key])]", 9).breaks[0]).toBe(5);
   expect(wrapLine("name+suffix", 8).breaks).toEqual([4]);
   expect(wrapLine("foo-bar-baz", 7).breaks).toEqual([7]);
-  expect(wrapLine(" \tx.yyyyyy", 8)).toEqual({ indent: 2, breaks: [4] });
+  expect(wrapLine(" \tx.yyyyyy", 8, 2)).toEqual({ indent: 2, breaks: [4] });
   expect(wrapLine("  // " + "x".repeat(130), 70)).toEqual({ indent: 2, breaks: [5, 73] });
   expect(wrapLine("abc🍎def", 4).breaks).toEqual([3, 7]);
   expect(wrapLine("abc漢字de", 6).breaks).toEqual([4]);

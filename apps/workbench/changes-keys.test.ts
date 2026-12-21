@@ -1,5 +1,16 @@
 import { expect, test } from "bun:test";
-import { footerColumn, modelOffset, modifiedLines, movePosition, type Target } from "./changes-keys";
+import {
+  diffDestination,
+  footerColumn,
+  modelOffset,
+  modifiedLines,
+  movePosition,
+  selectedText,
+  type Target,
+} from "./changes-keys";
+import { withContext } from "./changes-code";
+import { lineStarts } from "../../packages/editor/model";
+import { wrapLine } from "./changes-wrap";
 import { parsePatch } from "./changes-patch";
 
 const lines = [
@@ -62,7 +73,82 @@ test("Home toggles indentation and vertical movement keeps a preferred column th
     expect([point.line, point.column]).toEqual([line, column]);
   }
   expect(movePosition(lines, point, "Tab", 70)).toBeUndefined();
-  expect(movePosition(lines, point, "ArrowRight", 70, true)).toBeUndefined();
+  expect(movePosition(lines, point, "ArrowRight", 70, true)).toEqual({ line: 46, column: 3 });
+});
+
+test("word moves group separators and preserve underscores across lines", () => {
+  const model = [
+    { line: 50, text: "call(foo.bar, arg_name) += 123;" },
+    { line: 51, text: "export const item051 = 51;" },
+  ];
+  let point: Target = { line: 50, column: 1 };
+  for (const column of [5, 9, 13, 14, 23, 24, 27, 31, 32]) {
+    point = movePosition(model, point, "ArrowRight", 0, true)!;
+    expect(point).toEqual({ line: 50, column });
+  }
+  expect(movePosition(model, point, "ArrowRight", 0, true)).toEqual({ line: 51, column: 7 });
+  point = { line: 51, column: 1 };
+  for (const column of [28, 25, 15, 10, 6, 1]) {
+    point = movePosition(model, point, "ArrowLeft", 0, true)!;
+    expect(point).toEqual({ line: 50, column });
+  }
+});
+
+test("PageDown and PageUp count visual rows and preserve the tabbed column", () => {
+  const model = Array.from({ length: 100 }, (_, i) => ({
+    line: i + 1,
+    text: "export const item = 50;",
+  }));
+  model[44].text = "\tconst item045 = 450;";
+  model[48].text = lines[4].text;
+  for (const [columns, line] of [
+    [70, 80],
+    [34, 78],
+  ]) {
+    const down = movePosition(model, { line: 45, column: 2 }, "PageDown", columns, false, 4, 37)!;
+    expect(down).toMatchObject({ line, column: 5 });
+    expect(movePosition(model, down, "PageUp", columns, false, 4, 37)).toMatchObject({
+      line: 45,
+      column: 2,
+    });
+  }
+  expect(footerColumn("\tconst", 2, 4)).toBe(5);
+  expect(footerColumn("\tconst", 2, 2)).toBe(3);
+  expect(wrapLine("\t\tfoo", 9, 4).breaks.length).toBeGreaterThan(0);
+  expect(wrapLine("\t\tfoo", 9, 2).breaks).toEqual([]);
+});
+
+test("keyboard selection copies modified text only, in either direction", () => {
+  for (const split of [true, false]) {
+    const model = modifiedLines(
+      parsePatch("@@ -1,3 +1,3 @@\n abc\n-old\n+🍅new\n tail\n", split).rows,
+      split,
+    );
+    const start = { line: 1, column: 2 },
+      end = { line: 3, column: 3 };
+    expect(selectedText(model, { ...end, anchor: start })).toBe("bc\n🍅new\nta");
+    expect(selectedText(model, { ...start, anchor: end })).toBe("bc\n🍅new\nta");
+    expect(selectedText(model, { ...start, anchor: start })).toBe("");
+  }
+});
+
+test("Go to Line checks the rendered rows even when the modified model is short", () => {
+  const text = "\tfirst\nsecond\nlast";
+  const source = { text, starts: lineStarts(text) };
+  const patch = "@@ -1,2053 +1,3 @@\n \tfirst\n" + "-deleted\n".repeat(2050) + " second\n last\n";
+  for (const split of [false, true]) {
+    const rows = withContext(parsePatch(patch, split).rows, text, split)!;
+    expect(rows.length).toBe(2053);
+    const visible = modifiedLines(rows.slice(0, 2000), split);
+    expect(diffDestination("1#5", source, visible, 4).target).toEqual({ line: 1, column: 2 });
+    expect(diffDestination("9999", source, visible, 4)).toEqual({
+      hint: "Line unavailable in this preview",
+    });
+    expect(diffDestination("9999", source, modifiedLines(rows, split), 4).target).toEqual({
+      line: 3,
+      column: 1,
+    });
+  }
 });
 
 test("two visual lines can share one soft-break column", () => {

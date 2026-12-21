@@ -152,6 +152,7 @@ const Cell = memo(function Cell({
   code,
   action,
   columns,
+  tabSize,
   move,
 }: {
   line?: Line;
@@ -160,6 +161,7 @@ const Cell = memo(function Cell({
   code?: Run[];
   action?: ReactNode;
   columns?: number;
+  tabSize: number;
   move?: (position: DiffPosition) => void;
 }) {
   if (!line) return <div className="patch-empty" />;
@@ -169,7 +171,7 @@ const Cell = memo(function Cell({
   // Keep the existing plain-text fallback for minified lines. Generating a
   // DOM marker per column in a narrow pane could otherwise stall the UI.
   const wrap = columns && columns > 2 && line.text.length <= 8000;
-  const { indent, breaks } = wrap ? wrapLine(line.text, columns) : { indent: 0, breaks: [] };
+  const { indent, breaks } = wrap ? wrapLine(line.text, columns, tabSize) : { indent: 0, breaks: [] };
   const sign = line.sign === "-" ? "−" : line.sign;
   return (
     <div className="patch-line" data-sign={line.sign} data-selected={selected} data-whole={line.whole}>
@@ -243,6 +245,7 @@ function FilePatch({
   const [collapsed, collapse] = useState(false);
   const [patch, setPatch] = useState("");
   const [context, setContext] = useState<string>();
+  const [tabSize, setTabSize] = useState(() => detectIndentation("", entry.path).tabSize);
   const [fileLines, setFileLines] = useState<number>();
   const [message, setMessage] = useState(entry.unavailable || "Loading changes…");
   const [limit, setLimit] = useState(2000);
@@ -266,17 +269,23 @@ function FilePatch({
               // The index can differ from both disk and the open editor buffer.
               void call("indexIndentation", path)
                 .then((indentation) => {
-                  if (active && indentation) onMetadataChange?.({ indentation: indentation.label });
+                  if (active && indentation) {
+                    setTabSize(indentation.tabSize);
+                    onMetadataChange?.({ indentation: indentation.label });
+                  }
                 })
                 .catch(() => {}); // Missing metadata must not hide an otherwise valid patch.
             }
             if (active && single && !deleted && scope === "unstaged" && data.includes("\n@@ ")) {
               const file = await call("read", path).catch(() => undefined);
-              if (active && file)
+              if (active && file) {
+                const indentation = detectIndentation(file.text, path);
+                setTabSize(indentation.tabSize);
                 onMetadataChange?.({
-                  indentation: detectIndentation(file.text, path).label,
+                  indentation: indentation.label,
                   eol: file.text.includes("\r\n") ? "CRLF" : "LF",
                 });
+              }
               if (active && file && showContext) {
                 // Keep the length for sparse previews without retaining large files.
                 let count = 1;
@@ -418,9 +427,10 @@ function FilePatch({
     });
   }, [firstLine, text, setCaret, expanded, visible, split]);
   const move = useCallback((point: Caret) => setCaret?.({ ...point, text }), [setCaret, text]);
-  const { keys, navigate } = useDiffNavigation({
+  const { keys, copy, navigate } = useDiffNavigation({
     code,
     text,
+    tabSize,
     visible,
     split,
     collapsed,
@@ -524,11 +534,14 @@ function FilePatch({
                 {
                   "--old-number-width": digits.original + "ch",
                   "--new-number-width": digits.modified + "ch",
+                  tabSize,
                 } as CSSProperties
               }
               data-selection={!!selection || undefined}
+              data-text-selection={!!caret?.anchor || undefined}
               tabIndex={single || split ? 0 : undefined}
               onKeyDown={single ? keys : undefined}
+              onCopy={single ? copy : undefined}
               aria-label={single ? "Modified text" : undefined}
               className={split ? "patch-code split" : "patch-code"}
               data-expanded={expanded || undefined}
@@ -554,6 +567,7 @@ function FilePatch({
                   >
                     <Cell
                       line={left}
+                      tabSize={tabSize}
                       control={control}
                       side={split ? "left" : undefined}
                       move={split ? undefined : navigate}
@@ -565,6 +579,7 @@ function FilePatch({
                     {split && (
                       <Cell
                         line={right}
+                        tabSize={tabSize}
                         control={control}
                         side="right"
                         move={navigate}
@@ -678,6 +693,8 @@ function Comparison({
                 column: 1,
                 preferred: undefined,
                 display: undefined,
+                anchor: undefined,
+                selected: undefined,
                 wrapEnd: undefined,
               },
           );
@@ -709,10 +726,11 @@ function Comparison({
   // footer override, so refreshing must not expose the source cursor.
   const line = files.length ? caret?.line : undefined;
   const column = caret?.display ?? caret?.column;
+  const selected = caret?.selected;
   useLayoutEffect(() => {
-    if (line && column) onPositionChange?.({ line, column });
+    if (line && column) onPositionChange?.(selected ? { line, column, selected } : { line, column });
     else if (column) onPositionChange?.(null);
-  }, [line, column, onPositionChange]);
+  }, [line, column, selected, onPositionChange]);
   useLayoutEffect(() => () => onPositionChange?.(null), [onPositionChange]);
   const title = scope === "staged" ? "Staged Changes" : "Working Tree";
   const toolbar = (

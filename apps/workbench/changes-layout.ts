@@ -1,7 +1,7 @@
 import type { Row } from "./changes-patch";
 import { alignChanges, lineChanges } from "./lineChanges";
 
-export type DiffPosition = { line: number; column: number };
+export type DiffPosition = { line: number; column: number; selected?: number };
 
 // Size the two gutters from the model, even when only a few hunks are
 // rendered. A staged preview only knows the numbered lines in the patch.
