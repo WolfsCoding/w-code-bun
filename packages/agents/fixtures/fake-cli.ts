@@ -7,6 +7,32 @@ const prompt = interactive
   : await new Response(Bun.stdin.stream()).text();
 const out = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`);
 
+if (mode === "messages") {
+  if (provider === "codex") {
+    for (const phase of ["commentary", "final_answer"])
+      out({ type: "item.completed", item: { type: "agent_message", id: phase, phase, text: phase } });
+    out({ type: "turn.completed" });
+  } else {
+    for (const text of ["First", " second"])
+      out({
+        type: "stream_event",
+        event: { type: "content_block_delta", delta: { type: "text_delta", text } },
+      });
+    out({ type: "assistant", message: { content: [{ type: "text", text: "First second" }] } });
+    out({
+      type: "assistant",
+      message: {
+        content: [
+          { type: "text", text: "Next" },
+          { type: "text", text: "block" },
+        ],
+      },
+    });
+    out({ type: "result", subtype: "success" });
+  }
+  process.exit(0);
+}
+
 if (mode === "requests") {
   const input = { file_path: "src/search.ts", old_string: "left", new_string: "right" };
   out({

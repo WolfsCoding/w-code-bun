@@ -1,4 +1,4 @@
-import { titleSeed, completedText } from "../protocol/transcript";
+import { appendReplyText, titleSeed, completedText } from "../protocol/transcript";
 import { changes, snapshot, type Snapshot } from "./checkpoints";
 import type { Database } from "bun:sqlite";
 import type { Job, Message, State, TurnEvent, TurnChange, TurnSummary, WireEvent } from "../protocol";
@@ -321,8 +321,8 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       const statuses: NonNullable<Message["providerStatuses"]> = [];
       let usage: Message["usage"],
         finishedAt = turn.started;
-      let text = "",
-        error = "",
+      let answer: Pick<Message, "text" | "answerStepIndex"> = { text: "", answerStepIndex: undefined };
+      let error = "",
         stoppedByUser = false,
         cursor = 0;
       for (;;) {
@@ -337,7 +337,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           )
             statuses.push(event.value);
           cursor = sequence;
-          if (event.type === "text") text += event.value;
+          if (event.type === "text") answer = appendReplyText(answer, event, steps.size);
           if (event.type === "error") {
             error = event.value;
             stoppedByUser =
@@ -365,7 +365,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       const response: Message = {
         role: "assistant",
         turnId: turn.id,
-        text,
+        ...answer,
         steps: [...steps.values()].map((step) =>
           step.status === "running" && turn.status !== "running"
             ? { ...step, status: "interrupted" }

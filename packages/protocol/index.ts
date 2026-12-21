@@ -16,6 +16,8 @@ export type Message = {
   createdAt?: number;
   finishedAt?: number;
   steps?: ToolStep[];
+  /** Distinct steps first seen before the last answer began, including preparation. */
+  answerStepIndex?: number;
   files?: string[];
   plan?: boolean;
   usage?: { input: number; output: number };

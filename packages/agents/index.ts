@@ -5,7 +5,8 @@ export type { AgentRequest, AgentReply, ToolStep };
 export type Provider = "codex" | "claude";
 export type Access = "read-only" | "workspace-write";
 export type AgentEvent =
-  | { type: "text" | "status" | "session" | "resolved"; value: string }
+  | { type: "text"; value: string; startsMessage?: true; commentary?: true }
+  | { type: "status" | "session" | "resolved"; value: string }
   | { type: "tool"; value: ToolStep }
   | { type: "approval" | "input"; value: AgentRequest }
   | { type: "usage"; value: { input: number; output: number } };
@@ -88,7 +89,7 @@ const parseCodex: Parser = (raw, emit, state) => {
   const event = raw as {
     type?: string;
     thread_id?: string;
-    item?: Parameters<typeof codexStep>[0];
+    item?: Parameters<typeof codexStep>[0] & { phase?: string };
     usage?: { input_tokens?: number; output_tokens?: number };
     message?: string;
     error?: { message?: string };
@@ -119,7 +120,12 @@ const parseCodex: Parser = (raw, emit, state) => {
       return;
     case "item.completed":
       if (event.item?.type === "agent_message" && event.item.text)
-        emit({ type: "text", value: (state.text ? "\n\n" : "") + event.item.text });
+        emit({
+          type: "text",
+          value: (state.text ? "\n\n" : "") + event.item.text,
+          startsMessage: true,
+          ...(event.item.phase === "commentary" ? { commentary: true } : {}),
+        });
       return;
     case "turn.completed":
       if (typeof event.usage?.input_tokens === "number" && typeof event.usage.output_tokens === "number")
@@ -160,11 +166,18 @@ const parseClaude: Parser = (raw, emit, state) => {
     (event.type === "assistant" || event.type === "user") &&
     Array.isArray(event.message?.content)
   ) {
+    let firstText = true;
     for (const block of event.message.content) {
       const step = claudeStep(block, state.tools);
       if (step) emit({ type: "tool", value: step });
-      if (!state.partial && event.type === "assistant" && block.type === "text" && block.text)
-        emit({ type: "text", value: (state.text ? "\n\n" : "") + block.text });
+      if (!state.partial && event.type === "assistant" && block.type === "text" && block.text) {
+        emit({
+          type: "text",
+          value: (state.text ? "\n\n" : "") + block.text,
+          ...(firstText ? { startsMessage: true } : {}),
+        });
+        firstText = false;
+      }
     }
     if (event.type === "assistant") state.partial = false;
   } else if (event.type === "stream_event") {
@@ -174,7 +187,11 @@ const parseClaude: Parser = (raw, emit, state) => {
       inner.delta?.type === "text_delta" &&
       inner.delta.text
     ) {
-      emit({ type: "text", value: (state.text && !state.partial ? "\n\n" : "") + inner.delta.text });
+      emit({
+        type: "text",
+        value: (state.text && !state.partial ? "\n\n" : "") + inner.delta.text,
+        ...(!state.partial ? { startsMessage: true } : {}),
+      });
       state.partial = true;
     } else if (inner?.type === "content_block_start" && inner.content_block?.type === "thinking") {
       emit({ type: "status", value: "reasoning" });

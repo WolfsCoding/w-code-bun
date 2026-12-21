@@ -361,6 +361,50 @@ test("replay labels empty responses with or without a workspace check", () => {
     .threads[0].messages.filter((message) => message.role === "assistant");
   expect(replies.map((message) => message.text)).toEqual(["(empty response)", "(empty response)"]);
 });
+test("rebuilds answer boundaries from distinct first-seen tools, including late failures", () => {
+  const log = history(db, project.root, workspace);
+  const turn = log.start(job);
+  const step = (id: string, status: "running" | "completed" | "failed") =>
+    turn.append({ type: "tool", value: { id, name: "Read", status } });
+  turn.append({ type: "text", value: "Checking", startsMessage: true, commentary: true });
+  expect(log.recover(null)!.threads[0].messages.at(-1)?.answerStepIndex).toBeUndefined();
+  step("workspace-preparation:one", "completed");
+  turn.append({ type: "text", value: " first", startsMessage: true });
+  step("early", "running");
+  step("early", "running");
+  turn.append({ type: "text", value: " final", startsMessage: true });
+  step("late", "failed");
+  step("early", "failed");
+  turn.append({ type: "text", value: " part" });
+  turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
+  db.close();
+  db = new Database(project.database);
+  const reply = history(db, project.root, workspace).recover(null)!.threads[0].messages.at(-1)!;
+  expect(reply.text).toBe("Checking first final part");
+  expect(reply.answerStepIndex).toBe(2);
+  expect(reply.steps?.map((s) => s.id)).toEqual(["workspace-preparation:one", "early", "late"]);
+  expect(reply.steps?.slice(reply.answerStepIndex).map((s) => s.id)).toEqual(["late"]);
+});
+test("preserves a zero answer boundary across legacy text deltas and snapshot recovery", () => {
+  const log = history(db, project.root, workspace);
+  const turn = log.start(job);
+  turn.append({ type: "text", value: "" });
+  turn.append({ type: "text", value: "start" });
+  turn.append({ type: "tool", value: { id: "late", name: "Read", status: "failed" } });
+  turn.append({ type: "text", value: " end" });
+  turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
+  state.threads[0].messages.push({
+    role: "assistant",
+    turnId: job.turnId,
+    text: "stale",
+    answerStepIndex: 1,
+  });
+  const reply = log
+    .recover(state)!
+    .threads[0].messages.find((m) => m.turnId === job.turnId && m.role === "assistant")!;
+  expect(reply.answerStepIndex).toBe(0);
+  expect(reply.text).toBe("start end");
+});
 test("rebuilds text-only work details from provider events without inventing steps", () => {
   const log = history(db, project.root, workspace);
   const turn = log.start(job);

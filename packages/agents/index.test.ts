@@ -22,6 +22,22 @@ function run(provider: Provider, extra: Partial<RunInput> = {}, mode = "ok") {
 }
 
 describe("runAgent", () => {
+  test("distinguishes message starts from Claude text deltas and Codex commentary", async () => {
+    const codex = run("codex", {}, "messages");
+    const claude = run("claude", {}, "messages");
+    await Promise.all([codex.promise, claude.promise]);
+    expect(codex.events.filter((e) => e.type === "text")).toEqual([
+      { type: "text", value: "commentary", startsMessage: true, commentary: true },
+      { type: "text", value: "\n\nfinal_answer", startsMessage: true },
+    ]);
+    expect(claude.events.filter((e) => e.type === "text")).toEqual([
+      { type: "text", value: "First", startsMessage: true },
+      { type: "text", value: " second" },
+      { type: "text", value: "\n\nNext", startsMessage: true },
+      { type: "text", value: "\n\nblock" },
+    ]);
+  });
+
   test("codex streams session, status and text", async () => {
     const { events, promise } = run("codex");
     await promise;
