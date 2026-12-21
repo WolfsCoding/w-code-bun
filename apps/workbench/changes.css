@@ -669,6 +669,20 @@
 .patch-line [data-inline] {
   padding-block: 1px;
 }
+.patch-line [data-inline="empty"] {
+  position: relative;
+}
+.patch-line [data-inline="empty"]::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--patch-add-word);
+}
+.patch-line[data-sign="-"] [data-inline="empty"]::before {
+  left: -1px;
+  background: var(--patch-del-word);
+}
 .patch-code .patch-line[data-selected="true"] .patch-text {
   --patch-selection-tint: color-mix(in srgb, var(--blue) 16%, transparent);
 }

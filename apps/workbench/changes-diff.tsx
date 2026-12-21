@@ -128,6 +128,7 @@ function renderCode(text: string, runs: Run[] | undefined, breaks: number[]) {
     index = 0;
   for (const run of runs ?? [{ text }]) {
     const end = at + run.text.length;
+    if (at === end && !run.rest) nodes.push(<span key={"empty" + at} data-inline="empty" />);
     while (at < end) {
       if (breaks[index] === at) {
         nodes.push(<span key={"wrap" + at} className="patch-break" aria-hidden />);
@@ -151,6 +152,7 @@ function renderCode(text: string, runs: Run[] | undefined, breaks: number[]) {
       at = stop;
     }
   }
+  if (!text) nodes.push(" ");
   return nodes;
 }
 
@@ -197,8 +199,10 @@ const Cell = memo(function Cell({
   const wrap = columns && columns > 2 && line.text.length <= 8000;
   const { indent, breaks } = wrap ? wrapLine(line.text, columns, tabSize) : { indent: 0, breaks: [] };
   const sign = line.sign === "-" ? "−" : line.sign;
+  // A line changed from its first column through its line break fills the row.
+  const whole = line.whole || (code?.at(-1)?.rest && code.every((run) => run.changed));
   return (
-    <div className="patch-line" data-sign={line.sign} data-selected={selected} data-whole={line.whole}>
+    <div className="patch-line" data-sign={line.sign} data-selected={selected} data-whole={whole}>
       {!side && <span className="patch-gutter">{action}</span>}
       <span className="patch-select">
         {control && change && (

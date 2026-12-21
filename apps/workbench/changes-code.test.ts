@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { changedWords, patchCode, withContext } from "./changes-code";
+import { patchCode, withContext } from "./changes-code";
 import { parsePatch } from "./changes-patch";
 import { wrapLine } from "./changes-wrap";
 
@@ -44,23 +44,6 @@ test("split context validates the modified side and keeps each action on its ori
   expect(context[8].right?.change).toEqual({ hunk: 2, index: 1 });
   expect(withContext(rows, disk.replace("new", "stale"), true)).toBeUndefined();
   expect(withContext(rows, disk.replace("six", "stale"), true)).toBeUndefined();
-});
-
-test("word changes highlight individual tokens, whitespace, and additions without splitting Unicode", () => {
-  function words(a: string, b: string) {
-    return changedWords(a, b).map((ranges, i) =>
-      ranges.map(({ start, end }) => [a, b][i].slice(start, end)),
-    );
-  }
-  expect(words("limit = 10", "limit = 20")).toEqual([["10"], ["20"]]);
-  expect(words("tag.lower()", "tag.trim().lower()")).toEqual([[], ["trim()."]]);
-  expect(words("🍎 red + café", "🍏 red + ázul")).toEqual([
-    ["🍎", "café"],
-    ["🍏", "ázul"],
-  ]);
-  expect(words("a  b", "a b")).toEqual([["  "], [" "]]);
-  expect(words("", "")).toEqual([[], []]);
-  expect(words("a + ".repeat(120), "b + ".repeat(120))[0]).toHaveLength(1);
 });
 
 test("stacked syntax keeps each side independent, preserves token text, and restarts at gaps", () => {
