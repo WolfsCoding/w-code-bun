@@ -1,18 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
-  Menu,
-  Layers,
-  ChevronDown,
-  MessagesSquare,
   Search,
-  Folder,
   GitBranch,
-  Blocks,
-  Settings,
-  Minus,
-  Square,
-  Copy,
   X,
   FolderOpen,
   PanelRight,
@@ -20,7 +10,6 @@ import {
   Command,
   FilePlus2,
   Files,
-  PanelLeft,
   SquarePen,
 } from "lucide-react";
 import { Editor, runEditorAction, closeFile, revealLine } from "../../packages/editor";
@@ -31,8 +20,17 @@ import { Chat, Sidebar } from "./chat";
 import { Panels, FileIcon } from "./panels";
 import { call, run } from "./api";
 
+import { ActivityRail, Titlebar } from "./navigation";
+import {
+  navigationMenus,
+  projectUsage,
+  useThreadHistory,
+  type NavigationTools,
+  type Action,
+} from "./navigation/commands";
+import { useProjects } from "./navigation/projects";
+
 type BufferState = { text: string; saved: string; version: string };
-type Action = [label: string, action: () => void, hint?: string];
 type Dialog = { title: string; items: Action[]; submit?: (text: string) => void; value?: string };
 function Palette({ dialog: d, close }: { dialog: Dialog; close: () => void }) {
   const [q, set] = useState(d.value || "");
@@ -93,14 +91,6 @@ function Palette({ dialog: d, close }: { dialog: Dialog; close: () => void }) {
     </div>
   );
 }
-const rail = [
-  ["Threads", MessagesSquare],
-  ["Explorer", Folder],
-  ["Search", Search],
-  ["Source Control", GitBranch],
-  ["Extensions", Blocks],
-  ["Settings", Settings],
-] as const;
 
 function Workbench({ info }: { info: Info }) {
   const [state, set] = useState(() => initial(info));
@@ -462,35 +452,71 @@ function Workbench({ info }: { info: Info }) {
       ],
     });
   }
-  const chooseProject = () =>
+  const projects = useProjects({
+    info,
+    threads: state.threads,
+    create: () => create(),
+    explore: () => view("Explorer"),
+    show,
+    report,
+  });
+  const { chooseProject } = projects;
+  const history = useThreadHistory(state.threads, t.id, select);
+  const tools: NavigationTools = {
+    usage: {
+      run: () =>
+        show({ title: "Provider usage in " + info.name, items: projectUsage(state.threads, select) }),
+    },
+  };
+  const toggleLeft = () => sidebar(!left);
+  const toggleRight = () => rightPane(!right);
+  useEffect(() => {
+    if (info.newThread && info.state) create();
+  }, []);
+  const switchThread = () =>
     show({
-      title: "Projects",
-      items: [
-        [info.root, () => view("Explorer"), "Current"],
-        ...(info.desktop
-          ? [["Open folder…", () => call("open", "workspace").catch(report), "New window"] as Action]
-          : []),
-      ],
+      title: "Switch thread",
+      items: state.threads
+        .filter((thread) => !thread.settled)
+        .map((thread) => [
+          thread.title,
+          () => select(thread.id),
+          thread.id === t.id ? "Current" : info.name,
+        ]),
     });
+  const menus = navigationMenus({
+    projects,
+    tools,
+    view,
+    history,
+    newFile,
+    commands,
+    threadMenu,
+    switchThread,
+    toggleLeft,
+    toggleRight,
+    create: () => create(),
+    editor: file ? { save, close: () => closeTab(active), run: runEditorAction } : undefined,
+    shortcuts: () =>
+      show({ title: "Keyboard shortcuts", items: menuActions.filter((action) => action[2]) }),
+  });
+  const menuActions = menus.flatMap((menu) => menu.groups.flat());
   function commands() {
-    const items: Action[] = [
-      ["New thread", () => create(), "Ctrl+N"],
-      ["New file", newFile],
-      ["Open project", chooseProject],
-      ["Toggle thread sidebar", () => sidebar(!left), "Ctrl+B"],
-      ["Thread actions", threadMenu],
-      ...rail.map(([p]) => [p, () => view(p)] as Action),
-    ];
-    if (file)
-      items.push(
-        ["Save file", save, "Ctrl+S"],
-        ["Find in file", () => runEditorAction("actions.find"), "Ctrl+F"],
-        ["Go to line", () => runEditorAction("editor.action.gotoLine"), "Ctrl+G"],
-        ["Reload from disk" + (dirty(active) ? " and discard edits" : ""), reload],
-      );
+    const items: Action[] = menuActions
+      .filter(([, run]) => run !== commands)
+      .map(([label, run, hint]) => [label === "New Thread" ? "New thread" : label, run, hint]);
     for (const ext of available(state))
       if (state.installed.includes(ext.id))
         items.push(["command" in ext ? ext.command : ext.name, () => activate(ext), "Extension"]);
+    for (const project of projects.scoped ? [projects.current] : projects.projects)
+      items.push([
+        project.name,
+        () => projects.open(project),
+        project.root === info.root ? "Current project" : "Project",
+      ]);
+    for (const thread of state.threads)
+      if (!thread.settled) items.push([thread.title, () => select(thread.id), "Thread"]);
+    if (file) items.push(["Reload from disk" + (dirty(active) ? " and discard edits" : ""), reload]);
     show({ title: "Type a command", items });
   }
   useEffect(() => {
@@ -499,21 +525,46 @@ function Workbench({ info }: { info: Info }) {
         show(null);
         return;
       }
-      if (!e.ctrlKey && !e.metaKey) return;
+      if (
+        (!e.ctrlKey && !e.metaKey) ||
+        e.defaultPrevented ||
+        e.isComposing ||
+        (e.target instanceof Element && e.target.closest(".xterm"))
+      )
+        return;
       const key = e.key.toLowerCase();
-      const shortcuts: Record<string, () => void> = {
-        p: commands,
-        b: () => sidebar(!left),
-        n: () => create(),
-        s: save,
-        ...(e.shiftKey
-          ? { f: () => view("Search"), e: () => view("Explorer"), x: () => view("Extensions") }
-          : {}),
-      };
-      if (shortcuts[key]) {
+      const palette = () => (dialog?.title === "Type a command" ? show(null) : commands());
+      const shortcuts: Record<string, (() => void) | undefined> = e.altKey
+        ? { b: toggleRight }
+        : e.shiftKey
+          ? {
+              p: palette,
+              o: () => create(),
+              f: () => view("Search"),
+              e: () => view("Explorer"),
+              x: () => view("Extensions"),
+              g: () => view("Source Control"),
+            }
+          : {
+              p: palette,
+              k: palette,
+              b: toggleLeft,
+              n: () => create(),
+              s: save,
+              o: chooseProject,
+              ",": () => view("Settings"),
+              "[": history.back,
+              "]": history.forward,
+              u: tools.usage?.run,
+              j: tools.terminal?.run,
+            };
+      const run = shortcuts[key];
+      if (run) {
         e.preventDefault();
         e.stopPropagation();
-        shortcuts[key]();
+        if (document.querySelector("dialog:modal") && run !== palette) return;
+        if (run !== chooseProject) projects.picker.current?.hidePopover();
+        run();
       }
     }
     window.addEventListener("keydown", keys, true);
@@ -538,41 +589,7 @@ function Workbench({ info }: { info: Info }) {
   }
   return (
     <div className="workbench" data-theme={state.theme}>
-      <header className="wc-titlebar row">
-        <img className="brand" src="/mark.svg" alt="W Code" />
-        <button title="Menu" onClick={commands}>
-          <Menu />
-        </button>
-        <button onClick={chooseProject} title={info.root}>
-          <Layers />
-          <span className="clip project-name">{info.name}</span>
-          <ChevronDown />
-        </button>
-        <span className="fill" />
-        <button onClick={() => create()}>
-          <MessagesSquare />
-          New Thread
-        </button>
-        <button title="Search project" onClick={() => view("Search")}>
-          <Search />
-        </button>
-        {info.windows && (
-          <div className="wc-window-controls row">
-            <button data-window-action="minimize" title="Minimize">
-              <Minus />
-            </button>
-            <button data-window-action="maximize" title="Maximize">
-              <Square />
-            </button>
-            <button data-window-action="restore" title="Restore">
-              <Copy />
-            </button>
-            <button data-window-action="close" title="Close">
-              <X />
-            </button>
-          </div>
-        )}
-      </header>
+      <Titlebar windows={info.windows} {...{ menus, projects }} sidebarWidth={widths[0]} />
       <main className="fill">
         {left && (
           <>
@@ -686,21 +703,11 @@ function Workbench({ info }: { info: Info }) {
             </aside>
           </>
         )}
-        <div className="rail">
-          {rail.map(([name, Icon]) => (
-            <button
-              key={name}
-              title={name}
-              className={right && panel === name ? "selected" : ""}
-              onClick={() => (panel === name && right ? rightPane(false) : view(name))}
-            >
-              <Icon />
-            </button>
-          ))}
-          <button title="Toggle thread sidebar" onClick={() => sidebar(!left)}>
-            <PanelLeft />
-          </button>
-        </div>
+        <ActivityRail
+          panel={right ? panel : null}
+          tools={tools}
+          toggle={(name) => (panel === name && right ? rightPane(false) : view(name))}
+        />
       </main>
       <footer className="row">
         <button title={info.root} onClick={() => view("Explorer")}>

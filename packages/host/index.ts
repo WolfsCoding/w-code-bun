@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { realpathSync, statSync } from "node:fs";
 import { basename, join, relative, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
+import { projectNavigation } from "./projectNavigation";
 import { availableProviders, runAgent } from "../agents";
 import type { Job, Methods, State, WireEvent } from "../protocol";
 
@@ -11,6 +12,8 @@ type Options = {
   database: string;
   windows?: boolean;
   stateKey?: string;
+  openRecent?: (folder: string, newThread: boolean) => void;
+  newThread?: boolean;
   open?: (...args: Parameters<Methods["open"]>) => Promise<boolean>;
   run?: typeof runAgent;
 };
@@ -35,11 +38,16 @@ export function startHost(options: Options) {
   const save = db.query("INSERT OR REPLACE INTO projects VALUES (?,?)");
   const jobs = new Map<string, AbortController>();
   const token = crypto.randomUUID();
+  let newThread = options.newThread;
   const methods: {
     [M in keyof Methods]: (...args: Parameters<Methods[M]>) => Promise<ReturnType<Methods[M]>>;
   } = {
+    ...projectNavigation(db, root, stateKey === root ? options.openRecent : undefined),
     async init() {
+      const startThread = newThread;
+      newThread = false;
       return {
+        newThread: startThread,
         root,
         name: basename(root) || root,
         providers: await availableProviders(),

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, test, expect } from "bun:test";
-import { rm } from "node:fs/promises";
+import { mkdir, realpath, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fixture } from "../../scripts/fixture";
 import { startHost, assetPath } from "./index";
@@ -61,6 +61,42 @@ test("custom frontend state is isolated on the same workspace", async () => {
     expect(((await (await api("init")).json()) as Info).state?.theme).toBe("midnight");
   } finally {
     other.close();
+  }
+});
+test("only the bundled desktop can list and activate saved local projects", async () => {
+  const opened: unknown[] = [];
+  const openRecent = (root: string, create: boolean) => opened.push([root, create]);
+  const folder = resolve(project.profile, "atlas");
+  await mkdir(folder);
+  const desktop = startHost({ ...project, assets, root: folder, openRecent, newThread: true });
+  const custom = startHost({
+    ...project,
+    assets,
+    root: folder,
+    openRecent,
+    stateKey: JSON.stringify([folder, assets]),
+  });
+  try {
+    const root = await realpath(project.root);
+    expect((await (await api("init", [], desktop)).json()).newThread).toBeTrue();
+    expect((await (await api("init", [], desktop)).json()).newThread).toBeFalse();
+    const info = (await (await api("init")).json()) as Info;
+    info.state!.threads[0].settled = true;
+    await api("persist", [info.state]);
+    await api("persist", [info.state], custom);
+    expect(await (await api("recentProjects", [], desktop)).json()).toEqual([
+      { name: "orbit", root, count: 4 },
+    ]);
+    for (const target of [host, custom]) {
+      expect(await (await api("recentProjects", [], target)).json()).toEqual([]);
+      expect((await api("openRecent", [root, false], target)).status).toBe(400);
+    }
+    expect((await api("openRecent", [project.profile, false], desktop)).status).toBe(400);
+    expect((await api("openRecent", [root, true], desktop)).ok).toBeTrue();
+    expect(opened).toEqual([[root, true]]);
+  } finally {
+    custom.close();
+    desktop.close();
   }
 });
 test("runs separate threads, blocks duplicate turns and cancels one stream", async () => {

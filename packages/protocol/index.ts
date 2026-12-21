@@ -32,7 +32,9 @@ export type State = {
 export type Entry = { name: string; path: string; directory: boolean };
 export type Repo = { branch: string; changes: { path: string; status: string }[] };
 export type Match = { path: string; line: number; text: string };
+export type RecentProject = { root: string; name: string; count: number };
 export type Info = {
+  newThread?: boolean;
   root: string;
   name: string;
   providers: Record<Provider, boolean>;
@@ -45,6 +47,8 @@ export type Job = Pick<Thread, "id" | "provider" | "model" | "effort" | "access"
 };
 export type WireEvent = AgentEvent | { type: "error" | "end"; value: string };
 export type Methods = {
+  recentProjects: () => RecentProject[];
+  openRecent: (root: string, newThread: boolean) => boolean;
   init: () => Info;
   persist: (state: State) => boolean;
   list: (path: string) => Entry[];

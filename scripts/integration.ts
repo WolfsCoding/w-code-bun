@@ -43,8 +43,8 @@ try {
     [".sidebar", "backgroundColor", "rgb(25, 26, 28)"],
     [".right", "backgroundColor", "rgb(25, 26, 28)"],
     [".workbench", "color", "rgb(223, 225, 229)"],
-    [".rail .selected", "backgroundColor", "rgb(38, 62, 99)"],
-    [".rail .selected", "color", "rgb(117, 170, 255)"],
+    [".rail .selected", "backgroundColor", "rgb(71, 73, 77)"],
+    [".rail .selected", "color", "rgb(223, 225, 229)"],
     ["footer", "color", "rgb(168, 173, 189)"],
   ] as const) {
     const value = await page
@@ -62,7 +62,7 @@ try {
   await page.keyboard.press("Control+s");
   await page.locator(".dot").waitFor({ state: "detached" });
   assert((await Bun.file(join(project.root, "src/search.ts")).text()).startsWith("// unsaved"));
-  await title("Extensions").click();
+  await page.keyboard.press("Control+Shift+x");
   await page.locator('input[type="file"]').setInputFiles(resolve("examples/explain.json"));
   await page.getByText("Explain a file", { exact: true }).waitFor();
   await page.getByText("Run", { exact: true }).click();
@@ -94,7 +94,7 @@ try {
   await page.waitForTimeout(350);
   await page.reload();
   await page.locator(".view-lines").getByText("interface", { exact: true }).waitFor();
-  await title("Extensions").click();
+  await page.keyboard.press("Control+Shift+x");
   await page.getByText("Explain a file", { exact: true }).waitFor();
   await Bun.write(join(project.root, "src/project.ts"), "// Agent changed this file\n");
   await title("Explorer").click();
@@ -104,7 +104,7 @@ try {
     .getByText("Agent changed this file", { exact: false })
     .first()
     .waitFor();
-  await page.getByRole("button", { name: "New Thread", exact: true }).last().click();
+  await page.keyboard.press("Control+n");
   await page
     .locator(".view-lines")
     .getByText("Agent changed this file", { exact: false })

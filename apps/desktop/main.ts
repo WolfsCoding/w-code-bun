@@ -13,12 +13,14 @@ windows?.setAppIdentity();
 const views = new Map<string, BrowserWindow>();
 
 // A separate loopback origin and fresh capability for each window.
-function openWindow(folder: string, assets = bundled) {
+function openWindow(folder: string, assets = bundled, newThread = false) {
   const root = realpathSync(folder);
   const key = JSON.stringify([root, assets]);
   const existing = views.get(key);
   if (existing) {
     existing.activate();
+    if (newThread)
+      existing.webview.executeJavascript('window.dispatchEvent(new Event("wc:new-thread"))');
     return;
   }
   const chrome = !!windows && assets === bundled;
@@ -27,6 +29,8 @@ function openWindow(folder: string, assets = bundled) {
     assets,
     stateKey: assets === bundled ? root : key,
     windows: chrome,
+    newThread,
+    openRecent: assets === bundled ? (folder, create) => openWindow(folder, bundled, create) : undefined,
     database: join(profile, "state.sqlite"),
     async open(target) {
       if (target === "builtin") {

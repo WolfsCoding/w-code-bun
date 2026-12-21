@@ -97,7 +97,7 @@ try {
     await page.locator(".quick-input-widget input.input").pressSequentially("14:15");
     await page.keyboard.press("Enter");
   }
-  await page.getByTitle("Extensions", { exact: true }).click();
+  await page.keyboard.press("Control+Shift+x");
   await page.getByText("Install", { exact: true }).nth(1).click();
   await page.getByText("Uninstall", { exact: true }).waitFor();
   if (native) await screenshot("extensions");
