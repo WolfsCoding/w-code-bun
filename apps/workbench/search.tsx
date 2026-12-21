@@ -35,20 +35,28 @@ import type { State, Repo, Info } from "../../packages/protocol";
 import type {
   SearchGroup,
   SearchLine,
+  SearchOccurrence,
   SearchOptions,
   SearchResults,
 } from "../../packages/protocol/search";
 import { withBufferMatches, type SearchBuffers } from "../../packages/workspace/searchText";
 import { call } from "./api";
 import { ConfirmDialog } from "./dialogs";
-import { DirtyFileError, occurrenceCount, replaceMatches } from "./searchReplace";
+import {
+  DirtyFileError,
+  occurrenceCount,
+  previewMatches,
+  replaceMatches,
+  type ApplySearchEdits,
+  type SearchTarget,
+} from "./searchReplace";
 import "./search.css";
 
 type Props = {
   state: State;
   info: Info;
   repo: Repo;
-  dirty: (path: string) => boolean;
+  applySearchEdits: ApplySearchEdits;
   buffers: SearchBuffers;
   visible: boolean;
   revision: number;
@@ -60,14 +68,15 @@ type Props = {
 
 const defaults = { include: "", exclude: "", openOnly: false, changedOnly: false, useIgnore: true };
 
-// Buffer scans rebuild rows. Use line-relative ranges so edits above a hit don't
-// change its identity, and include match text even beyond the clipped preview.
-function rowKey(row: SearchLine, source?: string) {
-  return JSON.stringify([
-    row.line,
-    row.text,
-    row.occurrences.map(({ column, length, start, end }) => [column, length, source?.slice(start, end)]),
-  ]);
+// Match identity excludes the surrounding preview. A new hit on a dismissed
+// line remains actionable without restoring the other hits on that line.
+function matchKey(row: SearchLine, hit: SearchOccurrence, source?: string) {
+  const { column, length, start, end } = hit;
+  const text =
+    source === undefined
+      ? row.text.slice(start - row.offset, end - row.offset)
+      : source.slice(start, end);
+  return JSON.stringify([row.line, column, length, text]);
 }
 
 function Toggle({
@@ -249,7 +258,7 @@ export function SearchView({
   state,
   info,
   repo,
-  dirty,
+  applySearchEdits,
   buffers,
   visible,
   revision,
@@ -261,8 +270,8 @@ export function SearchView({
   const input = useRef<HTMLTextAreaElement>(null);
   const replaceInput = useRef<HTMLTextAreaElement>(null);
   const container = useRef<HTMLDivElement>(null);
-  const latestDirty = useRef(dirty);
-  latestDirty.current = dirty;
+  const latest = useRef({ buffers, applySearchEdits });
+  latest.current = { buffers, applySearchEdits };
   const [options, setOptions] = useState<SearchOptions>({ query: "" });
   const [filters, setFilters] = useState(defaults);
   const [replacing, toggleReplace] = useState(false);
@@ -278,7 +287,7 @@ export function SearchView({
   const [attempt, retry] = useState(0);
   const [busy, saving] = useState(false);
   const [message, notify] = useState("");
-  const [targets, review] = useState<SearchGroup[]>([]);
+  const [targets, setTargets] = useState<SearchTarget[]>([]);
   const [error, warn] = useState<Error | null>(null);
   const tabs = new Set(state.threads.flatMap((t) => t.tabs));
   const bufferPaths = Object.keys(buffers).filter(
@@ -318,7 +327,11 @@ export function SearchView({
       const hidden = dismissed.get(group.path);
       if (!hidden) return group;
       const source = group.version === null ? buffers[group.path].text : undefined;
-      return { ...group, lines: group.lines.filter((line) => !hidden.has(rowKey(line, source))) };
+      const lines = group.lines.flatMap((row) => {
+        const occurrences = row.occurrences.filter((hit) => !hidden.has(matchKey(row, hit, source)));
+        return occurrences.length ? [{ ...row, occurrences }] : [];
+      });
+      return { ...group, lines };
     })
     .filter((group) => group.lines.length);
   const matches = groups.flatMap((group) =>
@@ -369,7 +382,6 @@ export function SearchView({
         .then((result) => {
           if (active) {
             setAnswer({ key, result });
-            hide(new Map());
             fold([]);
           }
         })
@@ -390,6 +402,7 @@ export function SearchView({
 
   useEffect(() => {
     select(null);
+    hide(new Map());
   }, [options.query, options.caseSensitive, options.wholeWord, options.useRegex, filters, attempt]);
 
   function update(patch: Partial<SearchOptions>) {
@@ -426,17 +439,24 @@ export function SearchView({
   function dismiss(group: SearchGroup, row?: SearchLine) {
     const source = group.version === null ? buffers[group.path].text : undefined;
     const hidden = new Set(dismissed.get(group.path));
-    for (const line of row ? [row] : group.lines) hidden.add(rowKey(line, source));
+    for (const line of row ? [row] : group.lines)
+      for (const hit of line.occurrences) hidden.add(matchKey(line, hit, source));
     hide(new Map(dismissed).set(group.path, hidden));
     select(null);
   }
-  async function apply(files: SearchGroup[]) {
+  function review(files: SearchGroup[]) {
+    setTargets(previewMatches(files, buffers));
+  }
+  async function apply(files: SearchTarget[]) {
     if (busy) return;
     saving(true);
     warn(null);
     notify("");
     try {
-      const changed = await replaceMatches(files, (path) => latestDirty.current(path), call);
+      const changed = await replaceMatches(files, call, {
+        buffers: () => latest.current.buffers,
+        apply: (edits) => latest.current.applySearchEdits(edits),
+      });
       notify(
         changed
           ? "Replaced " +
@@ -450,12 +470,12 @@ export function SearchView({
       warn(e instanceof Error ? e : Error(String(e)));
     } finally {
       saving(false);
-      refresh();
+      if (files.some((file) => file.version !== null)) refresh();
     }
   }
   function one(group: SearchGroup, row: SearchLine) {
     const match = current?.row === row ? current.match : row.occurrences[0];
-    void apply([{ ...group, lines: [{ ...row, occurrences: [match] }] }]);
+    void apply(previewMatches([{ ...group, lines: [{ ...row, occurrences: [match] }] }], buffers));
   }
   function keys(e: KeyboardEvent<HTMLDivElement>) {
     if (

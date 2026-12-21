@@ -204,42 +204,47 @@ try {
       JSON.stringify({ width, sizes }),
     );
   }
-  // Inject recovery into an inactive thread without persisting the synthetic edits.
-  await page.route("**/api/persist", (route) => route.fulfill({ json: true }));
+  // Seed the inactive thread once. Subsequent recovery uses the disposable profile.
   const searchRequests: string[] = [];
+  const saves: string[] = [];
   page.on("request", (request) => {
     if (request.url().endsWith("/api/searchContents")) searchRequests.push(request.postData()!);
+    if (request.url().endsWith("/api/save")) saves.push(request.postDataJSON()[0]);
   });
   const prefix = '// unsaved\nconst draftMarker = "Workspace";\n';
-  await page.route("**/api/init", async (route) => {
-    const response = await route.fetch();
-    const info = await response.json();
-    const path = "src/search.ts";
-    const saved = await read(path);
-    info.state.recovery = {
-      [path]: {
-        saved,
-        text: prefix + saved.replaceAll("SearchOptions", "PendingOptions"),
-        version: "recovered",
-      },
-      "cache/index.ts": {
-        saved: "project",
-        text: "// ignored snapshot draftMarker",
-        version: "ignored",
-      },
-    };
-    info.state.threads[1].tabs = [path, "cache/index.ts"];
-    info.state.threads[1].active = path;
-    info.state.threads[0].tabs = ["src/tags.ts"];
-    info.state.threads[0].active = "src/tags.ts";
-    for (const thread of info.state.threads.slice(0, 2)) {
-      thread.activeGroup = "main";
-      thread.editorGroups = [
-        { id: "main", tabs: thread.tabs, active: thread.active, pinned: [], views: {} },
-      ];
-    }
-    await route.fulfill({ response, json: info });
-  });
+  await page.route(
+    "**/api/init",
+    async (route) => {
+      const response = await route.fetch();
+      const info = await response.json();
+      const path = "src/search.ts";
+      const saved = await read(path);
+      info.state.recovery = {
+        [path]: {
+          saved,
+          text: prefix + saved.replaceAll("SearchOptions", "PendingOptions"),
+          version: "recovered",
+        },
+        "cache/index.ts": {
+          saved: "project",
+          text: "// ignored snapshot draftMarker",
+          version: "ignored",
+        },
+      };
+      info.state.threads[1].tabs = [path, "cache/index.ts"];
+      info.state.threads[1].active = path;
+      info.state.threads[0].tabs = ["src/tags.ts"];
+      info.state.threads[0].active = "src/tags.ts";
+      for (const thread of info.state.threads.slice(0, 2)) {
+        thread.activeGroup = "main";
+        thread.editorGroups = [
+          { id: "main", tabs: thread.tabs, active: thread.active, pinned: [], views: {} },
+        ];
+      }
+      await route.fulfill({ response, json: info });
+    },
+    { times: 1 },
+  );
   await page.reload();
   await byTitle("Search").click();
   await search.fill("SearchOptions");
@@ -256,23 +261,48 @@ try {
   await page.keyboard.press("Escape");
   await status.getByText("1 result in 1 file").waitFor();
   await shot("unsaved");
+  const savedSearch = await read("src/search.ts");
+  const editor = page.locator(".we-input");
   await search.fill("workspace");
   await byTitle("Toggle Replace").click();
   await field.fill("team");
+  const otherHit = results.locator('.search-line:has([title^="src/search.ts:"])').nth(1);
+  await otherHit.hover();
+  const dismissedTitle = await otherHit.locator(".result").getAttribute("title");
+  await otherHit.getByTitle("Dismiss result").click();
   await all.click();
+  await confirm.waitFor();
+  await write("src/tags.ts", (await read("src/tags.ts")) + "// conflict\n");
   await confirm.getByRole("button", { name: "Replace", exact: true }).click();
-  await status.getByText(/Unsaved changes in src\/search.ts/).waitFor();
+  await status.getByText(/changed on disk/).waitFor();
   await status.getByText(/results in 3 files/).waitFor();
-  assert.equal(await page.locator(".we-input").inputValue(), await read("src/tags.ts"));
+  assert.equal(await byTitle(dismissedTitle!).count(), 0);
+  await page.waitForFunction(() =>
+    document.querySelector<HTMLTextAreaElement>(".we-input")?.value.endsWith("// conflict\n"),
+  );
+  assert.equal(await editor.inputValue(), await read("src/tags.ts"));
   await shot("conflict");
-  const savedSearch = await read("src/search.ts");
-  await status.getByRole("button", { name: "Open src/search.ts" }).click();
-  await expectSelection("Workspace");
+
+  // Replace without mounting the recovered tab. Opening it later must allow Undo.
+  await search.fill("draftMarker");
+  await field.fill("recoveredMarker");
+  await status.getByText("1 result in 1 file").waitFor();
+  await results.getByTitle("Replace occurrence").click();
+  await status.getByText(/Replaced 1 occurrence/).waitFor();
+  assert.equal(await editor.inputValue(), await read("src/tags.ts"));
+  await search.fill("recoveredMarker");
+  await field.fill("team");
+  await status.getByText("1 result in 1 file").waitFor();
+  await search.press("Enter");
+  await expectSelection("recoveredMarker");
   assert.equal(
-    await page.locator(".we-input").evaluate((n: HTMLTextAreaElement) => n.selectionStart),
-    prefix.indexOf("Workspace"),
+    await editor.evaluate((n: HTMLTextAreaElement) => n.selectionStart),
+    prefix.indexOf("draftMarker"),
   );
   await shot("recovered");
+  await editor.press("Control+z");
+  await status.getByText("No results found.").waitFor();
+  assert((await editor.inputValue()).startsWith(prefix));
   await search.fill("draftMarker");
   await status.getByText("1 result in 1 file").waitFor();
   await search.press("Enter");
@@ -293,10 +323,10 @@ try {
   await status.getByText("1 result in 1 file").waitFor();
   await search.press("Enter");
   await expectSelection("function tags");
-  const editor = page.locator(".we-input");
   await editor.press("Control+Home");
   await page.keyboard.insertText("// unsaved\n");
   await search.fill("unsaved");
+  await field.fill("team");
   await status.getByText("2 results in 2 files").waitFor();
   const scans = searchRequests.length;
   const firstRow = results.locator('.search-line:has([title^="src/search.ts:1 "])');
@@ -310,11 +340,33 @@ try {
   assert.equal(await firstRow.count(), 0, "dismissed dirty hit returned after an unrelated edit");
   await results.locator('[title^="src/tags.ts:1 "]').waitFor();
   await shot("dismissed");
+  // Simulate another editor updating this buffer while the modal owns keyboard focus.
+  await all.click();
+  await confirm.waitFor();
+  await editor.evaluate((input: HTMLTextAreaElement) => {
+    input.setRangeText(" while confirming", input.value.length, input.value.length, "end");
+    input.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertReplacementText" }));
+  });
+  await confirm.getByRole("button", { name: "Replace", exact: true }).click();
+  await status.getByText(/Unsaved content changed in src\/tags.ts/).waitFor();
+  assert.equal(await firstRow.count(), 0);
+  const beforeReplace = await editor.inputValue();
+  assert(beforeReplace.startsWith("// unsaved\n") && beforeReplace.endsWith(" while confirming"));
+  await shot("stale-preview");
   await all.click();
   await confirm.getByText(/Replace 1 occurrence across 1 file/).waitFor();
   await confirm.getByRole("button", { name: "Replace", exact: true }).click();
-  await status.getByText(/Unsaved changes in src\/tags.ts/).waitFor();
-  // The host refresh after a blocked replacement resets the dismissal.
+  await status.getByText(/Replaced 1 occurrence/).waitFor();
+  await status.getByText("No results found.").waitFor();
+  assert.equal(await editor.inputValue(), beforeReplace.replace("unsaved", "team"));
+  assert.equal(await read("src/tags.ts"), savedTags);
+  await shot("dirty-replace");
+  await editor.press("Control+z");
+  await status.getByText("1 result in 1 file").waitFor();
+  assert.equal(await editor.inputValue(), beforeReplace);
+  assert.equal(await firstRow.count(), 0);
+  assert.equal(searchRequests.length, scans);
+  await byTitle("Refresh search").click();
   await status.getByText("2 results in 2 files").waitFor();
   await firstRow.waitFor();
   const refreshed = searchRequests.length;
@@ -327,9 +379,37 @@ try {
   assert.equal(await tagsFile.count(), 0);
   await editor.press("Control+Home");
   await editor.press("End");
+  await page.keyboard.type(" suffix");
+  assert.equal(await tagsFile.count(), 0);
   await page.keyboard.type(" unsaved");
-  await status.getByText("3 results in 2 files").waitFor();
+  await status.getByText("2 results in 2 files").waitFor();
+  assert.equal(await tagsFile.locator("b").innerText(), "1");
   assert.equal(searchRequests.length, refreshed);
+  const persisted = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      response
+        .request()
+        .postDataJSON()[0]
+        .recovery?.["src/tags.ts"]?.text.startsWith("// unsaved suffix team\n"),
+  );
+  await all.click();
+  await confirm.getByRole("button", { name: "Replace", exact: true }).click();
+  await status.getByText(/Replaced 2 occurrences across 2 files/).waitFor();
+  assert((await editor.inputValue()).startsWith("// unsaved suffix team\n"));
+  await status.getByText("No results found.").waitFor();
+  assert.deepEqual(saves, []);
+  await shot("dirty-batch");
+  assert((await persisted).ok());
+  await page.reload();
+  await byTitle("Search").click();
+  await search.fill("// team");
+  await status.getByText("1 result in 1 file").waitFor();
+  assert((await editor.inputValue()).startsWith("// unsaved suffix team\n"));
+  await search.press("Enter");
+  await expectSelection("// team");
+  assert((await editor.inputValue()).includes("revisedDraftMarker"));
+  await shot("recovered-batch");
   assert.equal(await read("src/tags.ts"), savedTags);
   assert(searchRequests.some((body) => body.includes('"bufferPaths"')));
   assert(
@@ -345,7 +425,7 @@ try {
   assert(savedSearch.includes("Workspace"));
   assert.deepEqual(errors, []);
   console.log(
-    "Search integration passed: grouped results, wrap, filters, keyboard and clicked match selection, regex errors, replace preview, cancel, cross-thread unsaved search, local live edits, stable row and file dismissal, dirty match reveal, disk conflict, all, single, refresh, focus and responsive layout.",
+    "Search integration passed: grouped results, wrap, filters, keyboard and clicked match selection, regex errors, replace preview, cancel, cross-thread unsaved search, local live edits, stable match dismissal, dirty replace, Undo, recovery, mixed disk conflict, all, single, refresh, focus and responsive layout.",
   );
 } finally {
   await browser.close();

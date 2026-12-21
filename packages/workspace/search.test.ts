@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Workspace } from "./index";
 import { withBufferMatches } from "./searchText";
-import { replaceMatches } from "../../apps/workbench/searchReplace";
+import { previewMatches, replaceMatches } from "../../apps/workbench/searchReplace";
 import type { call } from "../../apps/workbench/api";
 
 let root: string, ws: Workspace;
@@ -16,6 +16,12 @@ afterEach(() => rmSync(root, { recursive: true, force: true }));
 const write = (path: string, text = "orbit") => ws.save(path, text, null);
 const request = ((method: "read" | "save", path: string, text: string, version: string) =>
   method === "read" ? ws.read(path) : ws.save(path, text, version)) as typeof call;
+const closed = {
+  buffers: () => ({}),
+  apply: () => {
+    throw Error("Unexpected editor edit");
+  },
+};
 
 test("groups occurrences, keeps whitespace, respects Unicode boundaries and rejects invalid input", async () => {
   await write("src/a.ts", "🌙 orbit Orbit\r\nörbit sorbit orbit_ orbit٣\r\n orbit \r\n");
@@ -119,8 +125,86 @@ test("only eligible workspace files can contribute unsaved hits; stale disk hits
     "src/open.ts",
     "src/private.ts",
   ]);
-  await expect(replaceMatches(groups, () => false, request)).rejects.toThrow("Unsaved");
+  const targets = previewMatches(groups, buffers);
+  await expect(replaceMatches(targets, request, closed)).rejects.toThrow("Unsaved");
+  const edits: unknown[] = [];
+  await replaceMatches(targets, request, {
+    buffers: () => buffers,
+    apply: (batch) => edits.push(...batch),
+  });
+  expect(edits).toEqual([
+    { path: "src/open.ts", before: "new\r\n🌙 Draft-42", after: "new\r\n🌙 entry-42" },
+  ]);
   expect((await ws.read("src/open.ts")).text).toBe("old disk hit");
+});
+
+test("mixed confirmations reject stale or saved buffers, including edits during disk preflight", async () => {
+  await write("a");
+  await write("b");
+  const options = { query: "orbit", replace: "atlas", bufferPaths: ["b"] };
+  const buffers = { b: { saved: "orbit", text: "orbit draft" } };
+  const { groups } = withBufferMatches(await ws.searchContents(options), options, buffers);
+  const targets = previewMatches(groups, buffers);
+  const editor = { ...closed, buffers: () => buffers };
+  for (const text of ["orbit draft!", "orbit"]) {
+    buffers.b.text = text;
+    await expect(replaceMatches(targets, request, editor)).rejects.toThrow("Unsaved");
+  }
+  buffers.b.text = "orbit draft";
+  const race = ((method: string, path: string) => {
+    if (method !== "read") throw Error("Unexpected save");
+    buffers.b.text += "!";
+    return ws.read(path);
+  }) as typeof call;
+  await expect(replaceMatches(targets, race, editor)).rejects.toThrow("Unsaved");
+  expect((await ws.read("a")).text).toBe("orbit");
+  expect((await ws.read("b")).text).toBe("orbit");
+});
+
+test("mixed replacements batch dirty edits and roll back only unchanged disk writes on failure", async () => {
+  for (const path of ["a", "b", "c"]) await write(path);
+  const options = { query: "orbit", replace: "atlas", bufferPaths: ["b", "c"] };
+  const buffers = {
+    b: { saved: "orbit", text: "orbit draft" },
+    c: { saved: "orbit", text: "orbit orbit" },
+  };
+  const { groups } = withBufferMatches(await ws.searchContents(options), options, buffers);
+  const targets = previewMatches(groups, buffers);
+  const editor = {
+    buffers: () => buffers,
+    apply: () => {
+      throw Error("stale editor");
+    },
+  };
+  await expect(replaceMatches(targets, request, editor)).rejects.toThrow("stale editor");
+  expect((await ws.read("a")).text).toBe("orbit");
+  const batches: unknown[] = [];
+  expect(
+    await replaceMatches(targets, request, {
+      ...editor,
+      apply: (batch) => batches.push(batch),
+    }),
+  ).toBe(3);
+  expect(batches).toEqual([
+    [
+      { path: "b", before: "orbit draft", after: "atlas draft" },
+      { path: "c", before: "orbit orbit", after: "atlas atlas" },
+    ],
+  ]);
+  expect((await ws.read("a")).text).toBe("atlas");
+  expect((await ws.read("b")).text).toBe("orbit");
+  expect((await ws.read("c")).text).toBe("orbit");
+  await ws.save("a", "orbit", (await ws.read("a")).version);
+  await expect(
+    replaceMatches(targets, request, {
+      ...editor,
+      apply() {
+        writeFileSync(join(root, "a"), "external");
+        throw Error("stale editor");
+      },
+    }),
+  ).rejects.toThrow("Updated 1 file");
+  expect((await ws.read("a")).text).toBe("external");
 });
 
 test("overflowing disk search still resolves late dirty paths and enforces a combined cap", async () => {
@@ -153,11 +237,11 @@ test("preview and replace use the same captures and preserve CRLF, case, BOM and
   });
   expect(groups[0].lines[0].text).toContain("Orbit-2");
   expect(groups[0].lines[0].occurrences[0]).toMatchObject({ column: 602, length: 7 });
-  await replaceMatches(groups, () => false, request);
+  await replaceMatches(groups, request, closed);
   expect((await ws.read("a")).text).toBe("\ufeff" + " ".repeat(600) + "Atlas-2 ATLAS-3\r\natlas-4\r\n");
   const multiline = await ws.searchContents({ query: "ATLAS-3\natlas-4", replace: "" });
   expect(multiline.groups[0].lines[0].occurrences[0]).toMatchObject({ column: 610, length: 15 });
-  await replaceMatches(multiline.groups, () => false, request);
+  await replaceMatches(multiline.groups, request, closed);
   expect((await ws.read("a")).text.endsWith("Atlas-2 \r\n")).toBeTrue();
 });
 
@@ -165,9 +249,10 @@ test("preflights all dirty buffers and changed versions before any write", async
   await write("a");
   await write("b");
   const { groups } = await ws.searchContents({ query: "orbit", replace: "atlas" });
-  await expect(replaceMatches(groups, (path) => path === "b", request)).rejects.toThrow("Unsaved");
+  const dirty = { ...closed, buffers: () => ({ b: { text: "draft", saved: "orbit" } }) };
+  await expect(replaceMatches(groups, request, dirty)).rejects.toThrow("Unsaved");
   writeFileSync(join(root, "b"), "external");
-  await expect(replaceMatches(groups, () => false, request)).rejects.toThrow("changed on disk");
+  await expect(replaceMatches(groups, request, closed)).rejects.toThrow("changed on disk");
   expect((await ws.read("a")).text).toBe("orbit");
   expect((await ws.read("b")).text).toBe("external");
 });
@@ -182,7 +267,7 @@ test("a conflict during save stops the batch and reports earlier writes", async 
     if (path === "b") writeFileSync(join(root, path), "external");
     return ws.save(path, text, version);
   }) as typeof call;
-  await expect(replaceMatches(groups, () => false, race)).rejects.toThrow("Updated 1 file");
+  await expect(replaceMatches(groups, race, closed)).rejects.toThrow("Updated 1 file");
   expect((await ws.read("a")).text).toBe("atlas");
   expect((await ws.read("b")).text).toBe("external");
   expect((await ws.read("c")).text).toBe("orbit");

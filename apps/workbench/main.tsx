@@ -858,7 +858,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   <Panels
                     panel={name}
                     searchRequest={searchRequest}
-                    {...{ review, setReview, dirty, buffers }}
+                    {...{ review, setReview, dirty, buffers, applySearchEdits }}
                     {...{ info, state, change: panelChange, open, repo, refresh, revision, activate }}
                     visible={panel === name}
                     explorer={explorer.actions}
