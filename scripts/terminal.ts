@@ -7,7 +7,26 @@ import assert from "node:assert/strict";
 
 export async function verifyTerminal(page: Page, shots?: string) {
   const title = (name: string) => page.getByTitle(name, { exact: true });
+  const rail = page.getByRole("navigation", { name: "Thread Tools" });
+  const toggle = rail.getByRole("button", { name: "Thread Terminal", exact: true });
+  const thread = (name: string) => page.locator(".threadbar").getByRole("button", { name, exact: true });
   const terminal = page.locator(".term-panel");
+  const checkLayout = async (withEditor: boolean) => {
+    const drawer = await terminal.boundingBox();
+    const chat = await page.locator("main > .right").boundingBox();
+    const editorPane = page.locator("main > .editor-pane");
+    const editor = (await editorPane.isVisible()) ? await editorPane.boundingBox() : null;
+    const sidebar = await page.locator(".sidebar-host").boundingBox();
+    const tools = await rail.boundingBox();
+    assert.ok(drawer && chat && sidebar && tools);
+    assert.equal(!!editor, withEditor);
+    assert.equal(drawer.x, sidebar.x + sidebar.width + 4);
+    assert.equal(drawer.x, (editor ?? chat).x, "Terminal starts at the left edge of the work area");
+    assert.equal(drawer.x + drawer.width, chat.x + chat.width);
+    assert.equal(chat.y + chat.height, drawer.y);
+    assert.equal(sidebar.y + sidebar.height, drawer.y + drawer.height);
+    assert.equal(tools.y + tools.height, drawer.y + drawer.height);
+  };
   const shell = page.locator(".term-session:visible .xterm-rows");
   const input = page.locator(".term-session:visible textarea:focus");
   const press = (keys: string) => page.keyboard.press(keys);
@@ -33,8 +52,9 @@ export async function verifyTerminal(page: Page, shots?: string) {
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(shots, file + ".png"), animations: "disabled" });
   };
-  await title("Terminal").click();
+  await toggle.click();
   await input.waitFor();
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
   await output("orbit>");
   await command('function prompt { "PS orbit> " }; $answer = 42; Clear-Host');
   await output("PS orbit>");
@@ -49,6 +69,7 @@ export async function verifyTerminal(page: Page, shots?: string) {
       .evaluate((el) => getComputedStyle(el).backgroundColor),
     "rgb(37, 54, 83)",
   );
+  await checkLayout(true);
   await capture("terminal");
   const before = await terminal.boundingBox();
   const bar = page.getByRole("separator", { name: "Resize Terminal" });
@@ -70,14 +91,21 @@ export async function verifyTerminal(page: Page, shots?: string) {
   await output("900");
   await press("Control+Alt+[");
   await output("interface Project");
-  await title("Add keyboard shortcuts").click();
+  await thread("Add keyboard shortcuts").click();
   await terminal.waitFor({ state: "hidden" });
+  assert.equal(await toggle.getAttribute("aria-expanded"), "false");
   await press("Control+j");
   await output("orbit>");
+  await command('function prompt { "PS orbit> " }; Clear-Host');
+  await output("PS orbit>");
   await command("Write-Output (11 + 222)");
   await output("233");
-  await title("Improve project search").click();
+  await checkLayout(false);
+  await capture("terminal-thread");
+  await thread("Improve project search").click();
   await output("interface Project");
+  assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+  await checkLayout(true);
   await page.getByRole("button", { name: "Local", exact: true }).click();
   await command("Write-Output ($answer * 100)");
   await output("4200");
@@ -146,7 +174,7 @@ export async function verifyTerminal(page: Page, shots?: string) {
   await title("Hide Terminal").click();
   await terminal.waitFor({ state: "hidden" });
   await press("Control+p");
-  await page.getByPlaceholder("Type a command").fill("Terminal");
+  await page.getByRole("combobox", { name: "Type a command" }).fill("Toggle Thread Terminal");
   await press("Enter");
   await input.waitFor();
   await press("Control+Shift+d");
