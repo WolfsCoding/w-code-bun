@@ -8,6 +8,270 @@ import { fixture } from "./fixture";
 import { startHost } from "../packages/host";
 import type { RecentProject } from "../packages/protocol";
 
+// Shared with the live W Code reference capture, so ranking is compared on identical paths.
+export const quickOpenFiles: Record<string, string> = {
+  ".gitignore": "node_modules\ndist\n*.local.ts\n",
+  "README.md": "# Orbit\n",
+  "tsconfig.json": "{}\n",
+  "docs/searching.md": "# Searching\n",
+  "src/searchIndex.ts": "export const index = new Map<string, string[]>();\n",
+  "src/config.local.ts": "export const token = '';\n",
+  "src/components/SearchBar.tsx": "export function SearchBar() {\n  return null;\n}\n",
+  "src/components/ProjectCard.tsx": "export function ProjectCard() {\n  return null;\n}\n",
+  "src/utils/strings.ts": "export const trim = (s: string) => s.trim();\n",
+  "src/utils/searchHelpers.ts": "export const normalize = (s: string) => s.toLowerCase();\n",
+  "test/search.test.ts": "import { searchProjects } from '../src/search';\n",
+  "dist/search.js": "export {};\n",
+  "node_modules/left-pad/index.js": "module.exports = {};\n",
+};
+// The thread's open editors in tab order, and W Code's rows for each query, captured in
+// .port/shots/navigation/quick-open/reference/results.json. "|" starts "file results".
+export const quickOpenRecent = ["src/project.ts", "src/utils/strings.ts", "README.md", "src/search.ts"];
+export const quickOpenCases: [query: string, rows: string[]][] = [
+  ["", ["project.ts", "strings.ts", "README.md", "search.ts"]],
+  [
+    "search",
+    [
+      "search.ts",
+      "|searching.md",
+      "SearchBar.tsx",
+      "searchIndex.ts",
+      "search.test.ts",
+      "searchHelpers.ts",
+    ],
+  ],
+  [
+    "srch",
+    [
+      "|search.ts",
+      "searching.md",
+      "searchIndex.ts",
+      "search.test.ts",
+      "searchHelpers.ts",
+      "SearchBar.tsx",
+    ],
+  ],
+  ["sbar", ["|SearchBar.tsx"]],
+  ["pc", ["|project.ts", "ProjectCard.tsx", "SearchBar.tsx"]],
+  ["proj", ["project.ts", "|ProjectCard.tsx"]],
+  ["utils/s", ["strings.ts", "|searchHelpers.ts"]],
+  ["test", ["|search.test.ts", "searchHelpers.ts"]],
+  ["read", ["README.md", "|ProjectCard.tsx", "searchIndex.ts"]],
+  ["index", ["|searchIndex.ts"]],
+  [
+    "ts",
+    [
+      "search.ts",
+      "project.ts",
+      "strings.ts",
+      "|tsconfig.json",
+      "SearchBar.tsx",
+      "searchIndex.ts",
+      "search.test.ts",
+      "ProjectCard.tsx",
+      "searchHelpers.ts",
+    ],
+  ],
+  ["local", []],
+  ["left", []],
+  [
+    "search.ts:12",
+    ["search.ts", "|search.test.ts", "searchIndex.ts", "searchHelpers.ts", "SearchBar.tsx"],
+  ],
+  [
+    "search:20:7",
+    [
+      "search.ts",
+      "|searching.md",
+      "SearchBar.tsx",
+      "searchIndex.ts",
+      "search.test.ts",
+      "searchHelpers.ts",
+    ],
+  ],
+];
+
+export async function seedQuickOpen(project: Awaited<ReturnType<typeof fixture>>) {
+  for (const [path, text] of Object.entries(quickOpenFiles))
+    await Bun.write(join(project.root, path), text);
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "core.autocrlf=false",
+        "-c",
+        "user.name=Demo",
+        "-c",
+        "user.email=demo@example.invalid",
+        "-c",
+        "commit.gpgSign=false",
+        "-c",
+        "core.hooksPath=/dev/null",
+        ...args,
+      ],
+      { cwd: project.root },
+    );
+  git("init", "-q", "-b", "main");
+  git("add", ".");
+  git("commit", "-qm", "Initial");
+  const db = new Database(project.database);
+  try {
+    const { root, data } = db
+      .query<{ root: string; data: string }, []>("SELECT root, data FROM projects")
+      .get()!;
+    const state = JSON.parse(data);
+    const thread = state.threads.find((t: { id: string }) => t.id === state.current);
+    Object.assign(thread, { tabs: quickOpenRecent, active: "src/search.ts" });
+    db.run("UPDATE projects SET data=? WHERE root=?", [JSON.stringify(state), root]);
+  } finally {
+    db.close();
+  }
+}
+
+export async function verifyQuickOpen(page: Page, root: string, native = false) {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const dir = process.env.WCB_NAV_SHOTS;
+  const shot = async (name: string) => {
+    if (!dir) return;
+    await mkdir(dir, { recursive: true });
+    await page.screenshot({
+      path: join(dir, (native ? "desktop-" : "web-") + name + ".png"),
+      animations: "disabled",
+    });
+  };
+  const dialog = page.getByRole("dialog", { name: "Go to File" });
+  const input = dialog.getByRole("combobox");
+  const rows = () =>
+    dialog
+      .locator(".wc-pick-row")
+      .evaluateAll((nodes) =>
+        nodes.map(
+          (n) =>
+            (n.querySelector(".wc-pick-section")?.textContent === "file results" ? "|" : "") +
+            n.querySelector(".clip > span")!.textContent,
+        ),
+      );
+  const caret = () =>
+    page
+      .locator(".we-input")
+      .first()
+      .evaluate((node) => {
+        const input = node as HTMLTextAreaElement;
+        const before = input.value.slice(0, input.selectionStart).split("\n");
+        return [before.length, before.at(-1)!.length + 1];
+      });
+  const selected = () =>
+    page
+      .locator('.we-group button[aria-current="page"]')
+      .evaluateAll((nodes) => nodes.map((n) => n.getAttribute("title")));
+  await page.locator(".we-input").first().waitFor();
+  await page.locator(".we-input").first().click();
+  await page.keyboard.press("Control+p");
+  await dialog.waitFor();
+  assert.equal(await input.getAttribute("placeholder"), "Search files by name (append : to go to line)");
+  assert.deepEqual(await rows(), quickOpenCases[0][1]);
+  assert.equal(await dialog.locator(".wc-pick-section").first().innerText(), "recently opened");
+  await page.mouse.move(1, 1);
+  await shot("quick-open-empty");
+  const observed: Record<string, string[]> = {};
+  for (const [query, expected] of quickOpenCases.slice(1)) {
+    await input.fill(query);
+    await page
+      .waitForFunction(
+        ([want]) =>
+          JSON.stringify(
+            [...document.querySelectorAll(".wc-files .wc-pick-row")].map(
+              (n) =>
+                (n.querySelector(".wc-pick-section")?.textContent === "file results" ? "|" : "") +
+                n.querySelector(".clip > span")!.textContent,
+            ),
+          ) === want,
+        [JSON.stringify(expected)],
+        { timeout: 3000 },
+      )
+      .catch(() => {});
+    observed[query] = await rows();
+    if (["search", "srch", "pc", "utils/s"].includes(query))
+      await shot("quick-open-" + query.replace("/", "_"));
+  }
+  if (dir)
+    await Bun.write(
+      join(dir, (native ? "desktop" : "web") + "-ranking.json"),
+      JSON.stringify(observed, null, 2),
+    );
+  for (const [query, expected] of quickOpenCases.slice(1))
+    assert.deepEqual(observed[query], expected, query);
+  await input.fill("srch");
+  const marks = (label: string) =>
+    dialog.locator(".wc-pick-row", { hasText: label }).first().locator("mark").allInnerTexts();
+  await page.waitForFunction(() => document.querySelectorAll(".wc-files .wc-pick-row").length === 6);
+  assert.deepEqual(await marks("SearchBar.tsx"), ["S", "rch"]);
+  await input.fill("utils/s");
+  await page.waitForFunction(() => document.querySelectorAll(".wc-files .wc-pick-row").length === 2);
+  assert.deepEqual(await marks("strings.ts"), ["s", "utils"]);
+  await input.fill("left");
+  await dialog.getByText("No matching results").waitFor();
+
+  const source = (await Bun.file(join(root, "src/search.ts")).text()).split("\n");
+  await input.fill("search.ts:12");
+  await page.keyboard.press("Enter");
+  await dialog.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => document.activeElement?.matches(".we-input"));
+  assert.deepEqual(await selected(), ["src/search.ts"]);
+  assert.deepEqual(await caret(), [12, 1]);
+  await page.keyboard.press("Control+p");
+  await input.fill("search:20:7");
+  await page.keyboard.press("Enter");
+  await dialog.waitFor({ state: "hidden" });
+  await page.waitForFunction(() => {
+    const input = document.querySelector<HTMLTextAreaElement>(".we-input")!;
+    return input.value.slice(0, input.selectionStart).split("\n").length === 20;
+  });
+  assert.deepEqual(await caret(), [20, 7]);
+  assert(source[19].length >= 6);
+  await page.keyboard.press("Control+p");
+  await input.fill("search:999");
+  await page.keyboard.press("Enter");
+  await dialog.waitFor({ state: "hidden" });
+  await page.waitForFunction((n) => {
+    const input = document.querySelector<HTMLTextAreaElement>(".we-input")!;
+    return input.value.slice(0, input.selectionStart).split("\n").length === n;
+  }, source.length);
+
+  await page.keyboard.press("Control+p");
+  await input.fill("strings");
+  await dialog.locator(".wc-pick-row", { hasText: "strings.ts" }).waitFor();
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(() =>
+    document.querySelector('button[aria-current="page"][title="src/utils/strings.ts"]'),
+  );
+  assert(await dialog.isVisible(), "Right Arrow keeps Go to File open");
+  await shot("quick-open-right-arrow");
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(await selected(), ["src/utils/strings.ts"]);
+
+  await page.keyboard.press("Control+p");
+  await input.fill(">keyboard");
+  const palette = page.getByRole("combobox", { name: "Type a command" });
+  await palette.waitFor();
+  assert.equal(await palette.inputValue(), "keyboard");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("F1");
+  await palette.waitFor();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+Shift+p");
+  await palette.waitFor();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Alt+v");
+  await page.getByRole("menu", { name: "View" }).getByText("Go to File…").click();
+  await dialog.waitFor();
+  await page.keyboard.press("Escape");
+  assert.deepEqual(errors, []);
+}
+
 export async function seedProjects(profile: string, database: string) {
   const db = new Database(database);
   try {
@@ -247,6 +511,16 @@ if (import.meta.main) {
       viewport: { width: 1550, height: 824 },
       reducedMotion: "reduce",
     });
+    const files = await fixture();
+    await seedQuickOpen(files);
+    const quick = startHost({ ...files, assets: resolve("dist") });
+    try {
+      await page.goto(quick.url);
+      await verifyQuickOpen(page, files.root);
+    } finally {
+      quick.close();
+      await rm(files.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+    }
     await page.goto(web.url);
     await page.locator(".we-input").first().waitFor();
     await verifyNavigation(page);

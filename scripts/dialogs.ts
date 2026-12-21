@@ -36,7 +36,7 @@ try {
   await page.evaluate(() => document.fonts.ready);
   const composer = page.getByLabel("Message agent");
   await composer.focus();
-  await press("Control+p");
+  await press("Control+Shift+p");
   const input = page.getByRole("combobox", { name: "Type a command" });
   await focused(input);
   const palette = page.getByRole("dialog");
@@ -63,7 +63,7 @@ try {
   await focused(input);
   await press("Escape");
   await focused(composer);
-  await press("Control+p");
+  await press("Control+Shift+p");
   await input.fill("thread");
   await press("ArrowDown");
   await shot("filtered");
@@ -138,7 +138,7 @@ try {
   await press("Tab");
   await focused(keep);
   await press("Control+s");
-  await press("Control+p");
+  await press("Control+Shift+p");
   await page.mouse.click(16, 190);
   await focused(keep);
   await press("Escape");
@@ -151,7 +151,7 @@ try {
   await press("Enter");
   await alert.waitFor({ state: "detached" });
   await dirty.waitFor();
-  await press("Control+p");
+  await press("Control+Shift+p");
   await input.fill("reload from disk");
   await press("Enter");
   await focused(alert.getByText("Cancel"));

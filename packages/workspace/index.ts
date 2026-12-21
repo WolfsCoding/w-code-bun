@@ -17,7 +17,7 @@ import type { SearchOptions } from "../protocol/search";
 import { applyGitAction, gitDiff, gitStatus, indexBytes } from "./git";
 import { detectIndentation } from "../editor/model";
 import type { GitAction, GitScope, TurnChange } from "../protocol";
-import { changeEntry, explorerEntries, findPaths } from "./explorer";
+import { changeEntry, explorerEntries, findPaths, listFiles } from "./explorer";
 import type { ExplorerOperation } from "../protocol";
 
 const MAX_BYTES = 1024 * 1024;
@@ -97,6 +97,10 @@ export class Workspace {
 
   async findPaths(query: string) {
     return findPaths(this.root, (path) => this.list(path), query);
+  }
+
+  async files() {
+    return listFiles(this.root, (path) => this.list(path));
   }
 
   async changeEntry(operation: ExplorerOperation) {

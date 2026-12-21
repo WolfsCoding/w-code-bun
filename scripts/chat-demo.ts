@@ -2165,7 +2165,7 @@ try {
       );
     };
     await input.focus();
-    await page.keyboard.press("Control+p");
+    await page.keyboard.press("Control+Shift+p");
     await page.getByRole("combobox").fill("Rewind, Fork or Start a Side Chat");
     await page.keyboard.press("Enter");
     assert.deepEqual(await pickerRows(outline), [
@@ -2274,7 +2274,7 @@ try {
     async function pickTurn(text: string) {
       if (!(await turnHistory.count())) {
         await input.focus();
-        await page.keyboard.press("Control+p");
+        await page.keyboard.press("Control+Shift+p");
         await page.getByRole("combobox").fill("Turn history");
         await page.keyboard.press("Enter");
       }

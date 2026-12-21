@@ -68,6 +68,7 @@ type Options = {
   goToLine?: () => void;
   editor?: { save: () => void; close: () => void; run: (command: string) => void };
   commands: () => void;
+  goToFile: () => void;
   shortcuts: () => void;
 };
 export function navigationMenus(o: Options): Menu[] {
@@ -130,7 +131,10 @@ export function navigationMenus(o: Options): Menu[] {
   menus.push({
     label: "View",
     groups: [
-      [["Command Palette…", o.commands, "Ctrl+K"]],
+      [
+        ["Command Palette…", o.commands, "Ctrl+Shift+P"],
+        ["Go to File…", o.goToFile, "Ctrl+P"],
+      ],
       [
         ["Toggle Thread Sidebar", o.toggleLeft, "Ctrl+B"],
         ["Toggle Side Panel", o.toggleRight, "Ctrl+Alt+B"],

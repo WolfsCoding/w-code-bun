@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ArrowDown, ArrowUp, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, Columns2, Search } from "lucide-react";
 import type { Destination } from "../../packages/editor/goto";
 import { ActionMenu } from "./popover";
 import "./dialogs.css";
@@ -20,7 +20,24 @@ export type Dialog = {
   value?: string;
   anchor?: HTMLElement;
   keyboard?: boolean;
+  pick?: (query: string) => Picked;
 };
+type Span = { start: number; end: number };
+// Query-driven rows: Enter runs open, Ctrl or Alt+Enter runs side, and Right Arrow
+// at the end of the input runs background and keeps the dialog open.
+export type Pick = {
+  label: string;
+  description?: string;
+  section?: string;
+  labelMatch?: Span[];
+  descriptionMatch?: Span[];
+  icon?: ReactNode;
+  open: () => void;
+  side?: () => void;
+  background?: () => void;
+};
+// Fast rows show at once. Pending rows replace them when they arrive.
+export type Picked = { picks: Pick[]; note?: string; pending?: Promise<Picked> };
 export type Confirmation = {
   title: string;
   description: string;
@@ -189,13 +206,37 @@ export function ConfirmDialog({ dialog: d, close }: Close & { dialog: Confirmati
   );
 }
 
+function marked(text: string, spans: Span[] = []) {
+  const parts: ReactNode[] = [];
+  let at = 0;
+  for (const { start, end } of spans) {
+    parts.push(text.slice(at, start), <mark key={start}>{text.slice(start, end)}</mark>);
+    at = end;
+  }
+  parts.push(text.slice(at));
+  return parts;
+}
+
 function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
   const [query, setQuery] = useState(d.value ?? "");
   const [index, highlight] = useState(0);
   const listId = useId();
   const input = useRef<HTMLInputElement>(null);
   const list = d.items.filter(([label]) => label.toLowerCase().includes(query.trim().toLowerCase()));
-  const active = list[index] ? listId + "-" + index : undefined;
+  const [picked, setPicked] = useState<Picked>({ picks: [] });
+  const picks = picked.picks;
+  const size = d.pick ? picks.length : list.length;
+  const active = index < size ? listId + "-" + index : undefined;
+  useLayoutEffect(() => {
+    if (!d.pick) return;
+    let live = true;
+    const result = d.pick(query);
+    setPicked(result);
+    void result.pending?.then((r) => live && setPicked(r));
+    return () => {
+      live = false;
+    };
+  }, [d.pick, query]);
   const hasList = !!d.items.length || !d.submit;
   const destination = d.resolve?.(query);
   useLayoutEffect(() => d.preview?.(query), [d.preview, query]);
@@ -211,13 +252,19 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
     action();
   }
   function submit() {
+    if (d.pick) {
+      if (picks[index]) select(picks[index].open);
+      return;
+    }
     if (d.resolve && !destination?.target) return;
     if (d.submit && query.trim()) select(() => d.submit!(query.trim()));
     else if (list[index]) select(list[index][1]);
   }
   return (
     <Modal
-      className={d.preview ? "wc-palette wc-location" : "wc-palette"}
+      className={
+        d.preview ? "wc-palette wc-location" : d.pick ? "wc-palette wc-location wc-files" : "wc-palette"
+      }
       label={d.title}
       close={() => {
         flushSync(close);
@@ -244,6 +291,21 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
             highlight(0);
           }}
           onKeyDown={(e) => {
+            const pick =
+              d.pick && !e.nativeEvent.isComposing && !e.shiftKey && !e.metaKey && picks[index];
+            if (pick && e.key === "Enter" && e.ctrlKey !== e.altKey) {
+              e.preventDefault();
+              if (pick.side && !e.repeat) select(pick.side);
+              return;
+            }
+            const input = e.currentTarget;
+            const atEnd =
+              input.selectionStart === input.value.length && input.selectionEnd === input.value.length;
+            if (pick && e.key === "ArrowRight" && !e.ctrlKey && !e.altKey && atEnd && pick.background) {
+              e.preventDefault();
+              pick.background();
+              return;
+            }
             if (
               e.nativeEvent.isComposing ||
               e.nativeEvent.keyCode === 229 ||
@@ -258,20 +320,20 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
               if (e.repeat) return;
               submit();
             }
-            if (!list.length) return;
+            if (!size) return;
             let next;
             switch (e.key) {
               case "ArrowUp":
-                next = (index + list.length - 1) % list.length;
+                next = (index + size - 1) % size;
                 break;
               case "ArrowDown":
-                next = (index + 1) % list.length;
+                next = (index + 1) % size;
                 break;
               case "Home":
                 next = 0;
                 break;
               case "End":
-                next = list.length - 1;
+                next = size - 1;
                 break;
               default:
                 return;
@@ -300,9 +362,47 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
                 (hint.includes("+") ? <kbd>{hint.replaceAll("+", " ")}</kbd> : <small>{hint}</small>)}
             </div>
           ))}
+          {picks.map((pick, i) => (
+            <div
+              key={pick.section + pick.label + pick.description + i}
+              id={listId + "-" + i}
+              role="option"
+              aria-selected={index === i}
+              className="wc-pick-row"
+              onPointerMove={(e) => {
+                if (e.pointerType === "mouse") highlight(i);
+              }}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => select(pick.open)}
+            >
+              {pick.icon}
+              <span className="clip">
+                <span>{marked(pick.label, pick.labelMatch)}</span>
+                {pick.description && <small>{marked(pick.description, pick.descriptionMatch)}</small>}
+              </span>
+              {pick.section && <small className="wc-pick-section">{pick.section}</small>}
+              {pick.side && index === i && (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  title="Open to the Side (Ctrl+Enter)"
+                  aria-label="Open to the Side"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    select(pick.side!);
+                  }}
+                >
+                  <Columns2 />
+                </button>
+              )}
+            </div>
+          ))}
         </div>
       )}
-      {hasList && !list.length && <div role="status">No results found</div>}
+      {hasList && !size && (
+        <div role="status">{d.pick ? "No matching results" : "No results found"}</div>
+      )}
+      {picked.note && <div role="status">{picked.note}</div>}
       {destination && (
         <div role="status">
           <button

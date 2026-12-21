@@ -226,7 +226,7 @@ try {
   await title("Close history").click();
   await page.reload();
   await page.getByLabel("Message agent").waitFor();
-  await page.keyboard.press("Control+p");
+  await page.keyboard.press("Control+Shift+p");
   await page.getByRole("combobox").fill("Turn history");
   await page.keyboard.press("Enter");
   await click("Restore remaining files");
@@ -265,7 +265,7 @@ try {
   await rm(created);
   await page.reload();
   await page.getByLabel("Message agent").waitFor();
-  await page.keyboard.press("Control+p");
+  await page.keyboard.press("Control+Shift+p");
   await page.getByRole("combobox").fill("Turn history");
   await page.keyboard.press("Enter");
   await page.getByText(/An interrupted restore needs review/).waitFor();
@@ -354,7 +354,7 @@ try {
   await click("Overwrite");
   await page.locator(".tab .dot").waitFor({ state: "detached" });
   assert.equal(await Bun.file(file).text(), "// Local edit\n" + before);
-  await page.keyboard.press("Control+p");
+  await page.keyboard.press("Control+Shift+p");
   await page.getByRole("combobox").fill("Turn history");
   await page.keyboard.press("Enter");
   await click("Undo restore");

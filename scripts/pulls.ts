@@ -219,7 +219,7 @@ try {
   assert.equal(await pulls.locator(".pr-detail").count(), 0);
   await shot("list");
   await closePulls();
-  await page.keyboard.press("Control+p");
+  await page.keyboard.press("Control+Shift+p");
   await text("Show GitHub Pull Requests").click();
   await first.waitFor();
   await text("Load More").click();

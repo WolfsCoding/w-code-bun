@@ -1018,7 +1018,7 @@ try {
     assert.equal(await footerPosition(), "120:11");
     await page.getByTitle("Go to Line/Column (Ctrl+G)").click();
     await jump("45", "45:1");
-    await page.keyboard.press("Control+p");
+    await page.keyboard.press("Control+Shift+p");
     const palette = page.getByRole("combobox", { name: "Type a command" });
     await palette.fill("Go to Line");
     await palette.press("Enter");

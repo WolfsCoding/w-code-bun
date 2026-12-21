@@ -248,3 +248,53 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
     display: none;
   }
 }
+/* Go to File rows, measured from W Code's quick input at 1550x824. */
+.wc-files .wc-results:not(:empty) {
+  padding: 8px;
+}
+.wc-files .wc-results [role="option"].wc-pick-row {
+  justify-content: flex-start;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px 0 16px;
+  border-radius: 6px;
+  font-size: 13px;
+  line-height: 28px;
+}
+.wc-pick-row .clip {
+  flex: 1;
+  min-width: 0;
+}
+.wc-pick-row small {
+  margin-left: 0.5em;
+  font-size: 0.9em;
+  opacity: 0.7;
+}
+.wc-pick-row mark {
+  background: none;
+  color: #75aaff;
+  font-weight: 600;
+}
+.workbench[data-theme="light"] .wc-pick-row mark {
+  color: #0066bf;
+}
+.wc-files .wc-pick-row .wc-pick-section {
+  flex: none;
+  opacity: 1;
+  color: var(--muted);
+}
+.wc-pick-row[aria-selected="true"] .wc-pick-section {
+  color: var(--fg);
+}
+.workbench .wc-pick-row button {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 2px;
+  border-radius: 4px;
+  color: var(--fg);
+}
+.workbench .wc-pick-row button svg {
+  width: 16px;
+  height: 16px;
+}

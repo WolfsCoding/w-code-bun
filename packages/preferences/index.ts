@@ -2,7 +2,8 @@ import type { Thread, Theme } from "../protocol";
 
 export const commands = {
   settings: ["Open settings", "Ctrl+,"],
-  palette: ["Command palette", "Ctrl+P"],
+  palette: ["Command palette", "Ctrl+Shift+P"],
+  quickOpen: ["Go to file", "Ctrl+P"],
   newThread: ["New thread", "Ctrl+N"],
   sidebar: ["Toggle thread sidebar", "Ctrl+B"],
   save: ["Save file", "Ctrl+S"],

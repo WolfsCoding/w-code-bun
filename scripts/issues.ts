@@ -252,7 +252,7 @@ try {
   await page.reload();
   await page.locator(".workbench").waitFor();
   mode = "auth";
-  await page.keyboard.press("Control+p");
+  await page.keyboard.press("Control+Shift+p");
   const command = page.getByRole("combobox", { name: "Type a command" });
   await command.fill("Issues");
   await page.getByRole("option", { name: "Issues", exact: true, selected: true }).waitFor();

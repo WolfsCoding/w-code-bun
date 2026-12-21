@@ -54,7 +54,7 @@ try {
   await search.waitFor();
   await page.keyboard.press("Escape");
   await page.locator("dialog.worktrees").waitFor({ state: "detached" });
-  await page.keyboard.press("Control+p");
+  await page.keyboard.press("Control+Shift+p");
   await page.getByText("Manage Worktrees", { exact: false }).first().click();
   await page.locator(".wt-new").click();
   assert.equal(await copy.isChecked(), false);

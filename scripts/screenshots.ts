@@ -137,7 +137,7 @@ try {
         await document.fonts.ready;
         await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       });
-      await page.keyboard.press("Control+p");
+      await page.keyboard.press("Control+Shift+p");
       const palette = page.getByRole("combobox");
       await palette.waitFor();
       await page.keyboard.press("Escape");

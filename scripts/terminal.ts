@@ -173,7 +173,7 @@ export async function verifyTerminal(page: Page, shots?: string) {
   await output("Microsoft Windows");
   await title("Hide Terminal").click();
   await terminal.waitFor({ state: "hidden" });
-  await press("Control+p");
+  await press("Control+Shift+p");
   await page.getByRole("combobox", { name: "Type a command" }).fill("Toggle Thread Terminal");
   await press("Enter");
   await input.waitFor();

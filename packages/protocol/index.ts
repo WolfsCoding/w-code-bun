@@ -255,6 +255,7 @@ export type Methods = IssueMethods & {
   list: (path: string) => Entry[];
   explore: (path: string) => ExplorerEntry[];
   findPaths: (query: string) => { entries: ExplorerEntry[]; truncated: boolean };
+  files: () => { paths: string[]; truncated: boolean };
   changeEntry: (operation: ExplorerOperation) => boolean;
   revealEntry: (path: string) => boolean;
   read: (path: string) => { text: string; version: string };

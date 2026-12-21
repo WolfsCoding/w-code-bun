@@ -59,6 +59,7 @@ import {
   type NavigationTools,
 } from "./navigation/commands";
 import { useProjects } from "./navigation/projects";
+import { fileDialog } from "./navigation/fileDialog";
 import { TurnReview, SaveConflict, type Conflict } from "./Review";
 import { PullRequests } from "./pulls";
 import type { PullLink, PullRef } from "../../packages/pulls/model";
@@ -662,6 +663,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     toggleRight,
     create: () => create(),
     goToLine: reviewLine,
+    goToFile,
     editor:
       file && !review
         ? { save, close: () => closeTab(active, t.activeGroup ?? "main"), run: runEditorAction }
@@ -670,7 +672,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       show({ title: "Keyboard shortcuts", items: menuActions.filter((action) => action[2]) }),
   });
   const menuActions = menus.flatMap((menu) => menu.groups.flat());
-  function commands() {
+  function goToFile() {
+    const recent = [...new Set(groupsOf(t).flatMap((group) => group.tabs))];
+    show(fileDialog({ recent, open, commands }));
+  }
+  function commands(value = "") {
     const items: Action[] = menuActions
       .filter(([, run]) => run !== commands)
       .map(([label, run, hint]) => [label === "New Thread" ? "New thread" : label, run, hint]);
@@ -710,13 +716,19 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       if (!thread.settled) items.push([thread.title, () => select(thread.id), "Thread"]);
     if (file && !review)
       items.push(["Reload from disk" + (dirty(active) ? " and discard edits" : ""), reload]);
-    show({ title: "Type a command", items });
+    show({ title: "Type a command", items, value });
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
       if (settings.open || e.defaultPrevented || worktreesOpen || document.querySelector("dialog:modal"))
         return;
       if (terminal.closing || (!dialog && terminal.keys(e))) return;
+      if (e.key === "F1" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        commands();
+        return;
+      }
       if (e.isComposing || (!e.ctrlKey && !e.metaKey)) return;
       const rawKey = e.key.toLowerCase();
       // The editor owns indentation and the Ctrl+K, Ctrl+I quick-info chord.
@@ -751,6 +763,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       if (!key) return;
       const shortcuts: Record<CommandId, () => void> = {
         palette: commands,
+        quickOpen: goToFile,
         sidebar: () => sidebar(!left),
         newThread: () => create(),
         save,
@@ -880,9 +893,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 <FilePlus2 />
                 New file
               </button>
-              <button onClick={commands}>
+              <button onClick={() => commands()}>
                 <Command />
-                Commands<kbd>Ctrl P</kbd>
+                Commands<kbd>Ctrl Shift P</kbd>
               </button>
               <button onClick={() => view("Threads")}>
                 <SquarePen />

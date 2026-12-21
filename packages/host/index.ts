@@ -200,6 +200,7 @@ export function startHost(options: HostOptions) {
     list: (path) => workspace.list(path),
     explore: (path) => workspace.explore(path),
     findPaths: (query) => workspace.findPaths(query),
+    files: () => workspace.files(),
     changeEntry: (operation) => workspace.changeEntry(operation),
     async revealEntry(path) {
       if (!options.revealEntry) throw Error("Reveal is only available on desktop");

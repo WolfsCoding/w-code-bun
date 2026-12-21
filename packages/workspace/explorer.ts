@@ -45,6 +45,23 @@ export async function findPaths(root: string, list: (path: string) => Promise<En
   return { entries, truncated: false };
 }
 
+export async function listFiles(root: string, list: (path: string) => Promise<Entry[]>, limit = 10_000) {
+  const paths: string[] = [];
+  const queue = [""];
+  for (let index = 0; index < queue.length;) {
+    const batch = queue.slice(index, index + 16);
+    index += batch.length;
+    const batches = await Promise.all(batch.map((p) => (p ? list(p).catch(() => []) : list(p))));
+    for (const entry of await explorerEntries(root, batches.flat())) {
+      if (entry.ignored) continue;
+      if (entry.directory) queue.push(entry.path);
+      else if (paths.length === limit) return { paths, truncated: true };
+      else paths.push(entry.path);
+    }
+  }
+  return { paths, truncated: false };
+}
+
 // All paths go through Workspace's component checks, even the destination of a move.
 // No async gap between checking the source and mutating it within this host.
 export function changeEntry(op: ExplorerOperation, target: (path: string) => string) {
