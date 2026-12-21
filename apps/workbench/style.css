@@ -194,42 +194,6 @@ h4 {
   background: var(--active);
   color: var(--fg);
 }
-.wc-titlebar {
-  flex: none;
-  padding: 0 10px 0 9px;
-  height: 44px;
-  gap: 5px;
-  font:
-    13px "Segoe UI",
-    sans-serif;
-  color: var(--fg);
-}
-.wc-titlebar .brand {
-  width: 22px;
-  filter: grayscale(1);
-  margin-right: 8px;
-}
-.wc-titlebar .wc-window-controls {
-  margin-right: -10px;
-  margin-left: 10px;
-}
-.workbench .wc-window-controls button {
-  border-radius: 0;
-  height: 44px;
-  width: 46px;
-}
-.wc-window-controls .lucide {
-  width: 13px !important;
-  height: 13px !important;
-}
-.workbench .wc-window-controls [data-window-action="close"]:hover {
-  background-color: #c42b1c !important;
-  color: white !important;
-}
-html:not(.wc-maximized) .workbench [data-window-action="restore"],
-html.wc-maximized .workbench [data-window-action="maximize"] {
-  display: none;
-}
 main {
   align-items: stretch;
   padding: 0 4px;
@@ -408,37 +372,7 @@ main {
   max-width: 46vw;
   min-width: 290px;
 }
-.rail {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-items: center;
-  color: var(--muted);
-  background: var(--bg);
-  width: 40px;
-  padding-left: 8px;
-  padding-top: 1px;
-  flex: none;
-}
-.rail button {
-  width: 32px;
-  height: 32px;
-}
-.workbench .rail svg {
-  width: 19px;
-  height: 19px;
-  stroke-width: 1.45;
-}
-.rail button:nth-last-child(2) {
-  margin-top: auto;
-}
-.rail button.selected {
-  background: var(--active);
-  color: var(--fg);
-}
-.workbench[data-theme="midnight"] .rail button.selected {
-  background: #47494d;
-}
+
 .chat-head,
 .panel-title {
   min-height: 33px;
@@ -673,9 +607,6 @@ main {
   font-weight: 550;
   height: 38px;
 }
-.project-name {
-  max-width: 22vw;
-}
 .panel-view:not([hidden]) {
   display: flex;
   flex-direction: column;
@@ -829,15 +760,6 @@ footer {
     max-width: calc(100% - 48px);
     width: 100% !important;
     z-index: 8;
-  }
-  .wc-titlebar > button:nth-child(3) {
-    display: none !important;
-  }
-  .wc-window-controls button {
-    width: 30px !important;
-  }
-  .wc-titlebar {
-    gap: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {

@@ -102,6 +102,7 @@ export type ExplorerOperation =
   | { kind: "rename"; path: string; to: string; directory: boolean }
   | { kind: "delete"; path: string; directory: boolean };
 export type Match = { path: string; line: number; text: string };
+export type RecentProject = { root: string; name: string; count: number };
 export type Worktree = {
   path: string;
   branch: string;
@@ -120,6 +121,7 @@ export type Info = {
   worktrees?: boolean;
   terminalProfiles?: import("./terminal").TerminalProfile[];
   preferences?: StoredPreferences;
+  newThread?: boolean;
   root: string;
   name: string;
   providers: Record<Provider, boolean>;
@@ -159,6 +161,8 @@ export type Methods = IssueMethods & {
     action: import("../connect/types").ConnectAction,
   ) => import("../connect/types").ConnectSnapshot;
   preferences: (...args: [] | [scope: Scope, patch: PreferencePatch]) => StoredPreferences;
+  recentProjects: () => RecentProject[];
+  openRecent: (root: string, newThread: boolean) => boolean;
   init: () => Info;
   models: (provider: Provider) => import("../agents/catalog").Model[];
   persist: (state: State) => boolean;

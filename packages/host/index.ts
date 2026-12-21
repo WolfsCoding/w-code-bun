@@ -9,6 +9,7 @@ import { resolveWorktree, worktrees } from "../workspace/worktrees";
 import { issueMethods } from "../issues";
 import { terminalServer, profiles } from "./terminal";
 import { preferenceStore } from "./preferences";
+import { projectNavigation } from "./projectNavigation";
 import { availableProviders, runAgent } from "../agents";
 import type { Job, Methods, State, WireEvent } from "../protocol";
 import { history } from "./history";
@@ -27,6 +28,8 @@ export type HostOptions = {
   windows?: boolean;
   revealEntry?: (absolutePath: string) => void;
   stateKey?: string;
+  openRecent?: (folder: string, newThread: boolean) => void;
+  newThread?: boolean;
   open?: (...args: Parameters<Methods["open"]>) => Promise<boolean>;
   openWorktree?: (path: string) => { url?: string };
   run?: typeof runAgent;
@@ -63,6 +66,7 @@ export function startHost(options: HostOptions) {
       activity: () => jobs.size,
     });
   const token = crypto.randomUUID();
+  let newThread = options.newThread;
   const catalog = new Map<string, ReturnType<typeof discoverModels>>();
   const terminals = terminalServer(root, token);
   const methods: {
@@ -85,9 +89,13 @@ export function startHost(options: HostOptions) {
         );
       return catalog.get(provider)!;
     },
+    ...projectNavigation(db, root, stateKey === root ? options.openRecent : undefined),
     async init() {
+      const startThread = newThread;
+      newThread = false;
       return {
         preferences: preferences.read(),
+        newThread: startThread,
         root,
         name: basename(root) || root,
         providers: await availableProviders(),

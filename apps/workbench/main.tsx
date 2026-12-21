@@ -2,26 +2,14 @@ import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
 import { TerminalButton, TerminalPanel, useTerminal } from "./terminal";
 import { createRoot } from "react-dom/client";
 import {
-  Menu,
-  Layers,
-  ChevronDown,
-  MessagesSquare,
   Search,
-  Folder,
   GitBranch,
   GitFork,
-  Blocks,
-  Cloud,
-  Settings,
-  Minus,
-  Square,
-  Copy,
   X,
   FolderOpen,
   Command,
   FilePlus2,
   Files,
-  PanelLeft,
   SquarePen,
 } from "lucide-react";
 import { EditorGroups } from "./editorGroups";
@@ -52,16 +40,17 @@ import {
   type Command as CommandId,
 } from "../../packages/preferences";
 
+import { ActivityRail, Titlebar } from "./navigation";
+import {
+  navigationMenus,
+  projectUsage,
+  useThreadHistory,
+  type NavigationTools,
+} from "./navigation/commands";
+import { useProjects } from "./navigation/projects";
+
 type BufferState = { text: string; saved: string; version: string };
-const rail = [
-  ["Threads", MessagesSquare],
-  ["Explorer", Folder],
-  ["Search", Search],
-  ["Source Control", GitBranch],
-  ["Extensions", Blocks],
-  ["W Connect", Cloud],
-  ["Settings", Settings],
-] as const;
+
 
 function Workbench({ info: initialInfo }: { info: Info }) {
   const [providers, detected] = useState(initialInfo.providers);
@@ -476,19 +465,63 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       ],
     });
   }
-  const chooseProject = () =>
+  const fullChat = right && panel === "Threads" && !t.tabs.length;
+  const projects = useProjects({
+    info,
+    threads: state.threads,
+    create: () => create(),
+    explore: () => view("Explorer"),
+    show,
+    report,
+  });
+  const { chooseProject } = projects;
+  const history = useThreadHistory(state.threads, t.id, select);
+  const tools: NavigationTools = {
+    terminal: terminal.profiles.length ? {run:terminal.toggle, active:terminal.drawer.open} : undefined,
+    connect: () => view("W Connect"),
+    usage: {
+      run: () =>
+        show({ title: "Provider usage in " + info.name, items: projectUsage(state.threads, select) }),
+    },
+  };
+  const toggleLeft = () => sidebar(!left);
+  const toggleRight = () => rightPane(!right);
+  useEffect(() => {
+    if (info.newThread && info.state) create();
+  }, []);
+  const switchThread = () =>
     show({
-      title: "Projects",
-      items: [
-        [info.root, () => view("Explorer"), "Current"],
-        ...(info.desktop
-          ? [["Open folder…", () => call("open", "workspace").catch(report), "New window"] as Action]
-          : []),
-      ],
+      title: "Switch thread",
+      items: state.threads
+        .filter((thread) => !thread.settled)
+        .map((thread) => [
+          thread.title,
+          () => select(thread.id),
+          thread.id === t.id ? "Current" : info.name,
+        ]),
     });
+  const menus = navigationMenus({
+    projects,
+    tools,
+    view,
+    history,
+    newFile,
+    commands,
+    threadMenu,
+    switchThread,
+    toggleLeft,
+    toggleRight,
+    create: () => create(),
+    editor: file ? { save, close: () => closeTab(active,t.activeGroup ?? "main"), run: runEditorAction } : undefined,
+    shortcuts: () =>
+      show({ title: "Keyboard shortcuts", items: menuActions.filter((action) => action[2]) }),
+  });
+  const menuActions = menus.flatMap((menu) => menu.groups.flat());
   function commands() {
-    const items: Action[] = [
-      ["New thread", () => create(), hint("newThread")],
+    const items: Action[] = menuActions
+      .filter(([, run]) => run !== commands)
+      .map(([label, run, hint]) => [label === "New Thread" ? "New thread" : label, run, hint]);
+    items.push(
       [
         "Find Thread",
         () => {
@@ -498,28 +531,22 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           );
         },
       ],
-      ["New file", newFile],
-      ["Open project", chooseProject],
-      ["Toggle thread sidebar", () => sidebar(!left), hint("sidebar")],
-      ["Thread actions", threadMenu],
       ["Replace in files", () => view("Search", true), "Ctrl+Shift+H"],
       ["Issues", () => view("Issues")],
-      ...(terminal.profiles.length ? [["Terminal", terminal.toggle, "Ctrl+J"] as Action] : []),
-      ...rail.map(
-        ([p]) => [p, () => view(p), p === "Settings" ? hint("settings") : undefined] as Action,
-      ),
-    ];
+    );
     if (hasWorktrees) items.push(["Manage Worktrees", () => showWorktrees(true), "Ctrl+Shift+L"]);
-    if (file)
-      items.push(
-        ["Save file", save, hint("save")],
-        ["Find in file", () => runEditorAction("actions.find"), "Ctrl+F"],
-        ["Go to line", () => runEditorAction("editor.action.gotoLine"), "Ctrl+G"],
-        ["Reload from disk" + (dirty(active) ? " and discard edits" : ""), reload],
-      );
     for (const ext of available(state))
       if (state.installed.includes(ext.id))
         items.push(["command" in ext ? ext.command : ext.name, () => activate(ext), "Extension"]);
+    for (const project of projects.scoped ? [projects.current] : projects.projects)
+      items.push([
+        project.name,
+        () => projects.open(project),
+        project.root === info.root ? "Current project" : "Project",
+      ]);
+    for (const thread of state.threads)
+      if (!thread.settled) items.push([thread.title, () => select(thread.id), "Thread"]);
+    if (file) items.push(["Reload from disk" + (dirty(active) ? " and discard edits" : ""), reload]);
     show({ title: "Type a command", items });
   }
   useEffect(() => {
@@ -567,6 +594,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         e.preventDefault();
         e.stopPropagation();
         shortcuts[id]();
+      } else if (!e.altKey) {
+        const run = e.shiftKey ? ({p:commands,o:()=>create()} as Record<string,()=>void>)[rawKey] :
+          ({k:commands,o:chooseProject, "[":history.back, "]":history.forward, u:tools.usage?.run} as Record<string,(()=>void)|undefined>)[rawKey];
+        if (run) { e.preventDefault(); e.stopPropagation();run(); }
       }
     }
     window.addEventListener("keydown", keys, true);
@@ -598,41 +629,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       data-wrap-diff={preferences.wrapDiff}
       style={{ "--chat-font-size": preferences.chatFontSize + "px" } as React.CSSProperties}
     >
-      <header className="wc-titlebar row">
-        <img className="brand" src="/mark.svg" alt="W Code" />
-        <button title="Menu" onClick={commands}>
-          <Menu />
-        </button>
-        <button onClick={chooseProject} title={info.root}>
-          <Layers />
-          <span className="clip project-name">{info.name}</span>
-          <ChevronDown />
-        </button>
-        <span className="fill" />
-        <button onClick={() => create()}>
-          <MessagesSquare />
-          New Thread
-        </button>
-        <button title="Search project" onClick={() => view("Search")}>
-          <Search />
-        </button>
-        {info.windows && (
-          <div className="wc-window-controls row">
-            <button data-window-action="minimize" title="Minimize">
-              <Minus />
-            </button>
-            <button data-window-action="maximize" title="Maximize">
-              <Square />
-            </button>
-            <button data-window-action="restore" title="Restore">
-              <Copy />
-            </button>
-            <button data-window-action="close" title="Close">
-              <X />
-            </button>
-          </div>
-        )}
-      </header>
+      <Titlebar windows={info.windows} {...{ menus, projects }} sidebarWidth={widths[0]} />
       <main className={terminal.drawer.open ? "fill term-layout" : "fill"}>
         <div className="sidebar-host" hidden={!left} style={{ width: widths[0] }}>
           <Sidebar
@@ -651,7 +648,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         {panel === "Issues" && (
           <IssuesPage {...{ state, change, select, issue, selectIssue }} close={() => view("Threads")} />
         )}
-        {panel !== "Issues" && (
+        {!fullChat && panel !== "Issues" && (
           <EditorGroups
             review={
               review && (
@@ -690,8 +687,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         )}
         {right && panel !== "Issues" && (
           <>
-            {divider(1)}
-            <aside className="pane right" style={{ width: widths[1] }}>
+            {!fullChat && divider(1)}
+            <aside className="pane right" style={fullChat ? {flex:1} : { width: widths[1] }}>
               {panel === "Threads" ? (
                 <Chat
                   key={t.id}
@@ -725,23 +722,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           </>
         )}
         <TerminalPanel terminal={terminal} theme={state.theme} />
-        <div className="rail">
-          {rail.map(([name, Icon]) => (
-            <Fragment key={name}>
-              {name === "Settings" && <TerminalButton terminal={terminal} />}
-              <button
-                title={name}
-                className={right && panel === name ? "selected" : ""}
-                onClick={() => (panel === name && right ? rightPane(false) : view(name))}
-              >
-                <Icon />
-              </button>
-            </Fragment>
-          ))}
-          <button title="Toggle thread sidebar" onClick={() => sidebar(!left)}>
-            <PanelLeft />
-          </button>
-        </div>
+        <ActivityRail
+          panel={right ? panel : null}
+          tools={tools}
+          toggle={(name) => (panel === name && right ? rightPane(false) : view(name))}
+        />
       </main>
       <footer className="row">
         <button title={info.root} onClick={() => view("Explorer")}>
