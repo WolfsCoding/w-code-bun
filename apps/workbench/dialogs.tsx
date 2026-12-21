@@ -118,7 +118,12 @@ export function ConfirmDialog({ dialog: d, close }: Close & { dialog: Confirmati
   const descriptionId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const focusConfirm = !d.destructive && d.initialFocus === "confirm";
+  // When the confirmation discards work, promote the safe alternative (e.g. save).
+  // Without an alternative the cancel button keeps initial focus.
+  const confirm: Action = [d.confirmLabel, d.onConfirm];
+  const primary = d.destructive ? d.secondary : confirm;
+  const alternative = d.destructive ? confirm : d.secondary;
+  const focusPrimary = d.destructive ? d.initialFocus !== "cancel" : d.initialFocus === "confirm";
   async function choose(action: () => unknown) {
     if (busy) return;
     try {
@@ -152,20 +157,27 @@ export function ConfirmDialog({ dialog: d, close }: Close & { dialog: Confirmati
         <button type="button" aria-disabled={busy} onClick={() => !busy && close()}>
           {d.cancelLabel ?? "Cancel"}
         </button>
-        {d.secondary && (
-          <button type="button" aria-disabled={busy} onClick={() => choose(d.secondary![1])}>
-            {d.secondary[0]}
+        {alternative && (
+          <button
+            type="button"
+            aria-disabled={busy}
+            className={d.destructive && !primary ? "wc-danger" : undefined}
+            onClick={() => choose(alternative[1])}
+          >
+            {alternative[0]}
           </button>
         )}
-        <button
-          type="button"
-          aria-disabled={busy}
-          className={d.destructive ? "wc-danger" : "wc-primary"}
-          data-initial-focus={focusConfirm || undefined}
-          onClick={() => choose(d.onConfirm)}
-        >
-          {d.confirmLabel}
-        </button>
+        {primary && (
+          <button
+            type="button"
+            aria-disabled={busy}
+            className="wc-primary"
+            data-initial-focus={focusPrimary || undefined}
+            onClick={() => choose(primary[1])}
+          >
+            {primary[0]}
+          </button>
+        )}
       </div>
     </Modal>
   );

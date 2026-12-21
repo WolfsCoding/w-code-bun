@@ -110,6 +110,8 @@ try {
   const dirty = page.locator(".dot");
   const alert = page.getByRole("alertdialog");
   const keep = alert.getByText("Keep editing");
+  const save = alert.getByRole("button", { name: "Save and close" });
+  const discard = alert.getByRole("button", { name: "Discard edits" });
   const edit = async () => {
     await page.locator(".we-input").first().click();
     await press("Control+Home");
@@ -118,10 +120,13 @@ try {
   };
   await edit();
   await closeTab.click();
-  await focused(keep);
+  await focused(save);
+  assert.equal(await alert.locator(".wc-primary").innerText(), "Save and close");
   await shot("confirmation");
   await press("Shift+Tab");
-  await focused(alert.getByText("Discard edits"));
+  await focused(discard);
+  await press("Tab");
+  await focused(save);
   await press("Tab");
   await focused(keep);
   await press("Control+s");
@@ -131,8 +136,12 @@ try {
   await press("Escape");
   await focused(closeTab);
   await dirty.waitFor();
-  await closeTab.click();
   await press("Enter");
+  await focused(save);
+  await press("Tab");
+  await focused(keep);
+  await press("Enter");
+  await alert.waitFor({ state: "detached" });
   await dirty.waitFor();
   await press("Control+p");
   await input.fill("reload from disk");
@@ -153,16 +162,25 @@ try {
     },
     { times: 1 },
   );
-  await alert.getByText("Save and close").click();
+  await focused(save);
+  await press("Enter");
   await alert.locator('[aria-busy="true"]').waitFor();
   await press("Escape");
-  await alert.getByText("Discard edits").press("Enter");
+  await discard.press("Enter");
   await dirty.waitFor();
   failure.resolve();
   await alert.getByRole("alert").filter({ hasText: "Fixture save conflict" }).waitFor();
-  await alert.getByText("Save and close").click();
+  await save.click();
   await closeTab.waitFor({ state: "detached" });
   assert((await Bun.file(join(project.root, "src/search.ts")).text()).startsWith("// fixture edit"));
+  // Exercise an uninterrupted keyboard save through the actual editor and host.
+  const nextTab = title("Close project.ts");
+  await edit();
+  await nextTab.press("Enter");
+  await focused(save);
+  await press("Enter");
+  await nextTab.waitFor({ state: "detached" });
+  assert((await Bun.file(join(project.root, "src/project.ts")).text()).startsWith("// fixture edit"));
   assert.deepEqual(errors, []);
   console.log(
     "Dialog integration passed: palette, menus, focus, dismissal, shortcut isolation, reload and save.",
