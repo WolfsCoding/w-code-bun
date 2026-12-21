@@ -88,10 +88,10 @@ body,
   --button-hover: #2b7da3;
   --hover: #ffffff14;
 }
-.workbench *:not(.monaco-editor *) {
+.workbench * {
   box-sizing: border-box;
 }
-:where(.workbench :is(button, textarea, input, select):not(.monaco-editor *)) {
+:where(.workbench :is(button, textarea, input, select)) {
   color: inherit;
   font: inherit;
   letter-spacing: inherit;
@@ -99,7 +99,7 @@ body,
   border: none;
   outline: none;
 }
-:where(.workbench button:not(.monaco-editor *)) {
+:where(.workbench button) {
   display: flex;
   justify-content: center;
   align-items: center;
@@ -113,11 +113,11 @@ body,
     background 0.12s,
     color 0.12s;
 }
-:where(.workbench button:not(.monaco-editor *)):not(:disabled):hover {
+:where(.workbench button):not(:disabled):hover {
   background-color: var(--hover);
   color: var(--fg);
 }
-.workbench button:focus-visible:not(.monaco-editor *) {
+.workbench button:focus-visible {
   outline: 1px solid var(--blue);
   outline-offset: -1px;
 }

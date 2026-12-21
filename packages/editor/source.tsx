@@ -1,0 +1,149 @@
+import { memo, useMemo } from "react";
+import { head, lineAt, type Selection } from "./model";
+import { syntax, type Token } from "./syntax";
+
+// Merge syntax runs and search ranges without splitting the text input or its selection.
+function runs(
+  text: string,
+  start: number,
+  end: number,
+  tokens: Token[],
+  matches: Selection[],
+  current: number,
+  pair: number[],
+  word?: Token,
+) {
+  const nodes = [];
+  let ti = 0,
+    mi = 0,
+    high = matches.length;
+  while (mi < high) {
+    const mid = (mi + high) >>> 1;
+    if (matches[mid].end <= start) mi = mid + 1;
+    else high = mid;
+  }
+  for (let at = start; at < end;) {
+    const token = tokens[ti],
+      match = matches[mi];
+    const stop = Math.min(
+      end,
+      token ? (token.start > at ? token.start : token.end) : end,
+      match ? (match.start > at ? match.start : match.end) : end,
+    );
+    let kind = token && token.start <= at ? "we-" + token.kind : "";
+    if (match && match.start <= at) kind += mi === current ? " we-hit we-current" : " we-hit";
+    if (word && token?.start === word.start) kind += " we-word";
+    if (pair.includes(at)) kind += " we-pair";
+    const content = text.slice(at, stop);
+    nodes.push(
+      kind ? (
+        <span key={at} className={kind}>
+          {content}
+        </span>
+      ) : (
+        content
+      ),
+    );
+    if (stop === token?.end) ti++;
+    if (stop === match?.end) mi++;
+    at = stop;
+  }
+  return nodes;
+}
+
+export const Source = memo(function Source({
+  text,
+  path,
+  starts,
+  selection,
+  top,
+  left,
+  height,
+  width,
+  wrap,
+  lineHeight,
+  tabSize,
+  matches,
+  index,
+  selectLine,
+}: {
+  text: string;
+  path: string;
+  starts: number[];
+  selection: Selection;
+  top: number;
+  left: number;
+  height: number;
+  width: number;
+  wrap: boolean;
+  lineHeight: number;
+  tabSize: number;
+  matches: Selection[];
+  index: number;
+  selectLine: (line: number, extend: boolean) => void;
+}) {
+  const { rows, pairs } = useMemo(() => syntax(text, path, starts), [text, path, starts]);
+  const pos = head(selection);
+  const active = lineAt(starts, pos);
+  const bracket = pairs.has(pos) ? pos : pos - 1;
+  const word = rows[active]?.find(
+    (t) =>
+      t.start <= pos &&
+      pos <= t.end &&
+      ["flow", "identifier", "variable", "function", "named", "keyword", "type"].includes(t.kind),
+  );
+  const pair =
+    selection.start === selection.end && pairs.has(bracket) ? [bracket, pairs.get(bracket)!] : [];
+  const from = wrap ? 0 : Math.max(0, Math.floor(top / lineHeight) - 4);
+  const to = wrap ? starts.length : Math.min(starts.length, Math.ceil((top + height) / lineHeight) + 4);
+  const lines = [];
+  for (let i = from; i < to; i++) {
+    const start = starts[i],
+      end = (starts[i + 1] ?? text.length + 1) - 1;
+    const indent =
+      text
+        .slice(start, end)
+        .match(/^[\t ]+/)?.[0]
+        .replaceAll("\t", " ".repeat(tabSize)).length ?? 0;
+    lines.push(
+      <div key={i} data-row={i} className={i === active ? "we-row we-active" : "we-row"}>
+        <div
+          className="we-number"
+          onMouseDown={(e) => {
+            e.preventDefault();
+            selectLine(i, e.shiftKey);
+          }}
+        >
+          {i + 1}
+        </div>
+        <div className="we-code" style={{ left: -left }}>
+          {indent >= tabSize && (
+            <div
+              className="we-guides"
+              style={{ width: Math.floor(indent / tabSize) * tabSize + "ch" }}
+            />
+          )}
+          {runs(
+            text,
+            start,
+            end,
+            rows[i] ?? [],
+            matches,
+            index,
+            pair,
+            selection.start === selection.end ? word : undefined,
+          )}
+        </div>
+      </div>,
+    );
+  }
+  return (
+    <div
+      aria-hidden="true"
+      className="we-source"
+      style={{ width, transform: "translateY(" + (from * lineHeight - top) + "px)" }}
+    >
+      {lines}
+    </div>
+  );
+});

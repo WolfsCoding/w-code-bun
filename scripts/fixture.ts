@@ -78,7 +78,7 @@ export async function fixture() {
     current: t.id,
     installed: [],
     theme: "midnight",
-    fontSize: 15,
+    fontSize: 13,
     wordWrap: false,
   };
   const database = join(profile, "state.sqlite");
