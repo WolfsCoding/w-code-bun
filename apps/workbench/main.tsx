@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
 import { TerminalButton, TerminalPanel, useTerminal } from "./terminal";
 import { createRoot } from "react-dom/client";
 import {
@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { EditorGroups } from "./editorGroups";
 import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/groups";
-import { runEditorAction, closeFile, revealLine, detectIndentation } from "../../packages/editor";
+import { runEditorAction, closeFile, revealLine, getEditorIndentation } from "../../packages/editor";
 import { available, type Extension } from "../../packages/extensions";
 import type { Info, Thread, State, Repo } from "../../packages/protocol";
 import { initial, createThread, language, nameOf, type Panel } from "./state";
@@ -96,7 +96,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const terminal = useTerminal(info, t.id);
   const active = t.active;
   const file = Object.hasOwn(buffers, active) ? buffers[active] : undefined;
-  const indentation = useMemo(() => detectIndentation(file?.text ?? "").label, [file?.text]);
+  const indentation = getEditorIndentation(active, file?.text ?? "").label;
   const dirty = (path: string) => buffers[path]?.text !== buffers[path]?.saved;
   const requestedLine = useRef<{ path: string; line: number; column?: number; length?: number } | null>(
     null,
@@ -855,9 +855,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         {file && (
           <>
             <button onClick={() => runEditorAction("editor.action.gotoLine")}>{position}</button>
-            <span>{indentation}</span>
             <span>{file.text.includes("\r\n") ? "CRLF" : "LF"}</span>
             <span>UTF-8</span>
+            <span>{indentation}</span>
             <span>{"{} " + language(active)}</span>
           </>
         )}
