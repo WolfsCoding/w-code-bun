@@ -4,6 +4,7 @@ import { join, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import { mkdirSync, realpathSync } from "node:fs";
 import { startHost, assetPath } from "../../packages/host";
+import { watchFrontend } from "./frontendReload";
 
 const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");
 mkdirSync(profile, { recursive: true, mode: 0o700 });
@@ -28,6 +29,13 @@ function openWindow(folder: string, assets = bundled) {
     stateKey: assets === bundled ? root : key,
     windows: chrome,
     database: join(profile, "state.sqlite"),
+    openWorktree:
+      assets === bundled
+        ? (path) => {
+            openWindow(path);
+            return {};
+          }
+        : undefined,
     async open(target) {
       if (target === "builtin") {
         openWindow(root);
@@ -53,7 +61,8 @@ function openWindow(folder: string, assets = bundled) {
         message: "Trust this frontend with your project?",
         detail:
           dir +
-          "\nIt can read and write files and run local coding agents. Only open a build you trust.",
+          "\nThis build and future rebuilds can read and write files and run local coding agents. " +
+          "The window reloads when index.html changes. Only open a build you trust.",
         buttons: ["Cancel", "Trust and open"],
         defaultId: 0,
         cancelId: 0,
@@ -74,8 +83,13 @@ function openWindow(folder: string, assets = bundled) {
     url: host.url,
   });
   views.set(key, win);
+  const stopReload =
+    assets !== bundled
+      ? watchFrontend(assets, () => win.webview.executeJavascript("location.reload()"))
+      : undefined;
   if (chrome) windows?.installWindowControls(win, host.origin, join(bundled, "code.ico"));
   win.on("close", () => {
+    stopReload?.();
     views.delete(key);
     host.close();
   });
