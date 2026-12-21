@@ -46,14 +46,14 @@ export function lineChanges(left: string | null, right: string | null): [Span[],
     }
   }
   // A contiguous rewrite can exceed the edit budget even for a small file.
-  // If the interiors share no line, their common edges are the full alignment.
+  // Trim the common edges before considering the cost of the rewrite.
   let start = 0,
     end = 0;
   const overlap = Math.min(a.length, b.length);
   while (start < overlap && a[start] === b[start]) start++;
   while (start + end < overlap && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
   const old = new Set(a.slice(start, a.length - end));
-  for (let i = start; i < b.length - end; i++) if (old.has(b[i])) return null;
+  for (let i = start; i < b.length - end; i++) if (old.has(b[i])) return alignRewrite(a, b, start, end);
   function rewrite(lines: string[]) {
     return [
       { text: lines.slice(0, start).join(""), changed: false },
@@ -62,6 +62,38 @@ export function lineChanges(left: string | null, right: string | null): [Span[],
     ].filter((span) => span.text.length);
   }
   return [rewrite(a), rewrite(b)];
+}
+
+// For dense edits Myers needs a long trace. A bounded longest common subsequence
+// table keeps repeated braces and empty lines aligned within a small rewrite.
+function alignRewrite(a: string[], b: string[], start: number, end: number): [Span[], Span[]] | null {
+  const rows = a.length - end - start + 1;
+  const cols = b.length - end - start + 1;
+  if (rows * cols > 1_000_000) return null;
+  const lengths = new Uint16Array(rows * cols);
+  for (let i = 1; i < rows; i++) {
+    for (let j = 1; j < cols; j++) {
+      const cell = i * cols + j;
+      lengths[cell] =
+        a[start + i - 1] === b[start + j - 1]
+          ? lengths[cell - cols - 1] + 1
+          : Math.max(lengths[cell - cols], lengths[cell - 1]);
+    }
+  }
+  const removed = new Set<number>(),
+    added = new Set<number>();
+  let i = rows - 1,
+    j = cols - 1;
+  while (i || j) {
+    const cell = i * cols + j;
+    if (i && lengths[cell] === lengths[cell - cols]) removed.add(start + --i);
+    else if (j && lengths[cell] === lengths[cell - 1]) added.add(start + --j);
+    else {
+      i--;
+      j--;
+    }
+  }
+  return [spans(a, removed), spans(b, added)];
 }
 function spans(lines: string[], edits: Set<number>) {
   const result: Span[] = [];

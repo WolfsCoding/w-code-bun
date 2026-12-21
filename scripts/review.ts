@@ -11,7 +11,18 @@ assert.equal(Bun.spawnSync(["git", "init", "-q"], { cwd: project.root }).exitCod
 const file = join(project.root, "src/search.ts");
 const before = await Bun.file(file).text();
 const large = join(project.root, "src/second.ts");
+const shared = join(project.root, "src/third.ts");
 const context = "// surrounding context\n".repeat(700);
+function rewrite(name: string) {
+  return (
+    context +
+    Array.from({ length: 150 }, (_, i) => `function ${name}${i}() {\n  return "${name}";\n}\n\n`).join(
+      "",
+    ) +
+    context
+  );
+}
+await Bun.write(shared, rewrite("oldValue"));
 await Bun.write(large, context + "// before\n".repeat(600) + context);
 const host = startHost({
   ...project,
@@ -20,6 +31,7 @@ const host = startHost({
     assert.equal(input.access, "workspace-write");
     emit({ type: "status", value: "reasoning" });
     emit({ type: "status", value: "reasoning" });
+    await Bun.write(shared, rewrite("newValue"));
     await Bun.write(
       large,
       context + "// " + "x".repeat(140) + "\n" + "// after\n".repeat(599) + context,
@@ -147,6 +159,15 @@ try {
     Array.from(document.querySelectorAll(".review-comparison pre")).every((p) => p.scrollLeft === 0),
   );
   await capture("large-rewrite");
+  await filePicker.selectOption("src/third.ts");
+  assert.equal(await folds.count(), 2);
+  for (const pane of await comparison.all()) {
+    assert.equal(await pane.locator("mark").count(), 150);
+    assert.ok(!(await pane.locator("mark").allTextContents()).some((text) => text.includes("}")));
+  }
+  await nav.getByTitle("Next change").click();
+  await nav.getByText("1 of 150").waitFor();
+  await capture("repeated-context");
   await filePicker.selectOption("src/search.ts");
   assert.notEqual(await Bun.file(file).text(), before);
   await click("Restore file");

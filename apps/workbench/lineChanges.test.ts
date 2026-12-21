@@ -65,3 +65,26 @@ test("a 600-line replacement keeps the surrounding 1400 lines independently expa
   for (const [i, text] of [old, next].entries())
     expect(changes[i].map((span) => span.text).join("")).toBe(text);
 });
+test("a large refactor aligns repeated closing braces and blank lines", () => {
+  const edge = "// same\n".repeat(700);
+  const source = (prefix: string) =>
+    edge +
+    Array.from(
+      { length: 150 },
+      (_, i) => `function ${prefix}${i}() {\n  return "${prefix}";\n}\n\n`,
+    ).join("") +
+    edge;
+  const before = source("before"),
+    after = source("after");
+  const diff = lineChanges(before, after);
+  expect(diff).not.toBeNull();
+  const rows = alignChanges(diff!);
+  expect(rows.filter((row) => row.hidden)).toHaveLength(2);
+  expect(rows.filter((row) => row.changed)).toHaveLength(150);
+  const expanded = alignChanges(diff!, "all");
+  expect(
+    expanded.filter((row) => !row.changed).every((row) => row.sides[0].text === row.sides[1].text),
+  ).toBe(true);
+  for (const [i, text] of [before, after].entries())
+    expect(expanded.map((row) => row.sides[i].text).join("")).toBe(text);
+});
