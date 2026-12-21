@@ -186,7 +186,7 @@ try {
     assert.equal(await pane.locator("[aria-current=true] .review-lines").textContent(), "2991");
   }
   await capture("scattered");
-  // Simulate a previous attempt that wrote one file before its Undo mark committed.
+  // An external revert predates Restore. It must not be adopted by Undo.
   await Bun.write(shared, rewrite("oldValue"));
   const existing = await Bun.file(shared).stat();
   await filePicker.selectOption("src/utility.ts");
@@ -205,9 +205,10 @@ try {
   await click("Restore all files");
   const confirm = page.getByRole("alertdialog");
   await confirm.getByText(/Remove src\/utility.ts/).waitFor();
+  await confirm.getByText(/Already matches, skip src\/third.ts/).waitFor();
   await capture("restore-checkpoint");
   await confirm.getByRole("button", { name: "Restore all files" }).click();
-  await page.getByText("Restored 5 recorded files").waitFor();
+  await page.getByText("Restored 4 recorded files").waitFor();
   assert.equal(await Bun.file(created).exists(), false);
   assert.equal(await Bun.file(shared).text(), rewrite("oldValue"));
   assert.equal((await Bun.file(shared).stat()).ino, existing.ino);
@@ -221,10 +222,14 @@ try {
   await page.getByRole("combobox").fill("Turn history");
   await page.keyboard.press("Enter");
   await click("Undo all restores");
+  await confirm.waitFor();
+  assert.ok(!(await confirm.innerText()).includes("src/third.ts"));
+  await capture("undo-owned-only");
   await confirm.getByRole("button", { name: "Undo all restores" }).click();
-  await page.getByText("Undid restore for 5 recorded files").waitFor();
+  await page.getByText("Undid restore for 4 recorded files").waitFor();
   assert.equal(await Bun.file(created).text(), "export const active = true;\r\n");
-  assert.equal(await Bun.file(shared).text(), rewrite("newValue"));
+  assert.equal(await Bun.file(shared).text(), rewrite("oldValue"));
+  assert.equal((await Bun.file(shared).stat()).mtimeMs, existing.mtimeMs);
   await filePicker.selectOption("src/utility.ts");
   await click("Restore file");
   await confirm.getByRole("button", { name: "Restore file" }).click();
@@ -265,12 +270,12 @@ try {
   await page.getByRole("combobox").fill("Turn history");
   await page.keyboard.press("Enter");
   await click("Undo restore");
-  await page.getByRole("alertdialog").getByRole("button", { name: "Undo restore" }).click();
   await page.getByRole("alert").filter({ hasText: "Conflict" }).waitFor();
+  assert.equal(await page.getByRole("alertdialog").count(), 0);
   assert.equal(await Bun.file(file).text(), "// Local edit\n" + before);
   assert.deepEqual(errors, []);
   console.log(
-    "Turn review, partial restore retry, undo after reload, guarded overwrite and stale undo passed.",
+    "Turn review, external revert preserved by undo after reload, guarded overwrite and stale undo passed.",
   );
 } finally {
   await browser.close();

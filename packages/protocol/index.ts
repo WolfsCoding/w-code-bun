@@ -202,11 +202,18 @@ export type Methods = IssueMethods & {
   turns: (thread: string) => TurnSummary[];
   turnEvents: (thread: string, turn: string, afterSequence?: number) => TurnEvent[];
   turnChanges: (thread: string, turn: string) => TurnChange[];
+  previewCheckpoint: (
+    thread: string,
+    turn: string,
+    path: string | null,
+    target: "before" | "after",
+  ) => string[];
   restoreCheckpoint: (
     thread: string,
     turn: string,
     path: string | null,
     target: "before" | "after",
+    expected?: string[],
   ) => boolean;
   connect: (
     action: import("../connect/types").ConnectAction,

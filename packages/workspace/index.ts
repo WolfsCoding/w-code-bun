@@ -148,6 +148,10 @@ export class Workspace {
   }
 
   restoreCheckpoint(rows: TurnChange[], target: "before" | "after") {
+    this.planCheckpoint(rows, target).apply();
+  }
+
+  planCheckpoint(rows: TurnChange[], target: "before" | "after") {
     const source = target === "before" ? "after" : "before";
     const inspect = ({ path, createMode }: TurnChange) => {
       const file = this.target(path);
@@ -178,32 +182,37 @@ export class Workspace {
     };
     // No await between preflight and publication. Recheck each path at publication in
     // case an external writer intervened, including during any best-effort rollback.
-    // A previous attempt can reach disk before its SQLite marks commit. Adopt
-    // exact target matches without rewriting them or including them in rollback.
+    // The host tracks ownership independently. A matching file needs no write.
     const pending = rows.filter((row) => {
       const { text } = inspect(row);
       if (text === row[target]) return false;
       if (text !== row[source]) throw Error("Conflict: " + row.path + " changed on disk");
       return true;
     });
-    const applied: TurnChange[] = [];
-    try {
-      for (const row of pending) {
-        publish(row, target);
-        applied.push(row);
-      }
-    } catch (error) {
-      const conflicts: string[] = [];
-      for (const row of applied.reverse()) {
+    const remaining = new Set<string>();
+    return {
+      writes: pending.map((row) => row.path),
+      remaining,
+      apply() {
         try {
-          publish(row, source);
-        } catch {
-          conflicts.push(row.path);
+          for (const row of pending) {
+            publish(row, target);
+            remaining.add(row.path);
+          }
+        } catch (error) {
+          for (const row of pending.slice(0, remaining.size).reverse()) {
+            try {
+              publish(row, source);
+              remaining.delete(row.path);
+            } catch {
+              // Keep the journal intent only for writes we could not reverse.
+            }
+          }
+          if (remaining.size) throw Error("Partial restore. Check " + [...remaining].join(", "));
+          throw error;
         }
-      }
-      if (conflicts.length) throw Error("Partial restore. Check " + conflicts.join(", "));
-      throw error;
-    }
+      },
+    };
   }
 
   searchContents(options: SearchOptions, signal?: AbortSignal) {

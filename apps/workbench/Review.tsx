@@ -281,12 +281,35 @@ export function TurnReview({
       live = false;
     };
   }, [id, thread]);
-  function restore(all: boolean) {
+  const previewRequest = useRef(0);
+  useEffect(
+    () => () => {
+      previewRequest.current++;
+    },
+    [thread, id, path],
+  );
+  async function restore(all: boolean) {
     if (!files || !file) return;
-    const selected = all ? files : [file];
-    const undo = selected.every((f) => restored.has(f.path));
+    const undo = all ? restored.size > 0 : restored.has(path);
+    const selected = (all ? files : [file]).filter((f) => !undo || restored.has(f.path));
     const target = undo ? "after" : "before";
-    const removed = selected.filter((f) => f[target] === null).map((f) => f.path);
+    const request = ++previewRequest.current;
+    setError("");
+    setNotice("");
+    let writes: string[];
+    try {
+      writes = await call("previewCheckpoint", thread, id, all ? null : path, target);
+    } catch (e) {
+      if (request === previewRequest.current) setError(e instanceof Error ? e.message : String(e));
+      return;
+    }
+    if (request !== previewRequest.current) return;
+    const pending = new Set(writes);
+    if (selected.filter((f) => pending.has(f.path)).length !== writes.length) {
+      setError("The restore history changed. Reopen Turn history to review it again.");
+      return;
+    }
+    const removed = selected.filter((f) => pending.has(f.path) && f[target] === null).map((f) => f.path);
     const label = undo
       ? all
         ? "Undo all restores"
@@ -294,38 +317,40 @@ export function TurnReview({
       : all
         ? "Restore all files"
         : "Restore file";
-    const subject = all ? selected.length + " recorded files" : path;
+    const subject = all ? writes.length + " recorded file" + (writes.length === 1 ? "" : "s") : path;
     const list = selected
       .map(
         (f) =>
-          (f[target] === null
-            ? "Remove "
-            : f[undo ? "before" : "after"] === null
-              ? "Create "
-              : "Replace ") + f.path,
+          (!pending.has(f.path)
+            ? "Already matches, skip "
+            : f[target] === null
+              ? "Remove "
+              : f[undo ? "before" : "after"] === null
+                ? "Create "
+                : "Replace ") + f.path,
       )
       .join("\n");
     ask({
-      title: (undo ? "Undo restore for " : "Restore ") + subject + "?",
+      title: writes.length
+        ? (undo ? "Undo restore for " : "Restore ") + subject + "?"
+        : "No file changes needed",
       description:
         "Return file contents to the state " +
         target +
         " this turn." +
         " Later edits block this action. Conversation history stays unchanged.\n\n" +
         list,
-      confirmLabel: label,
-      destructive: true,
+      confirmLabel: writes.length ? label : "Update history",
+      destructive: writes.length > 0,
       onConfirm: async () => {
-        const conflict = selected.find((f) => dirty(f.path));
+        const conflict = selected.find((f) => pending.has(f.path) && dirty(f.path));
         if (conflict) throw Error("Save or discard unsaved changes in " + conflict.path + " first.");
-        await call("restoreCheckpoint", thread, id, all ? null : path, target);
-        const next = new Set(restored);
-        for (const f of selected) {
-          if (undo) next.delete(f.path);
-          else next.add(f.path);
-        }
-        setRestored(next);
-        setNotice((undo ? "Undid restore for " : "Restored ") + subject);
+        await call("restoreCheckpoint", thread, id, all ? null : path, target, writes);
+        const rows = await call("turnChanges", thread, id);
+        setRestored(new Set(rows.filter((row) => row.restored).map((row) => row.path)));
+        setNotice(
+          writes.length ? (undo ? "Undid restore for " : "Restored ") + subject : "No files changed.",
+        );
         refreshed(removed);
       },
     });
@@ -384,13 +409,12 @@ export function TurnReview({
                 </button>
                 {files && files.length > 1 && (
                   <button
-                    disabled={
-                      files.some((f) => dirty(f.path)) ||
-                      (restored.size > 0 && restored.size < files.length)
-                    }
+                    disabled={files.some(
+                      (f) => (!restored.size || restored.has(f.path)) && dirty(f.path),
+                    )}
                     onClick={() => restore(true)}
                   >
-                    {restored.size === files.length ? "Undo all restores" : "Restore all files"}
+                    {restored.size ? "Undo all restores" : "Restore all files"}
                   </button>
                 )}
               </div>

@@ -28,6 +28,9 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     CREATE TABLE IF NOT EXISTS restoredFiles(
       scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,path TEXT NOT NULL,
       PRIMARY KEY(scope,thread,id,path));
+    CREATE TABLE IF NOT EXISTS restoreIntents(
+      scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,path TEXT NOT NULL,
+      PRIMARY KEY(scope,thread,id,path));
     CREATE TABLE IF NOT EXISTS checkpointModes(
       scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,path TEXT NOT NULL,createMode INTEGER NOT NULL,
       PRIMARY KEY(scope,thread,id,path));
@@ -47,6 +50,23 @@ export function history(db: Database, scope: string, workspace: Workspace) {
   }
   const markRestored = db.query("INSERT OR IGNORE INTO restoredFiles VALUES(?,?,?,?)");
   const unmark = db.query("DELETE FROM restoredFiles WHERE scope=? AND thread=? AND id=? AND path=?");
+  const intent = db.query("INSERT OR IGNORE INTO restoreIntents VALUES(?,?,?,?)");
+  const clearIntent = db.query(
+    "DELETE FROM restoreIntents WHERE scope=? AND thread=? AND id=? AND path=?",
+  );
+  const intents = db.query<{ path: string }, [string, string, string]>(
+    "SELECT path FROM restoreIntents WHERE scope=? AND thread=? AND id=?",
+  );
+  function plan(thread: string, id: string, path: string | null, target: "before" | "after") {
+    if (active.size) throw Error("Wait for active turns to finish before restoring files.");
+    if ((target !== "before" && target !== "after") || (path !== null && typeof path !== "string"))
+      throw Error("Invalid restore request");
+    const selected = turnChanges(thread, id).filter((row) => path === null || path === row.path);
+    if (!selected.length) throw Error("No matching checkpoint");
+    const rows = target === "after" ? selected.filter((row) => row.restored) : selected;
+    if (!rows.length) throw Error("No matching restore");
+    return { rows, ...workspace.planCheckpoint(rows, target) };
+  }
   function turnChanges(thread: string, id: string): TurnChange[] {
     const restored = new Set(
       db
@@ -407,18 +427,42 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         .all(scope, thread);
     },
     turnChanges,
-    restoreCheckpoint(thread: string, id: string, path: string | null, target: "before" | "after") {
-      if (active.size) throw Error("Wait for active turns to finish before restoring files.");
-      if ((target !== "before" && target !== "after") || (path !== null && typeof path !== "string"))
-        throw Error("Invalid restore request");
-      // Only the journal can supply paths and content. Keep both versions available for undo.
-      const rows = turnChanges(thread, id).filter((row) => path === null || path === row.path);
-      if (!rows.length) throw Error("No matching checkpoint");
-      if (target === "after" && rows.some((row) => !row.restored)) throw Error("No matching restore");
+    previewCheckpoint(thread: string, id: string, path: string | null, target: "before" | "after") {
+      return plan(thread, id, path, target).writes;
+    },
+    restoreCheckpoint(
+      thread: string,
+      id: string,
+      path: string | null,
+      target: "before" | "after",
+      expected?: string[],
+    ) {
+      const { rows, writes, remaining, apply } = plan(thread, id, path, target);
+      if (expected !== undefined && JSON.stringify(expected) !== JSON.stringify(writes))
+        throw Error("The files to update changed. Cancel and review the restore again.");
+      // Commit intent before publishing. Retrying after a crash can reclaim our
+      // completed writes without adopting unrelated files already at the target.
+      if (target === "before")
+        db.transaction(() => {
+          for (const name of writes) intent.run(scope, thread, id, name);
+        })();
+      try {
+        apply();
+      } catch (error) {
+        if (target === "before")
+          db.transaction(() => {
+            for (const name of writes)
+              if (!remaining.has(name)) clearIntent.run(scope, thread, id, name);
+          })();
+        throw error;
+      }
       db.transaction(() => {
-        const update = target === "before" ? markRestored : unmark;
-        for (const row of rows) update.run(scope, thread, id, row.path);
-        workspace.restoreCheckpoint(rows, target);
+        const owned = new Set(intents.all(scope, thread, id).map((row) => row.path));
+        for (const row of rows) {
+          if (target === "after") unmark.run(scope, thread, id, row.path);
+          else if (owned.has(row.path)) markRestored.run(scope, thread, id, row.path);
+          clearIntent.run(scope, thread, id, row.path);
+        }
       })();
       return true;
     },

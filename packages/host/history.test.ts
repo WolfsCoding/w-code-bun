@@ -178,6 +178,37 @@ test("recreation retains ordinary file permissions through restore, undo and res
   expect(await Bun.file(file).text()).toBe(script);
   if (process.platform !== "win32") expect((await Bun.file(file).stat()).mode & 0o7777).toBe(0o700);
 });
+test("Undo all leaves independently reverted, recreated and removed files alone", async () => {
+  const log = history(db, project.root, workspace);
+  const edited = await workspace.read("src/search.ts");
+  const reverted = await workspace.read("src/project.ts");
+  await Bun.write(join(project.root, "external.txt"), "back");
+  const turn = log.start({ ...job, access: "workspace-write" });
+  turn.finish({ type: "end", value: "" }, "completed", "Recorded files", [
+    { path: "src/search.ts", before: "previous", after: edited.text, version: edited.version },
+    { path: "src/project.ts", before: reverted.text, after: "agent", version: null },
+    { path: "external.txt", before: "back", after: null, version: null },
+    { path: "already-gone.ts", before: null, after: "agent", version: null },
+  ]);
+  const writes = log.previewCheckpoint(job.id, "turn-1", null, "before");
+  expect(writes).toEqual(["src/search.ts"]);
+  expect(() => log.restoreCheckpoint(job.id, "turn-1", null, "before", [])).toThrow("changed");
+  expect(await workspace.read("src/search.ts")).toEqual(edited);
+  log.restoreCheckpoint(job.id, "turn-1", null, "before", writes);
+  expect((await workspace.read("src/search.ts")).text).toBe("previous");
+  db.close();
+  db = new Database(project.database);
+  const reopened = history(db, project.root, workspace);
+  expect(reopened.previewCheckpoint(job.id, "turn-1", null, "after")).toEqual(writes);
+  expect(() => reopened.restoreCheckpoint(job.id, "turn-1", "external.txt", "after")).toThrow(
+    "No matching restore",
+  );
+  reopened.restoreCheckpoint(job.id, "turn-1", null, "after");
+  expect(await workspace.read("src/search.ts")).toEqual(edited);
+  expect(await workspace.read("src/project.ts")).toEqual(reverted);
+  expect((await workspace.read("external.txt")).text).toBe("back");
+  expect(await Bun.file(join(project.root, "already-gone.ts")).exists()).toBeFalse();
+});
 test("retries a partially written checkpoint and undo after reopening without rewriting completed files", async () => {
   const file = join(project.root, "src/project.ts");
   const pending = join(project.root, "src/search.ts");
@@ -190,7 +221,9 @@ test("retries a partially written checkpoint and undo after reopening without re
     { path: "src/search.ts", before: null, after: second.text, version: second.version },
     { path: "deleted.ts", before: "recovered", after: null, version: null },
   ]);
-  // The files reached disk just before the process lost the SQLite transaction.
+  // The process persisted its intent, wrote two files and died before the final marks.
+  for (const path of ["src/project.ts", "src/search.ts", "deleted.ts"])
+    db.run("INSERT INTO restoreIntents VALUES(?,?,?,?)", [project.root, job.id, "turn-1", path]);
   await Bun.write(file, "previous");
   await Bun.write(join(project.root, "deleted.ts"), "recovered");
   const modified = await Bun.file(file).stat();
