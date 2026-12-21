@@ -7,9 +7,9 @@ export const head = (s: Selection) => (s.backward ? s.start : s.end);
 export const normalize = (text: string) => text.replace(/\r\n?/g, "\n");
 
 // Count CRLF as one break. W Code uses CRLF only for a strict majority
-// of CR-bearing breaks, including isolated CRs.
-export function detectEol(raw: string) {
-  if (!raw.includes("\r")) return "\n";
+// of CR-bearing breaks, including isolated CRs. A file without a break gets the platform's.
+export function detectEol(raw: string, windows = navigator.platform.startsWith("Win")) {
+  if (!raw.includes("\r")) return windows && !raw.includes("\n") ? "\r\n" : "\n";
   let balance = 0;
   for (let i = 0; i < raw.length; i++) {
     if (raw[i] === "\r") {

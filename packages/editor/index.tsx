@@ -9,6 +9,7 @@ import {
 } from "react";
 import {
   caret,
+  detectEol,
   detectIndentation,
   head,
   lineAt,
@@ -78,6 +79,10 @@ let mounted: Controller | undefined;
 /** Before the first editor mount the host only has the file's opening text. */
 export function getEditorIndentation(path: string, initialValue: string) {
   return buffers.get(path)?.indentation ?? detectIndentation(initialValue, path);
+}
+/** An open file keeps its line ending even after its last break is deleted. */
+export function getEditorEol(path: string, initialValue: string) {
+  return buffers.get(path)?.eol ?? detectEol(initialValue);
 }
 export function closeFile(path: string) {
   if (buffers.delete(path)) projectChanged();

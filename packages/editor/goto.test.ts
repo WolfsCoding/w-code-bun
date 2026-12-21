@@ -7,7 +7,10 @@ const source = { text, starts: lineStarts(text) };
 const go = (query: string) => resolveGoTo(query, source, 4).target;
 
 test("mixed endings use the majority for navigation and edits, preserving the original on undo", () => {
-  expect(detectEol("single line")).toBe("\n");
+  expect(detectEol("single line", false)).toBe("\n");
+  expect(detectEol("single line", true)).toBe("\r\n");
+  expect(detectEol("", true)).toBe("\r\n");
+  expect(detectEol("a\n", true)).toBe("\n");
   expect(detectEol("a\r\nb\n")).toBe("\n");
   expect(detectEol("a\rb\rc\n")).toBe("\r\n");
   for (const [raw, eol, offset] of [
