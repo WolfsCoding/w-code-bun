@@ -186,6 +186,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         state.threads.unshift(thread);
       }
       const steps = new Map<string, NonNullable<Message["steps"]>[number]>();
+      const statuses: NonNullable<Message["providerStatuses"]> = [];
       let usage: Message["usage"],
         finishedAt = turn.started;
       let text = "",
@@ -197,6 +198,8 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           finishedAt = time;
           if (event.type === "tool") steps.set(event.value.id, event.value);
           if (event.type === "usage") usage = event.value;
+          if (event.type === "status" && (event.value === "running" || event.value === "done"))
+            statuses.push(event.value);
           cursor = sequence;
           if (event.type === "text") text += event.value;
           if (event.type === "error") error = event.value;
@@ -225,6 +228,8 @@ export function history(db: Database, scope: string, workspace: Workspace) {
             : step,
         ),
         usage,
+        providerStatuses:
+          turn.status === "completed" && !steps.size && statuses.length ? statuses : undefined,
         createdAt: turn.started,
         finishedAt: turn.status === "running" ? undefined : finishedAt,
       };

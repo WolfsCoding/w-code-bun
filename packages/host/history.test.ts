@@ -134,3 +134,17 @@ test("rebuilds the review from a durable baseline after a workspace crash", asyn
   expect(reopened.turns(job.id)[0].coverage).toContain("next workspace open");
   expect(db.query("SELECT * FROM turnBaselines").all()).toHaveLength(0);
 });
+test("rebuilds text-only work details from provider events without inventing steps", () => {
+  const log = history(db, project.root, workspace);
+  const turn = log.start(job);
+  turn.append({ type: "status", value: "running" });
+  turn.append({ type: "status", value: "progress" });
+  turn.append({ type: "text", value: "Hello" });
+  turn.append({ type: "status", value: "done" });
+  turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
+  const reply = log.recover(null)!.threads[0].messages.at(-1)!;
+  expect(reply.providerStatuses).toEqual(["running", "done"]);
+  expect(reply.steps).toEqual([]);
+  expect(reply.text).toBe("Hello");
+  expect(reply.finishedAt).toBeGreaterThanOrEqual(reply.createdAt!);
+});

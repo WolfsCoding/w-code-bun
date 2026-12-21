@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import type { Message, Thread } from "../../../packages/protocol";
-import { workDuration, type ChatMessage } from "./work";
+import { workDuration } from "./work";
 
 function Copy({ text, title = "Copy message" }: { text: string; title?: string }) {
   const [state, set] = useState("");
@@ -84,7 +84,7 @@ type Actions = {
   root: string;
   onReviewTurn?: (turnId: string) => void;
 };
-function Work({ message, live }: { message: ChatMessage; live: boolean }) {
+function Work({ message, live }: { message: Message; live: boolean }) {
   const { steps, providerStatuses } = message;
   const duration = live ? undefined : workDuration(message);
   if (!steps?.length && (!providerStatuses?.length || !duration)) return null;

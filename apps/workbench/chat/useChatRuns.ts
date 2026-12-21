@@ -1,9 +1,15 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
-import type { Thread, State, FollowUp, Message, ActiveTurn } from "../../../packages/protocol";
+import type {
+  Thread,
+  State,
+  FollowUp,
+  Message,
+  ActiveTurn,
+  ProviderStatus,
+} from "../../../packages/protocol";
 import { call, run } from "../api";
 import { promptFor, titleSeed, createThread } from "../state";
-import type { ChatMessage, ProviderStatus } from "./work";
 
 type Patch = (changes: Partial<Thread> | ((t: Thread) => Partial<Thread>), id?: string) => void;
 
@@ -170,7 +176,7 @@ export function useChatRuns(
             const steps = m.steps?.map((step) =>
               step.status === "running" ? { ...step, status: "interrupted" as const } : step,
             );
-            const done: ChatMessage = { ...m, steps, finishedAt };
+            const done: Message = { ...m, steps, finishedAt };
             // Only keep the provider lifecycle as a work log when there are no tool details.
             if (!failure && !steps?.length && providerStatuses.length)
               done.providerStatuses = providerStatuses;

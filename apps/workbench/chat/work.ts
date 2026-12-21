@@ -1,8 +1,5 @@
 import type { Message } from "../../../packages/protocol";
 
-export type ProviderStatus = "running" | "done";
-export type ChatMessage = Message & { providerStatuses?: ProviderStatus[] };
-
 // Match wc-threads' completed-turn precision, including the transition to whole seconds.
 export function workDuration({ createdAt, finishedAt }: Message) {
   if (typeof createdAt !== "number" || typeof finishedAt !== "number") return;

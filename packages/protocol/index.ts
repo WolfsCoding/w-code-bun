@@ -6,7 +6,9 @@ import type { PullDetail, PullFile, PullFilters, PullLink, PullPage, PullRef } f
 export type { Access, Provider, AgentEvent };
 export type Attachment = { name: string; text?: string; image?: string };
 export type FollowUp = { id: string; text: string; attachments?: Attachment[]; plan?: boolean };
+export type ProviderStatus = "running" | "done";
 export type Message = {
+  providerStatuses?: ProviderStatus[];
   role: "user" | "assistant" | "error";
   text: string;
   turnId?: string;

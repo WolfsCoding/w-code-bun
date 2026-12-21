@@ -4,8 +4,7 @@ import { mkdir, rm } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { startHost } from "../packages/host";
 import { fixture } from "./fixture";
-import type { Job, State } from "../packages/protocol";
-import type { ChatMessage } from "../apps/workbench/chat/work";
+import type { Job, State, Message } from "../packages/protocol";
 
 const project = await fixture();
 await mkdir(join(project.root, ".agents/skills/search"), { recursive: true });
@@ -286,7 +285,7 @@ try {
   const reply = chat.locator(".chat-agent").filter({ hasText: textOnly });
   await reply.waitFor();
   assert.equal(await reply.locator(".chat-work").count(), 0, "No completed row while streaming");
-  function savedReply(state: State): ChatMessage | undefined {
+  function savedReply(state: State): Message | undefined {
     return state.threads.find((t) => t.id === state.current)?.messages.find((m) => m.text === textOnly);
   }
   const persisted = page.waitForResponse(
