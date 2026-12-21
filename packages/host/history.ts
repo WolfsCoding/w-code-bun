@@ -368,6 +368,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       };
       let error = "",
         stoppedByUser = false,
+        resumed = false,
         cursor = 0;
       for (;;) {
         const page = turnEvents(turn.thread, turn.id, cursor);
@@ -375,6 +376,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           finishedAt = time;
           if (event.type === "tool") steps.set(event.value.id, event.value);
           if (event.type === "usage") usage = event.value;
+          if (event.type === "session") resumed = true;
           if (
             event.type === "status" &&
             (event.value === "running" || event.value === "done" || event.value === "reasoning")
@@ -426,8 +428,16 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         messages.push(response);
       if (error && !messages.some((m) => m.turnId === turn.id && m.role === "error"))
         messages.push({ role: "error", turnId: turn.id, text: error, stoppedByUser });
-      if (turn.session && thread.provider === turn.provider && thread.access === turn.access)
+      if (turn.session && thread.provider === turn.provider && thread.access === turn.access) {
         thread.sessionId = turn.session;
+        // The provider already resumed at the rewind point in this later turn. Sending
+        // the saved cursor again would rewind once more and drop this turn.
+        const kept =
+          resumed && thread.resumeSessionAt
+            ? cursorTurn.get(scope, thread.id, thread.resumeSessionAt)
+            : null;
+        if (kept && kept.started < turn.started) thread.resumeSessionAt = undefined;
+      }
     }
     // A rewind can finish before the client saves its shorter transcript.
     const gone = new Set(rolledBack.all(scope).map((row) => row.thread + "\n" + row.id));
@@ -440,6 +450,10 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     }
     return state;
   }
+  const cursorTurn = db.query<{ started: number }, [string, string, string]>(
+    `SELECT t.started FROM turnCursors c JOIN turns t USING(scope,thread,id)
+      WHERE c.scope=? AND c.thread=? AND c.cursor=?`,
+  );
   const rolledBack = db.query<{ thread: string; id: string }, [string]>(
     "SELECT thread,id FROM turns WHERE scope=? AND status='rolled_back'",
   );
@@ -450,9 +464,11 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     "UPDATE turns SET status='rolled_back',pending=0 WHERE scope=? AND thread=? AND id=?",
   );
   const comparing = db.query("SELECT 1 FROM turnBaselines WHERE scope=? AND thread=? AND id=?");
-  const sessionHead = db.query<{ cursor: string }, [string, string, string]>(
-    `SELECT c.cursor FROM turns t JOIN turnCursors c USING(scope,thread,id)
-      WHERE t.scope=? AND t.thread=? AND t.session=? AND t.status!='rolled_back'
+  // Only the newest kept turn can name the message to resume at. An older cursor
+  // would also drop every kept turn after it from the provider history.
+  const sessionHead = db.query<{ session: string | null; cursor: string | null }, [string, string]>(
+    `SELECT t.session,c.cursor FROM turns t LEFT JOIN turnCursors c USING(scope,thread,id)
+      WHERE t.scope=? AND t.thread=? AND t.status!='rolled_back'
       ORDER BY t.started DESC,t.rowid DESC LIMIT 1`,
   );
   function acknowledge(state: State) {
@@ -630,11 +646,12 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       db.transaction(() => {
         for (const id of discard) rollBack.run(scope, thread, id);
       })();
-      const head =
-        expected?.sessionId === undefined ? null : sessionHead.get(scope, thread, expected.sessionId);
+      const head = expected?.sessionId === undefined ? null : sessionHead.get(scope, thread);
       return {
         removed: [...result].filter(([, text]) => text === null).map(([path]) => path),
-        ...(head ? { resumeSessionAt: head.cursor } : {}),
+        ...(head?.cursor && head.session === expected?.sessionId
+          ? { resumeSessionAt: head.cursor }
+          : {}),
       };
     },
   };
