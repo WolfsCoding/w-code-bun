@@ -3,10 +3,28 @@ import {
   afterStage,
   automaticLayout,
   firstChangeRange,
+  gutterDigits,
   revealOffset,
   trackPosition,
 } from "./changes-layout";
 import { parsePatch } from "./changes-patch";
+
+test("sparse previews reserve model digits before later hunks appear", () => {
+  const first = "@@ -45 +45 @@\n-before\n+after\n";
+  const last = "@@ -1100 +1100 @@\n-old\n+new\n";
+  for (const split of [false, true]) {
+    for (const patch of [first, first + last]) {
+      const { rows, added, removed } = parsePatch(patch, split);
+      expect(gutterDigits(rows, split, added, removed, 1200)).toEqual({ original: 4, modified: 4 });
+    }
+    const { rows } = parsePatch(first, split);
+    expect(gutterDigits(rows, split, 2, 1, 1000)).toEqual({ original: 3, modified: 4 });
+    expect(gutterDigits(rows, split, 1, 2, 999)).toEqual({ original: 4, modified: 3 });
+    expect(gutterDigits(rows, split, 1, 1)).toEqual({ original: 3, modified: 3 });
+    const tail = parsePatch("@@ -12345 +980 @@\n-a\n+b\n", split);
+    expect(gutterDigits(tail.rows, split, 1, 1)).toEqual({ original: 5, modified: 3 });
+  }
+});
 
 test("the first modified range ends at the next line, including pure deletions", () => {
   for (const split of [false, true]) {

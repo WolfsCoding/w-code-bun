@@ -33,6 +33,7 @@ import {
   afterStage,
   automaticLayout,
   firstChangeRange,
+  gutterDigits,
   observeDiffWidth,
   revealOffset,
   trackPosition,
@@ -238,6 +239,7 @@ function FilePatch({
   const [collapsed, collapse] = useState(false);
   const [patch, setPatch] = useState("");
   const [context, setContext] = useState<string>();
+  const [fileLines, setFileLines] = useState<number>();
   const [message, setMessage] = useState(entry.unavailable || "Loading changes…");
   const [limit, setLimit] = useState(2000);
   const [columns, setColumns] = useState([0, 0]);
@@ -258,7 +260,14 @@ function FilePatch({
           .then(async (data) => {
             if (active && showContext && data.includes("\n@@ ")) {
               const file = await call("read", path).catch(() => undefined);
-              if (active && file && file.text.length <= 80_000) setContext(file.text);
+              if (active && file) {
+                // Keep the length for sparse previews without retaining large files.
+                let count = 1;
+                for (let i = file.text.indexOf("\n"); i >= 0; i = file.text.indexOf("\n", i + 1))
+                  count++;
+                setFileLines(count);
+                if (file.text.length <= 80_000) setContext(file.text);
+              }
             }
             if (!active) return;
             setPatch(data);
@@ -284,14 +293,8 @@ function FilePatch({
   }, [patch, split, context, !!parts]);
   const visible = useMemo(() => rows.slice(0, limit), [rows, limit]);
   const digits = useMemo(
-    () =>
-      String(
-        visible.reduce(
-          (n, row) => Math.max(n, row.left?.old ?? 0, (split ? row.right : row.left)?.next ?? 0),
-          0,
-        ),
-      ).length,
-    [visible, split],
+    () => gutterDigits(rows, split, added, removed, fileLines),
+    [rows, split, added, removed, fileLines],
   );
   const codeByLine = useMemo(() => patchCode(visible, path, split), [visible, path, split]);
   // Measure each code column independently. Only unwrapped text pans with
@@ -488,7 +491,13 @@ function FilePatch({
           ) : (
             <pre
               ref={code}
-              style={digits > 2 ? ({ "--number-width": digits + "ch" } as CSSProperties) : undefined}
+              style={
+                {
+                  "--old-number-width": digits.original + "ch",
+                  "--new-number-width": digits.modified + "ch",
+                } as CSSProperties
+              }
+              data-selection={!!selection || undefined}
               tabIndex={single || split ? 0 : undefined}
               onKeyDown={single ? keys : undefined}
               aria-label={single ? "Modified text" : undefined}

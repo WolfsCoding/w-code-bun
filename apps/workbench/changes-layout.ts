@@ -3,6 +3,27 @@ import { alignChanges, lineChanges } from "./lineChanges";
 
 export type DiffPosition = { line: number; column: number };
 
+// Size the two gutters from the model, even when only a few hunks are
+// rendered. A staged preview only knows the numbered lines in the patch.
+export function gutterDigits(
+  rows: Row[],
+  split: boolean,
+  added: number,
+  removed: number,
+  fileLines?: number,
+) {
+  let modified = fileLines ?? 0;
+  let original = fileLines === undefined ? 0 : fileLines - added + removed;
+  for (const { left, right } of rows) {
+    original = Math.max(original, left?.old ?? 0);
+    modified = Math.max(modified, (split ? right : left)?.next ?? 0);
+  }
+  return {
+    original: Math.max(3, String(original).length),
+    modified: Math.max(3, String(modified).length),
+  };
+}
+
 // The viewport stays on the same numbered line after external edits. The
 // modified editor's caret instead follows its text through inserted lines.
 export function trackPosition(position: DiffPosition, before: string, after: string): DiffPosition {
