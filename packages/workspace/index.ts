@@ -12,7 +12,7 @@ import { dirname, isAbsolute, join } from "node:path";
 import { searchContents } from "./search";
 import type { SearchOptions } from "../protocol/search";
 import { applyGitAction, gitDiff, gitStatus } from "./git";
-import type { GitAction, GitScope } from "../protocol";
+import type { GitAction, GitScope, TurnChange } from "../protocol";
 import { changeEntry, explorerEntries, findPaths } from "./explorer";
 import type { ExplorerOperation } from "../protocol";
 
@@ -110,6 +110,10 @@ export class Workspace {
   }
 
   async save(path: string, text: string, version: string | null) {
+    return this.saveNow(path, text, version);
+  }
+
+  private saveNow(path: string, text: string, version: string | null) {
     if (typeof text !== "string" || text.includes("\0")) throw new Error("Expected text");
     if (Buffer.byteLength(text) > MAX_BYTES) throw new Error("File too large (1 MiB maximum)");
     const bytes = Buffer.from(text);
@@ -134,6 +138,48 @@ export class Workspace {
       }
     }
     return { version: versionOf(bytes) };
+  }
+
+  restoreCheckpoint(rows: TurnChange[], target: "before" | "after") {
+    const source = target === "before" ? "after" : "before";
+    const verify = (path: string, expected: string | null) => {
+      const file = this.target(path);
+      const stat = lstatSync(file, { throwIfNoEntry: false });
+      if (expected === null ? !!stat : !stat || !readFileSync(file).equals(Buffer.from(expected)))
+        throw Error("Conflict: " + path + " changed on disk");
+      return file;
+    };
+    const publish = (row: TurnChange, side: "before" | "after") => {
+      const previous = side === "after" ? row.before : row.after;
+      const text = row[side];
+      if (text === null) {
+        if (previous === null) throw Error("Missing checkpoint contents");
+        unlinkSync(verify(row.path, previous));
+      } else {
+        this.saveNow(row.path, text, previous === null ? null : versionOf(Buffer.from(previous)));
+      }
+    };
+    // No await between preflight and publication. Recheck each path at publication in
+    // case an external writer intervened, including during any best-effort rollback.
+    for (const row of rows) verify(row.path, row[source]);
+    const applied: TurnChange[] = [];
+    try {
+      for (const row of rows) {
+        publish(row, target);
+        applied.push(row);
+      }
+    } catch (error) {
+      const conflicts: string[] = [];
+      for (const row of applied.reverse()) {
+        try {
+          publish(row, source);
+        } catch {
+          conflicts.push(row.path);
+        }
+      }
+      if (conflicts.length) throw Error("Partial restore. Check " + conflicts.join(", "));
+      throw error;
+    }
   }
 
   searchContents(options: SearchOptions, signal?: AbortSignal) {

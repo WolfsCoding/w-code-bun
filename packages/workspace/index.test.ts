@@ -13,6 +13,23 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(sandbox, { recursive: true, force: true }));
 
+test("a failed checkpoint write rolls back earlier replacements and removals", async () => {
+  const original = "\uFEFFnew value\r\n";
+  await ws.save("added.ts", original, null);
+  await ws.save("changed.ts", original, null);
+  const rows = [
+    { path: "added.ts", before: null, after: original, version: null },
+    { path: "changed.ts", before: "previous", after: original, version: null },
+    { path: "invalid.ts", before: "bad\0text", after: null, version: null },
+  ];
+  expect(() => ws.restoreCheckpoint(rows, "before")).toThrow("Expected text");
+  expect((await ws.read("added.ts")).text).toBe(original);
+  expect((await ws.read("changed.ts")).text).toBe(original);
+  expect(() => ws.restoreCheckpoint([{ ...rows[0], path: "../outside" }], "before")).toThrow(
+    "Invalid workspace path",
+  );
+});
+
 test("lists directories first and preserves UTF-8 BOM, whitespace and CRLF", async () => {
   const text = "\uFEFFhéllo 🎨\r\n";
   const created = await ws.save("src/a b.txt", text, null);

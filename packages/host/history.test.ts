@@ -117,6 +117,27 @@ test("checkpoints respect ignore rules, retain dirty baselines and reject stale 
   const turn = log.start({ ...job, access: "workspace-write" });
   turn.finish({ type: "end", value: "" }, "completed", review.coverage, review.files);
   expect(log.turnChanges(job.id, "turn-1")).toHaveLength(3);
+  const restore = (target: "before" | "after") => log.restoreCheckpoint(job.id, "turn-1", null, target);
+  expect(() => log.restoreCheckpoint("missing", "turn-1", null, "before")).toThrow("No matching");
+  expect(() => restore("after")).toThrow("No matching restore");
+  const pending = log.start({ ...job, id: "another" });
+  expect(() => restore("before")).toThrow("active turns");
+  pending.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
+  await Bun.write(join(cwd, path), "external");
+  expect(() => restore("before")).toThrow("Conflict");
+  expect(log.turnChanges(job.id, "turn-1").some((row) => row.restored)).toBeFalse();
+  expect((await workspace.read("new.ts")).text).toBe("new");
+  await Bun.write(join(cwd, path), "changed");
+  expect(restore("before")).toBeTrue();
+  expect(log.turnChanges(job.id, "turn-1").every((row) => row.restored)).toBeTrue();
+  expect(await Bun.file(join(cwd, "new.ts")).exists()).toBeFalse();
+  expect((await workspace.read("src/search.ts")).text).toContain("searchProjects");
+  expect((await workspace.read(path)).text).toBe(old);
+  expect(restore("after")).toBeTrue();
+  expect(log.turnChanges(job.id, "turn-1").some((row) => row.restored)).toBeFalse();
+  expect((await workspace.read("new.ts")).text).toBe("new");
+  expect(await Bun.file(join(cwd, "src/search.ts")).exists()).toBeFalse();
+  expect((await workspace.read(path)).text).toBe("changed");
   await expect(log.restoreFile(job.id, "turn-1", "new.ts")).rejects.toThrow("No earlier");
   await expect(history(db, "other", workspace).restoreFile(job.id, "turn-1", path)).rejects.toThrow(
     "No earlier",

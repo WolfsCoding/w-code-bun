@@ -179,7 +179,14 @@ export function startHost(options: HostOptions) {
     async turnChanges(thread, turn) {
       return journal.turnChanges(thread, turn);
     },
-    restoreFile: journal.restoreFile,
+    async restoreFile(...args) {
+      validateCheckout();
+      return journal.restoreFile(...args);
+    },
+    async restoreCheckpoint(...args) {
+      validateCheckout();
+      return journal.restoreCheckpoint(...args);
+    },
     list: (path) => workspace.list(path),
     explore: (path) => workspace.explore(path),
     findPaths: (query) => workspace.findPaths(query),

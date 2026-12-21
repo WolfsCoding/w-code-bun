@@ -12,6 +12,7 @@ const file = join(project.root, "src/search.ts");
 const before = await Bun.file(file).text();
 const large = join(project.root, "src/second.ts");
 const shared = join(project.root, "src/third.ts");
+const created = join(project.root, "src/utility.ts");
 const context = "// surrounding context\n".repeat(700);
 function rewrite(name: string) {
   return (
@@ -32,6 +33,7 @@ const host = startHost({
     emit({ type: "status", value: "reasoning" });
     emit({ type: "status", value: "reasoning" });
     await Bun.write(shared, rewrite("newValue"));
+    await Bun.write(created, "export const active = true;\r\n");
     await Bun.write(
       large,
       context + "// " + "x".repeat(140) + "\n" + "// after\n".repeat(599) + context,
@@ -168,6 +170,37 @@ try {
   await nav.getByTitle("Next change").click();
   await nav.getByText("1 of 150").waitFor();
   await capture("repeated-context");
+  await filePicker.selectOption("src/utility.ts");
+  await click("Restore all files");
+  const confirm = page.getByRole("alertdialog");
+  await confirm.getByText(/Remove src\/utility.ts/).waitFor();
+  await capture("restore-checkpoint");
+  await confirm.getByRole("button", { name: "Restore all files" }).click();
+  await page.getByText("Restored 4 recorded files").waitFor();
+  assert.equal(await Bun.file(created).exists(), false);
+  assert.equal(await Bun.file(shared).text(), rewrite("oldValue"));
+  assert.equal(await Bun.file(file).text(), before);
+  await capture("restored-checkpoint");
+  await title("Close history").click();
+  await page.reload();
+  await page.getByLabel("Message agent").waitFor();
+  await page.keyboard.press("Control+p");
+  await page.getByRole("combobox").fill("Turn history");
+  await page.keyboard.press("Enter");
+  await click("Undo all restores");
+  await confirm.getByRole("button", { name: "Undo all restores" }).click();
+  await page.getByText("Undid restore for 4 recorded files").waitFor();
+  assert.equal(await Bun.file(created).text(), "export const active = true;\r\n");
+  assert.equal(await Bun.file(shared).text(), rewrite("newValue"));
+  await filePicker.selectOption("src/utility.ts");
+  await click("Restore file");
+  await confirm.getByRole("button", { name: "Restore file" }).click();
+  await page.getByText("Restored src/utility.ts").waitFor();
+  assert.equal(await Bun.file(created).exists(), false);
+  await click("Undo restore");
+  await confirm.getByRole("button", { name: "Undo restore" }).click();
+  await page.getByText("Undid restore for src/utility.ts").waitFor();
+  assert.equal(await Bun.file(created).text(), "export const active = true;\r\n");
   await filePicker.selectOption("src/search.ts");
   assert.notEqual(await Bun.file(file).text(), before);
   await click("Restore file");
@@ -198,8 +231,8 @@ try {
   await page.keyboard.press("Control+p");
   await page.getByRole("combobox").fill("Turn history");
   await page.keyboard.press("Enter");
-  await click("Restore file");
-  await page.getByRole("alertdialog").getByRole("button", { name: "Restore file" }).click();
+  await click("Undo restore");
+  await page.getByRole("alertdialog").getByRole("button", { name: "Undo restore" }).click();
   await page.getByRole("alert").filter({ hasText: "Conflict" }).waitFor();
   assert.equal(await Bun.file(file).text(), "// Local edit\n" + before);
   assert.deepEqual(errors, []);

@@ -215,12 +215,13 @@ export function TurnReview({
   thread: string;
   selected: string;
   dirty: (path: string) => boolean;
-  refreshed: () => void;
+  refreshed: (removed: string[]) => void;
 }) {
   const [turns, list] = useState<TurnSummary[]>();
   const [id, select] = useState(selected);
   const [files, changes] = useState<TurnChange[]>();
   const [events, log] = useState<TurnEvent[]>([]);
+  const [restored, setRestored] = useState(() => new Set<string>());
   const [path, pick] = useState("");
   const [confirm, ask] = useState<Confirmation>();
   const [notice, setNotice] = useState("");
@@ -249,12 +250,14 @@ export function TurnReview({
     let live = true;
     changes(undefined);
     log([]);
+    setRestored(new Set());
     setNotice("");
     setError("");
     async function read() {
       const rows = await call("turnChanges", thread, id);
       if (!live) return;
       changes(rows);
+      setRestored(new Set(rows.filter((row) => row.restored).map((row) => row.path)));
       pick(rows[0]?.path ?? "");
       let cursor = 0;
       const activity: TurnEvent[] = [];
@@ -275,18 +278,52 @@ export function TurnReview({
       live = false;
     };
   }, [id, thread]);
-  function restore() {
+  function restore(all: boolean) {
+    if (!files || !file) return;
+    const selected = all ? files : [file];
+    const undo = selected.every((f) => restored.has(f.path));
+    const target = undo ? "after" : "before";
+    const removed = selected.filter((f) => f[target] === null).map((f) => f.path);
+    const label = undo
+      ? all
+        ? "Undo all restores"
+        : "Undo restore"
+      : all
+        ? "Restore all files"
+        : "Restore file";
+    const subject = all ? selected.length + " recorded files" : path;
+    const list = selected
+      .map(
+        (f) =>
+          (f[target] === null
+            ? "Remove "
+            : f[undo ? "before" : "after"] === null
+              ? "Create "
+              : "Replace ") + f.path,
+      )
+      .join("\n");
     ask({
-      title: "Restore " + path + "?",
+      title: (undo ? "Undo restore for " : "Restore ") + subject + "?",
       description:
-        "Replace the file with its text before this turn. Later changes on disk will block the restore.",
-      confirmLabel: "Restore file",
+        "Return file contents to the state " +
+        target +
+        " this turn." +
+        " Later edits block this action. Conversation history stays unchanged.\n\n" +
+        list,
+      confirmLabel: label,
       destructive: true,
       onConfirm: async () => {
-        if (dirty(path)) throw Error("Save or discard your editor changes first.");
-        await call("restoreFile", thread, id, path);
-        setNotice("Restored " + path);
-        refreshed();
+        const conflict = selected.find((f) => dirty(f.path));
+        if (conflict) throw Error("Save or discard unsaved changes in " + conflict.path + " first.");
+        await call("restoreCheckpoint", thread, id, all ? null : path, target);
+        const next = new Set(restored);
+        for (const f of selected) {
+          if (undo) next.delete(f.path);
+          else next.add(f.path);
+        }
+        setRestored(next);
+        setNotice((undo ? "Undid restore for " : "Restored ") + subject);
+        refreshed(removed);
       },
     });
   }
@@ -338,17 +375,28 @@ export function TurnReview({
                     <option key={f.path}>{f.path}</option>
                   ))}
                 </select>
-                <button disabled={dirty(path) || file.before === null || !!notice} onClick={restore}>
+                <button disabled={dirty(path)} onClick={() => restore(false)}>
                   <RotateCcw />
-                  Restore file
+                  {restored.has(path) ? "Undo restore" : "Restore file"}
                 </button>
+                {files && files.length > 1 && (
+                  <button
+                    disabled={
+                      files.some((f) => dirty(f.path)) ||
+                      (restored.size > 0 && restored.size < files.length)
+                    }
+                    onClick={() => restore(true)}
+                  >
+                    {restored.size === files.length ? "Undo all restores" : "Restore all files"}
+                  </button>
+                )}
               </div>
-              {(dirty(path) || file.before === null || notice) && (
+              {(dirty(path) || (file.before === null && !restored.has(path)) || notice) && (
                 <p role="status">
                   {notice ||
                     (dirty(path)
                       ? "Unsaved editor changes block restore."
-                      : "Created in this turn. Restore cannot remove files.")}
+                      : "Created in this turn. Restoring removes this file from the workspace.")}
                 </p>
               )}
               <Comparison key={path} left={file.before} right={file.after} />

@@ -178,6 +178,7 @@ export type TurnSummary = {
 export type TurnEvent = { sequence: number; time: number; event: WireEvent };
 export type TurnChange = {
   path: string;
+  restored?: boolean;
   before: string | null;
   after: string | null;
   version: string | null;
@@ -187,6 +188,12 @@ export type Methods = IssueMethods & {
   turnEvents: (thread: string, turn: string, afterSequence?: number) => TurnEvent[];
   turnChanges: (thread: string, turn: string) => TurnChange[];
   restoreFile: (thread: string, turn: string, path: string) => { version: string };
+  restoreCheckpoint: (
+    thread: string,
+    turn: string,
+    path: string | null,
+    target: "before" | "after",
+  ) => boolean;
   connect: (
     action: import("../connect/types").ConnectAction,
   ) => import("../connect/types").ConnectSnapshot;

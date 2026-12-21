@@ -25,6 +25,9 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     CREATE TABLE IF NOT EXISTS turnChanges(
       scope TEXT NOT NULL, thread TEXT NOT NULL, id TEXT NOT NULL, path TEXT NOT NULL,
       before TEXT, after TEXT, version TEXT, PRIMARY KEY(scope,thread,id,path));
+    CREATE TABLE IF NOT EXISTS restoredFiles(
+      scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,path TEXT NOT NULL,
+      PRIMARY KEY(scope,thread,id,path));
   `);
   const pending = db.query<Row, [string]>(
     "SELECT * FROM turns WHERE scope=? AND pending=1 ORDER BY started,rowid",
@@ -34,6 +37,25 @@ export function history(db: Database, scope: string, workspace: Workspace) {
   const recordSession = db.query("UPDATE turns SET session=? WHERE scope=? AND thread=? AND id=?");
   const finish = db.query("UPDATE turns SET status=?,coverage=? WHERE scope=? AND thread=? AND id=?");
   const writeFile = db.query("INSERT INTO turnChanges VALUES(?,?,?,?,?,?,?)");
+  const markRestored = db.query("INSERT OR IGNORE INTO restoredFiles VALUES(?,?,?,?)");
+  const unmark = db.query("DELETE FROM restoredFiles WHERE scope=? AND thread=? AND id=? AND path=?");
+  function turnChanges(thread: string, id: string): TurnChange[] {
+    const restored = new Set(
+      db
+        .query<{ path: string }, [string, string, string]>(
+          "SELECT path FROM restoredFiles WHERE scope=? AND thread=? AND id=?",
+        )
+        .all(scope, thread, id)
+        .map((row) => row.path),
+    );
+    const rows = db
+      .query<TurnChange, [string, string, string]>(
+        "SELECT path,before,after,version FROM turnChanges WHERE scope=? AND thread=? AND id=? ORDER BY path",
+      )
+      .all(scope, thread, id);
+    for (const row of rows) if (restored.has(row.path)) row.restored = true;
+    return rows;
+  }
   const events = db.query<RecordRow, [string, string, string, number]>(
     "SELECT sequence,time,payload FROM turnEvents WHERE scope=? AND thread=? AND id=? AND sequence>? ORDER BY sequence LIMIT 500",
   );
@@ -372,12 +394,21 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         )
         .all(scope, thread);
     },
-    turnChanges(thread: string, id: string) {
-      return db
-        .query<TurnChange, [string, string, string]>(
-          "SELECT path,before,after,version FROM turnChanges WHERE scope=? AND thread=? AND id=? ORDER BY path",
-        )
-        .all(scope, thread, id);
+    turnChanges,
+    restoreCheckpoint(thread: string, id: string, path: string | null, target: "before" | "after") {
+      if (active.size) throw Error("Wait for active turns to finish before restoring files.");
+      if ((target !== "before" && target !== "after") || (path !== null && typeof path !== "string"))
+        throw Error("Invalid restore request");
+      // Only the journal can supply paths and content. Keep both versions available for undo.
+      const rows = turnChanges(thread, id).filter((row) => path === null || path === row.path);
+      if (!rows.length) throw Error("No matching checkpoint");
+      if (target === "after" && rows.some((row) => !row.restored)) throw Error("No matching restore");
+      db.transaction(() => {
+        const update = target === "before" ? markRestored : unmark;
+        for (const row of rows) update.run(scope, thread, id, row.path);
+        workspace.restoreCheckpoint(rows, target);
+      })();
+      return true;
     },
     async restoreFile(thread: string, id: string, path: string) {
       if (active.size) throw Error("Wait for active turns to finish before restoring a file.");

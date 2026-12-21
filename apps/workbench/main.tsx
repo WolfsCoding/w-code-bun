@@ -26,6 +26,7 @@ import { Panels } from "./panels";
 import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
 import { ChangesDiff, type Review } from "./changes-diff";
 import { useExplorerActions } from "./explorer/useExplorerActions";
+import { reconcileThread } from "./explorer/tabs";
 import { call } from "./api";
 import { Worktrees } from "./Worktrees";
 import { IssuesPage } from "./issues/IssuesPage";
@@ -292,6 +293,36 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     release: closeFile,
     chat: () => view("Threads"),
   });
+  const windowsPaths = info.root.includes("\\");
+  const pathKey = (path: string) => (windowsPaths ? path.toLowerCase() : path);
+  const unsaved = new Set(
+    historyId === undefined ? [] : Object.keys(buffers).filter(dirty).map(pathKey),
+  );
+  function checkpointChanged(removed: string[]) {
+    if (removed.length) {
+      const deleted = new Set(removed.map(pathKey));
+      const paths = Object.keys(buffers).filter((path) => deleted.has(pathKey(path)));
+      update((old) => {
+        const next = { ...old };
+        for (const path of paths) delete next[path];
+        return next;
+      });
+      set((s) => ({
+        ...s,
+        threads: s.threads.map((thread) =>
+          thread.tabs
+            .filter((path) => deleted.has(pathKey(path)))
+            .reduce(
+              (t, path) => reconcileThread(t, { kind: "delete", path, directory: false }, windowsPaths),
+              thread,
+            ),
+        ),
+      }));
+      setTimeout(() => paths.forEach(closeFile), 0);
+    }
+    explorer.reveal();
+    void refresh();
+  }
   function dispatch(action: GroupAction) {
     if (action.type === "open") setReview(null);
     patch((thread) => ({
@@ -867,8 +898,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           thread={t.id}
           selected={historyId}
           close={() => reviewTurn(undefined)}
-          dirty={dirty}
-          refreshed={refresh}
+          dirty={(path) => unsaved.has(pathKey(path))}
+          refreshed={checkpointChanged}
         />
       )}
       {conflict && (
