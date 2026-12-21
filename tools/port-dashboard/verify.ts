@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
-import { output, readBoard, serialize } from "./model";
+import { output, port, readBoard, serialize } from "./model";
 
 // Exercise the generated page without ever writing into the shared report directory.
 const fixture = join(output, "verify");
@@ -154,6 +154,32 @@ try {
         state: a.textContent,
       })),
     );
+    if (key === "manager") {
+      const report = JSON.parse(
+        readFileSync(join(port, "reports", "manager.json"), "utf8").replace(/^\uFEFF/, ""),
+      );
+      assert.equal(await page.innerText("#detail h3"), report.title);
+      assert.equal(await page.innerText("#detail p"), report.summary);
+      assert((await page.innerText("#detail .branch")).includes(report.commit));
+      const expected = report.screenshots.map((file: string) => pathToFileURL(file).href);
+      assert.deepEqual(
+        links.map((l) => l.url),
+        expected,
+      );
+      assert.equal(new Set(links.map((l) => l.label)).size, links.length);
+      if (report.commit === "a5675d9") {
+        const selected = links.filter((l) => l.group === "Integrated replica a5675d9");
+        assert.equal(selected.length, 23);
+        assert.equal(selected.filter((l) => l.state?.includes("(supplemental)")).length, 2);
+        assert.equal(selected.filter((l) => l.state?.startsWith("Chromium · ")).length, 21);
+        assert.equal(links.filter((l) => l.group === "Live W Code").length, 2);
+        assert.equal(selected.filter((l) => l.state?.startsWith("Native WebView2 · ")).length, 2);
+        for (const l of selected) {
+          const native = /\/a5675d9\/(desktop|composer|explorer|extensions)\.png$/.test(l.url!);
+          assert.match(l.state!, native ? /^Native WebView2 · / : /^Chromium · /);
+        }
+      }
+    }
     for (const { url, source, label, group, state } of links) {
       assert.equal(url, source);
       if (label?.includes(" · ")) assert.equal(label, group + " · " + state);
@@ -195,6 +221,30 @@ try {
         path: join(output, width === 390 ? "mobile.png" : "desktop.png"),
         fullPage: true,
       });
+  }
+  const milestone = join(output, "milestone-a5675d9.html");
+  if (existsSync(milestone)) {
+    await page.goto(pathToFileURL(milestone).href);
+    await page.evaluate(async () => Promise.all([...document.images].map((img) => img.decode())));
+    assert.equal(await page.locator("#slides img").count(), 25);
+    const active = page.locator("#slides img:visible");
+    for (const [view, reference] of [
+      ["Aligned workbench", "Editor and conversation"],
+      ["Aligned full-width chat", "Full-width conversation"],
+    ]) {
+      assert((await active.getAttribute("alt"))?.includes(view));
+      await page.click("#compare");
+      assert.equal(await active.getAttribute("alt"), "Live W Code · " + reference);
+      await page.click("#compare");
+      assert((await active.getAttribute("alt"))?.includes(view));
+      await page.click("#next");
+    }
+    assert.match((await active.getAttribute("alt"))!, /Desktop/);
+    await page.click("#prev");
+    assert.match((await active.getAttribute("alt"))!, /Aligned full-width chat/);
+    await page.selectOption("#index", "1");
+    assert.match((await active.getAttribute("alt"))!, /Chromium · Workbench/);
+    console.log("Passed 25-image milestone loading, both reference pairs, wrapping and selection.");
   }
   assert.deepEqual(errors, []);
   console.log("Passed live watcher, 14 feature rows, local image loading and 5 viewport checks.");

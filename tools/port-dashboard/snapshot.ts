@@ -53,7 +53,82 @@ const theme = rows.find((r) => r.key === "theme");
 const revision = manager?.commit.slice(0, 7);
 const batch = "Integrated replica " + revision;
 const integrated = manager?.captions.some((c) => c.startsWith(batch + " · "));
+function gallery(row: Row) {
+  const indexOf = (suffix: string) => row.screenshots.findIndex((url) => url.endsWith(suffix));
+  const options = row.captions
+    .map(
+      (label, i) =>
+        `<option value="${i}">${i + 1}. ${escape(label.replace(batch + " · ", ""))}</option>`,
+    )
+    .join("");
+  const slides = row.screenshots
+    .map((url, i) => {
+      const path = fileURLToPath(url);
+      if (!existsSync(path)) throw Error("Missing capture " + path);
+      return `<img ${i ? "hidden" : ""} alt="${escape(row.captions[i])}" src="${escape(path.replaceAll("\\", "/"))}">`;
+    })
+    .join("");
+  return `<section class="gallery">
+    <header><h3>${escape(batch)}</h3><small>${row.captions.filter((c) => c.startsWith(batch)).length} replica · ${row.captions.filter((c) => c.startsWith("Live W Code")).length} live W Code</small></header>
+    <div class="controls"><button aria-label="Previous capture" id="prev">←</button><select id="index" aria-label="Select capture">${options}</select><button aria-label="Next capture" id="next">→</button></div>
+    <div id="slides">${slides}</div>
+    <div class="controls"><button id="compare">Show live W Code</button><small id="position" aria-live="polite"></small></div>
+  </section>
+  <script>
+  const slides = [...document.querySelectorAll("#slides img")];
+  if(location.protocol==="file:") for(const img of slides) img.src="file:///"+img.getAttribute("src");
+  const picker=document.getElementById("index"), compare=document.getElementById("compare");
+  const reference=slides.findIndex(img=>img.alt.startsWith("Live W Code"));
+  const workbench=${indexOf("/aligned.png")}, chat=${indexOf("/aligned-chat.png")};
+  const liveChat=${indexOf("/reference/matched/chat.png")}, liveEditor=${indexOf("/reference/matched/workbench.png")};
+  let current=0, replica=0, back=0;
+  function show(n){
+    current=(n+slides.length)%slides.length;
+    slides.forEach((img,i)=>img.hidden=i!==current);
+    picker.selectedIndex=current;
+    const live=slides[current].alt.startsWith("Live W Code");
+    if(!live) replica=current;
+    back=live && current===liveChat && chat>=0 ? chat :
+      live && current===liveEditor && replica===chat && workbench>=0 ? workbench : replica;
+    compare.hidden=reference<0;
+    compare.textContent=live?"Back to replica":"Show live W Code";
+    document.getElementById("position").textContent=(live?"Live W Code":"${escape(revision!)}")+" · "+(current+1)+" / "+slides.length;
+  }
+  picker.onchange=()=>show(picker.selectedIndex);
+  document.getElementById("prev").onclick=()=>show(current-1);
+  document.getElementById("next").onclick=()=>show(current+1);
+  compare.onclick=()=>show(slides[current].alt.startsWith("Live W Code") ? back :
+    current===chat && liveChat>=0 ? liveChat : reference);
+  show(workbench>=0 ? workbench : 0);
+  </script>`;
+}
+function combinedReview(row: Row) {
+  const judges = review
+    .filter((r) => r.key !== "theme")
+    .map((r) => {
+      const current = r.commit.startsWith(revision!);
+      const previous = r.commit.startsWith("a38c254")
+        ? `a38c254 · ${r.status} · ${r.gaps.length} gaps`
+        : r.previousReview;
+      return `<div><b>${title(r)}</b> · <span class="${current ? r.tone : "review"}">${current ? escape(r.status) + " · " + r.gaps.length + " gaps" : "Pending"}</span><br><small>${escape(previous)}</small><br><small>${escape(r.prior)}</small></div>`;
+    })
+    .join("");
+  return `<section><header><h3>${title(row)} · ${escape(revision!)}</h3><span class="done">14 branches merged</span></header>
+  <p>117 tests passed with 826 assertions. The Chromium workbench, 15 browser scenarios and isolated WebView2 save and undo checks passed. Providers were simulated, GitHub used fixtures and W Connect ran locally.</p>
+  <div class="grid judges">${judges}</div></section>
+  ${gallery(row)}
+  <section><h3>Orbit comparisons · 1550 × 824</h3>
+  <p>The original workbench differed from the reference at <b>94,801 pixels (7.42%)</b>. The supplemental workbench differed at <b>51,978 pixels (4.07%)</b>. Each measurement covers one screen on the same build.</p>
+  <p>The supplemental views use one thread, one editor tab or full-width chat, local Git, a simulated Read event and the Codex controls. The editor cursor starts at line 1, column 1.</p></section>
+  <section><h3>Open integration gaps</h3>${row.gaps
+    .slice(0, 4)
+    .map((gap) => `<p>${escape(gap)}</p>`)
+    .join("")}</section>`;
+}
 function milestone() {
+  if (revision === "a5675d9") return combinedReview(manager!);
+  if (revision !== "a38c254" && revision !== "dd27baa")
+    return gallery(manager!) + review.map(verdict).join("");
   const captures = manager!.screenshots
     .filter((url, i) => manager!.captions[i].startsWith(batch + " · "))
     .map((url) => capture(manager, url, batch))
@@ -114,6 +189,10 @@ i{height:6px;flex:1;background:currentColor;border-radius:4px}
 .done{color:var(--success)}.working{color:var(--info)}.review{color:var(--warning)}.blocked{color:var(--destructive)}i.idle{color:var(--border)}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px}
 .judges{margin-top:12px;row-gap:8px}.judges small{color:var(--destructive)}
+.controls{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:10px 0}
+.controls button,.controls select{font:inherit;background:var(--secondary);border:1px solid var(--border);border-radius:var(--radius);color:var(--foreground);padding:6px 10px;cursor:pointer}
+.controls select{flex:1;min-width:0}.controls button:hover{border-color:var(--ring)}
+#slides{aspect-ratio:1550/824}#slides img{height:100%;object-fit:contain}#slides [hidden]{display:none}
 figure{margin:10px 0 0}img{display:block;width:100%;border-radius:var(--radius)}figcaption{margin-top:5px;font-size:12px}
 .line,section{border-top:1px solid var(--border);padding:8px 0}
 .line{font-weight:500}

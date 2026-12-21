@@ -199,12 +199,17 @@ function showDetail() {
   if (row.verdict) pane.append(node("p", "title", row.verdict));
   if (row.summary) pane.append(node("p", "", row.summary));
   if (row.screenshots.length) {
-    const groups = new Map();
+    let shots, previousGroup;
     row.screenshots.forEach((url, i) => {
       const label = row.captions[i];
       const group =
         ["manager", "theme"].includes(row.key) && label.includes(" · ") ? label.split(" · ")[0] : "";
-      if (!groups.has(group)) groups.set(group, node("div", "shots"));
+      if (group !== previousGroup) {
+        if (group) pane.append(node("h4", "", group));
+        shots = node("div", "shots");
+        pane.append(shots);
+        previousGroup = group;
+      }
       const a = node("a"),
         img = node("img");
       a.href = url;
@@ -214,12 +219,8 @@ function showDetail() {
       img.src = url;
       a.setAttribute("aria-label", label);
       a.append(img, node("span", "", group ? label.slice(group.length + 3) : label));
-      groups.get(group).append(a);
+      shots.append(a);
     });
-    for (const [group, shots] of groups) {
-      if (group) pane.append(node("h4", "", group));
-      pane.append(shots);
-    }
   }
   for (const [title, items] of [
     ["Gaps", row.gaps],

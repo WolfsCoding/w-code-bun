@@ -65,8 +65,43 @@ const secondBatch: Record<string, string> = {
   "search/occurrence.png": "Search occurrence",
   "worktrees.integration/linked-worktree.png": "Linked worktree",
 };
+const nativeViews: Record<string, string> = {
+  "desktop.png": "Desktop",
+  "composer.png": "Conversation draft",
+  "explorer.png": "File Explorer",
+  "extensions.png": "Extensions",
+};
+const browserViews: Record<string, string> = {
+  ...secondBatch,
+  "workbench.png": "Workbench",
+  "chat-demo/approval.png": "Provider approval (simulated)",
+  "chat-demo/changes.png": "Chat changes (simulated)",
+  "review/history.png": "Turn history",
+  "review/conflict.png": "Save conflict comparison",
+  "editor-groups/quick-info.png": "TypeScript quick info",
+  "editor-groups/split.png": "Split editors",
+  "navigation/grouped-worktrees.png": "Grouped worktrees",
+  "threadbar/narrow-issues.png": "Narrow Issues view (fixture)",
+  "terminal/terminal-split.png": "Split terminal",
+  "settings/settings.png": "Settings",
+  "changes/staged-split.png": "Staged split diff",
+  "explorer/split-renamed.png": "Rename across split editors",
+  "explorer/matched.png": "File Explorer comparison",
+};
 function caption(url: string, key: string, commit: string) {
   const path = decodeURIComponent(new URL(url).pathname);
+  const versioned = path.match(/\/\.port\/shots\/manager\/([a-f0-9]{7,40})\/(.+)$/i);
+  if (versioned) {
+    const [, revision, file] = versioned;
+    const source = "Integrated replica " + revision.slice(0, 7) + " · ";
+    if (file === "aligned.png" || file === "aligned-chat.png") {
+      const state = file === "aligned.png" ? "Aligned workbench" : "Aligned full-width chat";
+      return source + "Chromium · " + state + " (supplemental)";
+    }
+    if (nativeViews[file]) return source + "Native WebView2 · " + nativeViews[file];
+    if (browserViews[file]) return source + "Chromium · " + browserViews[file];
+    return source + file;
+  }
   const first = path.split("/.port/shots/manager/first/")[1];
   if (first && firstBatch[first]) return "Integrated replica a38c254 · " + firstBatch[first];
   const second = path.split("/.port/shots/manager/second/")[1];
@@ -87,6 +122,7 @@ function caption(url: string, key: string, commit: string) {
         composer: "New-thread draft",
         workbench: "Editor and conversation",
         chat: "Full-width conversation",
+        explorer: "File Explorer",
       }
     : replica
       ? {
@@ -167,10 +203,6 @@ export function readBoard(root = port) {
     const status = str(report?.status) || "Unknown";
     const commit = str(report?.commit);
     const screenshots = list(report?.screenshots).map(screenshot).filter(Boolean);
-    if (key === "manager") {
-      const priority = (url: string) => Number(url.includes("/.port/shots/reference/"));
-      screenshots.sort((a, b) => priority(a) - priority(b));
-    }
     const saved = baseline[key];
     const isBaseline = object(saved) && saved.commit === commit && saved.status === status;
     const prior =
