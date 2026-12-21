@@ -36,6 +36,8 @@ export type Thread = {
   effort?: "low" | "medium" | "high";
   access: Access;
   sessionId?: string;
+  /** Set by a rewind. The next Claude request resumes the session after this assistant message. */
+  resumeSessionAt?: string;
   parent?: string;
   settled: boolean;
   pinned: boolean;
@@ -170,7 +172,10 @@ export type Info = {
   desktop: boolean;
   state: State | null;
 };
-export type Job = Pick<Thread, "id" | "provider" | "model" | "effort" | "access" | "sessionId"> & {
+export type Job = Pick<
+  Thread,
+  "id" | "provider" | "model" | "effort" | "access" | "sessionId" | "resumeSessionAt"
+> & {
   prompt: string;
   userText?: string;
   prepareWorkspace?: boolean;
@@ -192,7 +197,7 @@ export type TurnSummary = {
   provider: Provider;
   access: Access;
   userText: string;
-  status: "running" | "completed" | "interrupted" | "failed";
+  status: "running" | "completed" | "interrupted" | "failed" | "rolled_back";
   coverage: string;
 };
 export type TurnEvent = { sequence: number; time: number; event: WireEvent };
@@ -226,6 +231,16 @@ export type Methods = IssueMethods & {
     expected?: string[],
     expectedPending?: string[],
   ) => boolean;
+  /**
+   * Removes a turn and every later turn from the conversation. `expected` holds the turns
+   * the user reviewed, oldest first, and the provider session the thread would keep.
+   */
+  rewindThread: (
+    thread: string,
+    turn: string,
+    restoreFiles: boolean,
+    expected?: { turns: string[]; sessionId?: string },
+  ) => { removed: string[]; resumeSessionAt?: string };
   connect: (
     action: import("../connect/types").ConnectAction,
   ) => import("../connect/types").ConnectSnapshot;

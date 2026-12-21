@@ -18,9 +18,15 @@ if (mode === "messages") {
         type: "stream_event",
         event: { type: "content_block_delta", delta: { type: "text_delta", text } },
       });
-    out({ type: "assistant", message: { content: [{ type: "text", text: "First second" }] } });
     out({
       type: "assistant",
+      uuid: "uuid-1",
+      parent_tool_use_id: null,
+      message: { content: [{ type: "text", text: "First second" }] },
+    });
+    out({
+      type: "assistant",
+      uuid: "uuid-2",
       message: {
         content: [
           { type: "text", text: "Next" },
@@ -28,6 +34,7 @@ if (mode === "messages") {
         ],
       },
     });
+    out({ type: "assistant", uuid: "side", parent_tool_use_id: "task", message: { content: [] } });
     out({ type: "result", subtype: "success" });
   }
   process.exit(0);

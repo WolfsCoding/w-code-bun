@@ -191,6 +191,12 @@ export function startHost(options: HostOptions) {
       validateCheckout();
       return journal.restoreCheckpoint(...args);
     },
+    async rewindThread(...args) {
+      await recovered;
+      requireOpen();
+      validateCheckout();
+      return journal.rewindThread(...args);
+    },
     list: (path) => workspace.list(path),
     explore: (path) => workspace.explore(path),
     findPaths: (query) => workspace.findPaths(query),
@@ -298,7 +304,8 @@ export function startHost(options: HostOptions) {
         writers.add(finish);
         const emit = (event: WireEvent) => {
           turn.append(event);
-          send(event);
+          // Recorded for rewinds only, so a live stream still equals its replay.
+          if (event.type !== "cursor") send(event);
         };
         const channel = createReplies(job.signal, emit);
         replies.set(id, channel);
@@ -362,6 +369,7 @@ export function startHost(options: HostOptions) {
                 effort,
                 model: model || undefined,
                 sessionId,
+                resumeSessionAt: body.resumeSessionAt,
                 signal: job.signal,
               },
               emit,

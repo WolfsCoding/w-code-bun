@@ -36,6 +36,12 @@ describe("runAgent", () => {
       { type: "text", value: "\n\nNext", startsMessage: true },
       { type: "text", value: "\n\nblock" },
     ]);
+    // Each main-thread assistant message is a rewind target. A subagent message is not.
+    expect(claude.events.filter((e) => e.type === "cursor").map((e) => e.value)).toEqual([
+      "uuid-1",
+      "uuid-2",
+    ]);
+    expect(codex.events.some((e) => e.type === "cursor")).toBeFalse();
   });
 
   test("codex streams session, status and text", async () => {
@@ -144,6 +150,30 @@ describe("buildArgs", () => {
     expect(() =>
       buildArgs({ ...base, provider: "claude", access: "read-only", model: "x & calc" }),
     ).toThrow("Unsafe");
+    expect(() =>
+      buildArgs({
+        ...base,
+        provider: "claude",
+        access: "read-only",
+        sessionId: "s",
+        resumeSessionAt: "u --dangerously-skip-permissions",
+      }),
+    ).toThrow("Unsafe");
+  });
+
+  test("a rewound Claude session resumes at the kept message and never without a session", () => {
+    const claude = { ...base, provider: "claude", access: "read-only" } as const;
+    const resumeSessionAt = "0d9f1c1e-7a52-4a53-9c7e-2f1d3b6a8e10";
+    expect(buildArgs({ ...claude, sessionId: "sess-0", resumeSessionAt }).slice(-4)).toEqual([
+      "--resume",
+      "sess-0",
+      "--resume-session-at",
+      resumeSessionAt,
+    ]);
+    expect(buildArgs({ ...claude, resumeSessionAt }).join(" ")).not.toMatch(/--resume/);
+    expect(
+      buildArgs({ ...base, provider: "codex", access: "read-only", sessionId: "t", resumeSessionAt }),
+    ).not.toContain(resumeSessionAt);
   });
 });
 test("reasoning activity emits only fixed markers even for completed-only Codex items", async () => {

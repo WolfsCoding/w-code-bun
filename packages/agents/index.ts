@@ -6,7 +6,7 @@ export type Provider = "codex" | "claude";
 export type Access = "read-only" | "workspace-write";
 export type AgentEvent =
   | { type: "text"; value: string; startsMessage?: true; commentary?: true }
-  | { type: "status" | "session" | "resolved"; value: string }
+  | { type: "status" | "session" | "resolved" | "cursor"; value: string }
   | { type: "tool"; value: ToolStep }
   | { type: "approval" | "input"; value: AgentRequest }
   | { type: "usage"; value: { input: number; output: number } };
@@ -17,6 +17,8 @@ export type RunInput = {
   model?: string;
   effort?: "low" | "medium" | "high";
   sessionId?: string;
+  /** Claude only. Resume the session as it was after this assistant message. */
+  resumeSessionAt?: string;
   signal: AbortSignal;
   images?: string[];
   ask?: (request: AgentRequest) => Promise<AgentReply>;
@@ -29,7 +31,7 @@ const CLAUDE_READ_TOOLS = ["Read", "Grep", "Glob", "LS"];
 const CLAUDE_WRITE_TOOLS = [...CLAUDE_READ_TOOLS, "Edit", "MultiEdit", "Write", "NotebookEdit"];
 
 export function buildArgs(input: RunInput): string[] {
-  for (const value of [input.model, input.sessionId]) {
+  for (const value of [input.model, input.sessionId, input.resumeSessionAt]) {
     if (value !== undefined && !SAFE_TOKEN.test(value)) throw new Error(`Unsafe argument: ${value}`);
   }
   if (input.effort && !["low", "medium", "high"].includes(input.effort)) throw Error("Invalid effort");
@@ -73,6 +75,8 @@ export function buildArgs(input: RunInput): string[] {
     ...(input.effort ? ["--effort", input.effort] : []),
     ...model,
     ...(input.sessionId ? ["--resume", input.sessionId] : []),
+    // The CLI rejects this option without --resume.
+    ...(input.sessionId && input.resumeSessionAt ? ["--resume-session-at", input.resumeSessionAt] : []),
   ];
 }
 
@@ -149,6 +153,8 @@ const parseClaude: Parser = (raw, emit, state) => {
     type?: string;
     subtype?: string;
     session_id?: string;
+    uuid?: string;
+    parent_tool_use_id?: string | null;
     is_error?: boolean;
     result?: string;
     usage?: { input_tokens?: number; output_tokens?: number };
@@ -180,6 +186,9 @@ const parseClaude: Parser = (raw, emit, state) => {
       }
     }
     if (event.type === "assistant") state.partial = false;
+    // Subagent messages live in a side transcript that a resume cannot target.
+    if (event.type === "assistant" && typeof event.uuid === "string" && !event.parent_tool_use_id)
+      emit({ type: "cursor", value: event.uuid });
   } else if (event.type === "stream_event") {
     const inner = event.event;
     if (

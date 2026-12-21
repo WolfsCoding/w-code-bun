@@ -347,3 +347,52 @@ test("cancelling while reading the initial checkpoint records cancellation witho
     blocked.mockRestore();
   }
 });
+test("a rewound Claude thread resumes at the kept assistant message and stays rewound after reopening", async () => {
+  await host.close();
+  const calls: string[][] = [];
+  const run: NonNullable<Parameters<typeof startHost>[0]["run"]> = async (input, emit) => {
+    calls.push(agents.buildArgs(input));
+    emit({ type: "session", value: "sess-1" });
+    emit({ type: "cursor", value: "tool-" + calls.length });
+    emit({ type: "text", value: "Reply " + calls.length });
+    emit({ type: "cursor", value: "head-" + calls.length });
+  };
+  host = startHost({ ...project, assets, run });
+  const job = { id: "rewind", provider: "claude", access: "read-only", prompt: "hi", userText: "hi" };
+  const send = async (turnId: string, session: object) => {
+    const stream = await (await api("run", { ...job, ...session, turnId })).text();
+    expect(stream).not.toContain("cursor");
+    expect(await (await api("follow", { id: job.id, turnId })).text()).toBe(stream);
+  };
+  await send("one", {});
+  await send("two", { sessionId: "sess-1" });
+  await send("three", { sessionId: "sess-1" });
+  const rewind = async (...args: unknown[]) => (await api("rewindThread", [job.id, ...args])).json();
+  expect(await rewind("two", false, { turns: ["two", "three"], sessionId: "sess-1" })).toEqual({
+    removed: [],
+    resumeSessionAt: "head-1",
+  });
+  await send("four", { sessionId: "sess-1", resumeSessionAt: "head-1" });
+  expect(calls[3].slice(-4)).toEqual(["--resume", "sess-1", "--resume-session-at", "head-1"]);
+  // Nothing precedes the first message, so the next request starts a new session.
+  expect(await rewind("one", false, { turns: ["one", "four"], sessionId: "sess-1" })).toEqual({
+    removed: [],
+  });
+  await send("five", {});
+  expect(calls[4].join(" ")).not.toMatch(/--resume/);
+  const unsafe = await api("run", { ...job, turnId: "six", sessionId: "s", resumeSessionAt: "a b" });
+  expect(await unsafe.text()).toContain("Unsafe argument");
+
+  await host.close();
+  host = startHost({ ...project, assets });
+  const info: Info = await (await api("init")).json();
+  const thread = info.state!.threads.find((t) => t.id === job.id)!;
+  expect(thread.messages.flatMap((m) => (m.role === "user" ? m.turnId : []))).toEqual(["five", "six"]);
+  const turns: { id: string; status: string }[] = await (await api("turns", [job.id])).json();
+  expect(turns.filter((turn) => turn.status === "rolled_back").map((turn) => turn.id)).toEqual([
+    "four",
+    "three",
+    "two",
+    "one",
+  ]);
+});

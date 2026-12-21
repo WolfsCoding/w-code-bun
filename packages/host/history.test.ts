@@ -542,3 +542,143 @@ test("rebuilds the reasoning marker on tool turns without other lifecycle rows",
   expect(reply.providerStatuses).toEqual(["reasoning"]);
   expect(reply.steps?.[0].name).toBe("read");
 });
+
+async function editingTurns(log: ReturnType<typeof history>, between?: () => Promise<unknown>) {
+  expect(Bun.spawnSync(["git", "init", "-q"], { cwd: project.root }).exitCode).toBe(0);
+  const signal = new AbortController().signal;
+  const edits: Record<string, string>[] = [
+    { "notes.md": "one" },
+    { "notes.md": "two", "src/project.ts": "export type Project = { name: string };\n" },
+    { "notes.md": "three", "extra.ts": "export {};\n" },
+  ];
+  for (const [i, files] of edits.entries()) {
+    if (i === 2) await between?.();
+    const before = await snapshot(project.root, workspace, signal);
+    const turn = log.start({
+      ...job,
+      turnId: "turn-" + (i + 1),
+      provider: "claude",
+      access: "workspace-write",
+      sessionId: i ? "session" : undefined,
+    });
+    turn.append({ type: "session", value: "session" });
+    for (const [path, text] of Object.entries(files)) await Bun.write(join(project.root, path), text);
+    turn.append({ type: "cursor", value: "tool-" + (i + 1) });
+    turn.append({ type: "text", value: "Reply " + (i + 1) });
+    turn.append({ type: "cursor", value: "head-" + (i + 1) });
+    const review = changes(before!, (await snapshot(project.root, workspace, signal))!);
+    turn.finish({ type: "end", value: "" }, "completed", review.coverage, review.files);
+    state.threads[0].messages.push(
+      { role: "user", turnId: "turn-" + (i + 1), text: "Explain" },
+      { role: "assistant", turnId: "turn-" + (i + 1), text: "Reply " + (i + 1), finishedAt: 1 },
+    );
+  }
+}
+const read = async (path: string) => (await workspace.read(path)).text;
+const statuses = (log: ReturnType<typeof history>) => log.turns(job.id).map((turn) => turn.status);
+
+test("rewinding restores later turns newest first, pins the session head and survives a restart", async () => {
+  const log = history(db, project.root, workspace);
+  const original = await read("src/project.ts");
+  await editingTurns(log);
+  expect(log.turnEvents(job.id, "turn-2").map((row) => row.event.type)).toEqual([
+    "session",
+    "text",
+    "end",
+  ]);
+  expect(() => log.rewindThread(job.id, "turn-2", true, { turns: ["turn-2"] })).toThrow(
+    "conversation changed",
+  );
+  expect(() => log.rewindThread(job.id, "missing", true)).toThrow("Unknown turn");
+  const other = log.start({ ...job, id: "another", turnId: "busy" });
+  expect(() => log.rewindThread(job.id, "turn-2", true)).toThrow("active turns");
+  expect(() => log.rewindThread("another", "busy", false)).toThrow("Finish or stop pending turns");
+  other.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
+  expect(statuses(log)).toEqual(["completed", "completed", "completed"]);
+  expect(await read("notes.md")).toBe("three");
+
+  expect(
+    log.rewindThread(job.id, "turn-2", true, { turns: ["turn-2", "turn-3"], sessionId: "session" }),
+  ).toEqual({ removed: ["extra.ts"], resumeSessionAt: "head-1" });
+  expect(await read("notes.md")).toBe("one");
+  expect(await read("src/project.ts")).toBe(original);
+  expect(await Bun.file(join(project.root, "extra.ts")).exists()).toBeFalse();
+  expect(statuses(log)).toEqual(["rolled_back", "rolled_back", "completed"]);
+  expect(() => log.rewindThread(job.id, "turn-2", false)).toThrow("Unknown turn");
+
+  // The client never saved its shorter transcript.
+  db.close();
+  db = new Database(project.database);
+  const next = history(db, project.root, workspace);
+  state.threads[0].sessionId = "session";
+  const own = (recovered: State | null) => recovered!.threads.find((t) => t.id === job.id)!;
+  const thread = own(next.recover(structuredClone(state)));
+  expect(thread.messages.flatMap((m) => m.turnId ?? [])).toEqual(["turn-1", "turn-1"]);
+  expect(thread.sessionId).toBeUndefined();
+  // The client saved it, but never acknowledged the removed turns.
+  const saved = structuredClone(state);
+  saved.threads[0].messages = saved.threads[0].messages.filter((m) => m.turnId === "turn-1");
+  saved.threads[0].resumeSessionAt = "head-1";
+  expect(own(next.recover(saved))).toMatchObject({
+    sessionId: "session",
+    resumeSessionAt: "head-1",
+    messages: [{ turnId: "turn-1" }, { turnId: "turn-1" }],
+  });
+  expect(statuses(next)).toEqual(["rolled_back", "rolled_back", "completed"]);
+
+  // Rewound turns keep their review. Undo returns their files oldest first.
+  expect(next.turnChanges(job.id, "turn-3").every((row) => row.restored)).toBeTrue();
+  expect(next.restoreCheckpoint(job.id, "turn-2", null, "after")).toBeTrue();
+  expect(next.restoreCheckpoint(job.id, "turn-3", null, "after")).toBeTrue();
+  expect(await read("notes.md")).toBe("three");
+  expect(await read("extra.ts")).toBe("export {};\n");
+});
+test("a conflicting edit refuses the file restore before any write and keeping files still rewinds", async () => {
+  const log = history(db, project.root, workspace);
+  await editingTurns(log);
+  // Only the older turn conflicts. The newer turn must stay untouched as well.
+  await Bun.write(join(project.root, "src/project.ts"), "edited by hand\n");
+  expect(() => log.rewindThread(job.id, "turn-2", true)).toThrow("Conflict: src/project.ts");
+  const unchanged = async () => {
+    expect(await read("notes.md")).toBe("three");
+    expect(await read("extra.ts")).toBe("export {};\n");
+    expect(await read("src/project.ts")).toBe("edited by hand\n");
+    expect(
+      ["turn-2", "turn-3"]
+        .flatMap((id) => log.turnChanges(job.id, id))
+        .some((row) => row.restored || row.pendingRestore),
+    ).toBeFalse();
+  };
+  await unchanged();
+  expect(statuses(log)).toEqual(["completed", "completed", "completed"]);
+  expect(db.query("SELECT * FROM restoreIntents").all()).toHaveLength(0);
+  expect(db.query("SELECT * FROM checkpointStages").all()).toHaveLength(0);
+
+  // Another session has no message to resume at.
+  expect(log.rewindThread(job.id, "turn-3", false, { turns: ["turn-3"], sessionId: "other" })).toEqual({
+    removed: [],
+  });
+  expect(log.rewindThread(job.id, "turn-2", false, { turns: ["turn-2"], sessionId: "session" })).toEqual(
+    { removed: [], resumeSessionAt: "head-1" },
+  );
+  await unchanged();
+  expect(statuses(log)).toEqual(["rolled_back", "rolled_back", "completed"]);
+  expect(log.rewindThread(job.id, "turn-1", false, { turns: ["turn-1"], sessionId: "session" })).toEqual(
+    { removed: [] },
+  );
+  expect(log.recover(structuredClone(state))!.threads[0].messages.some((m) => m.turnId)).toBeFalse();
+});
+test("an edit between two rewound turns and an interrupted restore both refuse the whole rewind", async () => {
+  const log = history(db, project.root, workspace);
+  await editingTurns(log, () => Bun.write(join(project.root, "notes.md"), "two, edited"));
+  expect(() => log.rewindThread(job.id, "turn-2", true)).toThrow(
+    "Conflict: notes.md changed between turns",
+  );
+  expect(await read("notes.md")).toBe("three");
+  expect(await read("extra.ts")).toBe("export {};\n");
+  expect(log.turnChanges(job.id, "turn-3").some((row) => row.restored)).toBeFalse();
+  db.run("INSERT INTO restoreIntents VALUES(?,?,?,?)", [project.root, job.id, "turn-3", "extra.ts"]);
+  expect(() => log.rewindThread(job.id, "turn-3", true)).toThrow("interrupted restore");
+  expect(await read("notes.md")).toBe("three");
+  expect(statuses(log)).toEqual(["completed", "completed", "completed"]);
+});

@@ -38,6 +38,9 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     CREATE TABLE IF NOT EXISTS checkpointModes(
       scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,path TEXT NOT NULL,createMode INTEGER NOT NULL,
       PRIMARY KEY(scope,thread,id,path));
+    CREATE TABLE IF NOT EXISTS turnCursors(
+      scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,cursor TEXT NOT NULL,
+      PRIMARY KEY(scope,thread,id));
   `);
   const recordStage = db.query("INSERT INTO checkpointStages VALUES(?,?,?,?,?,?,?,?)");
   const clearStage = db.query("DELETE FROM checkpointStages WHERE scope=? AND name=?");
@@ -135,7 +138,13 @@ export function history(db: Database, scope: string, workspace: Workspace) {
   }
   const drains = new Set<() => void>();
   const listeners = new Set<(thread: string, id: string) => void>();
+  const recordCursor = db.query("INSERT OR REPLACE INTO turnCursors VALUES(?,?,?,?)");
   function append(thread: string, id: string, event: WireEvent) {
+    // Keep only the last assistant message of a turn. It is no part of the replayed activity.
+    if (event.type === "cursor") {
+      recordCursor.run(scope, thread, id, event.value);
+      return;
+    }
     const time = event.type === "end" || event.type === "error" ? event.finishedAt : undefined;
     insert.run(scope, thread, id, time ?? Date.now(), JSON.stringify(event));
     if (event.type === "session") recordSession.run(event.value, scope, thread, id);
@@ -420,8 +429,32 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       if (turn.session && thread.provider === turn.provider && thread.access === turn.access)
         thread.sessionId = turn.session;
     }
+    // A rewind can finish before the client saves its shorter transcript.
+    const gone = new Set(rolledBack.all(scope).map((row) => row.thread + "\n" + row.id));
+    for (const thread of gone.size ? (state?.threads ?? []) : []) {
+      const kept = thread.messages.filter((m) => !gone.has(thread.id + "\n" + m.turnId));
+      if (kept.length === thread.messages.length) continue;
+      thread.messages = kept;
+      // The saved session still holds the removed turns. Start from the kept transcript.
+      thread.sessionId = thread.resumeSessionAt = undefined;
+    }
     return state;
   }
+  const rolledBack = db.query<{ thread: string; id: string }, [string]>(
+    "SELECT thread,id FROM turns WHERE scope=? AND status='rolled_back'",
+  );
+  const liveTurns = db.query<{ id: string }, [string, string]>(
+    "SELECT id FROM turns WHERE scope=? AND thread=? AND status!='rolled_back' ORDER BY started,rowid",
+  );
+  const rollBack = db.query(
+    "UPDATE turns SET status='rolled_back',pending=0 WHERE scope=? AND thread=? AND id=?",
+  );
+  const comparing = db.query("SELECT 1 FROM turnBaselines WHERE scope=? AND thread=? AND id=?");
+  const sessionHead = db.query<{ cursor: string }, [string, string, string]>(
+    `SELECT c.cursor FROM turns t JOIN turnCursors c USING(scope,thread,id)
+      WHERE t.scope=? AND t.thread=? AND t.session=? AND t.status!='rolled_back'
+      ORDER BY t.started DESC,t.rowid DESC LIMIT 1`,
+  );
   function acknowledge(state: State) {
     for (const turn of pending.all(scope)) {
       if (turn.status === "running") continue;
@@ -438,7 +471,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         saved.run(scope, turn.thread, turn.id);
     }
   }
-  return {
+  const journal = {
     start,
     activeTurns() {
       return pending
@@ -533,5 +566,77 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       })();
       return true;
     },
+    rewindThread(
+      thread: string,
+      turn: string,
+      restoreFiles: boolean,
+      expected?: { turns: string[]; sessionId?: string },
+    ): { removed: string[]; resumeSessionAt?: string } {
+      if (
+        typeof thread !== "string" ||
+        typeof turn !== "string" ||
+        typeof restoreFiles !== "boolean" ||
+        (expected !== undefined &&
+          (!Array.isArray(expected?.turns) ||
+            (expected.sessionId !== undefined && typeof expected.sessionId !== "string")))
+      )
+        throw Error("Invalid rewind request");
+      if (active.has(thread)) throw Error("Finish or stop pending turns before rewinding.");
+      if (restoreFiles && active.size)
+        throw Error("Wait for active turns to finish before restoring files.");
+      const live = liveTurns.all(scope, thread).map((row) => row.id);
+      const index = live.indexOf(turn);
+      if (index < 0) throw Error("Unknown turn");
+      const discard = live.slice(index);
+      if (expected && JSON.stringify(expected.turns) !== JSON.stringify(discard))
+        throw Error("The conversation changed. Select the message again.");
+      // Rolling back first would leave the baseline behind and lose the turn's review.
+      if (discard.some((id) => comparing.get(scope, thread, id)))
+        throw Error("A stopped turn is still being compared. Reopen the project, then rewind.");
+      // Plan every turn before the first write, newest first. A file changed by several
+      // turns is checked against what the later turns will have put back by then.
+      const result = new Map<string, string | null>();
+      const restore: string[] = [];
+      for (const id of restoreFiles ? discard.slice().reverse() : []) {
+        const rows = turnChanges(thread, id).filter((row) => !row.restored);
+        if (!rows.length) continue;
+        if (rows.some((row) => row.pendingRestore))
+          throw Error("Resume or forget the interrupted restore in Turn history before rewinding.");
+        for (const row of rows) {
+          const text = result.get(row.path);
+          if (result.has(row.path) && text !== row.before && text !== row.after)
+            throw Error("Conflict: " + row.path + " changed between turns");
+        }
+        workspace.planCheckpoint(
+          rows.filter((row) => !result.has(row.path)),
+          "before",
+        );
+        for (const row of rows) result.set(row.path, row.before);
+        restore.push(id);
+      }
+      let restored = 0;
+      try {
+        for (const id of restore) {
+          journal.restoreCheckpoint(thread, id, null, "before");
+          restored++;
+        }
+      } catch (error) {
+        if (!restored) throw error;
+        throw Error(
+          (error instanceof Error ? error.message : String(error)) +
+            ". The conversation was not rewound. Undo the files already restored in Turn history.",
+        );
+      }
+      db.transaction(() => {
+        for (const id of discard) rollBack.run(scope, thread, id);
+      })();
+      const head =
+        expected?.sessionId === undefined ? null : sessionHead.get(scope, thread, expected.sessionId);
+      return {
+        removed: [...result].filter(([, text]) => text === null).map(([path]) => path),
+        ...(head ? { resumeSessionAt: head.cursor } : {}),
+      };
+    },
   };
+  return journal;
 }
