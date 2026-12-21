@@ -214,6 +214,7 @@
   visibility: hidden;
 }
 .changes-preview {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   position: absolute;
@@ -460,7 +461,8 @@
   grid-template-columns:
     22px 18px var(--number-width, 16px) max(var(--number-width, 16px) + 10px, 39px)
     14px minmax(0, 1fr);
-  padding-right: 29px;
+  /* The 29px trailing margin includes any space taken by a native scrollbar. */
+  padding-right: clamp(0px, 29px + 100% - 100cqw, 29px);
   background: none;
 }
 .patch-code:not(.split) .patch-line [data-number] {

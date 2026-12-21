@@ -147,6 +147,15 @@ try {
   assert.deepEqual(await addedLines.allTextContents(), samples);
   assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
   await capture("wrap-punctuation");
+  // Headless Chromium overlays scrollbars. Reserve the width that WebView2
+  // takes from the scroll container when the same diff overflows vertically.
+  const scroller = preview.locator(":scope > .scroll");
+  const cellWidth = () => addedLines.first().evaluate((node) => node.getBoundingClientRect().width);
+  const beforeGutter = await cellWidth();
+  await scroller.evaluate((node) => (node.style.paddingRight = "10px"));
+  assert.equal(await cellWidth(), beforeGutter);
+  assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
+  await scroller.evaluate((node) => node.style.removeProperty("padding-right"));
   await page.setViewportSize({ width: 1850, height: 824 });
   await addedLines.first().locator(".patch-break").waitFor({ state: "detached" });
   assert.deepEqual((await wraps()).slice(0, 3), [[], [], []]);
