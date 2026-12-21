@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { comparisons, referencePath } from "./scenes";
+import { comparisons, gotoContext, referencePath } from "./scenes";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { output, port, readBoard, type Board } from "./model";
 
@@ -145,6 +145,7 @@ const dragExamples = [
 ].map((name) => "native-hunks/" + name + ".png");
 function threadSelection(row: Row) {
   const all = readPairs(row);
+  if (row.screenshots.length <= 64) return row;
   if (all.some((pair) => pair.log === "threadbar-question-badge")) {
     const keep = row.screenshots
       .map((url, i) => ({ url, i }))
@@ -241,6 +242,7 @@ function gallery(row: Row) {
     .filter((scene) => scene.referenceIndex >= 0)
     .map((scene) => [scene.index, scene.referenceIndex]);
   const initial =
+    scenes.find((s) => s.region === "status")?.index ??
     scenes.find((s) => s.region === "selection" && s.referenceIndex >= 0)?.index ??
     scenes.find((s) => s.log === "chat-demo-question-radio-focus")?.index ??
     scenes.find((s) => s.log === "native-question" && s.referenceIndex >= 0)?.index ??
@@ -463,6 +465,179 @@ function navigationViews(root: string, row: Row, links: (files: string[]) => str
     },
   ];
 }
+function reloadViews(
+  root: string,
+  row: Row,
+  links: (files: string[], grouped?: boolean) => string,
+  status: { file: string; index: number; title: string; data: string; viewport: { percent: string } }[],
+) {
+  const engines = ["chromium", "native"];
+  const columns = (content: (engine: string) => string) =>
+    engines
+      .map(
+        (engine) =>
+          `<div><h4>${engine === "native" ? "WebView2" : "Chromium"}</h4>${content(engine)}</div>`,
+      )
+      .join("");
+  const examples = (files: string[]) => `<div class="examples">${links(files, true)}</div>`;
+  const statusRates = status.map((s) => parseFloat(measurement(s.data, "rightStatus").percent));
+  const selected = columns((engine) => {
+    const buttons = status
+      .filter((s) => s.file.includes("/" + engine + "/"))
+      .map((s) => {
+        const editor = measurement(s.data, "editor"),
+          right = measurement(s.data, "rightStatus");
+        return `<button data-slide="${s.index}" title="Entire footer · ${measurement(s.data, "footer").percent}"><span>${escape(s.title)}</span><strong>${editor.percent}</strong><span>${right.percent}</span><b>${s.viewport.percent}</b></button>`;
+      })
+      .join("");
+    return `<div class="comparison readings"><div><span>Scene</span><span>Editor</span><span>Status</span><span>Viewport</span></div>${buttons}</div>`;
+  });
+  type Move = { name: string; key: string; range: number[][] };
+  const suites = ["reload-reopen", "reload-moves"].map(
+    (folder) => JSON.parse(logText(root, folder + "/comparison.json")) as Move[],
+  );
+  const ranges = suites
+    .map((rows, i) => {
+      const lines = rows
+        .filter((m) => m.key === "chromium" && m.name.endsWith("-forward"))
+        .map((m) => {
+          const stem = m.name.slice(0, -8);
+          const reverse = rows.find((r) => r.key === m.key && r.name === stem + "-backward")!;
+          const range = (r: Move) => r.range.map((p) => p.join(":")).join(" → ");
+          const label = stem
+            .replace("reopen", "Reopen")
+            .replace("wheel", "Wheel only")
+            .replace("split", "Sibling edit")
+            .replace("mounted", "Visible")
+            .replace("dormant", "Hidden")
+            .replace("touch", "edit")
+            .replace("-", " · ");
+          return `<tr><td>${escape(label)}</td><td>${escape(range(m))}</td><td>${escape(range(reverse))}</td></tr>`;
+        })
+        .join("");
+      return `<div class="ranges"><h4>${i ? "Regression" : "Reopen and split"} · ${rows.length} matches</h4><table class="scores"><thead><tr><th>Case</th><th>Forward</th><th>Backward</th></tr></thead><tbody>${lines}</tbody></table></div>`;
+    })
+    .join("");
+  const destinations: {
+    engine: string;
+    file: string;
+    query: string;
+    position: string;
+    focused: boolean;
+  }[] = JSON.parse(logText(root, "goto.json"));
+  const goto =
+    columns((engine) => {
+      const buttons = destinations
+        .filter((d) => d.engine === engine)
+        .map((d) => {
+          const index = row.screenshots.indexOf(pathToFileURL(join(root, d.file)).href);
+          if (index < 0 || !d.focused) throw Error("Missing focused destination " + d.file);
+          return `<button data-slide="${index}"><span>${escape(d.query)}</span><b>${escape(d.position)} · focused</b></button>`;
+        })
+        .join("");
+      return (
+        `<div class="examples destinations">${buttons}</div>` +
+        examples(
+          ["source-selection", "file-menu", "hash-prompt"].map(
+            (name) => engine + "-goto/" + name + ".png",
+          ),
+        )
+      );
+    }) + examples([...gotoContext.keys()]);
+  const scroll = columns((engine) =>
+    ["staged", "large"]
+      .map((kind) => {
+        const folder = "scroll-" + kind + "-" + engine;
+        const m = JSON.parse(logText(root, folder + "/metrics.json"));
+        return (
+          `<p>${kind === "staged" ? "Staged" : "Large working file"} · ${Number(m.base.scroll)} → ${Number(m.updated.scroll)} px of ${Number(m.updated.max)} px</p>` +
+          examples(["before", "after"].map((name) => folder + "/" + name + ".png"))
+        );
+      })
+      .join(""),
+  );
+  const {
+    origins,
+    perf,
+  }: {
+    origins: { engine: string; mode: string; actual: number[] }[];
+    perf: { key: string; profiled: boolean; ms: number }[];
+  } = JSON.parse(logText(root, "comparison.json"));
+  const gutters = columns((engine) =>
+    ["stacked", "split"]
+      .map((mode) => {
+        const x = origins.find((o) => o.engine === engine && o.mode === mode)!.actual;
+        return (
+          `<p>${mode === "split" ? "Split" : "Stacked"} · x = ${escape(x.join(" / "))} px</p>` +
+          examples(
+            ["fresh", "external"].map((step) => "gutter-" + engine + "-" + mode + "/" + step + ".png"),
+          )
+        );
+      })
+      .join(""),
+  );
+  const timing = ["truncated", "working"]
+    .map((kind) => {
+      const samples = perf
+        .filter((p) => p.key.endsWith("-" + kind))
+        .map((p) => {
+          const label = p.key.startsWith("before-")
+            ? "Earlier Chromium"
+            : p.key.includes("-native-")
+              ? "WebView2"
+              : "Chromium";
+          return `<tr><td>${label}</td><td>${p.profiled ? "On" : "Off"}</td><td>${p.ms.toLocaleString("en-US", { maximumFractionDigits: 0 })} ms</td></tr>`;
+        })
+        .join("");
+      return `<div class="ranges"><h4>${kind === "working" ? "Working file" : "Truncated patch"}</h4><table class="scores"><thead><tr><th>42 ArrowDown events</th><th>Profiler</th><th>Time</th></tr></thead><tbody>${samples}</tbody></table>${examples(engines.map((e) => "fixed-" + e + "-" + kind + "/scroll.png"))}</div>`;
+    })
+    .join("");
+  const prior: { engine: string; kind: string; footer: number; y: number; total: number }[] = JSON.parse(
+    logText(join(port, "shots/manager/b3a7c04-follow-up"), "keyboard-y.json"),
+  );
+  const history = columns((engine) => {
+    const full = prior.filter((p) => p.engine === engine && ["working", "split"].includes(p.kind));
+    const sum = (field: "footer" | "y" | "total") => full.reduce((n, r) => n + r[field], 0);
+    return `<p>Footer and focus · ${sum("footer")}/${sum("total")}</p><p>Exact vertical position · ${sum("y")}/${sum("total")}</p>`;
+  });
+  return [
+    {
+      name: "Status crops",
+      content: selected,
+      note: `The rightmost 540 × 29 px of the footer differed by ${Math.min(...statusRates).toFixed(2)}% to ${Math.max(...statusRates).toFixed(2)}%. Both engines reported seven selected characters at line 10, column 3 backward and column 10 forward.`,
+    },
+    {
+      name: "Selections",
+      content: ranges,
+      note: "Both engines matched the ranges from anchor to active end, typing, Undo, Redo and reload. The two directions account for separate cases.",
+    },
+    {
+      name: "Go to Line",
+      content: goto,
+      note: "Only line, column and modified-side focus were compared. W Code was 1549 px wide and the replicas were 1550 px. The prompt and source return are supporting captures. Git preview blocked Ctrl+S and preserved the source draft, selection and disk file.",
+    },
+    {
+      name: "Scroll",
+      content: scroll,
+      note: "After removing the middle hunk, all four previews held the same scroll offset. The visible content changed as rows disappeared. The earlier b3a7c04 runs reset to zero.",
+    },
+    {
+      name: "Gutters",
+      content: gutters,
+      note: `All ${origins.reduce((n, o) => n + o.actual.length, 0)} column origins matched W Code across ${origins.length} samples. Split mode measures both the original and modified columns.`,
+    },
+    {
+      name: "ArrowDown",
+      content: timing,
+      note: "Each timing comes from a single run. Only the earlier Chromium runs used CPU profiling, so these measurements do not establish a speed ratio.",
+    },
+    {
+      name: "Prior keyboard checks",
+      content: history,
+      note: "b3a7c04 · Full working and split previews only. The earlier 48/48 score covered the footer destination and focus. Scrolling, Ctrl+Home and Ctrl+End each had a vertical offset in both layouts.",
+    },
+  ];
+}
 function orbitComparison(row: Row, root: string) {
   const scenes = selectedScenes(row).filter((scene) => scene.referenceIndex >= 0);
   const hoverRows: string[] = [];
@@ -546,7 +721,7 @@ function orbitComparison(row: Row, root: string) {
         : "";
     })
     .filter(Boolean);
-  const threshold = [...row.evidence, ...row.completed]
+  const threshold = [...row.evidence, ...row.completed, ...row.gaps]
     .join(" ")
     .match(/(?:RGB tolerance\s+|RGB difference over\s+|>\s*)(\d+)/i)?.[1];
   function links(files: string[], grouped = false) {
@@ -725,7 +900,10 @@ function orbitComparison(row: Row, root: string) {
   const badges = detailRows("badge");
   const outputReplay = replays.find((p) => p.log === "single-failed-output-replay");
   const excluded: Pair[] = JSON.parse(logText(root, "excluded.json") || "[]");
+  const status = measures.filter((s) => s.region === "status");
+  const footerViews = status.length ? reloadViews(root, row, links, status) : [];
   const views = [
+    ...footerViews,
     {
       name: "Questions",
       content: questionTables
@@ -854,7 +1032,7 @@ function orbitComparison(row: Row, root: string) {
     ${views.map((view, i) => `<div data-panel="${i}" ${i ? "hidden" : ""}><div class="grid measures">${view.content}</div>${view.note ? `<p>${escape(view.note)}</p>` : ""}</div>`).join("")}
     ${replayLinks.length ? `<p>Replica replays · viewport differences &nbsp; ${replayLinks.join(" &nbsp; · &nbsp; ")}</p>` : ""}
     ${reopened ? lateNote : ""}
-    ${[...row.evidence, ...row.gaps].some((line) => /no (live )?model (requests|calls)/i.test(line)) ? "<p>Provider activity was simulated. No live model calls.</p>" : ""}</section>`;
+    ${[...row.evidence, ...row.gaps].some((line) => /no (live )?model (or cloud )?(requests|calls)/i.test(line)) ? "<p>Provider activity was simulated. No live model calls.</p>" : ""}</section>`;
 }
 function checks(root: string) {
   const log = logText(root, "verify.log");
@@ -972,6 +1150,7 @@ function combinedReview(row: Row) {
   );
   return `<section><header><h3>${title(row)} · ${escape(row.commit.slice(0, 7))}</h3><span class="done">${tests}</span></header>
     <p>${escape(summary)}</p>
+    ${row.completed.some((line) => line.includes("4ce61ed")) ? "<p>Application and isolated Windows build · 3b7bb35. Test-only follow-up 4ce61ed corrected the expected position after three inserted lines.</p>" : ""}
     ${reopenNote}
     ${findTiming ? `<p>Ctrl+F missed immediately after reload on 61265f4. After paint it passed on 61265f4 and the fresh ${escape(row.commit)} WebView2 build using CDP input.</p>` : ""}
     ${wrap ? "<p>At the same width, moving the WebView2 scrollbar into the right margin shifted the break from column 72 on 516ba40 to the expected 73.</p>" : ""}

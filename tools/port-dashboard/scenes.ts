@@ -17,6 +17,8 @@ type Comparison = {
     | "position"
     | "badge"
     | "command"
+    | "status"
+    | "goto"
     | "selection";
   source?: string;
   widget?: "find" | "replace";
@@ -26,6 +28,12 @@ export function referencePath(scene: Comparison) {
 }
 
 const questionSource = "chat/question-8cff3f4/";
+export const gotoSource = "changes/goto-b3a7c04/reference-working-stacked-1797863568002/";
+// Prompt and source return are supporting captures, outside the scored destinations.
+export const gotoContext = new Map([
+  [gotoSource + "hash-prompt.png", "Go to Line · 45#5 prompt"],
+  [gotoSource + "close.png", "Go to Line · return to source"],
+]);
 const selectionCaptures = [
   ["mounted-insert-forward", "Visible · insert forward"],
   ["mounted-insert-backward", "Visible · insert backward"],
@@ -45,6 +53,46 @@ const positionScenes = [
   ["close", "Return to source"],
 ];
 export const comparisons: Comparison[] = [
+  ...["chromium", "native"].flatMap((engine) =>
+    [
+      ["reopen-forward", "Reopen forward"],
+      ["wheel-backward", "Wheel backward"],
+      ["split-forward", "Split forward"],
+      ["dormant-forward", "Hidden forward"],
+      ["mounted-insert-backward", "Visible · insert backward"],
+      ["mounted-insert-forward", "Visible · insert forward"],
+    ].map(([name, title]): Comparison => {
+      const suite = name.startsWith("mounted") ? "reload-moves" : "reload-reopen";
+      return {
+        region: "status",
+        title,
+        log: engine + "-" + name,
+        file: suite + "/" + engine + "/" + name + ".png",
+        label: "Selection · " + title,
+        source: "editor/" + suite + "/reference/",
+        reference: name + ".png",
+        referenceLabel: "Selection · " + title,
+      };
+    }),
+  ),
+  ...["chromium", "native"].flatMap((engine) =>
+    [
+      ["high", "high", "9999"],
+      ["low", "zero", "0"],
+      ["negative", "last", "-1"],
+      ["hash", "hash", "45#5"],
+      ["offset", "offset", "::10"],
+    ].map(([file, ref, title]): Comparison => ({
+      region: "goto",
+      title,
+      log: "",
+      file: engine + "-goto/" + file + ".png",
+      source: gotoSource,
+      reference: ref + ".png",
+      label: "Go to Line · " + title + " (destination and focus only)",
+      referenceLabel: "Go to Line · " + title + " (destination and focus only)",
+    })),
+  ),
   ...["chat-demo", "native-question"].flatMap((folder) =>
     [
       ["question", "At rest"],
@@ -540,9 +588,17 @@ const labels: Record<string, string> = {
 // Native captures are either top-level desktop views or collected under native-*.
 export function sceneLabel(file: string) {
   const native =
-    /^(?:desktop|composer|extensions|explorer)\.png$|^native(?:-[^/]+)?\/|^editor-moves\/native\//.test(
+    /^(?:desktop|composer|extensions|explorer)\.png$|^native(?:-[^/]+)?\/|^(?:editor-moves|reload-\w+)\/native\/|^(?:gutter|fixed)-native-|^scroll-\w+-native\//.test(
       file,
     );
+  const scroll = file.match(/^scroll-(staged|large)-(?:native|chromium)\/(before|after)\.png$/);
+  const gutter = file.match(/^gutter-(?:native|chromium)-(split|stacked)\/(fresh|external)\.png$/);
+  const timing = file.match(/^fixed-(?:native|chromium)-(truncated|working)\/scroll\.png$/);
+  const gotoLabels: Record<string, string> = {
+    "source-selection": "Source selection before Git preview",
+    "file-menu": "File menu in Git preview",
+    "hash-prompt": "Go to Line · 45#5 prompt",
+  };
   const keys = file.match(/^(?:native|chromium)-check-([a-z]+)\/([\w-]+)\.png$/);
   const actions: Record<string, string> = {
     fresh: "First change",
@@ -559,6 +615,11 @@ export function sceneLabel(file: string) {
   const source = file.match(/^(?:chromium|native)-(split|stacked)\/no-source\.png$/);
   const title =
     comparisons.find((scene) => scene.file === file)?.label ||
+    (scroll &&
+      `Compact preview · ${scroll[1]} · ${scroll[2]} ${scroll[1] === "staged" ? "unstaging" : "staging"}`) ||
+    (gutter && `Gutter · ${gutter[1]} · ${gutter[2] === "fresh" ? "initial" : "after external edit"}`) ||
+    (timing && "ArrowDown · " + timing[1] + " preview") ||
+    gotoLabels[file.replace(/^(native|chromium)-goto\//, "").replace(/\.png$/, "")] ||
     (keys && "Git · " + keys[1] + " · " + (actions[keys[2]] ?? keys[2])) ||
     (file.startsWith("editor-moves/") &&
       file.endsWith("/conflict.png") &&

@@ -1,4 +1,4 @@
-import { comparisons, referencePath, sceneLabel } from "./scenes";
+import { comparisons, gotoContext, referencePath, sceneLabel } from "./scenes";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -60,6 +60,8 @@ function caption(url: string, key: string, commit: string) {
   }
   const match = comparisons.find((scene) => path.endsWith("/shots/" + referencePath(scene)));
   if (match) return "Live W Code · " + match.referenceLabel;
+  const context = gotoContext.get(path.split("/.port/shots/")[1]);
+  if (context) return "Live W Code · " + context;
   if (path.endsWith("/reference/git/changes.png")) return "Live W Code · Git changes";
   if (path.endsWith("/docs/w-code-current.png")) return "Live W Code · Editor and conversation";
   const name = path

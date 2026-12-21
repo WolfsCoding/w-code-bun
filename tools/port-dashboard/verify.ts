@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
-import { comparisons, referencePath, sceneLabel } from "./scenes";
+import { comparisons, gotoSource, gotoContext, referencePath, sceneLabel } from "./scenes";
 import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
@@ -22,27 +22,29 @@ function log(file: string) {
   const bytes = readFileSync(file);
   return bytes.toString(bytes[0] === 255 ? "utf16le" : "utf8").replace(/^\uFEFF/, "");
 }
-function verifyNavigation(root: string) {
+function verifySelections(root: string, suite: string, expectedCount: number) {
   const json = (path: string) => JSON.parse(log(join(root, path)));
-  const moves = json("editor-moves/comparison.json");
-  const keys = json("comparison.json");
-  const reference = json("editor-moves/reference/measurements.json");
+  const moves = json(suite + "/comparison.json");
+  const reference = json(suite + "/reference/measurements.json");
   assert.deepEqual(
     reference,
-    JSON.parse(log(join(port, "shots/editor/reload-moves/reference/measurements.json"))),
+    JSON.parse(
+      log(
+        join(
+          port,
+          "shots/editor",
+          suite === "editor-moves" ? "reload-moves" : suite,
+          "reference/measurements.json",
+        ),
+      ),
+    ),
   );
-  assert.equal(reference.length, 18);
-  assert.equal(moves.length, 36);
-  const refs = {
-    working: "reference-working-stacked-1797861727231",
-    split: "reference-split-split-1797861727230",
-    staged: "reference-staged-stacked-1797861727241",
-    truncated: "reference-truncated-stacked-1797861727240",
-  };
+  assert.equal(reference.length * 2, expectedCount);
+  assert.equal(moves.length, expectedCount);
   type Entry = { name: string; engine: string; kind: string; key: string };
-  let tested = 0;
   for (const engine of ["chromium", "native"]) {
-    const observed = json("editor-moves/" + engine + "/measurements.json");
+    const observed = json(suite + "/" + engine + "/measurements.json");
+    assert.equal(observed.length, reference.length);
     for (const w of reference) {
       const current = observed.find((r: Entry) => r.name === w.name);
       const record = moves.find((r: Entry) => r.name === w.name && r.key === engine);
@@ -60,11 +62,27 @@ function verifyNavigation(root: string) {
         [[w.result.start, w.result.end], w.result.selected, w.typed],
       );
     }
-    assert(
-      log(join(root, "editor-moves", engine + ".log")).includes(
-        "Save conflict preserved newer disk text and draft",
-      ),
-    );
+    const events = log(join(root, suite, engine + ".log"));
+    assert(events.includes("Save conflict preserved newer disk text and draft"));
+    if (suite === "reload-moves")
+      for (const col of [3, 10])
+        assert(events.includes("Matched selection footer Ln 10, Col " + col + " (7 selected)"));
+  }
+  return moves.length;
+}
+function verifyNavigation(root: string) {
+  const json = (path: string) => JSON.parse(log(join(root, path)));
+  const moves = verifySelections(root, "editor-moves", 36);
+  const keys = json("comparison.json");
+  const refs = {
+    working: "reference-working-stacked-1797861727231",
+    split: "reference-split-split-1797861727230",
+    staged: "reference-staged-stacked-1797861727241",
+    truncated: "reference-truncated-stacked-1797861727240",
+  };
+  type Entry = { name: string; engine: string; kind: string; key: string };
+  let tested = 0;
+  for (const engine of ["chromium", "native"]) {
     for (const [kind, folder] of Object.entries(refs)) {
       const upstream = json(folder + "/measurements.json");
       const local = json(engine + "-check-" + kind + "/measurements.json");
@@ -126,7 +144,138 @@ function verifyNavigation(root: string) {
     24,
   );
   console.log(
-    `Matched ${moves.length} selection cases and checked ${tested} keyboard positions. Verified historical and refreshed markers separately.`,
+    `Matched ${moves} selection cases and checked ${tested} keyboard positions. Verified historical and refreshed markers separately.`,
+  );
+}
+type Destination = {
+  engine: string;
+  file: string;
+  reference: string;
+  query: string;
+  position: string;
+  focused: boolean;
+};
+function verifyReload(root: string, destinations: Destination[]) {
+  const json = (path: string) => JSON.parse(log(join(root, path)));
+  const selections =
+    verifySelections(root, "reload-reopen", 16) + verifySelections(root, "reload-moves", 36);
+  const { origins, perf } = json("comparison.json");
+  assert.equal(origins.length, 24);
+  assert.equal(perf.length, 6);
+  const answers = JSON.parse(log(join(port, "shots", gotoSource, "answers.json")));
+  const oldKeys = json("../b3a7c04/comparison.json");
+  const vertical = json("../b3a7c04-follow-up/keyboard-y.json");
+  const oldScroll = json("../b3a7c04-follow-up/scroll/results.json");
+  assert.equal(answers.length, 5);
+  assert.equal(destinations.length, 10);
+  assert(
+    log(join(root, "../b3a7c04-follow-up/go-to/baseline-chromium.log")).includes(
+      "Hidden file changed true",
+    ),
+  );
+  let count = 0;
+  for (const engine of ["chromium", "native"]) {
+    const events = log(join(root, engine + "-goto.log"));
+    assert(events.includes("Hidden file changed false") && events.includes("Ln 7, Col 10 (7 selected)"));
+    const got = json(engine + "-goto/results.json");
+    const selected = destinations.filter((r) => r.engine === engine);
+    assert.equal(got.length, answers.length);
+    for (const [i, w] of answers.entries()) {
+      const position = w.after.line + ":" + w.after.column;
+      assert(w.focused && got[i].focused && got[i].label.split("\n").includes(position));
+      assert.deepEqual(
+        [got[i].value, selected[i].query, selected[i].position, selected[i].focused],
+        [w.value, w.value, position, true],
+      );
+    }
+    for (const kind of ["staged", "large"]) {
+      const folder = "scroll-" + kind + "-" + engine;
+      const m = json(folder + "/metrics.json");
+      const old = oldScroll.find(
+        (r: { engine: string; kind: string }) => r.engine === engine && r.kind === kind,
+      );
+      assert.deepEqual([old.old, old.actual, old.max], [860, 0, 1370]);
+      assert.deepEqual([m.same, m.base.scroll, m.updated.scroll, m.updated.max], [true, 860, 860, 1370]);
+      assert.notEqual(m.base.marker, m.updated.marker);
+      assert(
+        log(join(root, folder + ".log")).includes(
+          "Disk and index verified " + kind + " " + (engine === "native") + " scroll 860 860",
+        ),
+      );
+    }
+    for (const mode of ["stacked", "split"]) {
+      const fixture =
+        mode === "split"
+          ? "gutter-reference-split-split-1797862601009"
+          : "gutter-reference-stacked-stacked-1797862601008";
+      const reference = JSON.parse(
+        log(join(port, "shots/changes/settle-9360561", fixture, "measurements.json")),
+      );
+      const actual = json("gutter-" + engine + "-" + mode + "/measurements.json");
+      assert.equal(reference.length, 6);
+      assert.equal(actual.length, 6);
+      for (const w of reference) {
+        const c = actual.find((r: { name: string }) => r.name === w.name);
+        const saved = origins.find(
+          (r: { mode: string; engine: string; name: string }) =>
+            r.mode === mode && r.engine === engine && r.name === w.name,
+        );
+        const expected = (w.split ? w.columns : w.columns.slice(1)).map((col: { x: number }) => col.x);
+        assert.deepEqual(
+          [c.x, c.width, c.split, saved.expected, saved.actual],
+          [w.x, w.width, w.split, expected, expected],
+        );
+        assert.equal(c.columns.length, expected.length);
+        for (const [i, col] of c.columns.entries()) {
+          for (const point of [col.first, col.before, col.last]) assert.equal(point.x, expected[i]);
+          if (["external", "end-after", "home-after"].includes(w.name))
+            assert.equal(col.after.x, expected[i]);
+          count++;
+        }
+      }
+    }
+    for (const kind of ["working", "split"]) {
+      type Key = {
+        engine: string;
+        kind: string;
+        actual: string;
+        expected: string;
+        y: number;
+        expectedY: number;
+        focus: boolean;
+        wFocus: boolean;
+      };
+      const rows = oldKeys.filter((k: Key) => k.engine === engine && k.kind === kind);
+      const recorded = vertical.find((k: Key) => k.engine === engine && k.kind === kind);
+      assert(rows.every((k: Key) => k.actual === k.expected && k.focus && k.wFocus));
+      assert.deepEqual(
+        [recorded.footer, recorded.y, recorded.total],
+        [rows.length, rows.filter((k: Key) => k.y === k.expectedY).length, rows.length],
+      );
+    }
+  }
+  assert.equal(count, 36);
+  for (const sample of perf) {
+    const data = json(sample.key + "/performance.json");
+    assert.deepEqual(
+      [data.durations.length, data.cpu, data.elapsed, data.median],
+      [42, sample.profiled, sample.ms, sample.median],
+    );
+    assert.equal(data.cpu, sample.key.startsWith("before-"));
+  }
+  const hunk = log(join(root, "changes-hunks.log"))
+    .split(/\r?\n/)
+    .filter((l) => l.startsWith('{"mode"'))
+    .map((l) => JSON.parse(l));
+  for (const mode of ["Stacked", "Split"]) {
+    const coords = (step: string) => {
+      const entry = hunk.find((r) => r.mode === mode && r.step === step);
+      return [entry.top, entry.y];
+    };
+    assert.deepEqual(coords("cancel-go-to"), coords("insert"));
+  }
+  console.log(
+    `Matched ${selections} selections, 10 focused destinations, 4 retained scroll offsets, ${count} gutter origins and six 42-event timing records.`,
   );
 }
 function verifyPositions(root: string) {
@@ -477,6 +626,7 @@ try {
         const file = resolve(report.screenshots[i]);
         if (
           file.startsWith(resolve(port, "shots", "reference") + sep) ||
+          [...gotoContext.keys()].some((s) => file === resolve(port, "shots", s)) ||
           comparisons.some((s) => file === resolve(port, "shots", referencePath(s)))
         ) {
           assert.equal(l.group, "Live W Code");
@@ -487,7 +637,7 @@ try {
         assert.equal(l.group, "Integrated replica " + report.commit.slice(0, 7));
         const relative = file.slice(root.length + 1).replaceAll("\\", "/");
         if (
-          /^(?:desktop|composer|explorer|extensions)\.png$|^native(?:-[^/]+)?\/|^editor-moves\/native\//.test(
+          /^(?:desktop|composer|explorer|extensions)\.png$|^native(?:-[^/]+)?\/|^(?:editor-moves|reload-reopen|reload-moves)\/native\/|^(?:gutter|fixed)-native-|^scroll-(?:staged|large)-native\//.test(
             relative,
           )
         ) {
@@ -578,6 +728,33 @@ try {
   let paired = 0,
     measured = 0;
   const root = join(port, "shots", "manager", manager.commit);
+  const destinations: Destination[] = existsSync(join(root, "goto.json"))
+    ? JSON.parse(log(join(root, "goto.json")))
+    : [];
+  if (destinations.length) {
+    verifyReload(root, destinations);
+    assert.equal(await page.locator(".destinations button").count(), destinations.length);
+    for (const other of gotoContext.keys()) {
+      const i = captures.indexOf(pathToFileURL(join(port, "shots", other)).href);
+      assert(i >= 0);
+      await page.selectOption("#index", String(i));
+      assert(await page.locator("#compare").isHidden());
+    }
+    const notes = await page.locator("body").textContent();
+    assert(notes && notes.includes("4ce61ed") && notes.includes("42/48") && notes.includes("48/48"));
+    assert(notes.includes("11.20% to 18.08%"));
+    assert.equal(await page.locator(".ranges tbody tr").count(), 19);
+    for (const label of [
+      "860 → 860 px of 1370 px",
+      "42,742 ms",
+      "498 ms",
+      "454 ms",
+      "36 column origins",
+      "24 samples",
+    ])
+      assert(notes.includes(label), label);
+    assert(!notes.includes("172 keyboard"));
+  }
   const markerCounts = existsSync(join(root, "verify-positions.log"))
     ? verifyPositions(root)
     : undefined;
@@ -771,6 +948,21 @@ try {
     await page.click("#compare");
     assert.equal(await active.getAttribute("src"), captures[i]);
     paired++;
+    if (scene.region === "goto") {
+      assert(!mapping);
+      assert.deepEqual(dimensions[i], [1550, 824]);
+      assert.deepEqual(dimensions[j], [1549, 824]);
+      assert.equal(await page.locator(selector).count(), 0);
+      const dest = destinations.find((d) => d.file === scene.file);
+      assert(dest && dest.focused);
+      assert.equal(captures[j], pathToFileURL(dest.reference).href);
+      const jump = page.locator(`.destinations [data-slide="${i}"]`);
+      assert.equal(await jump.locator("span").innerText(), dest.query);
+      assert.equal(await jump.locator("b").innerText(), dest.position + " · focused");
+      await jump.click();
+      assert.equal(await active.getAttribute("src"), captures[i]);
+      continue;
+    }
     if (scene.region === "selection") {
       assert(!mapping);
       assert.equal(await page.locator(selector).count(), 0);
@@ -858,6 +1050,11 @@ try {
         await bar.locator("span").last().innerText(),
         badge ? region("badgeText")[2] + " px" : region("row")[3] + "%",
       );
+    } else if (scene.region === "status") {
+      assert.deepEqual(dimensions[i], [1550, 824]);
+      assert.equal(await bar.locator("strong").innerText(), region("editor")[3] + "%");
+      assert.equal(await bar.locator("span").last().innerText(), region("rightStatus")[3] + "%");
+      assert.equal(await bar.getAttribute("title"), "Entire footer · " + region("footer")[3] + "%");
     } else if (scene.region === "question") {
       assert.equal(await bar.locator("strong").innerText(), region("questionCard")[2] + " px");
       assert.equal(await bar.locator("span").last().innerText(), region("questionCard")[3] + "%");
@@ -984,7 +1181,7 @@ try {
     }
   }
   console.log(
-    `Verified ${captures.length} gallery entries, ${paired} paired scenes, ${measured} pixel measurements, ${replays.length} replica replay(s), ${coordinates} coordinate-only views and ${visuals} responsive pairs.`,
+    `Verified ${captures.length} gallery entries, ${paired} paired scenes, ${measured} pixel measurements, ${replays.length} replica replay(s), ${coordinates + destinations.length} coordinate-only views and ${visuals} responsive pairs.`,
   );
   assert.deepEqual(errors, []);
   console.log(
