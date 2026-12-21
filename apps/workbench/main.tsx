@@ -635,7 +635,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     show({
       title: "Go to Line/Column…",
       items: [],
-      resolve: (value) => goToDiff.current?.resolve(value),
+      resolve: (value) =>
+        goToDiff.current?.resolve(value) ?? { hint: "Line unavailable in this preview" },
       preview: (value) => goToDiff.current?.preview(value),
       submit: (value) => {
         const go = goToDiff.current;
