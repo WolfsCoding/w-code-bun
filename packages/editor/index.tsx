@@ -13,6 +13,7 @@ import {
   lineAt,
   lineStarts,
   location,
+  modelText,
   normalize,
   TextBuffer,
   type Selection,
@@ -355,7 +356,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     if (mode === "goto" && props.onGoToLine) {
       const node = input.current!;
       // Character offsets include the model's CRLFs. A textarea always uses LF.
-      const raw = buffer.eol === "\r\n" ? buffer.value : text;
+      const raw = modelText(text, buffer.eol);
       const source = { text: raw, starts: raw === text ? starts : lineStarts(raw) };
       const resolve = (value: string) => resolveGoTo(value, source, tabSize);
       const original = read(node);

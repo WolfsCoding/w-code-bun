@@ -1,10 +1,36 @@
 import { expect, test } from "bun:test";
 import { resolveGoTo, selectedCharacters, statusColumn } from "./goto";
-import { lineStarts } from "./model";
+import { caret, detectEol, lineStarts, modelText, TextBuffer } from "./model";
 
 const text = "one\r\n\tline 2\r\n🍅x\r\n";
 const source = { text, starts: lineStarts(text) };
 const go = (query: string) => resolveGoTo(query, source, 4).target;
+
+test("mixed endings use the majority for navigation and edits, preserving the original on undo", () => {
+  expect(detectEol("single line")).toBe("\n");
+  expect(detectEol("a\r\nb\n")).toBe("\n");
+  expect(detectEol("a\rb\rc\n")).toBe("\r\n");
+  for (const [raw, eol, offset] of [
+    ["a\r\nb\nc\n", "\n", 5],
+    ["a\nb\r\nc\r\n", "\r\n", 7],
+  ] as const) {
+    const b = new TextBuffer(raw);
+    expect(b.value).toBe(raw);
+    expect(b.eol).toBe(eol);
+    const text = modelText(b.text, b.eol);
+    expect(resolveGoTo("::" + offset, { text, starts: lineStarts(text) }, 4).target).toEqual({
+      line: 3,
+      column: 1,
+    });
+    expect(selectedCharacters(b.text.slice(0, 4), b.eol)).toBe(offset - 1);
+    b.change("X" + b.text, caret(0), caret(1));
+    expect(b.value).toBe("X" + text);
+    b.history();
+    expect(b.value).toBe(raw);
+    b.history(true);
+    expect(b.value).toBe("X" + text);
+  }
+});
 
 test("the status bar counts code points, tabs and document line endings", () => {
   expect(statusColumn("a\t🍅", 4)).toBe(6);

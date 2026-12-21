@@ -21,7 +21,7 @@ import {
 import type { Row } from "./changes-patch";
 import { caretScrollDelta } from "./changes-layout";
 import { selectedCharacters } from "../../packages/editor/goto";
-import { lineStarts } from "../../packages/editor/model";
+import { detectEol, lineStarts, modelText, normalize } from "../../packages/editor/model";
 
 export type Caret = Target & { text?: string; display?: number };
 
@@ -135,15 +135,18 @@ export function useDiffNavigation({
   collapsed: boolean;
 }) {
   const lines = useMemo(() => modifiedLines(visible, split), [visible, split]);
+  const model = useMemo(() => {
+    if (text === undefined) return;
+    const eol = detectEol(text);
+    const value = modelText(normalize(text), eol);
+    return { text: value, starts: lineStarts(value), eol };
+  }, [text]);
   const source = useMemo(
-    () =>
-      text === undefined
-        ? { lineText: (line: number) => lines.find((row) => row.line === line)?.text }
-        : { text, starts: lineStarts(text) },
-    [text, lines],
+    () => model ?? { lineText: (line: number) => lines.find((row) => row.line === line)?.text },
+    [model, lines],
   );
   const reveal = useRef<"move" | "center" | undefined>(undefined);
-  const eol = text?.includes("\r\n") ? "\r\n" : "\n";
+  const eol = model?.eol ?? "\n";
   const single = !!move;
   const ready = single && !collapsed && !!lines.length;
   useLayoutEffect(() => {

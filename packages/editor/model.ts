@@ -6,6 +6,24 @@ export const caret = (start: number): Selection => ({ start, end: start });
 export const head = (s: Selection) => (s.backward ? s.start : s.end);
 export const normalize = (text: string) => text.replace(/\r\n?/g, "\n");
 
+// Count CRLF as one break. W Code uses CRLF only for a strict majority
+// of CR-bearing breaks, including isolated CRs.
+export function detectEol(raw: string) {
+  if (!raw.includes("\r")) return "\n";
+  let balance = 0;
+  for (let i = 0; i < raw.length; i++) {
+    if (raw[i] === "\r") {
+      balance++;
+      if (raw[i + 1] === "\n") i++;
+    } else if (raw[i] === "\n") balance--;
+  }
+  return balance > 0 ? "\r\n" : "\n";
+}
+
+export function modelText(text: string, eol: string) {
+  return eol === "\n" ? text : text.replaceAll("\n", eol);
+}
+
 // W Code's YAML and prompt-basics language defaults override the four-column default.
 function defaultTabSize(path: string, text: string) {
   const file = path.replaceAll("\\", "/");
@@ -54,7 +72,7 @@ export function detectIndentation(text: string, path = "") {
 }
 
 function baseline(raw: string) {
-  return { raw, text: normalize(raw), eol: raw.match(/\r\n?|\n/)?.[0] ?? "\n" };
+  return { raw, text: normalize(raw), eol: detectEol(raw) };
 }
 
 type DocumentFormat = ReturnType<typeof baseline>;
@@ -107,7 +125,7 @@ export class TextBuffer {
   }
   get value() {
     if (this.text === this.format.text) return this.format.raw;
-    return this.format.eol === "\n" ? this.text : this.text.replaceAll("\n", this.format.eol);
+    return modelText(this.text, this.format.eol);
   }
   boundary() {
     this.lastTyping = 0;

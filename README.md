@@ -51,6 +51,8 @@ In the editor or a single-file Git preview, click the position in the status bar
 
 Go to Line previews the destination as you type. Press **Escape** to restore the prior view or **Enter** to move there.
 
+For files with mixed line endings, the editor and full working previews use CRLF when more than half of the line breaks contain a carriage return. Otherwise they use LF. Character offsets and selection counts follow that convention. Opening a file leaves its bytes intact. Saving an edit normalizes the line endings, and undoing back to the original text restores the original mix in the buffer.
+
 In a single-file Git preview, use **Ctrl+Left/Right** to move by word or **Page Up/Down** to move by page. Hold **Shift** to select text on the modified side. The footer shows the selected character count. **Ctrl+C** copies the selected text from loaded rows only. A partial preview skips omitted context, so open the source file to copy a continuous range across missing lines.
 
 Git previews are read-only. **Ctrl+S** is blocked while a preview is open. Close the preview to return to the source selection and save any edits. For a single text file, the footer shows indentation from the staged version or the working file being compared. Working files also show their encoding and line endings.

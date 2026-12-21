@@ -26,7 +26,7 @@ import {
   X,
 } from "lucide-react";
 import type { GitEntry, GitScope, Repo } from "../../packages/protocol";
-import { detectIndentation } from "../../packages/editor/model";
+import { detectEol, detectIndentation } from "../../packages/editor/model";
 import { hunkId, textHunks } from "../../packages/workspace/git-hunks";
 import { call } from "./api";
 import { patchCode, withContext, type Run } from "./changes-code";
@@ -283,7 +283,7 @@ function FilePatch({
                 setTabSize(indentation.tabSize);
                 onMetadataChange?.({
                   indentation: indentation.label,
-                  eol: file.text.includes("\r\n") ? "CRLF" : "LF",
+                  eol: detectEol(file.text) === "\r\n" ? "CRLF" : "LF",
                 });
               }
               if (active && file && showContext) {
