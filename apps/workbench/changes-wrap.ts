@@ -11,9 +11,13 @@ function group(char: string) {
   return "ordinary";
 }
 
+// W Code wraps by its own cell count: a surrogate pair or a full-width
+// character takes two. Its caret columns count emoji differently.
 function width(char: string, column: number, tabSize: number) {
   if (char === "\t") return tabSize - (column % tabSize);
-  return char.length === 2 || /[\u2e80-\ud7af\uf900-\ufaff\uff01-\uff5e]/.test(char) ? 2 : 1;
+  return char.length === 2 || /[\u2e80-\ud7af\uf900-\ufaff\uff01-\uff5e\uffe0-\uffe6]/.test(char)
+    ? 2
+    : 1;
 }
 
 // Keep punctuation runs together. If the last opportunity would leave too

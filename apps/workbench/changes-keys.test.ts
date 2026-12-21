@@ -168,6 +168,27 @@ test("two visual lines can share one soft-break column", () => {
   }
 });
 
+test("Up and Down count a fullwidth yen sign and an emoji as two cells each, like the editor", () => {
+  const model = [
+    { line: 1, text: "ab￥🍅cd" },
+    { line: 2, text: "0123456789" },
+  ];
+  // Cell 5 is the middle of the emoji. The caret lands in front of it.
+  expect(movePosition(model, { line: 2, column: 6 }, "ArrowUp", 70)).toMatchObject({
+    line: 1,
+    column: 4,
+    preferred: 5,
+  });
+  expect(movePosition(model, { line: 1, column: 6 }, "ArrowDown", 70)).toMatchObject({
+    line: 2,
+    column: 7,
+    preferred: 6,
+  });
+  // Wrapping has its own cell count. Fullwidth signs take two there as well.
+  expect(wrapLine("￦".repeat(8), 12).breaks).toEqual([6]);
+  expect(wrapLine("ab" + "￥".repeat(4), 12).breaks).toEqual([]);
+});
+
 test("UTF-16 navigation keeps graphemes intact and status counts code points", () => {
   const text = "a🍅e\u0301";
   const model = [{ line: 1, text }];

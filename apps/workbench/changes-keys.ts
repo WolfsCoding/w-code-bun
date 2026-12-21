@@ -1,5 +1,5 @@
 import type { DiffPosition } from "./changes-layout";
-import { resolveGoTo, statusColumn, type Destination } from "../../packages/editor/goto";
+import { resolveGoTo, statusColumn, width, type Destination } from "../../packages/editor/goto";
 import type { Row } from "./changes-patch";
 import { wrapLine } from "./changes-wrap";
 
@@ -52,11 +52,6 @@ function segments(text: string, columns: number, tabSize: number) {
   if (!columns || text.length > 8000) return { starts: [0], indent: 0 };
   const { breaks, indent } = wrapLine(text, columns, tabSize);
   return { starts: [0, ...breaks], indent };
-}
-
-function width(char: string, x: number, tabSize: number) {
-  if (char === "\t") return tabSize - (x % tabSize);
-  return /[\u2e80-\ud7af\uf900-\ufaff\uff01-\uff5e]|\p{Extended_Pictographic}/u.test(char) ? 2 : 1;
 }
 
 // At a soft break the end of one visual row and start of the next share
