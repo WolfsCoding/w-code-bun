@@ -51,6 +51,8 @@ In the editor or a single-file Git preview, click the position in the status bar
 
 Go to Line previews the destination as you type. Press **Escape** to restore the prior view or **Enter** to move there.
 
+In a single-file Git preview, use **Ctrl+Left/Right** to move by word or **Page Up/Down** to move by page. Hold **Shift** to select text on the modified side. The footer shows the selected character count. **Ctrl+C** copies the selected text from loaded rows only. A partial preview skips omitted context, so open the source file to copy a continuous range across missing lines.
+
 Git previews are read-only. **Ctrl+S** is blocked while a preview is open. Close the preview to return to the source selection and save any edits. For a single text file, the footer shows indentation from the staged version or the working file being compared. Working files also show their encoding and line endings.
 
 Search includes unsaved text from open files across threads when the file is readable, within the project and under the 1 MiB limit. Unsaved matches are computed in the workbench. Use the arrow keys to select a result and Enter to reveal the match. Filters accept comma-separated globs, such as `src/**/*.{ts,tsx}, docs`. By default Search honors `.gitignore` and `.ignore` and skips common dependency and build folders. Results are limited to 500 matching lines, 100 per file and 10,000 occurrences. Narrow a truncated search before replacing all.
