@@ -63,9 +63,15 @@ const rewindTurns: [prompt: string, files: Record<string, string>][] = [
   ["Describe the old session", {}],
   ["Describe the next release", {}],
   ["Summarize the release", {}],
+  ["Check the release branch", {}],
+  ["Run the release script", {}],
 ];
 const rewindHold = rewindTurns[3][0];
 const rewindLegacy = rewindTurns[6][0];
+// The provider starts and exits before it writes a message, or during a tool call.
+const rewindExit = rewindTurns[9][0];
+const rewindTool = rewindTurns[10][0];
+const rewindFailure = "Provider exited with code 1";
 const rewindArgs: string[][] = [];
 const rewindSent: string[] = [];
 const secondReport = "The search list is unchanged.";
@@ -104,8 +110,28 @@ const options: HostOptions = {
       rewindSent.push(prompt);
       const head = "head-" + rewindArgs.length;
       emit({ type: "session", value: "rewind-session" });
+      if (rewindTurn[0] === rewindExit) throw Error(rewindFailure);
+      if (rewindTurn[0] === rewindTool) {
+        emit({
+          type: "tool",
+          value: { id: "release", name: "Command", detail: "bun run release", status: "running" },
+        });
+        emit({ type: "cursor", value: head });
+        throw Error(rewindFailure);
+      }
       for (const [path, text] of Object.entries(rewindTurn[1]))
         await Bun.write(join(project.root, path), text);
+      // Lists the file in the reply, so the demo can open it in the editor.
+      if (rewindTurn[0] === rewindHold)
+        emit({
+          type: "tool",
+          value: {
+            id: "notes",
+            name: "Edit",
+            status: "completed",
+            changes: [{ kind: "update", path: "notes.md" }],
+          },
+        });
       emit({ type: "text", value: "Rewind reply " + rewindArgs.length + "." });
       // A session from before message ids were recorded has none to resume at.
       if (rewindTurn[0] !== rewindLegacy) emit({ type: "cursor", value: head });
@@ -795,9 +821,14 @@ try {
   assert.equal(calls[4].access, "workspace-write");
   assert.equal(calls[4].sessionId, undefined);
   assert.equal(calls[4].provider, "claude");
+  const rewindActions = chat.locator(".chat-user").getByTitle(/^(Edit from Here|Rewind Conversation)$/);
+  assert.equal(await rewindActions.count(), 2 * (await chat.locator(".chat-user").count()));
   await title("Fork from here").first().click();
   await txt("Go to parent thread").waitFor();
   assert.equal(await chat.locator(".chat-user").count(), 1);
+  // Only the journal of the parent can rewind the message this fork inherited.
+  assert.equal(await chat.locator(".chat-user").getByTitle("Use in draft").count(), 1);
+  assert.equal(await rewindActions.count(), 0);
   await page.keyboard.press("Control+n");
   function savedReply(state: State, text: string): Message | undefined {
     return state.threads.find((t) => t.id === state.current)?.messages.find((m) => m.text === text);
@@ -2023,10 +2054,13 @@ try {
     const heading = (turns: string) => `Rewind “${outline}” by ${turns}?`;
     const removes =
       "This removes the selected turn and all later turns from the conversation and provider history. External actions and separate provider memory remain.";
-    const resumeArgs = (request: number) => {
+    // The resume arguments of a request, by default the latest one.
+    const resumeArgs = (request = rewindArgs.length) => {
       const args = rewindArgs[request - 1];
       return args.includes("--resume") ? args.slice(args.indexOf("--resume")) : [];
     };
+    const liveTurns = () => rewindStatuses().filter((status) => status !== "rolled_back").length;
+    const failures = chat.locator(".chat-error").filter({ hasText: rewindFailure });
     const rewindThread = (state: State) => state.threads.find((t) => t.title === outline)!;
     function rewindStatuses() {
       const db = new Database(project.database, { readonly: true });
@@ -2043,11 +2077,14 @@ try {
     }
     async function rewindSend(text: string) {
       const reply = "Rewind reply " + (rewindArgs.length + 1) + ".";
+      const failed = await failures.count();
       await input.fill(text);
       await input.press("Enter");
       await txt("Allow once").click();
-      await chat.getByText(reply, { exact: true }).waitFor();
+      if (text === rewindExit || text === rewindTool) await failures.nth(failed).waitFor();
+      else await chat.getByText(reply, { exact: true }).waitFor();
       if (text !== rewindHold) await title("Stop agent").waitFor({ state: "detached" });
+      return reply;
     }
     async function openRewind(text: string, action: string, turns: string) {
       const row = userRow(text);
@@ -2116,6 +2153,35 @@ try {
     assert.equal(await userRows.count(), 4);
     assert.deepEqual(rewindStatuses(), Array(4).fill("completed"));
 
+    // A restore can fail after later turns were already put back. history.test.ts covers
+    // the host. Here its error is simulated, and an open editor must show the disk again.
+    await chat.locator(".chat-changes button").filter({ hasText: "notes.md" }).last().click();
+    const notes = page.getByRole("textbox", { name: "Code editor, notes.md", exact: true });
+    await notes.waitFor();
+    assert.equal(await notes.inputValue(), "three");
+    const partial =
+      "Conflict: src/project.ts changed on disk. The conversation was not rewound. Undo the files already restored in Turn history.";
+    await page.route(
+      "**/api/rewindThread",
+      async (route) => {
+        await Bun.write(join(project.root, "notes.md"), "two");
+        await route.fulfill({ status: 500, body: partial });
+      },
+      { times: 1 },
+    );
+    await openRewind(startNotes, "Rewind Conversation", "3 turns");
+    await restoreFiles.click();
+    await rewindDialog.getByRole("alert").getByText(partial).waitFor();
+    await page.waitForFunction(
+      (editor) => (editor as HTMLTextAreaElement).value === "two",
+      await notes.elementHandle(),
+    );
+    assert.equal(await userRows.count(), 4);
+    await capture("rewind-partial");
+    await page.keyboard.press("Escape");
+    await rewindDialog.waitFor({ state: "detached" });
+    await Bun.write(join(project.root, "notes.md"), "three");
+
     // One confirmed action removes three turns and returns their files.
     await openRewind(startNotes, "Rewind Conversation", "3 turns");
     const pinned = page.waitForResponse(
@@ -2143,11 +2209,24 @@ try {
     await userRow(outline).waitFor();
     assert.equal(await userRows.count(), 1);
 
-    // The next request resumes at the last kept reply. The one after it must not rewind again.
-    await rewindSend(listSteps);
-    assert.deepEqual(resumeArgs(5), ["--resume", "rewind-session", "--resume-session-at", "head-1"]);
-    await rewindSend(numberSteps);
-    assert.deepEqual(resumeArgs(6), ["--resume", "rewind-session"]);
+    // The provider starts at the rewind point and exits before it writes a message. Its
+    // session still ends at the removed turns, so the next request resumes there again.
+    const pinnedArgs = ["--resume", "rewind-session", "--resume-session-at", "head-1"];
+    await rewindSend(rewindExit);
+    assert.deepEqual(resumeArgs(), pinnedArgs);
+    await page.route("**/api/persist", (route) => route.fulfill({ json: true }));
+    await rewindSend(rewindExit);
+    assert.deepEqual(resumeArgs(), pinnedArgs);
+    // The same after the app closed with that turn unsaved.
+    const exited = rewindThread(await restart());
+    assert.deepEqual([exited.sessionId, exited.resumeSessionAt], ["rewind-session", "head-1"]);
+    await userRow(rewindExit).waitFor();
+    assert.equal(await userRows.count(), 3);
+    const listReply = await rewindSend(listSteps);
+    assert.deepEqual(resumeArgs(), pinnedArgs);
+    // That request wrote a message. The one after it must not rewind again.
+    const numberReply = await rewindSend(numberSteps);
+    assert.deepEqual(resumeArgs(), ["--resume", "rewind-session"]);
 
     // A rewound turn offers Undo for the files the rewind put back, and no Restore.
     const turnHistory = page.getByRole("dialog", { name: "Turn history" });
@@ -2186,7 +2265,7 @@ try {
     await restoreFiles.click();
     await rewindDialog.getByRole("alert").getByText("Conflict: notes.md changed on disk").waitFor();
     assert.equal(await onDisk("notes.md"), "edited by hand");
-    assert.equal(await userRows.count(), 3);
+    assert.equal(await userRows.count(), 5);
     assert.deepEqual(rewindStatuses(), beforeConflict);
     await capture("rewind-conflict");
     await page.route("**/api/persist", (route) => route.fulfill({ json: true }));
@@ -2194,7 +2273,7 @@ try {
     await rewindDialog.waitFor({ state: "detached" });
     assert.equal(await input.inputValue(), numberSteps);
     assert(await input.evaluate((el) => el === document.activeElement));
-    assert.equal(await userRows.count(), 2);
+    assert.equal(await userRows.count(), 4);
     assert.equal(await onDisk("notes.md"), "edited by hand");
     assert.deepEqual(rewindStatuses(), [...beforeConflict.slice(0, -1), "rolled_back"]);
     await capture("rewind-edit-draft");
@@ -2203,12 +2282,12 @@ try {
     // keeps the turn gone and drops the session that still remembers it.
     const recovered = rewindThread(await restart());
     assert.deepEqual(
-      recovered.messages.map((m) => m.text),
-      [outline, "Rewind reply 1.", listSteps, "Rewind reply 5."],
+      recovered.messages.flatMap((m) => (m.role === "error" ? [] : m.text)),
+      [outline, "Rewind reply 1.", rewindExit, rewindExit, listSteps, listReply],
     );
     assert.equal(recovered.sessionId, undefined);
     await userRow(listSteps).waitFor();
-    assert.equal(await userRows.count(), 2);
+    assert.equal(await userRows.count(), 4);
     assert.match(await pickTurn(numberSteps), / · rewound$/);
     await turnHistory
       .getByText("This turn was rewound with its files kept. Restore is no longer offered.")
@@ -2216,14 +2295,14 @@ try {
     assert.equal(await turnHistory.getByRole("button", { name: /Restore|Undo/i }).count(), 0);
     await title("Close history").click();
     await rewindSend(numberSteps);
-    assert.deepEqual(resumeArgs(7), []);
-    assert(rewindSent[6].startsWith("Earlier conversation for context:\nuser: " + outline));
-    assert(rewindSent[6].includes("Rewind reply 5.") && !rewindSent[6].includes("Rewind reply 6."));
+    assert.deepEqual(resumeArgs(), []);
+    assert(rewindSent.at(-1)!.startsWith("Earlier conversation for context:\nuser: " + outline));
+    assert(rewindSent.at(-1)!.includes(listReply) && !rewindSent.at(-1)!.includes(numberReply));
 
     // The newest kept turn has no recorded message. The session is dropped, never resumed whole.
-    await rewindSend(rewindLegacy);
-    await rewindSend(nextRelease);
-    assert.deepEqual(resumeArgs(9), ["--resume", "rewind-session"]);
+    const legacyReply = await rewindSend(rewindLegacy);
+    const nextReply = await rewindSend(nextRelease);
+    assert.deepEqual(resumeArgs(), ["--resume", "rewind-session"]);
     await openRewind(nextRelease, "Rewind Conversation", "one turn");
     assert.deepEqual(await rewindButtons.allTextContents(), ["Cancel", "Rewind and Keep Files"]);
     assert.deepEqual(await rewindCopy(), [
@@ -2235,19 +2314,44 @@ try {
     await keepFiles.click();
     await rewindDialog.waitFor({ state: "detached" });
     await rewindSend(summarize);
-    assert.deepEqual(resumeArgs(10), []);
-    assert(rewindSent[9].includes("user: " + rewindLegacy + "\nassistant: Rewind reply 8."));
-    assert(!rewindSent[9].includes("Rewind reply 9."));
+    assert.deepEqual(resumeArgs(), []);
+    assert(rewindSent.at(-1)!.includes("user: " + rewindLegacy + "\nassistant: " + legacyReply));
+    assert(!rewindSent.at(-1)!.includes(nextReply));
+
+    // The newest kept turn failed during a tool call. Its last message is no safe place
+    // to resume at, so the session is dropped as well.
+    await rewindSend(rewindTool);
+    await rewindSend(nextRelease);
+    assert.deepEqual(resumeArgs(), ["--resume", "rewind-session"]);
+    await openRewind(nextRelease, "Rewind Conversation", "one turn");
+    await keepFiles.click();
+    await rewindDialog.waitFor({ state: "detached" });
+    await rewindSend(summarize);
+    assert.deepEqual(resumeArgs(), []);
+    assert(rewindSent.at(-1)!.includes("user: " + rewindTool));
 
     // Rewinding to the first message starts over without a session or earlier context.
-    await openRewind(outline, "Rewind Conversation", "5 turns");
+    await openRewind(outline, "Rewind Conversation", liveTurns() + " turns");
     await keepFiles.click();
     await rewindDialog.waitFor({ state: "detached" });
     await txt("What should we build in orbit?").waitFor();
     assert.equal(await userRows.count(), 0);
     await rewindSend(outline);
-    assert.deepEqual(resumeArgs(11), []);
-    assert(!rewindSent[10].includes("Earlier conversation"));
+    assert.deepEqual(resumeArgs(), []);
+    assert(!rewindSent.at(-1)!.includes("Earlier conversation"));
+
+    // A fresh session ends the old one, and its rewind point with it. The next session
+    // can exit before it writes a message and is still resumed whole.
+    await rewindSend(listSteps);
+    await openRewind(listSteps, "Rewind Conversation", "one turn");
+    await keepFiles.click();
+    await rewindDialog.waitFor({ state: "detached" });
+    await title("Thread actions").click();
+    await page.getByRole("menuitem", { name: "Start fresh provider session" }).click();
+    await rewindSend(rewindExit);
+    assert.deepEqual(resumeArgs(), []);
+    await rewindSend(summarize);
+    assert.deepEqual(resumeArgs(), ["--resume", "rewind-session"]);
   }
   assert.deepEqual(errors, []);
   console.log(

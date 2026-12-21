@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { Message, Thread } from "../../../packages/protocol";
 import type { ToolStep } from "../../../packages/agents";
+import { sentHere } from "./rewind";
 import {
   completedSections,
   groupSteps,
@@ -406,6 +407,7 @@ const Row = memo(function Row({
   busy,
   fold,
   terminal,
+  rewindable,
   actions,
   reuse,
 }: {
@@ -414,6 +416,7 @@ const Row = memo(function Row({
   busy?: string;
   fold: boolean;
   terminal?: Message;
+  rewindable: boolean;
   actions: Actions;
   reuse: (text: string, before?: number) => void;
 }) {
@@ -529,7 +532,7 @@ const Row = memo(function Row({
               <button title="Use in draft" onClick={() => reuse(m.text)}>
                 <RotateCcw />
               </button>
-              {m.turnId && actions.rewind && (
+              {rewindable && actions.rewind && (
                 <>
                   {m.text.trim() && (
                     <button title="Edit from Here" onClick={() => actions.rewind!(index, true)}>
@@ -634,6 +637,7 @@ export function Timeline({
             key={row.index}
             {...row}
             busy={row.index === thread.messages.length - 1 ? busy : undefined}
+            rewindable={sentHere(thread, row.m)}
             actions={actions}
             reuse={reuse}
           />

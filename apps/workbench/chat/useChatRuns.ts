@@ -94,6 +94,8 @@ export function useChatRuns(
           snoozedUntil: undefined,
           messages: [...t.messages, user, assistant],
           sessionId,
+          // A rewind point belongs to the session it was recorded in.
+          resumeSessionAt: sessionId ? t.resumeSessionAt : undefined,
         }),
         id,
       );
@@ -109,7 +111,9 @@ export function useChatRuns(
     }
     const providerStatuses: ProviderStatus[] = [];
     let failure = "";
-    let timing: { startedAt?: number; finishedAt?: number; stoppedByUser?: boolean } | undefined;
+    let timing:
+      | { startedAt?: number; finishedAt?: number; stoppedByUser?: boolean; messageRecorded?: boolean }
+      | undefined;
     try {
       const terminal = await run(
         {
@@ -138,9 +142,7 @@ export function useChatRuns(
             access === thread.access &&
             (!resume || resume.provider === thread.provider)
           )
-            // The provider has resumed at the rewind point. Sending it again would
-            // rewind once more and drop the turns in between.
-            patch({ sessionId: event.value, resumeSessionAt: undefined }, id);
+            patch({ sessionId: event.value }, id);
           if (event.type === "text" && event.value) {
             working("Streaming…");
             reply((m) => ({ ...m, ...appendReplyText(m, event) }));
@@ -185,6 +187,10 @@ export function useChatRuns(
       patch(
         (t) => ({
           updated: finishedAt,
+          // A session event only says the provider started. Its session ends at the
+          // rewind point once it recorded a message of its own. Until then the cursor
+          // is sent again, or a plain resume could load the removed turns.
+          ...(timing?.messageRecorded ? { resumeSessionAt: undefined } : {}),
           messages: t.messages.flatMap<Message>((m) => {
             if (m.turnId !== turnId || m.role !== "assistant") return [m];
             const steps = m.steps?.map((step) =>

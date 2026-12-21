@@ -8,8 +8,13 @@ export type RewindTarget = {
   message: Message;
 };
 
-// Only a message sent from this thread has a turn in its journal. A fork copies
-// its parent's messages, and those keep the parent's turn ids.
+// A fork copies its parent's messages with their turn ids, and only the journal of
+// the thread that sent a message can rewind it. Copied messages predate the fork.
+export function sentHere(thread: Thread, message: Message) {
+  return !!message.turnId && (!thread.parent || (message.createdAt ?? 0) >= (thread.createdAt ?? 0));
+}
+
+// Only a message sent from this thread has a turn in its journal.
 export function rewindTarget(
   thread: Thread,
   index: number,

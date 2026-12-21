@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { buildArgs } from "../../../packages/agents";
 import type { Thread, TurnChange, TurnSummary } from "../../../packages/protocol";
 import { createThread, promptFor } from "../state";
-import { restorablePaths, rewindCopy, rewindTarget, rewound } from "./rewind";
+import { restorablePaths, rewindCopy, rewindTarget, rewound, sentHere } from "./rewind";
 
 const turn = (id: string, status: TurnSummary["status"] = "completed") =>
   ({ id, status }) as TurnSummary;
@@ -47,6 +47,20 @@ test("a rewind target covers the selected turn and every later live turn", () =>
   expect(rewindTarget(thread, 4, turns)).toBeUndefined();
   expect(rewindTarget(thread, 0, turns)).toBeUndefined();
   expect(rewindTarget(thread, 3, [turn("turn-3"), turn("turn-2", "rolled_back")])).toBeUndefined();
+});
+
+test("a fork offers rewind only on the messages it sent itself", () => {
+  const sent = (createdAt?: number) =>
+    ({ role: "user", turnId: "turn", text: "Hi", createdAt }) as const;
+  const thread = { ...conversation(), createdAt: 200 };
+  expect(sentHere(thread, sent(100))).toBeTrue();
+  expect(sentHere(thread, { role: "user", text: "No turn" })).toBeFalse();
+  const fork = { ...thread, parent: "parent" };
+  expect(sentHere(fork, sent(100))).toBeFalse();
+  expect(sentHere(fork, sent(200))).toBeTrue();
+  // Journal recovery restores a sent message without its time. Rewinding it would work,
+  // but it cannot be told apart from a copied one.
+  expect(sentHere(fork, sent())).toBeFalse();
 });
 
 test("a Claude rewind resumes once at the kept message and keeps the draft", () => {

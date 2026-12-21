@@ -122,6 +122,10 @@ export function Chat(props: ChatProps) {
         const result = await call("rewindThread", thread.id, target.turn, restoreFiles, {
           turns: target.turns,
           sessionId: keptSession(now.thread),
+        }).catch((error) => {
+          // A restore can fail after later turns were already put back.
+          if (restoreFiles) now.onFilesRestored?.([]);
+          throw error;
         });
         now.patch(rewound(now.thread, target, result, edit));
         if (restoreFiles) now.onFilesRestored?.(result.removed);
