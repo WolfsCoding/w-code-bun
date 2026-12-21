@@ -38,7 +38,7 @@ import type {
   SearchResults,
 } from "../../packages/protocol/search";
 import { call } from "./api";
-import { occurrenceCount, replaceMatches } from "./searchReplace";
+import { DirtyFileError, occurrenceCount, replaceMatches } from "./searchReplace";
 import "./search.css";
 
 type Props = {
@@ -49,7 +49,7 @@ type Props = {
   revision: number;
   refresh: () => void;
   searchRequest: { replace: boolean };
-  open: (path: string, line?: number) => void;
+  open: (path: string, line?: number, column?: number, length?: number) => void;
   icon: ComponentType<{ path: string }>;
 };
 
@@ -197,7 +197,7 @@ function Filters({
 function Preview({ row }: { row: SearchLine }) {
   const parts: ReactNode[] = [];
   let cursor = 0;
-  for (const { start, end, replacement } of row.occurrences) {
+  for (const [index, { start, end, replacement }] of row.occurrences.entries()) {
     const from = start - row.offset;
     if (from >= row.text.length && from > 0) break;
     const to = end - row.offset;
@@ -205,9 +205,11 @@ function Preview({ row }: { row: SearchLine }) {
     parts.push(row.text.slice(cursor, from));
     parts.push(
       replacement === undefined ? (
-        <mark key={start}>{text || "▏"}</mark>
+        <mark key={start} data-match={index}>
+          {text || "▏"}
+        </mark>
       ) : (
-        <span key={start}>
+        <span key={start} data-match={index}>
           <del>{text}</del>
           <ins>{replacement.replaceAll("\n", "↵")}</ins>
         </span>
@@ -258,7 +260,7 @@ export function SearchView({
   const [busy, saving] = useState(false);
   const [message, notify] = useState("");
   const [targets, review] = useState<SearchGroup[]>([]);
-  const [error, warn] = useState("");
+  const [error, warn] = useState<Error | null>(null);
   const tabs = state.threads.find((t) => t.id === state.current)?.tabs ?? [];
   const paths = filters.changedOnly
     ? repo.changes.map((c) => c.path).filter((path) => !filters.openOnly || tabs.includes(path))
@@ -324,16 +326,19 @@ export function SearchView({
   }, [key]);
 
   useEffect(() => {
-    warn("");
+    warn(null);
     notify("");
   }, [JSON.stringify(request), attempt]);
 
   function update(patch: Partial<SearchOptions>) {
     setOptions({ ...options, ...patch });
   }
-  function reveal(path: string, line: number) {
+  function reveal(path: string, row: SearchLine, target?: EventTarget) {
+    const index =
+      target instanceof Element ? target.closest<HTMLElement>("[data-match]")?.dataset.match : undefined;
+    const match = row.occurrences[Number(index ?? 0)];
     maximize(false);
-    open(path, line);
+    open(path, row.line, match.column, match.length);
   }
   function reset() {
     setOptions({ query: "" });
@@ -368,7 +373,7 @@ export function SearchView({
   async function apply(files: SearchGroup[]) {
     if (busy) return;
     saving(true);
-    warn("");
+    warn(null);
     notify("");
     try {
       const changed = await replaceMatches(files, (path) => latestDirty.current(path), call);
@@ -382,7 +387,7 @@ export function SearchView({
           : "No files changed.",
       );
     } catch (e) {
-      warn(e instanceof Error ? e.message : String(e));
+      warn(e instanceof Error ? e : Error(String(e)));
     } finally {
       saving(false);
       refresh();
@@ -425,7 +430,7 @@ export function SearchView({
         else setReplacement(e.target.value);
       } else if (key === "enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
         if (e.target === replaceInput.current) retry((i) => i + 1);
-        else if (current && !busy) reveal(current.group.path, current.row.line);
+        else if (current && !busy) reveal(current.group.path, current.row);
       } else return;
     } else return;
     e.preventDefault();
@@ -566,7 +571,21 @@ export function SearchView({
         )}
       </div>
       <div role="status" className="search-status">
-        {error && <div role="alert">{error}</div>}
+        {error && (
+          <div role="alert">
+            {error.message}
+            {error instanceof DirtyFileError && (
+              <button
+                onClick={() => {
+                  maximize(false);
+                  open(error.path);
+                }}
+              >
+                Open {error.path}
+              </button>
+            )}
+          </div>
+        )}
         {message && <div>{message}</div>}
         {busy ? (
           "Replacing…"
@@ -631,7 +650,7 @@ export function SearchView({
                       className="result fill"
                       disabled={busy}
                       title={path + ":" + row.line + "  " + row.text}
-                      onClick={() => reveal(path, row.line)}
+                      onClick={(event) => reveal(path, row, event.target)}
                       onKeyDown={(e) => {
                         if (e.key === "Delete") dismiss(group, row);
                         else if (

@@ -1,6 +1,12 @@
 import type { SearchGroup } from "../../packages/protocol/search";
 import type { call } from "./api";
 
+export class DirtyFileError extends Error {
+  constructor(readonly path: string) {
+    super("Unsaved changes in " + path + ". Save or discard them before replacing.");
+  }
+}
+
 export function occurrenceCount(groups: SearchGroup[]) {
   return groups.reduce(
     (sum, group) => sum + group.lines.reduce((n, line) => n + line.occurrences.length, 0),
@@ -16,8 +22,7 @@ export async function replaceMatches(
   request: typeof call,
 ) {
   function check(path: string) {
-    if (dirty(path))
-      throw Error("Unsaved changes in " + path + ". Save or discard them before replacing.");
+    if (dirty(path)) throw new DirtyFileError(path);
   }
   const edits = [];
   let total = 0;
@@ -55,8 +60,9 @@ export async function replaceMatches(
       saved++;
     }
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw Error((saved ? "Updated " + saved + " file(s) before stopping. " : "") + message);
+    const failure = error instanceof Error ? error : Error(String(error));
+    if (saved) failure.message = "Updated " + saved + " file(s) before stopping. " + failure.message;
+    throw failure;
   }
   return saved;
 }

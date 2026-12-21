@@ -37,6 +37,12 @@ try {
   const field = page.getByPlaceholder("Replace", { exact: true });
   const all = page.getByRole("button", { name: "Replace All", exact: true });
   const confirm = page.getByRole("dialog", { name: "Replace All" });
+  const expectSelection = async (text: string) => {
+    await page.waitForFunction((expected) => {
+      const input = document.querySelector<HTMLTextAreaElement>(".we-input:focus");
+      return input && input.value.slice(input.selectionStart, input.selectionEnd) === expected;
+    }, text);
+  };
   const shot = async (name: string) => {
     if (!shots) return;
     await mkdir(shots, { recursive: true });
@@ -80,8 +86,18 @@ try {
   await byTitle("Use regular expression").click();
   await status.getByText("1 result in 1 file").waitFor();
   await search.press("Enter");
-  await page.locator("footer").getByText("3:1", { exact: true }).waitFor();
+  await expectSelection("tags(");
   await page.keyboard.press("Control+Shift+f");
+  await search.fill("interface Project");
+  await results.locator(".result").filter({ hasText: "interface Project" }).click();
+  await expectSelection("interface Project");
+  await shot("selection");
+  await search.fill("project");
+  const imports = results.locator('.result[title^="src/search.ts:1 "]');
+  await imports.locator("mark").last().click();
+  await expectSelection("project");
+  await imports.locator("mark").first().click();
+  await expectSelection("Project");
   await search.fill("[");
   await status.getByText("Invalid regular expression").waitFor();
   await search.fill("project");
@@ -156,6 +172,12 @@ try {
     info.state.threads[1].active = path;
     info.state.threads[0].tabs = ["src/tags.ts"];
     info.state.threads[0].active = "src/tags.ts";
+    for (const thread of info.state.threads.slice(0, 2)) {
+      thread.activeGroup = "main";
+      thread.editorGroups = [
+        { id: "main", tabs: thread.tabs, active: thread.active, pinned: [], views: {} },
+      ];
+    }
     await route.fulfill({ response, json: info });
   });
   await page.reload();
@@ -167,11 +189,19 @@ try {
   await confirm.getByRole("button", { name: "Replace", exact: true }).click();
   await status.getByText(/Unsaved changes in src\/search.ts/).waitFor();
   await status.getByText(/results in 3 files/).waitFor();
+  assert.equal(await page.locator(".we-input").inputValue(), await read("src/tags.ts"));
   await shot("conflict");
-  assert((await read("src/search.ts")).includes("Workspace"));
+  const savedSearch = await read("src/search.ts");
+  await status.getByRole("button", { name: "Open src/search.ts" }).click();
+  await page.waitForFunction(() =>
+    document.querySelector<HTMLTextAreaElement>(".we-input")?.value.startsWith("// unsaved\n"),
+  );
+  await shot("recovered");
+  assert.equal(await read("src/search.ts"), savedSearch);
+  assert(savedSearch.includes("Workspace"));
   assert.deepEqual(errors, []);
   console.log(
-    "Search integration passed: grouped results, wrap, filters, line reveal, regex errors, replace preview, cancel, conflict, all, single, refresh, focus and responsive layout.",
+    "Search integration passed: grouped results, wrap, filters, keyboard and clicked match selection, regex errors, replace preview, cancel, dirty file reveal, disk conflict, all, single, refresh, focus and responsive layout.",
   );
 } finally {
   await browser.close();
