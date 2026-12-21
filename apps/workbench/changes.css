@@ -490,10 +490,13 @@
   grid-template-columns: minmax(0, calc(round(down, 50cqw, 1px) - 50px)) 35px minmax(0, 1fr);
   padding-right: clamp(0px, 30px + 100% - 100cqw, 30px);
 }
+.split .patch-select {
+  padding-left: 0;
+}
 .split .patch-line,
 .split .patch-empty {
   display: grid;
-  grid-template-columns: 19px var(--old-gutter) 13px minmax(0, 1fr);
+  grid-template-columns: 18px var(--old-gutter) 14px minmax(0, 1fr);
   grid-template-rows: max-content 1fr;
   padding-right: 0;
 }
@@ -512,7 +515,7 @@
 }
 /* W Code's split editor border is outside the measured content width. */
 .split .patch-row > :last-child {
-  grid-template-columns: 19px var(--new-gutter) 13px minmax(0, 1fr);
+  grid-template-columns: 18px var(--new-gutter) 14px minmax(0, 1fr);
   box-sizing: content-box;
   width: 100%;
   border-left: 1px solid var(--edge);
