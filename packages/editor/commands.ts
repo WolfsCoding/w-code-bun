@@ -7,7 +7,11 @@ export function replace(
   insert: string,
   selection = caret(start + insert.length),
 ): Change {
-  return { text: text.slice(0, start) + insert + text.slice(end), selection };
+  return {
+    text: text.slice(0, start) + insert + text.slice(end),
+    selection,
+    replacements: new Uint32Array([start, end - start, insert.length]),
+  };
 }
 const pairs: Record<string, string> = {
   "(": ")",
@@ -61,31 +65,38 @@ export function editKey(
     return replace(text, { start: Math.max(0, a - 1), end: stop }, "");
   }
   const block = text.slice(a, stop);
-  if (["up", "down", "copyUp", "copyDown"].includes(key)) {
-    const up = key === "up" || key === "copyUp";
-    const copy = key.startsWith("copy");
-    if (!copy && (up ? a === 0 : b < 0)) return { text, selection: s };
+  if (key === "copyUp") return replace(text, caret(stop), "\n" + block, s);
+  if (key === "copyDown") {
+    const delta = block.length + 1;
+    return replace(text, caret(a), block + "\n", { ...s, start: start + delta, end: end + delta });
+  }
+  if (key === "up" || key === "down") {
+    const up = key === "up";
+    if (up ? a === 0 : b < 0) return { text, selection: s };
     const prev = a > 1 ? text.lastIndexOf("\n", a - 2) + 1 : 0;
     const next = text.indexOf("\n", stop + 1);
     const last = next < 0 ? text.length : next;
-    const other = copy ? block : up ? text.slice(prev, a - 1) : text.slice(stop + 1, last);
-    const delta = up ? (copy ? 0 : -other.length - 1) : other.length + 1;
-    return replace(
-      text,
-      { start: up && !copy ? prev : a, end: !up && !copy ? last : stop },
-      up ? block + "\n" + other : other + "\n" + block,
-      {
-        ...s,
-        start: start + delta,
-        end: Math.min(text.length + (copy ? block.length + 1 : 0), end + delta),
-      },
-    );
+    // Move the neighbouring line around the block. The contents of the
+    // block itself remain selected in other views.
+    const from = up ? prev : a;
+    const to = up ? stop : last;
+    const other = up ? text.slice(prev, a - 1) : text.slice(stop + 1, last);
+    const size = other.length + Number(!!block);
+    const delta = up ? prev - a : last - stop;
+    return {
+      text: text.slice(0, from) + (up ? block + "\n" + other : other + "\n" + block) + text.slice(to),
+      selection: { ...s, start: start + delta, end: Math.min(text.length, end + delta) },
+      replacements: new Uint32Array(
+        up ? [prev, size, 0, stop, 0, size] : [a, 0, size, last - size, size, 0],
+      ),
+    };
   }
   if (["Tab", "indent", "outdent", "comment"].includes(key)) {
     const lines = block.split("\n");
     const marker = /\.(py|rb|sh|ya?ml|toml|ps1)$/i.test(path) ? "#" : /\.sql$/i.test(path) ? "--" : "//";
     const uncomment = lines.every((line) => !line.trim() || line.trimStart().startsWith(marker));
     let offset = a;
+    const replacements: number[] = [];
     let from = start,
       to = end;
     const result = lines.map((line, i) => {
@@ -106,10 +117,20 @@ export function editKey(
       }
       if (i || start !== a || empty) from += map(start);
       to += map(end);
+      if (added || removed) {
+        // Indentation replaces the whitespace prefix on each affected line.
+        // Keep the text between prefixes outside the edit ranges.
+        if (key === "comment") replacements.push(offset + at, removed, added.length);
+        else replacements.push(offset, spaces.length, spaces.length + added.length - removed);
+      }
       offset += line.length + 1;
       return line.slice(0, at) + added + line.slice(at + removed);
     });
-    return replace(text, { start: a, end: stop }, result.join("\n"), { ...s, start: from, end: to });
+    return {
+      text: text.slice(0, a) + result.join("\n") + text.slice(stop),
+      selection: { ...s, start: from, end: to },
+      replacements: new Uint32Array(replacements),
+    };
   }
   if (key.length !== 1) return;
   if (empty && text[start] === key && Object.values(pairs).includes(key))

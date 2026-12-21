@@ -138,6 +138,15 @@ function OptionsFixture() {
       <button id="split" onClick={() => setSplit(true)}>
         Split
       </button>
+      <button
+        id="undo-twice"
+        onClick={() => {
+          runEditorAction("undo");
+          runEditorAction("undo");
+        }}
+      >
+        Undo twice in one render
+      </button>
       <button id="file" onClick={() => setProject(!project)}>
         Change file
       </button>

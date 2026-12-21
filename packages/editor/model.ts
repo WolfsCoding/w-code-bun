@@ -90,6 +90,7 @@ export class TextBuffer {
   private lastTyping = 0;
   private spans: number[] | Uint32Array = [];
   private inverse = false;
+  private readonly observers = new Set<(next: string) => void>();
   private readonly restored = new WeakMap<ViewState, Selection>();
   confirmedReads = 0;
   lastReload = false;
@@ -124,6 +125,19 @@ export class TextBuffer {
       this.restored.set(view, restoreSelection(this.text, next, this.restored.get(view) ?? view));
     }
   }
+  // Map each mounted view before another edit can overwrite the current
+  // spans. The view only needs to hold its latest selection until rendering.
+  observeEdits(observer: (next: string) => void) {
+    this.observers.add(observer);
+    return () => this.observers.delete(observer);
+  }
+  private commitText(next: string) {
+    // Workspace edits can also reload a single mounted view externally.
+    if (this.lastReload || this.observers.size > 1) {
+      for (const observer of this.observers) observer(next);
+    }
+    this.text = next;
+  }
   // The triples are [original start, removed length, inserted length].
   // Walk left to right. When undoing, earlier edits have already been
   // reversed, so each next span starts at its original offset again.
@@ -137,8 +151,9 @@ export class TextBuffer {
       const added = this.spans[i + (this.inverse ? 1 : 2)];
       const move = (offset: number) =>
         offset < at + removed ? Math.min(offset, at + added) : offset + added - removed;
-      // Insertion at either edge grows a selection. A caret stays a caret.
-      if (start !== at) start = move(start);
+      // When a prefix grows, keep a selection starting at its old end
+      // anchored there. A collapsed caret follows the inserted text.
+      if (start !== at + removed || removed > added) start = move(start);
       end = move(end);
       if (!this.inverse) shift += added - removed;
     }
@@ -155,9 +170,17 @@ export class TextBuffer {
     if (text === this.text && format === this.format) return;
     this.lastReload = format !== this.format;
     if (this.lastReload) this.trackViews(text);
-    // Typing the same character as its neighbour can make a text-only
-    // comparison place the insertion beyond the actual cursor.
-    const { at, suffix } = unchangedEdges(this.text, text, typing ? before.start : undefined);
+    // Repeated text makes a native edit ambiguous. Bound the common edges
+    // by the selections before and after paste, typing or deletion.
+    const native = !this.lastReload && !replacements;
+    const { at, suffix: common } = unchangedEdges(
+      this.text,
+      text,
+      native ? Math.min(before.start, after.start) : undefined,
+    );
+    const suffix = native
+      ? Math.max(0, Math.min(common, this.text.length - before.end, text.length - after.end))
+      : common;
     const removed = this.text.slice(at, this.text.length - suffix);
     const added = text.slice(at, text.length - suffix);
     this.spans = replacements ?? [at, removed.length, added.length];
@@ -191,7 +214,7 @@ export class TextBuffer {
     }
     this.lastTyping = typing ? now : 0;
     this.redoStack.length = 0;
-    this.text = text;
+    this.commitText(text);
     this.format = format;
   }
   // The host may keep passing an unchanged disk snapshot while the user
@@ -221,7 +244,7 @@ export class TextBuffer {
       (redo ? added : removed) +
       this.text.slice(at + (redo ? removed : added).length);
     if (this.lastReload) this.trackViews(next);
-    this.text = next;
+    this.commitText(next);
     this.format = redo ? step.newFormat : step.oldFormat;
     return redo ? step.after : step.before;
   }

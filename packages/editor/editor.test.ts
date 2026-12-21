@@ -1643,6 +1643,86 @@ test("successive typing keeps regex counts and repositions unaffected highlights
   expect(await page.locator(".we-hit").count()).toBe(4);
 });
 
+test("three queued replacements preserve a later sibling selection in both directions", async () => {
+  for (const dir of ["forward", "backward"] as const) {
+    await page.goto(server.url.href + "?options");
+    const text = "n1 n22 n333 marker";
+    await input().focus();
+    await press("Control+a");
+    await page.keyboard.insertText(text);
+    await page.click("#split");
+    const left = input().first(),
+      right = input().nth(1);
+    await right.evaluate(
+      (node: HTMLTextAreaElement, direction) =>
+        node.setSelectionRange(node.value.indexOf("marker"), node.value.length, direction),
+      dir,
+    );
+    await left.focus();
+    await press("Control+Home");
+    await press("Control+h");
+    await regex().click();
+    await find().fill("n(\\d+)");
+    await count("1 of 3");
+    await replacement().fill("number-$1");
+    await holdRegex();
+    for (let i = 0; i < 3; i++) await press("Enter");
+    expect(await left.inputValue()).toBe("number-1 n22 n333 marker");
+    await releaseRegex();
+    await count("No results");
+    const check = async () => {
+      expect(
+        await right.evaluate((node: HTMLTextAreaElement) => [
+          node.value.slice(node.selectionStart, node.selectionEnd),
+          node.selectionDirection,
+        ]),
+      ).toEqual(["marker", dir]);
+    };
+    expect(await left.inputValue()).toBe("number-1 number-22 number-333 marker");
+    await check();
+    await press("Escape");
+    for (const key of ["z", "z", "z", "y", "y", "y"]) {
+      await press("Control+" + key);
+      await check();
+    }
+  }
+});
+
+test("a passive split follows two inputs and two undo commands in one host callback", async () => {
+  await page.goto(server.url.href + "?options");
+  await page.click("#split");
+  const left = input().first(),
+    right = input().nth(1);
+  await right.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(7, 11, "backward"));
+  await left.focus();
+  await left.evaluate((node: HTMLTextAreaElement) => {
+    node.setSelectionRange(0, 0);
+    for (const data of ["abc", "de"]) {
+      const options = { bubbles: true, inputType: "insertFromPaste", data };
+      node.dispatchEvent(new InputEvent("beforeinput", options));
+      node.setRangeText(data, node.selectionStart, node.selectionEnd, "end");
+      node.dispatchEvent(new InputEvent("input", options));
+    }
+  });
+  expect(await right.inputValue()).toStartWith("abcdeimport type");
+  expect(
+    await right.evaluate((node: HTMLTextAreaElement) => [
+      node.selectionStart,
+      node.selectionEnd,
+      node.selectionDirection,
+    ]),
+  ).toEqual([12, 16, "backward"]);
+  await page.click("#undo-twice");
+  expect(await right.inputValue()).toStartWith("import type");
+  expect(
+    await right.evaluate((node: HTMLTextAreaElement) => [
+      node.selectionStart,
+      node.selectionEnd,
+      node.selectionDirection,
+    ]),
+  ).toEqual([7, 11, "backward"]);
+});
+
 test("rapid regex Enter presses wait for fresh captures, each with independent undo", async () => {
   await openReplace("n1 n22 n333");
   await regex().click();

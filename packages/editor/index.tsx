@@ -158,6 +158,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   const [tabFocus, setTabFocus] = useState(false);
   const { unit, tabSize } = buffer.indentation;
   const before = useRef<Selection>(initial);
+  const sibling = useRef<Selection | null>(null);
   const callback = useRef(props);
   const lineHeight = Math.round(fontSize * 1.35);
   const starts = useMemo(() => lineStarts(text), [text]);
@@ -195,6 +196,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     setViewport(findSpace.measure(input.current!, lineHeight, delta));
   }
   function sync() {
+    sibling.current = null;
     const next = read(input.current!);
     if (next.start !== initial.start || next.end !== initial.end) restoring.current = false;
     before.current = next;
@@ -230,6 +232,12 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     const next = buffer.history(redo);
     if (next) show(next, true);
   }
+  function dormant() {
+    return (
+      (restoring.current && openingRead === buffer.confirmedReads) ||
+      getComputedStyle(input.current!).visibility === "hidden"
+    );
+  }
 
   useLayoutEffect(() => {
     const node = input.current!;
@@ -250,7 +258,14 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     };
     node.addEventListener("beforeinput", prepare);
     node.addEventListener("selectionchange", sync);
+    const unsubscribe = buffer.observeEdits((next) => {
+      const previous = sibling.current ?? read(node);
+      sibling.current = buffer.lastReload
+        ? reloadSelection(buffer.text, next, previous, dormant()).after
+        : buffer.siblingSelection(previous);
+    });
     return () => {
+      unsubscribe();
       buffer.boundary();
       node.removeEventListener("beforeinput", prepare);
       node.removeEventListener("selectionchange", sync);
@@ -270,22 +285,15 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   }, [search?.mode, error, replacementError, lineHeight]);
   useLayoutEffect(() => {
     const node = input.current!;
-    const dormant = () =>
-      (restoring.current && openingRead === buffer.confirmedReads) ||
-      getComputedStyle(node).visibility === "hidden";
     const reloaded = buffer.receive(value, read(node), dormant);
     if (reloaded) show(reloaded, false);
-    else if (text !== buffer.text) {
+    else if (text !== buffer.text || sibling.current) {
       // A sibling group edited this buffer. Keep the passive viewport where the reader left it.
       const { scrollTop, scrollLeft } = node;
-      const previous = read(node);
+      const next = sibling.current ?? read(node);
       node.value = buffer.text;
       setText(buffer.text);
-      if (buffer.lastReload) {
-        select(reloadSelection(text, buffer.text, previous, dormant()).after, null);
-      } else {
-        select(buffer.siblingSelection(previous), null);
-      }
+      select(next, null);
       node.scrollTo(scrollLeft, scrollTop);
       measure();
     }
