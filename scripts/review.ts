@@ -295,7 +295,7 @@ try {
   await confirm.getByText(/Already matches, include in Undo src\/utility.ts/).waitFor();
   await capture("resume-history");
   await confirm.getByRole("button", { name: "Update history" }).click();
-  await page.getByText("No files changed.", { exact: true }).waitFor();
+  await page.getByText("No files changed. 1 file added to Undo.", { exact: true }).waitFor();
   assert.equal(await Bun.file(created).exists(), false);
   await click("Undo all restores");
   assert.ok(!(await confirm.innerText()).includes("src/third.ts"));

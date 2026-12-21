@@ -401,8 +401,13 @@ export function TurnReview({
         await call("restoreCheckpoint", thread, id, all ? null : path, target, writes, attempts);
         const rows = await call("turnChanges", thread, id);
         changes(rows);
+        const result = writes.length
+          ? (undo ? "Undid restore for " : "Restored ") + subject
+          : "No files changed.";
         setNotice(
-          writes.length ? (undo ? "Undid restore for " : "Restored ") + subject : "No files changed.",
+          adoptions
+            ? result + (writes.length ? ". " : " ") + fileCount(adoptions) + " added to Undo."
+            : result,
         );
         refreshed(removed);
       },
