@@ -595,7 +595,7 @@
     linear-gradient(var(--patch-guide) 0 0) var(--guide-active, -9px) 0 / 1px 100% no-repeat,
     repeating-linear-gradient(
       to right,
-      color-mix(in srgb, var(--patch-guide) 30%, transparent) 0 1px,
+      color-mix(in srgb, var(--patch-guide) 29.8%, transparent) 0 1px,
       transparent 1px calc(var(--tab, 2) * 1ch)
     );
   pointer-events: none;
@@ -635,7 +635,7 @@
   left: var(--caret-x, 0);
   height: 18px;
   width: 2px;
-  background: var(--fg);
+  background: var(--blue);
 }
 .patch-code:focus .patch-row[data-current-edit] .patch-text.pan::after {
   transform: translateX(var(--patch-offset, 0px));
