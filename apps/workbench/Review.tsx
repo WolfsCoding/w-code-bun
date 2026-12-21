@@ -314,7 +314,7 @@ export function TurnReview({
       title: "Forget interrupted restore?",
       description: "Keep " + path + " as it is. This attempt will no longer be eligible for Undo.",
       confirmLabel: "Forget attempt",
-      destructive: true,
+      initialFocus: "cancel",
       onConfirm: async () => {
         await call("forgetPendingRestore", thread, id, path);
         changes(await call("turnChanges", thread, id));
@@ -359,33 +359,35 @@ export function TurnReview({
         ? batchLabel
         : "Restore file";
     const subject = all ? writes.length + " recorded file" + (writes.length === 1 ? "" : "s") : path;
+    const adoptions = attempts.filter((name) => !pending.has(name)).length;
+    const fileCount = (n: number) => n + (n === 1 ? " file" : " files");
+    const title = adoptions
+      ? writes.length
+        ? `Restore ${fileCount(writes.length)} and add ${adoptions} more to Undo?`
+        : `Add ${fileCount(adoptions)} to Undo without changing disk contents?`
+      : writes.length
+        ? (undo ? "Undo restore for " : "Restore ") + subject + "?"
+        : "No file changes needed";
     const list = selected
-      .map(
-        (f) =>
-          (!pending.has(f.path)
-            ? f.pendingRestore
-              ? "Already matches, include in Undo "
-              : undo
-                ? "Already matches, clear Undo for "
-                : "Already matches, skip "
-            : f[target] === null
-              ? "Remove "
-              : f[undo ? "before" : "after"] === null
-                ? "Create "
-                : "Replace ") + f.path,
-      )
+      .map((f) => {
+        if (!pending.has(f.path)) {
+          if (f.pendingRestore)
+            return "Already matches, include in Undo " + f.path + " (Forget attempt to exclude)";
+          return (undo ? "Already matches, clear Undo for " : "Already matches, skip ") + f.path;
+        }
+        if (f[target] === null) return "Remove " + f.path;
+        return (f[undo ? "before" : "after"] === null ? "Create " : "Replace ") + f.path;
+      })
       .join("\n");
     ask({
-      title: writes.length
-        ? (undo ? "Undo restore for " : "Restore ") + subject + "?"
-        : "No file changes needed",
+      title,
       description:
-        "Return file contents to the state " +
-        target +
-        " this turn." +
-        " Later edits block this action. Conversation history stays unchanged." +
-        (attempts.some((name) => !pending.has(name))
-          ? " If you reverted a file yourself, cancel and forget its interrupted restore first."
+        (writes.length
+          ? "Return file contents to the state " + target + " this turn. Later edits block this action. "
+          : "") +
+        "Conversation history stays unchanged." +
+        (adoptions
+          ? " If you reverted a file yourself, cancel, select it and choose Forget attempt."
           : "") +
         "\n\n" +
         list,

@@ -274,14 +274,24 @@ try {
   await page.getByText(/Restore was interrupted/).waitFor();
   await capture("interrupted-restore");
   await click("Restore all files");
-  await confirm.getByText(/Already matches, include in Undo src\/third.ts/).waitFor();
-  await confirm.getByText(/Already matches, include in Undo src\/utility.ts/).waitFor();
+  await confirm.getByRole("heading", { name: "Restore 3 files and add 2 more to Undo?" }).waitFor();
+  for (const path of ["src/third.ts", "src/utility.ts"])
+    await confirm
+      .getByText("Already matches, include in Undo " + path + " (Forget attempt to exclude)")
+      .waitFor();
+  await capture("pending-batch");
   await confirm.getByRole("button", { name: "Cancel" }).click();
   await click("Forget attempt");
+  await confirm.getByRole("button", { name: "Cancel" }).and(page.locator(":focus")).waitFor();
+  assert.equal(await confirm.locator(".wc-danger").count(), 0);
+  await capture("forget-attempt");
   await confirm.getByRole("button", { name: "Forget attempt" }).click();
   await page.getByText(/Forgot the interrupted restore/).waitFor();
   await filePicker.selectOption("src/utility.ts");
   await click("Resume restore");
+  await confirm
+    .getByRole("heading", { name: "Add 1 file to Undo without changing disk contents?" })
+    .waitFor();
   await confirm.getByText(/Already matches, include in Undo src\/utility.ts/).waitFor();
   await capture("resume-history");
   await confirm.getByRole("button", { name: "Update history" }).click();
