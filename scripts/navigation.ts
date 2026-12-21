@@ -313,11 +313,17 @@ export async function verifyQuickOpen(page: Page, root: string, native = false) 
       .nth(from + 1)
       .locator(`button[aria-current="page"][title="${path}"]`)
       .waitFor();
-    await page.evaluate(
-      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    await page.waitForFunction(
+      ([group, line]) => {
+        const input = document
+          .querySelectorAll(".we-group")
+          [group]?.querySelector<HTMLTextAreaElement>(".we-input");
+        return input?.value.slice(0, input.selectionStart).split("\n").length === line;
+      },
+      [from + 1, line],
+      { timeout: 5000 },
     );
-    const now = await lines();
-    assert.deepEqual([now[from], now[from + 1]], [at, line], path);
+    assert.equal((await lines())[from], at, "The source group keeps its own position");
   }
 
   await page.keyboard.press("Control+p");
@@ -502,6 +508,8 @@ async function verifyPickerPreferences(page: Page) {
     await page.locator(".threadbar .tb-open").first().click({ button: "right" });
     await page.getByRole("menuitem", { name: "Select Projects…" }).click();
     await picker.waitFor();
+    // Opening focuses the first project a moment later, which would steal the next key.
+    await picker.locator(".wc-pick:focus").waitFor();
   };
   await page.getByTitle("Select Projects").click();
   const expand = picker.getByRole("button", { name: "Project worktrees" });
