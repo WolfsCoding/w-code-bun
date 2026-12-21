@@ -82,6 +82,7 @@ export type WorktreeRequest =
   { kind: "open"; path: string } | { kind: "create"; branch: string; ref: string; commit: string };
 export type Info = {
   worktrees?: boolean;
+  terminalProfiles?: import("./terminal").TerminalProfile[];
   root: string;
   name: string;
   providers: Record<Provider, boolean>;

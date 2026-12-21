@@ -17,7 +17,9 @@ bun run start
 
 Pass a folder to edit another project, for example `bun run start "C:\code\orbit"`. You can also choose a folder from the project name in the title bar. Launching the compiled app directly opens a folder picker. `bun run build` puts a Windows development build in `build/dev-win-x64/WCodeBun-dev`. Keep its `bin` and `Resources` directories together.
 
-For browser development, `bun run web` starts the same workbench with a loopback-only host and separate storage. Open the private URL printed in your terminal. Anyone who obtains that URL can control the project. Use one browser tab per project. This mode is for local use.
+For browser development, `bun run web` starts the same workbench with a loopback-only host and separate storage. Open the private URL printed in your terminal. Anyone who obtains that URL can run commands as your user. Use one browser tab per project. This mode is for local use.
+
+Press **Ctrl+J** to open the [integrated terminal](docs/terminal.md). Each thread keeps its own shell tabs while the window is open. The agent's read-only setting does not restrict your terminal commands.
 
 ## Work with agents
 

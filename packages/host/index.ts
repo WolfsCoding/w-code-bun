@@ -5,6 +5,7 @@ import { basename, join, relative, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
 import { resolveWorktree, worktrees } from "../workspace/worktrees";
 import { issueMethods } from "../issues";
+import { terminalServer, profiles } from "./terminal";
 import { availableProviders, runAgent } from "../agents";
 import type { Job, Methods, State, WireEvent } from "../protocol";
 import { history } from "./history";
@@ -16,6 +17,7 @@ export type HostOptions = {
     ports?: string;
     account?: import("../connect/account").RelayReader;
   };
+  terminal?: boolean;
   root: string;
   assets: string;
   database: string;
@@ -55,6 +57,7 @@ export function startHost(options: HostOptions) {
       activity: () => jobs.size,
     });
   const token = crypto.randomUUID();
+  const terminals = terminalServer(root, token);
   const methods: {
     [M in keyof Methods]: (...args: Parameters<Methods[M]>) => Promise<ReturnType<Methods[M]>>;
   } = {
@@ -70,6 +73,7 @@ export function startHost(options: HostOptions) {
         providers: await availableProviders(),
         desktop: !!options.open,
         worktrees: !!openWorktree,
+        terminalProfiles: options.terminal ? profiles : [],
         windows: !!options.windows,
         state: journal.recover(JSON.parse(load.get(stateKey)?.data ?? "null")),
       };
@@ -205,10 +209,21 @@ export function startHost(options: HostOptions) {
     hostname: "127.0.0.1",
     port: 0,
     maxRequestBodySize: 32 * 1024 * 1024,
-    async fetch(req, server): Promise<Response> {
+    websocket: terminals.websocket,
+    async fetch(req, server): Promise<Response | undefined> {
       const url = new URL(req.url);
       const host = "127.0.0.1:" + server.port;
       if (req.headers.get("host") !== host) return new Response(null, { status: 403 });
+      if (url.pathname === "/api/terminal") {
+        if (
+          options.terminal &&
+          req.method === "GET" &&
+          req.headers.get("origin") === "http://" + host &&
+          server.upgrade(req, { data: {} })
+        )
+          return;
+        return new Response(null, { status: 403 });
+      }
       if (req.method === "GET") {
         try {
           const path = assetPath(
@@ -221,7 +236,8 @@ export function startHost(options: HostOptions) {
               "X-Content-Type-Options": "nosniff",
               "Referrer-Policy": "same-origin",
               "Content-Security-Policy":
-                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
+                (options.terminal ? `; connect-src 'self' ws://${host}` : ""),
             },
           });
         } catch {
@@ -256,6 +272,7 @@ export function startHost(options: HostOptions) {
     close() {
       search?.abort();
       connections?.close();
+      terminals.close();
       for (const job of jobs.values()) job.abort();
       journal.close();
       server.stop(true);

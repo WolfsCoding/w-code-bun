@@ -8,9 +8,10 @@ const host = startWebWorkbench({
   connect: { ports: process.env.WCB_CONNECT_PORTS },
   root: resolve(process.argv[2] || "."),
   assets: resolve("dist"),
+  terminal: true,
   database: join(profile, "web.sqlite"),
 });
-console.log("Open this private URL locally. Anyone with it can control this workspace.\n" + host.url);
+console.log("Keep this URL private. Anyone with it can run commands as your user.\n" + host.url);
 process.once("SIGINT", () => {
   host.close();
   process.exit(0);

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
+import { TerminalButton, TerminalPanel, useTerminal } from "./terminal";
 import { createRoot } from "react-dom/client";
 import {
   Menu,
@@ -73,6 +74,7 @@ function Workbench({ info }: { info: Info }) {
     Math.min(555, innerWidth * 0.329),
   ]);
   const t = state.threads.find((item) => item.id === state.current)!;
+  const terminal = useTerminal(info, t.id);
   const active = t.active;
   const file = Object.hasOwn(buffers, active) ? buffers[active] : undefined;
   const dirty = (path: string) => buffers[path]?.text !== buffers[path]?.saved;
@@ -478,6 +480,7 @@ function Workbench({ info }: { info: Info }) {
       ["Thread actions", threadMenu],
       ["Replace in files", () => view("Search", true), "Ctrl+Shift+H"],
       ["Issues", () => view("Issues")],
+      ...(terminal.profiles.length ? [["Terminal", terminal.toggle, "Ctrl+J"] as Action] : []),
       ...rail.map(([p]) => [p, () => view(p)] as Action),
     ];
     if (hasWorktrees) items.push(["Manage Worktrees", () => showWorktrees(true), "Ctrl+Shift+L"]);
@@ -496,6 +499,7 @@ function Workbench({ info }: { info: Info }) {
   useEffect(() => {
     function keys(e: KeyboardEvent) {
       if (worktreesOpen || document.querySelector("dialog:modal")) return;
+      if (terminal.closing || (!dialog && terminal.keys(e))) return;
       if (e.isComposing || (!e.ctrlKey && !e.metaKey)) return;
       const key = e.key.toLowerCase();
       if (panel === "Issues" && e.altKey && key === "b") return;
@@ -591,7 +595,7 @@ function Workbench({ info }: { info: Info }) {
           </div>
         )}
       </header>
-      <main className="fill">
+      <main className={terminal.drawer.open ? "fill term-layout" : "fill"}>
         {left && (
           <>
             <div className="sidebar-host" style={{ width: widths[0] }}>
@@ -717,16 +721,19 @@ function Workbench({ info }: { info: Info }) {
             </aside>
           </>
         )}
+        <TerminalPanel terminal={terminal} theme={state.theme} />
         <div className="rail">
           {rail.map(([name, Icon]) => (
-            <button
-              key={name}
-              title={name}
-              className={right && panel === name ? "selected" : ""}
-              onClick={() => (panel === name && right ? rightPane(false) : view(name))}
-            >
-              <Icon />
-            </button>
+            <Fragment key={name}>
+              {name === "Settings" && <TerminalButton terminal={terminal} />}
+              <button
+                title={name}
+                className={right && panel === name ? "selected" : ""}
+                onClick={() => (panel === name && right ? rightPane(false) : view(name))}
+              >
+                <Icon />
+              </button>
+            </Fragment>
           ))}
           <button title="Toggle thread sidebar" onClick={() => sidebar(!left)}>
             <PanelLeft />

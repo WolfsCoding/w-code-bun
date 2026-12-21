@@ -30,6 +30,7 @@ function openWindow(folder: string, assets = bundled) {
     root,
     assets,
     stateKey: assets === bundled ? root : key,
+    terminal: assets === bundled,
     windows: chrome,
     database: join(profile, "state.sqlite"),
     openWorktree:
