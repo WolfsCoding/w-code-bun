@@ -699,7 +699,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     else if (k === "Tab" || k === "Enter" || k === "Backspace" || k.length === 1) command = k;
     else return;
     if (command) {
-      const change = editKey(text, s, command, path, unit);
+      const change = editKey(text, s, command, path, unit, tabSize);
       if (!change) return;
       apply(change);
     }

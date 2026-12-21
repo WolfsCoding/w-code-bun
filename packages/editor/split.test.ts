@@ -77,3 +77,27 @@ test("line operations distinguish the original and the copy", () => {
   command(buffer, caret(6), "deleteLine");
   expect(buffer.siblingSelection(caret(8))).toEqual(caret(4));
 });
+
+test("line comments align to the smallest indent and never grow the active selection", () => {
+  // Expected values measured in live W Code (shots/editor/comment).
+  for (const [text, from, to, result, start, end] of [
+    ["foo\n  bar\nend", 0, 9, "// foo\n//   bar\nend", 3, 15],
+    ["  foo\n    bar\n  baz", 0, 19, "  // foo\n  //   bar\n  // baz", 0, 28],
+    ["foo\n\n  bar", 0, 10, "// foo\n\n//   bar", 3, 16],
+    ["\tfoo\n\t\tbar", 0, 9, "\t// foo\n\t// \tbar", 0, 15],
+    ["// foo\n//   bar", 0, 15, "foo\n  bar", 0, 9],
+    ["  foo\n    bar", 3, 3, "  // foo\n    bar", 6, 6],
+  ] as const) {
+    const buffer = new TextBuffer(text, "sample.ts");
+    const { unit, tabSize } = buffer.indentation;
+    const change = editKey(text, { start: from, end: to }, "comment", "sample.ts", unit, tabSize)!;
+    expect([change.text, change.selection.start, change.selection.end]).toEqual([result, start, end]);
+    buffer.change(change.text, { start: from, end: to }, change.selection, false, change.replacements);
+    const bar = text.indexOf("bar");
+    expect(buffer.siblingSelection({ start: bar, end: bar + 3, backward: true })).toEqual({
+      start: result.indexOf("bar"),
+      end: result.indexOf("bar") + 3,
+      backward: true,
+    });
+  }
+});

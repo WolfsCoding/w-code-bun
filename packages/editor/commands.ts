@@ -27,6 +27,7 @@ export function editKey(
   key: string,
   path: string,
   unit: string,
+  tabSize = 4,
 ): Change | undefined {
   const { start, end } = s;
   const a = start ? text.lastIndexOf("\n", start - 1) + 1 : 0;
@@ -91,40 +92,32 @@ export function editKey(
       ),
     };
   }
-  if (["Tab", "indent", "outdent", "comment"].includes(key)) {
+  if (key === "comment") return comment(text, s, a, block, path, unit === "\t" ? tabSize : unit.length);
+  if (["Tab", "indent", "outdent"].includes(key)) {
     const lines = block.split("\n");
-    const marker = /\.(py|rb|sh|ya?ml|toml|ps1)$/i.test(path) ? "#" : /\.sql$/i.test(path) ? "--" : "//";
-    const uncomment = lines.every((line) => !line.trim() || line.trimStart().startsWith(marker));
     let offset = a;
     const replacements: number[] = [];
     let from = start,
       to = end;
     const result = lines.map((line, i) => {
       const spaces = line.match(/^[\t ]*/)![0];
-      let at = 0,
-        added = "",
+      let added = "",
         removed = 0;
-      if (key === "comment") {
-        at = spaces.length;
-        if (uncomment && line.trim()) removed = marker.length + Number(line[at + marker.length] === " ");
-        else if (line.trim() || lines.length === 1) added = marker + " ";
-      } else if (key === "outdent")
+      if (key === "outdent")
         removed = spaces.startsWith("\t") ? 1 : Math.min(unit === "\t" ? 2 : unit.length, spaces.length);
       else if (line || lines.length === 1) added = unit;
       function map(position: number) {
-        if (position < offset + at) return 0;
-        return added.length - Math.min(removed, position - offset - at);
+        if (position < offset) return 0;
+        return added.length - Math.min(removed, position - offset);
       }
       if (i || start !== a || empty) from += map(start);
       to += map(end);
-      if (added || removed) {
-        // Indentation replaces the whitespace prefix on each affected line.
-        // Keep the text between prefixes outside the edit ranges.
-        if (key === "comment") replacements.push(offset + at, removed, added.length);
-        else replacements.push(offset, spaces.length, spaces.length + added.length - removed);
-      }
+      // Indentation replaces the whitespace prefix on each affected line.
+      // Keep the text between prefixes outside the edit ranges.
+      if (added || removed)
+        replacements.push(offset, spaces.length, spaces.length + added.length - removed);
       offset += line.length + 1;
-      return line.slice(0, at) + added + line.slice(at + removed);
+      return added + line.slice(removed);
     });
     return {
       text: text.slice(0, a) + result.join("\n") + text.slice(stop),
@@ -143,6 +136,71 @@ export function editKey(
       end: end + 1,
     });
   }
+}
+
+// W Code's Toggle Line Comment with insertSpace and ignoreEmptyLines. Added markers
+// align with the block's smallest indentation, rounded down to the indent size.
+function comment(
+  text: string,
+  s: Selection,
+  a: number,
+  block: string,
+  path: string,
+  indentSize: number,
+) {
+  const marker = /\.(py|rb|sh|ya?ml|toml|ps1)$/i.test(path) ? "#" : /\.sql$/i.test(path) ? "--" : "//";
+  const lines = block.split("\n");
+  const first = lines.map((line) => line.search(/[^\t ]/));
+  const blank = first.every((i) => i < 0);
+  const skip = (i: number) => !blank && first[i] < 0;
+  const remove = !blank && lines.every((line, i) => skip(i) || line.startsWith(marker, first[i]));
+  const at = lines.map((line, i) => (first[i] < 0 ? line.length : first[i]));
+  if (!remove) {
+    const column = (line: string, stop: number, limit: number) => {
+      let c = 0,
+        j = 0;
+      for (; c < limit && j < stop; j++) c += line[j] === "\t" ? indentSize - (c % indentSize) : 1;
+      return [c, j];
+    };
+    let min = Infinity;
+    lines.forEach((line, i) => skip(i) || (min = Math.min(min, column(line, at[i], min)[0])));
+    min = Math.floor(min / indentSize) * indentSize;
+    lines.forEach((line, i) => {
+      if (skip(i)) return;
+      const [c, j] = column(line, at[i], min);
+      at[i] = c > min ? j - 1 : j;
+    });
+  }
+  const edits: number[] = [];
+  let offset = a;
+  const result = lines.map((line, i) => {
+    const start = offset;
+    offset += line.length + 1;
+    if (skip(i)) return line;
+    if (!remove) {
+      edits.push(start + at[i], 0, marker.length + 1);
+      return line.slice(0, at[i]) + marker + " " + line.slice(at[i]);
+    }
+    const size = marker.length + Number(line[at[i] + marker.length] === " ");
+    edits.push(start + at[i], size, 0);
+    return line.slice(0, at[i]) + line.slice(at[i] + size);
+  });
+  // A non-empty selection never grows at its edges. A caret moves past an insertion.
+  const map = (p: number, end: boolean) => {
+    let delta = 0;
+    for (let i = 0; i < edits.length; i += 3) {
+      const [at, removed, inserted] = edits.slice(i, i + 3);
+      if (p < at || (p === at && end)) break;
+      delta += inserted - Math.min(removed, p - at);
+    }
+    return p + delta;
+  };
+  const empty = s.start === s.end;
+  return {
+    text: text.slice(0, a) + result.join("\n") + text.slice(a + block.length),
+    selection: { ...s, start: map(s.start, false), end: map(s.end, !empty) },
+    replacements: new Uint32Array(edits),
+  };
 }
 
 export function home(text: string, s: Selection, shift: boolean) {
