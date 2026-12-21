@@ -127,24 +127,52 @@ function logText(root: string, file: string) {
   const data = readFileSync(path);
   return data.toString(data[0] === 0xff && data[1] === 0xfe ? "utf16le" : "utf8");
 }
+function measurement(log: string, region: "viewport" | "activity" | "conversation") {
+  const cells = log
+    .split("\n")
+    .map((line) => line.split("│").map((cell) => cell.trim()))
+    .find((cells) => cells[2] === region);
+  if (!cells || !/^\d+$/.test(cells[3]) || !/^\d+(?:\.\d+)?$/.test(cells[4]) || Number(cells[4]) > 100)
+    throw Error("Invalid comparison for " + region);
+  return { count: Number(cells[3]), percent: cells[4] };
+}
 function orbitComparison(row: Row, root: string) {
   const scenes = selectedScenes(row).filter((scene) => scene.referenceIndex >= 0);
   const measures = scenes.flatMap((scene) => {
     const log = logText(root, scene.log + ".log");
     if (!log) return [];
-    const result = log.match(/│\s*viewport\s*│\s*(\d+)\s*│\s*(\d+(?:\.\d+)?)\s*│/);
-    if (!result || Number(result[2]) > 100)
-      throw Error("Invalid viewport comparison for " + scene.title);
-    return [{ ...scene, count: Number(result[1]), percent: result[2] }];
+    const command = scene.log.startsWith("command-")
+      ? { activity: measurement(log, "activity").count, panel: measurement(log, "conversation").percent }
+      : null;
+    return [{ ...scene, ...measurement(log, "viewport"), command }];
   });
   if (!measures.length) return "";
   const max = Math.max(1, ...measures.map((scene) => Math.ceil(Number(scene.percent))));
   const buttons = measures
+    .filter((scene) => !scene.command)
     .map(
       (scene) =>
         `<button data-slide="${scene.index}" aria-pressed="${scene.index === scenes.at(-1)?.index}" title="${scene.count.toLocaleString("en-US")} differing pixels"><span>${escape(scene.title)}</span><span class="track"><i style="width:${(100 * Number(scene.percent)) / max}%"></i></span><b>${scene.percent}%</b></button>`,
     )
     .join("");
+  const commandRows = measures
+    .map(({ command, title, index, percent }) =>
+      command
+        ? `<button data-slide="${index}"><span>${escape(title)}</span><strong>${command.activity} px</strong><span>${command.panel}%</span><b>${percent}%</b></button>`
+        : "",
+    )
+    .join("");
+  const replay = row.screenshots.findIndex((url) => url.endsWith("/chat-demo/command-replay.png"));
+  const replayLog = logText(root, "command-replay.log");
+  const replayNote =
+    replay >= 0 && replayLog
+      ? `<p><button class="jump" data-slide="${replay}">Replica replay</button> vs. failed replica · ${measurement(replayLog, "viewport").count} differing pixels across the viewport.</p>`
+      : "";
+  const commands = commandRows
+    ? `<div class="comparison commands">
+    <div><span>Command</span><span>Activity · 482 × 211</span><span>Chat panel</span><span>Viewport</span></div>
+    ${commandRows}</div><p>Simulated command events compared with W Code running a synthetic ACP agent.</p>${replayNote}`
+    : "";
   const note = row.evidence.find((line) => /RGB channel/i.test(line)) || "";
   const dimensions = note.match(/\d+\s*×\s*\d+/)?.[0];
   const threshold = note.match(/>\s*(\d+)\s*max RGB/i)?.[1];
@@ -156,7 +184,8 @@ function orbitComparison(row: Row, root: string) {
       : "";
   return `<section><h3>Pixels differing from live W Code${dimensions ? " · " + dimensions : ""}</h3>
     ${fixture}
-    <p>Select a scene to inspect it above. Each percentage covers one fixture${threshold ? " with a difference of more than " + threshold + " levels in any RGB channel" : ""}.</p>
+    <p>Select a row to inspect the scene.${threshold ? " Pixels count when any RGB channel differs by more than " + threshold + "." : ""}</p>
+    ${commands}
     <div class="comparison">${buttons}</div></section>`;
 }
 function checks(root: string) {
@@ -212,22 +241,36 @@ function combinedReview(row: Row) {
   // The judge rows above come from the newest verdicts, including archive-first delivery.
   const summary = row.summary
     .split(/(?<=[.!?])\s+/)
-    .filter((sentence) => !/\b(Opus|Fable|judges|verdicts|reviews pending)\b/i.test(sentence))
+    .filter(
+      (sentence) =>
+        !/\b(Opus|Fable|judges|verdicts|reviews pending|both rated|separate .*follow-up)\b/i.test(
+          sentence,
+        ),
+    )
     .join(" ");
+  const shortcut = logText(root, "screenshots.log").match(
+    /WebView2 Ctrl\+P opened the palette after (\w+) reloads without a click/,
+  );
+  const missed = row.gaps.find((gap) => gap.includes("Ctrl+P") && gap.includes("before paint"));
+  const timing = shortcut
+    ? `${missed ? `<p>Earlier trace · ${escape(missed.split(". ")[0])}.</p>` : ""}<p>This build · Once the page rendered, Ctrl+P opened the palette without a click on each of ${escape(shortcut[1])} reloads.</p>`
+    : "";
+  const git = row.screenshots.findIndex((url) => url.endsWith("/reference/git/open-diff.png"));
   const gaps = row.gaps.filter((gap) => !/\b(judges|verdicts|reviews of)\b/i.test(gap));
   return `<section><header><h3>${title(row)} · ${escape(row.commit.slice(0, 7))}</h3><span class="done">${tests}</span></header>
     <p>${escape(summary)}</p>
     ${nativeNote ? `<p>${escape(nativeNote)}</p>` : ""}
+    ${timing}
     <div class="grid judges">${judges}</div></section>
     ${gallery(row)}
     <small>${counts}${scenarioCount ? " · " + scenarioCount + " scenario logs" : ""}</small>
     ${orbitComparison(row, root)}
     ${
       gaps.length
-        ? `<section><h3>Open integration gaps</h3>${gaps
-            .slice(0, 6)
+        ? `<section>${git >= 0 ? `<p><button class="jump" data-slide="${git}">W Code Git diff</button> · Reference for the missing editor tab in ${escape(row.commit)}. No paired capture.</p>` : ""}
+          <details><summary>Open integration gaps (${gaps.length})</summary>${gaps
             .map((gap) => `<p>${escape(gap)}</p>`)
-            .join("")}</section>`
+            .join("")}</details></section>`
         : ""
     }`;
 }
@@ -255,12 +298,16 @@ strong{display:block;color:var(--foreground);font-size:23px;font-weight:600;lett
 i{height:6px;flex:1;background:currentColor;border-radius:4px}
 .done{color:var(--success)}.working{color:var(--info)}.review{color:var(--warning)}.blocked{color:var(--destructive)}i.idle{color:var(--border)}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px}
-.judges{margin-top:12px;row-gap:8px}.judges small{color:var(--destructive)}
+.judges{margin-top:12px;row-gap:8px}
 .controls{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:10px 0}
 .controls button,.controls select{font:inherit;background:var(--secondary);border:1px solid var(--border);border-radius:var(--radius);color:var(--foreground);padding:6px 10px;cursor:pointer}
 .controls select{flex:1;min-width:0}.controls button:hover{border-color:var(--ring)}
 .comparison{margin-top:8px}.comparison button{display:grid;align-items:center;gap:12px;grid-template-columns:125px 1fr 48px;text-align:left;background:none;color:inherit;width:100%;height:28px;padding:0 6px;border:none;border-radius:var(--radius);cursor:pointer;font:inherit}
 .comparison button:hover,.comparison button[aria-pressed=true]{background:var(--secondary)}.comparison b{text-align:right;font-variant-numeric:tabular-nums}.track{background:var(--border);border-radius:4px}.track i{display:block;color:var(--info)}
+.commands button,.commands>div{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:0 6px;text-align:right;font-variant-numeric:tabular-nums}
+.commands span:first-child{text-align:left;color:inherit}.commands strong{font-size:13px;letter-spacing:normal}
+.jump,summary{cursor:pointer;color:var(--info);padding:0;background:none;border:none;font:inherit}summary{margin-top:8px}
+details p{display:block;overflow:visible}
 #slides{aspect-ratio:1550/824}#slides img{height:100%;object-fit:contain}#slides [hidden]{display:none}
 figure{margin:10px 0 0}img{display:block;width:100%;border-radius:var(--radius)}figcaption{margin-top:5px;font-size:12px}
 .line,section{border-top:1px solid var(--border);padding:8px 0}

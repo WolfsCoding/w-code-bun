@@ -275,6 +275,8 @@ try {
         assert(!l.state?.endsWith(".png"));
       }
       assert.equal(native + chromium + references, expected.length);
+      const split = report.evidence.join(" ").match(/(\d+) native, (\d+) Chromium and (\d+) references/);
+      if (split) assert.deepEqual([native, chromium, references], split.slice(1).map(Number));
       console.log(
         `Matched ${indexed.size} PNGs, checksums and timestamps. ${expected.length} selections include ${native} native, ${chromium} Chromium and ${references} references.`,
       );
@@ -344,17 +346,27 @@ try {
     const log = join(port, "shots", "manager", manager.commit, scene.log + ".log");
     if (!existsSync(log)) continue;
     const bytes = readFileSync(log);
-    const row = bytes
+    const lines = bytes
       .toString(bytes[0] === 255 ? "utf16le" : "utf8")
       .split("\n")
-      .find((s) => s.includes("viewport"));
-    const values = row
-      ?.split("│")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    assert(values && values.length >= 4);
+      .map((line) =>
+        line
+          .split("│")
+          .map((s) => s.trim())
+          .filter(Boolean),
+      );
+    const region = (name: string) => {
+      const values = lines.find((cells) => cells[1] === name);
+      assert(values && values.length >= 4, name);
+      return values;
+    };
+    const values = region("viewport");
     const bar = page.locator(`.comparison [data-slide="${i}"]`);
     assert.equal(await bar.locator("b").innerText(), values[3] + "%");
+    if (scene.file.startsWith("chat-demo/command-")) {
+      assert.equal(await bar.locator("strong").innerText(), region("activity")[2] + " px");
+      assert.equal(await bar.locator("span").last().innerText(), region("conversation")[3] + "%");
+    }
     const pixels = await active.evaluate(
       (img) => (img as HTMLImageElement).naturalWidth * (img as HTMLImageElement).naturalHeight,
     );
@@ -365,6 +377,18 @@ try {
     measured++;
   }
   assert.equal(await page.locator(".comparison button").count(), measured);
+  for (const suffix of [
+    "/chat-demo/command-replay.png",
+    "/reference/git/open-diff.png",
+    "/reference/git/changes.png",
+  ]) {
+    const i = captures.findIndex((url) => url.endsWith(suffix));
+    if (i < 0) continue;
+    if (suffix.endsWith("/changes.png")) await page.selectOption("#index", String(i));
+    else await page.locator(`.jump[data-slide="${i}"]`).click();
+    assert.equal(await active.getAttribute("src"), captures[i]);
+    assert(await page.locator("#compare").isHidden(), suffix);
+  }
   await page.selectOption("#index", "0");
   await page.click("#prev");
   assert.equal(await page.inputValue("#index"), String(captures.length - 1));

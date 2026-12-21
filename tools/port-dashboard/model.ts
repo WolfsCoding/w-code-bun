@@ -60,6 +60,9 @@ function caption(url: string, key: string, commit: string) {
   }
   const match = comparisons.find((scene) => path.endsWith("/reference/" + scene.reference));
   if (match) return "Live W Code · " + match.referenceLabel;
+  if (path.endsWith("/reference/git/changes.png")) return "Live W Code · Git changes";
+  if (path.endsWith("/reference/git/open-diff.png"))
+    return "Live W Code · Git diff in an editor tab (open gap)";
   if (path.endsWith("/docs/w-code-current.png")) return "Live W Code · Editor and conversation";
   const name = path
     .split("/")

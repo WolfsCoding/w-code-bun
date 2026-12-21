@@ -32,6 +32,14 @@ export const comparisons = [
     reference: "work/expanded.png",
     referenceLabel: "Preparing workspace",
   },
+  ...["running", "stopped", "failed"].map((state) => ({
+    title: state[0].toUpperCase() + state.slice(1),
+    file: `chat-demo/command-${state}.png`,
+    label: `Command ${state} (simulated)`,
+    log: `command-${state}`,
+    reference: `interrupted/${state}.png`,
+    referenceLabel: `Command ${state} (synthetic ACP)`,
+  })),
 ];
 
 const labels: Record<string, string> = {
@@ -92,6 +100,14 @@ const labels: Record<string, string> = {
   "chat-demo/stopped-reload.png": "Stopped response after reload",
   "chat-demo/markers.png": "Follow-up without a second work row",
   "search/unsaved.png": "Search unsaved edits across threads",
+  "review/scattered.png": "Navigate scattered edits in a large file",
+  "review/short-file.png": "Short file in Turn history",
+  "native-hunks/short-file.png": "Short comparison without scrollbars",
+  "search/dismissed.png": "Dismiss a match in an unsaved file",
+  "chat-demo/older-interruptions.png": "Interrupted work in earlier turns",
+  "chat-demo/command-replay.png": "Failed command replay (replica self-check)",
+  "native-hunks/find-top.png": "First line visible below Find",
+  "native-hunks/replace-top.png": "First line visible below Replace",
 };
 
 // Native captures are either top-level desktop views or collected under native-*.
