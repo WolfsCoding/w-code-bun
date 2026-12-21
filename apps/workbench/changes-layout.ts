@@ -1,4 +1,40 @@
 import type { Row } from "./changes-patch";
+import { alignChanges, lineChanges } from "./lineChanges";
+
+export type DiffPosition = { line: number; column: number };
+
+// The viewport stays on the same numbered line after external edits. The
+// modified editor's caret instead follows its text through inserted lines.
+export function trackPosition(position: DiffPosition, before: string, after: string): DiffPosition {
+  if (before === after) return position;
+  const changes = lineChanges(before + "\n", after + "\n");
+  let line = position.line;
+  if (changes) {
+    for (const {
+      sides: [old, next],
+    } of alignChanges(changes, "all")) {
+      if (line < old.start || line >= old.start + old.count) continue;
+      line = next.start + Math.min(line - old.start, Math.max(0, next.count - 1));
+      break;
+    }
+  }
+  const lines = after.split(/\r?\n/);
+  line = Math.min(line, lines.length);
+  return { line, column: Math.min(position.column, lines[line - 1].length + 1) };
+}
+
+// git.stageChange sets a zero-based Selection at modifiedStartLineNumber.
+// Deleted blocks start immediately before the first surviving modified line.
+export function afterStage(rows: Row[], split: boolean, hunk: number) {
+  const start = rows.findIndex(
+    (row) => row.left?.change?.hunk === hunk || row.right?.change?.hunk === hunk,
+  );
+  if (start < 0) return;
+  for (let i = start; i < rows.length && !rows[i].hunk; i++) {
+    const line = split ? rows[i].right : rows[i].left;
+    if (line?.next !== undefined) return line.next + (line.sign === "+" ? 1 : 0);
+  }
+}
 
 // W Code groups window resize events within 200ms. A held sash stays in the
 // same gesture even when the pointer pauses longer than that.

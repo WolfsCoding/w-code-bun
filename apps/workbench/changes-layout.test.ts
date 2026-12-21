@@ -1,5 +1,11 @@
 import { expect, test } from "bun:test";
-import { automaticLayout, firstChangeRange, revealOffset } from "./changes-layout";
+import {
+  afterStage,
+  automaticLayout,
+  firstChangeRange,
+  revealOffset,
+  trackPosition,
+} from "./changes-layout";
 import { parsePatch } from "./changes-patch";
 
 test("the first modified range ends at the next line, including pure deletions", () => {
@@ -22,6 +28,29 @@ test("initial navigation centers the rendered modified range and clamps near the
   expect(revealOffset(612, 612, 18, 609)).toBe(316);
   expect(revealOffset(270, 576, 18, 709)).toBe(77);
   expect(revealOffset(270, 1000, 18, 709)).toBe(270);
+});
+
+test("staging uses the selected hunk's modified start in both layouts", () => {
+  for (const split of [false, true]) {
+    const { rows } = parsePatch(
+      "@@ -1,2 +1,2 @@\n-before\n+after\n same\n@@ -120,2 +120,2 @@\n-old\n+new\n tail\n@@ -160,2 +160,1 @@\n-deleted\n survivor\n",
+      split,
+    );
+    expect(afterStage(rows, split, 1)).toBe(121);
+    expect(afterStage(rows, split, 2)).toBe(160);
+    expect(afterStage(rows, split, 3)).toBeUndefined();
+  }
+});
+
+test("the modified cursor follows surviving text and clamps to edited lines", () => {
+  const before = "one\ntwo\nthree\nfour\n";
+  const after = "one\nalpha\nbeta\ngamma\ntwo\nthree\nfour\n";
+  const point = { line: 3, column: 5 };
+  expect(trackPosition(point, before, before)).toBe(point);
+  expect(trackPosition(point, before, after)).toEqual({ line: 6, column: 5 });
+  expect(trackPosition({ line: 6, column: 5 }, after, before)).toEqual(point);
+  expect(trackPosition(point, before, "one\ntwo\nx\nfour\n")).toEqual({ line: 3, column: 2 });
+  expect(trackPosition(point, before, "")).toEqual({ line: 1, column: 1 });
 });
 
 test("isolated widths and a new comparison use the inclusive 900px breakpoint", () => {

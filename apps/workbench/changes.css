@@ -483,10 +483,9 @@
   display: grid;
   /* Three digits still fit the 39px gutter. Never double a row's height
      by wrapping the line number just as a hunk comes into view. */
-  grid-template-columns: max(17px, 39px - var(--number-width, 18px)) var(
-      --number-width,
-      18px
-    ) 14px minmax(0, 1fr);
+  grid-template-columns:
+    max(17px, 39px - var(--number-width, 18px)) var(--number-width, 18px)
+    14px minmax(0, 1fr);
   grid-template-rows: max-content 1fr;
   padding-right: 0;
 }
@@ -569,7 +568,7 @@
   outline: none;
 }
 [data-theme="midnight"] .patch-code .patch-row:focus-within,
-[data-theme="midnight"] .patch-code:not(:focus-within) .patch-row[data-first-edit] {
+[data-theme="midnight"] .patch-code:not(:has(.patch-row:focus-within)) .patch-row[data-current-edit] {
   --patch-insert: #344039;
   --patch-add-word: #3e6042;
   --patch-add-whole: #3c5e41;

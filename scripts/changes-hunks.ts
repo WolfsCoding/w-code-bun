@@ -483,6 +483,12 @@ try {
   await Bun.write(disk, withSamples);
   await refresh();
   await addedLines.nth(3).waitFor();
+  // Reloading retains the modified caret on the options line. The W Code
+  // color reference opened this insertion as a fresh comparison.
+  await preview.locator("[data-current-edit]").filter({ hasText: "limit = 10" }).waitFor();
+  await closeDiff();
+  await choose("Changes");
+  await addedLines.nth(3).waitFor();
   assert.deepEqual(await addedLines.allTextContents(), samples);
   assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
   assert.deepEqual(await fills(), ["rgb(60, 94, 65)", wholeAdded, wholeAdded, wholeAdded]);

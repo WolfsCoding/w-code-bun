@@ -7,6 +7,9 @@ import {
   type ReactNode,
   type RefObject,
   type CSSProperties,
+  type Dispatch,
+  type MouseEvent as ReactMouseEvent,
+  type SetStateAction,
 } from "react";
 import {
   ChevronDown,
@@ -25,11 +28,14 @@ import { hunkId, textHunks } from "../../packages/workspace/git-hunks";
 import { call } from "./api";
 import { patchCode, withContext, type Run } from "./changes-code";
 import {
+  afterStage,
   automaticLayout,
   firstChangeRange,
   observeDiffWidth,
   revealOffset,
+  trackPosition,
   type AutomaticLayout,
+  type DiffPosition,
 } from "./changes-layout";
 import { parsePatch, rangeChanges, type ChangePosition, type Line } from "./changes-patch";
 import { wrapLine } from "./changes-wrap";
@@ -47,10 +53,12 @@ type HunkControl = {
     path: string,
     patch: NonNullable<ReturnType<typeof textHunks>>,
     target: number | Selection,
+    stageLine?: number,
   ) => void;
 };
 type Selection = { anchor: ChangePosition; hunks: Map<number, Set<number>>; count: number };
 type ScrollPosition = { top: number; line?: number; offset: number };
+type Caret = DiffPosition & { text?: string };
 type ViewMode = "auto" | "stacked" | "split";
 const modeKey = "wc.changes.diffLayout";
 // W Code stores manual wrapping on the live text model. A working tree
@@ -77,6 +85,7 @@ type Props = {
   open: (path: string, line?: number) => void;
   dirty: (path: string) => boolean;
   close: () => void;
+  onPositionChange?: (position: DiffPosition | null) => void;
 };
 
 // CSS-generated line breaks keep copied text and Git line numbers intact.
@@ -113,6 +122,21 @@ function renderCode(text: string, runs: Run[] | undefined, breaks: number[]) {
   return nodes;
 }
 
+// The prefix spans syntax tokens and empty visual wrap markers. Measuring
+// its UTF-16 length leaves the source editor selection alone.
+function clickColumn(event: ReactMouseEvent<HTMLElement>, length: number) {
+  const { currentTarget: cell, clientX, clientY } = event;
+  const doc = cell.ownerDocument;
+  const point = doc.caretPositionFromPoint?.(clientX, clientY);
+  const range = point ? undefined : doc.caretRangeFromPoint?.(clientX, clientY);
+  const node = point?.offsetNode ?? range?.startContainer;
+  if (!node || !cell.contains(node)) return;
+  const prefix = doc.createRange();
+  prefix.selectNodeContents(cell);
+  prefix.setEnd(node, point?.offset ?? range!.startOffset);
+  return Math.min(length, prefix.toString().length) + 1;
+}
+
 function Cell({
   line,
   side,
@@ -120,6 +144,7 @@ function Cell({
   code,
   action,
   columns,
+  move,
 }: {
   line?: Line;
   side?: "left" | "right";
@@ -127,6 +152,7 @@ function Cell({
   code?: Run[];
   action?: ReactNode;
   columns?: number;
+  move?: (position: DiffPosition) => void;
 }) {
   if (!line) return <div className="patch-empty" />;
   const { change } = line;
@@ -162,6 +188,14 @@ function Cell({
         className={
           "patch-text" + (wrap ? " measured" : "") + (side && columns === undefined ? " pan" : "")
         }
+        onClick={
+          move && line.next
+            ? (event) => {
+                const column = clickColumn(event, line.text.length);
+                if (column) move({ line: line.next!, column });
+              }
+            : undefined
+        }
         style={indent ? ({ "--indent": indent + "ch" } as CSSProperties) : undefined}
       >
         <span>{renderCode(line.text, code, breaks)}</span>
@@ -182,6 +216,8 @@ function FilePatch({
   apply,
   toolbar,
   position,
+  caret,
+  setCaret,
 }: Pick<Props, "open" | "dirty"> &
   HunkControl & {
     entry: GitEntry;
@@ -191,6 +227,8 @@ function FilePatch({
     wrapModified: boolean;
     toolbar?: ReactNode;
     position?: RefObject<ScrollPosition | null>;
+    caret?: Caret;
+    setCaret?: Dispatch<SetStateAction<Caret | undefined>>;
   }) {
   const [collapsed, collapse] = useState(false);
   const [patch, setPatch] = useState("");
@@ -321,7 +359,9 @@ function FilePatch({
               ? "Clear the selection to change a whole hunk."
               : action
         }
-        onClick={() => apply(path, parts, index)}
+        onClick={() =>
+          apply(path, parts, index, !staged && expanded ? afterStage(rows, split, index) : undefined)
+        }
       >
         {staged ? <Minus /> : <Plus />}
         <span>{action}</span>
@@ -330,6 +370,18 @@ function FilePatch({
   }
   const first = rows.find((row) => row.left?.sign === "+" || row.right?.sign === "+");
   const range = useMemo(() => firstChangeRange(rows, split), [rows, split]);
+  const firstLine = range && (split ? rows[range.active].right : rows[range.active].left)?.next;
+  const text = expanded ? context : undefined;
+  useLayoutEffect(() => {
+    if (!firstLine || !setCaret) return;
+    setCaret((previous) => {
+      if (!previous) return { line: firstLine, column: 1, text };
+      if (text === undefined || previous.text === text) return previous;
+      const next = previous.text === undefined ? previous : trackPosition(previous, previous.text, text);
+      return { ...next, text };
+    });
+  }, [firstLine, text, setCaret]);
+  const move = setCaret && ((point: DiffPosition) => setCaret({ ...point, text }));
   // Wait for the wrapping pass before measuring. A layout switch or a
   // selection rerender must not navigate away from the user's scroll position.
   const measured = split
@@ -431,11 +483,16 @@ function FilePatch({
                     key={i}
                     tabIndex={split ? undefined : -1}
                     data-first-edit={range?.active === i || undefined}
+                    data-current-edit={
+                      (caret ? (split ? right : left)?.next === caret.line : range?.active === i) ||
+                      undefined
+                    }
                   >
                     <Cell
                       line={left}
                       control={control}
                       side={split ? "left" : undefined}
+                      move={split ? undefined : move}
                       columns={!split || wrapOriginal ? columns[0] : undefined}
                       code={left && codeByLine.get(left)}
                       action={split ? undefined : hunkButton(hunkIndex)}
@@ -446,6 +503,7 @@ function FilePatch({
                         line={right}
                         control={control}
                         side="right"
+                        move={move}
                         columns={wrapModified ? columns[1] : undefined}
                         code={right && codeByLine.get(right)}
                       />
@@ -485,6 +543,7 @@ function Comparison({
   open,
   dirty,
   close,
+  onPositionChange,
   mode,
   setMode,
   pending,
@@ -526,8 +585,9 @@ function Comparison({
   const { scope, path } = review;
   // A refresh replaces FilePatch but retains the current scroll anchor.
   const position = useRef<ScrollPosition>(null);
+  const [caret, setCaret] = useState<Caret>();
   const checkout = repo.checkout;
-  const apply: NonNullable<HunkControl["apply"]> = async (path, patch, target) => {
+  const apply: NonNullable<HunkControl["apply"]> = async (path, patch, target, stageLine) => {
     if (pending || dirty(path) || !checkout || checkout.readOnly) return;
     setPending(true);
     try {
@@ -540,6 +600,15 @@ function Comparison({
           hunk: target,
           hunkId: await identify(target),
         });
+        if (stageLine)
+          setCaret(
+            (current) =>
+              current && {
+                ...current,
+                line: Math.min(stageLine, current.text?.split("\n").length ?? stageLine),
+                column: 1,
+              },
+          );
       } else {
         const hunks = await Promise.all(
           [...target.hunks]
@@ -564,6 +633,15 @@ function Comparison({
     }
   };
   const files = repo.checkout?.[scope].filter((f) => !path || f.path === path) ?? [];
+  // FilePatch remounts on every refresh. Only the comparison owns the
+  // footer override, so refreshing must not expose the source cursor.
+  const line = files.length ? caret?.line : undefined;
+  const column = caret?.column;
+  useLayoutEffect(() => {
+    if (line && column) onPositionChange?.({ line, column });
+    else if (column) onPositionChange?.(null);
+  }, [line, column, onPositionChange]);
+  useLayoutEffect(() => () => onPositionChange?.(null), [onPositionChange]);
   const title = scope === "staged" ? "Staged Changes" : "Working Tree";
   const toolbar = (
     <>
@@ -629,6 +707,8 @@ function Comparison({
             key={JSON.stringify([revision, repo.checkout?.revision, entry.path])}
             {...{ entry, scope, split, wrapOriginal, wrapModified, open, dirty, pending }}
             position={path ? position : undefined}
+            caret={caret}
+            setCaret={path ? setCaret : undefined}
             toolbar={path ? toolbar : undefined}
             apply={checkout?.readOnly ? undefined : apply}
           />
