@@ -363,6 +363,23 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     else requestedLine.current = line ? { path, line, column, length } : null;
     dispatch({ type: "open", path });
   }
+  // W Code opens to the side in the group right of the active one, or in a new group.
+  function openToSide(path: string, line?: number, column?: number) {
+    const groups = groupsOf(t);
+    const at = Math.max(
+      0,
+      groups.findIndex((g) => g.id === t.activeGroup),
+    );
+    const source = groups[at];
+    explorer.reveal();
+    requestedLine.current = line ? { path, line, column } : null;
+    if (groups[at + 1]) return dispatch({ type: "open", id: groups[at + 1].id, path });
+    if (!source.active) return dispatch({ type: "open", path });
+    const id = crypto.randomUUID();
+    dispatch({ type: "split", id: source.id, newId: id });
+    dispatch({ type: "open", id, path });
+    if (source.active !== path) dispatch({ type: "close", id, path: source.active });
+  }
   function closeTab(path: string, group: string, force = false) {
     const anotherGroup = groupsOf(t).some((g) => g.id !== group && g.tabs.includes(path));
     const shared = anotherGroup || state.threads.some((x) => x.id !== t.id && x.tabs.includes(path));
@@ -674,7 +691,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const menuActions = menus.flatMap((menu) => menu.groups.flat());
   function goToFile() {
     const recent = [...new Set(groupsOf(t).flatMap((group) => group.tabs))];
-    show(fileDialog({ recent, open, commands }));
+    show(fileDialog({ recent, open, openToSide, commands }));
   }
   function commands(value = "") {
     const items: Action[] = menuActions

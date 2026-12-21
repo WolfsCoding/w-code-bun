@@ -253,6 +253,39 @@ export async function verifyQuickOpen(page: Page, root: string, native = false) 
   await dialog.waitFor({ state: "hidden" });
   assert.deepEqual(await selected(), ["src/utils/strings.ts"]);
 
+  // Like W Code, Ctrl+Enter and Alt+Enter each open a new group to the right with only that file.
+  const groupTabs = () =>
+    page
+      .locator(".we-group")
+      .evaluateAll((groups) =>
+        groups.map((g) => [...g.querySelectorAll("button[title]")].map((b) => b.getAttribute("title"))),
+      );
+  const before = (await groupTabs())[0];
+  for (const [name, key] of [
+    ["SearchBar", "Control+Enter"],
+    ["ProjectCard", "Alt+Enter"],
+  ] as const) {
+    await page.keyboard.press("Control+p");
+    await input.fill(name);
+    await dialog.locator(".wc-pick-row", { hasText: name }).first().waitFor();
+    if (name === "SearchBar") {
+      await dialog
+        .locator(".wc-pick-row[aria-selected=true] button[title^='Open to the Side']")
+        .waitFor();
+      await shot("quick-open-side-button");
+    }
+    await page.keyboard.press(key);
+    await dialog.waitFor({ state: "hidden" });
+  }
+  await page.waitForFunction(() => document.querySelectorAll(".we-group").length === 3);
+  const groups = await groupTabs();
+  assert.deepEqual(groups[0], before);
+  assert.deepEqual(
+    groups.slice(1).map((g) => g.filter((t) => t?.includes("/"))),
+    [["src/components/SearchBar.tsx"], ["src/components/ProjectCard.tsx"]],
+  );
+  await shot("quick-open-side");
+
   await page.keyboard.press("Control+p");
   await input.fill(">keyboard");
   const palette = page.getByRole("combobox", { name: "Type a command" });
@@ -519,7 +552,9 @@ if (import.meta.main) {
       await verifyQuickOpen(page, files.root);
     } finally {
       quick.close();
-      await rm(files.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+      await rm(files.profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }).catch(
+        () => console.log("Go to File fixture cleanup pending: " + files.profile),
+      );
     }
     await page.goto(web.url);
     await page.locator(".we-input").first().waitFor();
