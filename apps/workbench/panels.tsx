@@ -147,7 +147,7 @@ function Store({ state, change, activate, error }: Props) {
         <p className="muted">{q ? "No matching extensions" : "No extensions installed"}</p>
       )}
       {!!state.installed.length && (
-        <p className="muted">Installed commands are available in the command palette (Ctrl+P).</p>
+        <p className="muted">Installed commands are available in the command palette (Ctrl+Shift+P).</p>
       )}
     </>
   );
