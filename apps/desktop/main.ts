@@ -4,6 +4,7 @@ import { join, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import { mkdirSync, realpathSync } from "node:fs";
 import { startHost, assetPath } from "../../packages/host";
+import { WindowDirectory } from "../../packages/connect";
 
 const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");
 mkdirSync(profile, { recursive: true, mode: 0o700 });
@@ -11,6 +12,7 @@ const bundled = join(dirname(process.execPath), "../Resources/app/web");
 const windows = process.platform === "win32" ? await import("./windows") : null;
 windows?.setAppIdentity();
 const views = new Map<string, BrowserWindow>();
+const directory = new WindowDirectory();
 
 // A separate loopback origin and fresh capability for each window.
 function openWindow(folder: string, assets = bundled) {
@@ -23,6 +25,7 @@ function openWindow(folder: string, assets = bundled) {
   }
   const chrome = !!windows && assets === bundled;
   const host = startHost({
+    connect: assets === bundled ? { directory, ports: process.env.WCB_CONNECT_PORTS } : undefined,
     root,
     assets,
     stateKey: assets === bundled ? root : key,

@@ -22,6 +22,7 @@ import { available, parseExtension, type Extension } from "../../packages/extens
 import type { Info, State, Repo, Entry, Match } from "../../packages/protocol";
 import { call } from "./api";
 import type { Panel } from "./state";
+import { ConnectPanel } from "./connect/ConnectPanel";
 
 type Props = {
   panel: Panel;
@@ -380,6 +381,7 @@ function Settings({ info, state, change, error }: Props) {
 }
 export function Panels(props: Props) {
   const { panel, info, refresh, create } = props;
+  if (panel === "W Connect") return <ConnectPanel />;
   return (
     <>
       <div className="panel-title row">

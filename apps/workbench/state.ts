@@ -90,4 +90,5 @@ export function language(path: string) {
     )[key] || "Plain text"
   );
 }
-export type Panel = "Threads" | "Explorer" | "Search" | "Source Control" | "Extensions" | "Settings";
+export type Panel =
+  "Threads" | "Explorer" | "Search" | "Source Control" | "Extensions" | "Settings" | "W Connect";

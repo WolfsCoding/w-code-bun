@@ -1,4 +1,5 @@
 import { Database } from "bun:sqlite";
+import { createConnect, type WindowDirectory } from "../connect";
 import { realpathSync, statSync } from "node:fs";
 import { basename, join, relative, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
@@ -6,6 +7,11 @@ import { availableProviders, runAgent } from "../agents";
 import type { Job, Methods, State, WireEvent } from "../protocol";
 
 type Options = {
+  connect?: {
+    directory?: WindowDirectory;
+    ports?: string;
+    account?: import("../connect/account").RelayReader;
+  };
   root: string;
   assets: string;
   database: string;
@@ -34,10 +40,20 @@ export function startHost(options: Options) {
   const load = db.query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?");
   const save = db.query("INSERT OR REPLACE INTO projects VALUES (?,?)");
   const jobs = new Map<string, AbortController>();
+  const connections =
+    options.connect &&
+    createConnect(db, stateKey, {
+      ...options.connect,
+      activity: () => jobs.size,
+    });
   const token = crypto.randomUUID();
   const methods: {
     [M in keyof Methods]: (...args: Parameters<Methods[M]>) => Promise<ReturnType<Methods[M]>>;
   } = {
+    async connect(action) {
+      if (!connections) throw Error("W Connect is unavailable in this frontend.");
+      return connections.connect(action);
+    },
     async init() {
       return {
         root,
@@ -170,6 +186,7 @@ export function startHost(options: Options) {
     origin,
     url: origin + "/#" + token,
     close() {
+      connections?.close();
       for (const job of jobs.values()) job.abort();
       server.stop(true);
       db.close();

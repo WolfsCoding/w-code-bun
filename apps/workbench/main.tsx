@@ -9,6 +9,7 @@ import {
   Folder,
   GitBranch,
   Blocks,
+  Cloud,
   Settings,
   Minus,
   Square,
@@ -99,6 +100,7 @@ const rail = [
   ["Search", Search],
   ["Source Control", GitBranch],
   ["Extensions", Blocks],
+  ["W Connect", Cloud],
   ["Settings", Settings],
 ] as const;
 
@@ -495,6 +497,7 @@ function Workbench({ info }: { info: Info }) {
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
+      if (e.target instanceof Element && e.target.closest("dialog.wc-dialog")) return;
       if (e.key === "Escape") {
         show(null);
         return;

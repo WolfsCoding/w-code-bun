@@ -45,6 +45,9 @@ export type Job = Pick<Thread, "id" | "provider" | "model" | "effort" | "access"
 };
 export type WireEvent = AgentEvent | { type: "error" | "end"; value: string };
 export type Methods = {
+  connect: (
+    action: import("../connect/types").ConnectAction,
+  ) => import("../connect/types").ConnectSnapshot;
   init: () => Info;
   persist: (state: State) => boolean;
   list: (path: string) => Entry[];
