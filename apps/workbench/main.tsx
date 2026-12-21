@@ -24,7 +24,7 @@ import {
 } from "../../packages/editor";
 import { available, type Extension } from "../../packages/extensions";
 import type { Info, Thread, State, Repo } from "../../packages/protocol";
-import { initial, createThread, language, nameOf, type Panel } from "./state";
+import { initial, createThread, language, nameOf, positionLabel, type Panel } from "./state";
 import { Chat } from "./chat/Chat";
 import { useChatRuns } from "./chat/useChatRuns";
 import { Sidebar } from "./threadbar/Sidebar";
@@ -951,7 +951,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         {review
           ? reviewPosition && (
               <button onClick={goToReviewLine} title="Go to Line/Column (Ctrl+G)">
-                {reviewPosition.line}:{reviewPosition.column}
+                {positionLabel(reviewPosition.line, reviewPosition.column, reviewPosition.selected)}
               </button>
             )
           : file && (

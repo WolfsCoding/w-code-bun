@@ -4,7 +4,7 @@ import { Editor, FindSession, type EditorProps, type FindOptions } from "../../p
 import { groupsOf, type GroupAction, type EditorGroup } from "../../packages/editor/groups";
 import type { Thread, State, Repo } from "../../packages/protocol";
 import { FileIcon } from "./panels";
-import { nameOf } from "./state";
+import { nameOf, positionLabel } from "./state";
 import "./editorGroups.css";
 
 type Props = {
@@ -228,9 +228,7 @@ function GroupView({
             onViewChange={(view) => dispatch({ type: "view", view, id, path: active })}
             onChange={(text) => edit(text, active)}
             onSave={save}
-            onCursor={(line, col, selected) =>
-              cursor(selected ? `Ln ${line}, Col ${col} (${selected} selected)` : `${line}:${col}`)
-            }
+            onCursor={(line, col, selected) => cursor(positionLabel(line, col, selected))}
             theme={state.theme}
             fontSize={state.fontSize}
             wordWrap={state.wordWrap}

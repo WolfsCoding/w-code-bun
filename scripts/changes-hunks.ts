@@ -1009,6 +1009,10 @@ try {
     await checkPosition("cancel-go-to", 54);
     await page.keyboard.press("Control+g");
     await jump("120:11", "120:11");
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.getByText("Ln 120, Col 12 (1 selected)", { exact: true }).waitFor();
+    await page.keyboard.press("Shift+ArrowLeft");
+    assert.equal(await footerPosition(), "120:11");
     await page.getByTitle("Go to Line/Column (Ctrl+G)").click();
     await jump("45", "45:1");
     await page.keyboard.press("Control+p");

@@ -65,6 +65,9 @@ export function age(time: number) {
         : Math.floor(min / 1440) + "d";
 }
 export const nameOf = (path: string) => path.split("/").pop() || path;
+export function positionLabel(line: number, column: number, selected = 0) {
+  return selected ? `Ln ${line}, Col ${column} (${selected} selected)` : `${line}:${column}`;
+}
 export function language(path: string) {
   const key = path.split(".").pop()?.toLowerCase() || "";
   return (
