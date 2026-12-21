@@ -374,7 +374,7 @@ export function startHost(options: HostOptions) {
                       : "Checkpoint unavailable or interrupted. Only Git workspaces are supported.",
                   files: [],
                 };
-          if (job.signal.aborted) result = { type: "error", value: "Stopped" };
+          if (job.signal.aborted) result = { type: "error", value: "Stopped", stoppedByUser: true };
           result = { ...result, startedAt: turn.startedAt, finishedAt: Date.now() };
           turn.finish(
             result,

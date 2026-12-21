@@ -30,6 +30,7 @@ const firstPrompt = "Can you make search ignore case and extra spaces? Include t
 const stopCommand = "Simulate stop during a command";
 const failCommand = "Simulate failure during a command";
 const assertion = "Fixture assertion failed";
+const stopLikeError = "Report a provider error that looks like a stop";
 const firstReply =
   "I updated `searchProjects` in `src/search.ts`. It trims the query and checks both project names and tags, ignoring case.\n\nFor example, searching for `MAPS` now finds Atlas through its `maps` tag.";
 let finish = () => {};
@@ -38,6 +39,7 @@ const options: HostOptions = {
   assets: resolve("dist"),
   run: async (input, emit) => {
     const { prompt, ask, signal } = input;
+    if (prompt.endsWith(stopLikeError)) throw Error("Stopped");
     if (prompt.endsWith(firstPrompt)) {
       emit({ type: "text", value: firstReply });
       return;
@@ -765,6 +767,15 @@ try {
   assert.equal(await input.inputValue(), failCommand);
   await page.setViewportSize({ width: 540, height: 650 });
   assert(await chat.evaluate((n) => n.scrollWidth === n.clientWidth));
+  await page.keyboard.press("Control+n");
+  await withholdSnapshotsAfterDraft(stopLikeError);
+  await input.press("Enter");
+  const providerFailure = chat.locator(".chat-error.failed");
+  await providerFailure.getByText("Stopped", { exact: true }).waitFor();
+  await providerFailure.getByText("Failed", { exact: true }).waitFor();
+  await restart();
+  await providerFailure.getByText("Stopped", { exact: true }).waitFor();
+  assert.equal(await chat.locator(".chat-stopped").count(), 0);
   assert.deepEqual(errors, []);
   console.log(
     "Chat demo passed. Verified W Midnight styles, mentions, attachments, restore, plan, stream, queue, stop, model, approval, user input, changes, fork, command activity and journal replay.",

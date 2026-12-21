@@ -223,8 +223,8 @@ const Row = memo(function Row({
   );
   const review = m.turnId && m.finishedAt && onReviewTurn ? () => onReviewTurn(m.turnId!) : undefined;
   if (m.role === "error") {
-    // The host uses this exact terminal value for the Stop action.
-    const stopped = m.text === "Stopped";
+    // Older snapshots only recorded the terminal text.
+    const stopped = m.stoppedByUser ?? m.text === "Stopped";
     return (
       <div className={"chat-error chat-activity " + (stopped ? "chat-stopped" : "failed")}>
         <WorkIcon name={stopped ? "tool" : "failed"} />

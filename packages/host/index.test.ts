@@ -218,6 +218,7 @@ test("a detached browser does not stop a turn, explicit stop captures its writes
     .map((line) => JSON.parse(line));
   expect(events.map((event) => event.type)).toEqual(["status", "error"]);
   expect(events[1].value).toBe("Stopped");
+  expect(events[1].stoppedByUser).toBeTrue();
   expect(events[1].startedAt).toBe(info.activeTurns![0].started);
   expect(events[1].finishedAt).toBeGreaterThanOrEqual(events[1].startedAt);
   expect(await (await api("follow", follow)).text()).toBe(received);

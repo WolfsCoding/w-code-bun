@@ -108,7 +108,7 @@ export function useChatRuns(
     }
     const providerStatuses: ProviderStatus[] = [];
     let failure = "";
-    let timing: { startedAt?: number; finishedAt?: number } | undefined;
+    let timing: { startedAt?: number; finishedAt?: number; stoppedByUser?: boolean } | undefined;
     try {
       const terminal = await run(
         {
@@ -201,7 +201,13 @@ export function useChatRuns(
             if (!failure) return [{ ...done, text: completedText(done) }];
             return [
               ...(m.text || steps?.length ? [done] : []),
-              { role: "error", text: failure, turnId, createdAt: finishedAt },
+              {
+                role: "error",
+                text: failure,
+                turnId,
+                createdAt: finishedAt,
+                stoppedByUser: !!timing?.stoppedByUser,
+              },
             ];
           }),
         }),

@@ -30,7 +30,10 @@ export function commandFailure(exitCode?: number) {
 
 // wc-threads applies interruption state only to the group after the last user prompt.
 export function canFoldWork(message: Message, latestEnd?: Message) {
-  if (!Number.isFinite(message.finishedAt) || !message.text.trim()) return false;
+  if (!message.text.trim()) return false;
+  // Legacy answers with completed tools can fold under "Worked" without a duration.
+  if (!Number.isFinite(message.finishedAt) && !message.steps?.every((s) => s.status === "completed"))
+    return false;
   if (!latestEnd) return true;
   if (latestEnd.role === "error" && (!message.turnId || message.turnId === latestEnd.turnId))
     return false;

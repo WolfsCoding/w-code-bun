@@ -8,6 +8,7 @@ export type Attachment = { name: string; text?: string; image?: string };
 export type FollowUp = { id: string; text: string; attachments?: Attachment[]; plan?: boolean };
 export type ProviderStatus = "running" | "done" | "reasoning";
 export type Message = {
+  stoppedByUser?: boolean;
   providerStatuses?: ProviderStatus[];
   role: "user" | "assistant" | "error";
   text: string;
@@ -170,7 +171,14 @@ export type Job = Pick<Thread, "id" | "provider" | "model" | "effort" | "access"
   images?: string[];
 };
 export type WireEvent =
-  AgentEvent | { type: "error" | "end"; value: string; startedAt?: number; finishedAt?: number };
+  | AgentEvent
+  | {
+      type: "error" | "end";
+      value: string;
+      startedAt?: number;
+      finishedAt?: number;
+      stoppedByUser?: boolean;
+    };
 export type TurnSummary = {
   id: string;
   started: number;

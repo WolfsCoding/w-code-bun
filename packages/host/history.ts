@@ -285,6 +285,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         finishedAt = turn.started;
       let text = "",
         error = "",
+        stoppedByUser = false,
         cursor = 0;
       for (;;) {
         const page = turnEvents(turn.thread, turn.id, cursor);
@@ -299,7 +300,11 @@ export function history(db: Database, scope: string, workspace: Workspace) {
             statuses.push(event.value);
           cursor = sequence;
           if (event.type === "text") text += event.value;
-          if (event.type === "error") error = event.value;
+          if (event.type === "error") {
+            error = event.value;
+            stoppedByUser =
+              event.stoppedByUser ?? (turn.status === "interrupted" && error === "Stopped");
+          }
         }
         if (page.length < 500) break;
       }
@@ -337,7 +342,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       if (reply) Object.assign(reply, response);
       else if (response.text || steps.size || turn.status === "running") messages.push(response);
       if (error && !messages.some((m) => m.turnId === turn.id && m.role === "error"))
-        messages.push({ role: "error", turnId: turn.id, text: error });
+        messages.push({ role: "error", turnId: turn.id, text: error, stoppedByUser });
       if (turn.session && thread.provider === turn.provider && thread.access === turn.access)
         thread.sessionId = turn.session;
     }

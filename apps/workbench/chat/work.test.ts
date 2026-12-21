@@ -40,7 +40,11 @@ test("failures and stops keep only the latest partial answer unfolded", () => {
   expect(canFoldWork(answer, error)).toBe(false);
   expect(canFoldWork(answer, { ...error, turnId: "b" })).toBe(true);
   expect(canFoldWork(answer)).toBe(true);
-  expect(canFoldWork({ ...answer, finishedAt: undefined })).toBe(false);
+  const legacy = { ...answer, finishedAt: undefined };
+  expect(canFoldWork(legacy)).toBe(true);
+  expect(workDuration(legacy)).toBeUndefined();
+  expect(canFoldWork(legacy, error)).toBe(false);
+  expect(canFoldWork({ ...legacy, steps: [{ ...step, status: "running" }] })).toBe(false);
   expect(canFoldWork({ ...answer, text: "  " })).toBe(false);
   for (const status of ["running", "interrupted"] as const) {
     const stopped = { ...answer, steps: [{ ...step, status }] };
