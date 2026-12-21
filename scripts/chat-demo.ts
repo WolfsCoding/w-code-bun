@@ -485,6 +485,7 @@ try {
   assert.equal(calls.at(-1)?.provider, "codex");
   const codexCalls = calls.length;
   const replay = await restart();
+  assert.equal(replay.threads.find((t) => t.id === replay.current)?.title, codexPrompt);
   const markers = replay.threads.find((t) => t.id === replay.current)?.messages.at(-1);
   assert.deepEqual(markers?.providerStatuses, ["reasoning", "reasoning"]);
   const db = new Database(project.database, { readonly: true });
@@ -518,6 +519,7 @@ try {
     assert.equal(message.providerStatuses, undefined);
   }
   const emptyReplay = await restart();
+  assert.equal(emptyReplay.threads.find((t) => t.id === emptyReplay.current)?.title, emptyPrompt);
   const replies = emptyReplay.threads
     .find((t) => t.id === emptyReplay.current)
     ?.messages.filter((m) => m.role === "assistant");

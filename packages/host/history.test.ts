@@ -159,6 +159,18 @@ test("rebuilds the review from a durable baseline after a workspace crash", asyn
   expect(reopened.turns(job.id)[0].coverage).toContain("next workspace open");
   expect(db.query("SELECT * FROM turnBaselines").all()).toHaveLength(0);
 });
+test("replay derives the first title from the user request without overwriting a rename", () => {
+  const log = history(db, project.root, workspace);
+  const thread = state.threads[0];
+  thread.messages = [];
+  thread.title = "New thread";
+  const userText = "  Cafe\u0301\n" + "🌱".repeat(50);
+  const turn = log.start({ ...job, userText });
+  turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
+  expect(log.recover(state)!.threads[0].title).toBe("Café " + "🌱".repeat(45) + "…");
+  thread.title = "Manual title";
+  expect(log.recover(state)!.threads[0].title).toBe("Manual title");
+});
 test("replay labels empty responses with or without a workspace check", () => {
   const log = history(db, project.root, workspace);
   for (const id of ["initial", "followup"]) {

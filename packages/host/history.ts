@@ -1,3 +1,4 @@
+import { titleSeed, completedText } from "../protocol/transcript";
 import { changes, snapshot, type Snapshot } from "./checkpoints";
 import type { Database } from "bun:sqlite";
 import type { Job, Message, State, TurnEvent, TurnChange, TurnSummary, WireEvent } from "../protocol";
@@ -244,7 +245,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           provider: turn.provider,
           access: "read-only",
           model: "",
-          title: turn.userText.slice(0, 50) || "Recovered thread",
+          title: titleSeed(turn.userText),
           messages: [],
           tabs: [],
           active: "",
@@ -281,6 +282,8 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         if (page.length < 500) break;
       }
       const messages = thread.messages;
+      if (!messages.length && thread.title === "New thread") thread.title = titleSeed(turn.userText);
+      thread.updated = Math.max(thread.updated, finishedAt);
       const user = messages.find((m) => m.turnId === turn.id && m.role === "user");
       if (!user) {
         messages.push({ role: "user", turnId: turn.id, text: turn.userText });
@@ -297,13 +300,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       const response: Message = {
         role: "assistant",
         turnId: turn.id,
-        text:
-          text ||
-          (error ||
-          turn.status === "running" ||
-          [...steps.keys()].some((id) => !id.startsWith("workspace-preparation:"))
-            ? ""
-            : "(empty response)"),
+        text,
         steps: [...steps.values()].map((step) =>
           step.status === "running" && turn.status !== "running"
             ? { ...step, status: "interrupted" }
@@ -314,6 +311,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         createdAt: turn.started,
         finishedAt: turn.status === "running" ? undefined : finishedAt,
       };
+      if (turn.status === "completed") response.text = completedText(response);
       if (reply) Object.assign(reply, response);
       else if (response.text || steps.size || turn.status === "running") messages.push(response);
       if (error && !messages.some((m) => m.turnId === turn.id && m.role === "error"))

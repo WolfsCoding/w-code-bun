@@ -44,15 +44,7 @@ export function initial(info: Info): State {
   };
 }
 
-// Adapted from T3 Code packages/client-runtime/src/operations/threadTitle.ts.
-export function titleSeed(value: string) {
-  const text = value.trim().replace(/\s+/gu, " ").normalize("NFC");
-  const chars = Array.from(
-    new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text),
-    (part) => part.segment,
-  );
-  return chars.length > 50 ? chars.slice(0, 50).join("").trimEnd() + "…" : text || "New thread";
-}
+export { titleSeed } from "../../packages/protocol/transcript";
 export function promptFor(thread: Thread, prompt: string) {
   if (thread.sessionId || !thread.messages.length) return prompt;
   const prior = thread.messages
@@ -96,4 +88,12 @@ export function language(path: string) {
   );
 }
 export type Panel =
-  "Threads" | "Explorer" | "Search" | "Source Control" | "Extensions" | "Settings" | "Issues" | "W Connect" | "Pull Requests";
+  | "Threads"
+  | "Explorer"
+  | "Search"
+  | "Source Control"
+  | "Extensions"
+  | "Settings"
+  | "Issues"
+  | "W Connect"
+  | "Pull Requests";

@@ -1,13 +1,8 @@
 import type { Message } from "../../../packages/protocol";
 import type { ToolStep } from "../../../packages/agents";
 
-export function isPreparation(step: ToolStep) {
-  return step.id.startsWith("workspace-preparation:");
-}
-
-export function completedText({ text, steps }: Message) {
-  return text || (steps?.some((step) => !isPreparation(step)) ? "" : "(empty response)");
-}
+import { isPreparation } from "../../../packages/protocol/transcript";
+export { completedText, isPreparation } from "../../../packages/protocol/transcript";
 
 export function stepDetails(step: ToolStep) {
   if (
