@@ -400,6 +400,7 @@ function FilePatch({
   const move = useCallback((point: Caret) => setCaret?.({ ...point, text }), [setCaret, text]);
   const { keys, navigate } = useDiffNavigation({
     code,
+    text,
     visible,
     split,
     collapsed,
@@ -515,6 +516,7 @@ function FilePatch({
                   <div
                     className="patch-row"
                     key={i}
+                    data-modified-line={(split ? right : left)?.next}
                     tabIndex={split ? undefined : -1}
                     data-first-edit={range?.active === i || undefined}
                     data-current-edit={

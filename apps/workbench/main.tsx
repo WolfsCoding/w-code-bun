@@ -406,6 +406,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     }
   }
   function save() {
+    if (review) {
+      notify("Git previews are read-only. Close the preview to save the source.");
+      return;
+    }
     if (file && dirty(active)) void saveBuffer(active).catch(report);
   }
   function reload(force = false) {
@@ -616,17 +620,14 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     show({
       title: "Go to Line/Column…",
       items: [],
+      hint: (value) => goToDiff.current?.resolve(value).hint,
+      preview: (value) => goToDiff.current?.preview(value),
       submit: (value) => {
-        const match = /^(\d+)(?:[:,](\d+))?$/.exec(value);
-        const line = Number(match?.[1]);
-        const column = Number(match?.[2] ?? 1);
-        if (![line, column].every((n) => Number.isSafeInteger(n) && n > 0)) {
-          notify("Enter a line or line and column, such as 12:3");
-          return;
-        }
-        if (!goToDiff.current?.(line, column)) {
-          notify("Line unavailable in this preview");
-        }
+        const go = goToDiff.current;
+        if (!go) return notify("Line unavailable in this preview");
+        const { target, hint } = go.resolve(value);
+        if (!target) return notify(hint);
+        if (!go(target.line, target.column)) notify("Line unavailable in this preview");
       },
     });
   }

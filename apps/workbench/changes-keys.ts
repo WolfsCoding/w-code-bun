@@ -1,9 +1,14 @@
 import type { DiffPosition } from "./changes-layout";
+import type { Destination } from "../../packages/editor/goto";
 import type { Row } from "./changes-patch";
 import { wrapLine } from "./changes-wrap";
 
 type ModifiedLine = { line: number; text: string };
-export type GoToDiff = (line: number, column?: number) => boolean;
+export type GoToDiff = {
+  (line: number, column?: number): boolean;
+  resolve: (value: string) => Destination;
+  preview: (value: string) => (() => void) | undefined;
+};
 
 // Patch headers, deletion-only rows and gaps between hunks have no target
 // on the modified side. Never invent text for a missing line.

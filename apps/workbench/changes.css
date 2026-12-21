@@ -321,6 +321,10 @@
 .patch-removed {
   color: var(--negative);
 }
+.patch-code .patch-row[data-preview-line] {
+  outline: 1px solid var(--button);
+  outline-offset: -1px;
+}
 .patch-code {
   /* The editor rounds each line-number column to an integral pixel. */
   --old-gutter: round(nearest, var(--old-number-width), 1px);

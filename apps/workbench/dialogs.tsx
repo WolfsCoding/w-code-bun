@@ -11,6 +11,8 @@ export type Dialog = {
   title: string;
   items: Action[];
   submit?: (text: string) => void;
+  hint?: (text: string) => string | undefined;
+  preview?: (text: string) => (() => void) | undefined;
   value?: string;
   anchor?: HTMLElement;
   keyboard?: boolean;
@@ -191,6 +193,7 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
   const list = d.items.filter(([label]) => label.toLowerCase().includes(query.trim().toLowerCase()));
   const active = list[index] ? listId + "-" + index : undefined;
   const hasList = !!d.items.length || !d.submit;
+  useLayoutEffect(() => d.preview?.(query), [d.preview, query]);
   useLayoutEffect(() => {
     input.current?.select();
   }, []);
@@ -283,6 +286,7 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
         </div>
       )}
       {hasList && !list.length && <div role="status">No results found</div>}
+      {d.hint && <div role="status">{d.hint(query)}</div>}
       <div className="wc-command-help">
         {hasList && (
           <span>

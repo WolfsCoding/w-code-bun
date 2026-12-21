@@ -15,6 +15,8 @@ import {
   type Target,
 } from "./changes-keys";
 import type { Row } from "./changes-patch";
+import { resolveGoTo } from "../../packages/editor/goto";
+import { lineStarts } from "../../packages/editor/model";
 
 export type Caret = Target & { text?: string; display?: number };
 
@@ -58,6 +60,7 @@ function markCaret(pane: HTMLElement, { column, wrapEnd }: Caret, reveal?: "move
 
 export function useDiffNavigation({
   code,
+  text,
   visible,
   split,
   columns,
@@ -67,6 +70,7 @@ export function useDiffNavigation({
   collapsed,
 }: {
   code: RefObject<HTMLPreElement | null>;
+  text?: string;
   visible: Row[];
   split: boolean;
   columns: number;
@@ -76,6 +80,13 @@ export function useDiffNavigation({
   collapsed: boolean;
 }) {
   const lines = useMemo(() => modifiedLines(visible, split), [visible, split]);
+  const source = useMemo(
+    () =>
+      text === undefined
+        ? { lineText: (line: number) => lines.find((row) => row.line === line)?.text }
+        : { text, starts: lineStarts(text) },
+    [text, lines],
+  );
   const reveal = useRef<"move" | "center" | undefined>(undefined);
   const single = !!move;
   const ready = single && !collapsed && !!lines.length;
@@ -102,16 +113,34 @@ export function useDiffNavigation({
   );
   useLayoutEffect(() => {
     if (!goToRef || !ready) return;
-    goToRef.current = (line, column = 1) => {
+    const go = (line: number, column = 1) => {
       if (!Number.isSafeInteger(column) || column < 1) return false;
       const target = lines.find((l) => l.line === line);
       if (!target) return false;
       return navigate({ line, column: modelOffset(target.text, column - 1) + 1 }, true);
     };
+    const resolve = (value: string) => resolveGoTo(value, source, 2);
+    const preview = (value: string) => {
+      const { target } = resolve(value);
+      if (!target || !code.current) return;
+      const row = code.current.querySelector<HTMLElement>(`[data-modified-line="${target.line}"]`);
+      const view = code.current.closest<HTMLElement>(".scroll");
+      if (!row || !view) return;
+      const original = view.scrollTop;
+      const top = row.getBoundingClientRect().top - view.getBoundingClientRect().top;
+      if (top < 0 || top + row.offsetHeight > view.clientHeight - 36)
+        view.scrollTop += top - (view.clientHeight - row.offsetHeight) / 2;
+      row.dataset.previewLine = "true";
+      return () => {
+        delete row.dataset.previewLine;
+        if (row.isConnected) view.scrollTop = original;
+      };
+    };
+    goToRef.current = Object.assign(go, { resolve, preview });
     return () => {
       goToRef.current = null;
     };
-  }, [goToRef, ready, lines, navigate]);
+  }, [goToRef, ready, lines, navigate, source]);
   useLayoutEffect(() => {
     if (!ready || !caret || !code.current) return;
     markCaret(code.current, caret, reveal.current);

@@ -879,6 +879,9 @@ try {
   await stage.first().waitFor();
   assert(await stage.first().isDisabled());
   assert(await line("added", 13).isDisabled());
+  await page.keyboard.press("Control+s");
+  await page.getByText("Git previews are read-only. Close the preview to save the source.").click();
+  assert.equal(await disk.text(), external);
   await choose("Staged Changes");
   await line("removed", 12).waitFor();
   assert(await line("removed", 12).isDisabled());
@@ -981,6 +984,12 @@ try {
       assert(await modified.evaluate((el) => el === document.activeElement));
     };
     await page.keyboard.press("Control+g");
+    await goTo.fill("1");
+    await preview.locator('[data-preview-line][data-modified-line="1"]').waitFor();
+    assert.equal(await scroller.evaluate((el) => el.scrollTop), 0);
+    await goTo.press("Escape");
+    await checkPosition("cancel-go-to");
+    await page.keyboard.press("Control+g");
     await jump("120:11", "120:11");
     await page.getByTitle("Go to Line/Column (Ctrl+G)").click();
     await jump("45", "45:1");
@@ -990,10 +999,16 @@ try {
     await palette.press("Enter");
     await jump("82,3", "82:3");
     await page.keyboard.press("Control+g");
-    await goTo.fill("9999");
-    await goTo.press("Enter");
-    await page.getByText("Line unavailable in this preview", { exact: true }).click();
-    assert.equal(await footerPosition(), "82:3");
+    await jump("9999", "184:1");
+    for (const [target, expected] of [
+      ["0", "1:1"],
+      ["-1", "184:1"],
+      ["45#5", "45:5"],
+      ["::10", "1:10"],
+    ]) {
+      await page.keyboard.press("Control+g");
+      await jump(target, expected);
+    }
     await closeDiff();
     assert.equal(await footerPosition(), sourcePosition);
     await choose("Changes", otherFile);

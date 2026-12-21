@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
 import type { FindOptions, Search } from "./search";
+import type { Destination } from "./goto";
 
 export type FindOption = keyof FindOptions | "scope";
 export const findKeys: Record<string, FindOption> = {
@@ -35,7 +36,7 @@ export function FindBar({
   count,
   error,
   busy,
-  lineCount,
+  destination,
   scoped,
   canScope,
   toggle,
@@ -51,7 +52,7 @@ export function FindBar({
   count: number;
   error?: string;
   busy?: boolean;
-  lineCount: number;
+  destination?: Destination;
   scoped: boolean;
   canScope: boolean;
   toggle: (option: FindOption) => void;
@@ -76,12 +77,7 @@ export function FindBar({
     const target = expanded && search.query ? replacement : field;
     target.current?.select();
   }, [go]);
-  const invalid =
-    go &&
-    !!search.query &&
-    (!/^\d+([:,]\d+)?$/.test(search.query) ||
-      Number(search.query.split(/[:,]/)[0]) < 1 ||
-      Number(search.query.split(/[:,]/)[0]) > lineCount);
+  const invalid = go && !!search.query && !destination?.target;
   return (
     <div
       role="dialog"
@@ -119,10 +115,7 @@ export function FindBar({
             onChange={(e) => update({ ...search, query: e.target.value })}
             placeholder="Go to Line/Column…"
           />
-          <div role="status">
-            {invalid ? "Invalid location. " : ""}Enter a line number from 1 to {lineCount}, optionally
-            followed by :column.
-          </div>
+          <div role="status">{destination?.hint}</div>
         </>
       ) : (
         <>

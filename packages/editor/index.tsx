@@ -21,6 +21,7 @@ import {
 import { editKey, home, replace, type Change } from "./commands";
 import { reloadSelection } from "./reload";
 import { FindBar, findKeys, type FindOption } from "./find";
+import { resolveGoTo } from "./goto";
 import {
   FindSession,
   findSeed,
@@ -148,6 +149,8 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   const callback = useRef(props);
   const lineHeight = Math.round(fontSize * 1.35);
   const starts = useMemo(() => lineStarts(text), [text]);
+  const destination =
+    search?.mode === "goto" ? resolveGoTo(search.query, { text, starts }, tabSize) : undefined;
   const { scope, setScope } = useFindScope(text, resume && search ? session.scope : undefined);
   useLayoutEffect(() => {
     session.scope = scope;
@@ -336,8 +339,9 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   }
   function move(step: number) {
     if (search?.mode === "goto") {
-      const [line, column] = search.query.split(/[:,]/).map(Number);
-      if (line) select(location(text, starts, line, column), "center");
+      if (!destination?.target) return;
+      const { line, column } = destination.target;
+      select(location(text, starts, line, column), "center");
       dismiss();
     } else if (matches.length) {
       const next =
@@ -745,7 +749,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
           canScope={selection.end - selection.start > Number(text[selection.end - 1] === "\n")}
           index={counterIndex}
           error={error ?? replacementError}
-          lineCount={starts.length}
+          destination={destination}
           update={updateSearch}
           close={dismiss}
           replace={substitute}

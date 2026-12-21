@@ -47,7 +47,9 @@ Editor Find remembers Match case, Match whole word, Use Regular Expression and P
 
 In Source Control, open a working file to compare its changes. Full-file previews start at the first change. Use **Auto**, **Stacked** or **Split** to choose the layout. **Wrap split lines** affects the current comparison. If the file is also open in the editor, its wrap choice can survive switching previews while that buffer remains open.
 
-In a single-file Git preview, click the position in the status bar or press **Ctrl+G** to go to a modified-side line. Enter a line number or a position such as `12:3`. Navigation is limited to the lines included in the preview. The source editor keeps its own selection.
+In the editor or a single-file Git preview, click the position in the status bar or press **Ctrl+G**. Enter a line number or a position such as `12:3`, `12,3` or `12#3`. Full files clamp to the nearest valid line. Use `-1` for the last line or `::10` for the tenth character position. Staged and partial previews can only navigate to modified-side lines included in the patch.
+
+Git previews are read-only. **Ctrl+S** is blocked while a preview is open. Close the preview to return to the source selection and save any edits.
 
 Search includes unsaved text from open files across threads when the file is readable, within the project and under the 1 MiB limit. Unsaved matches are computed in the workbench. Use the arrow keys to select a result and Enter to reveal the match. Filters accept comma-separated globs, such as `src/**/*.{ts,tsx}, docs`. By default Search honors `.gitignore` and `.ignore` and skips common dependency and build folders. Results are limited to 500 matching lines, 100 per file and 10,000 occurrences. Narrow a truncated search before replacing all.
 
