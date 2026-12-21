@@ -30,6 +30,12 @@ write(
 );
 mkdirSync(join(fixture, "dashboard"), { recursive: true });
 const judges = ["opus", "fable"];
+mkdirSync(join(fixture, "reviews", "a38c254"), { recursive: true });
+for (const key of judges)
+  write(
+    `reviews/a38c254/${key}.json`,
+    JSON.stringify({ key, commit: "a38c254", status: "needs work", gaps: ["Test gap"] }),
+  );
 write(
   "dashboard/baseline.json",
   JSON.stringify(
@@ -98,7 +104,8 @@ try {
   );
   for (const key of judges)
     write(`reports/${key}.json`, JSON.stringify({ key, status: "approved", commit: "abc1234" }));
-  write("data.js", `window.portDashboard(${serialize(readBoard(fixture))}, ${Date.now()})`);
+  const updated = readBoard(fixture);
+  write("data.js", `window.portDashboard(${serialize(updated)}, ${Date.now()})`);
   await page.waitForSelector("#health.live");
   assert.equal(
     await page
@@ -108,6 +115,13 @@ try {
     2,
   );
   assert.equal(await page.locator("#reviews .judge").filter({ hasText: "abc1234" }).count(), 2);
+  assert.equal(
+    await page.locator("#reviews .prior").filter({ hasText: "a38c254 · needs work" }).count(),
+    2,
+  );
+  write("reports/opus.json", JSON.stringify({ status: "approved", updatedAt: "2100-01-01T10:00:00Z" }));
+  const future = readBoard(fixture).rows.find((row) => row.key === "opus")!;
+  assert(future.sortTime < future.time && future.sortTime <= Date.now() + 1000);
   assert.equal(await page.innerText("#detail h3"), "Chat");
   assert.equal(await page.locator("#features button").count(), 1);
   await page.click("#follow");
@@ -122,6 +136,12 @@ try {
   await open(output);
   await page.waitForSelector("#health.live");
   assert.equal(await page.locator("#features button").count(), 14);
+  for (const key of ["opus", "fable"]) {
+    const judge = page.locator(`#reviews [data-key="${key}"]`);
+    assert.match(await judge.innerText(), /Baseline 0daeb6b/);
+    assert.match(await judge.innerText(), /a38c254/);
+    assert.match(await judge.innerText(), /needs work/i);
+  }
   for (const key of ["manager", "theme"]) {
     await page.click(`[data-key="${key}"]`);
     await page.evaluate(async () => Promise.all([...document.images].map((img) => img.decode())));
@@ -129,16 +149,35 @@ try {
       anchors.map((a) => ({
         url: a.getAttribute("href"),
         source: a.querySelector("img")?.src,
-        label: a.textContent,
+        label: a.getAttribute("aria-label"),
+        group: a.parentElement?.previousElementSibling?.textContent,
+        state: a.textContent,
       })),
     );
-    for (const { url, source, label } of links) {
+    for (const { url, source, label, group, state } of links) {
       assert.equal(url, source);
+      if (label?.includes(" · ")) assert.equal(label, group + " · " + state);
+      if (url?.includes("/manager/first/")) {
+        assert.equal(group, "Integrated replica a38c254");
+        assert.match(state!, url.endsWith("/desktop.png") ? /^Native WebView2 · / : /^Chromium · /);
+      }
+      if (url?.includes("/manager/second/")) {
+        assert.equal(group, "Integrated replica dd27baa");
+        assert.match(state!, /^Chromium · /);
+        if (url.includes("/issues/")) assert.match(state!, /issue detail \(fixture\)/);
+        if (url.includes("/pulls/")) assert.match(state!, /pull request detail \(fixture\)/);
+        if (url.includes("/connect-demo/")) assert.match(state!, /Local W Connect/);
+      }
+      if (url?.endsWith("/docs/w-code-current.png")) assert.equal(group, "Live W Code");
       if (url?.includes("/shots/reference/")) assert.match(label!, /^Live W Code · /);
       if (url?.endsWith("/w-midnight/start.png")) assert.equal(label, "Live W Code · Start screen");
       if (url?.endsWith("/w-midnight/composer.png"))
         assert.equal(label, "Live W Code · New-thread draft");
       if (url?.endsWith("/docs/composer.png")) assert.match(label!, /^Replica .* · Conversation draft$/);
+    }
+    if (key === "manager" && (await page.innerText("#overview")).includes("dd27baa")) {
+      assert.equal(links.filter((l) => l.group === "Integrated replica dd27baa").length, 6);
+      assert.equal(links.filter((l) => l.group === "Live W Code").length, 3);
     }
     console.log(
       key,

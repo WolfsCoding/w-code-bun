@@ -25,7 +25,9 @@ Restart and reload the page after changing the template, stylesheet, script or w
 
 ## Data and checks
 
-The manager's captures under `.port/shots/reference/` show live W Code. The W Midnight row shows the replica with its report revision. A new-thread draft and an existing conversation draft exercise different states.
+Select **View report** on the main branch summary for integrated captures. The first batch covers `a38c254` with native and Chromium views. The second covers `dd27baa` in Chromium with GitHub fixtures and local Connect. Live W Code references appear separately. A new-thread draft and an existing conversation draft exercise different states.
+
+The dashboard also reads the archived judge reports under `.port/reviews/a38c254/` when current verdicts move on. For sorting, timestamps more than one minute ahead of the report file's modification time fall back to that file time. The detail pane keeps the supplied timestamp.
 
 The local archive at `C:/Users/Poyixq/code/w-code-bun/.port/dashboard/baseline.json` preserves the Opus and Fable verdicts, dates and gap counts from the original reports for `0daeb6b`. Keep it alongside the generated files. When the judges review a later revision, each row shows the original verdict beneath the current one.
 

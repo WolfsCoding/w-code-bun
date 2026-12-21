@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -48,8 +48,31 @@ function screenshot(file: string) {
   if (!/^(?:[a-z]:[\\/]|\/(?!\/))/i.test(file) || !/\.(?:png|webp|jpe?g|gif)$/i.test(file)) return "";
   return pathToFileURL(file).href;
 }
+// The manager keeps older batches when main advances. Identify the captured revision by folder.
+const firstBatch: Record<string, string> = {
+  "desktop.png": "Native WebView2 · Desktop",
+  "workbench.png": "Chromium · Workbench",
+  "search/results.png": "Chromium · Search results",
+  "changes/staged-split.png": "Chromium · Staged split diff",
+  "dialogs/confirmation.png": "Chromium · Save confirmation",
+  "worktrees/create-worktree.png": "Chromium · Create worktree",
+};
+const secondBatch: Record<string, string> = {
+  "connect-demo/approval.png": "Local W Connect approval",
+  "issues/detail.png": "GitHub issue detail (fixture)",
+  "pulls/detail.png": "GitHub pull request detail (fixture)",
+  "dialogs/confirmation.png": "Save confirmation",
+  "search/occurrence.png": "Search occurrence",
+  "worktrees.integration/linked-worktree.png": "Linked worktree",
+};
 function caption(url: string, key: string, commit: string) {
   const path = decodeURIComponent(new URL(url).pathname);
+  const first = path.split("/.port/shots/manager/first/")[1];
+  if (first && firstBatch[first]) return "Integrated replica a38c254 · " + firstBatch[first];
+  const second = path.split("/.port/shots/manager/second/")[1];
+  if (second && secondBatch[second])
+    return "Integrated replica dd27baa · Chromium · " + secondBatch[second];
+  if (path.endsWith("/docs/w-code-current.png")) return "Live W Code · Editor and conversation";
   const name = path
     .split("/")
     .at(-1)!
@@ -69,6 +92,7 @@ function caption(url: string, key: string, commit: string) {
       ? {
           composer: "Conversation draft",
           desktop: "Editor and conversation",
+          workbench: "Browser workbench",
           extensions: "Extensions",
           explorer: "File Explorer",
         }
@@ -90,6 +114,7 @@ export function readBoard(root = port) {
   const warnings: string[] = [];
   const roster = new Map<string, Fields>();
   const reports = new Map<string, Fields>();
+  const sortTimes = new Map<string, number>();
   const keys = new Map<string, string>(Object.entries({ ...features, ...support }));
   try {
     const data = JSON.parse(readFileSync(join(root, "threads.json"), "utf8").replace(/^\uFEFF/, ""));
@@ -111,6 +136,10 @@ export function readBoard(root = port) {
         const report = JSON.parse(readFileSync(join(folder, file), "utf8").replace(/^\uFEFF/, ""));
         const key = file.slice(0, -5);
         if (!object(report) || (report.key && report.key !== key) || !str(report.status)) throw Error();
+        // A misconfigured report clock must not hold the latest-report pane indefinitely.
+        const modified = statSync(join(folder, file)).mtimeMs;
+        const reported = Date.parse(str(report.updatedAt));
+        sortTimes.set(key, reported > modified + 60_000 ? modified : reported || 0);
         if (!keys.has(key)) keys.set(key, str(report.title) || key);
         reports.set(key, report);
       } catch {
@@ -138,12 +167,29 @@ export function readBoard(root = port) {
     const status = str(report?.status) || "Unknown";
     const commit = str(report?.commit);
     const screenshots = list(report?.screenshots).map(screenshot).filter(Boolean);
+    if (key === "manager") {
+      const priority = (url: string) => Number(url.includes("/.port/shots/reference/"));
+      screenshots.sort((a, b) => priority(a) - priority(b));
+    }
     const saved = baseline[key];
     const isBaseline = object(saved) && saved.commit === commit && saved.status === status;
     const prior =
       object(saved) && !isBaseline
         ? `Baseline ${str(saved.commit)} · ${str(saved.title)} · ${str(saved.status)} · ${saved.gaps} gaps`
         : "";
+    let previousReview = "";
+    if (["opus", "fable"].includes(key) && !commit.startsWith("a38c254")) {
+      const path = join(root, "reviews", "a38c254", key + ".json");
+      if (existsSync(path)) {
+        try {
+          const review = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
+          if (review.commit !== "a38c254" || review.key !== key || !str(review.status)) throw Error();
+          previousReview = `a38c254 · ${str(review.status)} · ${list(review.gaps).length} gaps`;
+        } catch {
+          warnings.push(`Cannot read the a38c254 review for ${title}.`);
+        }
+      }
+    }
     return {
       key,
       title: ["opus", "fable"].includes(key) ? str(report?.title) || title : title,
@@ -163,6 +209,8 @@ export function readBoard(root = port) {
       commit,
       isBaseline,
       prior,
+      previousReview,
+      sortTime: sortTimes.get(key) || 0,
       time: Date.parse(str(report?.updatedAt)) || 0,
     };
   });

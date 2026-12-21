@@ -64,6 +64,16 @@ function overview(areas) {
     meter.append(bar);
   }
   byId("overview").replaceChildren(metrics, meter);
+  const manager = board.rows.find((row) => row.key === "manager" && row.reported);
+  if (manager) {
+    const summary = reportButton(manager, "milestone table");
+    summary.append(
+      node("strong", "", "Main · " + (manager.commit || manager.status)),
+      node("span", "", manager.summary),
+      node("span", "working", "View report ↗"),
+    );
+    byId("overview").append(summary);
+  }
 }
 function reportButton(row, className) {
   const button = node("button", className);
@@ -128,6 +138,7 @@ function entry(row) {
     ];
     button.append(node("small", "judge", meta.filter(Boolean).join(" · ")));
   }
+  if (row.previousReview) button.append(node("small", "prior", row.previousReview));
   if (row.prior) button.append(node("small", "prior", row.prior));
   if (row.screenshots.length && ["manager", "theme"].includes(row.key)) {
     const sources = [
@@ -147,7 +158,7 @@ function showDetail() {
   if (!board) return;
   const row = selected
     ? board.rows.find((r) => r.key === selected)
-    : board.rows.filter((r) => r.reported).sort((a, b) => b.time - a.time)[0];
+    : board.rows.filter((r) => r.reported).sort((a, b) => b.sortTime - a.sortTime)[0];
   if (!row && selected) {
     selected = null;
     return showDetail();
@@ -182,24 +193,33 @@ function showDetail() {
         [row.branch, row.isBaseline ? "Baseline " + row.commit : row.commit].filter(Boolean).join(" · "),
       ),
     );
+  if (row.previousReview) pane.append(node("p", "prior", row.previousReview));
   if (row.prior) pane.append(node("p", "prior", row.prior));
   if (!row.reported) pane.append(node("p", "muted", "No report received yet."));
   if (row.verdict) pane.append(node("p", "title", row.verdict));
   if (row.summary) pane.append(node("p", "", row.summary));
   if (row.screenshots.length) {
-    const shots = node("div", "shots");
+    const groups = new Map();
     row.screenshots.forEach((url, i) => {
+      const label = row.captions[i];
+      const group =
+        ["manager", "theme"].includes(row.key) && label.includes(" · ") ? label.split(" · ")[0] : "";
+      if (!groups.has(group)) groups.set(group, node("div", "shots"));
       const a = node("a"),
         img = node("img");
       a.href = url;
       a.target = "_blank";
       a.rel = "noopener";
-      img.alt = row.captions[i];
+      img.alt = label;
       img.src = url;
-      a.append(img, node("span", "", img.alt));
-      shots.append(a);
+      a.setAttribute("aria-label", label);
+      a.append(img, node("span", "", group ? label.slice(group.length + 3) : label));
+      groups.get(group).append(a);
     });
-    pane.append(shots);
+    for (const [group, shots] of groups) {
+      if (group) pane.append(node("h4", "", group));
+      pane.append(shots);
+    }
   }
   for (const [title, items] of [
     ["Gaps", row.gaps],
@@ -235,7 +255,9 @@ window.portDashboard = (data, time) => {
   features();
   byId("reviews").replaceChildren(...data.rows.filter((r) => special.includes(r.key)).map(entry));
   byId("support").replaceChildren(
-    ...data.rows.filter((r) => !r.feature && !special.includes(r.key)).map(entry),
+    ...data.rows
+      .filter((r) => !r.feature && !special.includes(r.key) && !(r.key === "manager" && r.reported))
+      .map(entry),
   );
   showDetail();
   if (focused)

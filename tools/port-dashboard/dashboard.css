@@ -142,6 +142,23 @@ h3 {
   background: currentColor;
   flex: 1;
 }
+.milestone {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 16px;
+  padding: 12px 14px;
+  font-size: 13px;
+}
+.milestone span:first-of-type {
+  flex: 1 1 360px;
+  overflow-wrap: anywhere;
+}
+.milestone:hover {
+  border-color: var(--blue);
+}
 .done,
 .metric .done {
   color: var(--green);
