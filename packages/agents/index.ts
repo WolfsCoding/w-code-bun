@@ -75,7 +75,13 @@ export function buildArgs(input: RunInput): string[] {
   ];
 }
 
-type StreamState = { error?: string; text?: boolean; tools: Map<string, ToolStep>; partial?: boolean };
+type StreamState = {
+  reasoningIds?: Set<string>;
+  error?: string;
+  text?: boolean;
+  tools: Map<string, ToolStep>;
+  partial?: boolean;
+};
 type Parser = (line: unknown, emit: Emit, state: StreamState) => void;
 
 const parseCodex: Parser = (raw, emit, state) => {
@@ -88,6 +94,15 @@ const parseCodex: Parser = (raw, emit, state) => {
     error?: { message?: string };
   };
   if (event.item && ["item.started", "item.updated", "item.completed"].includes(event.type ?? "")) {
+    if (event.item.type === "reasoning") {
+      // Track lifecycle markers only. Never copy provider reasoning content into events.
+      const id = event.item.id ?? "";
+      const ids = (state.reasoningIds ??= new Set());
+      if (!ids.has(id)) emit({ type: "status", value: "reasoning" });
+      if (event.type === "item.completed") ids.delete(id);
+      else ids.add(id);
+      return;
+    }
     const step = codexStep(event.item, event.type === "item.completed");
     if (step) emit({ type: "tool", value: step });
   }
@@ -161,6 +176,8 @@ const parseClaude: Parser = (raw, emit, state) => {
     ) {
       emit({ type: "text", value: (state.text && !state.partial ? "\n\n" : "") + inner.delta.text });
       state.partial = true;
+    } else if (inner?.type === "content_block_start" && inner.content_block?.type === "thinking") {
+      emit({ type: "status", value: "reasoning" });
     } else if (inner?.type === "content_block_start" && inner.content_block?.type === "tool_use") {
       emit({ type: "status", value: `tool:${inner.content_block.name ?? "unknown"}` });
     }

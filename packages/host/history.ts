@@ -198,7 +198,10 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           finishedAt = time;
           if (event.type === "tool") steps.set(event.value.id, event.value);
           if (event.type === "usage") usage = event.value;
-          if (event.type === "status" && (event.value === "running" || event.value === "done"))
+          if (
+            event.type === "status" &&
+            (event.value === "running" || event.value === "done" || event.value === "reasoning")
+          )
             statuses.push(event.value);
           cursor = sequence;
           if (event.type === "text") text += event.value;
@@ -216,6 +219,10 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         }
       }
       const reply = messages.find((m) => m.turnId === turn.id && m.role === "assistant");
+      const activity =
+        turn.status === "completed" && !steps.size
+          ? statuses
+          : statuses.filter((status) => status === "reasoning");
       const response: Message = {
         role: "assistant",
         turnId: turn.id,
@@ -228,8 +235,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
             : step,
         ),
         usage,
-        providerStatuses:
-          turn.status === "completed" && !steps.size && statuses.length ? statuses : undefined,
+        providerStatuses: activity.length ? activity : undefined,
         createdAt: turn.started,
         finishedAt: turn.status === "running" ? undefined : finishedAt,
       };

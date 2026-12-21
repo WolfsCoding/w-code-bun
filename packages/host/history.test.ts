@@ -148,3 +148,15 @@ test("rebuilds text-only work details from provider events without inventing ste
   expect(reply.text).toBe("Hello");
   expect(reply.finishedAt).toBeGreaterThanOrEqual(reply.createdAt!);
 });
+test("rebuilds the reasoning marker on tool turns without other lifecycle rows", () => {
+  const log = history(db, project.root, workspace);
+  const turn = log.start(job);
+  turn.append({ type: "status", value: "running" });
+  turn.append({ type: "status", value: "reasoning" });
+  turn.append({ type: "tool", value: { id: "tool", name: "read", status: "completed" } });
+  turn.append({ type: "status", value: "done" });
+  turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
+  const reply = log.recover(null)!.threads[0].messages.at(-1)!;
+  expect(reply.providerStatuses).toEqual(["reasoning"]);
+  expect(reply.steps?.[0].name).toBe("read");
+});
