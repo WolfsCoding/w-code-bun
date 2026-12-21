@@ -20,7 +20,9 @@ import {
 } from "./model";
 import { editKey, home, replace, type Change } from "./commands";
 import { FindBar } from "./find";
-import { replaceMatches, initialSearch, useMatches, type Search } from "./search";
+import { initialSearch, useMatches, type Search } from "./search";
+import { replaceMatches } from "./replacement";
+import { selectionScope, useFindScope } from "./findScope";
 import { Source } from "./source";
 import { useLanguage, LanguageHint, projectChanged } from "./language/useLanguage";
 import "./editor.css";
@@ -109,7 +111,8 @@ function EditorView(props: EditorProps) {
   const callback = useRef(props);
   const lineHeight = Math.round(fontSize * 1.35);
   const starts = useMemo(() => lineStarts(text), [text]);
-  const { matches, preview, error, busy } = useMatches(text, search);
+  const { scope, setScope } = useFindScope(text);
+  const { matches, preview, error, busy } = useMatches(text, search, scope);
   const [replacementError, setReplacementError] = useState<string>();
   const requestedStart = useRef<{ text: string; offset: number } | null>(null);
   const [queue, setQueue] = useState<{
@@ -262,6 +265,7 @@ function EditorView(props: EditorProps) {
   }, [pending, viewport, selection, starts]);
 
   function open(mode: Search["mode"]) {
+    if (mode === "goto") setScope();
     const s = read(input.current!);
     const seed = text.slice(s.start, s.end);
     const query = mode === "goto" ? "" : seed && !seed.includes("\n") ? seed : (search?.query ?? "");
@@ -277,6 +281,7 @@ function EditorView(props: EditorProps) {
   }
   function dismiss() {
     requestedStart.current = null;
+    setScope();
     setSearch(null);
     focus();
   }
@@ -306,7 +311,20 @@ function EditorView(props: EditorProps) {
         next.matchCase === search.matchCase)
     )
       return;
-    requestedStart.current = { text, offset: selection.start };
+    requestedStart.current = { text, offset: scope && !search?.query ? scope.start : selection.start };
+  }
+  function toggleScope() {
+    if (!search || search.mode === "goto") return;
+    const range = scope ? undefined : selectionScope(text, read(input.current!));
+    if (!scope && !range) return;
+    setQueue(null);
+    setReplacementError(undefined);
+    requestedStart.current = { text, offset: range?.start ?? selection.start };
+    setScope(range);
+  }
+  function togglePreserve() {
+    if (search && search.mode !== "goto")
+      updateSearch({ ...search, preserveCase: !search.preserveCase });
   }
   function substitute(all: boolean) {
     if (!search || (!busy && !matches.length)) return;
@@ -351,7 +369,7 @@ function EditorView(props: EditorProps) {
         continue;
       }
       const match = matches[current];
-      const change = replaceMatches(text, all ? matches : [match], queue.search.replacement);
+      const change = replaceMatches(text, all ? matches : [match], queue.search);
       if (!change) {
         setReplacementError("Replacement too large. Narrow the search.");
         return;
@@ -376,11 +394,13 @@ function EditorView(props: EditorProps) {
       apply(change);
       return;
     }
-  }, [matches, busy, search, queue, text, active]);
+  }, [matches, busy, search, queue, text, active, scope]);
   function action(id: string) {
     if (id === "actions.find") open("find");
     else if (id === "editor.action.startFindReplaceAction") open("replace");
     else if (id === "editor.action.gotoLine") open("goto");
+    else if (id === "toggleFindInSelection") toggleScope();
+    else if (id === "togglePreserveCase") togglePreserve();
     else {
       focus();
       if (id === "undo" || id === "redo") history(id === "redo");
@@ -406,6 +426,12 @@ function EditorView(props: EditorProps) {
     const ctrl = e.ctrlKey || e.metaKey;
     const k = ctrl ? e.key.toLowerCase() : e.key;
     const s = read(e.currentTarget);
+    if (search && search.mode !== "goto" && e.altKey && ["l", "p"].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      if (e.key.toLowerCase() === "l") toggleScope();
+      else togglePreserve();
+      return;
+    }
     if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
     const inspect = chord.current && ctrl && k === "i";
     chord.current = ctrl && !e.shiftKey && k === "k";
@@ -519,7 +545,7 @@ function EditorView(props: EditorProps) {
       }
     >
       <Source
-        {...{ text, path, starts, selection, ...viewport, lineHeight, tabSize }}
+        {...{ text, path, starts, selection, ...viewport, lineHeight, tabSize, scope }}
         index={preview ? preview.findIndex(isSelected) : index}
         matches={preview ?? matches}
         problems={problems}
@@ -617,7 +643,9 @@ function EditorView(props: EditorProps) {
       )}
       {search && (
         <FindBar
-          {...{ search, move, busy }}
+          {...{ search, move, busy, toggleScope, togglePreserve }}
+          scoped={!!scope}
+          canScope={selection.end - selection.start > Number(text[selection.end - 1] === "\n")}
           index={counterIndex}
           error={error ?? replacementError}
           lineCount={starts.length}

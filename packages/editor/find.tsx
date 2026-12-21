@@ -2,11 +2,13 @@ import {
   ArrowDown,
   ArrowUp,
   CaseSensitive,
+  CaseUpper,
   ChevronDown,
   ChevronRight,
   Regex,
   Replace,
   ReplaceAll,
+  TextSelect,
   WholeWord,
   X,
 } from "lucide-react";
@@ -24,6 +26,10 @@ export function FindBar({
   error,
   busy,
   lineCount,
+  scoped,
+  canScope,
+  toggleScope,
+  togglePreserve,
 }: {
   search: Search;
   update: (s: Search) => void;
@@ -35,6 +41,10 @@ export function FindBar({
   error?: string;
   busy?: boolean;
   lineCount: number;
+  scoped: boolean;
+  canScope: boolean;
+  toggleScope: () => void;
+  togglePreserve: () => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
   const errorId = useId();
@@ -61,9 +71,16 @@ export function FindBar({
       aria-label={go ? "Line navigation" : "Find in file"}
       className={go ? "we-goto" : "we-find"}
       onKeyDown={(e) => {
-        if (!go && e.altKey && e.key.toLowerCase() === "r") {
+        if (
+          !go &&
+          e.altKey &&
+          !e.getModifierState("AltGraph") &&
+          ["r", "p", "l"].includes(e.key.toLowerCase())
+        ) {
           e.preventDefault();
-          toggleRegex();
+          if (e.key.toLowerCase() === "l") toggleScope();
+          else if (e.key.toLowerCase() === "p") togglePreserve();
+          else toggleRegex();
         }
         if (e.key === "Escape") {
           e.preventDefault();
@@ -147,6 +164,16 @@ export function FindBar({
             <button title="Next match (Enter)" disabled={!count} onClick={() => move(1)}>
               <ArrowDown />
             </button>
+            <button
+              title="Find in Selection (Alt+L)"
+              aria-label="Find in Selection"
+              aria-keyshortcuts="Alt+L"
+              aria-pressed={scoped}
+              disabled={!scoped && !canScope}
+              onClick={toggleScope}
+            >
+              <TextSelect />
+            </button>
             <button title="Close (Escape)" onClick={close}>
               <X />
             </button>
@@ -165,6 +192,15 @@ export function FindBar({
                   value={search.replacement}
                   onChange={(e) => update({ ...search, replacement: e.target.value })}
                 />
+                <button
+                  title="Preserve Case (Alt+P)"
+                  aria-label="Preserve Case"
+                  aria-keyshortcuts="Alt+P"
+                  aria-pressed={search.preserveCase}
+                  onClick={togglePreserve}
+                >
+                  <CaseUpper />
+                </button>
               </div>
               <button title="Replace (Enter)" disabled={!count && !busy} onClick={() => replace(false)}>
                 <Replace />

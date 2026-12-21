@@ -245,6 +245,9 @@
 .we-word {
   background: #3872be50;
 }
+.we-scope {
+  background: var(--we-muted);
+}
 .we-hit {
   background: #3872be80;
 }
@@ -387,11 +390,14 @@
 }
 .we-replace {
   margin: 4px 0 0 24px;
-  padding-right: 97px;
+  padding-right: 121px;
 }
 @container (max-width:380px) {
   .we-strip > span {
     width: auto;
+  }
+  .we-replace {
+    padding-right: 48px;
   }
 }
 @media (forced-colors: active) {
