@@ -76,7 +76,11 @@ try {
   await page.evaluate(() => document.fonts.ready);
   await page.waitForTimeout(350);
   const screenshot = async (name: string) =>
-    page.screenshot({ path: "docs/" + name + ".png", animations: "disabled", timeout: 6000 });
+    page.screenshot({
+      path: join(process.env.WCB_SHOTS_DIR || "docs", name + ".png"),
+      animations: "disabled",
+      timeout: 6000,
+    });
   await screenshot(native ? "desktop" : "workbench");
   if (native) {
     // Capture focus and the enabled send action without invoking the provider.
@@ -112,7 +116,7 @@ try {
   await page.getByText("Uninstall", { exact: true }).waitFor();
   if (native) await screenshot("extensions");
   await page.getByTitle("Explorer", { exact: true }).click();
-  await page.getByText("src", { exact: true }).click();
+  await page.locator('[data-item-path="src/"][aria-expanded="true"]').first().waitFor();
   await page.locator(".panel-body").getByText("project.ts").click();
   await page.locator(".we-source").getByText("interface", { exact: true }).first().waitFor();
   if (native) await screenshot("explorer");

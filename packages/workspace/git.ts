@@ -9,7 +9,7 @@ async function git(root: string, args: string[], input?: string, allowDifference
     [
       "git",
       "--no-optional-locks",
-      "--literal-pathspecs",
+      ...(args[0] === "check-ignore" ? [] : ["--literal-pathspecs"]),
       "-c",
       "core.fsmonitor=false",
       "-c",
@@ -48,6 +48,11 @@ export async function ignoredPaths(root: string) {
     ".",
   ]);
   return new Set(paths.split("\0"));
+}
+export async function checkIgnoredPaths(root: string, paths: string[]) {
+  if (!paths.length) return new Set<string>();
+  const result = await git(root, ["check-ignore", "--stdin", "-z"], paths.join("\0") + "\0", true);
+  return new Set(result.split("\0"));
 }
 
 const statusArgs = [

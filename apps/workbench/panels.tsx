@@ -1,11 +1,5 @@
 import { useEffect, useState } from "react";
 import {
-  ChevronRight,
-  ChevronDown,
-  FilePlus2,
-  Folder,
-  FolderOpen,
-  File,
   RefreshCw,
   Search,
   Paintbrush,
@@ -17,13 +11,17 @@ import {
   FolderInput,
 } from "lucide-react";
 import { available, parseExtension, type Extension } from "../../packages/extensions";
-import type { Info, State, Repo, Entry } from "../../packages/protocol";
+import type { Info, State, Repo } from "../../packages/protocol";
 import { call } from "./api";
 import { SearchView } from "./search";
 import type { Panel } from "./state";
 import { Changes } from "./changes";
 import type { Review } from "./changes-diff";
 import { ConnectPanel } from "./connect/ConnectPanel";
+import { Explorer } from "./explorer/Explorer";
+import type { ExplorerActions } from "./explorer/Actions";
+import { FileIcon } from "./explorer/FileIcon";
+export { FileIcon };
 
 type Props = {
   panel: Panel;
@@ -32,7 +30,7 @@ type Props = {
   state: State;
   change: (patch: Partial<State>) => void;
   open: (path: string, line?: number) => void;
-  create: () => void;
+  explorer: ExplorerActions;
   repo: Repo;
   refresh: () => Promise<void>;
   visible: boolean;
@@ -43,64 +41,6 @@ type Props = {
   activate: (ext: Extension) => void;
   error: (e: unknown) => void;
 };
-
-export function FileIcon({ path }: { path: string }) {
-  const ext = path.split(".").pop()?.toLowerCase();
-  if (ext === "ts" || ext === "tsx" || ext === "js" || ext === "jsx" || ext === "json")
-    return <b className={"filetype " + ext}>{ext === "json" ? "{}" : ext.slice(0, 2).toUpperCase()}</b>;
-  return <File size={14} />;
-}
-function Tree({ path, depth, props }: { path: string; depth: number; props: Props }) {
-  const [entries, setEntries] = useState<Entry[]>([]);
-  const [expanded, toggle] = useState<string[]>([]);
-  useEffect(() => {
-    let active = true;
-    call("list", path)
-      .then((data) => {
-        if (active) setEntries(data);
-      })
-      .catch(props.error);
-    return () => {
-      active = false;
-    };
-  }, [path, props.revision]);
-  return (
-    <>
-      {entries.map((e) => {
-        const show = expanded.includes(e.path);
-        const current = props.state.threads.find((t) => t.id === props.state.current)?.active;
-        return (
-          <div key={e.path}>
-            <button
-              className={"item " + (e.path === current ? "selected" : "")}
-              style={{ paddingLeft: 8 + depth * 15 }}
-              title={e.path}
-              onClick={() =>
-                e.directory
-                  ? toggle(show ? expanded.filter((p) => p !== e.path) : [...expanded, e.path])
-                  : props.open(e.path)
-              }
-            >
-              {e.directory ? (
-                <>
-                  {show ? <ChevronDown /> : <ChevronRight />}
-                  {show ? <FolderOpen /> : <Folder />}
-                </>
-              ) : (
-                <>
-                  <span className="indent" />
-                  <FileIcon path={e.path} />
-                </>
-              )}
-              <span className="clip">{e.name}</span>
-            </button>
-            {show && <Tree path={e.path} depth={depth + 1} props={props} />}
-          </div>
-        );
-      })}
-    </>
-  );
-}
 function Store({ state, change, activate, error }: Props) {
   async function importManifest(file: File) {
     try {
@@ -272,7 +212,21 @@ function Settings({ info, state, change, error }: Props) {
   );
 }
 export function Panels(props: Props) {
-  const { panel, info, refresh, create } = props;
+  const { panel, info, refresh, state } = props;
+  if (panel === "Explorer")
+    return (
+      <Explorer
+        info={info}
+        theme={state.theme}
+        repo={props.repo}
+        active={state.threads.find((t) => t.id === state.current)?.active ?? ""}
+        visible={props.visible}
+        revision={props.revision}
+        refresh={refresh}
+        actions={props.explorer}
+        error={props.error}
+      />
+    );
   if (panel === "Search") return <SearchView {...props} icon={FileIcon} />;
   if (panel === "Source Control") return <Changes {...props} FileIcon={FileIcon} />;
   if (panel === "W Connect") return <ConnectPanel />;
@@ -281,32 +235,9 @@ export function Panels(props: Props) {
       <div className="panel-title row">
         {panel === "Extensions" ? "Extension Store" : panel}
         <span className="fill" />
-        {panel === "Explorer" && (
-          <button title="New file" onClick={create}>
-            <FilePlus2 />
-          </button>
-        )}
-        {panel === "Explorer" && (
-          <button title="Refresh" onClick={refresh}>
-            <RefreshCw />
-          </button>
-        )}
       </div>
       <div className="scroll panel-body">
-        {panel === "Explorer" ? (
-          <>
-            <h4>
-              <FolderOpen />
-              {info.name}
-            </h4>
-            <Tree path="" depth={0} props={props} />
-          </>
-
-        ) : panel === "Extensions" ? (
-          <Store {...props} />
-        ) : (
-          <Settings {...props} />
-        )}
+        {panel === "Extensions" ? <Store {...props} /> : <Settings {...props} />}
       </div>
     </>
   );

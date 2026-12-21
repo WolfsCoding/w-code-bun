@@ -18,6 +18,7 @@ export type Thread = {
   updated: number;
   messages: Message[];
   tabs: string[];
+  preview?: string;
   active: string;
   draft: string;
 };
@@ -65,6 +66,11 @@ export type GitAction = { revision: string } & (
   | { kind: "stage" | "unstage"; paths: string[] }
   | { kind: "commit"; message: string; options: CommitOptions }
 );
+export type ExplorerEntry = Entry & { ignored?: boolean };
+export type ExplorerOperation =
+  | { kind: "mkdir"; path: string }
+  | { kind: "rename"; path: string; to: string; directory: boolean }
+  | { kind: "delete"; path: string; directory: boolean };
 export type Match = { path: string; line: number; text: string };
 export type Worktree = {
   path: string;
@@ -123,6 +129,10 @@ export type Methods = IssueMethods & {
   init: () => Info;
   persist: (state: State) => boolean;
   list: (path: string) => Entry[];
+  explore: (path: string) => ExplorerEntry[];
+  findPaths: (query: string) => { entries: ExplorerEntry[]; truncated: boolean };
+  changeEntry: (operation: ExplorerOperation) => boolean;
+  revealEntry: (path: string) => boolean;
   read: (path: string) => { text: string; version: string };
   save: (path: string, text: string, version: string | null) => { version: string };
   search: (query: string) => Match[];

@@ -22,6 +22,7 @@ export type HostOptions = {
   assets: string;
   database: string;
   windows?: boolean;
+  revealEntry?: (absolutePath: string) => void;
   stateKey?: string;
   open?: (...args: Parameters<Methods["open"]>) => Promise<boolean>;
   openWorktree?: (path: string) => { url?: string };
@@ -96,6 +97,14 @@ export function startHost(options: HostOptions) {
     },
     restoreFile: journal.restoreFile,
     list: (path) => workspace.list(path),
+    explore: (path) => workspace.explore(path),
+    findPaths: (query) => workspace.findPaths(query),
+    changeEntry: (operation) => workspace.changeEntry(operation),
+    async revealEntry(path) {
+      if (!options.revealEntry) throw Error("Reveal is only available on desktop");
+      options.revealEntry(workspace.existingEntry(path));
+      return true;
+    },
     read: (path) => workspace.read(path),
     save: (path, text, version) => workspace.save(path, text, version),
     search: (q) => workspace.search(q),
