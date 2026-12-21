@@ -9,7 +9,8 @@ import {
 } from "node:fs";
 import { readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
-import { gitDiff, gitStatus } from "./git";
+import { applyGitAction, gitDiff, gitStatus } from "./git";
+import type { GitAction, GitScope } from "../protocol";
 
 const MAX_BYTES = 1024 * 1024;
 const MAX_MATCHES = 200;
@@ -142,12 +143,28 @@ export class Workspace {
   }
 
   async git() {
-    return gitStatus(this.target("", "directory"));
+    return gitStatus(this.target("", "directory"), (path) => this.target(path));
   }
 
-  async diff(path: string) {
+  private changingGit = false;
+  async gitAction(action: GitAction) {
+    if (this.changingGit) throw Error("A Git action is already running.");
+    this.changingGit = true;
+    try {
+      return await applyGitAction(this.target("", "directory"), action, (path) => this.target(path));
+    } finally {
+      this.changingGit = false;
+    }
+  }
+
+  async diff(path: string, scope?: GitScope, from?: string | null) {
     const file = this.target(path);
+    if (scope === "staged") {
+      if (from != null) this.target(from);
+      return gitDiff(this.root, path, scope, from ?? undefined);
+    }
+    if (scope !== undefined && scope !== "unstaged") throw Error("Invalid Git scope");
     if (lstatSync(file, { throwIfNoEntry: false })) await this.read(path);
-    return gitDiff(this.root, path);
+    return gitDiff(this.root, path, scope);
   }
 }

@@ -29,6 +29,7 @@ import type { Info, Thread, State, Repo } from "../../packages/protocol";
 import { initial, createThread, titleSeed, promptFor, language, nameOf, type Panel } from "./state";
 import { Chat, Sidebar } from "./chat";
 import { Panels, FileIcon } from "./panels";
+import { ChangesDiff, type Review } from "./changes-diff";
 import { call, run } from "./api";
 
 type BufferState = { text: string; saved: string; version: string };
@@ -107,6 +108,7 @@ function Workbench({ info }: { info: Info }) {
   const [visited, remember] = useState<Panel[]>([]);
   const [panel, switchPanel] = useState<Panel>("Threads");
   const [repo, setRepo] = useState<Repo>({ branch: "", changes: [] });
+  const [review, setReview] = useState<Review | null>(null);
   const [revision, rev] = useState(0);
   const [status, activity] = useState<Record<string, string>>({});
   const [buffers, update] = useState<Record<string, BufferState>>(info.state?.recovery ?? {});
@@ -137,6 +139,7 @@ function Workbench({ info }: { info: Info }) {
     }));
   }
   function view(name: Panel) {
+    if (name !== "Source Control") setReview(null);
     if (name !== "Threads") remember((old) => (old.includes(name) ? old : [...old, name]));
     switchPanel(name);
     rightPane(true);
@@ -156,9 +159,16 @@ function Workbench({ info }: { info: Info }) {
     set((s) => ({ ...s, threads: [next, ...s.threads], current: next.id }));
     view("Threads");
   }
-  const refresh = () => {
+  const gitRequest = useRef(0);
+  const refresh = async () => {
+    const request = ++gitRequest.current;
     rev((x) => x + 1);
-    call("git").then(setRepo).catch(report);
+    try {
+      const current = await call("git");
+      if (request === gitRequest.current) setRepo(current);
+    } catch (error) {
+      if (request === gitRequest.current) report(error);
+    }
   };
   useEffect(() => {
     refresh();
@@ -220,6 +230,7 @@ function Workbench({ info }: { info: Info }) {
     }
   }, [active, !!file]);
   function open(path: string, line?: number) {
+    setReview(null);
     if (line && path === active && file) revealLine(line);
     else requestedLine.current = line ? { path, line } : null;
     patch((x) => ({ active: path, tabs: x.tabs.includes(path) ? x.tabs : [...x.tabs, path] }));
@@ -507,7 +518,12 @@ function Workbench({ info }: { info: Info }) {
         n: () => create(),
         s: save,
         ...(e.shiftKey
-          ? { f: () => view("Search"), e: () => view("Explorer"), x: () => view("Extensions") }
+          ? {
+              f: () => view("Search"),
+              e: () => view("Explorer"),
+              x: () => view("Extensions"),
+              g: () => view("Source Control"),
+            }
           : {}),
       };
       if (shortcuts[key]) {
@@ -593,7 +609,7 @@ function Workbench({ info }: { info: Info }) {
               {t.tabs.map((path) => (
                 <div
                   key={path}
-                  className={"tab row " + (path === active ? "active" : "")}
+                  className={"tab row " + (path === active && !review ? "active" : "")}
                   onMouseDown={(e) => {
                     if (e.button === 1) closeTab(path);
                   }}
@@ -618,6 +634,9 @@ function Workbench({ info }: { info: Info }) {
             </button>
           </nav>
           <div className="fill editor-space">
+            {review && (
+              <ChangesDiff {...{ review, repo, revision, open, dirty }} close={() => setReview(null)} />
+            )}
             {file ? (
               <Editor
                 path={active}
@@ -677,6 +696,8 @@ function Workbench({ info }: { info: Info }) {
                 <div className="panel-view" key={name} hidden={panel !== name}>
                   <Panels
                     panel={name}
+                    visible={panel === name}
+                    {...{ review, setReview, dirty }}
                     {...{ info, state, change, open, repo, refresh, revision, activate }}
                     create={newFile}
                     error={report}

@@ -57,7 +57,8 @@ export function startHost(options: Options) {
     save: (path, text, version) => workspace.save(path, text, version),
     search: (q) => workspace.search(q),
     git: () => workspace.git(),
-    diff: (p) => workspace.diff(p),
+    diff: (p, scope, from) => workspace.diff(p, scope, from),
+    gitAction: (action) => workspace.gitAction(action),
     async cancel(id) {
       const job = jobs.get(id);
       job?.abort();

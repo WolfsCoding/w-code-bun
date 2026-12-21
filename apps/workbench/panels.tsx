@@ -8,13 +8,11 @@ import {
   File,
   RefreshCw,
   Search,
-  GitBranch,
   Paintbrush,
   FlaskConical,
   Braces,
   ScanEye,
   Eraser,
-  ArrowLeft,
   PanelTop,
   FolderInput,
 } from "lucide-react";
@@ -22,6 +20,8 @@ import { available, parseExtension, type Extension } from "../../packages/extens
 import type { Info, State, Repo, Entry, Match } from "../../packages/protocol";
 import { call } from "./api";
 import type { Panel } from "./state";
+import { Changes } from "./changes";
+import type { Review } from "./changes-diff";
 
 type Props = {
   panel: Panel;
@@ -31,7 +31,11 @@ type Props = {
   open: (path: string, line?: number) => void;
   create: () => void;
   repo: Repo;
-  refresh: () => void;
+  refresh: () => Promise<void>;
+  visible: boolean;
+  dirty: (path: string) => boolean;
+  review: Review | null;
+  setReview: (review: Review | null) => void;
   revision: number;
   activate: (ext: Extension) => void;
   error: (e: unknown) => void;
@@ -148,63 +152,6 @@ function SearchView({ open, error }: Props) {
           <code className="clip">{hit.text.trim()}</code>
         </button>
       ))}
-    </>
-  );
-}
-function Git({ repo, open, error, revision }: Props) {
-  const [path, setPath] = useState("");
-  const [diff, write] = useState("");
-  useEffect(() => {
-    let alive = true;
-    if (path)
-      call("diff", path)
-        .then((data) => {
-          if (alive) write(data || "No text changes");
-        })
-        .catch(error);
-    return () => {
-      alive = false;
-    };
-  }, [path, revision]);
-  if (path)
-    return (
-      <>
-        <button
-          className="item"
-          onClick={() => {
-            setPath("");
-            write("");
-          }}
-        >
-          <ArrowLeft />
-          {path}
-        </button>
-        <pre className="diff">
-          {diff.split("\n").map((l, i) => (
-            <div key={i} className={l.startsWith("+") ? "plus" : l.startsWith("-") ? "minus" : ""}>
-              {l || " "}
-            </div>
-          ))}
-        </pre>
-        <button className="item" onClick={() => open(path)}>
-          Open file
-        </button>
-      </>
-    );
-  return (
-    <>
-      <h4>
-        <GitBranch />
-        {repo.branch || "No Git repository"}
-      </h4>
-      {repo.changes.map((c) => (
-        <button key={c.path} className="item" onClick={() => setPath(c.path)}>
-          <FileIcon path={c.path} />
-          <span className="clip">{c.path}</span>
-          <small>{c.status}</small>
-        </button>
-      ))}
-      {repo.branch && !repo.changes.length && <p className="muted">Working tree clean</p>}
     </>
   );
 }
@@ -380,6 +327,7 @@ function Settings({ info, state, change, error }: Props) {
 }
 export function Panels(props: Props) {
   const { panel, info, refresh, create } = props;
+  if (panel === "Source Control") return <Changes {...props} FileIcon={FileIcon} />;
   return (
     <>
       <div className="panel-title row">
@@ -390,7 +338,7 @@ export function Panels(props: Props) {
             <FilePlus2 />
           </button>
         )}
-        {(panel === "Explorer" || panel === "Source Control") && (
+        {panel === "Explorer" && (
           <button title="Refresh" onClick={refresh}>
             <RefreshCw />
           </button>
@@ -405,8 +353,6 @@ export function Panels(props: Props) {
             </h4>
             <Tree path="" depth={0} props={props} />
           </>
-        ) : panel === "Source Control" ? (
-          <Git {...props} />
         ) : panel === "Search" ? (
           <SearchView {...props} />
         ) : panel === "Extensions" ? (

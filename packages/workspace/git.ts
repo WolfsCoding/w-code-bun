@@ -1,13 +1,10 @@
-import { existsSync } from "node:fs";
+import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
+import type { GitAction, GitEntry, GitScope, Repo } from "../protocol";
 
-async function git(root: string, args: string[], allowDifferences = false) {
-  const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: "C" };
-  // A host launched by a Git hook can otherwise point at a different checkout.
-  delete env.GIT_DIR;
-  delete env.GIT_WORK_TREE;
-  delete env.GIT_INDEX_FILE;
-  delete env.GIT_COMMON_DIR;
+async function git(root: string, args: string[], input?: string, allowDifferences = false) {
+  // A host launched by Git must never inherit a different index or working tree.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
   const proc = Bun.spawn(
     [
       "git",
@@ -21,10 +18,11 @@ async function git(root: string, args: string[], allowDifferences = false) {
     ],
     {
       cwd: root,
-      env,
+      env: { ...env, LC_ALL: "C", GIT_TERMINAL_PROMPT: "0" },
+      stdin: input === undefined ? "ignore" : Buffer.from(input),
       stdout: "pipe",
       stderr: "pipe",
-      timeout: 10_000,
+      timeout: args[0] === "commit" ? 60_000 : 10_000,
       maxBuffer: 4 * 1024 * 1024,
     },
   );
@@ -34,7 +32,7 @@ async function git(root: string, args: string[], allowDifferences = false) {
     proc.exited,
   ]);
   if (code === 0 || (code === 1 && allowDifferences)) return out;
-  if (code === 128 && err.includes("not a git repository")) return "";
+  if (args[0] === "status" && code === 128 && err.includes("not a git repository")) return "";
   throw new Error(err.trim() || "Git command failed");
 }
 
@@ -48,38 +46,161 @@ const statusArgs = [
   "--",
 ];
 const fieldsBeforePath: Record<string, number> = { "?": 1, "1": 8, "2": 9, u: 10 };
+const diffArgs = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative"];
+type Validate = (path: string) => string;
 
-export async function gitStatus(root: string) {
-  const records = (await git(root, [...statusArgs, "."])).split("\0");
-  // Porcelain always reports repository-relative paths, even from a subdirectory.
-  const prefix =
-    records[0] && !existsSync(join(root, ".git"))
-      ? (await git(root, ["rev-parse", "--show-prefix"])).replace(/\r?\n$/, "")
-      : "";
-  let branch = "";
-  const changes: { path: string; status: string }[] = [];
+export async function gitStatus(root: string, validate: Validate): Promise<Repo> {
+  const raw = await git(root, [...statusArgs, "."]);
+  const repo: Repo = { branch: "", changes: [] };
+  if (!raw) return repo;
+  if (!raw.endsWith("\0")) throw Error("Incomplete Git status");
+  const records = raw.split("\0");
+  const prefix = !existsSync(join(root, ".git"))
+    ? (await git(root, ["rev-parse", "--show-prefix"])).replace(/\r?\n$/, "")
+    : "";
+  const checkout: NonNullable<Repo["checkout"]> = {
+    staged: [],
+    unstaged: [],
+    revision: "",
+    head: "",
+    ahead: 0,
+    behind: 0,
+  };
+  repo.checkout = checkout;
+  if (prefix) checkout.readOnly = "Open the repository root to stage or commit changes.";
+  // The porcelain record includes index blob IDs but not the contents of a modified working file.
+  const revision = new Bun.CryptoHasher("sha256").update(raw);
   for (let i = 0; i < records.length; i++) {
     const row = records[i];
-    if (row.startsWith("# branch.head ")) branch = row.slice("# branch.head ".length);
+    if (row.startsWith("# branch.head ")) repo.branch = row.slice(14);
+    if (row.startsWith("# branch.oid ") && !row.endsWith("(initial)")) checkout.head = row.slice(13);
+    const tracking = /^# branch\.ab \+(\d+) -(\d+)$/.exec(row);
+    if (tracking) {
+      checkout.ahead = Number(tracking[1]);
+      checkout.behind = Number(tracking[2]);
+    }
     const kind = row[0];
     const fields = fieldsBeforePath[kind];
     if (!fields) continue;
     const name = row.split(" ").slice(fields).join(" ");
-    if (kind === "2") i++; // Renames and copies have a second NUL-delimited source path.
+    const source = kind === "2" ? records[++i] : undefined;
     if (!name.startsWith(prefix)) continue;
-    const status = kind === "?" ? "??" : row.slice(2, 4).replaceAll(".", "");
-    changes.push({ path: name.slice(prefix.length), status });
+    const path = name.slice(prefix.length);
+    const index = kind === "?" ? "." : row[2];
+    const work = kind === "?" ? "?" : row[3];
+    repo.changes.push({ path, status: kind === "?" ? "??" : row.slice(2, 4).replaceAll(".", "") });
+    const entry: GitEntry = { path, status: "" };
+    if (kind === "u") checkout.readOnly = "Resolve conflicts in Git before staging or committing.";
+    try {
+      if (path.includes("\uFFFD") || source?.includes("\uFFFD")) throw Error("Unsupported filename");
+      const stat = lstatSync(validate(path), { bigint: true, throwIfNoEntry: false });
+      if (source) {
+        if (!source.startsWith(prefix)) throw Error("Rename outside the workspace");
+        validate(source.slice(prefix.length));
+      }
+      if (!stat) entry.deleted = true;
+      if (work !== ".")
+        revision.update(
+          stat
+            ? [stat.ino, stat.ctimeNs, stat.mtimeNs, stat.size, stat.mode].join("/") + "\0"
+            : "deleted\0",
+        );
+    } catch (error) {
+      entry.unavailable = (error as Error).message;
+    }
+    if (index !== ".")
+      checkout.staged.push({ ...entry, status: index, from: source?.slice(prefix.length) });
+    if (work !== ".") checkout.unstaged.push({ ...entry, status: work });
   }
-  return { branch, changes };
+  checkout.revision = revision.digest("hex");
+  for (const files of [checkout.staged, checkout.unstaged])
+    files.sort((a, b) => a.path.localeCompare(b.path));
+  return repo;
 }
 
-export async function gitDiff(root: string, path: string) {
+export async function gitDiff(root: string, path: string, scope?: GitScope, from?: string) {
+  if (scope === "staged")
+    return git(root, [...diffArgs, "--cached", "--", ...(from ? [from] : []), path]);
   const status = await git(root, [...statusArgs, path]);
   if (!status.split("\0").some((row) => row && !row.startsWith("#"))) return "";
-  const args = ["diff", "--no-color", "--no-ext-diff", "--no-textconv"];
-  if (status.includes("\0? ") || status.startsWith("# branch.oid (initial)")) {
+  if (status.includes("\0? ") || (!scope && status.startsWith("# branch.oid (initial)"))) {
     if (!existsSync(join(root, path))) return "";
-    return git(root, [...args, "--no-index", "--", "/dev/null", path], true);
+    return git(root, [...diffArgs, "--no-index", "--", "/dev/null", path], undefined, true);
   }
-  return git(root, [...args, "HEAD", "--", path]);
+  return git(root, [...diffArgs, ...(scope ? [] : ["HEAD"]), "--", path]);
+}
+
+const pending = [
+  "MERGE_HEAD",
+  "CHERRY_PICK_HEAD",
+  "REVERT_HEAD",
+  "rebase-apply",
+  "rebase-merge",
+  "sequencer",
+  "BISECT_LOG",
+];
+
+export async function applyGitAction(root: string, action: GitAction, validate: Validate) {
+  const top = (await git(root, ["rev-parse", "--show-toplevel"])).trimEnd();
+  if (realpathSync(top) !== root || !existsSync(join(root, ".git")))
+    throw Error("Open the repository root first.");
+  const dir = (await git(root, ["rev-parse", "--absolute-git-dir"])).trimEnd();
+  if (pending.some((name) => existsSync(join(dir, name))))
+    throw Error("Finish the current Git operation first.");
+  const verify = async () => {
+    const { checkout } = await gitStatus(root, validate);
+    if (!checkout || checkout.revision !== action.revision)
+      throw Error("Git status changed. Review the files and try again.");
+    if (checkout.readOnly) throw Error(checkout.readOnly);
+    return checkout;
+  };
+  const checkout = await verify();
+  if (action.kind === "commit") {
+    if (!checkout.staged.length) throw Error("Stage changes before committing.");
+    if (typeof action.message !== "string" || !action.message.trim() || action.message.includes("\0"))
+      throw Error("Enter a commit message.");
+    const { author, signOff, whitespace, todos } = action.options;
+    const args = ["commit"];
+    if (author?.trim()) {
+      if (!/^[^<>\r\n\0]+\s+<[^<>\s\0]+>$/.test(author.trim()))
+        throw Error("Enter an author as Name <email>.");
+      args.push("--author=" + author.trim());
+    }
+    if (signOff === true) args.push("--signoff");
+    if (whitespace) await git(root, [...diffArgs, "--cached", "--check", "--"]);
+    if (
+      todos &&
+      /^\+(?!\+\+ ).*\b(?:TODO|FIXME)\b/im.test(await git(root, [...diffArgs, "--cached", "-U0", "--"]))
+    ) {
+      throw Error("The changes introduce a TODO or FIXME.");
+    }
+    if (whitespace || todos) await verify();
+    await git(root, [...args, "-F", "-"], action.message.trim());
+    return true;
+  }
+  if (
+    !["stage", "unstage"].includes(action.kind) ||
+    !Array.isArray(action.paths) ||
+    !action.paths.length
+  )
+    throw Error("Select changed files.");
+  const stage = action.kind === "stage";
+  const entries = new Map(
+    (stage ? checkout.unstaged : checkout.staged).map((entry) => [entry.path, entry]),
+  );
+  const files = new Set<string>();
+  for (const path of action.paths) {
+    const entry = entries.get(path);
+    if (!entry || entry.unavailable) throw Error(entry?.unavailable || "Select changed files.");
+    files.add(path);
+    if (entry.status === "R" && entry.from) files.add(entry.from);
+  }
+  const args = stage ? ["add"] : ["reset", "-q"];
+  // Literal, NUL-delimited paths also work before the first commit and never reset working files.
+  await git(
+    root,
+    [...args, "--pathspec-from-file=-", "--pathspec-file-nul"],
+    [...files].join("\0") + "\0",
+  );
+  return true;
 }

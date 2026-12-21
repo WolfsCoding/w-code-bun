@@ -1,0 +1,325 @@
+.changes {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+.right:has(.panel-view:not([hidden]) .changes.maximized) {
+  position: absolute;
+  inset: 0 44px 0 4px;
+  z-index: 12;
+  width: auto !important;
+  max-width: none;
+}
+.changes .panel-title {
+  flex: none;
+  height: 32px;
+  min-height: 32px;
+  font-size: 12px;
+  gap: 2px;
+  padding-right: 4px;
+}
+.changes .panel-title button {
+  width: 24px;
+  padding: 2px;
+}
+.changes .panel-title button:last-child {
+  margin-left: 6px;
+}
+.changes-repo {
+  flex: none;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+}
+.changes-repo .fill {
+  min-width: 30%;
+}
+.changes-repo span:last-child:not(.clip) {
+  color: var(--muted);
+  white-space: nowrap;
+}
+.changes-list {
+  padding: 0 8px;
+}
+.changes-row {
+  border-radius: 4px;
+  padding-right: 14px;
+  height: 30px;
+}
+.changes-row:is(:hover, :has(:focus-visible)):not(.selected) {
+  background: var(--hover);
+}
+.changes-row button {
+  min-height: 22px;
+  padding: 2px 3px;
+  border-radius: 4px;
+}
+.changes-row button.fill {
+  justify-content: flex-start;
+  height: 100%;
+  gap: 6px;
+}
+.changes-row button.fill:not(:disabled):hover {
+  background-color: transparent;
+}
+.changes-group button.fill {
+  gap: 3px;
+  padding-left: 7px;
+}
+.changes-file {
+  padding-left: 38px;
+}
+.changes-file .clip {
+  flex-shrink: 0;
+  max-width: 67%;
+}
+.changes-file .changes-description {
+  font-size: 12px;
+  direction: rtl;
+  max-width: 47%;
+  flex-shrink: 1;
+  text-align: right;
+}
+.changes-file .fill > .clip {
+  color: var(--positive);
+}
+.changes-file:is([data-status="M"], [data-status="T"]) .fill > .clip {
+  color: #e3c38e;
+}
+[data-theme="light"] .changes-file:is([data-status="M"], [data-status="T"]) .fill > .clip {
+  color: #8d6000;
+}
+.changes-file:is([data-status="D"], [data-status="U"]) .fill > .clip {
+  color: var(--negative);
+}
+.changes-file:is([data-status="R"], [data-status="C"]) .fill > .clip {
+  color: var(--blue);
+}
+.changes-row:not(:hover, :has(:focus-visible)) .changes-actions {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.changes-count {
+  background: var(--blue);
+  color: #101c2b;
+  border-radius: 24px;
+  font-size: 12px;
+  min-width: 18px;
+  padding: 0 4px;
+  line-height: 18px;
+  text-align: center;
+}
+[data-theme="light"] .changes-count {
+  color: white;
+}
+.changes-commit {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--edge);
+}
+.changes-commit textarea {
+  background: color-mix(in srgb, var(--fg) 3%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
+  border-radius: 8px;
+  resize: none;
+  min-height: 78px;
+  max-height: 156px;
+  padding: 8px 10px;
+  line-height: 20px;
+  scrollbar-width: thin;
+}
+.changes-commit textarea:focus,
+.changes-settings input:focus {
+  border-color: var(--blue);
+}
+.changes-commit button {
+  background: var(--raised);
+  border: 1px solid var(--input-edge);
+  padding: 0 8px;
+  height: 26px;
+  font-size: 12px;
+  font-weight: 550;
+  gap: 4px;
+}
+.changes-commit > .row {
+  gap: 6px;
+}
+.changes-commit > .row > button,
+.changes-submit button:last-child {
+  padding: 0;
+  width: 26px;
+}
+.changes .changes-submit button:disabled {
+  opacity: 1;
+}
+.changes-submit button:first-child {
+  border-radius: 5px 0 0 5px;
+}
+.changes-submit button:last-child {
+  border-radius: 0 5px 5px 0;
+  border-left: none;
+}
+.changes .changes-commit-menu {
+  top: auto;
+  left: 12px;
+  bottom: 44px;
+  right: auto;
+  width: 235px;
+}
+.changes-commit .configured {
+  border-color: var(--blue);
+}
+.changes .popup {
+  position: absolute;
+  right: 10px;
+  max-width: calc(100% - 20px);
+  max-height: calc(100% - 64px);
+}
+.changes-menu {
+  top: 35px;
+  display: flex;
+  flex-direction: column;
+  min-width: min(242px, 92%);
+  gap: 3px;
+}
+.changes-settings {
+  width: 360px;
+  padding: 16px;
+  bottom: 44px;
+}
+.changes-settings strong {
+  display: block;
+  margin-bottom: 8px;
+}
+.changes-settings input:not([type="checkbox"]) {
+  background: var(--raised);
+  border: 1px solid var(--input-edge);
+  padding: 6px;
+  margin: 4px 0 8px;
+  border-radius: 5px;
+}
+.changes label.row {
+  gap: 6px;
+  min-height: 32px;
+  cursor: pointer;
+}
+.changes input[type="checkbox"] {
+  accent-color: var(--button);
+}
+.editor-space:has(.changes-preview) > :not(.changes-preview) {
+  visibility: hidden;
+}
+.changes-preview {
+  display: flex;
+  flex-direction: column;
+  position: absolute;
+  inset: 0;
+  background: var(--surface);
+}
+.patch-title,
+.patch-file-title {
+  padding: 4px 8px;
+  gap: 4px;
+  user-select: none;
+}
+.patch-title {
+  padding-left: 14px;
+  gap: 6px;
+}
+.patch-title button[aria-pressed="true"] {
+  color: var(--blue);
+  background: var(--active);
+}
+.patch-file-title {
+  position: sticky;
+  top: 0;
+  background: var(--raised);
+  border-block: 1px solid var(--edge);
+}
+.patch-file-title button.fill {
+  justify-content: flex-start;
+}
+.patch-added {
+  color: var(--positive);
+}
+.patch-removed {
+  color: var(--negative);
+}
+.patch-code {
+  margin: 0 0 10px;
+  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.workbench pre.patch-code {
+  font:
+    13px/1.65 Consolas,
+    monospace;
+}
+.patch-hunk {
+  background: color-mix(in srgb, var(--blue) 9%, transparent);
+  color: var(--muted);
+  padding: 2px 12px;
+}
+.patch-line {
+  display: grid;
+  grid-template-columns: 4ch 4ch 3ch 1fr;
+  padding-right: 6px;
+}
+.patch-line [data-number] {
+  text-align: right;
+  color: var(--muted);
+  opacity: 0.82;
+  user-select: none;
+}
+.patch-line [data-number]::before {
+  content: attr(data-number);
+}
+.patch-line .patch-sign {
+  text-align: center;
+}
+.patch-line[data-sign="+"] {
+  background: color-mix(in srgb, var(--positive) 14%, transparent);
+}
+.patch-line[data-sign="-"] {
+  background: color-mix(in srgb, var(--negative) 14%, transparent);
+}
+.patch-line[data-sign="+"] .patch-sign {
+  color: var(--positive);
+}
+.patch-line[data-sign="-"] .patch-sign {
+  color: var(--negative);
+}
+.split .patch-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.split .patch-line {
+  grid-template-columns: 4ch 3ch 1fr;
+}
+.split .patch-row > :last-child {
+  border-left: 1px solid var(--edge);
+}
+.patch-empty {
+  background: color-mix(in srgb, var(--edge) 32%, transparent);
+}
+@media (max-width: 850px) {
+  .changes-preview {
+    position: fixed;
+    inset: 44px 44px 28px 4px;
+    z-index: 12;
+    border-radius: 8px;
+    overflow: hidden;
+  }
+}
+@media (hover: none) {
+  .changes-row:not(:hover, :has(:focus-visible)) .changes-actions {
+    position: static;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
