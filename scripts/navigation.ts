@@ -286,6 +286,40 @@ export async function verifyQuickOpen(page: Page, root: string, native = false) 
   );
   await shot("quick-open-side");
 
+  // Opening the active file to the side moves only the new group's caret to the line.
+  const lines = () =>
+    page.locator(".we-group").evaluateAll((groups) =>
+      groups.map((g) => {
+        const input = g.querySelector<HTMLTextAreaElement>(".we-input")!;
+        return input.value.slice(0, input.selectionStart).split("\n").length;
+      }),
+    );
+  for (const [from, path, line] of [
+    [0, "src/search.ts", 12],
+    [2, "src/components/ProjectCard.tsx", 2],
+  ] as const) {
+    const source = page.locator(".we-group").nth(from);
+    await source.locator(`button[title="${path}"]`).click();
+    await source.locator(`button[aria-current="page"][title="${path}"]`).waitFor();
+    const at = (await lines())[from];
+    assert.notEqual(at, line);
+    await page.keyboard.press("Control+p");
+    await input.fill(path.split("/").at(-1) + ":" + line);
+    await dialog.locator(".wc-pick-row").first().waitFor();
+    await page.keyboard.press("Control+Enter");
+    await dialog.waitFor({ state: "hidden" });
+    await page
+      .locator(".we-group")
+      .nth(from + 1)
+      .locator(`button[aria-current="page"][title="${path}"]`)
+      .waitFor();
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+    const now = await lines();
+    assert.deepEqual([now[from], now[from + 1]], [at, line], path);
+  }
+
   await page.keyboard.press("Control+p");
   await input.fill(">keyboard");
   const palette = page.getByRole("combobox", { name: "Type a command" });

@@ -304,7 +304,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       requestedLine.current = null;
       requestAnimationFrame(() => revealLine(target.line, target.column, target.length));
     }
-  }, [active, !!file]);
+  }, [active, t.activeGroup, !!file]);
   const explorer = useExplorerActions({
     root: info.root,
     thread: t,
