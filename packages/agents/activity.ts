@@ -4,6 +4,7 @@ export type ToolStep = {
   name: string;
   detail?: string;
   output?: string;
+  exitCode?: number;
   status: "running" | "completed" | "failed" | "interrupted";
   changes?: Change[];
 };
@@ -14,7 +15,7 @@ type CodexItem = {
   command?: string;
   aggregated_output?: string;
   status?: string;
-  exit_code?: number;
+  exit_code?: unknown;
   tool?: string;
   query?: string;
   changes?: Change[];
@@ -46,8 +47,13 @@ function output(content: unknown) {
 }
 export function codexStep(item: CodexItem, completed: boolean): ToolStep | undefined {
   if (!item.id || !item.type || ["agent_message", "reasoning"].includes(item.type)) return;
-  const failed =
-    item.status === "failed" || item.status === "declined" || !!item.exit_code || !!item.error;
+  const exitCode =
+    item.type === "command_execution" &&
+    typeof item.exit_code === "number" &&
+    Number.isSafeInteger(item.exit_code)
+      ? item.exit_code
+      : undefined;
+  const failed = item.status === "failed" || item.status === "declined" || !!exitCode || !!item.error;
   const names: Record<string, string> = {
     command_execution: "Command",
     file_change: "Edit",
@@ -59,6 +65,7 @@ export function codexStep(item: CodexItem, completed: boolean): ToolStep | undef
     name: item.tool || names[item.type] || item.type.replaceAll("_", " "),
     detail: clip(item.command || item.query || item.changes?.map((c) => c.path).join(", ")),
     output: clip(item.error?.message || item.aggregated_output) || output(item.result?.content),
+    ...(exitCode !== undefined ? { exitCode } : {}),
     status: failed ? "failed" : completed ? "completed" : "running",
     changes: completed && !failed ? item.changes : undefined,
   };

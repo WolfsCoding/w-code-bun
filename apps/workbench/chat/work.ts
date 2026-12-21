@@ -4,6 +4,30 @@ import type { ToolStep } from "../../../packages/agents";
 import { isPreparation } from "../../../packages/protocol/transcript";
 export { completedText, isPreparation } from "../../../packages/protocol/transcript";
 
+// Only unwrap a single quoted shell payload. Keep the original in the expandable details.
+export function commandText(detail: string) {
+  const command = detail.trim();
+  const wrapped = command.match(
+    /^(?:[^\s"']*[\\/])?(?:bash|zsh|sh|pwsh|powershell|cmd)(?:\.exe)?\s+(?:-NoProfile\s+)?(?:-lc|-c|-Command|\/c)\s+(?:"([^"]+)"|'([^']+)')$/i,
+  );
+  const display = wrapped?.[1] ?? wrapped?.[2] ?? command;
+  return display.replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, (c) =>
+    c === "\x7f" ? "␡" : String.fromCharCode(0x2400 + c.charCodeAt(0)),
+  );
+}
+
+export function runningCommand(command: string) {
+  const first = command.match(/^(?:"([^"]+)"|'([^']+)'|([^\s;&|<>]+))(?=$|[\s;&|<>])/);
+  const program = (first?.[1] ?? first?.[2] ?? first?.[3])?.split(/[\\/]/).at(-1);
+  if (!program || !/^[\w][\w.+-]*$/.test(program) || /^(cd|env|export|set|sudo|exec)$/i.test(program))
+    return "Running command";
+  return "Running " + program;
+}
+
+export function commandFailure(exitCode?: number) {
+  return Number.isSafeInteger(exitCode) && exitCode ? "Exit " + exitCode : "Failed";
+}
+
 // wc-threads applies interruption state only to the group after the last user prompt.
 export function canFoldWork(message: Message, latestEnd?: Message) {
   if (!Number.isFinite(message.finishedAt) || !message.text.trim()) return false;

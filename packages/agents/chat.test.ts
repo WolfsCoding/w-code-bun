@@ -86,6 +86,23 @@ test("Codex reports completed changes and failed commands without exposing reaso
   expect(codexStep({ type: "file_change", id: "3", changes }, false)?.changes).toBeUndefined();
   expect(codexStep({ type: "file_change", id: "3", changes }, true)?.changes).toEqual(changes);
 });
+test("Codex preserves reported command exit codes without inferring one from a failure", () => {
+  const command = { type: "command_execution", id: "run", command: "bun test" };
+  for (const exit_code of [0, 1, 127, -1]) {
+    const step = codexStep({ ...command, exit_code }, true);
+    expect(step?.exitCode).toBe(exit_code);
+    expect(step?.status).toBe(exit_code ? "failed" : "completed");
+  }
+  for (const exit_code of [null, undefined, "1", false, 1.5, Infinity, NaN]) {
+    const step = codexStep(
+      { ...command, exit_code, status: "failed", aggregated_output: "Exit 1" },
+      true,
+    );
+    expect(step?.exitCode).toBeUndefined();
+    expect(step?.status).toBe("failed");
+  }
+  expect(codexStep({ ...command, type: "file_change", exit_code: 1 }, true)?.exitCode).toBeUndefined();
+});
 test("image transport uses Claude stdin and private, cleaned Codex temp files", async () => {
   const images = ["data:image/png;base64,SGk="];
   const args = buildArgs(base);

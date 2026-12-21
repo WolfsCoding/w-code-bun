@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { Database } from "bun:sqlite";
 import { startHost, type HostOptions } from "../packages/host";
 import { runAgentWith } from "../packages/agents";
+import { codexStep } from "../packages/agents/activity";
 import { workDuration } from "../apps/workbench/chat/work";
 import { fixture } from "./fixture";
 import type { Job, State, Message } from "../packages/protocol";
@@ -25,12 +26,37 @@ const codexFollowUp = "Which fields are searchable?";
 const emptyPrompt = "Return no content";
 const toolsOnly = "Run the search tests without a summary";
 const failAfterText = "Explain the search test results";
+const firstPrompt = "Can you make search ignore case and extra spaces? Include tags in the results too.";
+const stopCommand = "Simulate stop during a command";
+const failCommand = "Simulate failure during a command";
+const assertion = "Fixture assertion failed";
+const firstReply =
+  "I updated `searchProjects` in `src/search.ts`. It trims the query and checks both project names and tags, ignoring case.\n\nFor example, searching for `MAPS` now finds Atlas through its `maps` tag.";
 let finish = () => {};
 const options: HostOptions = {
   ...project,
   assets: resolve("dist"),
   run: async (input, emit) => {
     const { prompt, ask, signal } = input;
+    if (prompt.endsWith(firstPrompt)) {
+      emit({ type: "text", value: firstReply });
+      return;
+    }
+    if (prompt.endsWith(stopCommand) || prompt.endsWith(failCommand)) {
+      const command = { type: "command_execution", id: "fixture-test", command: "bun test" };
+      emit({ type: "tool", value: codexStep(command, false)! });
+      if (prompt.endsWith(stopCommand)) {
+        await new Promise<void>((done) =>
+          signal.addEventListener("abort", () => done(), { once: true }),
+        );
+        return;
+      }
+      emit({
+        type: "tool",
+        value: codexStep({ ...command, exit_code: 1, aggregated_output: assertion }, true)!,
+      });
+      throw Error(assertion);
+    }
     if (prompt.endsWith(emptyPrompt)) return;
     if (prompt.endsWith(codexPrompt) || prompt.endsWith(codexFollowUp))
       return runAgentWith(input, emit, [
@@ -175,7 +201,8 @@ try {
     await error.waitFor();
     await error.scrollIntoViewIfNeeded();
     const stopped = chat.locator(".chat-agent").filter({ hasText: "Checking the search tests." }).last();
-    await stopped.locator(".chat-step > summary").filter({ hasText: "Interrupted" }).waitFor();
+    await stopped.getByTitle("Interrupted").waitFor();
+    await chat.getByText("Stopped by user", { exact: true }).waitFor();
     assert.equal(await stopped.locator(".chat-work,.spin").count(), 0);
     assert.equal(await timer.count(), 0);
   }
@@ -221,8 +248,7 @@ try {
   await page.keyboard.press("Control+n");
   await txt("What should we build in orbit?").waitFor();
   await capture("draft");
-  const prompt = "Can you make search ignore case and extra spaces? Include tags in the results too.";
-  await input.fill(prompt);
+  await input.fill(firstPrompt);
   await capture("composer");
   const send = title("Send message");
   await page.waitForFunction(
@@ -290,7 +316,7 @@ try {
   await input.fill("Check the search tests");
   await input.press("Enter");
   const running = chat.locator(".chat-agent").last();
-  await running.locator(".chat-step .spin").waitFor();
+  await running.getByText("Running bun", { exact: true }).waitFor();
   assert.equal(await thinking.count(), 0, "A running tool suppresses Thinking before any text");
   assert.equal(await running.locator(".chat-work").count(), 0);
   finish();
@@ -304,7 +330,7 @@ try {
   await capture("queue");
   finish();
   await thinking.waitFor();
-  assert.equal(await running.locator(".chat-step .spin").count(), 0);
+  assert.equal(await running.getByText("Running bun", { exact: true }).count(), 0);
   finish();
   await page.locator(".answer").filter({ hasText: "All eight passed." }).waitFor();
   await txt("Summarize the results").waitFor();
@@ -332,7 +358,7 @@ try {
   await title("Move up").click();
   assert.equal(await page.locator(".chat-queue .clip").first().innerText(), "Earlier follow-up");
   await title("Remove follow-up").first().click();
-  await running.locator(".chat-step .spin").waitFor();
+  await running.getByText("Running bun", { exact: true }).waitFor();
   await running.scrollIntoViewIfNeeded();
   await capture("stop-running");
   await title("Stop agent").click();
@@ -517,7 +543,7 @@ try {
   const parsed = chat.locator(".chat-agent").filter({ hasText: "prompt=" + codexPrompt });
   const followUp = chat.locator(".chat-agent").filter({ hasText: "prompt=" + codexFollowUp });
   await parsed.locator(".chat-meta").waitFor();
-  function markerReplies(state: State) {
+  function assistantReplies(state: State) {
     return state.threads
       .find((t) => t.id === state.current)!
       .messages.filter((m) => m.role === "assistant");
@@ -525,11 +551,11 @@ try {
   const completion = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/persist") &&
-      !!markerReplies(response.request().postDataJSON()[0])[1]?.finishedAt,
+      !!assistantReplies(response.request().postDataJSON()[0])[1]?.finishedAt,
   );
   await input.fill(codexFollowUp);
   await input.press("Enter");
-  const snapshot = markerReplies((await completion).request().postDataJSON()[0]);
+  const snapshot = assistantReplies((await completion).request().postDataJSON()[0]);
   assert.deepEqual(snapshot[0].providerStatuses, ["reasoning", "reasoning"]);
   assert.deepEqual(snapshot[1].providerStatuses, ["running", "reasoning", "reasoning", "done"]);
   assert(!snapshot[1].steps?.length);
@@ -547,7 +573,7 @@ try {
   const codexCalls = calls.length;
   const replay = await restart();
   assert.equal(replay.threads.find((t) => t.id === replay.current)?.title, codexPrompt);
-  const recoveredMarkers = markerReplies(replay);
+  const recoveredMarkers = assistantReplies(replay);
   assert.equal(recoveredMarkers.length, 2);
   assert(!recoveredMarkers[1].steps?.length);
   for (const [i, message] of recoveredMarkers.entries()) {
@@ -638,7 +664,7 @@ try {
   await input.fill("Stop here");
   assert.equal(await partial.locator(".chat-work").count(), 0, "A draft is not a new turn");
   await input.press("Enter");
-  await running.locator(".chat-step .spin").waitFor();
+  await running.getByText("Running bun", { exact: true }).waitFor();
   await running.locator(".answer").waitFor();
   await checkOlderFailure();
   await title("Stop agent").click();
@@ -673,12 +699,75 @@ try {
   await page.setViewportSize({ width: 1550, height: 1080 });
   await capture("older-interruptions");
   await stopped.locator(".chat-work > summary").click();
-  await stopped.locator(".chat-step > summary").filter({ hasText: "Interrupted" }).waitFor();
+  await stopped.getByTitle("Interrupted").waitFor();
+
+  // Match the W Code interrupted-command capture with the same Orbit transcript.
+  await page.setViewportSize({ width: 1550, height: 824 });
+  await page.keyboard.press("Control+n");
+  await withholdSnapshotsAfterDraft(firstPrompt);
+  await input.press("Enter");
+  await chat.locator(".chat-agent .chat-meta").waitFor();
+  await input.fill(stopCommand);
+  await input.press("Enter");
+  const commandRows = chat.locator(".chat-step > summary, .chat-error");
+  const labels = () =>
+    commandRows.evaluateAll((rows) =>
+      rows.map((row) => Array.from(row.querySelectorAll("span"), (span) => span.textContent)),
+    );
+  const stopRows = [["bun test"], ["Stopped", "Stopped by user"]];
+  async function checkCommandRows() {
+    await chat.locator(".chat-error").getByText(assertion, { exact: true }).waitFor();
+    assert.deepEqual(await labels(), [...stopRows, ["Exit 1", "bun test"], ["Failed", assertion]]);
+    // W Code keeps the stop in the activity list, with an 8px gap before a provider error.
+    const [command, stop, exit, failure] = await commandRows.evaluateAll((rows) =>
+      rows.map((row) => row.getBoundingClientRect().top),
+    );
+    assert.equal(stop - command, 26);
+    assert.equal(failure - exit, 34);
+    assert.equal(await chat.locator(".chat-work").count(), 1);
+    assert.equal(await timer.count(), 0);
+    await checkTranscript();
+  }
+  await chat.getByText("Running bun", { exact: true }).waitFor();
+  assert.deepEqual(await labels(), [["Running bun"]]);
+  assert.equal(await thinking.count(), 0);
+  await capture("command-running");
+  await title("Stop agent").click();
+  await chat.getByText("Stopped by user", { exact: true }).waitFor();
+  assert.deepEqual(await labels(), stopRows);
+  await capture("command-stopped");
+  await input.fill(failCommand);
+  await input.press("Enter");
+  await checkCommandRows();
+  await capture("command-failed");
+  const commandCalls = calls.length;
+  const commandReplay = await restart();
+  await checkCommandRows();
+  assert.equal(calls.length, commandCalls);
+  const commandReplies = assistantReplies(commandReplay);
+  assert.equal(commandReplies[1].steps?.[0].status, "interrupted");
+  assert.equal(commandReplies[1].steps?.[0].exitCode, undefined);
+  assert.equal(commandReplies[2].steps?.[0].exitCode, 1);
+  await capture("command-replay");
+  const failedReply = chat.locator(".chat-agent").last();
+  const metaOpacity = () =>
+    failedReply.locator(".chat-meta").evaluate((node) => getComputedStyle(node).opacity);
+  assert.equal(await metaOpacity(), "0");
+  await failedReply.hover();
+  assert.equal(await metaOpacity(), "1");
+  await failedReply.getByTitle("Fork from here").click({ trial: true });
+  await failedReply.getByTitle("Review turn").click({ trial: true });
+  await commandRows.nth(2).click();
+  await chat.locator(".chat-step pre").filter({ hasText: assertion }).waitFor();
+  await commandRows.nth(2).click();
+  await commandRows.last().hover();
+  await commandRows.last().getByTitle("Restore prompt").click();
+  assert.equal(await input.inputValue(), failCommand);
   await page.setViewportSize({ width: 540, height: 650 });
   assert(await chat.evaluate((n) => n.scrollWidth === n.clientWidth));
   assert.deepEqual(errors, []);
   console.log(
-    "Chat demo passed. Verified W Midnight styles, mentions, attachments, restore, plan, stream, queue, stop, model, approval, user input, changes and fork.",
+    "Chat demo passed. Verified W Midnight styles, mentions, attachments, restore, plan, stream, queue, stop, model, approval, user input, changes, fork, command activity and journal replay.",
   );
 } finally {
   await browser.close();

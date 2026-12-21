@@ -341,16 +341,34 @@
 .chat-log .chat-changes small {
   color: var(--positive);
 }
-.chat-log .chat-error,
 .chat-log .failed {
   color: var(--negative);
 }
+.chat-command-status {
+  flex: none;
+}
+.chat-agent.chat-steps-only {
+  position: relative;
+  padding-block: 0;
+}
+.chat-steps-only:has(+ .chat-stopped) > .chat-work-list {
+  padding-bottom: 0;
+}
 .chat-log .chat-error {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  margin-bottom: 8px;
   white-space: pre-wrap;
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-steps-only .chat-meta {
+    position: absolute;
+    top: 1px;
+    right: 24px;
+    margin: 0;
+    background: var(--surface);
+  }
+  .chat-log .chat-error:not(:hover, :focus-within) button {
+    opacity: 0;
+  }
 }
 .agent-chat .chat-compose {
   position: relative;

@@ -14,7 +14,16 @@ import {
 } from "lucide-react";
 import type { Message, Thread } from "../../../packages/protocol";
 import type { ToolStep } from "../../../packages/agents";
-import { canFoldWork, isPreparation, liveDuration, stepDetails, workDuration } from "./work";
+import {
+  canFoldWork,
+  commandFailure,
+  commandText,
+  isPreparation,
+  liveDuration,
+  runningCommand,
+  stepDetails,
+  workDuration,
+} from "./work";
 
 function Copy({ text, title = "Copy message" }: { text: string; title?: string }) {
   const [state, set] = useState("");
@@ -98,6 +107,8 @@ function WorkingTimer({ started }: { started?: number }) {
 // wc-threads uses 16px activity icons and a smaller arrow on fold headings.
 const workIcons = {
   command: "m4 6 6 6-6 6m9 0h7",
+  failed: "M12 8v5m0 3v.1M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0",
+  tool: "M14 6a5 5 0 0 0-5 7l-6 6 2 2 6-6a5 5 0 0 0 7-5l-3 3-4-4z",
   thinking:
     "M12 5a4 4 0 0 0-7 3 5 5 0 0 0-1 8 4 4 0 0 0 8 3V5a4 4 0 0 1 7 3 5 5 0 0 1 1 8 4 4 0 0 1-8 3M5 8l2 1m12-1-2 1M9 14l3-3 3 3",
 };
@@ -111,11 +122,23 @@ function WorkIcon({ name }: { name: keyof typeof workIcons }) {
 
 function Step({ step, live }: { step: ToolStep; live: boolean }) {
   const details = stepDetails(step);
-  const label = (
+  const command = ["Command", "Bash", "PowerShell"].includes(step.name) && !isPreparation(step);
+  const running = live && step.status === "running";
+  const failed = step.status === "failed";
+  const display = command ? commandText(step.detail ?? "") : "";
+  const label = command ? (
     <>
-      {step.status === "running" && live ? (
+      <WorkIcon name={failed ? "failed" : "command"} />
+      {failed && <span className="chat-command-status">{commandFailure(step.exitCode)}</span>}
+      <span className="clip fill">{running ? runningCommand(display) : display || step.name}</span>
+    </>
+  ) : (
+    <>
+      {failed ? (
+        <WorkIcon name="failed" />
+      ) : running ? (
         <LoaderCircle className="spin" />
-      ) : step.name === "Command" || isPreparation(step) ? (
+      ) : isPreparation(step) ? (
         <WorkIcon name="command" />
       ) : (
         <FileCode />
@@ -125,16 +148,17 @@ function Step({ step, live }: { step: ToolStep; live: boolean }) {
       {step.status === "failed" ? "Failed" : step.status === "interrupted" ? "Interrupted" : ""}
     </>
   );
-  const rowClass = step.status === "failed" ? "chat-activity failed" : "chat-activity";
+  const rowClass = failed ? "chat-activity failed" : "chat-activity";
+  const title = step.status === "interrupted" ? "Interrupted" : undefined;
   if (!details)
     return (
-      <div className={"chat-step " + rowClass} title={step.output}>
+      <div className={"chat-step " + rowClass} title={title ?? step.output}>
         {label}
       </div>
     );
   return (
     <details className="chat-step">
-      <summary className={rowClass}>
+      <summary className={rowClass} title={title}>
         {label}
         <ChevronRight />
       </summary>
@@ -198,19 +222,25 @@ const Row = memo(function Row({
       .map((c) => [c.path, c.kind]),
   );
   const review = m.turnId && m.finishedAt && onReviewTurn ? () => onReviewTurn(m.turnId!) : undefined;
-  if (m.role === "error")
+  if (m.role === "error") {
+    // The host uses this exact terminal value for the Stop action.
+    const stopped = m.text === "Stopped";
     return (
-      <div className="chat-error">
-        <span>{m.text}</span>
+      <div className={"chat-error chat-activity " + (stopped ? "chat-stopped" : "failed")}>
+        <WorkIcon name={stopped ? "tool" : "failed"} />
+        <span>{stopped ? "Stopped" : "Failed"}</span>
+        <span className="fill">{stopped ? "Stopped by user" : m.text}</span>
         <button onClick={() => reuse("", index)} title="Restore prompt">
           <RotateCcw />
         </button>
       </div>
     );
+  }
   const user = m.role === "user";
+  const stepsOnly = !busy && !m.text && m.steps?.length && !changes.size;
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (
-    <article className={user ? "chat-user" : "chat-agent"}>
+    <article className={user ? "chat-user" : stepsOnly ? "chat-agent chat-steps-only" : "chat-agent"}>
       {!user && <Work message={m} live={!!busy} latestEnd={latestEnd} />}
       {user ? (
         <div className="chat-bubble">

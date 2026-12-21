@@ -1,5 +1,30 @@
 import { expect, test } from "bun:test";
-import { canFoldWork, completedText, liveDuration, stepDetails, workDuration } from "./work";
+import {
+  canFoldWork,
+  commandFailure,
+  commandText,
+  completedText,
+  liveDuration,
+  runningCommand,
+  stepDetails,
+  workDuration,
+} from "./work";
+
+test("command labels use the reported program, command and exit status", () => {
+  expect(runningCommand("bun test")).toBe("Running bun");
+  expect(runningCommand("/usr/local/bin/rg -l query")).toBe("Running rg");
+  expect(runningCommand('"C:\\Program Files\\Bun\\bun.exe" test')).toBe("Running bun.exe");
+  expect(commandText('/bin/bash -lc "bun test"')).toBe("bun test");
+  expect(commandText("pwsh -NoProfile -Command 'bun test'")).toBe("bun test");
+  expect(commandText("sh -c 'bun test' && echo done")).toBe("sh -c 'bun test' && echo done");
+  expect(commandText("echo \x1b[0m")).toBe("echo ␛[0m");
+  expect(runningCommand("")).toBe("Running command");
+  expect(runningCommand("KEY=secret bun test")).toBe("Running command");
+  expect(commandFailure(1)).toBe("Exit 1");
+  expect(commandFailure(-1)).toBe("Exit -1");
+  expect(commandFailure(0)).toBe("Failed");
+  expect(commandFailure()).toBe("Failed");
+});
 
 test("failures and stops keep only the latest partial answer unfolded", () => {
   const step = { id: "run", name: "Command", status: "completed" } as const;
