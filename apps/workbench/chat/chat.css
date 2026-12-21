@@ -267,7 +267,11 @@
   padding-left: 12px;
   margin: 6px 0 8px 10px;
 }
-.chat-step > summary {
+.chat-status {
+  color: var(--muted);
+}
+.chat-step > summary,
+.chat-status {
   min-height: 26px;
   gap: 9px;
 }

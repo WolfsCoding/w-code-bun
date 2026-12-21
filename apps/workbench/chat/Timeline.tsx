@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import type { Message, Thread } from "../../../packages/protocol";
-import type { ToolStep } from "../../../packages/agents";
+import { workDuration, type ChatMessage } from "./work";
 
 function Copy({ text, title = "Copy message" }: { text: string; title?: string }) {
   const [state, set] = useState("");
@@ -84,16 +84,23 @@ type Actions = {
   root: string;
   onReviewTurn?: (turnId: string) => void;
 };
-function Work({ steps, elapsed, live }: { steps: ToolStep[]; elapsed: number; live: boolean }) {
+function Work({ message, live }: { message: ChatMessage; live: boolean }) {
+  const { steps, providerStatuses } = message;
+  const duration = live ? undefined : workDuration(message);
+  if (!steps?.length && (!providerStatuses?.length || !duration)) return null;
   return (
     <details className="chat-work" key={live ? "active" : "done"} open={live}>
       <summary>
-        {live ? "Working" : "Worked"}
-        {elapsed > 0 && " for " + (elapsed < 1000 ? elapsed + "ms" : Math.round(elapsed / 1000) + "s")}
+        {live ? "Working" : duration ? "Worked for " + duration : "Worked"}
         <ChevronRight />
       </summary>
       <div>
-        {steps.map((step) => (
+        {providerStatuses?.map((status, i) => (
+          <div className="chat-status" key={i}>
+            {status === "running" ? "Provider started" : "Provider finished"}
+          </div>
+        ))}
+        {steps?.map((step) => (
           <details key={step.id} className="chat-step">
             <summary className={step.status === "failed" ? "failed" : ""}>
               {step.status === "running" && live ? (
@@ -150,9 +157,7 @@ const Row = memo(function Row({
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (
     <article className={user ? "chat-user" : "chat-agent"}>
-      {!!m.steps?.length && (
-        <Work steps={m.steps} elapsed={(m.finishedAt ?? 0) - (m.createdAt ?? 0)} live={live} />
-      )}
+      {!user && <Work message={m} live={live} />}
       {user ? (
         <div className="chat-bubble">
           {m.plan && <small>Plan</small>}

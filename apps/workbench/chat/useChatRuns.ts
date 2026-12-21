@@ -3,6 +3,7 @@ import type { AgentRequest, AgentReply } from "../../../packages/agents";
 import type { Thread, State, FollowUp, Message, ActiveTurn } from "../../../packages/protocol";
 import { call, run } from "../api";
 import { promptFor, titleSeed, createThread } from "../state";
+import type { ChatMessage, ProviderStatus } from "./work";
 
 type Patch = (changes: Partial<Thread> | ((t: Thread) => Partial<Thread>), id?: string) => void;
 
@@ -95,6 +96,7 @@ export function useChatRuns(
         id,
       );
     }
+    const providerStatuses: ProviderStatus[] = [];
     let failure = "";
     try {
       await run(
@@ -111,6 +113,8 @@ export function useChatRuns(
           images: draft.attachments?.flatMap((a) => (a.image ? [a.image] : [])),
         },
         (event) => {
+          if (event.type === "status" && (event.value === "running" || event.value === "done"))
+            providerStatuses.push(event.value);
           if (
             event.type === "session" &&
             access === thread.access &&
@@ -166,7 +170,10 @@ export function useChatRuns(
             const steps = m.steps?.map((step) =>
               step.status === "running" ? { ...step, status: "interrupted" as const } : step,
             );
-            const done = { ...m, steps, finishedAt };
+            const done: ChatMessage = { ...m, steps, finishedAt };
+            // Only keep the provider lifecycle as a work log when there are no tool details.
+            if (!failure && !steps?.length && providerStatuses.length)
+              done.providerStatuses = providerStatuses;
             if (!failure)
               return [
                 { ...done, text: m.text || (steps?.length ? "" : "Completed without a text response.") },

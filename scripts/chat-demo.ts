@@ -4,7 +4,8 @@ import { mkdir, rm } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { startHost } from "../packages/host";
 import { fixture } from "./fixture";
-import type { Job, Info } from "../packages/protocol";
+import type { Job, State } from "../packages/protocol";
+import type { ChatMessage } from "../apps/workbench/chat/work";
 
 const project = await fixture();
 await mkdir(join(project.root, ".agents/skills/search"), { recursive: true });
@@ -12,15 +13,28 @@ await Bun.write(join(project.root, ".agents/skills/search/SKILL.md"), "Check sea
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
 const calls: Job[] = [];
+const echo = "List the search fields";
+const textOnly = "Project names and tags.";
+const noActivity = "Return only the field count";
 let finish = () => {};
 const host = startHost({
   ...project,
   assets: resolve("dist"),
   run: async (input, emit) => {
     const { prompt, ask, signal } = input;
+    if (prompt.endsWith(noActivity)) {
+      emit({ type: "text", value: "Two fields." });
+      return;
+    }
     emit({ type: "session", value: "test-session" });
     emit({ type: "status", value: "running" });
-    if (prompt.includes("Review the update")) {
+    if (prompt.endsWith(echo)) {
+      emit({ type: "text", value: textOnly });
+      await new Promise<void>((done) => {
+        finish = done;
+        signal.addEventListener("abort", () => done(), { once: true });
+      });
+    } else if (prompt.includes("Review the update")) {
       const answer = await ask!({
         id: "question",
         name: "AskUserQuestion",
@@ -94,16 +108,7 @@ try {
   });
   await page.route("**/api/init", async (route) => {
     const response = await route.fetch();
-    const data = (await response.json()) as Info;
-    const thread = data.state!.threads[0];
-    if (thread.messages[1] && !thread.messages[1].steps) {
-      thread.messages[1] = {
-        ...thread.messages[1],
-        steps: [{ id: "read", name: "Read", detail: "src/search.ts", status: "completed" }],
-        createdAt: Date.now() - 345,
-        finishedAt: Date.now(),
-      };
-    }
+    const data = await response.json();
     await route.fulfill({ response, json: { ...data, providers: { codex: true, claude: true } } });
   });
   await page.route("**/api/run", async (route) => {
@@ -123,7 +128,7 @@ try {
   }
   await page.goto(host.url);
   await txt("What happens when the query is empty?").waitFor();
-  await page.locator(".chat-work").waitFor();
+  assert.equal(await chat.locator(".chat-work").count(), 0, "Legacy answers have no activity");
   await page.waitForTimeout(450);
   await capture("conversation");
   const bubble = page.locator(".chat-bubble").first();
@@ -218,6 +223,11 @@ try {
   assert.equal(calls[2].prompt, "Summarize the results");
   assert.equal(calls[2].sessionId, "test-session");
   assert.equal(await input.inputValue(), "Keep this draft");
+  const command = chat.locator(".chat-agent").filter({ hasText: "All eight passed." });
+  await command.locator(".chat-work > summary").click();
+  await command.locator(".chat-step > summary").click();
+  await command.locator("pre").filter({ hasText: "8 passed, 0 failed" }).waitFor();
+  await command.locator(".chat-work > summary").click();
   await input.fill("Stop here");
   await input.press("Enter");
   await txt("Checking the search tests.").waitFor();
@@ -270,6 +280,45 @@ try {
   await title("Fork from here").first().click();
   await txt("Go to parent thread").waitFor();
   assert.equal(await chat.locator(".chat-user").count(), 1);
+  await page.keyboard.press("Control+n");
+  await input.fill(echo);
+  await input.press("Enter");
+  const reply = chat.locator(".chat-agent").filter({ hasText: textOnly });
+  await reply.waitFor();
+  assert.equal(await reply.locator(".chat-work").count(), 0, "No completed row while streaming");
+  function savedReply(state: State): ChatMessage | undefined {
+    return state.threads.find((t) => t.id === state.current)?.messages.find((m) => m.text === textOnly);
+  }
+  const persisted = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      !!savedReply(response.request().postDataJSON()[0])?.finishedAt,
+  );
+  finish();
+  const summary = reply.locator(".chat-work > summary");
+  await summary.waitFor();
+  const recorded = savedReply((await persisted).request().postDataJSON()[0]);
+  assert(recorded?.createdAt && recorded.finishedAt);
+  assert.deepEqual(recorded.providerStatuses, ["running", "done"]);
+  assert(!recorded.steps?.length);
+  const ms = recorded.finishedAt - recorded.createdAt;
+  const label = "Worked for " + (ms < 1000 ? Math.max(ms, 1) + "ms" : (ms / 1000).toFixed(1) + "s");
+  assert.equal(await summary.innerText(), label);
+  await capture("text-only");
+  await summary.click();
+  await reply.getByText("Provider started").waitFor();
+  await reply.getByText("Provider finished").waitFor();
+  assert.equal(await reply.locator(".chat-step").count(), 0);
+  await capture("text-only-expanded");
+  await page.reload();
+  await summary.waitFor();
+  assert.equal(await summary.innerText(), label);
+  await input.fill(noActivity);
+  await input.press("Enter");
+  const plain = chat.locator(".chat-agent").filter({ hasText: "Two fields." });
+  await plain.locator(".chat-meta").waitFor();
+  assert.equal(await plain.locator(".chat-work").count(), 0, "Timestamps alone are not activity");
+  console.log("Recorded text-only lifecycle:", label);
   await page.setViewportSize({ width: 540, height: 650 });
   assert(await chat.evaluate((n) => n.scrollWidth === n.clientWidth));
   assert.deepEqual(errors, []);
