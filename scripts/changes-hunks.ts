@@ -995,6 +995,9 @@ try {
       assert(await modified.evaluate((el) => el === document.activeElement));
     };
     await page.keyboard.press("Control+g");
+    await goTo.fill("::invalid");
+    await goTo.press("Enter");
+    assert(await goTo.evaluate((el) => el === document.activeElement));
     await goTo.fill("1");
     const prompt = page.locator("dialog.wc-location");
     await prompt.waitFor();

@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ArrowDown, ArrowUp, Search } from "lucide-react";
+import type { Destination } from "../../packages/editor/goto";
 import { ActionMenu } from "./popover";
 import "./dialogs.css";
 
@@ -11,7 +12,7 @@ export type Dialog = {
   title: string;
   items: Action[];
   submit?: (text: string) => void;
-  hint?: (text: string) => string | undefined;
+  resolve?: (text: string) => Destination | undefined;
   preview?: (text: string) => (() => void) | undefined;
   cancel?: () => void;
   value?: string;
@@ -194,6 +195,7 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
   const list = d.items.filter(([label]) => label.toLowerCase().includes(query.trim().toLowerCase()));
   const active = list[index] ? listId + "-" + index : undefined;
   const hasList = !!d.items.length || !d.submit;
+  const destination = d.resolve?.(query);
   useLayoutEffect(() => d.preview?.(query), [d.preview, query]);
   useLayoutEffect(() => {
     input.current?.select();
@@ -205,6 +207,11 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
     // Restore focus before an action opens another layer or targets the editor.
     flushSync(close);
     action();
+  }
+  function submit() {
+    if (d.resolve && !destination?.target) return;
+    if (d.submit && query.trim()) select(() => d.submit!(query.trim()));
+    else if (list[index]) select(list[index][1]);
   }
   return (
     <Modal
@@ -247,8 +254,7 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
             if (e.key === "Enter") {
               e.preventDefault();
               if (e.repeat) return;
-              if (d.submit && query.trim()) select(() => d.submit!(query.trim()));
-              else if (list[index]) select(list[index][1]);
+              submit();
             }
             if (!list.length) return;
             let next;
@@ -295,21 +301,17 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
         </div>
       )}
       {hasList && !list.length && <div role="status">No results found</div>}
-      {d.hint && (
+      {destination && (
         <div role="status">
-          {d.preview ? (
-            <button
-              type="button"
-              tabIndex={-1}
-              onClick={() => {
-                if (d.submit && query.trim()) select(() => d.submit!(query.trim()));
-              }}
-            >
-              {d.hint(query)}
-            </button>
-          ) : (
-            d.hint(query)
-          )}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-disabled={!destination.target}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={submit}
+          >
+            {destination.hint}
+          </button>
         </div>
       )}
       <div className="wc-command-help">

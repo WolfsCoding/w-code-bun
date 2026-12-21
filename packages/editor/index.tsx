@@ -21,7 +21,7 @@ import {
 import { editKey, home, replace, type Change } from "./commands";
 import { reloadSelection } from "./reload";
 import { FindBar, findKeys, type FindOption } from "./find";
-import { resolveGoTo, selectedCharacters, statusColumn } from "./goto";
+import { resolveGoTo, selectedCharacters, statusColumn, type Destination } from "./goto";
 import {
   FindSession,
   findSeed,
@@ -57,7 +57,7 @@ export type EditorProps = {
   /** Merge this single flag into workspace state without saving search text. */
   onFindOptionChange?: (key: keyof FindOptions, enabled: boolean) => void;
   onGoToLine?: (prompt: {
-    hint: (value: string) => string;
+    resolve: (value: string) => Destination;
     preview: (value: string) => (() => void) | undefined;
     submit: (value: string) => void;
     cancel: () => void;
@@ -358,7 +358,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
       }
       props.onGoToLine({
         cancel,
-        hint: (value) => resolve(value).hint,
+        resolve,
         preview(value) {
           const next = destination(value);
           if (!next) return;

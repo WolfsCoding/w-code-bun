@@ -101,6 +101,10 @@ try {
   const beforeJump = await view(1);
   await press("Control+g");
   const location = page.getByRole("textbox", { name: "Go to line", exact: true });
+  await location.fill("abc");
+  await location.press("Enter");
+  assert(await location.evaluate((el) => el === document.activeElement));
+  assert.deepEqual(await view(1), beforeJump);
   await location.fill("1:1");
   assert.deepEqual((await view(1)).slice(0, 2), beforeJump.slice(0, 2));
   await press("Escape");

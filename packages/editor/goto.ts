@@ -19,7 +19,21 @@ export function selectedCharacters(value: string, eol: string) {
 }
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-const doubleWidth = /^[\u2e80-\ud7af\uf900-\ufaff\uff01-\uff5e]|^\p{Extended_Pictographic}/u;
+// Match the editor's approximate emoji and full-width character ranges.
+const doubleWidth =
+  /^[\u2e80-\ud7af\uf900-\ufaff\uff01-\uff5e\uffe0-\uffe6\u231a\u231b\u23f0\u23f3\u2600-\u27bf\u2b50\u2b55\u{1f1e6}-\u{1f1ff}\u{1f300}-\u{1f64f}\u{1f680}-\u{1f6fc}\u{1f7e0}-\u{1f7f0}\u{1f900}-\u{1f9ff}\u{1fa70}-\u{1faf6}]/u;
+
+function width(s: string, x: number, tabSize: number) {
+  return s === "\t" ? tabSize - (x % tabSize) : doubleWidth.test(s) ? 2 : 1;
+}
+
+// Quick access uses rendered columns, even for an offset into the document.
+function displayColumn(prefix: string, tabSize: number) {
+  if (/^[\x20-\x7e]*$/.test(prefix)) return prefix.length + 1;
+  let x = 0;
+  for (const { segment } of graphemes.segment(prefix)) x += width(segment, x, tabSize);
+  return x + 1;
+}
 
 // Pick the nearer edge of a tab or wide grapheme, preferring the left edge
 // on a tie. The result is a one-based UTF-16 column in the editor model.
@@ -29,22 +43,14 @@ function resolveColumn(text: string, requested: number, tabSize: number) {
     const column = Math.max(1, Math.min(end, requested < 0 ? end + requested : requested));
     return { column, visible: column };
   }
-  const width = (s: string, x: number) =>
-    s === "\t" ? tabSize - (x % tabSize) : doubleWidth.test(s) ? 2 : 1;
-  const parts = graphemes.segment(text);
-  if (requested < 0) {
-    let end = 0;
-    for (const { segment } of parts) end += width(segment, end);
-    requested += end + 1;
-  }
+  if (requested < 0) requested += displayColumn(text, tabSize);
   const x = Math.max(0, requested - 1);
   let left = 0;
-  for (const { segment, index } of parts) {
-    const right = left + width(segment, left);
+  for (const { segment, index } of graphemes.segment(text)) {
+    const right = left + width(segment, left, tabSize);
     if (right >= x) {
-      return right - x < x - left
-        ? { column: index + segment.length + 1, visible: right + 1 }
-        : { column: index + 1, visible: left + 1 };
+      const column = index + 1 + (right - x < x - left ? segment.length : 0);
+      return { column, visible: x + 1 };
     }
     left = right;
   }
@@ -59,12 +65,13 @@ export function resolveGoTo(
   const value = query.trim();
   const full = "starts" in source;
   const range = full
-    ? "Enter a line number from 1 to " + source.starts.length + ", optionally followed by :column."
+    ? `Type a line number to go to (from 1 to ${source.starts.length}).`
     : "Enter a modified line shown in this preview, optionally followed by :column.";
   const offset = /^::?\s*([+-]?\d+)/.exec(value);
-  if (offset && full) {
-    const n = Number(offset[1]);
+  if (full && value.startsWith(":")) {
     const { text, starts } = source;
+    if (!offset) return { hint: `Type a character position to go to (from 1 to ${text.length}).` };
+    const n = Number(offset[1]);
     const index = Math.max(0, Math.min(text.length, n < 0 ? text.length + n + 1 : n - 1));
     const row = lineAt(starts, index);
     const stop =
@@ -72,8 +79,9 @@ export function resolveGoTo(
         ? text.length
         : starts[row + 1] - (text[starts[row + 1] - 2] === "\r" ? 2 : 1);
     const column = Math.min(index, stop) - starts[row] + 1;
+    const visible = displayColumn(text.slice(starts[row], starts[row] + column - 1), tabSize);
     return {
-      hint: "Press 'Enter' to go to line " + (row + 1) + " at column " + column + ".",
+      hint: `Press 'Enter' to go to line ${row + 1} at column ${visible}.`,
       target: { line: row + 1, column },
     };
   }
@@ -91,10 +99,14 @@ export function resolveGoTo(
     if (text === undefined) return { hint: "Line unavailable in this preview" };
   }
   const requested = Number.parseInt(columnField, 10);
-  const { column, visible } = resolveColumn(text, Number.isNaN(requested) ? 1 : requested, tabSize);
-  const hint =
-    "Press 'Enter' to go to line " +
-    line +
-    (Number.isNaN(requested) ? " or enter a column number." : " at column " + visible + ".");
-  return { hint, target: { line, column } };
+  const prompt = `Press 'Enter' to go to line ${line}`;
+  if (Number.isNaN(requested)) {
+    const hint =
+      columnField === undefined
+        ? prompt + " or enter colon : to add a column number."
+        : prompt + ` or enter a column number (from 1 to ${displayColumn(text, tabSize)}).`;
+    return { hint, target: { line, column: 1 } };
+  }
+  const { column, visible } = resolveColumn(text, requested, tabSize);
+  return { hint: `${prompt} at column ${visible}.`, target: { line, column } };
 }

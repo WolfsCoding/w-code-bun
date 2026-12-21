@@ -45,3 +45,18 @@ test("a partial patch only resolves available modified lines", () => {
   for (const q of ["44", "46", "9999", "-1", "::1"])
     expect(resolveGoTo(q, patch, 2).target).toBeUndefined();
 });
+
+test("quick access hints separate visible columns from model offsets", () => {
+  const hint = (value: string) => resolveGoTo(value, source, 4).hint;
+  expect(hint("abc")).toBe("Type a line number to go to (from 1 to 4).");
+  expect(hint("::")).toBe(`Type a character position to go to (from 1 to ${text.length}).`);
+  expect(hint("2")).toBe("Press 'Enter' to go to line 2 or enter colon : to add a column number.");
+  expect(hint("2:")).toBe("Press 'Enter' to go to line 2 or enter a column number (from 1 to 11).");
+  expect(hint("2:3")).toEndWith("at column 3.");
+  expect(go("::7")).toEqual({ line: 2, column: 2 });
+  expect(hint("::7")).toEndWith("at column 5.");
+  expect(hint("::10")).toEndWith("at column 8.");
+  expect(hint("3:999")).toEndWith("at column 4.");
+  const wide = { text: "￥a", starts: [0] };
+  expect(resolveGoTo("::2", wide, 4).hint).toEndWith("at column 3.");
+});

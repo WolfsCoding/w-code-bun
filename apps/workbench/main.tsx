@@ -633,7 +633,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     show({
       title: "Go to Line/Column…",
       items: [],
-      hint: (value) => goToDiff.current?.resolve(value).hint,
+      resolve: (value) => goToDiff.current?.resolve(value),
       preview: (value) => goToDiff.current?.preview(value),
       submit: (value) => {
         const go = goToDiff.current;
