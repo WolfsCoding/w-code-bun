@@ -336,9 +336,22 @@ try {
   );
   let paired = 0,
     measured = 0;
+  const root = join(port, "shots", "manager", manager.commit);
+  const manifest = join(root, "pairs.json");
+  const pairs: { file: string; other: string; kind: string; log: string }[] = existsSync(manifest)
+    ? JSON.parse(readFileSync(manifest, "utf8").replace(/^\uFEFF/, ""))
+    : [];
+  const findLog = join(root, "native-find.log");
+  const findData = existsSync(findLog) ? readFileSync(findLog) : null;
+  const findRows = findData?.toString(findData[0] === 255 ? "utf16le" : "utf8").split("\n") ?? [];
   for (const scene of comparisons) {
+    const mapping = pairs.find((p) => p.file === scene.file && p.kind === "reference");
     const i = captures.findIndex((url) => url.endsWith("/" + manager.commit + "/" + scene.file));
     const j = captures.findIndex((url) => url.endsWith("/reference/" + scene.reference));
+    if (mapping) {
+      assert.equal(captures[j], pathToFileURL(mapping.other).href, scene.file);
+      assert.equal(mapping.log, scene.log + ".log");
+    }
     if (i < 0 || j < 0) continue;
     await page.selectOption("#index", String(i));
     assert.equal(await active.getAttribute("src"), captures[i]);
@@ -348,6 +361,7 @@ try {
     await page.click("#compare");
     assert.equal(await active.getAttribute("src"), captures[i]);
     paired++;
+    if (pairs.length && !mapping) continue;
     const log = join(port, "shots", "manager", manager.commit, scene.log + ".log");
     if (!existsSync(log)) continue;
     const bytes = readFileSync(log);
@@ -367,18 +381,22 @@ try {
     };
     const values = region("viewport");
     const bar = page.locator(`.comparison [data-slide="${i}"]`);
+    assert.equal(await bar.locator("span").first().innerText(), scene.title);
     assert.equal(await bar.locator("b").innerText(), values[3] + "%");
+    if (scene.file.startsWith("native-find/")) {
+      const entry = findRows.find((s) => s.startsWith(scene.log + " "));
+      assert(entry, scene.log);
+      const { y, h } = JSON.parse(entry.slice(entry.indexOf("{")));
+      assert(scene.title.endsWith("y" + y));
+      assert(manager.captions[i].endsWith("y" + y) && manager.captions[j].endsWith("y" + y));
+      assert.equal(scene.widget, h === 62 ? "replace" : "find");
+    }
     if (scene.region) {
       const expected =
         scene.region === "activity" ? region("activity")[2] + " px" : region(scene.region)[3] + "%";
       assert.equal(await bar.locator("strong").innerText(), expected);
-      const extra =
-        scene.region !== "editor"
-          ? "conversation"
-          : ["find", "replace"].includes(scene.log)
-            ? scene.log
-            : "";
-      assert.equal(await bar.locator("span").last().innerText(), extra ? region(extra)[3] + "%" : "—");
+      const extra = scene.region !== "editor" ? "conversation" : (scene.widget ?? "panel");
+      assert.equal(await bar.locator("span").last().innerText(), region(extra)[3] + "%");
     }
     const pixels = await active.evaluate(
       (img) => (img as HTMLImageElement).naturalWidth * (img as HTMLImageElement).naturalHeight,
@@ -390,18 +408,26 @@ try {
     measured++;
   }
   assert.equal(await page.locator(".comparison button").count(), measured);
+  const replays = pairs.filter((p) => p.kind === "replay");
+  if (pairs.length) {
+    assert.equal(measured + replays.length, pairs.length);
+    assert.equal(await page.locator("button.jump").count(), replays.length);
+  }
   for (const suffix of [
-    "/chat-demo/command-replay.png",
-    "/chat-demo/partial-replay.png",
+    ...(pairs.length
+      ? replays.map((p) => "/" + p.file)
+      : ["/chat-demo/command-replay.png", "/chat-demo/partial-replay.png"]),
     "/reference/git/changes.png",
   ]) {
     const i = captures.findIndex((url) => url.endsWith(suffix));
+    const pair = replays.find((p) => "/" + p.file === suffix);
+    if (pair) assert(i >= 0, suffix);
     if (i < 0) continue;
     if (suffix.endsWith("/changes.png")) await page.selectOption("#index", String(i));
     else {
       const jump = page.locator(`.jump[data-slide="${i}"]`);
       await jump.click();
-      const name = suffix.split("/").pop()!.replace(".png", ".log");
+      const name = pair?.log ?? suffix.split("/").pop()!.replace(".png", ".log");
       const bytes = readFileSync(join(port, "shots", "manager", manager.commit, name));
       const expected = bytes
         .toString(bytes[0] === 255 ? "utf16le" : "utf8")
@@ -414,7 +440,13 @@ try {
       );
     }
     assert.equal(await active.getAttribute("src"), captures[i]);
-    assert(await page.locator("#compare").isHidden(), suffix);
+    if (pair) {
+      assert.equal(await page.innerText("#compare"), "Show original replica");
+      await page.click("#compare");
+      assert.equal(await active.getAttribute("src"), pathToFileURL(join(root, pair.other)).href);
+      await page.click("#compare");
+      assert.equal(await active.getAttribute("src"), captures[i]);
+    } else assert(await page.locator("#compare").isHidden(), suffix);
   }
   await page.selectOption("#index", "0");
   await page.click("#prev");

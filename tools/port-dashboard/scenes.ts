@@ -7,6 +7,7 @@ type Comparison = {
   reference: string;
   referenceLabel: string;
   region?: "activity" | "transcript" | "editor";
+  widget?: "find" | "replace";
 };
 export const comparisons: Comparison[] = [
   {
@@ -60,18 +61,57 @@ export const comparisons: Comparison[] = [
     referenceLabel:
       state === "completed" ? "Running bun after exit 0 (synthetic ACP)" : "Failed read (synthetic ACP)",
   })),
-  ...["find", "replace"].map((name) => {
+  ...(["running", "completed"] as const).map((state) => ({
+    region: "activity" as const,
+    title: state === "running" ? "Read running" : "Read complete",
+    file: `chat-demo/read-${state}.png`,
+    label: `Read ${state} (simulated)`,
+    log: `read-${state}`,
+    reference: `read-completion/${state}.png`,
+    referenceLabel: `Read ${state} (synthetic ACP)`,
+  })),
+  ...(["find", "replace"] as const).map((name) => {
     const title = name === "find" ? "Find" : "Replace";
     return {
       region: "editor" as const,
-      title,
+      widget: name,
+      title: title + " left · y86",
       file: `native-hunks/${name}-top.png`,
-      label: `First line visible below ${title}`,
+      label: `${title} · “import” at left, line one at y86`,
       log: name,
       reference: `find/${name}.png`,
-      referenceLabel: title + " above the first line",
+      referenceLabel: title + " · “import” at left, line one at y86",
     };
   }),
+  ...(
+    [
+      ["f-first-open", "Find first", "Find · first open over selection", 119, "find"],
+      ["h-first-open", "Replace first", "Replace · first open over selection", 119, "replace"],
+      ["from-typed", "Type “from”", "Find · typed “from”", 86, "find"],
+      ["from-reopen", "Reopen", "Find · reopen “from”", 86, "find"],
+      ["from-f3", "F3", "Find · F3 on “from”", 86, "find"],
+      ["from-wheel", "Find wheel", "Find · wheel up", 119, "find"],
+      ["from-replace-wheel", "Replace wheel", "Replace · wheel up", 148, "replace"],
+    ] as const
+  ).map(([name, title, label, y, widget]) => ({
+    region: "editor" as const,
+    widget,
+    title: title + " · y" + y,
+    file: `native-find/${name}.png`,
+    label: label + " · line one at y" + y,
+    log: name,
+    reference: `find-match/${name}.png`,
+    referenceLabel: label + " · line one at y" + y,
+  })),
+  ...["native-hunks", "changes-hunks"].map((folder) => ({
+    region: "editor" as const,
+    title: folder === "native-hunks" ? "Wrap · WebView2" : "Wrap · Chromium",
+    file: `${folder}/wrap-punctuation.png`,
+    label: "Git · punctuation wraps and full-line additions",
+    log: folder + "-wrap",
+    reference: "git/wrap-punctuation.png",
+    referenceLabel: "Git · punctuation wraps and full-line additions",
+  })),
   ...["native-hunks", "changes-hunks"].map((folder) => ({
     region: "editor" as const,
     title: folder === "native-hunks" ? "Git · WebView2" : "Git · Chromium",
@@ -85,16 +125,17 @@ export const comparisons: Comparison[] = [
     ["stopped", "Stopped reply"],
     ["failed", "Failed reply"],
     ["older", "Older turns"],
-    ["expanded", "Expanded · raw"],
-    ["expanded-top", "Scroll-aligned"],
+    ["expanded", "Natural · y2"],
+    ["expanded-top", "At top · y0"],
   ].map(([state, title]) => ({
     region: "transcript" as const,
     title,
     file: `chat-demo/partial-${state}.png`,
     label: "Earlier activity · " + title,
     log: "partial-" + state,
-    reference: "older/" + state.replace("-top", "") + ".png",
-    referenceLabel: state.startsWith("expanded") ? "Earlier activity expanded" : title,
+    reference:
+      "older/" + (state === "expanded" ? "expanded-no-scroll" : state.replace("-top", "")) + ".png",
+    referenceLabel: state.startsWith("expanded") ? "Expanded · " + title : title,
   })),
 ];
 
@@ -166,6 +207,14 @@ const labels: Record<string, string> = {
   "native-hunks/find-scroll-gap.png": "Space above the first line after scrolling",
   "review/undo-owned-only.png": "Undo only files changed by restore",
   "chat-demo/partial-replay.png": "Older conversation replay (replica self-check)",
+  "chat-demo/partial-expanded-replay.png": "Expanded conversation replay (replica self-check)",
+  "chat-demo/parallel-running.png": "Overlapping commands running (simulated)",
+  "chat-demo/parallel-partial.png": "Overlapping commands · partial completion",
+  "chat-demo/parallel-replay.png": "Overlapping commands after reload",
+  "chat-demo/unfinished-final.png": "Final answer with unfinished work",
+  "native-partial/independent-revert.png": "Independent revert before restore",
+  "native-partial/restore-remaining.png": "Restore remaining files",
+  "native-partial/undo-owned-only.png": "Undo only files changed by restore",
   "search/stale-preview.png": "Search · Stale replacement preview",
   "search/dirty-replace.png": "Search · Replace in an unsaved file",
   "search/dirty-batch.png": "Search · Batch replacement with unsaved edits",

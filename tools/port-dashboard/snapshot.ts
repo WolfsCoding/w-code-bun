@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { comparisons } from "./scenes";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { output, port, readBoard, type Board } from "./model";
 
 type Row = Board["rows"][number];
@@ -57,14 +57,47 @@ const integrated =
   manager &&
   /^[a-f0-9]{7,40}$/.test(manager.commit) &&
   manager.captions.some((c) => c.startsWith(batch + " · "));
+type Pair = { file: string; other: string; kind: "reference" | "replay"; log: string };
+function readPairs(row: Row) {
+  const root = join(port, "shots", "manager", row.commit);
+  const manifest = logText(root, "pairs.json").replace(/^\uFEFF/, "");
+  if (!manifest) return [];
+  const pairs: Pair[] = JSON.parse(manifest);
+  const seen = new Set<string>();
+  return pairs.map((pair) => {
+    const index = row.screenshots.indexOf(pathToFileURL(join(root, pair.file)).href);
+    const other = pair.kind === "replay" ? join(root, pair.other) : pair.other;
+    const target = row.screenshots.indexOf(pathToFileURL(other).href);
+    if (
+      index < 0 ||
+      target < 0 ||
+      seen.has(pair.file) ||
+      !["reference", "replay"].includes(pair.kind) ||
+      !row.screenshots[index].includes("/manager/" + row.commit + "/") ||
+      !row.screenshots[target].includes(
+        pair.kind === "reference" ? "/shots/reference/" : "/manager/" + row.commit + "/",
+      ) ||
+      !/^[\w.-]+\.log$/.test(pair.log) ||
+      !existsSync(join(root, pair.log))
+    )
+      throw Error("Invalid or missing comparison for " + pair.file);
+    seen.add(pair.file);
+    return { ...pair, index, target, log: pair.log.slice(0, -4) };
+  });
+}
+const mapped = integrated ? readPairs(manager) : [];
+const replays = mapped.filter((pair) => pair.kind === "replay");
 function selectedScenes(row: Row) {
-  return comparisons
-    .map((scene) => ({
-      ...scene,
-      index: row.screenshots.findIndex((url) => url.endsWith("/" + row.commit + "/" + scene.file)),
-      referenceIndex: row.screenshots.findIndex((url) => url.endsWith("/reference/" + scene.reference)),
-    }))
-    .filter((scene) => scene.index >= 0);
+  return comparisons.flatMap((scene) => {
+    const pair = mapped.find((p) => p.kind === "reference" && p.file === scene.file);
+    const index =
+      pair?.index ??
+      row.screenshots.findIndex((url) => url.endsWith("/" + row.commit + "/" + scene.file));
+    if (index < 0) return [];
+    const referenceIndex =
+      pair?.target ?? row.screenshots.findIndex((url) => url.endsWith("/reference/" + scene.reference));
+    return [{ ...scene, index, referenceIndex, log: pair?.log ?? scene.log }];
+  });
 }
 function gallery(row: Row) {
   const scenes = selectedScenes(row);
@@ -100,7 +133,8 @@ function gallery(row: Row) {
   if(location.protocol==="file:") for(const img of slides) img.src="file:///"+img.getAttribute("src");
   const picker=document.getElementById("index"), compare=document.getElementById("compare");
   const pairs=${JSON.stringify(pairs)};
-  let current=0, replica=-1, target=-1;
+  const replays=${JSON.stringify(replays.map((pair) => [pair.index, pair.target]))};
+  let current=0, replica=-1, target=-1, returning=-1;
   function show(n){
     current=(n+slides.length)%slides.length;
     slides.forEach((img,i)=>img.hidden=i!==current);
@@ -112,18 +146,28 @@ function gallery(row: Row) {
     target=live ? (match || pairs.findLast(([,ref])=>ref===current))?.[0] : match?.[1];
     compare.hidden=target===undefined;
     compare.textContent=live?"Back to replica":"Show live W Code";
+    const replay=replays.find(([index])=>index===current);
+    if(replay || returning>=0){
+      target=replay?replay[1]:returning;
+      compare.hidden=false;
+      compare.textContent=replay?"Show original replica":"Back to replay";
+    }
+    returning=-1;
     document.querySelectorAll("[data-slide]").forEach(b=>b.setAttribute("aria-pressed",String(Number(b.dataset.slide)===current)));
     document.getElementById("position").textContent=(live?"Live W Code":"${escape(revision!)}")+" · "+(current+1)+" / "+slides.length;
   }
   picker.onchange=()=>show(picker.selectedIndex);
   document.getElementById("prev").onclick=()=>show(current-1);
   document.getElementById("next").onclick=()=>show(current+1);
-  compare.onclick=()=>show(target);
+  compare.onclick=()=>{
+    if(replays.some(([index])=>index===current)) returning=current;
+    show(target);
+  };
   document.addEventListener("click",event=>{
     const button=event.target.closest("[data-slide]");
     if(button) show(Number(button.dataset.slide));
   });
-  show(${initial});
+  document.addEventListener("DOMContentLoaded",()=>show(${initial}));
   </script>`;
 }
 function logText(root: string, file: string) {
@@ -144,10 +188,13 @@ function measurement(log: string, region: string) {
 function orbitComparison(row: Row, root: string) {
   const scenes = selectedScenes(row).filter((scene) => scene.referenceIndex >= 0);
   const measures = scenes.flatMap((scene) => {
+    if (mapped.length && !mapped.some((pair) => pair.index === scene.index)) return [];
     const log = logText(root, scene.log + ".log");
     if (!log) return [];
     return [{ ...scene, data: log, viewport: measurement(log, "viewport") }];
   });
+  if (mapped.length && measures.length + replays.length !== mapped.length)
+    throw Error("Some measured scenes are missing from the catalog");
   if (!measures.length) return "";
   const workbench = measures.filter((scene) => !scene.region);
   const max = Math.max(1, ...workbench.map(({ viewport }) => Math.ceil(parseFloat(viewport.percent))));
@@ -162,18 +209,14 @@ function orbitComparison(row: Row, root: string) {
     heading: string,
     metric: string,
     secondary: string,
+    widgets = false,
   ) {
     const rows = measures
-      .filter((scene) => scene.region === region)
+      .filter((scene) => scene.region === region && Boolean(scene.widget) === widgets)
       .map((scene) => {
         const area = measurement(scene.data, region);
         const primary = region === "activity" ? area.count + " px" : area.percent;
-        const column =
-          region !== "editor"
-            ? "conversation"
-            : ["find", "replace"].includes(scene.log)
-              ? scene.log
-              : "";
+        const column = region !== "editor" ? "conversation" : (scene.widget ?? "panel");
         const extra = column ? measurement(scene.data, column).percent : "—";
         return `<button data-slide="${scene.index}"><span>${escape(scene.title)}</span><strong>${primary}</strong><span>${extra}</span><b>${scene.viewport.percent}</b></button>`;
       })
@@ -183,17 +226,23 @@ function orbitComparison(row: Row, root: string) {
       <div><span>Scene</span><span>${metric}</span><span>${secondary}</span><span>Viewport</span></div>${rows}</div>`
       : "";
   }
-  const replays = [
-    ["command", "Failed command"],
-    ["partial", "Older turns"],
-  ]
-    .map(([name, label]) => {
-      const index = row.screenshots.findIndex((url) =>
-        url.endsWith("/chat-demo/" + name + "-replay.png"),
-      );
-      const log = logText(root, name + "-replay.log");
-      return index >= 0 && log
-        ? `<button class="jump" data-slide="${index}">${label}</button> · ${measurement(log, "viewport").count} px`
+  const replayTitles: Record<string, string> = {
+    "command-replay": "Failed command",
+    "partial-replay": "Older turns",
+    "partial-expanded-replay": "Expanded",
+  };
+  const replayLinks = (
+    mapped.length
+      ? replays
+      : Object.keys(replayTitles).map((log) => ({
+          log,
+          index: row.screenshots.findIndex((url) => url.endsWith("/chat-demo/" + log + ".png")),
+        }))
+  )
+    .map(({ log, index }) => {
+      const data = logText(root, log + ".log");
+      return index >= 0 && data
+        ? `<button class="jump" data-slide="${index}">${escape(replayTitles[log] || log)}</button> · ${measurement(data, "viewport").count} px`
         : "";
     })
     .filter(Boolean);
@@ -207,13 +256,16 @@ function orbitComparison(row: Row, root: string) {
   return `<section><h3>Pixels differing from live W Code</h3>
     <p>Select a row to compare captures.${threshold ? " A pixel counts when any RGB channel differs by more than " + threshold + "." : ""}</p>
     <div class="grid measures">
+    <div>
     ${table("transcript", "Older turns · 482 × 680 transcript", "Region", "Panel")}
-    ${table("editor", "Editor · 663 × 710", "Editor", "Widget")}
+    ${table("editor", "Git diff · 663 × 710 editor", "Editor", "Panel")}
     ${table("activity", "Simulated activity · 482 × 211 at (1010, 408)", "Activity", "Panel")}
+    </div><div>
+    ${table("editor", "Find and Replace · line one position", "Editor", "Widget", true)}
     ${buttons ? `<div class="comparison"><h4>Workbench · 1550 × 824 viewport</h4>${buttons}</div>` : ""}
-    </div>
-    ${measures.some((scene) => scene.log === "partial-expanded-top") ? "<p>Expanded uses the original scroll position. Scroll-aligned shows the replica at the top of the transcript. A click retry can scroll the reference during expansion.</p>" : ""}
-    ${replays.length ? `<p>Replica replays · viewport differences against the original replica<br>${replays.join(" &nbsp; · &nbsp; ")}</p>` : ""}
+    </div></div>
+    ${mapped.some((pair) => pair.other.endsWith("/expanded-no-scroll.png")) ? "<p>Natural expansion compares both transcripts at scrollTop 2. At top compares both at 0. A Playwright click retry scrolled the earlier W Code reference.</p>" : ""}
+    ${replayLinks.length ? `<p>Replica replays · viewport differences &nbsp; ${replayLinks.join(" &nbsp; · &nbsp; ")}</p>` : ""}
     ${fixture}</section>`;
 }
 function checks(root: string) {
@@ -271,9 +323,7 @@ function combinedReview(row: Row) {
     .split(/(?<=[.!?])\s+/)
     .filter(
       (sentence) =>
-        !/\b(Opus|Fable|judges|verdicts|reviews pending|both rated|separate .*follow-up)\b/i.test(
-          sentence,
-        ),
+        !/\b(Opus|Fable|judges|verdicts|reviews|both rated|separate .*follow-up)\b/i.test(sentence),
     )
     .join(" ");
   const shortcut = logText(root, "screenshots.log").match(
@@ -291,16 +341,31 @@ function combinedReview(row: Row) {
     replay.includes("Search integration passed") &&
     row.evidence.some((line) => line.includes("local origin"))
       ? "<p>Native Search · The first fixture replay failed without the local origin. The rerun supplied it and passed the full flow, including Undo and recovery after reload.</p>"
-      : "";
+      : search.includes("Fixture init replay 200") && search.includes("Search integration passed")
+        ? "<p>Native Search passed init replay, Undo, conflict handling and recovery after reload.</p>"
+        : "";
+  const wrap =
+    logText(root, "native-hunks.log").includes("Punctuation offsets 66/64/64/5+73") &&
+    row.evidence.some((line) => line.includes("516ba40") && line.includes("column 72"));
+  const partial = logText(root, "native-partial.log").includes(
+    "stale Undo blocked and owned-only Undo after reload",
+  );
   const gitPaired = selectedScenes(row).some(
     (scene) => scene.reference === "git/open-diff.png" && scene.referenceIndex >= 0,
   );
   const gaps = row.gaps.filter((gap) => !/\b(judges|verdicts|reviews of)\b/i.test(gap));
   return `<section><header><h3>${title(row)} · ${escape(row.commit.slice(0, 7))}</h3><span class="done">${tests}</span></header>
     <p>${escape(summary)}</p>
-    ${nativeNote ? `<p>${escape(nativeNote)}</p>` : ""}
+    ${wrap ? "<p>At the same width, moving the WebView2 scrollbar into the right margin shifted the break from column 72 on 516ba40 to the expected 73.</p>" : ""}
     ${searchNote}
-    ${timing}
+    ${
+      nativeNote || timing || partial
+        ? `<details><summary>Native checks and shortcut timing</summary>
+      ${nativeNote ? `<p>${escape(nativeNote)}</p>` : ""}
+      ${partial ? "<p>Partial restore preserved later edits, blocked stale Undo and undid only owned changes after reload.</p>" : ""}
+      ${timing}</details>`
+        : ""
+    }
     <div class="grid judges">${judges}</div></section>
     ${gallery(row)}
     <small>${counts}${scenarioCount ? " · " + scenarioCount + " scenario logs" : ""}</small>
@@ -338,20 +403,20 @@ strong{display:block;color:var(--foreground);font-size:23px;font-weight:600;lett
 i{height:6px;flex:1;background:currentColor;border-radius:4px}
 .done{color:var(--success)}.working{color:var(--info)}.review{color:var(--warning)}.blocked{color:var(--destructive)}i.idle{color:var(--border)}
 .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:20px}
-.judges{margin-top:12px;row-gap:8px}
+.judges{margin-top:10px;row-gap:8px;line-height:1.28}
 .controls{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:10px 0}
 .controls button,.controls select{font:inherit;background:var(--secondary);border:1px solid var(--border);border-radius:var(--radius);color:var(--foreground);padding:6px 10px;cursor:pointer}
 .controls select{flex:1;min-width:0}.controls button:hover{border-color:var(--ring)}
 .comparison{margin-top:8px}.comparison button{display:grid;align-items:center;gap:12px;grid-template-columns:125px 1fr 48px;text-align:left;background:none;color:inherit;width:100%;height:28px;padding:0 6px;border:none;border-radius:var(--radius);cursor:pointer;font:inherit}
 .comparison button:hover,.comparison button[aria-pressed=true]{background:var(--secondary)}.comparison b{text-align:right;font-variant-numeric:tabular-nums}.track{background:var(--border);border-radius:4px}.track i{display:block;color:var(--info)}
 .measures{row-gap:8px}.comparison h4{margin:0 0 6px;font-weight:600}
-.readings button,.readings>div{display:grid;grid-template-columns:minmax(0,1.8fr) repeat(3,minmax(0,1fr));gap:4px;padding:0 4px;text-align:right;font-variant-numeric:tabular-nums}
-.readings button{height:auto;min-height:28px}.readings span:first-child{text-align:left;color:inherit}.readings strong{font-size:13px;letter-spacing:normal}
+.readings button,.readings>div{display:grid;grid-template-columns:minmax(0,2.4fr) repeat(3,minmax(0,1fr));gap:4px;padding:0 4px;text-align:right;font-variant-numeric:tabular-nums}
+.readings button{height:auto;min-height:23px}.readings span:first-child{text-align:left;color:inherit}.readings strong{font-size:13px;letter-spacing:normal}
 .jump,summary{cursor:pointer;color:var(--info);padding:0;background:none;border:none;font:inherit}summary{margin-top:8px}
 details p{display:block;overflow:visible}
 #slides{aspect-ratio:1550/824}#slides img{height:100%;object-fit:contain}#slides [hidden],#caption{display:none}
 figure{margin:10px 0 0}img{display:block;width:100%;border-radius:var(--radius)}figcaption{margin-top:5px;font-size:12px}
-.line,section{border-top:1px solid var(--border);padding:8px 0}
+.line,section{border-top:1px solid var(--border);padding:5px 0}
 .line{font-weight:500}
 .line span{margin-left:auto;font-weight:400;text-align:right}
 section{margin-top:8px}
