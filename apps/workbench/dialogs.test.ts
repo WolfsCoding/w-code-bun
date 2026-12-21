@@ -90,6 +90,38 @@ test("Enter saves a dirty tab by default, with keyboard access to keep or discar
   expect(await result.innerText()).toBe("Discard edits");
 });
 
+test("W Midnight confirmations use a plain scrim and fit narrow windows", async () => {
+  const viewport = page.viewportSize()!;
+  await page.getByText("Close tab", { exact: true }).press("Enter");
+  const dialog = page.getByRole("alertdialog");
+  const styles = await dialog.evaluate((node) => {
+    const scrim = getComputedStyle(node, "::backdrop");
+    const primary = getComputedStyle(node.querySelector(".wc-primary")!);
+    return {
+      width: node.getBoundingClientRect().width,
+      background: scrim.backgroundColor,
+      filter: scrim.backdropFilter,
+      button: primary.backgroundColor,
+      outline: primary.outlineStyle,
+    };
+  });
+  expect(styles).toEqual({
+    width: 468,
+    background: "rgba(0, 0, 0, 0.5)",
+    filter: "none",
+    button: "rgb(96, 69, 255)",
+    outline: "solid",
+  });
+  await page.setViewportSize({ width: 320, height: 280 });
+  const box = (await dialog.boundingBox())!;
+  expect(box.width).toBeCloseTo(320 * 0.92, 1);
+  expect(box.x + box.width / 2).toBeCloseTo(160, 1);
+  expect(await dialog.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
+  expect(await focus()).toBe("Save and close");
+  await key("Escape");
+  await page.setViewportSize(viewport);
+});
+
 test("a non-modal form repositions on resize and yields focus on outside click", async () => {
   const trigger = page.getByRole("button", { name: "Settings" });
   await trigger.click();
