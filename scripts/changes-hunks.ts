@@ -70,6 +70,44 @@ try {
   assert.equal(await preview.getByRole("checkbox").count(), 0);
   await choose("Changes");
   await stage.nth(1).waitFor();
+  // The W Midnight open-diff reference uses two number columns, 18px rows
+  // and a hanging indent for the last call. Measure relative to the editor.
+  const stacked = preview.locator(".patch-code:not(.split)");
+  await page.evaluate(() => document.fonts.ready);
+  const layout = await stacked.evaluate((pane) => {
+    const origin = pane.getBoundingClientRect();
+    const lines = [...pane.querySelectorAll<HTMLElement>(".patch-text")];
+    const changed = [
+      ...pane.querySelectorAll<HTMLElement>('.patch-line:not([data-sign=" "]) .patch-text'),
+    ];
+    const geometry = changed.map((line) => {
+      const rect = line.getBoundingClientRect();
+      return [rect.x - origin.x, rect.y - origin.y, rect.height];
+    });
+    const colors = [".we-keyword", ".we-function", ".we-numeric", ".we-named"].map(
+      (kind) => getComputedStyle(pane.querySelector(kind)!).color,
+    );
+    const words = changed.map((line) =>
+      [...line.querySelectorAll("[data-inline]")].map((span) => span.textContent).join(""),
+    );
+    return { colors, geometry, words, first: lines[0].textContent, last: lines.at(-1)?.textContent };
+  });
+  assert.equal(layout.first, original.split("\n")[0]);
+  assert.equal(layout.last, " ");
+  assert.deepEqual(layout.words, ["10", "20", "", "trim()."]);
+  assert.deepEqual(layout.colors, [
+    "rgb(255, 123, 114)",
+    "rgb(210, 168, 255)",
+    "rgb(181, 206, 168)",
+    "rgb(78, 201, 176)",
+  ]);
+  assert.deepEqual(layout.geometry, [
+    [109, 198, 18],
+    [109, 216, 18],
+    [109, 468, 18],
+    [109, 486, 36],
+  ]);
+  await capture("open-diff");
   await capture("stage-hunks");
   await stage.nth(1).click();
   await page.locator('section[aria-label="Staged Changes"]').waitFor();

@@ -1,4 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type CSSProperties,
+} from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -13,6 +22,7 @@ import {
 import type { GitEntry, GitScope, Repo } from "../../packages/protocol";
 import { hunkId, textHunks } from "../../packages/workspace/git-hunks";
 import { call } from "./api";
+import { stackedCode, withContext, type Run } from "./changes-code";
 import { parsePatch, rangeChanges, type ChangePosition, type Line } from "./changes-patch";
 
 export type Review = {
@@ -44,16 +54,30 @@ type Props = {
   close: () => void;
 };
 
-function Cell({ line, side, control }: { line?: Line; side?: "left" | "right"; control?: LineControl }) {
+function Cell({
+  line,
+  side,
+  control,
+  code,
+  action,
+}: {
+  line?: Line;
+  side?: "left" | "right";
+  control?: LineControl;
+  code?: Run[];
+  action?: ReactNode;
+}) {
   if (!line) return <div className="patch-empty" />;
   const { change } = line;
   const selected = change && control?.selection?.hunks.get(change.hunk)?.has(change.index);
   const label = line.sign === "+" ? "Select added line " + line.next : "Select removed line " + line.old;
+  const indent = side ? 0 : (line.text.match(/^[ \t]+/)?.[0].replaceAll("\t", "  ").length ?? 0);
   return (
     <div className="patch-line" data-sign={line.sign} data-selected={selected}>
-      {control && (
+      {!side && <span className="patch-gutter">{action}</span>}
+      {(control || !side) && (
         <span className="patch-select">
-          {change && (
+          {control && change && (
             <input
               type="checkbox"
               aria-label={label}
@@ -67,9 +91,26 @@ function Cell({ line, side, control }: { line?: Line; side?: "left" | "right"; c
       )}
       {side !== "right" && <span data-number={line.old} />}
       {side !== "left" && <span data-number={line.next} />}
-      <span className="patch-sign" data-number={line.sign} />
-      <span className="patch-text">
-        <span>{line.text || " "}</span>
+      <span className="patch-sign" data-number={line.sign === "-" ? "−" : line.sign} />
+      <span
+        className="patch-text"
+        style={indent ? ({ "--indent": indent + "ch" } as CSSProperties) : undefined}
+      >
+        <span>
+          {code?.map(({ text, kind, changed }, i) =>
+            kind || changed ? (
+              <Fragment key={i}>
+                {text === "(" && <wbr />}
+                <span className={kind ? "we-" + kind : undefined} data-inline={changed || undefined}>
+                  {text}
+                </span>
+              </Fragment>
+            ) : (
+              text
+            ),
+          ) ??
+            (line.text || " ")}
+        </span>
       </span>
     </div>
   );
@@ -83,15 +124,20 @@ function FilePatch({
   dirty,
   pending,
   apply,
-}: Pick<Props, "open" | "dirty"> & HunkControl & { entry: GitEntry; scope: GitScope; split: boolean }) {
+  toolbar,
+}: Pick<Props, "open" | "dirty"> &
+  HunkControl & { entry: GitEntry; scope: GitScope; split: boolean; toolbar?: ReactNode }) {
   const [collapsed, collapse] = useState(false);
   const [patch, setPatch] = useState("");
+  const [context, setContext] = useState<string>();
   const [message, setMessage] = useState(entry.unavailable || "Loading changes…");
   const [limit, setLimit] = useState(2000);
   const [selection, select] = useState<Selection>();
   const root = useRef<HTMLElement>(null);
   const code = useRef<HTMLPreElement>(null);
   const { path, from, unavailable, deleted } = entry;
+  const single = !!toolbar;
+  const showContext = single && scope === "unstaged" && entry.status === "M" && !deleted && !from;
   useEffect(() => {
     if (unavailable) return;
     let active = true;
@@ -100,7 +146,11 @@ function FilePatch({
         if (!event.isIntersecting || !active) return;
         observer.disconnect();
         call("diff", path, scope, from)
-          .then((data) => {
+          .then(async (data) => {
+            if (active && showContext && data.includes("\n@@ ")) {
+              const file = await call("read", path).catch(() => undefined);
+              if (active && file && file.text.length <= 80_000) setContext(file.text);
+            }
             if (!active) return;
             setPatch(data);
             setMessage("No text changes.");
@@ -116,9 +166,24 @@ function FilePatch({
       active = false;
       observer.disconnect();
     };
-  }, [path, scope, from, unavailable]);
-  const { rows, added, removed, metadata } = useMemo(() => parsePatch(patch, split), [patch, split]);
+  }, [path, scope, from, unavailable, showContext]);
   const parts = useMemo(() => textHunks(entry, patch), [entry, patch]);
+  const { rows, added, removed, metadata } = useMemo(() => {
+    const parsed = parsePatch(patch, split);
+    if (!split && parts && context !== undefined)
+      parsed.rows = withContext(parsed.rows, context) ?? parsed.rows;
+    return parsed;
+  }, [patch, split, context, !!parts]);
+  const visible = useMemo(() => rows.slice(0, limit), [rows, limit]);
+  const digits = useMemo(
+    () =>
+      String(visible.reduce((n, row) => Math.max(n, row.left?.old ?? 0, row.left?.next ?? 0), 0)).length,
+    [visible],
+  );
+  const codeByLine = useMemo(
+    () => (split ? undefined : stackedCode(visible, path)),
+    [visible, path, split],
+  );
   // One native scrollbar pans both text columns. Gutters and hunk actions
   // stay put, even if only one side of the comparison contains a long line.
   useLayoutEffect(() => {
@@ -161,15 +226,36 @@ function FilePatch({
     select(count ? { anchor: point, hunks, count } : undefined);
   }
   const control = apply && parts ? { selection, disabled, toggle } : undefined;
+  function hunkButton(index?: number) {
+    if (!apply || !parts || index === undefined || !parts.hunks[index]) return;
+    return (
+      <button
+        aria-label={action}
+        disabled={disabled || !!selection}
+        title={
+          dirty(path)
+            ? "Save edits before changing this hunk."
+            : selection
+              ? "Clear the selection to change a whole hunk."
+              : action
+        }
+        onClick={() => apply(path, parts, index)}
+      >
+        {staged ? <Minus /> : <Plus />}
+        <span>{action}</span>
+      </button>
+    );
+  }
   const first = rows.find((row) => row.left?.sign === "+" || row.right?.sign === "+");
   return (
-    <article ref={root} className="patch-file">
+    <article ref={root} className={"patch-file" + (single ? " patch-single" : "")}>
       <div className="row patch-file-title">
         <button className="fill" aria-expanded={!collapsed} onClick={() => collapse(!collapsed)}>
           {collapsed ? <ChevronRight /> : <ChevronDown />}
           <span className="clip" title={path}>
             {from && from + " → "}
             {path}
+            {single && (staged ? " (Index)" : " (Working Tree)")}
           </span>
           {rows.length > 0 && (
             <>
@@ -198,6 +284,7 @@ function FilePatch({
             </button>
           </div>
         )}
+        {toolbar}
       </div>
       {!collapsed && (
         <>
@@ -207,33 +294,32 @@ function FilePatch({
           ) : (
             <pre
               ref={code}
+              style={
+                digits > 2 && !split ? ({ "--number-width": digits + "ch" } as CSSProperties) : undefined
+              }
               tabIndex={split ? 0 : undefined}
               className={"patch-code" + (split ? " split" : "") + (control ? " selectable" : "")}
             >
-              {rows.slice(0, limit).map(({ left, right, hunk, hunkIndex }, i) =>
+              {visible.map(({ left, right, hunk, hunkIndex }, i) =>
                 hunk ? (
                   <div className="patch-hunk row" key={i}>
                     <span className="fill">{hunk}</span>
-                    {apply && parts && hunkIndex !== undefined && parts.hunks[hunkIndex] && (
-                      <button
-                        disabled={disabled || !!selection}
-                        title={
-                          dirty(path)
-                            ? "Save edits before changing this hunk."
-                            : selection
-                              ? "Clear the selection to change a whole hunk."
-                              : action
-                        }
-                        onClick={() => apply(path, parts, hunkIndex)}
-                      >
-                        {staged ? <Minus /> : <Plus />}
-                        {action}
-                      </button>
-                    )}
+                    {hunkButton(hunkIndex)}
                   </div>
                 ) : (
-                  <div className="patch-row" key={i}>
-                    <Cell line={left} control={control} side={split ? "left" : undefined} />
+                  <div
+                    className="patch-row"
+                    key={i}
+                    tabIndex={split ? undefined : -1}
+                    data-first-edit={(!split && first?.left === left) || undefined}
+                  >
+                    <Cell
+                      line={left}
+                      control={control}
+                      side={split ? "left" : undefined}
+                      code={left && codeByLine?.get(left)}
+                      action={hunkButton(hunkIndex)}
+                    />
                     {split && <Cell line={right} control={control} side="right" />}
                   </div>
                 ),
@@ -292,6 +378,19 @@ export function ChangesDiff({ review, repo, revision, open, dirty, close }: Prop
   };
   const files = repo.checkout?.[scope].filter((f) => !path || f.path === path) ?? [];
   const title = scope === "staged" ? "Staged Changes" : "Working Tree";
+  const toolbar = (
+    <>
+      <button aria-pressed={!split} title="Stacked diff view" onClick={() => setSplit(false)}>
+        <Rows2 />
+      </button>
+      <button aria-pressed={split} title="Split diff view" onClick={() => setSplit(true)}>
+        <Columns2 />
+      </button>
+      <button title="Close diff" onClick={close}>
+        <X />
+      </button>
+    </>
+  );
   return (
     <div
       className="changes-preview"
@@ -301,25 +400,20 @@ export function ChangesDiff({ review, repo, revision, open, dirty, close }: Prop
         if (e.key === "Escape") close();
       }}
     >
-      <div className="row patch-title">
-        <FileDiff />
-        <strong className="clip fill">{title}</strong>
-        <button aria-pressed={!split} title="Stacked diff view" onClick={() => setSplit(false)}>
-          <Rows2 />
-        </button>
-        <button aria-pressed={split} title="Split diff view" onClick={() => setSplit(true)}>
-          <Columns2 />
-        </button>
-        <button title="Close diff" onClick={close}>
-          <X />
-        </button>
-      </div>
+      {(!path || !files.length) && (
+        <div className="row patch-title">
+          <FileDiff />
+          <strong className="clip fill">{title}</strong>
+          {toolbar}
+        </div>
+      )}
       <div className="scroll fill" key={JSON.stringify(review)}>
         {!files.length && <p className="muted">No remaining changes in this comparison.</p>}
         {files.map((entry) => (
           <FilePatch
             key={JSON.stringify([revision, repo.checkout?.revision, entry.path])}
             {...{ entry, scope, split, open, dirty, pending }}
+            toolbar={path ? toolbar : undefined}
             apply={checkout?.readOnly ? undefined : apply}
           />
         ))}
