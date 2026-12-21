@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from "react";
-import { Check, Ellipsis, Layers, Plus } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, ChevronRight, Ellipsis, Layers, Plus } from "lucide-react";
+import { defaults, type Preferences } from "../../../packages/preferences";
 import type { Info, RecentProject, Thread } from "../../../packages/protocol";
 import { call } from "../api";
 import type { Action } from "./commands";
@@ -48,17 +49,77 @@ export function ProjectIcon({ name, size = 16 }: { name: string; size?: number }
   );
 }
 
+type PickerPreferences = Pick<Preferences, "projectOrder" | "projectGrouping">;
+type Project = RecentProject & { createdAt?: number; updatedAt?: number };
+
+// W Code's sortedProjects falls back to the earliest thread and latest user turn.
+function currentProject(info: Info, threads: Thread[]): Project {
+  let createdAt = Infinity,
+    updatedAt = 0,
+    count = 0;
+  for (const thread of threads) {
+    if (!thread.settled && !thread.archivedAt) count++;
+    createdAt = Math.min(createdAt, thread.createdAt ?? thread.updated);
+    const sent = thread.messages.findLast((message) => message.role === "user");
+    updatedAt = Math.max(updatedAt, sent?.createdAt ?? thread.updated);
+  }
+  return { root: info.root, name: info.name, count, createdAt, updatedAt };
+}
+
+function readOrder(): string[] {
+  try {
+    const order = JSON.parse(sessionStorage.getItem("wc.projectOrder") ?? "[]");
+    if (Array.isArray(order) && order.every((value) => typeof value === "string")) return order;
+  } catch {
+    /* A missing or unreadable local order falls back to host order. */
+  }
+  return [];
+}
+
+function orderedProjects(
+  projects: Project[],
+  order: PickerPreferences["projectOrder"],
+  manual: string[],
+) {
+  const rank = (project: Project) => {
+    if (order === "manual") {
+      const index = manual.indexOf(project.root);
+      return index < 0 ? manual.length : index;
+    }
+    const time = order === "created_at" ? project.createdAt : project.updatedAt;
+    return time !== undefined && Number.isFinite(time) ? -time : 0;
+  };
+  // Sorting is stable, so older hosts without timestamps keep their recency order.
+  return projects.sort((a, b) => rank(a) - rank(b));
+}
+
 type ProjectProps = {
   info: Info;
+  preferences?: PickerPreferences;
   threads: Thread[];
   create: () => void;
   explore: () => void;
   show: (dialog: { title: string; items: Action[] }) => void;
   report: (error: unknown) => void;
 };
-export function useProjects({ info, threads, create, explore, show, report }: ProjectProps) {
+export function useProjects({
+  info,
+  preferences,
+  threads,
+  create,
+  explore,
+  show,
+  report,
+}: ProjectProps) {
   const picker = useRef<HTMLDivElement>(null);
   const [recents, setRecents] = useState<RecentProject[]>([]);
+  const [sidebar, setSidebar] = useState<PickerPreferences>(() => ({
+    projectOrder: info.preferences?.device.projectOrder ?? defaults.projectOrder,
+    projectGrouping: info.preferences?.device.projectGrouping ?? defaults.projectGrouping,
+  }));
+  const { projectOrder, projectGrouping } = preferences ?? sidebar;
+  const [manual, setManual] = useState(readOrder);
+  const [related, setRelated] = useState<string[]>([]);
   const [scoped, scope] = useState(false);
   useEffect(() => {
     if (!info.desktop) return;
@@ -79,9 +140,52 @@ export function useProjects({ info, threads, create, explore, show, report }: Pr
     window.addEventListener("wc:new-thread", create);
     return () => window.removeEventListener("wc:new-thread", create);
   }, [create]);
-  const current = { root: info.root, name: info.name, count: threads.filter((t) => !t.settled).length };
-  const projects = [current, ...recents];
-  const chooseProject = () => picker.current?.togglePopover();
+  const recentRoots = useMemo(
+    () =>
+      recents
+        .map((row) => row.root)
+        .sort()
+        .join("\0"),
+    [recents],
+  );
+  // A shared name is not proof of repository identity. Use the host's Git
+  // checkout list, and leave unrelated roots and non-repositories separate.
+  useEffect(() => {
+    if (!projectGrouping || !info.worktrees || !recentRoots) return;
+    let active = true;
+    call("worktrees")
+      .then(({ trees }) => {
+        if (active) setRelated(trees.filter((t) => !t.current && !t.unavailable).map((t) => t.path));
+      })
+      .catch(() => {
+        if (active) setRelated([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [info.worktrees, projectGrouping, recentRoots]);
+  const current = useMemo(() => currentProject(info, threads), [info.root, info.name, threads]);
+  const projects = orderedProjects([current, ...recents], projectOrder, manual);
+  const siblings = projectGrouping ? projects.filter((p) => related.includes(p.root)) : [];
+  const rows = [...new Set(projects.map((p) => (siblings.includes(p) ? current : p)))];
+  const chooseProject = (options?: PickerPreferences) => {
+    if (options) setSidebar(options);
+    picker.current?.togglePopover();
+  };
+  function move(project: Project, delta: number) {
+    const roots = rows.map((row) => row.root);
+    const index = roots.indexOf(project.root);
+    if (index < 0 || !roots[index + delta]) return;
+    roots.splice(index, 1);
+    roots.splice(index + delta, 0, project.root);
+    roots.splice(roots.indexOf(current.root) + 1, 0, ...siblings.map((s) => s.root));
+    setManual(roots);
+    try {
+      sessionStorage.setItem("wc.projectOrder", JSON.stringify(roots));
+    } catch (error) {
+      report(error);
+    }
+  }
   const add = info.desktop ? () => call("open", "workspace").catch(report) : undefined;
   function open(project: RecentProject, newThread = false) {
     picker.current?.hidePopover();
@@ -109,11 +213,31 @@ export function useProjects({ info, threads, create, explore, show, report }: Pr
       ]),
     });
   }
-  return { picker, projects, current, scoped, scope, chooseProject, open, add, options, newThreadIn };
+  return {
+    picker,
+    projects,
+    rows,
+    siblings,
+    move: projectOrder === "manual" ? move : undefined,
+    current,
+    scoped,
+    scope,
+    chooseProject,
+    open,
+    add,
+    options,
+    newThreadIn,
+  };
 }
 
 export type Projects = ReturnType<typeof useProjects>;
 export function ProjectPicker({ projects: p, width }: { projects: Projects; width: number }) {
+  const [expanded, setExpanded] = useState(false);
+  const [dragging, drag] = useState<string>();
+  const [target, over] = useState<string>();
+  const displayed = p.rows.flatMap((row) =>
+    row === p.current && expanded ? [row, ...p.siblings] : [row],
+  );
   return (
     <div
       ref={p.picker}
@@ -125,7 +249,8 @@ export function ProjectPicker({ projects: p, width }: { projects: Projects; widt
       style={{ width }}
       onToggle={(event) => {
         const node = event.currentTarget;
-        if (node.matches(":popover-open")) node.querySelector("button")?.focus();
+        if (node.matches(":popover-open")) node.querySelector<HTMLButtonElement>(".wc-pick")?.focus();
+        else setExpanded(false);
       }}
       onKeyDown={(event) => {
         const vertical = event.key === "ArrowUp" || event.key === "ArrowDown";
@@ -145,19 +270,75 @@ export function ProjectPicker({ projects: p, width }: { projects: Projects; widt
       }}
     >
       <div className="scroll">
-        {p.projects.map((project) => {
+        {displayed.map((project) => {
           const current = project.root === p.current.root;
+          const group = current && p.siblings.length > 0;
+          const count =
+            group && !expanded
+              ? p.siblings.reduce((total, row) => total + row.count, project.count)
+              : project.count;
+          const index = p.rows.indexOf(project);
           return (
-            <div className="row wc-choice" key={project.root}>
+            <div
+              className="row wc-choice"
+              key={project.root}
+              data-nested={index < 0 || undefined}
+              data-drop={target === project.root || undefined}
+              onDragOver={(event) => {
+                if (!dragging || index < 0 || !p.move) return;
+                event.preventDefault();
+                over(project.root);
+              }}
+              onDrop={(event) => {
+                const from = p.rows.findIndex((row) => row.root === dragging);
+                if (from < 0 || index < 0 || !p.move) return;
+                event.preventDefault();
+                p.move(p.rows[from], index - from);
+                drag(undefined);
+                over(undefined);
+              }}
+            >
+              {group && (
+                <button
+                  aria-label="Project worktrees"
+                  aria-expanded={expanded}
+                  onClick={() => setExpanded(!expanded)}
+                >
+                  {expanded ? <ChevronDown /> : <ChevronRight />}
+                </button>
+              )}
               <button
                 className="wc-pick fill"
                 title={project.root}
+                draggable={!!p.move && index >= 0}
+                aria-keyshortcuts={p.move && index >= 0 ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
+                onDragStart={(event) => {
+                  event.dataTransfer.effectAllowed = "move";
+                  event.dataTransfer.setData("text/plain", project.name);
+                  drag(project.root);
+                }}
+                onDragEnd={() => {
+                  drag(undefined);
+                  over(undefined);
+                }}
+                onKeyDown={(event) => {
+                  if (
+                    event.altKey &&
+                    p.move &&
+                    index >= 0 &&
+                    ["ArrowUp", "ArrowDown"].includes(event.key)
+                  ) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    p.move(project, event.key === "ArrowUp" ? -1 : 1);
+                  }
+                }}
                 aria-pressed={current ? p.scoped : undefined}
                 onClick={() => (current ? p.scope(!p.scoped) : p.open(project))}
               >
                 <ProjectIcon name={project.name} />
                 <span className="clip">{project.name}</span>
-                <small>{project.count}</small>
+                <small>{count}</small>
                 <Check />
               </button>
               <button

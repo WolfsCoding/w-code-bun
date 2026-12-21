@@ -153,6 +153,16 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
 .wc-choice:hover {
   background: var(--hover);
 }
+.wc-choice[data-nested] {
+  margin-left: 24px;
+}
+.wc-choice[data-drop] {
+  outline: 1px solid var(--blue);
+  outline-offset: -1px;
+}
+.wc-pick[draggable="true"] {
+  cursor: grab;
+}
 .wc-projects .wc-pick {
   justify-content: flex-start;
   color: var(--fg);
