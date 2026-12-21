@@ -16,7 +16,6 @@ import type { ToolStep } from "../../../packages/agents";
 import {
   commandFailure,
   commandText,
-  isCommand,
   isPreparation,
   isUserStop,
   liveActivity,
@@ -125,7 +124,7 @@ function WorkIcon({ name }: { name: keyof typeof workIcons }) {
 
 function Step({ step, live }: { step: ToolStep; live: boolean }) {
   const details = stepDetails(step);
-  const command = isCommand(step);
+  const command = ["Command", "Bash", "PowerShell"].includes(step.name) && !isPreparation(step);
   const failed = step.status === "failed";
   const display = command ? commandText(step.detail ?? "") : "";
   const label = command ? (
@@ -134,10 +133,10 @@ function Step({ step, live }: { step: ToolStep; live: boolean }) {
       {failed && <span className="chat-command-status">{commandFailure(step.exitCode)}</span>}
       <span className="clip fill">{live ? runningCommand(display) : display || step.name}</span>
     </>
-  ) : failed ? (
+  ) : failed || (live && !isPreparation(step)) ? (
     <>
-      <WorkIcon name="failed" />
-      <span>Failed</span>
+      <WorkIcon name={failed ? "failed" : "tool"} />
+      <span>{failed ? "Failed" : "Using"}</span>
       <span className="clip fill">{[step.name, step.detail].filter(Boolean).join(" ")}</span>
     </>
   ) : (
@@ -176,13 +175,13 @@ function Step({ step, live }: { step: ToolStep; live: boolean }) {
 function Work({
   message,
   busy,
-  current,
+  liveIds,
   fold,
   stop,
 }: {
   message: Message;
   busy?: string;
-  current?: ToolStep;
+  liveIds: ReadonlySet<string>;
   fold: boolean;
   stop?: ReactNode;
 }) {
@@ -192,7 +191,7 @@ function Work({
     steps?.length || stop ? (
       <div className="chat-work-list">
         {steps?.map((step) => (
-          <Step key={step.id} step={step} live={step === current} />
+          <Step key={step.id} step={step} live={liveIds.has(step.id)} />
         ))}
         {stop}
       </div>
@@ -261,12 +260,12 @@ const Row = memo(function Row({
   const stopped = terminal && isUserStop(terminal);
   const notice = terminal && errorRow(terminal, index + 1);
   const user = m.role === "user";
-  const { current, thinking } = liveActivity(m.steps, busy);
+  const { liveIds, thinking } = liveActivity(m.steps, busy);
   const stepsOnly = !busy && !m.text && m.steps?.length && !changes.size;
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (
     <article className={user ? "chat-user" : stepsOnly ? "chat-agent chat-steps-only" : "chat-agent"}>
-      {!user && <Work message={m} busy={busy} current={current} fold={fold} stop={stopped && notice} />}
+      {!user && <Work message={m} busy={busy} liveIds={liveIds} fold={fold} stop={stopped && notice} />}
       {!stopped && notice}
       {user ? (
         <div className="chat-bubble">

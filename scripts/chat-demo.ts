@@ -32,10 +32,11 @@ const failCommand = "Simulate failure during a command";
 const assertion = "Fixture assertion failed";
 const stopLikeError = "Report a provider error that looks like a stop";
 const unfinishedTool = "Summarize without a final tool event";
+const parallelTools = "Check the project and read both search files in parallel";
 const queryPrompt = "What happens when the query is empty?";
 const queryReply =
   "An empty query returns the first ten projects in their original order. You can change that with the `limit` option.";
-let commandScenario: "empty" | "partial" | "completion" = "empty";
+let commandScenario: "empty" | "partial" | "completion" | "read" = "empty";
 const firstReply =
   "I updated `searchProjects` in `src/search.ts`. It trims the query and checks both project names and tags, ignoring case.\n\nFor example, searching for `MAPS` now finds Atlas through its `maps` tag.";
 let finish = () => {};
@@ -58,25 +59,34 @@ const options: HostOptions = {
       return;
     }
     if (prompt.endsWith(stopCommand) || prompt.endsWith(failCommand)) {
-      if (commandScenario === "completion" && prompt.endsWith(failCommand)) {
+      const fail = prompt.endsWith(failCommand);
+      if (commandScenario === "read" || (commandScenario === "completion" && fail)) {
         const tools = new Map();
         const read = {
           type: "tool_use",
-          id: "failed-test",
+          id: fail ? "failed-test" : "running-test",
           name: "Read",
-          input: { file_path: "notes.md" },
+          input: { file_path: fail ? "notes.md" : "test.ts" },
         };
         emit({ type: "tool", value: claudeStep(read, tools)! });
-        await Bun.sleep(850);
+        await Bun.sleep(fail ? 850 : 2000);
         emit({
           type: "tool",
           value: claudeStep(
-            { type: "tool_result", tool_use_id: read.id, is_error: true, content: assertion },
+            {
+              type: "tool_result",
+              tool_use_id: read.id,
+              is_error: fail,
+              content: fail ? assertion : "Fixture complete",
+            },
             tools,
           )!,
         });
-        await Bun.sleep(250);
-        throw Error(assertion);
+        await Bun.sleep(fail ? 250 : 5000);
+        if (fail) throw Error(assertion);
+        emit({ type: "text", value: "All checks passed." });
+        await pause();
+        return;
       }
       const command = { type: "command_execution", id: "fixture-test", command: "bun test" };
       emit({ type: "tool", value: codexStep(command, false)! });
@@ -119,7 +129,22 @@ const options: HostOptions = {
     }
     emit({ type: "session", value: "test-session" });
     emit({ type: "status", value: "running" });
-    if (prompt.endsWith(unfinishedTool)) {
+    if (prompt.endsWith(parallelTools)) {
+      const tools = [
+        { id: "test", name: "Command", detail: "bun test" },
+        { id: "status", name: "Command", detail: "git status" },
+        { id: "search", name: "Read", detail: "src/search.ts" },
+        { id: "project", name: "Read", detail: "src/project.ts" },
+      ];
+      for (const tool of tools) emit({ type: "tool", value: { ...tool, status: "running" } });
+      await pause();
+      for (const tool of [tools[0], tools[2]])
+        emit({ type: "tool", value: { ...tool, status: "completed" } });
+      await pause();
+      for (const tool of [tools[1], tools[3]])
+        emit({ type: "tool", value: { ...tool, status: "completed" } });
+      emit({ type: "text", value: "Both checks and both reads finished." });
+    } else if (prompt.endsWith(unfinishedTool)) {
       emit({
         type: "tool",
         value: { id: "run", name: "Command", detail: "bun test", status: "running" },
@@ -970,8 +995,8 @@ try {
   await input.press("Enter");
   const liveCommand = running.getByText("Running bun", { exact: true });
   await liveCommand.waitFor();
-  const commandResult = running.locator(".chat-step pre").filter({ hasText: "Fixture complete" });
-  await commandResult.waitFor({ state: "attached" });
+  const toolResult = running.locator(".chat-step pre").filter({ hasText: "Fixture complete" });
+  await toolResult.waitFor({ state: "attached" });
   await liveCommand.waitFor();
   assert.equal(await thinking.count(), 0);
   await timer.filter({ hasText: /^Working for 4s$/ }).waitFor();
@@ -1010,6 +1035,84 @@ try {
   assert.equal(toolReplay[2].steps?.[0].exitCode, undefined);
   await failedRead.click();
   await running.locator(".chat-step pre").filter({ hasText: assertion }).waitFor();
+
+  await page.keyboard.press("Control+n");
+  await withholdSnapshotsAfterDraft(parallelTools);
+  await input.press("Enter");
+  const operations = running.locator(".chat-step > summary");
+  const searchRead = operations.filter({ hasText: "src/search.ts" });
+  const projectRead = operations.filter({ hasText: "src/project.ts" });
+  const gitRunning = operations.getByText("Running git", { exact: true });
+  await projectRead.getByText("Using", { exact: true }).waitFor();
+  await searchRead.getByText("Using", { exact: true }).waitFor();
+  await liveCommand.waitFor();
+  await gitRunning.waitFor();
+  assert.equal(await thinking.count(), 0);
+  await capture("parallel-running");
+  finish();
+  await operations.getByText("bun test", { exact: true }).waitFor();
+  await searchRead.getByText("Using", { exact: true }).waitFor({ state: "detached" });
+  assert(await searchRead.isVisible());
+  assert(await projectRead.getByText("Using", { exact: true }).isVisible());
+  assert(await gitRunning.isVisible());
+  assert.equal(await liveCommand.count(), 0);
+  assert.equal(await thinking.count(), 0);
+  await capture("parallel-partial");
+  finish();
+  async function checkFinishedTools() {
+    await running.getByText("Both checks and both reads finished.").waitFor();
+    await running.locator(".chat-work > summary").click();
+    await operations.getByText("bun test", { exact: true }).waitFor();
+    await operations.getByText("git status", { exact: true }).waitFor();
+    assert(await searchRead.isVisible());
+    assert(await projectRead.isVisible());
+    assert.equal(await operations.locator(".spin").count(), 0);
+    assert.equal(await operations.getByText(/^Running |^Using$/).count(), 0);
+    assert.equal(await timer.count(), 0);
+    assert.equal(await thinking.count(), 0);
+  }
+  await checkFinishedTools();
+  const parallelCalls = calls.length;
+  const parallelReplay = assistantReplies(await restart());
+  await checkFinishedTools();
+  assert.equal(calls.length, parallelCalls);
+  assert.deepEqual(
+    parallelReplay[0].steps
+      ?.filter((s) => s.name !== "Preparing workspace")
+      .map((s) => [s.id, s.status]),
+    ["test", "status", "search", "project"].map((id) => [id, "completed"]),
+  );
+  await capture("parallel-replay");
+
+  commandScenario = "read";
+  await page.keyboard.press("Control+n");
+  await withholdSnapshotsAfterDraft(firstPrompt);
+  await input.press("Enter");
+  await chat.locator(".chat-agent .chat-meta").waitFor();
+  await input.fill(stopCommand);
+  await input.press("Enter");
+  const liveRead = operations.filter({ hasText: "Read test.ts" });
+  await liveRead.getByText("Using", { exact: true }).waitFor();
+  await capture("read-running");
+  await toolResult.waitFor({ state: "attached" });
+  await timer.filter({ hasText: /^Working for 4s$/ }).waitFor();
+  assert.deepEqual(await liveRead.locator("span").allTextContents(), ["Using", "Read test.ts"]);
+  assert.equal(await thinking.count(), 0);
+  assert.equal(await running.locator(".answer").count(), 0);
+  await capture("read-completed");
+  await running.getByText("All checks passed.").waitFor({ timeout: 8000 });
+  assert.equal(await operations.getByText("Using", { exact: true }).count(), 0);
+  assert.equal(await thinking.count(), 0);
+  finish();
+  await checkOlderReply(running);
+  const readCalls = calls.length;
+  const readReplay = assistantReplies(await restart());
+  await checkOlderReply(running);
+  assert.equal(calls.length, readCalls);
+  assert.equal(readReplay[1].steps?.[0].status, "completed");
+  await running.locator(".chat-work > summary").click();
+  await operations.getByText("test.ts", { exact: true }).waitFor();
+  assert.equal(await operations.getByText("Using", { exact: true }).count(), 0);
   assert.deepEqual(errors, []);
   console.log(
     "Chat demo passed. Verified W Midnight styles, mentions, attachments, restore, plan, stream, queue, stop, model, approval, user input, changes, fork, command activity and journal replay.",

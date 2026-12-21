@@ -28,21 +28,19 @@ export function commandFailure(exitCode?: number) {
   return Number.isSafeInteger(exitCode) && exitCode ? "Exit " + exitCode : "Failed";
 }
 
-export function isCommand(step: ToolStep) {
-  return ["Command", "Bash", "PowerShell"].includes(step.name) && !isPreparation(step);
-}
-
-// wc-threads keeps the latest command live during the wait for the next item.
-// The provider result stays completed in the details and journal.
+// Each concurrent tool stays live until its own result arrives. When all tools
+// settle, keep the last provider tool live while waiting for the next item.
 export function liveActivity(steps: ToolStep[] | undefined, busy?: string) {
+  const liveIds = new Set<string>();
   if (!busy || busy === "Needs approval" || busy === "Waiting for input")
-    return { current: undefined, thinking: false };
+    return { liveIds, thinking: false };
+  for (const step of steps ?? []) {
+    if (step.status === "running") liveIds.add(step.id);
+  }
   const last = steps?.at(-1);
-  const running = steps?.findLast((step) => step.status === "running");
-  const current =
-    running ??
-    (busy === "Working…" && last?.status === "completed" && isCommand(last) ? last : undefined);
-  return { current, thinking: !current && busy !== "Streaming…" };
+  if (!liveIds.size && busy === "Working…" && last?.status === "completed" && !isPreparation(last))
+    liveIds.add(last.id);
+  return { liveIds, thinking: !liveIds.size && busy !== "Streaming…" };
 }
 
 // wc-threads applies interruption state only to the group after the last user prompt.

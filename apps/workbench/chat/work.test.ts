@@ -32,12 +32,11 @@ test("command labels use the reported program, command and exit status", () => {
 test("the last completed command stays live only during the tool wait", () => {
   const command = { id: "c", name: "Command", status: "completed", exitCode: 0 } as const;
   const pending = { id: "r", name: "Read", status: "running" } as const;
-  const idle = { current: undefined, thinking: true };
-  const quiet = { current: undefined, thinking: false };
+  const idle = { liveIds: new Set<string>(), thinking: true };
+  const quiet = { liveIds: new Set<string>(), thinking: false };
   const working = "Working…";
-  expect(liveActivity([command], working)).toEqual({ current: command, thinking: false });
-  expect(liveActivity([pending, command], working).current).toBe(pending);
-  expect(liveActivity([command, { ...pending, status: "completed" }], working)).toEqual(idle);
+  expect(liveActivity([command], working)).toEqual({ liveIds: new Set(["c"]), thinking: false });
+  expect(liveActivity([pending, command], working).liveIds).toEqual(new Set(["r"]));
   expect(liveActivity([{ ...command, status: "failed", exitCode: 1 }], working)).toEqual(idle);
   expect(liveActivity([{ ...command, id: "workspace-preparation:1" }], working)).toEqual(idle);
   expect(liveActivity([command], "Thinking")).toEqual(idle);
@@ -45,6 +44,38 @@ test("the last completed command stays live only during the tool wait", () => {
   for (const busy of ["Needs approval", "Waiting for input", undefined]) {
     expect(liveActivity([command], busy)).toEqual(quiet);
     expect(liveActivity([pending], busy)).toEqual(quiet);
+  }
+});
+
+test("a completed read remains live during the wait but host preparation does not", () => {
+  const read = { id: "r", name: "Read", detail: "test.ts", status: "completed" } as const;
+  const prep = {
+    id: "workspace-preparation:123",
+    name: "Preparing workspace",
+    status: "completed",
+  } as const;
+  expect(liveActivity([prep], "Working…")).toEqual({ liveIds: new Set<string>(), thinking: true });
+  expect(liveActivity([prep, read], "Working…")).toEqual({ liveIds: new Set(["r"]), thinking: false });
+  for (const busy of ["Streaming…", "Needs approval", "Waiting for input", undefined]) {
+    expect(liveActivity([prep, read], busy)).toEqual({ liveIds: new Set<string>(), thinking: false });
+  }
+});
+
+test("overlapping tools settle independently and pause for user requests", () => {
+  const command = { id: "test", name: "Command", status: "running" } as const;
+  const read = { id: "notes", name: "Read", status: "running" } as const;
+  const both = [command, read];
+  for (const busy of ["Working…", "Streaming…", "Thinking"]) {
+    expect(liveActivity(both, busy)).toEqual({ liveIds: new Set(["test", "notes"]), thinking: false });
+    expect(liveActivity([{ ...command, status: "completed" }, read], busy).liveIds).toEqual(
+      new Set(["notes"]),
+    );
+    expect(liveActivity([command, { ...read, status: "failed" }], busy).liveIds).toEqual(
+      new Set(["test"]),
+    );
+  }
+  for (const busy of ["Needs approval", "Waiting for input", undefined]) {
+    expect(liveActivity(both, busy)).toEqual({ liveIds: new Set(), thinking: false });
   }
 });
 
