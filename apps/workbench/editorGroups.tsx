@@ -1,6 +1,6 @@
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Columns2, Ellipsis, Pin, PinOff, Save, X } from "lucide-react";
-import { Editor } from "../../packages/editor";
+import { Editor, FindSession } from "../../packages/editor";
 import { groupsOf, type GroupAction, type EditorGroup } from "../../packages/editor/groups";
 import type { Thread, State, Repo } from "../../packages/protocol";
 import { FileIcon } from "./panels";
@@ -41,6 +41,8 @@ function Group({
   review,
 }: Props & { group: EditorGroup; focused: boolean }) {
   const { id, active, tabs, pinned } = group;
+  // Loading an uncached tab temporarily unmounts Editor, but Find belongs to the group.
+  const findSession = useMemo(() => new FindSession(), [thread.id, id]);
   const input = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const wasFocused = useRef(focused);
@@ -199,6 +201,7 @@ function Group({
             value={file.text}
             active={focused}
             viewId={thread.id + "/" + id}
+            findSession={findSession}
             initialView={Object.hasOwn(group.views, active) ? group.views[active] : undefined}
             onViewChange={(view) => dispatch({ type: "view", view, id, path: active })}
             onChange={(text) => edit(text, active)}

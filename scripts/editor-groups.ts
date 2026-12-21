@@ -122,9 +122,57 @@ try {
   assert.equal((await first.boundingBox())!.width, width);
   assert(await second.evaluate((n) => document.activeElement === n));
   await title("Unpin project.ts").waitFor();
-  await title("src/project.ts").click();
-  await first.waitFor();
+  // Hold a cold read until the original editor is actually gone. A cached
+  // tab switch alone does not exercise the group's Find session lifetime.
+  const groups = page.getByRole("region", { name: "Editor group", exact: true });
+  const groupFind = (i: number) => groups.nth(i).getByRole("textbox", { name: "Find", exact: true });
+  await first.focus();
+  await press("Control+f");
+  await groupFind(0).fill("Project");
+  const loading = Promise.withResolvers<void>();
+  await page.route("**/api/read", async (route) => {
+    if (route.request().postDataJSON()[0] === "src/project.ts") await loading.promise;
+    await route.continue();
+  });
+  try {
+    await title("src/project.ts").click();
+    await groups.first().getByText("Opening file…").waitFor();
+    assert.equal(await inputs.count(), 1);
+  } finally {
+    loading.resolve();
+  }
   await page.getByRole("textbox", { name: /Code editor.*project.ts/ }).waitFor();
+  await page.unroute("**/api/read");
+  assert.equal(await groupFind(0).inputValue(), "Project");
+  assert.equal(await groupFind(1).count(), 0);
+  await second.focus();
+  await press("Control+f");
+  await groupFind(1).fill("query");
+  await capture("split-find");
+  await groups.first().getByTitle("src/search.ts", { exact: true }).click();
+  assert.equal(await groupFind(0).inputValue(), "Project");
+  assert.equal(await groupFind(1).inputValue(), "query");
+  await groupFind(0).press("Escape");
+  await title("src/project.ts").click();
+  await page.getByRole("textbox", { name: /Code editor.*project.ts/ }).waitFor();
+  assert.equal(await groupFind(0).count(), 0);
+  await first.focus();
+  await press("Control+Home");
+  await press("F3");
+  assert.equal(await groupFind(0).inputValue(), "Project");
+  assert(await first.evaluate((n) => document.activeElement === n));
+  const projectStart = (await first.inputValue()).indexOf("Project");
+  assert(projectStart >= 0);
+  assert.deepEqual((await view(0)).slice(0, 2), [projectStart, projectStart + "Project".length]);
+  await press("Escape");
+  await groupFind(1).press("Escape");
+  await second.focus();
+  await press("Control+End");
+  await press("Shift+F3");
+  assert.equal(await groupFind(1).inputValue(), "query");
+  const queryStart = baselineText.lastIndexOf("query");
+  assert.deepEqual((await view(1)).slice(0, 2), [queryStart, queryStart + "query".length]);
+  await press("Escape");
   assert((await second.inputValue()).includes("searchProjects"));
   await capture("split");
   await title("More Editor Actions").first().click();
@@ -145,9 +193,23 @@ try {
   await first.focus();
   await press("Control+z");
   assert(!(await first.inputValue()).includes("shared draft"));
+  // Forking reuses group IDs and buffers, but never the parent's Find session.
+  await press("Control+f");
+  await find.fill("parent-only");
+  await title("Fork thread with context").click();
+  await page
+    .locator(".chat-head")
+    .getByText(/Fork · Improve project search/)
+    .waitFor();
+  await first.waitFor();
+  assert.equal(await find.count(), 0);
+  await first.focus();
+  await press("Control+Home");
+  await press("F3");
+  assert.equal(await find.inputValue(), "export");
   assert.deepEqual(failures, []);
   console.log(
-    "Editor groups passed: pins, shared text, undo, independent views, split resize, thread switch, reload, focus and join.",
+    "Editor groups passed: pins, shared text, undo, independent views, split resize, reload, focus, join, cold tab Find, F3, Shift+F3 and fork isolation.",
   );
 } finally {
   await browser.close();
