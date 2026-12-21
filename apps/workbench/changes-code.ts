@@ -5,7 +5,7 @@ import { lineChanges } from "./lineChanges";
 
 // Only expand a working-tree preview when the displayed Git postimage matches
 // the file. The patch and its change ordinals remain the sole action targets.
-export function withContext(rows: Row[], text: string): Row[] | undefined {
+export function withContext(rows: Row[], text: string, split = false): Row[] | undefined {
   if (!rows.length || text.length > 80_000) return;
   const lines = text.split(/\r?\n/);
   if (lines.length > 501) return;
@@ -15,7 +15,8 @@ export function withContext(rows: Row[], text: string): Row[] | undefined {
     action: number | undefined;
   function fill(end: number) {
     while (next < end) {
-      result.push({ left: { sign: " ", text: lines[next - 1], old: old++, next: next++ } });
+      const line = { sign: " ", text: lines[next - 1], old: old++, next: next++ };
+      result.push({ left: line, right: split ? { ...line } : undefined });
     }
   }
   for (const row of rows) {
@@ -27,13 +28,13 @@ export function withContext(rows: Row[], text: string): Row[] | undefined {
       fill(start);
       continue;
     }
-    const line = row.left!;
-    if (line.old !== undefined && line.old !== old++) return;
-    if (line.next !== undefined) {
+    const line = split ? row.right : row.left;
+    if (row.left?.old !== undefined && row.left.old !== old++) return;
+    if (line?.next !== undefined) {
       if (line.next !== next || line.text !== lines[next - 1]) return;
       next++;
     }
-    if (line.change && action !== undefined) {
+    if ((row.left?.change || line?.change) && action !== undefined) {
       result.push({ ...row, hunkIndex: action });
       action = undefined;
     } else result.push(row);

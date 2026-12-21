@@ -23,6 +23,29 @@ test("full context preserves Git coordinates and attaches each hunk control to i
   expect(withContext(rows, disk + "x".repeat(80000))).toBeUndefined();
 });
 
+test("split context validates the modified side and keeps each action on its original pair", () => {
+  const patch =
+    "@@ -2,2 +2,3 @@\n two\n+extra\n three\n@@ -5,2 +6 @@\n-gone\n six\n@@ -8 +8 @@\n-old\n+new\n";
+  const { rows } = parsePatch(patch, true);
+  const disk = "one\ntwo\nextra\nthree\nfour\nsix\nseven\nnew\n";
+  const context = withContext(rows, disk, true)!;
+  expect(
+    context
+      .filter((row) => row.hunkIndex !== undefined)
+      .map(({ left, right, hunkIndex }) => [left?.text, right?.text, hunkIndex]),
+  ).toEqual([
+    [undefined, "extra", 0],
+    ["gone", undefined, 1],
+    ["old", "new", 2],
+  ]);
+  expect(context[4].left).toEqual({ sign: " ", text: "four", old: 4, next: 5 });
+  expect(context[4].left).toEqual(context[4].right);
+  expect(context[4].left).not.toBe(context[4].right);
+  expect(context[8].right?.change).toEqual({ hunk: 2, index: 1 });
+  expect(withContext(rows, disk.replace("new", "stale"), true)).toBeUndefined();
+  expect(withContext(rows, disk.replace("six", "stale"), true)).toBeUndefined();
+});
+
 test("word changes highlight individual tokens, whitespace, and additions without splitting Unicode", () => {
   function words(a: string, b: string) {
     return changedWords(a, b).map((ranges, i) =>

@@ -81,8 +81,8 @@ try {
   const wholeAdded = "rgb(44, 78, 47)";
   // Measure actual rendered line transitions, including breaks inside a token.
   const addedLines = stacked.locator('.patch-line[data-sign="+"] .patch-text');
-  const wraps = () =>
-    addedLines.evaluateAll((lines) =>
+  const wraps = (cells = addedLines) =>
+    cells.evaluateAll((lines) =>
       lines.map((line) => {
         const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
         const range = document.createRange();
@@ -139,6 +139,134 @@ try {
   assert.deepEqual(await fills(), [removed, "rgb(52, 64, 57)", removed, "rgb(29, 41, 31)"]);
   await capture("open-diff");
   await capture("stage-hunks");
+  // Measure the preview, not the browser viewport. A long unchanged line
+  // makes it possible to measure the original and modified sides separately.
+  const refresh = () => page.locator(".changes").getByTitle("Refresh", { exact: true }).click();
+  const withComment = (text: string) =>
+    text.replace("  const term", "  // " + "abcdefghijklmnopqrstuvwxyz".repeat(5) + "\n  const term");
+  const long = preview
+    .locator(".patch-row")
+    .filter({ hasText: "abcdefghijklmnopqrstuvwxyz" })
+    .locator(".patch-text");
+  const chooseMode = (mode: string) => preview.getByTitle(mode + " diff view", { exact: true }).click();
+  const closeDiff = () => preview.getByTitle("Close diff").click();
+  const assertLayout = async (target: number, split: boolean, offsets: number[][], shot: string) => {
+    const current = await preview.evaluate((el) => el.clientWidth);
+    await page.setViewportSize({ width: page.viewportSize()!.width + target - current, height: 824 });
+    await page.waitForFunction(
+      ({ target, split }) => {
+        const el = document.querySelector(".changes-preview");
+        return el?.clientWidth === target && !!el.querySelector(".patch-code.split") === split;
+      },
+      { target, split },
+    );
+    await long.first().waitFor();
+    await page.evaluate(
+      () => new Promise((request) => requestAnimationFrame(() => requestAnimationFrame(request))),
+    );
+    const observed = await wraps(long);
+    assert.deepEqual(observed, offsets, shot);
+    const widths = await long.evaluateAll((lines) =>
+      lines.map((line) => line.parentElement!.clientWidth),
+    );
+    if (split) {
+      assert.deepEqual(widths, [Math.floor(target / 2) - 50, Math.ceil(target / 2) - 15], shot);
+      assert.deepEqual(
+        await long.evaluateAll((lines) => lines.map((line) => line.clientHeight)),
+        offsets.map((breaks) => (1 + breaks.length) * 18),
+        shot,
+      );
+    }
+    console.log(JSON.stringify({ shot, width: target, split, widths, wraps: observed }));
+    await capture(shot);
+  };
+  await closeDiff();
+  // This index is the disposable fixture's only. Restore its original
+  // contents before running the existing stage/unstage checks.
+  await Bun.write(disk, withComment(original));
+  git("add", file);
+  await Bun.write(disk, withComment(both));
+  await refresh();
+  await choose("Changes");
+  await assertLayout(660, false, [[5, 73]], "auto-660");
+  const pick = preview.getByRole("checkbox", { name: "Select added line 12", exact: true });
+  await pick.check();
+  await assertLayout(900, false, [[5, 107]], "auto-900");
+  await assertLayout(901, true, [[], [5, 54, 103]], "auto-901");
+  assert(await pick.isChecked());
+  await pick.uncheck();
+  await assertLayout(1200, true, [[], [5, 75]], "auto-1200");
+  await assertLayout(660, false, [[5, 73]], "auto-back-660");
+  await chooseMode("Split");
+  await assertLayout(660, true, [[], [5, 37, 69, 101, 133]], "split-660");
+  const positions = () =>
+    long.evaluateAll((lines) => lines.map((line) => line.firstElementChild!.getBoundingClientRect().x));
+  const [left, right] = await positions();
+  await preview.locator(".patch-code").evaluate((pane) => {
+    pane.scrollLeft = 30;
+  });
+  await page.waitForFunction(
+    () =>
+      document.querySelector<HTMLElement>(".patch-code")?.style.getPropertyValue("--patch-offset") ===
+      "-30px",
+  );
+  assert.deepEqual(await positions(), [left - 30, right]);
+  await preview.locator(".patch-code").evaluate((pane) => {
+    pane.scrollLeft = 0;
+  });
+  await assertLayout(1200, true, [[], [5, 75]], "split-1200");
+  await assertLayout(660, true, [[], [5, 37, 69, 101, 133]], "split-back-660");
+  await chooseMode("Stacked");
+  await assertLayout(660, false, [[5, 73]], "stacked-660");
+  await assertLayout(1200, false, [[]], "stacked-1200");
+  await closeDiff();
+  await choose("Changes");
+  await assertLayout(1200, false, [[]], "stacked-reopen");
+  await chooseMode("Automatic");
+  await assertLayout(1200, true, [[], [5, 75]], "reset-1200");
+  await closeDiff();
+  await choose("Changes");
+  await assertLayout(
+    1200,
+    true,
+    [
+      [5, 70],
+      [5, 75],
+    ],
+    "opened-wide",
+  );
+  await chooseMode("Split");
+  await assertLayout(
+    660,
+    true,
+    [
+      [5, 32, 59, 86, 113],
+      [5, 37, 69, 101, 133],
+    ],
+    "split-narrow",
+  );
+  await closeDiff();
+  await choose("Changes");
+  await assertLayout(
+    660,
+    true,
+    [
+      [5, 32, 59, 86, 113],
+      [5, 37, 69, 101, 133],
+    ],
+    "split-reopen",
+  );
+  await chooseMode("Automatic");
+  await assertLayout(660, false, [[5, 73]], "reset-660");
+  await closeDiff();
+  await Bun.write(disk, original);
+  git("add", file);
+  await Bun.write(disk, both);
+  await page.setViewportSize({ width: 1550, height: 824 });
+  await refresh();
+  await choose("Changes");
+  await stage.nth(1).waitFor();
+  await chooseMode("Stacked");
   // Same additional lines captured in W Code at 1550x824. Respect the dot,
   // comma, opening bracket and a forced break inside one long comment.
   const samples = [
@@ -147,7 +275,6 @@ try {
     "  const selectedProject = workspace.currentProject.searchResults[selectedProjectIndex];",
     "  // " + "abcdefghijklmnopqrstuvwxyz".repeat(5),
   ];
-  const refresh = () => page.locator(".changes").getByTitle("Refresh", { exact: true }).click();
   await Bun.write(disk, original.replace("  const term", samples.join("\n") + "\n  const term"));
   await refresh();
   await addedLines.nth(3).waitFor();
@@ -221,7 +348,7 @@ try {
   await preview.getByTitle("Split diff view").click();
   await unstage.nth(1).waitFor();
   const columns = preview.locator(".patch-code.split");
-  assert.equal(await columns.locator(".patch-break").count(), 0);
+  assert((await columns.locator(".patch-line:last-child .patch-break").count()) > 0);
   for (const [sign, expected] of [
     ["-", "10"],
     ["+", "20"],
@@ -374,6 +501,7 @@ try {
   await selectPair(26);
   await preview.getByText("4 selected · 2 hunks").waitFor();
   await capture("unstage-across-hunks");
+  await preview.getByTitle("Wrap split lines").click();
   const pane = preview.locator(".patch-code.split");
   const measure = () =>
     pane.evaluate((node) => {

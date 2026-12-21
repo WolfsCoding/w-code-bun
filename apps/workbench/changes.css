@@ -339,6 +339,7 @@
   --patch-del-word: #6d3734;
   --patch-add-whole: #2c4e2f;
   --patch-del-whole: #6b3532;
+  --patch-diagonal: #cccccc33;
 }
 [data-theme="midnight"] .patch-code .we-numeric {
   color: #b5cea8;
@@ -361,6 +362,7 @@
   --patch-del-word: #ffc9c9;
   --patch-add-whole: var(--patch-add-word);
   --patch-del-whole: var(--patch-del-word);
+  --patch-diagonal: #22222233;
 }
 [data-theme="light"] .patch-code .we-flow {
   color: #af00db;
@@ -436,30 +438,63 @@
   width: calc(100% + var(--patch-extra, 0px));
   height: 1px;
 }
-.patch-code.split > * {
+.patch-code.split > :not(.patch-unit) {
   position: sticky;
   left: 0;
 }
 .split .patch-text {
+  position: relative;
   min-width: 0;
   overflow: clip;
+  padding-right: 16px;
+}
+.split .patch-text.pan {
   white-space: pre;
   overflow-wrap: normal;
+  padding-right: 0;
 }
-.split .patch-text > span {
+.split .patch-text.pan > span {
   display: block;
   width: max-content;
   transform: translateX(var(--patch-offset, 0px));
 }
 .split .patch-row {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* The 35px center gutter sits inside the original half. The overview
+     margin also absorbs the width of a non-overlay native scrollbar. */
+  grid-template-columns: minmax(0, calc(round(down, 50cqw, 1px) - 50px)) 35px minmax(0, 1fr);
+  padding-right: clamp(0px, 30px + 100% - 100cqw, 30px);
 }
-.split .patch-line {
-  grid-template-columns: 4ch 3ch 1fr;
+.split .patch-line,
+.split .patch-empty {
+  display: grid;
+  grid-template-columns: 21px 18px 14px minmax(0, 1fr);
+  grid-template-rows: max-content 1fr;
+  padding-right: 0;
 }
-.selectable.split .patch-line {
-  grid-template-columns: 25px 4ch 3ch 1fr;
+/* W Code fills only the unmatched space below a shorter wrapped line. */
+.split .patch-line::after,
+.split .patch-empty::after {
+  content: "";
+  grid-area: 2 / 4;
+  background: repeating-linear-gradient(-45deg, var(--patch-diagonal) 0 12.5%, transparent 12.5% 50%) 0
+    0 / 8px 8px;
+}
+.split .patch-sign {
+  white-space: pre;
+}
+.split .patch-gutter {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  box-shadow: inset -1px 0 var(--edge);
+}
+.split .patch-line[data-sign] {
+  background: none;
+}
+.split .patch-line [data-number] {
+  color: var(--muted);
+  opacity: 1;
 }
 .patch-code:not(.split) .patch-line {
   grid-template-columns:
@@ -493,7 +528,7 @@
   display: inline-block;
   width: var(--indent, 0ch);
 }
-.patch-code:not(.split) .patch-text::before {
+.patch-text.measured::before {
   content: "";
   position: absolute;
   inset: 0 auto 0 0;
@@ -501,10 +536,10 @@
   background: repeating-linear-gradient(to right, #8384854d 0 1px, transparent 1px 2ch);
   pointer-events: none;
 }
-.patch-code:not(.split) .patch-line[data-sign="+"] .patch-text {
+.patch-code .patch-line[data-sign="+"] .patch-text {
   background: var(--patch-insert);
 }
-.patch-code:not(.split) .patch-line[data-sign="-"] .patch-text {
+.patch-code .patch-line[data-sign="-"] .patch-text {
   background: var(--patch-remove);
 }
 .patch-code:not(.split) .patch-line[data-sign=" "] .patch-text {
@@ -513,8 +548,8 @@
 .patch-code:not(.split) .patch-row:focus {
   outline: none;
 }
-[data-theme="midnight"] .patch-code:not(.split) .patch-row:focus-within,
-[data-theme="midnight"] .patch-code:not(.split):not(:focus-within) .patch-row[data-first-edit] {
+[data-theme="midnight"] .patch-code .patch-row:focus-within,
+[data-theme="midnight"] .patch-code:not(:focus-within) .patch-row[data-first-edit] {
   --patch-insert: #344039;
   --patch-add-word: #3e6042;
   --patch-add-whole: #3c5e41;
@@ -543,7 +578,7 @@
 .patch-line [data-inline] {
   padding-block: 1px;
 }
-.patch-code:not(.split) .patch-line[data-selected="true"] .patch-text {
+.patch-code .patch-line[data-selected="true"] .patch-text {
   box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--blue) 16%, transparent);
 }
 .patch-gutter {
@@ -569,12 +604,6 @@
   .patch-code:not(.split):not(:has(input:checked)) .patch-line:not(:hover, :focus-within) input {
     opacity: 0.4;
   }
-}
-.split .patch-row > :last-child {
-  border-left: 1px solid var(--edge);
-}
-.patch-empty {
-  background: color-mix(in srgb, var(--edge) 32%, transparent);
 }
 @media (max-width: 850px) {
   .changes-preview {

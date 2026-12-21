@@ -16,6 +16,7 @@ import {
   Minus,
   Plus,
   Rows2,
+  WrapText,
   X,
 } from "lucide-react";
 import type { GitEntry, GitScope, Repo } from "../../packages/protocol";
@@ -40,6 +41,17 @@ type HunkControl = {
   ) => void;
 };
 type Selection = { anchor: ChangePosition; hunks: Map<number, Set<number>>; count: number };
+type ViewMode = "auto" | "stacked" | "split";
+const modeKey = "wc.changes.diffLayout";
+function savedMode(): ViewMode {
+  try {
+    const mode = localStorage.getItem(modeKey);
+    if (mode === "stacked" || mode === "split") return mode;
+  } catch {
+    // Storage can be disabled in an embedded webview.
+  }
+  return "auto";
+}
 type LineControl = {
   selection?: Selection;
   disabled: boolean;
@@ -111,28 +123,32 @@ function Cell({
   // DOM marker per column in a narrow pane could otherwise stall the UI.
   const wrap = columns && columns > 2 && line.text.length <= 8000;
   const { indent, breaks } = wrap ? wrapLine(line.text, columns) : { indent: 0, breaks: [] };
+  const sign = line.sign === "-" ? "−" : line.sign;
   return (
     <div className="patch-line" data-sign={line.sign} data-selected={selected} data-whole={line.whole}>
       {!side && <span className="patch-gutter">{action}</span>}
-      {(control || !side) && (
-        <span className="patch-select">
-          {control && change && (
-            <input
-              type="checkbox"
-              aria-label={label}
-              title={label + " · Shift-click to select a range in this file"}
-              checked={!!selected}
-              disabled={control.disabled}
-              onChange={(event) => control.toggle(change, (event.nativeEvent as MouseEvent).shiftKey)}
-            />
-          )}
-        </span>
-      )}
+      <span className="patch-select">
+        {control && change && (
+          <input
+            type="checkbox"
+            aria-label={label}
+            title={label + " · Shift-click to select a range in this file"}
+            checked={!!selected}
+            disabled={control.disabled}
+            onChange={(event) => control.toggle(change, (event.nativeEvent as MouseEvent).shiftKey)}
+          />
+        )}
+      </span>
       {side !== "right" && <span data-number={line.old} />}
       {side !== "left" && <span data-number={line.next} />}
-      <span className="patch-sign" data-number={line.sign === "-" ? "−" : line.sign} />
       <span
-        className={wrap ? "patch-text measured" : "patch-text"}
+        className="patch-sign"
+        data-number={side && change ? sign + ("\n" + sign).repeat(breaks.length) : sign}
+      />
+      <span
+        className={
+          "patch-text" + (wrap ? " measured" : "") + (side && columns === undefined ? " pan" : "")
+        }
         style={indent ? ({ "--indent": indent + "ch" } as CSSProperties) : undefined}
       >
         <span>{renderCode(line.text, code, breaks)}</span>
@@ -145,19 +161,28 @@ function FilePatch({
   entry,
   scope,
   split,
+  wrapOriginal,
+  wrapModified,
   open,
   dirty,
   pending,
   apply,
   toolbar,
 }: Pick<Props, "open" | "dirty"> &
-  HunkControl & { entry: GitEntry; scope: GitScope; split: boolean; toolbar?: ReactNode }) {
+  HunkControl & {
+    entry: GitEntry;
+    scope: GitScope;
+    split: boolean;
+    wrapOriginal: boolean;
+    wrapModified: boolean;
+    toolbar?: ReactNode;
+  }) {
   const [collapsed, collapse] = useState(false);
   const [patch, setPatch] = useState("");
   const [context, setContext] = useState<string>();
   const [message, setMessage] = useState(entry.unavailable || "Loading changes…");
   const [limit, setLimit] = useState(2000);
-  const [columns, setColumns] = useState(0);
+  const [columns, setColumns] = useState([0, 0]);
   const [selection, select] = useState<Selection>();
   const root = useRef<HTMLElement>(null);
   const code = useRef<HTMLPreElement>(null);
@@ -196,8 +221,8 @@ function FilePatch({
   const parts = useMemo(() => textHunks(entry, patch), [entry, patch]);
   const { rows, added, removed, metadata } = useMemo(() => {
     const parsed = parsePatch(patch, split);
-    if (!split && parts && context !== undefined)
-      parsed.rows = withContext(parsed.rows, context) ?? parsed.rows;
+    if (parts && context !== undefined)
+      parsed.rows = withContext(parsed.rows, context, split) ?? parsed.rows;
     return parsed;
   }, [patch, split, context, !!parts]);
   const visible = useMemo(() => rows.slice(0, limit), [rows, limit]);
@@ -207,31 +232,28 @@ function FilePatch({
     [visible],
   );
   const codeByLine = useMemo(() => patchCode(visible, path, split), [visible, path, split]);
-  // One native scrollbar pans both text columns. Gutters and hunk actions
-  // stay put, even if only one side of the comparison contains a long line.
+  // Measure each code column independently. Only unwrapped text pans with
+  // the scrollbar, so the gutters and a wrapped opposite column stay fixed.
   useLayoutEffect(() => {
     const pane = code.current;
     if (!pane) return;
-    if (!split) {
-      const cell = pane.querySelector<HTMLElement>(".patch-text");
-      const unit = pane.querySelector<HTMLElement>(".patch-unit");
-      if (!cell || !unit) return;
-      const measure = () => {
-        const width =
-          cell.getBoundingClientRect().width - parseFloat(getComputedStyle(cell).paddingRight);
-        const ch = unit.getBoundingClientRect().width;
-        if (ch && width > 0) setColumns(Math.max(1, Math.floor(width / ch)));
-      };
-      const observer = new ResizeObserver(measure);
-      observer.observe(cell);
-      observer.observe(unit);
-      measure();
-      return () => observer.disconnect();
-    }
+    const unit = pane.querySelector<HTMLElement>(".patch-unit")!;
+    const cells = [".patch-line:first-child", ".patch-line:last-child"].map((selector) =>
+      pane.querySelector<HTMLElement>(selector + " .patch-text"),
+    );
     const sync = () => pane.style.setProperty("--patch-offset", -pane.scrollLeft + "px");
     const measure = () => {
+      const ch = unit.getBoundingClientRect().width;
+      if (!ch) return;
+      const counts = cells.map((cell) => {
+        if (!cell || cell.classList.contains("pan")) return 0;
+        const width =
+          cell.getBoundingClientRect().width - parseFloat(getComputedStyle(cell).paddingRight);
+        return Math.max(1, Math.floor(width / ch));
+      });
+      setColumns((prev) => (prev[0] === counts[0] && prev[1] === counts[1] ? prev : counts));
       let extra = 0;
-      for (const text of pane.querySelectorAll<HTMLElement>(".patch-text")) {
+      for (const text of pane.querySelectorAll<HTMLElement>(".patch-text.pan")) {
         extra = Math.max(extra, text.firstElementChild!.scrollWidth - text.clientWidth);
       }
       pane.style.setProperty("--patch-extra", extra + "px");
@@ -239,13 +261,15 @@ function FilePatch({
     };
     const observer = new ResizeObserver(measure);
     observer.observe(pane);
+    observer.observe(unit);
+    for (const cell of cells) if (cell) observer.observe(cell);
     pane.addEventListener("scroll", sync);
     measure();
     return () => {
       observer.disconnect();
       pane.removeEventListener("scroll", sync);
     };
-  }, [split, rows, collapsed, limit, !!parts]);
+  }, [split, wrapOriginal, wrapModified, rows, collapsed, limit, !!parts]);
   const staged = scope === "staged";
   const action = staged ? "Unstage Hunk" : "Stage Hunk";
   const disabled = pending || dirty(path);
@@ -288,9 +312,11 @@ function FilePatch({
   const first = rows.find((row) => row.left?.sign === "+" || row.right?.sign === "+");
   // A leading deletion places the caret on the next surviving line, not on
   // an unrelated addition farther down the file.
-  const start = split ? -1 : rows.findIndex((row) => row.left?.change);
+  const start = rows.findIndex((row) => row.left?.change || row.right?.change);
   const firstEdit =
-    start < 0 ? undefined : rows.find((row, i) => i >= start && row.left?.next !== undefined)?.left;
+    start < 0
+      ? -1
+      : rows.findIndex((row, i) => i >= start && (split ? row.right : row.left)?.next !== undefined);
   return (
     <article ref={root} className={"patch-file" + (single ? " patch-single" : "")}>
       <div className="row patch-file-title">
@@ -342,9 +368,9 @@ function FilePatch({
                 digits > 2 && !split ? ({ "--number-width": digits + "ch" } as CSSProperties) : undefined
               }
               tabIndex={split ? 0 : undefined}
-              className={"patch-code" + (split ? " split" : "") + (control ? " selectable" : "")}
+              className={split ? "patch-code split" : "patch-code"}
             >
-              {!split && <span className="patch-unit" aria-hidden />}
+              <span className="patch-unit" aria-hidden />
               {visible.map(({ left, right, hunk, hunkIndex }, i) =>
                 hunk ? (
                   <div className="patch-hunk row" key={i}>
@@ -356,21 +382,23 @@ function FilePatch({
                     className="patch-row"
                     key={i}
                     tabIndex={split ? undefined : -1}
-                    data-first-edit={(!split && firstEdit === left) || undefined}
+                    data-first-edit={firstEdit === i || undefined}
                   >
                     <Cell
                       line={left}
                       control={control}
                       side={split ? "left" : undefined}
-                      columns={split ? undefined : columns}
+                      columns={!split || wrapOriginal ? columns[0] : undefined}
                       code={left && codeByLine.get(left)}
-                      action={hunkButton(hunkIndex)}
+                      action={split ? undefined : hunkButton(hunkIndex)}
                     />
+                    {split && <span className="patch-gutter">{hunkButton(hunkIndex)}</span>}
                     {split && (
                       <Cell
                         line={right}
                         control={control}
                         side="right"
+                        columns={wrapModified ? columns[1] : undefined}
                         code={right && codeByLine.get(right)}
                       />
                     )}
@@ -389,7 +417,37 @@ function FilePatch({
 }
 
 export function ChangesDiff({ review, repo, revision, open, dirty, close }: Props) {
-  const [split, setSplit] = useState(false);
+  const preview = useRef<HTMLDivElement>(null);
+  const [mode, setMode] = useState(savedMode);
+  const [wide, setWide] = useState<boolean>();
+  const [wasStacked, setWasStacked] = useState(false);
+  const [wrapSplit, setWrapSplit] = useState<boolean>();
+  const split = mode === "split" || (mode === "auto" && wide === true);
+  // W Code turns off both wrap overrides when the original editor is hidden.
+  // Restoring it leaves the second override off until the next diff opens.
+  const wrapOriginal = wrapSplit ?? !wasStacked;
+  const wrapModified = wrapSplit ?? true;
+  useLayoutEffect(() => {
+    const pane = preview.current!;
+    const measure = () => {
+      if (pane.clientWidth) setWide(pane.clientWidth > 900);
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
+    measure();
+    return () => observer.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    if (wide !== undefined && !split) setWasStacked(true);
+  }, [wide, split]);
+  function chooseMode(value: ViewMode) {
+    setMode(value);
+    try {
+      localStorage.setItem(modeKey, value);
+    } catch {
+      // Keep the choice in this preview even without persistent storage.
+    }
+  }
   const [pending, setPending] = useState(false);
   const { scope, path } = review;
   const checkout = repo.checkout;
@@ -433,12 +491,36 @@ export function ChangesDiff({ review, repo, revision, open, dirty, close }: Prop
   const title = scope === "staged" ? "Staged Changes" : "Working Tree";
   const toolbar = (
     <>
-      <button aria-pressed={!split} title="Stacked diff view" onClick={() => setSplit(false)}>
+      <button
+        aria-pressed={mode === "auto"}
+        title="Automatic diff view"
+        onClick={() => chooseMode("auto")}
+      >
+        Auto
+      </button>
+      <button
+        aria-pressed={mode === "stacked"}
+        title="Stacked diff view"
+        onClick={() => chooseMode("stacked")}
+      >
         <Rows2 />
       </button>
-      <button aria-pressed={split} title="Split diff view" onClick={() => setSplit(true)}>
+      <button
+        aria-pressed={mode === "split"}
+        title="Split diff view"
+        onClick={() => chooseMode("split")}
+      >
         <Columns2 />
       </button>
+      {split && (
+        <button
+          aria-pressed={wrapModified}
+          title="Wrap split lines"
+          onClick={() => setWrapSplit(!wrapModified)}
+        >
+          <WrapText />
+        </button>
+      )}
       <button title="Close diff" onClick={close}>
         <X />
       </button>
@@ -446,6 +528,7 @@ export function ChangesDiff({ review, repo, revision, open, dirty, close }: Prop
   );
   return (
     <div
+      ref={preview}
       className="changes-preview"
       role="region"
       aria-label="Changes preview"
@@ -465,7 +548,7 @@ export function ChangesDiff({ review, repo, revision, open, dirty, close }: Prop
         {files.map((entry) => (
           <FilePatch
             key={JSON.stringify([revision, repo.checkout?.revision, entry.path])}
-            {...{ entry, scope, split, open, dirty, pending }}
+            {...{ entry, scope, split, wrapOriginal, wrapModified, open, dirty, pending }}
             toolbar={path ? toolbar : undefined}
             apply={checkout?.readOnly ? undefined : apply}
           />

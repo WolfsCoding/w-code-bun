@@ -107,7 +107,12 @@ try {
   await capture("staged-split");
   await work.locator(file("src/search.ts")).click();
   await diff.getByText("query.trim()", { exact: false }).waitFor();
-  assert(!(await diff.innerText()).includes("function matches("));
+  // Staged-only code can now appear as unchanged context in either layout.
+  const matches = diff.locator(".patch-line").filter({ hasText: "function matches(" });
+  assert.deepEqual(
+    await matches.evaluateAll((rows) => rows.map((row) => row.getAttribute("data-sign"))),
+    [" ", " "],
+  );
   await title("Stacked diff view").click();
   await capture("working-tree");
   await work.locator(".changes-group").hover();
