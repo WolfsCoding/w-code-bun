@@ -23,6 +23,7 @@ import type { GitEntry, GitScope, Repo } from "../../packages/protocol";
 import { hunkId, textHunks } from "../../packages/workspace/git-hunks";
 import { call } from "./api";
 import { patchCode, withContext, type Run } from "./changes-code";
+import { automaticLayout, observeDiffWidth, type AutomaticLayout } from "./changes-layout";
 import { parsePatch, rangeChanges, type ChangePosition, type Line } from "./changes-patch";
 import { wrapLine } from "./changes-wrap";
 
@@ -419,28 +420,26 @@ function FilePatch({
 export function ChangesDiff({ review, repo, revision, open, dirty, close }: Props) {
   const preview = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState(savedMode);
-  const [wide, setWide] = useState<boolean>();
+  const [layout, setLayout] = useState<AutomaticLayout>();
   const [wasStacked, setWasStacked] = useState(false);
   const [wrapSplit, setWrapSplit] = useState<boolean>();
-  const split = mode === "split" || (mode === "auto" && wide === true);
+  const split = mode === "split" || (mode === "auto" && layout === "wide");
   // W Code turns off both wrap overrides when the original editor is hidden.
   // Restoring it leaves the second override off until the next diff opens.
   const wrapOriginal = wrapSplit ?? !wasStacked;
   const wrapModified = wrapSplit ?? true;
   useLayoutEffect(() => {
-    const pane = preview.current!;
-    const measure = () => {
-      if (pane.clientWidth) setWide(pane.clientWidth > 900);
-    };
-    const observer = new ResizeObserver(measure);
-    observer.observe(pane);
-    measure();
-    return () => observer.disconnect();
-  }, []);
+    if (mode !== "auto") return;
+    setLayout(undefined);
+    return observeDiffWidth(preview.current!, (width, start) => {
+      setLayout((previous) => automaticLayout(previous, width, start));
+    });
+  }, [mode, review.path, review.scope]);
   useLayoutEffect(() => {
-    if (wide !== undefined && !split) setWasStacked(true);
-  }, [wide, split]);
+    if (mode === "stacked" || (mode === "auto" && layout && !split)) setWasStacked(true);
+  }, [mode, layout, split]);
   function chooseMode(value: ViewMode) {
+    if (value === "auto" && layout === "temporary") setLayout("wide");
     setMode(value);
     try {
       localStorage.setItem(modeKey, value);

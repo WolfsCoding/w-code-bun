@@ -45,10 +45,10 @@ try {
   page.on("request", (request) => {
     if (request.url().endsWith("/api/gitAction")) requests.push(request.postDataJSON()[0]);
   });
-  const capture = async (name: string) => {
+  const capture = async (name: string, held = false) => {
     if (!process.argv[2]) return;
     await mkdir(process.argv[2], { recursive: true });
-    await page.mouse.move(925, 50);
+    if (!held) await page.mouse.move(925, 50);
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(process.argv[2], name + ".png") });
   };
@@ -152,7 +152,11 @@ try {
   const closeDiff = () => preview.getByTitle("Close diff").click();
   const assertLayout = async (target: number, split: boolean, offsets: number[][], shot: string) => {
     const current = await preview.evaluate((el) => el.clientWidth);
-    await page.setViewportSize({ width: page.viewportSize()!.width + target - current, height: 824 });
+    if (target !== current) {
+      // Separate programmatic changes from a burst of window resize events.
+      await page.waitForTimeout(250);
+      await page.setViewportSize({ width: page.viewportSize()!.width + target - current, height: 824 });
+    }
     await page.waitForFunction(
       ({ target, split }) => {
         const el = document.querySelector(".changes-preview");
@@ -224,6 +228,111 @@ try {
   await assertLayout(1200, false, [[]], "stacked-reopen");
   await chooseMode("Automatic");
   await assertLayout(1200, true, [[], [5, 75]], "reset-1200");
+  // Drag the actual sidebar sash. Pausing mid-gesture must not change its
+  // starting width, and releasing it must not clear temporary inline mode.
+  const drag = async (name: string, samples: [number, boolean][]) => {
+    const sash = await page.locator(".sidebar-host + .divider").boundingBox();
+    assert(sash);
+    const y = sash.y + sash.height / 2;
+    await page.mouse.move(sash.x + sash.width / 2, y);
+    await page.mouse.down();
+    try {
+      for (const [width, split] of samples) {
+        const current = await preview.evaluate((el) => el.clientWidth);
+        const box = await page.locator(".sidebar-host + .divider").boundingBox();
+        await page.mouse.move(box!.x + current - width, y, { steps: 4 });
+        await page.waitForTimeout(260);
+        assert.deepEqual(
+          await preview.evaluate((el) => [el.clientWidth, !!el.querySelector(".patch-code.split")]),
+          [width, split],
+          name,
+        );
+        console.log(JSON.stringify({ drag: name, width, split }));
+        if (width === 901) await capture(name + "-hold-901", true);
+      }
+    } finally {
+      await page.mouse.up();
+    }
+    await page.waitForTimeout(260);
+    assert.equal(await preview.locator(".patch-code.split").count(), Number(samples.at(-1)![1]));
+  };
+  await pick.check();
+  await drag("shrink", [
+    [901, true],
+    [900, false],
+    [890, false],
+  ]);
+  await drag("grow", [
+    [900, false],
+    [901, false],
+    [1200, false],
+  ]);
+  assert(await pick.isChecked());
+  await pick.uncheck();
+  await assertLayout(1200, false, [[]], "grow-released");
+  await assertLayout(1210, false, [[]], "program-after-drag");
+  await closeDiff();
+  await choose("Changes");
+  await assertLayout(
+    1210,
+    true,
+    [
+      [5, 71],
+      [5, 75],
+    ],
+    "reopen-wide",
+  );
+  await assertLayout(
+    1200,
+    true,
+    [
+      [5, 70],
+      [5, 75],
+    ],
+    "restore-wide",
+  );
+  await drag("to-900", [[900, false]]);
+  await drag("retest", [
+    [901, false],
+    [1200, false],
+  ]);
+  await chooseMode("Automatic");
+  await assertLayout(1200, true, [[], [5, 75]], "auto-reselected");
+  await chooseMode("Split");
+  await drag("split-roundtrip", [
+    [890, true],
+    [901, true],
+    [1200, true],
+  ]);
+  await chooseMode("Stacked");
+  await drag("stacked-roundtrip", [
+    [900, false],
+    [901, false],
+    [1200, false],
+  ]);
+  await chooseMode("Automatic");
+  await drag("wide-roundtrip", [
+    [900, false],
+    [890, false],
+    [901, true],
+    [1200, true],
+  ]);
+  // W Code measures the editor before counting each window event. Two
+  // quick changes alone don't engage smooth resizing, while a series does.
+  const burst = async (start: number, widths: number[]) => {
+    const base = page.viewportSize()!.width - 1200;
+    await page.setViewportSize({ width: base + start, height: 824 });
+    await page.waitForTimeout(300);
+    for (const width of widths) {
+      await page.setViewportSize({ width: base + width, height: 824 });
+      await page.waitForTimeout(35);
+    }
+    await page.waitForTimeout(260);
+  };
+  await burst(900, [901, 1200]);
+  await assertLayout(1200, true, [[], [5, 75]], "window-burst");
+  await burst(860, [870, 880, 890, 900, 901, 950, 1000, 1100, 1200]);
+  await assertLayout(1200, false, [[]], "continuous-window");
   await closeDiff();
   await choose("Changes");
   await assertLayout(
