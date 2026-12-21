@@ -1,0 +1,575 @@
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+  type MouseEvent,
+  type DragEvent,
+} from "react";
+import {
+  ChevronRight,
+  CircleDot,
+  Ellipsis,
+  GitPullRequest,
+  Plus,
+  Search,
+  SquarePen,
+} from "lucide-react";
+import type { Info, State, Thread } from "../../../packages/protocol";
+import { Menu, type MenuItem, type MenuState } from "./Menu";
+import {
+  inverse,
+  linkedPull,
+  placement,
+  projectRows,
+  reorder,
+  sections,
+  snoozeOptions,
+  type Edit,
+  type Preferences,
+  type Row,
+  type Section,
+} from "./model";
+import { ProjectTile, ThreadRow } from "./ThreadRow";
+import "./sidebar.css";
+
+type Props = {
+  info: Info;
+  state: State;
+  status: Record<string, string>;
+  update: Dispatch<SetStateAction<State>>;
+  select: (id: string) => void;
+  create: () => void;
+  fork: (thread: Thread) => void;
+  onProjects: () => void;
+  openPullRequests: (link?: ReturnType<typeof linkedPull>) => void;
+  openIssues: () => void;
+};
+type Shelf = "Pinned" | "Active" | "Settled" | "Archived";
+const verbs = { Pinned: "Pinned", Active: "Moved to active", Settled: "Settled", Archived: "Archived" };
+const initialLimit = 10;
+
+export function Sidebar({
+  info,
+  state,
+  status,
+  update,
+  select,
+  create,
+  fork,
+  onProjects,
+  openPullRequests,
+  openIssues,
+}: Props) {
+  const { threads, current, threadbar: prefs = {} } = state;
+  const [query, filter] = useState("");
+  const [searchOpen, setSearchOpen] = useState<Record<string, boolean>>({});
+  const [limit, setLimit] = useState(initialLimit);
+  const [menu, show] = useState<MenuState | null>(null);
+  const [renaming, rename] = useState<string>();
+  const [selection, mark] = useState<string[]>([]);
+  const anchor = useRef<string>(undefined);
+  const input = useRef<HTMLInputElement>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const [notice, announce] = useState<{ label: string; previous: Map<string, Edit> }>();
+  const [, tick] = useState(0);
+  const now = Date.now();
+  const [dragging, drag] = useState<string[]>([]);
+  const [marker, highlight] = useState<{ id: string; side: string }>();
+  const searching = !!query.trim();
+  // The host creates a starter composer even when there are no conversations yet.
+  const first = threads[0];
+  const empty =
+    threads.length === 1 &&
+    first.title === "New thread" &&
+    !first.messages.length &&
+    !first.draft &&
+    !first.pinned &&
+    !first.settled &&
+    !first.snoozedUntil &&
+    !status[first.id];
+  const buckets = projectRows(empty ? [] : threads, info.name, status, prefs, query, now);
+  const byId = new Map(threads.map((t) => [t.id, t]));
+  const targets = (id: string) => (selection.includes(id) ? selection : [id]);
+  const expanded = searching ? searchOpen : (prefs.expanded ?? {});
+  const isOpen = (section: Section) =>
+    expanded[section] ?? (searching || section === "Working" || section === "Active");
+  const grouped = (section: Section) => section === "Active" && prefs.folders;
+  const collapsible = (section: Section) =>
+    section !== "Pinned" && (section !== "Active" || prefs.folders);
+  const rows = (section: Section) => buckets.get(section)!;
+  const shown = (section: Section) =>
+    rows(section).filter(
+      ({ thread }, i) =>
+        thread.id === current ||
+        !collapsible(section) ||
+        (isOpen(section) && (section !== "Settled" || i < limit)),
+    );
+  const visible = sections.flatMap(shown).map((r) => r.thread.id);
+  const buttons = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>(".tb-open") ?? []);
+  const configure = (patch: Preferences) =>
+    update((s) => ({ ...s, threadbar: { ...s.threadbar, ...patch } }));
+  function sortBy(sort: Preferences["sort"]) {
+    configure({ sort });
+    const manual = threads.filter((t) => !t.pinned && t.order !== undefined);
+    if (manual.length)
+      edit(
+        manual.map((t) => t.id),
+        { order: undefined },
+        "Sorted",
+      );
+  }
+  function startThread() {
+    search("");
+    if (!empty) return create();
+    select(current);
+    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".right textarea")?.focus());
+  }
+  function toggle(section: Section) {
+    const value = { ...expanded, [section]: !isOpen(section) };
+    if (searching) setSearchOpen(value);
+    else configure({ expanded: value });
+    mark([]);
+  }
+  function search(value: string) {
+    filter(value);
+    mark([]);
+    setSearchOpen({});
+    setLimit(initialLimit);
+    if (list.current) list.current.scrollTop = 0;
+  }
+  function apply(edits: Map<string, Edit>, label?: string) {
+    update((s) => ({
+      ...s,
+      threads: s.threads.map((t) => (edits.has(t.id) ? { ...t, ...edits.get(t.id) } : t)),
+    }));
+    announce(label ? { label, previous: inverse(threads, edits) } : undefined);
+    mark([]);
+  }
+  function edit(ids: string[], patch: Edit, label: string) {
+    apply(new Map(ids.map((id) => [id, patch])), label);
+  }
+  function move(ids: string[], section: Shelf | "Wake") {
+    if (section === "Wake") return edit(ids, { snoozedUntil: undefined }, "Woken");
+    if ((section === "Settled" || section === "Archived") && ids.some((id) => status[id])) return;
+    edit(ids, placement(section, Date.now()), verbs[section]);
+  }
+  function open(e: MouseEvent, t: Thread) {
+    const multi = e.ctrlKey || e.metaKey;
+    if ((multi || e.shiftKey) && !t.archivedAt) {
+      const start = visible.indexOf(anchor.current ?? "");
+      const end = visible.indexOf(t.id);
+      if (e.shiftKey && start >= 0) {
+        const range = visible
+          .slice(Math.min(start, end), Math.max(start, end) + 1)
+          .filter((id) => !byId.get(id)?.archivedAt);
+        mark([...new Set([...(multi ? selection : []), ...range])]);
+      } else {
+        mark(selection.includes(t.id) ? selection.filter((id) => id !== t.id) : [...selection, t.id]);
+        anchor.current = t.id;
+      }
+    } else {
+      mark([]);
+      anchor.current = t.id;
+      select(t.id);
+    }
+  }
+  function options(e: MouseEvent, t?: Thread, snooze = false) {
+    e.preventDefault();
+    e.stopPropagation();
+    const node = e.currentTarget as HTMLElement;
+    const rect = node.getBoundingClientRect();
+    const point = {
+      anchor: node.querySelector<HTMLElement>(".tb-open") ?? node,
+      x: e.clientX || rect.left + 12,
+      y: e.clientY || rect.bottom,
+    };
+    const items: MenuItem[] = [];
+    if (t) {
+      const ids = targets(t.id);
+      const single = ids.length === 1;
+      const sleeping = (t.snoozedUntil ?? 0) > now;
+      const presets = () =>
+        show({
+          ...point,
+          items: snoozeOptions(new Date()).map(([label, until]) => ({
+            label,
+            run: () => edit(ids, { snoozedUntil: until }, "Snoozed"),
+          })),
+        });
+      if (snooze) {
+        if (!ids.some((id) => status[id])) presets();
+        return;
+      }
+      if (t.archivedAt) items.push({ label: "Restore Thread", run: () => move(ids, "Active") });
+      else {
+        items.push({
+          label: t.pinned ? "Unpin" : "Pin",
+          run: () => move(ids, t.pinned ? "Active" : "Pinned"),
+        });
+        if (!ids.some((id) => status[id])) {
+          if (!t.settled)
+            items.push(
+              sleeping
+                ? { label: "Wake Thread", run: () => move(ids, "Wake") }
+                : { label: "Snooze", sub: true, run: presets },
+            );
+          items.push({
+            label: t.settled ? "Un-settle" : "Settle",
+            run: () => move(ids, t.settled ? "Active" : "Settled"),
+          });
+          if (!ids.includes(current) && ids.every((id) => byId.get(id)?.settled))
+            items.push({ label: "Archive Thread", run: () => move(ids, "Archived") });
+        }
+        const read = t.unread ? "Mark as Read" : "Mark as Unread";
+        items.push({ label: read, run: () => edit(ids, { unread: !t.unread }, read) });
+        if (single) {
+          items.push(
+            { label: "Rename Thread", divider: true, run: () => rename(t.id) },
+            {
+              label: "Fork Thread with Context",
+              run: () => {
+                search("");
+                fork(t);
+              },
+            },
+          );
+          if (t.parent && byId.has(t.parent))
+            items.push({ label: "Go to Parent Thread", run: () => select(t.parent!) });
+          const pr = linkedPull(t);
+          if (pr)
+            items.push({ label: "Open Pull Request #" + pr.number, run: () => openPullRequests(pr) });
+        }
+      }
+    }
+    items.push(
+      {
+        label: "New Thread",
+        divider: !!t,
+        run: startThread,
+      },
+      { label: "Select Projects…", run: onProjects },
+      {
+        label: "Project Folders",
+        checked: !!prefs.folders,
+        run: () => configure({ folders: !prefs.folders }),
+      },
+      {
+        label: "Sort by Last Activity",
+        divider: true,
+        checked: prefs.sort !== "created_at",
+        run: () => sortBy("updated_at"),
+      },
+      {
+        label: "Sort by Creation Date",
+        checked: prefs.sort === "created_at",
+        run: () => sortBy("created_at"),
+      },
+    );
+    show({ ...point, items });
+  }
+
+  // Only live runs need a per-second clock. Wake sleeping threads even under a search filter.
+  const nextWake = threads.reduce(
+    (time, t) => (t.snoozedUntil && t.snoozedUntil > now ? Math.min(time, t.snoozedUntil) : time),
+    Infinity,
+  );
+  const refreshMs = Object.values(status).some(Boolean) ? 1000 : 60000;
+  useEffect(() => {
+    const timer = setTimeout(() => tick((n) => n + 1), Math.min(nextWake - Date.now(), refreshMs));
+    return () => clearTimeout(timer);
+  });
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => announce(undefined), 5000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  useEffect(() => {
+    list.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: "nearest" });
+  }, [current]);
+  useEffect(() => {
+    function keys(e: KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        menu ||
+        renaming ||
+        e.altKey ||
+        document.querySelector(".overlay, [aria-modal=true]")
+      )
+        return;
+      const target = e.target as HTMLElement;
+      if (e.key === "Escape") {
+        mark([]);
+        endDrag();
+        return;
+      }
+      if (!(e.ctrlKey || e.metaKey) || target.closest?.(".xterm")) return;
+      const key = e.key.toLowerCase();
+      const t = byId.get(current)!;
+      const prev = e.shiftKey && (["[", "{"].includes(key) || e.code === "BracketLeft");
+      const next = e.shiftKey && (["]", "}"].includes(key) || e.code === "BracketRight");
+      if (prev || next || (info.desktop && key === "tab")) {
+        const delta = prev || (key === "tab" && e.shiftKey) ? -1 : 1;
+        const index = visible.indexOf(current);
+        const id =
+          visible[
+            index < 0
+              ? delta === 1
+                ? 0
+                : visible.length - 1
+              : (index + delta + visible.length) % visible.length
+          ];
+        if (id) select(id);
+      } else if (info.desktop && !e.shiftKey && /^[1-9]$/.test(key)) {
+        const id = visible[Number(key) - 1];
+        if (id) select(id);
+      } else if (e.shiftKey && key === "p") move([current], t.pinned ? "Active" : "Pinned");
+      else if (e.shiftKey && key === "s") move([current], t.settled ? "Active" : "Settled");
+      else if (
+        !e.shiftKey &&
+        key === "z" &&
+        notice &&
+        !target.closest?.("input,textarea,[contenteditable=true],.monaco-editor")
+      )
+        apply(notice.previous);
+      else return;
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    window.addEventListener("keydown", keys, true);
+    return () => window.removeEventListener("keydown", keys, true);
+  });
+
+  function endDrag() {
+    drag([]);
+    highlight(undefined);
+  }
+  function over(e: DragEvent, section: Section, id?: string) {
+    if (
+      !dragging.length ||
+      !(section === "Active" || section === "Pinned" || section === "Settled") ||
+      dragging.includes(id ?? "")
+    )
+      return;
+    e.preventDefault();
+    const rect = e.currentTarget.getBoundingClientRect();
+    highlight({
+      id: id ?? section,
+      side: id && e.clientY > rect.top + rect.height / 2 ? "after" : "before",
+    });
+  }
+  function drop(e: DragEvent, section: Section, id?: string) {
+    if (!dragging.length || marker?.id !== (id ?? section)) return;
+    e.preventDefault();
+    if (section === "Settled") move(dragging, section);
+    else if (section === "Active" || section === "Pinned") {
+      const all = projectRows(threads, info.name, status, prefs, "", now).get(section)!;
+      const remaining = all.filter((r) => !dragging.includes(r.thread.id));
+      const index = id
+        ? remaining.findIndex((r) => r.thread.id === id) + Number(marker.side === "after")
+        : 0;
+      apply(reorder(all, dragging, section, remaining[index]?.thread.id), "Moved");
+    }
+    endDrag();
+  }
+  function renderRow(row: Row) {
+    const { thread: t, section } = row;
+    return (
+      <ThreadRow
+        key={t.id}
+        {...{ row, now }}
+        name={info.name}
+        current={current === t.id}
+        parent={t.parent ? byId.get(t.parent)?.title : undefined}
+        busy={!!status[t.id]}
+        selected={selection.includes(t.id)}
+        compact={!!grouped(section)}
+        renaming={renaming === t.id}
+        rename={(title) => {
+          rename(undefined);
+          if (title && title !== t.title) edit([t.id], { title }, "Renamed");
+        }}
+        open={(e) => open(e, t)}
+        options={(e, snooze) => options(e, t, snooze)}
+        action={(section) => move(targets(t.id), section)}
+        drag={(e) => {
+          const ids = targets(t.id);
+          if (ids.some((id) => status[id])) {
+            e.preventDefault();
+            return;
+          }
+          e.dataTransfer.effectAllowed = "move";
+          e.dataTransfer.setData("text/plain", t.title);
+          drag(visible.filter((id) => ids.includes(id)));
+        }}
+        over={(e) => over(e, section, t.id)}
+        drop={(e) => drop(e, section, t.id)}
+        marker={marker?.id === t.id ? marker.side : undefined}
+      />
+    );
+  }
+  function renderSection(section: Section) {
+    const count = rows(section).length;
+    const group = grouped(section);
+    const zone = dragging.length > 0 && (section === "Pinned" || section === "Active");
+    if (!count && !zone && !(section === "Settled" && !searching && !empty)) return null;
+    const display = shown(section);
+    const more = Math.min(25, count - display.length);
+    return (
+      <div key={section} className={"tb-section" + (group ? " tb-group" : "")}>
+        {zone && (
+          <div
+            className="tb-zone"
+            data-over={marker?.id === section}
+            onDragOver={(e) => over(e, section)}
+            onDrop={(e) => drop(e, section)}
+          >
+            {section}
+          </div>
+        )}
+        {collapsible(section) && (
+          <div className="row">
+            <button
+              className="tb-toggle"
+              aria-expanded={isOpen(section)}
+              onClick={() => toggle(section)}
+              data-over={marker?.id === section}
+              onDragOver={(e) => over(e, section)}
+              onDrop={(e) => drop(e, section)}
+            >
+              {group && (
+                <>
+                  <ChevronRight />
+                  <ProjectTile name={info.name} />
+                </>
+              )}
+              <span className="clip">{group ? info.name : section}</span>
+              <span className="tb-total">{count}</span>
+              {!group && <ChevronRight />}
+            </button>
+            {group && (
+              <button title="Project options" onClick={(e) => options(e)}>
+                <Ellipsis />
+              </button>
+            )}
+          </div>
+        )}
+        <div className={group ? "tb-members" : ""}>
+          {display.map(renderRow)}
+          {isOpen(section) &&
+            section === "Settled" &&
+            (!count ? (
+              <p className="muted">No settled threads</p>
+            ) : (
+              more > 0 && (
+                <button className="tb-more" onClick={() => setLimit(limit + 25)}>
+                  <ChevronRight />
+                  Show {more} more
+                </button>
+              )
+            ))}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <aside
+      className="sidebar pane threadbar"
+      aria-label="Threads"
+      onContextMenu={(e) => {
+        if (!(e.target instanceof HTMLInputElement)) options(e);
+      }}
+      onDragEnd={endDrag}
+    >
+      <div className="tb-header row">
+        <div className="tb-search row fill">
+          <button
+            title="Find Thread"
+            onClick={() => {
+              input.current?.focus();
+              input.current?.select();
+            }}
+          >
+            <Search />
+          </button>
+          <input
+            ref={input}
+            type="search"
+            placeholder="Search"
+            aria-label="Filter projects and threads"
+            value={query}
+            onChange={(e) => search(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                search("");
+                e.currentTarget.blur();
+              }
+              if (e.key === "ArrowDown" || e.key === "Enter") {
+                e.preventDefault();
+                const first = buttons()[0];
+                if (e.key === "Enter") first?.click();
+                else first?.focus();
+              }
+            }}
+          />
+        </div>
+        <button title="New Thread" onClick={startThread}>
+          <SquarePen />
+        </button>
+      </div>
+      <div
+        ref={list}
+        className="tb-list scroll fill"
+        onKeyDown={(e) => {
+          const all = buttons();
+          const i = all.indexOf(e.target as HTMLButtonElement);
+          if (i < 0 || !["Home", "End", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+          e.preventDefault();
+          all[
+            e.key === "Home"
+              ? 0
+              : e.key === "End"
+                ? all.length - 1
+                : i + (e.key === "ArrowDown" ? 1 : -1)
+          ]?.focus();
+        }}
+      >
+        {searching && !sections.some((s) => rows(s).length) && (
+          <p className="muted tb-hint">No matching threads</p>
+        )}
+        {empty && !searching && (
+          <>
+            <p className="muted tb-hint">No threads in this selection.</p>
+            <button className="tb-new" onClick={startThread}>
+              <Plus />
+              <span>New Thread in {info.name}</span>
+            </button>
+          </>
+        )}
+        {renderSection("Pinned")}
+        {renderSection("Active")}
+        <div className="tb-space" />
+        {notice && (
+          <div className="tb-notice row" role="status">
+            {notice.label}
+            <button onClick={() => apply(notice.previous)}>Undo</button>
+          </div>
+        )}
+        {sections.slice(2).map(renderSection)}
+      </div>
+      <nav className="tb-nav" aria-label="GitHub">
+        <button onClick={() => openPullRequests()}>
+          <GitPullRequest />
+          <span>Pull Requests</span>
+        </button>
+        <button onClick={openIssues}>
+          <CircleDot />
+          <span>Issues</span>
+        </button>
+      </nav>
+      {menu && <Menu menu={menu} close={() => show(null)} />}
+    </aside>
+  );
+}

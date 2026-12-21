@@ -30,7 +30,9 @@ import { Editor, runEditorAction, closeFile, revealLine } from "../../packages/e
 import { available, type Extension } from "../../packages/extensions";
 import type { Info, Thread, State, Repo } from "../../packages/protocol";
 import { initial, createThread, titleSeed, promptFor, language, nameOf, type Panel } from "./state";
-import { Chat, Sidebar } from "./chat";
+import { Chat } from "./chat";
+import { Sidebar } from "./threadbar/Sidebar";
+import { placement } from "./threadbar/model";
 import { Panels, FileIcon } from "./panels";
 import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
 import { ChangesDiff, type Review } from "./changes-diff";
@@ -108,11 +110,29 @@ function Workbench({ info }: { info: Info }) {
     return () => window.removeEventListener("wcb:open-issues", showIssues);
   }, []);
   function select(id: string) {
+    const target = state.threads.find((item) => item.id === id);
+    if (!target) return;
+    if (
+      target.unread ||
+      target.archivedAt ||
+      (target.snoozedUntil && target.snoozedUntil <= Date.now())
+    ) {
+      patch(
+        {
+          unread: false,
+          ...(target.archivedAt ? placement("Active", Date.now()) : {}),
+          ...(target.snoozedUntil && target.snoozedUntil <= Date.now()
+            ? { snoozedUntil: undefined }
+            : {}),
+        },
+        id,
+      );
+    }
     change({ current: id });
     view("Threads");
   }
-  function create(fork = false) {
-    const next = createThread(t.provider, fork ? t : undefined);
+  function create(fork = false, source = t) {
+    const next = createThread(source.provider, fork ? source : undefined);
     if (!fork) {
       next.model = t.model;
       next.effort = t.effort;
@@ -334,6 +354,9 @@ function Workbench({ info }: { info: Info }) {
       {
         draft: "",
         updated: Date.now(),
+        snoozedUntil: undefined,
+        unread: false,
+        ...(!thread.pinned ? { order: undefined } : {}),
         title,
         messages: [
           ...thread.messages,
@@ -393,6 +416,13 @@ function Workbench({ info }: { info: Info }) {
       );
     } finally {
       pending.current.delete(id);
+      const completed = Date.now();
+      set((s) => ({
+        ...s,
+        threads: s.threads.map((item) =>
+          item.id === id ? { ...item, updated: completed, unread: s.current !== id } : item,
+        ),
+      }));
       working(id, "");
       refresh();
     }
@@ -446,14 +476,17 @@ function Workbench({ info }: { info: Info }) {
               submit: (title) => patch({ title }),
             }),
         ],
-        [t.pinned ? "Unpin thread" : "Pin thread", () => patch({ pinned: !t.pinned })],
+        [
+          t.pinned ? "Unpin thread" : "Pin thread",
+          () => patch(placement(t.pinned ? "Active" : "Pinned", Date.now())),
+        ],
         ...(status[t.id]
           ? []
           : [
               [
                 t.settled ? "Restore thread" : "Settle thread",
                 () => {
-                  patch({ settled: !t.settled });
+                  patch(placement(t.settled ? "Active" : "Settled", Date.now()));
                   if (!t.settled) {
                     const other = state.threads.find((x) => x.id !== t.id && !x.settled);
                     other ? select(other.id) : create();
@@ -497,6 +530,15 @@ function Workbench({ info }: { info: Info }) {
   function commands() {
     const items: Action[] = [
       ["New thread", () => create(), "Ctrl+N"],
+      [
+        "Find Thread",
+        () => {
+          sidebar(true);
+          requestAnimationFrame(() =>
+            document.querySelector<HTMLInputElement>(".threadbar input[type=search]")?.focus(),
+          );
+        },
+      ],
       ["New file", newFile],
       ["Open project", chooseProject],
       ["Toggle thread sidebar", () => sidebar(!left), "Ctrl+B"],
@@ -539,7 +581,7 @@ function Workbench({ info }: { info: Info }) {
         showWorktrees(true);
         return;
       }
-
+      if (e.shiftKey && (key === "s" || key === "p")) return;
       const shortcuts: Record<string, () => void> = {
         p: commands,
         b: () => sidebar(!left),
@@ -619,19 +661,20 @@ function Workbench({ info }: { info: Info }) {
         )}
       </header>
       <main className={terminal.drawer.open ? "fill term-layout" : "fill"}>
-        {left && (
-          <>
-            <div className="sidebar-host" style={{ width: widths[0] }}>
-              <Sidebar
-                {...{ info, status, state, thread: t, select }}
-                create={() => create()}
-                menu={commands}
-                explore={() => view("Explorer")}
-              />
-            </div>
-            {divider(0)}
-          </>
-        )}
+        <div className="sidebar-host" hidden={!left} style={{ width: widths[0] }}>
+          <Sidebar
+            {...{ info, status, state, select }}
+            update={set}
+            create={() => create()}
+            fork={(source) => create(true, source)}
+            onProjects={chooseProject}
+            openPullRequests={(link) =>
+              window.dispatchEvent(new CustomEvent("wcb:open-pulls", { detail: link }))
+            }
+            openIssues={() => window.dispatchEvent(new Event("wcb:open-issues"))}
+          />
+        </div>
+        {left && divider(0)}
         {panel === "Issues" && (
           <IssuesPage {...{ state, change, select, issue, selectIssue }} close={() => view("Threads")} />
         )}

@@ -1,6 +1,7 @@
 import type { Info, Thread, State, Provider } from "../../packages/protocol";
 
 export function createThread(provider: Provider, parent?: Thread): Thread {
+  const now = Date.now();
   return {
     id: crypto.randomUUID(),
     title: parent ? "Fork · " + parent.title : "New thread",
@@ -14,7 +15,8 @@ export function createThread(provider: Provider, parent?: Thread): Thread {
     tabs: parent?.tabs ?? [],
     active: parent?.active ?? "",
     settled: false,
-    updated: Date.now(),
+    updated: now,
+    createdAt: now,
     draft: "",
   };
 }
