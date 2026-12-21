@@ -305,6 +305,13 @@
   padding: 3px;
   letter-spacing: normal;
 }
+.we-find {
+  right: 27px;
+  top: 4px;
+  width: min(419px, calc(100% - 30px));
+  border-radius: 8px;
+  padding-inline: 2px 7px;
+}
 .we-goto {
   width: min(600px, 96%);
   right: 50%;
@@ -321,7 +328,8 @@
 }
 .we-strip > span {
   width: 70px;
-  text-align: center;
+  text-align: left;
+  padding-left: 4px;
   white-space: nowrap;
   font-size: 12px;
 }
@@ -332,6 +340,10 @@
   border-radius: 4px;
   padding: 1px 2px;
   background: var(--we-panel);
+}
+.we-field {
+  height: 25px;
+  padding-block: 0;
 }
 .we-field:focus-within,
 .we-goto input:focus {
@@ -355,8 +367,9 @@
   padding: 2px 4px;
   user-select: text;
 }
-.we-field input {
+.we-editor .we-field input {
   border: none;
+  line-height: 17px;
 }
 .we-goto [role="status"] {
   padding: 6px 4px 0;
@@ -375,6 +388,9 @@
   border: 1px solid transparent;
   border-radius: 4px;
 }
+.we-find button[aria-expanded="true"] {
+  transform: translateY(14px);
+}
 .we-find button svg {
   width: 16px;
   height: 16px;
@@ -391,8 +407,8 @@
   opacity: 0.5;
 }
 .we-replace {
-  margin: 4px 0 0 24px;
-  padding-right: 121px;
+  margin: 3px 0 1px 24px;
+  padding-right: 120px;
 }
 @container (max-width:380px) {
   .we-strip > span {

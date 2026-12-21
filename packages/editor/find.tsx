@@ -54,6 +54,7 @@ export function FindBar({
   toggle: (option: FindOption) => void;
 }) {
   const field = useRef<HTMLInputElement>(null);
+  const replacement = useRef<HTMLInputElement>(null);
   const errorId = useId();
   const go = search.mode === "goto",
     expanded = search.mode === "replace";
@@ -63,7 +64,8 @@ export function FindBar({
     if (!busy) lastResult.current = status;
   }, [busy, status]);
   useLayoutEffect(() => {
-    field.current?.select();
+    const target = expanded && search.query ? replacement : field;
+    target.current?.select();
   }, [go]);
   const invalid =
     go &&
@@ -187,6 +189,7 @@ export function FindBar({
             <div className="we-strip we-replace">
               <div className="we-field">
                 <input
+                  ref={replacement}
                   aria-label="Replace"
                   placeholder="Replace"
                   value={search.replacement}

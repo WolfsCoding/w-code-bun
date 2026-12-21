@@ -20,7 +20,7 @@ import {
 } from "./model";
 import { editKey, home, replace, type Change } from "./commands";
 import { FindBar, findKeys, type FindOption } from "./find";
-import { initialSearch, useMatches, type Search } from "./search";
+import { findSeed, initialSearch, useMatches, type Search } from "./search";
 import { replaceMatches } from "./replacement";
 import { selectionScope, useFindScope } from "./findScope";
 import { FindSpace } from "./findSpace";
@@ -100,6 +100,7 @@ function EditorView(props: EditorProps) {
     inset: 0,
   });
   const [search, setSearch] = useState<Search | null>(null);
+  const lastQuery = useRef("");
   const input = useRef<HTMLTextAreaElement>(null);
   const language = useLanguage(path, text, buffers, input);
   const { list, suggest, problems, hint } = language;
@@ -128,11 +129,15 @@ function EditorView(props: EditorProps) {
   // The counter can show the preceding match while typing between hits. Only
   // an exact selection qualifies for a replacement.
   const counterIndex =
-    index < 0 && search?.regex ? matches.findLastIndex((m) => m.start < selection.start) : index;
+    index < 0
+      ? matches.findLastIndex(
+          (m) => m.start < selection.start || (!search?.regex && m.start === selection.start),
+        )
+      : index;
   const [pending, setPending] = useState<"center" | "nearest" | null>(null);
 
-  function measure() {
-    setViewport(findSpace.measure(input.current!, lineHeight));
+  function measure(delta = 0) {
+    setViewport(findSpace.measure(input.current!, lineHeight, delta));
   }
   function sync() {
     const next = read(input.current!);
@@ -174,7 +179,9 @@ function EditorView(props: EditorProps) {
     const node = input.current!;
     const widget = node.parentElement!.querySelector<HTMLElement>(".we-find");
     const layout = () => {
-      findSpace.height = widget ? Math.ceil(widget.getBoundingClientRect().height) : 0;
+      findSpace.height = widget
+        ? Math.ceil(widget.offsetTop + widget.getBoundingClientRect().height)
+        : 0;
       measure();
     };
     layout();
@@ -265,20 +272,25 @@ function EditorView(props: EditorProps) {
     const box = node.getBoundingClientRect();
     const y = rect.top - box.top;
     const x = rect.left - box.left;
-    if (pending === "center")
+    const outside = y < 0 || y + lineHeight > node.clientHeight;
+    if (pending === "center" && (!search || search.mode === "goto" || outside))
       node.scrollTop += y - (node.clientHeight - lineHeight + viewport.inset) / 2;
-    else if (y < viewport.inset || y + lineHeight > node.clientHeight)
-      node.scrollTop += y < viewport.inset ? y - viewport.inset : y + lineHeight - node.clientHeight;
+    else if (outside) node.scrollTop += y < 0 ? y : y + lineHeight - node.clientHeight;
     if (!wordWrap && (x < 0 || x > node.clientWidth - 4)) node.scrollLeft += x - node.clientWidth / 2;
     setPending(null);
     measure();
   }, [pending, viewport, selection, starts]);
 
+  // Recheck after navigation settles or the widget grows. Scrolling alone
+  // must never snap the document back to the current match.
+  useLayoutEffect(() => {
+    if (!pending && index >= 0 && findSpace.coversMatch(input.current!)) measure(-findSpace.height);
+  }, [pending, index, selection, search?.mode, error, replacementError]);
+
   function open(mode: Search["mode"]) {
     if (mode === "goto") setScope();
-    const s = read(input.current!);
-    const seed = text.slice(s.start, s.end);
-    const query = mode === "goto" ? "" : seed && !seed.includes("\n") ? seed : (search?.query ?? "");
+    const query =
+      mode === "goto" ? "" : findSeed(text, read(input.current!), mode === "find") || lastQuery.current;
     setReplacementError(undefined);
     requestedStart.current = null;
     setSearch(
@@ -290,6 +302,7 @@ function EditorView(props: EditorProps) {
       input.current?.parentElement?.querySelector<HTMLInputElement>('[role="dialog"] input')?.select();
   }
   function dismiss() {
+    if (search && search.mode !== "goto") lastQuery.current = search.query;
     requestedStart.current = null;
     setScope();
     setSearch(null);
@@ -613,9 +626,15 @@ function EditorView(props: EditorProps) {
         onPointerDown={language.dismiss}
         onPointerMove={language.pointer}
         onPointerLeave={language.hide}
-        onScroll={() => {
+        onWheel={(e) => {
+          if (!e.ctrlKey && findSpace.wheel(e.currentTarget, e.deltaY)) measure(e.deltaY);
+        }}
+        onScroll={(e) => {
           if (!language.keyboardActive.current) language.hide();
-          measure();
+          // A jump from the last line to the top can bypass the intermediate
+          // scroll events that would normally restore the full inset.
+          const reachedTop = e.currentTarget.scrollTop === 0 && viewport.top > 0;
+          measure(reachedTop ? -findSpace.height : 0);
         }}
         onSelect={sync}
         onKeyDown={keyboard}

@@ -26,6 +26,19 @@ export type Match = Selection & { captures?: Range[]; groups?: Record<string, Ra
 type Result = { matches: Match[]; error?: string; busy?: boolean; preview?: Selection[] };
 const empty: Result = { matches: [] };
 
+export function findSeed(text: string, { start, end }: Selection, useWord: boolean) {
+  if (start !== end) {
+    if (end - start > 524288) return "";
+    const selected = text.slice(start, end);
+    return selected.includes("\n") ? "" : selected;
+  }
+  if (!useWord) return "";
+  // Bound the look-around on long generated lines. Don't seed partial words.
+  const left = text.slice(Math.max(0, start - 1001), start).match(/[\p{L}\p{M}\p{N}_$]+$/u)?.[0] ?? "";
+  const right = text.slice(start, start + 1001).match(/^[\p{L}\p{M}\p{N}_$]+/u)?.[0] ?? "";
+  return left.length + right.length <= 1000 ? left + right : "";
+}
+
 // Only paint the unchanged runs while a new regex result is in flight. Drop
 // overlapping ranges and never give these provisional offsets to commands.
 function previewRanges(matches: Selection[], before: string, after: string) {
