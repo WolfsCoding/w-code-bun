@@ -42,6 +42,17 @@ try {
   };
   await first.waitFor();
   await capture("workbench");
+  await first.focus();
+  await press("Control+Home");
+  await first.evaluate((node: HTMLTextAreaElement) => {
+    const at = node.value.indexOf("searchProjects") + 3;
+    node.setSelectionRange(at, at);
+  });
+  await press("Control+k");
+  await press("Control+i");
+  await page.getByRole("tooltip").filter({ hasText: "searchProjects" }).waitFor();
+  await capture("quick-info");
+  await press("Escape");
   await title("src/project.ts").click({ button: "right" });
   await page.getByText("Pin tab", { exact: true }).click();
   await title("Unpin project.ts").waitFor();
@@ -78,9 +89,9 @@ try {
   await page.mouse.up();
   const width = (await first.boundingBox())!.width;
   assert(width > (await second.boundingBox())!.width + 80);
-  await page.locator(".threadbar").getByText("Add keyboard shortcuts", {exact:true}).click();
+  await page.locator(".threadbar").getByText("Add keyboard shortcuts", { exact: true }).click();
   await first.waitFor({ state: "detached" });
-  await page.locator(".threadbar").getByText("Improve project search", {exact:true}).click();
+  await page.locator(".threadbar").getByText("Improve project search", { exact: true }).click();
   await second.waitFor();
   assert.deepEqual(await view(0), original);
   assert.deepEqual(await view(1), right);

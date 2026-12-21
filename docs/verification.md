@@ -16,7 +16,11 @@ Run `bun scripts/compare.ts` from the repository root to compare the checked-in 
 | Activity rail | 90.69% | 4.18% | 4.18% |
 | Full viewport | 17.66% | 11.93% | 9.55% |
 
-The counts include text, icons, and layout. W Code shows one thread and one tab with the cursor on line 1. This replica capture has five threads, two tabs and the cursor on line 14. The custom editor uses a lightweight tokenizer and open-buffer suggestions. It lacks language services. W Code also shows a work log, thread status, pull requests and issues. These differences prevent an exact visual match. This comparison measures a single screen and says nothing about feature completeness.
+The full integrated workbench differs at 94,801 pixels (7.42% of the viewport), including 5.97% in the composer and 2.37% on the rail. The counts include text, icons and layout. W Code shows one thread and one tab with the cursor on line 1. This replica has five threads, two tabs and its cursor on line 14. The fixtures differ in provider, work log, permission label, and Git state. The replica has a local TS/JS worker, while the reference also displays editor actions and status entries still absent here. These counts describe one screen only.
+
+## Integrated workflows
+
+Use `bun run verify` for type checking, tests, the isolated desktop build and the main Chromium flow. With those web assets available, `bun scripts/review.ts` checks turn inspection, single-file restore, a stale restore, conflict comparison and another edit during overwrite confirmation. `bun scripts/chat-demo.ts` reloads the client during an approval and checks that only one provider turn was submitted. Both use disposable local projects and simulated agents. `bun run screenshots` exercises browser and native interactions using the isolated build.
 
 ## W Code
 

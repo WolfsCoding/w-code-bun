@@ -1,0 +1,101 @@
+.wc-modal.turn-review[open] {
+  width: min(980px, 100vw - 32px);
+  padding: 16px;
+  background: var(--surface);
+}
+.turn-review .row {
+  gap: 8px;
+}
+.turn-review .review-heading {
+  font-size: 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--edge);
+}
+.turn-review .review-heading button {
+  margin-left: auto;
+}
+.turn-review p,
+.turn-review time {
+  color: var(--muted);
+}
+.turn-review select {
+  min-width: 0;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--edge);
+  padding: 5px;
+  border-radius: 6px;
+}
+.turn-review .review-actions {
+  justify-content: flex-end;
+  margin: 12px 0;
+}
+.turn-review .review-actions button {
+  padding: 6px 10px;
+  gap: 6px;
+}
+.turn-review .review-actions button:not(.primary) {
+  background: var(--raised);
+}
+.turn-review .review-actions button:not(.primary):hover {
+  background: var(--hover);
+}
+.turn-review details {
+  margin-top: 12px;
+  max-height: 30vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.turn-review summary {
+  cursor: pointer;
+  color: var(--blue);
+}
+.turn-review time {
+  display: inline-block;
+  min-width: 90px;
+  font-variant-numeric: tabular-nums;
+}
+.review-comparison {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  border: 1px solid var(--edge);
+  background: var(--edge);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.review-comparison > div {
+  background: var(--bg);
+  min-width: 0;
+}
+.review-comparison strong {
+  display: block;
+  padding: 7px 12px;
+  color: var(--muted);
+  background: var(--raised);
+}
+.review-comparison pre {
+  height: clamp(145px, 44vh, 540px);
+  margin: 0;
+  overflow: auto;
+  padding: 12px;
+  tab-size: 2;
+}
+.review-comparison mark {
+  color: inherit;
+  background: color-mix(in srgb, var(--negative) 18%, transparent);
+}
+.review-comparison > div + div mark {
+  background: color-mix(in srgb, var(--positive) 18%, transparent);
+}
+@media (max-width: 640px) {
+  .review-comparison {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .review-comparison pre {
+    height: 24vh;
+  }
+  .turn-review .review-actions {
+    flex-wrap: wrap;
+  }
+}

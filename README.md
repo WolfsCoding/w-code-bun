@@ -31,7 +31,9 @@ Install and sign in to the Codex or Claude Code CLI, then launch the app with th
 - Fork to branch the conversation. The new session receives up to 24,000 characters of earlier conversation. **Copy reply into parent draft** brings a child response back for review before you send it.
 - Stop cancels the running provider process. Pin, rename, settle or restore a thread from its actions menu.
 
-History, settings, extensions and unsaved recovery buffers are stored in SQLite under `~/.w-code-bun`. These files contain plaintext project data. Saves check for conflicting disk changes. Recovery is debounced, so save important edits before quitting. Files must be UTF-8 text up to 1 MiB.
+Use **Turn history** in Commands or **Review turn** on a completed reply to inspect activity and compare recorded files. Stop retains a review of tracked and unignored text edits within [snapshot limits](docs/architecture.md). A reload reconnects to an active job while its host is still running. Restore checks the version on disk and cannot delete newly created files or rewind an entire turn.
+
+History, checkpoints, settings, extensions and unsaved recovery buffers are stored in SQLite under `~/.w-code-bun`. These files contain plaintext project data. If a save conflicts, compare the editor text with the current disk version before choosing which to keep. Search Commands for **Open unsaved file** to find buffers across threads. Recovery is debounced, so save important edits before quitting. Files must be UTF-8 text up to 1 MiB.
 
 Search scans saved project files. Use the arrow keys to select a result and Enter to open its line. Filters accept comma-separated globs, such as `src/**/*.{ts,tsx}, docs`. By default Search honors `.gitignore` and `.ignore` and skips common dependency and build folders. Results are limited to 500 matching lines, 100 per file and 10,000 occurrences. Narrow a truncated search before replacing all.
 
@@ -48,7 +50,8 @@ Replace previews edits and supports regular expression captures such as `$1`. Cl
 | Ctrl+G / F / H | Go to line and optional column / find / replace in the editor |
 | Ctrl+\ | Split the editor to the right |
 | Ctrl+1 through Ctrl+9 | Focus an editor group |
-| Ctrl+Space | Suggest words from open files |
+| Ctrl+Space | Suggest completions from open files |
+| Ctrl+K then Ctrl+I / F8 | Type information / next diagnostic in a TS or JS editor |
 | Ctrl+M | Toggle whether Tab indents or moves keyboard focus |
 
 Right-click a tab to pin it or use More Editor Actions to join split groups. Each thread remembers its groups, tabs, active file, selection and scroll position. Edits and undo history are shared across views of the same file. Undo history lasts until the last tab for the file closes or the app reloads.

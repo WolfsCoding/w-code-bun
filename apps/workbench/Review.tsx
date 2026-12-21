@@ -1,0 +1,283 @@
+import { useEffect, useState } from "react";
+import { History, RotateCcw, X } from "lucide-react";
+import type { TurnSummary, TurnChange, TurnEvent } from "../../packages/protocol";
+import { Modal, ConfirmDialog, type Confirmation } from "./dialogs";
+import { call } from "./api";
+import "./review.css";
+
+function Comparison({
+  left,
+  right,
+  labels = ["Before", "After"],
+}: {
+  left: string | null;
+  right: string | null;
+  labels?: string[];
+}) {
+  const a = left?.split("\n") ?? [],
+    b = right?.split("\n") ?? [];
+  let first = 0,
+    last = 0;
+  while (first < a.length && a[first] === b[first]) first++;
+  while (
+    last < Math.min(a.length, b.length) - first &&
+    a[a.length - last - 1] === b[b.length - last - 1]
+  )
+    last++;
+  return (
+    <div className="review-comparison">
+      {[a, b].map((lines, i) => (
+        <div key={i}>
+          <strong>{labels[i]}</strong>
+          <pre tabIndex={0}>
+            {!lines.length ? (
+              <i>File absent</i>
+            ) : (
+              <>
+                {lines.slice(0, first).join("\n")}
+                {first > 0 ? "\n" : ""}
+                <mark>{lines.slice(first, lines.length - last).join("\n")}</mark>
+                {last > 0 ? "\n" : ""}
+                {lines.slice(lines.length - last).join("\n")}
+              </>
+            )}
+          </pre>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+type Common = { close: () => void };
+type Disk = { text: string; version: string };
+export type Conflict = { path: string; disk: Disk; local: string; group?: string };
+export function SaveConflict({
+  conflict,
+  done,
+  close,
+}: Common & { conflict: Conflict; done: (value: Disk) => void }) {
+  const { path, local } = conflict;
+  const [disk, setDisk] = useState(conflict.disk);
+  const [confirm, ask] = useState<Confirmation>();
+  const [notice, setNotice] = useState("");
+  function resolve(overwrite: boolean) {
+    ask({
+      title: overwrite ? "Overwrite " + path + "?" : "Discard local edits?",
+      description: overwrite
+        ? "Replace the reviewed disk version with your editor text."
+        : "Replace your editor text with the reviewed disk version.",
+      destructive: true,
+      confirmLabel: overwrite ? "Overwrite" : "Discard edits",
+      onConfirm: async () => {
+        const current = await call("read", path);
+        if (current.version !== disk.version) {
+          setDisk(current);
+          setNotice("The file changed again. Review the latest version before continuing.");
+          return;
+        }
+        done(overwrite ? { text: local, ...(await call("save", path, local, disk.version)) } : current);
+      },
+    });
+  }
+  return (
+    <Modal label="Save conflict" close={close} className="turn-review">
+      <div className="row review-heading">
+        <strong className="fill">Save conflict · {path}</strong>
+        <button title="Close comparison" onClick={close}>
+          <X />
+        </button>
+      </div>
+      <p role="status">{notice || "This file changed on disk. Review both versions before saving."}</p>
+      <Comparison left={disk.text} right={local} labels={["On disk", "Your edits"]} />
+      <div className="row review-actions">
+        <button onClick={() => resolve(false)}>Use disk version</button>
+        <button onClick={() => resolve(true)}>Overwrite disk version</button>
+        <button className="primary" data-initial-focus onClick={close}>
+          Keep editing
+        </button>
+      </div>
+      {confirm && <ConfirmDialog dialog={confirm} close={() => ask(undefined)} />}
+    </Modal>
+  );
+}
+
+function eventLabel({ event }: TurnEvent) {
+  switch (event.type) {
+    case "tool":
+      return event.value.name + " · " + event.value.status;
+    case "usage":
+      return event.value.input + " input · " + event.value.output + " output tokens";
+    case "input":
+    case "approval":
+      return event.type + " · " + event.value.name;
+    case "session":
+      return "Session connected";
+    case "resolved":
+      return "Request resolved";
+    case "end":
+      return "Completed";
+    default:
+      return event.value;
+  }
+}
+
+export function TurnReview({
+  thread,
+  selected,
+  close,
+  dirty,
+  refreshed,
+}: Common & {
+  thread: string;
+  selected: string;
+  dirty: (path: string) => boolean;
+  refreshed: () => void;
+}) {
+  const [turns, list] = useState<TurnSummary[]>();
+  const [id, select] = useState(selected);
+  const [files, changes] = useState<TurnChange[]>();
+  const [events, log] = useState<TurnEvent[]>([]);
+  const [path, pick] = useState("");
+  const [confirm, ask] = useState<Confirmation>();
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const current = turns?.find((t) => t.id === id);
+  const file = files?.find((f) => f.path === path);
+  useEffect(() => {
+    let live = true;
+    call("turns", thread)
+      .then((rows) => {
+        if (live) {
+          list(rows);
+          select(selected || rows[0]?.id || "");
+        }
+      })
+      .catch((e) => setError(e.message));
+    return () => {
+      live = false;
+    };
+  }, [thread, selected]);
+  useEffect(() => {
+    if (!id) return;
+    let live = true;
+    changes(undefined);
+    log([]);
+    setNotice("");
+    setError("");
+    async function read() {
+      const rows = await call("turnChanges", thread, id);
+      if (!live) return;
+      changes(rows);
+      pick(rows[0]?.path ?? "");
+      let cursor = 0;
+      const activity: TurnEvent[] = [];
+      while (live) {
+        const page = await call("turnEvents", thread, id, cursor);
+        for (const row of page) {
+          cursor = row.sequence;
+          if (row.event.type !== "text") activity.push(row);
+        }
+        if (page.length < 500) break;
+      }
+      if (live) log(activity);
+    }
+    read().catch((e) => {
+      if (live) setError(e.message);
+    });
+    return () => {
+      live = false;
+    };
+  }, [id, thread]);
+  function restore() {
+    ask({
+      title: "Restore " + path + "?",
+      description:
+        "Replace the file with its text before this turn. Later changes on disk will block the restore.",
+      confirmLabel: "Restore file",
+      destructive: true,
+      onConfirm: async () => {
+        if (dirty(path)) throw Error("Save or discard your editor changes first.");
+        await call("restoreFile", thread, id, path);
+        setNotice("Restored " + path);
+        refreshed();
+      },
+    });
+  }
+  return (
+    <Modal label="Turn history" className="turn-review" close={close}>
+      <div className="row review-heading">
+        <History />
+        <strong>Turn history</strong>
+        {!!turns?.length && (
+          <select
+            aria-label="Select turn"
+            className="fill"
+            value={id}
+            onChange={(e) => select(e.target.value)}
+          >
+            {turns.map((t) => (
+              <option key={t.id} value={t.id}>
+                {new Date(t.started).toLocaleString()} · {t.userText.slice(0, 80) || t.provider}
+              </option>
+            ))}
+          </select>
+        )}
+        <button title="Close history" onClick={close}>
+          <X />
+        </button>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {turns?.length === 0 && <p>No recorded turns in this thread yet.</p>}
+      {turns?.length && !current ? <p>This turn belongs to a different thread.</p> : null}
+      {current && (
+        <>
+          <p>
+            {current.provider} · {current.status} · {current.coverage}
+          </p>
+          {files?.length === 0 && <p>No recorded file changes.</p>}
+          {file && (
+            <>
+              <div className="row review-actions">
+                <select
+                  className="fill"
+                  aria-label="Changed file"
+                  value={path}
+                  onChange={(e) => {
+                    pick(e.target.value);
+                    setNotice("");
+                  }}
+                >
+                  {files!.map((f) => (
+                    <option key={f.path}>{f.path}</option>
+                  ))}
+                </select>
+                <button disabled={dirty(path) || file.before === null || !!notice} onClick={restore}>
+                  <RotateCcw />
+                  Restore file
+                </button>
+              </div>
+              {(dirty(path) || file.before === null || notice) && (
+                <p role="status">
+                  {notice ||
+                    (dirty(path)
+                      ? "Unsaved editor changes block restore."
+                      : "Created in this turn. Restore cannot remove files.")}
+                </p>
+              )}
+              <Comparison key={path} left={file.before} right={file.after} />
+            </>
+          )}
+          <details open={!file}>
+            <summary>Activity · {events.length}</summary>
+            {events.map((row) => (
+              <div key={row.sequence}>
+                <time>{new Date(row.time).toLocaleTimeString()}</time> {eventLabel(row)}
+              </div>
+            ))}
+          </details>
+        </>
+      )}
+      {confirm && <ConfirmDialog dialog={confirm} close={() => ask(undefined)} />}
+    </Modal>
+  );
+}

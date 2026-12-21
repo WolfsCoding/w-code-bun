@@ -48,6 +48,7 @@ import {
   type NavigationTools,
 } from "./navigation/commands";
 import { useProjects } from "./navigation/projects";
+import { TurnReview, SaveConflict, type Conflict } from "./Review";
 import { PullRequests } from "./pulls";
 import type { PullLink, PullRef } from "../../packages/pulls/model";
 
@@ -77,6 +78,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [position, cursor] = useState("1:1");
   const [dialog, show] = useState<WorkbenchDialog | null>(null);
   const [notice, notify] = useState("");
+  const [historyId, reviewTurn] = useState<string>();
+  const [conflict, compare] = useState<Conflict>();
   const [worktreesOpen, showWorktrees] = useState(false);
   const hasWorktrees = info.worktrees && !!repo.branch;
   const [left, sidebar] = useState(() => {
@@ -304,24 +307,24 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     dispatch({ type: "open", path });
   }
   function closeTab(path: string, group: string, force = false) {
-    const shared =
-      groupsOf(t).some((g) => g.id !== group && g.tabs.includes(path)) ||
-      state.threads.some((x) => x.id !== t.id && x.tabs.includes(path));
-    if (dirty(path) && !force && !shared) {
+    const anotherGroup = groupsOf(t).some((g) => g.id !== group && g.tabs.includes(path));
+    const shared = anotherGroup || state.threads.some((x) => x.id !== t.id && x.tabs.includes(path));
+    if (dirty(path) && !force && !anotherGroup) {
       show({
         title: "Save changes to " + nameOf(path) + "?",
-        description: "If you discard your changes, your edits to " + path + " will be lost.",
+        description:
+          "Discarding changes to " + path + " removes your edits" + (shared ? " in all threads." : "."),
         cancelLabel: "Keep editing",
         confirmLabel: "Discard edits",
         destructive: true,
-        onConfirm: () => closeTab(path, group, true),
+        onConfirm: () => {
+          if (shared) update((b) => ({ ...b, [path]: { ...b[path], text: b[path].saved } }));
+          closeTab(path, group, true);
+        },
         secondary: [
           "Save and close",
           async () => {
-            const b = buffers[path];
-            await call("save", path, b.text, b.version);
-            closeTab(path, group, true);
-            refresh();
+            await saveBuffer(path, group);
           },
         ],
       });
@@ -341,15 +344,21 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     if (t.preview === path) patch({ preview: undefined });
     update((b) => ({ ...b, [path]: { ...b[path], text } }));
   }
-  async function save() {
-    if (!file || !dirty(active)) return;
+  async function saveBuffer(path: string, group?: string) {
+    const buffer = buffers[path];
     try {
-      const { version } = await call("save", active, file.text, file.version);
-      update((b) => (b[active] ? { ...b, [active]: { ...b[active], saved: file.text, version } } : b));
+      const { version } = await call("save", path, buffer.text, buffer.version);
+      update((b) => (b[path] ? { ...b, [path]: { ...b[path], saved: buffer.text, version } } : b));
+      if (group) closeTab(path, group, true);
       refresh();
     } catch (e) {
-      report(e);
+      if (!(e instanceof Error && e.message.startsWith("Conflict:"))) throw e;
+      const disk = await call("read", path);
+      compare({ path, group, local: buffer.text, disk });
     }
+  }
+  function save() {
+    if (file && dirty(active)) void saveBuffer(active).catch(report);
   }
   function reload(force = false) {
     if (!force && dirty(active)) {
@@ -454,6 +463,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         ]),
         ["Fork thread with context", () => create(true)],
         ["Link pull request…", () => showPulls(null)],
+        ["Turn history", () => reviewTurn("")],
         ...(t.pullRequests ?? []).map(
           (link) => ["#" + link.number + " " + link.title, () => showPulls(link), "Linked"] as Action,
         ),
@@ -519,6 +529,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const fullChat = right && panel === "Threads" && !t.tabs.length;
   const projects = useProjects({
     info,
+    preferences,
     threads: state.threads,
     create: () => create(),
     explore: () => view("Explorer"),
@@ -588,6 +599,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       ],
       ["Replace in files", () => view("Search", true), "Ctrl+Shift+H"],
       ["Show GitHub Pull Requests", () => showPulls(null)],
+      ["Turn history", () => reviewTurn("")],
+      ...Object.keys(buffers)
+        .filter(dirty)
+        .map((path): Action => ["Open unsaved file · " + path, () => open(path)]),
       ["Issues", () => view("Issues")],
     );
     if (hasWorktrees) items.push(["Manage Worktrees", () => showWorktrees(true), "Ctrl+Shift+L"]);
@@ -612,6 +627,15 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       if (terminal.closing || (!dialog && terminal.keys(e))) return;
       if (e.isComposing || (!e.ctrlKey && !e.metaKey)) return;
       const rawKey = e.key.toLowerCase();
+      // The editor owns indentation and the Ctrl+K, Ctrl+I quick-info chord.
+      if (
+        !e.altKey &&
+        !e.shiftKey &&
+        e.target instanceof Element &&
+        e.target.closest(".we-input") &&
+        ["[", "]", "k"].includes(rawKey)
+      )
+        return;
       if (panel === "Issues" && e.altKey && rawKey === "b") return;
       if (
         hasWorktrees &&
@@ -780,6 +804,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   branch={repo.branch}
                   menu={threadMenu}
                   menuOpen={menuOpen}
+                  onReviewTurn={reviewTurn}
                   cancel={() => call("cancel", t.id).catch(report)}
                   fork={(through) => create(true, t, through)}
                   openParent={() => select(t.parent!)}
@@ -835,6 +860,28 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           </>
         )}
       </footer>
+      {historyId !== undefined && (
+        <TurnReview
+          thread={t.id}
+          selected={historyId}
+          close={() => reviewTurn(undefined)}
+          dirty={dirty}
+          refreshed={refresh}
+        />
+      )}
+      {conflict && (
+        <SaveConflict
+          conflict={conflict}
+          close={() => compare(undefined)}
+          done={(disk) => {
+            const { path, group } = conflict;
+            update((b) => ({ ...b, [path]: { ...disk, saved: disk.text } }));
+            if (group) closeTab(path, group, true);
+            compare(undefined);
+            refresh();
+          }}
+        />
+      )}
       {worktreesOpen && (
         <Worktrees key={t.id} thread={t.id} desktop={info.desktop} close={() => showWorktrees(false)} />
       )}

@@ -101,6 +101,8 @@ export async function verifyNavigation(page: Page, native = false) {
   await page.locator(".chat-head").getByText("Add keyboard shortcuts").waitFor();
   await press("Control+[");
   await page.locator(".chat-head").getByText("Improve project search").waitFor();
+  // The active editor owns indentation. Focus the navigation controls for history.
+  await button("Select Projects").focus();
   await press("Control+]");
   await page.locator(".chat-head").getByText("Add keyboard shortcuts").waitFor();
   const sidebar = page.locator(".sidebar-host");
