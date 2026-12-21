@@ -6,10 +6,10 @@ import {
   Clipboard,
   FileCode,
   GitFork,
-  History,
   LoaderCircle,
   PanelRightOpen,
   Pencil,
+  Rewind,
   RotateCcw,
   X,
 } from "lucide-react";
@@ -540,7 +540,7 @@ const Row = memo(function Row({
                     </button>
                   )}
                   <button title="Rewind Conversation" onClick={() => actions.rewind!(index, false)}>
-                    <History />
+                    <Rewind />
                   </button>
                 </>
               )}
