@@ -527,8 +527,10 @@
   opacity: 1;
 }
 .patch-code:not(.split) .patch-line {
+  /* The stacked original number starts 35px in. Leave 18px between
+     number columns without taking space from the code or checkbox. */
   grid-template-columns:
-    22px 19px var(--old-gutter) calc(12px + var(--new-gutter))
+    16px 19px var(--old-gutter) calc(18px + var(--new-gutter))
     14px minmax(0, 1fr);
   /* The 29px trailing margin includes any space taken by a native scrollbar. */
   padding-right: clamp(0px, 29px + 100% - 100cqw, 29px);
@@ -634,8 +636,11 @@
   box-shadow: inset 0 0 0 100vmax color-mix(in srgb, var(--blue) 16%, transparent);
 }
 .patch-gutter {
-  padding-left: 2px;
   user-select: none;
+}
+.workbench .patch-code:not(.split) .patch-gutter button {
+  width: 16px;
+  padding-inline: 0;
 }
 .workbench .patch-gutter button {
   background: var(--active);
