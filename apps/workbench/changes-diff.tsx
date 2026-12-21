@@ -31,6 +31,7 @@ import { detectEol, detectIndentation } from "../../packages/editor/model";
 import { hunkId, textHunks } from "../../packages/workspace/git-hunks";
 import { call } from "./api";
 import { patchCode, withContext, type Run } from "./changes-code";
+import { activeGuide, guideLevels } from "./changes-guides";
 import {
   afterStage,
   automaticLayout,
@@ -180,6 +181,8 @@ const Cell = memo(function Cell({
   columns,
   tabSize,
   move,
+  guides,
+  activeGuide,
 }: {
   line?: Line;
   side?: "left" | "right";
@@ -189,6 +192,9 @@ const Cell = memo(function Cell({
   columns?: number;
   tabSize: number;
   move?: (position: DiffPosition) => void;
+  /** Columns of guides on a blank line, and the column of the bright guide. */
+  guides?: number;
+  activeGuide?: number;
 }) {
   if (!line) return <div className="patch-empty" />;
   const { change } = line;
@@ -234,7 +240,14 @@ const Cell = memo(function Cell({
               }
             : undefined
         }
-        style={indent ? ({ "--indent": indent + "ch" } as CSSProperties) : undefined}
+        style={
+          indent || guides || activeGuide !== undefined
+            ? ({
+                "--indent": (indent || guides || 0) + "ch",
+                "--guide-active": activeGuide === undefined ? undefined : activeGuide + "ch",
+              } as CSSProperties)
+            : undefined
+        }
       >
         <span>{renderCode(line.text, code, breaks)}</span>
       </span>
@@ -498,6 +511,34 @@ function FilePatch({
     });
   }, [firstLine, text, setCaret, expanded, visible, split]);
   const move = useCallback((point: Caret) => setCaret?.({ ...point, text }), [setCaret, text]);
+  // Guides need every line of the file, so only a full preview has blocks.
+  const current = caret?.line ?? firstLine;
+  const guideLines = useMemo(() => {
+    if (!expanded) return;
+    const lines: string[] = [];
+    for (const row of rows) {
+      const line = split ? row.right : row.left;
+      if (line?.next && line.sign !== "-") lines[line.next - 1] = line.text;
+    }
+    const levels = guideLevels(
+      Array.from(lines, (line) => line ?? ""),
+      tabSize,
+    );
+    return { levels, lines };
+  }, [expanded, rows, split, tabSize]);
+  const block = useMemo(
+    () => (guideLines && current ? activeGuide(guideLines.levels, current) : undefined),
+    [guideLines, current],
+  );
+  function guide(line?: Line) {
+    const number = line?.sign === "-" ? undefined : line?.next;
+    if (!guideLines || !number) return;
+    return {
+      guides: guideLines.lines[number - 1]?.trim() ? undefined : guideLines.levels[number - 1] * tabSize,
+      activeGuide:
+        block && number >= block.start && number <= block.end ? (block.level - 1) * tabSize : undefined,
+    };
+  }
   const { keys, copy, navigate } = useDiffNavigation({
     code,
     text,
@@ -640,6 +681,7 @@ function FilePatch({
                 {
                   "--old-number-width": digits.original + "ch",
                   "--new-number-width": digits.modified + "ch",
+                  "--tab": tabSize,
                   tabSize,
                 } as CSSProperties
               }
@@ -680,6 +722,7 @@ function FilePatch({
                       columns={!split || wrapOriginal ? columns[0] : undefined}
                       code={left && codeByLine.get(left)}
                       action={split ? undefined : hunkButton(hunkIndex)}
+                      {...(split ? undefined : guide(left))}
                     />
                     {split && <span className="patch-gutter">{hunkButton(hunkIndex)}</span>}
                     {split && (
@@ -691,6 +734,7 @@ function FilePatch({
                         move={navigate}
                         columns={wrapModified ? columns[1] : undefined}
                         code={right && codeByLine.get(right)}
+                        {...guide(right)}
                       />
                     )}
                   </div>

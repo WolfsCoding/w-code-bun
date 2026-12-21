@@ -590,8 +590,26 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: var(--indent, 0ch);
-  background: repeating-linear-gradient(to right, #8384854d 0 1px, transparent 1px 2ch);
+  /* One guide per indent step. The bright one marks the caret's block. */
+  background:
+    linear-gradient(var(--patch-guide) 0 0) var(--guide-active, -9px) 0 / 1px 100% no-repeat,
+    repeating-linear-gradient(
+      to right,
+      color-mix(in srgb, var(--patch-guide) 30%, transparent) 0 1px,
+      transparent 1px calc(var(--tab, 2) * 1ch)
+    );
   pointer-events: none;
+}
+.patch-code {
+  --patch-guide: #838485;
+}
+/* W Code paints the added-line tint over its guides. */
+[data-theme="midnight"] .patch-code .patch-line[data-sign="+"] {
+  --patch-guide: #778379;
+}
+/* Its stacked view draws removed lines without guides. */
+.patch-code:not(.split) .patch-line[data-sign="-"] .patch-text.measured::before {
+  content: none;
 }
 .patch-code .patch-line[data-sign="+"] .patch-text {
   background: var(--patch-insert);
