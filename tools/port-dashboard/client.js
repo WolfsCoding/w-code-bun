@@ -276,6 +276,11 @@ window.portDashboard = (data, time) => {
   health();
   const next = JSON.stringify(data);
   if (signature === next) return;
+  const manager = data.rows.find((row) => row.key === "manager");
+  if (manager && window.galleryLabels)
+    manager.captions = manager.screenshots.map(
+      (url, i) => window.galleryLabels[url] ?? manager.captions[i],
+    );
   board = data;
   const focused = document.activeElement?.dataset.key;
   byId("warnings").textContent = data.warnings.join(" ");

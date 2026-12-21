@@ -30,6 +30,25 @@ function owner() {
 }
 
 const command = process.argv[2] || "start";
+function template(labels?: Record<string, string>) {
+  const source = (name: string) => readFileSync(join(import.meta.dir, name), "utf8");
+  return source("dashboard.html")
+    .replace("/* styles */", () => source("dashboard.css"))
+    .replace(
+      "/* client */",
+      () => (labels ? "window.galleryLabels = " + serialize(labels) + ";\n" : "") + source("client.js"),
+    );
+}
+// Refresh the local HTML without replacing the process that owns data.js.
+if (command === "refresh") {
+  const row = readBoard().rows.find((r) => r.key === "manager");
+  if (!row?.screenshots.length) throw Error("No gallery to refresh");
+  publish(
+    "index.html",
+    template(Object.fromEntries(row.screenshots.map((url, i) => [url, row.captions[i]]))),
+  );
+  process.exit(0);
+}
 const pid = owner();
 if (command === "stop") {
   if (pid) {
@@ -44,7 +63,8 @@ if (command === "status" || pid) {
   console.log(pid ? `Dashboard watcher running (PID ${pid}).` : "Dashboard watcher stopped.");
   process.exit(0);
 }
-if (command !== "start") throw Error("Usage: bun tools/port-dashboard/watch.ts [start|status|stop]");
+if (command !== "start")
+  throw Error("Usage: bun tools/port-dashboard/watch.ts [start|status|stop|refresh]");
 writeFileSync(pidFile, String(process.pid), { flag: "wx" });
 process.on("exit", () => {
   if (existsSync(pidFile) && readFileSync(pidFile, "utf8") === String(process.pid)) unlinkSync(pidFile);
@@ -56,10 +76,6 @@ function publish(file: string, value: string) {
   writeFileSync(path + ".tmp", value);
   renameSync(path + ".tmp", path);
 }
-const source = (name: string) => readFileSync(join(import.meta.dir, name), "utf8");
-const html = source("dashboard.html")
-  .replace("/* styles */", () => source("dashboard.css"))
-  .replace("/* client */", () => source("client.js"));
 
 let last = "";
 let heartbeat = 0;
@@ -77,7 +93,7 @@ function refresh() {
 }
 refresh();
 if (!last) throw Error("Unable to publish dashboard data.");
-publish("index.html", html);
+publish("index.html", template());
 console.log(`Watching ${port} (PID ${process.pid}). Open ${join(output, "index.html")}.`);
 
 let timer: ReturnType<typeof setTimeout>;

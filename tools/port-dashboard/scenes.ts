@@ -6,10 +6,74 @@ type Comparison = {
   log: string;
   reference: string;
   referenceLabel: string;
-  region?: "activity" | "transcript" | "editor" | "group" | "single" | "hover";
+  region?: "activity" | "transcript" | "editor" | "group" | "single" | "hover" | "question" | "position";
   widget?: "find" | "replace";
 };
+export function referencePath(scene: Comparison) {
+  return (scene.region === "position" ? "changes/" : "reference/") + scene.reference;
+}
+
+const positionScenes = [
+  ["fresh", "First change"],
+  ["click", "Click last change"],
+  ["staged", "After staging"],
+  ["insert", "After insertion"],
+  ["reopen", "Reopen preview"],
+  ["new", "Switch file"],
+  ["close", "Return to source"],
+];
 export const comparisons: Comparison[] = [
+  ...["stacked", "split"].flatMap((mode) =>
+    ["native", "chromium"].flatMap((engine) =>
+      positionScenes.map(([name, title]): Comparison => {
+        const fixture =
+          mode === "split"
+            ? "reference-split-split-1797859844876"
+            : "reference-stacked-stacked-1797859844875";
+        const label = `Git · ${mode} · ${title} (coordinates only)`;
+        return {
+          region: "position",
+          title,
+          log: "",
+          label,
+          referenceLabel: label,
+          file: `${engine}-${mode}/${name}.png`,
+          reference: `update-ef3b549/${fixture}/${name === "click" ? "click-last" : name}.png`,
+        };
+      }),
+    ),
+  ),
+  ...["chat-demo", "native-question"].flatMap((folder) =>
+    [
+      ["question", "At rest"],
+      ["question-pointer", "Pointer"],
+      ["question-reload", "Keyboard"],
+    ].map(([name, title]): Comparison => ({
+      region: "question",
+      title,
+      file: folder + "/" + name + ".png",
+      label:
+        "Question · " +
+        (name === "question-reload" ? "Keyboard focus after reload" : title) +
+        " (simulated)",
+      log: (folder === "native-question" ? "native-" : "") + name,
+      reference: "8cff3f4/" + (name === "question" ? "question" : "selected") + ".png",
+      referenceLabel: name === "question" ? "Question at rest" : "Question with selected option",
+    })),
+  ),
+  ...[
+    ["message", "Message"],
+    ["next", "Next operation"],
+    ["replay", "Replay"],
+  ].map(([state, title]): Comparison => ({
+    region: "single",
+    title,
+    log: "between-" + state,
+    file: "chat-demo/between-" + state + ".png",
+    label: "Intervening message · " + title + " (simulated)",
+    reference: "8cff3f4/" + (state === "replay" ? "expanded" : state) + ".png",
+    referenceLabel: "Intervening message · " + title,
+  })),
   ...[
     ["lone-wait", "Failure waiting"],
     ["lone-open", "Failure open"],
@@ -261,6 +325,11 @@ const labels: Record<string, string> = {
   "native-hunks/stacked-reopen.png": "Reopen stacked at 1200",
   "native-hunks/split-reopen.png": "Reopen split at 660",
   "native-hunks/wide-roundtrip-hold-901.png": "Wide round trip · 901 split",
+  "chat-demo/late-replay-output.png": "Two turns · lint output reopened after restart",
+  "chat-demo/between-reload.png": "Intervening message after reload",
+  "chat-demo/between-resumed.png": "Intervening message after resume",
+  "chat-demo/single-failed-output-replay.png": "Failed command detail after reload",
+  "native-question/answered.png": "Submitted question after reload (simulated Claude)",
   "chat-demo/late-replay.png": "Two turns · lint output closed after restart",
   "chat-demo/late-zero.png": "Two turns · lint output expanded before restart",
   "chat-demo/late-live.png": "Late command · live",
@@ -378,8 +447,12 @@ const labels: Record<string, string> = {
 // Native captures are either top-level desktop views or collected under native-*.
 export function sceneLabel(file: string) {
   const native = /^(?:desktop|composer|extensions|explorer)\.png$|^native(?:-[^/]+)?\//.test(file);
+  const backward = file.match(/^(?:chromium|native)-backward\/(close|conflict|remount|restore)\.png$/);
+  const source = file.match(/^(?:chromium|native)-(split|stacked)\/no-source\.png$/);
   const title =
     comparisons.find((scene) => scene.file === file)?.label ||
+    (backward && "Backward selection · " + backward[1]) ||
+    (source && "Git · " + source[1] + " · no source tab") ||
     labels[file.replace(/^native-search\//, "search/")] ||
     file
       .replace(/\.png$/i, "")

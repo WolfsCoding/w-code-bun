@@ -21,7 +21,7 @@ $root = 'C:/Users/Poyixq/code/w-code-bun'
 Start-Process -FilePath (Get-Command bun).Source -WindowStyle Hidden -WorkingDirectory $root -ArgumentList "$root/tools/port-dashboard/watch.ts" -RedirectStandardOutput "$root/.port/dashboard-watch.log" -RedirectStandardError "$root/.port/dashboard-errors.log"
 ```
 
-Restart and reload the page after changing the template, stylesheet, script or watcher. The watcher runs locally until stopped or the session ends. It does not install a startup task or open a network port.
+Run `bun tools/port-dashboard/watch.ts refresh` and reload the page to update the template, styles, client and current gallery captions while the original watcher keeps publishing data. Restart for changes to the watcher itself. The watcher runs locally until stopped or the session ends. It does not install a startup task or open a network port.
 
 ## Data and checks
 

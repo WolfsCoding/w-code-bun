@@ -9,8 +9,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
-import { comparisons, sceneLabel } from "./scenes";
-import { join, resolve, sep } from "node:path";
+import { comparisons, referencePath, sceneLabel } from "./scenes";
+import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { output, port, readBoard, serialize } from "./model";
@@ -18,6 +18,84 @@ import { output, port, readBoard, serialize } from "./model";
 // Exercise the generated page without ever writing into the shared report directory.
 const fixture = join(output, "verify");
 const draft = Bun.argv.includes("--draft");
+function log(file: string) {
+  const bytes = readFileSync(file);
+  return bytes.toString(bytes[0] === 255 ? "utf16le" : "utf8").replace(/^\uFEFF/, "");
+}
+function verifyPositions(root: string) {
+  const recorded = log(join(root, "verify-positions.log"));
+  let positions = 0,
+    markers = 0;
+  for (const mode of ["stacked", "split"]) {
+    const ref = comparisons.find(
+      (s) => s.region === "position" && s.file.startsWith("native-" + mode + "/"),
+    )!;
+    const fixture = dirname(join(port, "shots", referencePath(ref)));
+    const upstream = JSON.parse(log(join(fixture, "measurements.json")));
+    assert.equal(upstream.length, 9);
+    for (const engine of ["native", "chromium"]) {
+      const folder = join(root, engine + "-" + mode);
+      const replay = log(folder + ".log");
+      const results = JSON.parse(log(join(folder, "measurements.json")));
+      const views = replay
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith('{"capture"'))
+        .map((line) => JSON.parse(line));
+      assert.match(
+        replay,
+        /source-before-external \[ 158, 165 \][\s\S]*position close 7:10 footer[\s\S]*TypeScript \[ 158, 165 \]/,
+      );
+      for (const w of upstream) {
+        const name = w.name === "click-last" ? "click" : w.name;
+        const actual = results.find((r: { name: string }) => r.name === name);
+        const view = views.find((r) => r.capture === name);
+        const position = w.caret.line + ":" + w.caret.column;
+        assert.deepEqual([actual.position, actual.split, view.split], [position, w.split, w.split]);
+        assert(actual.footer.split("\n").includes(position));
+        assert(recorded.includes([engine, mode, name, position, actual.scroll].join(" ")));
+        assert.deepEqual([w.viewport, view.viewport[0]], [1549, 1550]);
+        if (mode === "split") {
+          assert.deepEqual([w.width, ...w.panes], [660, 280, 315]);
+          assert.deepEqual(
+            [view.editor[2], ...view.panes],
+            engine === "native" ? [695, 297, 333] : [660, 280, 315],
+          );
+        }
+        positions++;
+        const expected: { id: string; y: number }[] = w.markers;
+        for (const id of new Set(expected.map((m) => m.id))) {
+          const found = actual.markers.find((m: { id: string }) => m.id === id);
+          assert(found && expected.some((m) => m.id === id && m.y === found.y));
+          markers++;
+        }
+      }
+    }
+  }
+  assert(recorded.includes(`Passed ${positions} position and layout checks, ${markers} marker checks`));
+  const prior = log(
+    join(port, "shots", "manager", "2a0536b-follow-up", "scroll", "footer", "native-split.log"),
+  );
+  assert.match(prior, /source-before-external \[ 158, 165 \][\s\S]*TypeScript \[ 165, 165 \]/);
+  for (const engine of ["native", "chromium"]) {
+    const folder = join(root, engine + "-backward");
+    const steps = JSON.parse(log(join(folder, "selection.json")));
+    assert.equal(steps.length, 21);
+    for (const step of steps) {
+      const clamped = ["short", "redo-short"].includes(step.name);
+      assert.deepEqual(
+        step.sel,
+        clamped ? [step.len, step.len, "forward"] : [158, 165, "backward"],
+        step.name,
+      );
+      if (["close", "undo", "remount", "undo-short", "unsaved-undo"].includes(step.name))
+        assert(step.footer.split("\n").includes("7:3"));
+    }
+    assert(log(folder + ".log").includes("Save conflict preserved newer disk text and local undo."));
+  }
+  console.log(
+    `Matched ${positions} footer positions and layout modes, ${markers} vertical markers and both selection directions.`,
+  );
+}
 mkdirSync(join(fixture, "reports"), { recursive: true });
 const write = (name: string, content: string) => writeFileSync(join(fixture, name), content);
 const link = "t3-thread://v2/local/example";
@@ -245,6 +323,13 @@ try {
       assert.equal(new Set(links.map((l) => l.label)).size, links.length);
       assert.match(report.commit, /^[a-f0-9]{7,40}$/);
       const root = resolve(port, "shots", "manager", report.commit);
+      if (existsSync(join(root, "selections.json"))) {
+        assert.deepEqual(report.screenshots, JSON.parse(log(join(root, "selections.json"))));
+        assert.deepEqual(
+          links.map((l) => l.label),
+          manager.captions,
+        );
+      }
       const manifest = join(root, "captures.json");
       if (!existsSync(manifest)) throw Error("Missing capture manifest: " + manifest);
       const files = JSON.parse(readFileSync(manifest, "utf8").replace(/^\uFEFF/, ""));
@@ -270,7 +355,12 @@ try {
         references = 0;
       for (const [i, l] of links.entries()) {
         const file = resolve(report.screenshots[i]);
-        if (file.startsWith(resolve(port, "shots", "reference") + sep)) {
+        if (
+          file.startsWith(resolve(port, "shots", "reference") + sep) ||
+          comparisons.some(
+            (s) => s.region === "position" && file === resolve(port, "shots", referencePath(s)),
+          )
+        ) {
           assert.equal(l.group, "Live W Code");
           references++;
           continue;
@@ -288,9 +378,9 @@ try {
         assert(!l.state?.endsWith(".png"));
       }
       assert.equal(native + chromium + references, expected.length);
-      const split = report.evidence
+      const split = [...report.evidence, ...report.completed]
         .join(" ")
-        .match(/(\d+) (?:native|WebView2), (\d+) Chromium and (\d+) references/);
+        .match(/(\d+) (?:native|WebView2), (\d+) Chromium and (\d+) reference(?:s| images)/);
       if (split) assert.deepEqual([native, chromium, references], split.slice(1).map(Number));
       console.log(
         `Matched ${indexed.size} PNGs, checksums and timestamps. ${expected.length} selections include ${native} native, ${chromium} Chromium and ${references} references.`,
@@ -366,6 +456,7 @@ try {
   let paired = 0,
     measured = 0;
   const root = join(port, "shots", "manager", manager.commit);
+  if (existsSync(join(root, "verify-positions.log"))) verifyPositions(root);
   const manifest = join(root, "pairs.json");
   const pairs: { file: string; other: string; kind: string; log: string }[] = existsSync(manifest)
     ? JSON.parse(readFileSync(manifest, "utf8").replace(/^\uFEFF/, ""))
@@ -376,7 +467,7 @@ try {
     existsSync(gitFile) ? JSON.parse(readFileSync(gitFile, "utf8")) : [];
   if (scores.length) {
     const table = await page
-      .locator(".scores tbody tr")
+      .locator(".scores:not(.positions) tbody tr")
       .evaluateAll((rows) => rows.map((row) => Array.from(row.children, (c) => c.textContent)));
     assert.equal(table.length * 2, scores.length);
     for (const score of scores) {
@@ -479,11 +570,12 @@ try {
       (img as HTMLImageElement).naturalHeight,
     ]),
   );
-  let visuals = 0;
+  let visuals = 0,
+    coordinates = 0;
   for (const scene of comparisons) {
     const mapping = pairs.find((p) => p.file === scene.file && p.kind === "reference");
     const i = captures.findIndex((url) => url.endsWith("/" + manager.commit + "/" + scene.file));
-    const j = captures.findIndex((url) => url.endsWith("/reference/" + scene.reference));
+    const j = captures.findIndex((url) => url.endsWith("/shots/" + referencePath(scene)));
     if (mapping) {
       assert.equal(captures[j], pathToFileURL(mapping.other).href, scene.file);
       assert.equal(mapping.log, scene.log + ".log");
@@ -498,6 +590,24 @@ try {
     await page.click("#compare");
     assert.equal(await active.getAttribute("src"), captures[i]);
     paired++;
+    if (scene.region === "position") {
+      assert(!mapping);
+      assert.deepEqual(dimensions[i], [1550, 824]);
+      assert.deepEqual(dimensions[j], [1549, 824]);
+      assert.equal(await page.locator(`.comparison [data-slide="${i}"]`).count(), 0);
+      const button = page.locator(`.positions [data-slide="${i}"]`);
+      const [folder, step] = scene.file.split("/");
+      const text = readFileSync(join(root, folder + ".log"));
+      const expected = text
+        .toString(text[0] === 255 ? "utf16le" : "utf8")
+        .match(new RegExp("position " + step.slice(0, -4) + " (\\d+:\\d+) footer"));
+      assert(expected, scene.file);
+      assert.equal(await button.locator("../..").locator("td").nth(1).innerText(), expected[1]);
+      await button.click();
+      assert.equal(await active.getAttribute("src"), captures[i]);
+      coordinates++;
+      continue;
+    }
     if (scene.reference.startsWith("responsive/")) {
       const sample = layouts.find((row) => scene.file.endsWith("/" + row.shot + ".png"));
       assert(sample && !mapping, scene.file);
@@ -510,11 +620,9 @@ try {
       visuals++;
     }
     if (pairs.length && !mapping) continue;
-    const log = join(port, "shots", "manager", manager.commit, scene.log + ".log");
-    if (!existsSync(log)) continue;
-    const bytes = readFileSync(log);
-    const lines = bytes
-      .toString(bytes[0] === 255 ? "utf16le" : "utf8")
+    const logFile = join(root, scene.log + ".log");
+    if (!existsSync(logFile)) continue;
+    const lines = log(logFile)
       .split("\n")
       .map((line) =>
         line
@@ -553,7 +661,10 @@ try {
       assert(manager.captions[i].endsWith("y" + y) && manager.captions[j].endsWith("y" + y));
       assert.equal(scene.widget, h === 62 ? "replace" : "find");
     }
-    if (scene.log === "single-pending" && lines.some((cells) => cells[1] === "approvalCard")) {
+    if (scene.region === "question") {
+      assert.equal(await bar.locator("strong").innerText(), region("questionCard")[2] + " px");
+      assert.equal(await bar.locator("span").last().innerText(), region("questionCard")[3] + "%");
+    } else if (scene.log === "single-pending" && lines.some((cells) => cells[1] === "approvalCard")) {
       assert.equal(await bar.locator("strong").innerText(), region("approvalCard")[2] + " px");
       assert.equal(await bar.locator("span").last().innerText(), region("conversation")[3] + "%");
       assert(
@@ -583,6 +694,28 @@ try {
     measured++;
   }
   assert.equal(await page.locator(".comparison button").count(), measured);
+  if (coordinates) {
+    assert.equal(coordinates, 28);
+    const notes = await page.locator(".positions").first().locator("../..").textContent();
+    assert(notes?.includes("695px") && notes.includes("297px") && notes.includes("333px"));
+  }
+  if (pairs.some((pair) => pair.log === "native-question.log")) {
+    assert(
+      log(join(root, "webview-input.log")).includes("WebView2 verified simulated Claude control input"),
+    );
+    for (const state of ["question", "question-pointer", "question-reload"])
+      assert.match(log(join(root + "-recheck", "check-" + state + ".log")), /questionCard\s*│\s*0\s*│/);
+  }
+  if (pairs.some((pair) => pair.log === "late-reopened.log")) {
+    const content = await page.locator("body").innerText();
+    for (const [file, description] of [
+      ["late-two-turn-replay", "Open vs closed differs by "],
+      ["late-reopened", "With both disclosures open the difference is "],
+    ]) {
+      const percent = log(join(root, file + ".log")).match(/conversation\s*│\s*\d+\s*│\s*([\d.]+)/)?.[1];
+      assert(percent && content.includes(description + percent + "%"));
+    }
+  }
   for (const link of await page.locator(".examples button").all()) {
     const index = Number(await link.getAttribute("data-slide"));
     await page.selectOption("#index", String(index));
@@ -593,7 +726,7 @@ try {
   const replays = pairs.filter((p) => p.kind === "replay");
   if (pairs.length) {
     assert.equal(measured + replays.length, pairs.length);
-    assert.equal(await page.locator("button.jump").count(), replays.length);
+    assert.equal(await page.locator("p button.jump").count(), replays.length);
   }
   for (const suffix of [
     ...(pairs.length
@@ -648,7 +781,7 @@ try {
     }
   }
   console.log(
-    `Verified ${captures.length} gallery entries, ${paired} paired scenes, ${measured} measurements, ${visuals} responsive pairs and wrapping.`,
+    `Verified ${captures.length} gallery entries, ${paired} paired scenes, ${measured} pixel measurements, ${replays.length} replays, ${coordinates} coordinate-only views and ${visuals} responsive pairs.`,
   );
   assert.deepEqual(errors, []);
   console.log(

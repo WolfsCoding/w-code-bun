@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { comparisons } from "./scenes";
+import { comparisons, referencePath } from "./scenes";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { output, port, readBoard, type Board } from "./model";
 
@@ -89,6 +89,16 @@ function readPairs(row: Row) {
 // T3 inlines PNGs in the thread. Keep the local milestone complete and include
 // the comparison pairs and supporting examples in the smaller thread copy.
 const threadCopy = Bun.argv.includes("--thread");
+const selectionExamples = ["native", "chromium"].flatMap((engine) => [
+  ...["close", "remount", "restore", "conflict"].map((step) => engine + "-backward/" + step + ".png"),
+  ...["stacked", "split"].map((mode) => engine + "-" + mode + "/no-source.png"),
+]);
+const questionExamples = [
+  "native-question/answered.png",
+  "chat-demo/between-resumed.png",
+  "chat-demo/between-reload.png",
+  "chat-demo/single-failed-output-replay.png",
+];
 const recovery = [
   "interrupted-restore",
   "recovery-confirm",
@@ -126,13 +136,17 @@ const dragExamples = [
 function threadSelection(row: Row) {
   const all = readPairs(row);
   const large = all.length > 50;
+  const questions = all.some((pair) => pair.log === "native-question");
   const keep = new Set(
     all
       .filter(
         (pair) =>
           !large ||
           pair.kind === "replay" ||
-          /^(single-|lone-|late-|hover-|native-hunks-|changes-hunks-|find$|replace$)/.test(pair.log),
+          (questions
+            ? /^(native-question|question|between-|single-(pending|failed|read-done)|hover-|native-hunks-|changes-hunks-)/
+            : /^(single-|lone-|late-|hover-|native-hunks-|changes-hunks-|find$|replace$)/
+          ).test(pair.log),
       )
       .flatMap((pair) => [pair.index, pair.target]),
   );
@@ -140,12 +154,14 @@ function threadSelection(row: Row) {
     ...examples,
     ...recovery,
     ...dialogue,
+    ...selectionExamples,
+    ...questionExamples,
     ...dragExamples,
     "native-hunks/whole-lines-split.png",
     "reference/git/changes.png",
     ...comparisons
       .filter((scene) => !large || !scene.log)
-      .flatMap((scene) => [scene.file, "reference/" + scene.reference]),
+      .flatMap((scene) => [scene.file, referencePath(scene)]),
   ];
   row.screenshots.forEach((url, i) => {
     if (files.some((file) => url.endsWith("/" + file))) keep.add(i);
@@ -192,7 +208,7 @@ function selectedScenes(row: Row) {
       row.screenshots.findIndex((url) => url.endsWith("/" + row.commit + "/" + scene.file));
     if (index < 0) return [];
     const referenceIndex =
-      pair?.target ?? row.screenshots.findIndex((url) => url.endsWith("/reference/" + scene.reference));
+      pair?.target ?? row.screenshots.findIndex((url) => url.endsWith("/shots/" + referencePath(scene)));
     return [{ ...scene, index, referenceIndex, log: pair?.log ?? scene.log }];
   });
 }
@@ -202,6 +218,7 @@ function gallery(row: Row) {
     .filter((scene) => scene.referenceIndex >= 0)
     .map((scene) => [scene.index, scene.referenceIndex]);
   const initial =
+    scenes.find((s) => s.log === "native-question" && s.referenceIndex >= 0)?.index ??
     (scenes.some((s) => s.region === "hover")
       ? scenes.find((s) => s.log === "single-pending")?.index
       : undefined) ??
@@ -382,7 +399,8 @@ function orbitComparison(row: Row, root: string) {
     "command-replay": "Failed command",
     "partial-replay": "Older turns",
     "partial-expanded-replay": "Expanded",
-    "late-two-turn-replay": "Two turns",
+    "late-two-turn-replay": "Open vs closed",
+    "late-reopened": "Both open",
   };
   const replayLinks = (
     mapped.length
@@ -399,7 +417,7 @@ function orbitComparison(row: Row, root: string) {
         : "";
     })
     .filter(Boolean);
-  const threshold = row.evidence
+  const threshold = [...row.evidence, ...row.completed]
     .join(" ")
     .match(/(?:RGB tolerance\s+|RGB difference over\s+|>\s*)(\d+)/i)?.[1];
   function links(files: string[]) {
@@ -479,10 +497,93 @@ function orbitComparison(row: Row, root: string) {
     (file) => /single-failed/.test(file) || (!pending && file.endsWith("/single-pending.png")),
   );
   const late = replays.find((pair) => pair.log === "late-two-turn-replay");
+  const reopened = replays.find((pair) => pair.log === "late-reopened");
   const lateNote = late
-    ? `<p>After restart, lint output closes. The two-turn conversation differs by ${measurement(logText(root, late.log + ".log"), "conversation").percent}. Both captures are replicas.</p>`
+    ? `<p>Replica conversation · Lint output closes on restart. Open vs closed differs by ${measurement(logText(root, late.log + ".log"), "conversation").percent}.${reopened ? " With both disclosures open the difference is " + measurement(logText(root, reopened.log + ".log"), "conversation").percent + "." : ""}</p>`
     : "";
+  const questions = measures.filter((s) => s.region === "question");
+  const questionTables = ["Chromium", "WebView2"]
+    .map((engine) => {
+      const buttons = questions
+        .filter((s) => s.file.startsWith("native-") === (engine === "WebView2"))
+        .map((s) => {
+          const card = measurement(s.data, "questionCard");
+          return `<button data-slide="${s.index}"><span>${escape(s.title)}</span><strong>${card.count} px</strong><span>${card.percent}</span><b>${s.viewport.percent}</b></button>`;
+        })
+        .join("");
+      return buttons
+        ? `<div class="comparison readings"><h4>${engine} · 482 × 206 question card</h4><div><span>Scene</span><span>Pixels</span><span>Card</span><span>Viewport</span></div>${buttons}</div>`
+        : "";
+    })
+    .join("");
+  const between = table("single", "Intervening message · 482 × 300", "Pixels", "Group", false, (file) =>
+    file.includes("/between-"),
+  );
+  const positions = logText(root, "verify-positions.log").trim();
+  const totals = positions.match(/Passed (\d+) position and layout checks, (\d+) marker checks/);
+  const positionTables = ["stacked", "split"]
+    .map((mode) => {
+      const rows = scenes
+        .filter((s) => s.region === "position" && s.file.startsWith("native-" + mode + "/"))
+        .map((scene) => {
+          const step = scene.file.split("/")[1].slice(0, -4);
+          const record = positions
+            .split(/\r?\n/)
+            .find((line) => line.startsWith("native " + mode + " " + step + " "));
+          const second = scenes.find((s) => s.file === scene.file.replace("native-", "chromium-"));
+          if (!second || (!record && step !== "close"))
+            throw Error("Incomplete position pair " + scene.file);
+          const pos =
+            record?.split(" ")[3] ??
+            logText(root, "native-" + mode + ".log").match(/position close (\d+:\d+)/)?.[1];
+          return `<tr><td>${escape(scene.title)}</td><td>${escape(pos ?? "")}</td>${[second, scene].map((s) => `<td><button class="jump" data-slide="${s.index}">${s === scene ? "WebView2" : "Chromium"}</button></td>`).join("")}</tr>`;
+        })
+        .join("");
+      return rows
+        ? `<table class="scores positions"><thead><tr><th>${mode === "split" ? "Split" : "Stacked"}</th><th>Footer</th><th colspan="2">Inspect captures</th></tr></thead><tbody>${rows}</tbody></table>`
+        : "";
+    })
+    .join("");
+  const sizing = row.completed
+    .join(" ")
+    .match(/W Code at \d+px[^.]*\. The recorded WebView2 split replay[^.]*\./)?.[0];
+  const rerun = logText(root, "webview-input.log").includes(
+    "WebView2 verified simulated Claude control input",
+  );
+  const selections = links(selectionExamples);
   const views = [
+    {
+      name: "Questions",
+      content: questionTables
+        ? questionTables +
+          between +
+          `<div class="examples"><h4>Reload and submission · simulated</h4>${links(questionExamples)}</div>`
+        : "",
+      note:
+        "Keyboard focus after reload is compared with the selected W Code option." +
+        (rerun
+          ? " The initial WebView2 comparison is in native-question.log. The rerun in webview-input.log matched all three original card crops and confirmed a single submission in a read-only simulated Claude session."
+          : ""),
+    },
+    {
+      name: "Git positions",
+      content: positionTables,
+      note: totals
+        ? `Coordinates only · ${totals[1]} footer and layout checks and ${totals[2]} vertical markers matched. The logs also cover manual scrolling at 45:1, an external edit at 121:1 and refresh at 124:1. The source return at 7:10 was checked separately. ${sizing ?? ""}`
+        : "",
+    },
+    {
+      name: "Selections",
+      content: selections
+        ? ["native", "chromium"]
+            .map(
+              (engine) =>
+                `<div class="examples"><h4>${engine === "native" ? "WebView2" : "Chromium"}</h4>${links(selectionExamples.filter((s) => s.startsWith(engine + "-")))}</div>`,
+            )
+            .join("")
+        : "",
+      note: "Before this fix, external reload collapsed [158, 165] to [165, 165]. All four forward runs preserved both ends. Two 21-step backward runs restored 7:3 after remount and Undo, clamped the range after truncation and preserved local Undo through a save conflict.",
+    },
     {
       name: "Approval & order",
       content: approval || controls || ordered ? `<div>${approval}${controls}</div>${ordered}` : "",
@@ -490,7 +591,7 @@ function orbitComparison(row: Row, root: string) {
     },
     {
       name: "Single tools",
-      content: singles ? singles + `<div>${failure}${lateNote}</div>` : "",
+      content: singles ? singles + `<div>${failure}${reopened ? "" : lateNote}</div>` : "",
       note: "The replica retains failed command output. The Activity column measures the local tool region, while Viewport covers the full capture.",
     },
     {
@@ -501,7 +602,7 @@ function orbitComparison(row: Row, root: string) {
         : "",
     },
     {
-      name: recovered ? "Recovery & replies" : "Find & restore",
+      name: recovered ? (replies ? "Recovery & replies" : "Recovery") : "Find & restore",
       content:
         find +
         (recovered
@@ -559,11 +660,12 @@ function orbitComparison(row: Row, root: string) {
         : "",
     },
   ].filter((view) => view.content);
-  return `<section><h3>Pixels differing from live W Code</h3>
+  return `<section><h3>Comparisons with live W Code</h3>
     <p>Choose a scene to inspect the captures.${threshold ? " A pixel counts when any RGB channel differs by more than " + threshold + "." : ""}</p>
     <div class="views">${views.map((view, i) => `<button data-view="${i}" aria-pressed="${i === 0}">${escape(view.name)}</button>`).join("")}</div>
     ${views.map((view, i) => `<div data-panel="${i}" ${i ? "hidden" : ""}><div class="grid measures">${view.content}</div>${view.note ? `<p>${escape(view.note)}</p>` : ""}</div>`).join("")}
     ${replayLinks.length ? `<p>Replica replays · viewport differences &nbsp; ${replayLinks.join(" &nbsp; · &nbsp; ")}</p>` : ""}
+    ${reopened ? lateNote : ""}
     ${[...row.evidence, ...row.gaps].some((line) => /no model requests|no live model calls/i.test(line)) ? "<p>Provider activity was simulated. No live model calls.</p>" : ""}</section>`;
 }
 function checks(root: string) {
@@ -591,7 +693,10 @@ function checks(root: string) {
     ? readdirSync(root, { withFileTypes: true }).filter(
         (entry) =>
           entry.isDirectory() &&
-          (existsSync(join(root, entry.name, "run.log")) || existsSync(join(root, entry.name + ".log"))),
+          (existsSync(join(root, entry.name, "run.log")) ||
+            existsSync(
+              join(root, entry.name === "native-question" ? "webview-input.log" : entry.name + ".log"),
+            )),
       ).length
     : 0;
   return { tests, nativeNote, scenarioCount };

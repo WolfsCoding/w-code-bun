@@ -1,4 +1,4 @@
-import { comparisons, sceneLabel } from "./scenes";
+import { comparisons, referencePath, sceneLabel } from "./scenes";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -58,7 +58,7 @@ function caption(url: string, key: string, commit: string) {
       folder === "first" ? "a38c254" : folder === "second" ? "dd27baa" : folder.slice(0, 7);
     return "Integrated replica " + revision + " · " + sceneLabel(file);
   }
-  const match = comparisons.find((scene) => path.endsWith("/reference/" + scene.reference));
+  const match = comparisons.find((scene) => path.endsWith("/shots/" + referencePath(scene)));
   if (match) return "Live W Code · " + match.referenceLabel;
   if (path.endsWith("/reference/git/changes.png")) return "Live W Code · Git changes";
   if (path.endsWith("/docs/w-code-current.png")) return "Live W Code · Editor and conversation";
