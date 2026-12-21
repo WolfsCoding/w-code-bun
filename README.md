@@ -27,6 +27,7 @@ Install and sign in to the Codex or Claude Code CLI, then launch the app with th
 
 - Pick a provider, model and reasoning level in the composer. Enter sends and Shift+Enter inserts a newline. The paperclip includes the active editor contents, including unsaved edits.
 - New threads begin read-only. Choose **Workspace write** to permit edits. Claude uses a restricted file-tool list. Codex uses its workspace sandbox. Use trusted projects and review diffs, since provider CLIs control enforcement and all threads share the working tree.
+- When a tool asks for permission, **Approve** allows that request once and **Decline** refuses it. Your unsent draft returns when the request clears. Use **Stop agent** in the header to cancel the turn. Codex runs in its sandbox without interactive approvals.
 - The two-arrow button asks both providers in parallel with read-only access. It requires both CLIs. From a write-enabled thread it creates two read-only children. Use the thread list to compare their responses.
 - Fork to branch the conversation. The new session receives up to 24,000 characters of earlier conversation. **Copy reply into parent draft** brings a child response back for review before you send it.
 - Stop cancels the running provider process. Pin, rename, settle or restore a thread from its actions menu.
@@ -39,7 +40,9 @@ If a restore was interrupted, select a marked file in **Turn history**. Choose *
 
 History, checkpoints, settings, extensions and unsaved recovery buffers are stored in SQLite under `~/.w-code-bun`. These files contain plaintext project data. If a save conflicts, compare the editor text with the current disk version before choosing which to keep. Search Commands for **Open unsaved file** to find buffers across threads. Recovery is debounced, so save important edits before quitting. Files must be UTF-8 text up to 1 MiB.
 
-Editor Find remembers Match case, Match whole word, Use Regular Expression and Preserve Case for the project. Each split keeps its own options until you switch files. Find and Replace text stays in the editor group and clears on reload.
+Editor Find remembers Match case, Match whole word, Use Regular Expression and Preserve Case for the project. Each split keeps its own options until you switch files. When you return from Issues or Pull Requests, both splits keep their queries. The active split reloads the project options and clears Find in Selection. The other split keeps its scope if the file is unchanged. Find and Replace text clears on reload.
+
+In Source Control, open a working file to compare its changes. Full-file previews start at the first change. Use **Auto**, **Stacked** or **Split** to choose the layout. **Wrap split lines** affects the current comparison. If the file is also open in the editor, its wrap choice can survive switching previews while that buffer remains open.
 
 Search includes unsaved text from open files across threads when the file is readable, within the project and under the 1 MiB limit. Unsaved matches are computed in the workbench. Use the arrow keys to select a result and Enter to reveal the match. Filters accept comma-separated globs, such as `src/**/*.{ts,tsx}, docs`. By default Search honors `.gitignore` and `.ignore` and skips common dependency and build folders. Results are limited to 500 matching lines, 100 per file and 10,000 occurrences. Narrow a truncated search before replacing all.
 
