@@ -36,7 +36,7 @@ try {
   const status = page.locator(".search-status");
   const field = page.getByPlaceholder("Replace", { exact: true });
   const all = page.getByRole("button", { name: "Replace All", exact: true });
-  const confirm = page.getByRole("dialog", { name: "Replace All" });
+  const confirm = page.getByRole("alertdialog", { name: "Replace All" });
   const expectSelection = async (text: string) => {
     await page.waitForFunction((expected) => {
       const input = document.querySelector<HTMLTextAreaElement>(".we-input:focus");
@@ -55,7 +55,11 @@ try {
   await shot("search");
   await search.fill("project");
   await byTitle("Match whole word").click();
-  await status.getByText(/results in 4 files/).waitFor();
+  await status.getByText("17 results in 4 files").waitFor();
+  const searchFile = results.locator('.search-group:has([title="src/search.ts"])');
+  const inSearchFile = (await read("src/search.ts")).match(/\bproject\b/gi)!.length;
+  assert.equal(await searchFile.locator("b").last().innerText(), String(inSearchFile));
+  assert.equal(await results.locator("mark").count(), 17);
   await search.press("ArrowUp");
   assert(
     await results
@@ -113,10 +117,25 @@ try {
       .evaluate((n) => getComputedStyle(n).backgroundColor);
   assert.notEqual(await color("del"), await color("ins"));
   await shot("replace");
+  await imports.locator("del").last().click();
+  await expectSelection("project");
+  await results.locator(".search-line").first().hover();
+  await field.fill("team");
+  await results.locator(".selected").getByText("2/2").waitFor();
+  await field.fill("workspace");
+  await results.locator(".selected").getByText("2/2").waitFor();
   await field.press("Control+Alt+Enter");
-  await confirm.waitFor();
+  await confirm.getByText(/Replace 17 occurrences across 4 files/).waitFor();
+  assert(await confirm.evaluate((node) => node.classList.contains("wc-confirm")));
   await shot("confirm");
   await confirm.getByText("Cancel").click();
+  await searchFile.hover();
+  await searchFile.getByTitle("Replace All in File").click();
+  await confirm
+    .getByText("Replace " + inSearchFile + " occurrences across 1 file", { exact: false })
+    .waitFor();
+  await page.keyboard.press("Escape");
+  await confirm.waitFor({ state: "detached" });
   const before = await read("src/tags.ts");
   await all.click();
   await write("src/tags.ts", before + "// external edit\n");
@@ -142,6 +161,30 @@ try {
   await field.press("Enter");
   await status.getByText(/results in 3 files/).waitFor();
   assert((await read("src/search.ts")).includes("Workspace"));
+  const pair = "src/pair.ts";
+  await write(pair, "const pair = [orbitMatch, orbitMatch];\r\n");
+  await search.fill("orbitMatch");
+  await field.fill("target");
+  await status.getByText("2 results in 1 file").waitFor();
+  const pairLine = results.locator(".search-line");
+  await pairLine.locator("del").last().click();
+  await expectSelection("orbitMatch");
+  await pairLine.getByText("2/2").waitFor();
+  await shot("occurrence");
+  await pairLine.getByTitle("Replace occurrence").click();
+  await status.getByText(/Replaced 1 occurrence/).waitFor();
+  assert.equal(await read(pair), "const pair = [orbitMatch, target];\r\n");
+  await status.getByText(/1 result in 1 file/).waitFor();
+  await write(pair, "const pair = [orbitMatch, orbitMatch];\r\n");
+  await byTitle("Refresh search").click();
+  await status.getByText("2 results in 1 file").waitFor();
+  await field.press("ArrowDown");
+  await pairLine.getByText("2/2").waitFor();
+  await pairLine.getByTitle("Next occurrence on this line").click();
+  await pairLine.getByText("1/2").waitFor();
+  await field.press("Control+Shift+1");
+  await status.getByText(/Replaced 1 occurrence/).waitFor();
+  assert.equal(await read(pair), "const pair = [target, orbitMatch];\r\n");
   await page.keyboard.press("Control+Shift+e");
   await page.keyboard.press("Control+Shift+f");
   await page.waitForFunction(() => document.activeElement?.getAttribute("placeholder") === "Search");
