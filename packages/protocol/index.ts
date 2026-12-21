@@ -12,6 +12,12 @@ export type Thread = {
   parent?: string;
   settled: boolean;
   pinned: boolean;
+  createdAt?: number;
+  settledAt?: number;
+  archivedAt?: number;
+  snoozedUntil?: number;
+  unread?: boolean;
+  order?: number;
   updated: number;
   messages: Message[];
   tabs: string[];
@@ -20,6 +26,11 @@ export type Thread = {
 };
 export type Theme = "dark" | "light" | "midnight";
 export type State = {
+  threadbar?: {
+    folders?: boolean;
+    sort?: "updated_at" | "created_at";
+    expanded?: Record<string, boolean>;
+  };
   local?: import("../extensions").LocalExtension[];
   recovery?: Record<string, { text: string; saved: string; version: string }>;
   threads: Thread[];

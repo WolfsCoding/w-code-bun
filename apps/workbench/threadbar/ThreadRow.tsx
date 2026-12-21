@@ -1,0 +1,224 @@
+import { useState, type MouseEvent, type DragEvent } from "react";
+import {
+  Archive,
+  Bell,
+  Check,
+  CircleAlert,
+  CircleCheck,
+  CircleHelp,
+  Clock,
+  GitFork,
+  GitPullRequest,
+  History,
+  LoaderCircle,
+  Pin,
+  Server,
+  ShieldAlert,
+  SquarePen,
+} from "lucide-react";
+import { age } from "../state";
+import { linkedPull, type Row } from "./model";
+
+const statuses = {
+  "Setting up": LoaderCircle,
+  Working: LoaderCircle,
+  Waiting: Clock,
+  Approval: ShieldAlert,
+  Input: CircleHelp,
+  "Plan Ready": CircleCheck,
+  Done: CircleCheck,
+  Failed: CircleAlert,
+  Woke: Bell,
+};
+type Props = {
+  row: Row;
+  name: string;
+  parent?: string;
+  current: boolean;
+  selected: boolean;
+  compact: boolean;
+  now: number;
+  renaming: boolean;
+  rename: (title?: string) => void;
+  open: (e: MouseEvent) => void;
+  options: (e: MouseEvent, snooze?: boolean) => void;
+  action: (action: "Settled" | "Active" | "Archived" | "Wake") => void;
+  drag: (e: DragEvent) => void;
+  over: (e: DragEvent) => void;
+  drop: (e: DragEvent) => void;
+  marker?: string;
+  busy: boolean;
+};
+export function ProjectTile({ name }: { name: string }) {
+  return (
+    <span aria-hidden className="tb-tile">
+      {(name[0] + name.slice(-1)).toUpperCase()}
+    </span>
+  );
+}
+
+function Time({ row, now }: { row: Row; now: number }) {
+  const { label, time, section } = row;
+  const Icon = label && statuses[label];
+  if (Icon) {
+    const working = Icon === LoaderCircle;
+    const seconds = Math.max(0, Math.floor((now - time) / 1000));
+    return (
+      <span className="tb-time" data-status={label}>
+        <Icon className={working ? "tb-spin" : ""} />
+        {label}
+        {working && " " + (seconds < 60 ? seconds + "s" : age(time))}
+      </span>
+    );
+  }
+  return (
+    <span className="tb-time">
+      {section === "Snoozed"
+        ? new Date(time).toLocaleTimeString(undefined, {
+            weekday:
+              new Date(now).toDateString() === new Date(time).toDateString() ? undefined : "short",
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        : age(time)}
+    </span>
+  );
+}
+
+export function ThreadRow(p: Props) {
+  const { row, name, compact, current, selected, now, busy } = p;
+  const { thread: t, section } = row;
+  const [title, edit] = useState("");
+  const draft = !!t.draft.trim() && !current;
+  const provider = t.provider === "codex" ? "Codex" : "Claude Code";
+  const pr = linkedPull(t);
+  const subject = <span className="subject tb-title clip">{t.title}</span>;
+  return (
+    <div
+      className={
+        "thread tb-row" +
+        (current ? " current" : "") +
+        (selected ? " tb-selected" : "") +
+        (draft ? " tb-draft" : "") +
+        (!row.label || busy ? " tb-recede" : "")
+      }
+      data-thread={t.id}
+      data-section={section}
+      data-drop={p.marker}
+      onContextMenu={(e) => p.options(e)}
+      onDragOver={p.over}
+      onDrop={p.drop}
+    >
+      {p.renaming ? (
+        <input
+          className="tb-rename"
+          aria-label="Thread title"
+          defaultValue={t.title}
+          autoFocus
+          onFocus={(e) => {
+            edit(t.title);
+            e.target.select();
+          }}
+          onChange={(e) => edit(e.target.value)}
+          onBlur={() => p.rename()}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") p.rename();
+            if (e.key === "Enter" && title.trim()) p.rename(title.trim());
+          }}
+        />
+      ) : (
+        <button
+          className="tb-open"
+          aria-current={current ? "page" : undefined}
+          aria-pressed={selected}
+          aria-label={t.title}
+          aria-description={[name, provider, t.model, row.label, p.parent && "Fork of " + p.parent]
+            .filter(Boolean)
+            .join(", ")}
+          title={[
+            t.title,
+            name + " · " + provider + (t.model ? " · " + t.model : ""),
+            p.parent && "Fork of " + p.parent,
+            new Date(t.updated).toLocaleString(),
+          ]
+            .filter(Boolean)
+            .join("\n")}
+          onClick={p.open}
+          draggable={!busy && !t.archivedAt}
+          onDragStart={p.drag}
+          onKeyDown={(e) => {
+            if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+              e.preventDefault();
+              e.currentTarget.dispatchEvent(
+                new MouseEvent("contextmenu", { bubbles: true, cancelable: true }),
+              );
+            }
+          }}
+        >
+          <span className="meta tb-heading row">
+            {compact ? (
+              subject
+            ) : (
+              <>
+                <ProjectTile name={name} />
+                {t.pinned && <Pin aria-label="Pinned" />}
+                <span className="clip">{name}</span>
+              </>
+            )}
+            {p.parent && <GitFork aria-label="Fork" />}
+            {draft && <SquarePen aria-label="Unsent draft" className="tb-draft-icon" />}
+            <Time {...{ row, now }} />
+          </span>
+          {!compact && subject}
+          {!compact && (
+            <span className="tb-environment row">
+              <Server aria-label="Local environment" />
+              <span className="clip">Local</span>
+              <span className="fill" />
+              {pr && (
+                <span className="row tb-pr">
+                  <GitPullRequest />#{pr.number}
+                </span>
+              )}
+              <img alt={provider} draggable={false} src={"/" + t.provider + ".svg"} />
+            </span>
+          )}
+        </button>
+      )}
+      {!p.renaming && !busy && (
+        <div className="tb-tools">
+          {section === "Archived" ? (
+            <button title="Restore Thread" onClick={() => p.action("Active")}>
+              <History />
+            </button>
+          ) : section === "Settled" ? (
+            <>
+              {!current && (
+                <button title="Archive Thread" onClick={() => p.action("Archived")}>
+                  <Archive />
+                </button>
+              )}
+              <button title="Un-settle Thread" onClick={() => p.action("Active")}>
+                <History />
+              </button>
+            </>
+          ) : section === "Snoozed" ? (
+            <button title="Wake Thread" onClick={() => p.action("Wake")}>
+              <Bell />
+            </button>
+          ) : (
+            <>
+              <button title="Snooze Thread" onClick={(e) => p.options(e, true)}>
+                <Clock />
+              </button>
+              <button title="Settle Thread" onClick={() => p.action("Settled")}>
+                <Check />
+                <span>Settle</span>
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

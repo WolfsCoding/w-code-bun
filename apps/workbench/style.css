@@ -254,70 +254,19 @@ main {
   min-width: 190px;
   max-width: 31vw;
 }
-.sidebar {
-  background: var(--surface);
-  padding: 0 8px;
-}
-.thread-search {
-  height: 39px;
-  padding: 0 0 0 7px;
-  gap: 5px;
-  color: var(--muted);
-}
-.workbench .thread-search input {
-  font-size: 15px !important;
-  color: var(--fg) !important;
-}
-.thread-search input::placeholder {
-  color: var(--muted);
-}
-.workbench .thread {
-  display: block;
-  width: 100%;
-  margin: 2px 0;
-  border-radius: 6px;
-  color: var(--muted);
-  text-align: left;
-  padding: 6px 10px;
-  height: 49px;
-}
-.workbench .thread.current {
-  background: var(--thread-active);
-  color: var(--fg);
-}
-.thread .meta,
 .project,
 .slash {
   color: var(--muted);
 }
-.thread .meta {
-  gap: 5px;
-  font-size: 12px;
-  line-height: 16px;
-  margin-bottom: 3px;
-}
-.workbench .thread svg,
-.workbench .settled svg,
 .workbench footer svg {
   width: 13px;
   height: 13px;
-}
-.subject {
-  font-size: 14px;
-  letter-spacing: -0.24px;
-  font-weight: 470;
-  gap: 8px;
 }
 .provider {
   height: 14px;
   width: 14px;
   object-fit: contain;
   opacity: 0.85;
-}
-.thread .provider {
-  width: 13px;
-  height: 13px;
-  opacity: 0.55;
 }
 .badge {
   width: 16px;
@@ -331,23 +280,6 @@ main {
   font:
     600 8px Consolas,
     monospace;
-}
-.workbench .settled {
-  font-size: 11px;
-  width: 100%;
-  gap: 3px;
-  padding: 8px 10px;
-  min-height: 34px;
-}
-.archives {
-  max-height: 35%;
-}
-.bottom {
-  border-top: 1px solid var(--edge);
-  justify-content: space-around;
-  min-height: 45px;
-  font-size: 12px;
-  color: var(--muted);
 }
 .tabs {
   padding: 5px 6px;
