@@ -3,6 +3,26 @@ import { head, lineAt, type Selection } from "./model";
 import type { Problem } from "./language/protocol";
 import { syntax, type Token } from "./syntax";
 
+// Measure a caret against the painted tokens, including wrapped segments.
+// A virtualized row may need to be scrolled into the rendered range first.
+export function positionBounds(node: HTMLTextAreaElement, starts: number[], pos: number) {
+  const row = lineAt(starts, pos);
+  const code = node.parentElement!.querySelector<HTMLElement>('[data-row="' + row + '"] .we-code');
+  if (!code) return null;
+  const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+  let offset = pos - starts[row];
+  for (let child = walker.nextNode(); child; child = walker.nextNode()) {
+    if (offset <= child.textContent!.length) {
+      const range = document.createRange();
+      range.setStart(child, offset);
+      range.collapse(true);
+      return range.getBoundingClientRect();
+    }
+    offset -= child.textContent!.length;
+  }
+  return code.getBoundingClientRect();
+}
+
 // Merge syntax runs and search ranges without splitting the text input or its selection.
 function runs(
   text: string,

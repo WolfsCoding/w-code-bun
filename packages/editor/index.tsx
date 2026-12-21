@@ -25,7 +25,7 @@ import { replaceMatches } from "./replacement";
 import { selectionScope, useFindScope } from "./findScope";
 import { FindSpace } from "./findSpace";
 import { buffers } from "./bufferEdits";
-import { Source } from "./source";
+import { positionBounds, Source } from "./source";
 import { useLanguage, LanguageHint, projectChanged } from "./language/useLanguage";
 import "./editor.css";
 
@@ -178,12 +178,7 @@ function EditorView(props: EditorProps) {
   useLayoutEffect(() => {
     const node = input.current!;
     const widget = node.parentElement!.querySelector<HTMLElement>(".we-find");
-    const layout = () => {
-      findSpace.height = widget
-        ? Math.ceil(widget.offsetTop + widget.getBoundingClientRect().height)
-        : 0;
-      measure();
-    };
+    const layout = () => measure(findSpace.layout(node, widget, starts, !!search?.query));
     layout();
     const observer = new ResizeObserver(layout);
     observer.observe(node);
@@ -247,27 +242,14 @@ function EditorView(props: EditorProps) {
   useLayoutEffect(() => {
     if (!pending) return;
     const node = input.current!;
-    const pos = head(selection),
-      row = lineAt(starts, pos);
-    const code = node.parentElement!.querySelector<HTMLElement>('[data-row="' + row + '"] .we-code');
-    if (!code) {
+    const pos = head(selection);
+    const rect = positionBounds(node, starts, pos);
+    if (!rect) {
+      const row = lineAt(starts, pos);
       node.scrollTop = viewport.inset + row * lineHeight - node.clientHeight / 2;
       measure();
       if (node.clientHeight === 0 || node.scrollTop === viewport.top + viewport.inset) setPending(null);
       return;
-    }
-    const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
-    let offset = pos - starts[row];
-    let rect = code.getBoundingClientRect();
-    for (let child = walker.nextNode(); child; child = walker.nextNode()) {
-      if (offset <= child.textContent!.length) {
-        const range = document.createRange();
-        range.setStart(child, offset);
-        range.collapse(true);
-        rect = range.getBoundingClientRect();
-        break;
-      }
-      offset -= child.textContent!.length;
     }
     const box = node.getBoundingClientRect();
     const y = rect.top - box.top;
@@ -280,12 +262,6 @@ function EditorView(props: EditorProps) {
     setPending(null);
     measure();
   }, [pending, viewport, selection, starts]);
-
-  // Recheck after navigation settles or the widget grows. Scrolling alone
-  // must never snap the document back to the current match.
-  useLayoutEffect(() => {
-    if (!pending && index >= 0 && findSpace.coversMatch(input.current!)) measure(-findSpace.height);
-  }, [pending, index, selection, search?.mode, error, replacementError]);
 
   function open(mode: Search["mode"]) {
     if (mode === "goto") setScope();
@@ -354,14 +330,19 @@ function EditorView(props: EditorProps) {
     if (
       !search ||
       search.mode === "goto" ||
-      !e.altKey ||
       e.ctrlKey ||
       e.metaKey ||
-      e.shiftKey ||
       e.nativeEvent.isComposing ||
       e.getModifierState("AltGraph")
     )
       return;
+    if (!e.altKey && e.key === "F3") {
+      e.preventDefault();
+      e.stopPropagation();
+      move(e.shiftKey ? -1 : 1);
+      return;
+    }
+    if (!e.altKey || e.shiftKey) return;
     const option = findKeys[e.key.toLowerCase()];
     if (!option) return;
     e.preventDefault();
@@ -523,7 +504,6 @@ function EditorView(props: EditorProps) {
     } else if (ctrl && (k === "z" || k === "y")) history(k === "y" || e.shiftKey);
     else if (ctrl && ["g", "f", "h"].includes(k))
       open(k === "g" ? "goto" : k === "h" ? "replace" : "find");
-    else if (k === "F3" && search) move(e.shiftKey ? -1 : 1);
     else if (ctrl && k === "m") setTabFocus(!tabFocus);
     else if (ctrl && k === "/") command = "comment";
     else if (ctrl && k === "]") command = "indent";

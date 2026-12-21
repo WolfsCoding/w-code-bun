@@ -1,8 +1,32 @@
+import { positionBounds } from "./source";
+
+// W Code constructs its first view zone at the collapsed Find height, even
+// for Ctrl+H. The extra Replace row is measured after revealing the widget.
+const initialHeight = 33;
+
 // The textarea owns scrolling and hit testing. Exchange some of its trailing
 // blank space for a scrollable gap above line one, keeping its outer size fixed.
 export class FindSpace {
   height = 0;
   private inset = 0;
+  private firstOpen = true;
+
+  layout(node: HTMLTextAreaElement, widget: HTMLElement | null, starts: number[], seeded: boolean) {
+    const bar = widget?.getBoundingClientRect();
+    this.height = bar ? Math.ceil(bar.height) : 0;
+    if (!bar || !this.firstOpen) return 0;
+    // Closing destroys the initial zone. Reopens, match navigation, and
+    // changes to the widget height all keep the current text anchored.
+    this.firstOpen = false;
+    // An empty Find field (including a multiline selection) opens in place.
+    if (!seeded) return 0;
+    const start = positionBounds(node, starts, node.selectionStart);
+    if (!start || start.top - node.getBoundingClientRect().top >= initialHeight) return 0;
+    if (start.left > bar.left) return -initialHeight;
+    if (node.selectionStart === node.selectionEnd) return 0;
+    const end = positionBounds(node, starts, node.selectionEnd);
+    return end && end.left > bar.left ? -initialHeight : 0;
+  }
 
   measure(node: HTMLTextAreaElement, lineHeight: number, delta = 0) {
     // On a pane shrink the old padding can temporarily hold the textarea
@@ -36,20 +60,5 @@ export class FindSpace {
   wheel(node: HTMLTextAreaElement, delta: number) {
     if (delta < 0) return this.inset < this.height && node.scrollTop === 0;
     return delta > 0 && this.inset > 0 && node.scrollTop === node.scrollHeight - node.clientHeight;
-  }
-
-  // A match can span multiple tokens or wrapped lines. Only reveal the gap
-  // when a painted fragment actually falls behind the floating widget.
-  coversMatch(node: HTMLTextAreaElement) {
-    const pane = node.parentElement!;
-    const bar = pane.querySelector(".we-find")?.getBoundingClientRect();
-    if (!bar) return false;
-    for (const token of pane.querySelectorAll(".we-current")) {
-      for (const r of token.getClientRects()) {
-        if (r.right >= bar.left && r.left < bar.right && r.bottom > bar.top && r.top < bar.bottom)
-          return true;
-      }
-    }
-    return false;
   }
 }

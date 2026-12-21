@@ -385,16 +385,16 @@ const count = (label: string) =>
   page.locator(".we-strip [role=status]").getByText(label, { exact: true }).waitFor();
 
 const rowAt = (index: number) => page.locator('[data-row="' + index + '"]');
-async function checkFindSpace(exposed = false) {
+async function checkFindSpace(exposed = 0) {
   const bar = (await page.locator(".we-find").boundingBox())!;
   const first = (await rowAt(0).locator(".we-code").boundingBox())!;
   const gutter = (await rowAt(0).locator(".we-number").boundingBox())!;
   const area = (await input().boundingBox())!;
-  const gap = Math.ceil(bar.y + bar.height - area.y);
-  expect(first.y).toBe(area.y + (exposed ? gap : 0));
+  const gap = Math.ceil(bar.height);
+  expect(first.y).toBe(area.y + exposed);
   expect(gutter.y).toBe(first.y);
   expect(await input().evaluate((n) => parseFloat(getComputedStyle(n).paddingTop) - n.scrollTop)).toBe(
-    exposed ? gap : 0,
+    exposed,
   );
   return gap;
 }
@@ -433,40 +433,113 @@ test("Find and Replace overlay line one and seed the live Ctrl+Home sequence wit
   }
 });
 
-test("Find reveals newly covered hits and lets the user scroll the gap in and out on a single line", async () => {
+test("typing a covered match, reopening Find and pressing F3 preserve the top row until wheel scroll", async () => {
+  await page.locator("#frame").evaluate((n) => (n.style.width = "663px"));
+  await press("Control+Home");
+  await press("Control+f");
+  await press("Escape");
+  await press("End");
+  await press("Control+f");
+  await press("Control+a");
+  await type("from");
+  for (const phase of ["typed", "reopen", "f3"]) {
+    if (phase === "reopen") {
+      await press("Escape");
+      await press("Control+f");
+    }
+    if (phase === "f3") await press("F3");
+    expect(await selection()).toBe("from");
+    expect(await checkFindSpace()).toBe(33);
+    const bar = (await page.locator(".we-find").boundingBox())!;
+    const hit = (await page.locator(".we-current").boundingBox())!;
+    expect(hit.x).toBeGreaterThan(bar.x);
+    expect(hit.y).toBeLessThan(bar.y + bar.height);
+  }
+  const area = (await input().boundingBox())!;
+  await page.mouse.move(area.x + 10, area.y + 120);
+  await page.mouse.wheel(0, -200);
+  await page.waitForFunction(
+    (y) => document.querySelector(".we-code")!.getBoundingClientRect().y === y,
+    area.y + 33,
+  );
+  await checkFindSpace(33);
+  await press("Escape");
+  expect((await rowAt(0).boundingBox())!.y).toBe(area.y);
+});
+
+for (const key of ["f", "h"]) {
+  test("a covered selection exposes the initial 33px zone once on Ctrl+" + key, async () => {
+    await page.locator("#frame").evaluate((n) => (n.style.width = "663px"));
+    await input().evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(24, 28));
+    await press("Control+" + key);
+    expect(await find().inputValue()).toBe("from");
+    expect(await checkFindSpace(33)).toBe(key === "f" ? 33 : 62);
+    await press("Escape");
+    await press("Control+" + key);
+    expect(await selection()).toBe("from");
+    await checkFindSpace();
+  });
+}
+
+test("the first open at a covered caret only exposes space when seeded with a word", async () => {
+  await page.locator("#frame").evaluate((n) => (n.style.width = "663px"));
+  await press("End");
+  await press("Control+f");
+  expect(await find().inputValue()).toBe("");
+  await checkFindSpace();
+  await press("Escape");
+  await page.click("#view");
+  await input().evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(25, 25));
+  await press("Control+f");
+  expect(await find().inputValue()).toBe("from");
+  await checkFindSpace(33);
+});
+
+test("F3 and Shift+F3 navigate from the Find field without scrolling visible matches", async () => {
+  await press("Control+f");
+  await find().fill("query");
+  await count("1 of 2");
+  await press("F3");
+  await count("2 of 2");
+  await checkFindSpace();
+  await press("Shift+F3");
+  await count("1 of 2");
+  await checkFindSpace();
+});
+
+test("Find lets the user scroll the gap in and out on a single line", async () => {
   await openReplace("left" + " ".repeat(60) + "target");
   expect(await find().inputValue()).toBe("");
   await find().fill("left");
   await checkFindSpace();
   await find().fill("target");
   expect(await selection()).toBe("target");
-  const gap = await checkFindSpace(true);
+  const gap = await checkFindSpace();
+  expect(gap).toBe(62);
   const area = (await input().boundingBox())!;
   await page.mouse.move(area.x + 10, area.y + 120);
-  for (const delta of [gap, -gap]) {
+  for (const delta of [-gap, gap]) {
     await page.mouse.wheel(0, delta);
     await page.waitForFunction(
       (y) => document.querySelector(".we-code")!.getBoundingClientRect().y === y,
       area.y + (delta < 0 ? gap : 0),
     );
-    await checkFindSpace(delta < 0);
+    await checkFindSpace(delta < 0 ? gap : 0);
   }
   await press("Escape");
   expect((await rowAt(0).boundingBox())!.y).toBe(area.y);
 });
 
-test("expanding Replace reveals a hit that was visible under the shorter Find widget", async () => {
+test("expanding Replace preserves a hit that was visible under the shorter Find widget", async () => {
   await press("Control+Home");
   await press("Control+f");
   await find().fill("string");
   expect(await selection()).toBe("string");
   await checkFindSpace();
   await page.getByLabel("Toggle replace").click();
-  await checkFindSpace(true);
+  await checkFindSpace();
   const bar = (await page.locator(".we-find").boundingBox())!;
-  expect((await page.locator(".we-current").boundingBox())!.y).toBeGreaterThanOrEqual(
-    bar.y + bar.height,
-  );
+  expect((await page.locator(".we-current").boundingBox())!.y).toBeLessThan(bar.y + bar.height);
 });
 
 test("Find, Replace and validation preserve the first row and pointer hits across measured height changes", async () => {
@@ -524,10 +597,11 @@ test("Find offsets wrapped text, pointer hits and the following gutter together 
   await input().evaluate((n) => (n.scrollTop = 0));
   await page.waitForFunction(
     () =>
-      document.querySelector(".we-code")!.getBoundingClientRect().y >=
-      document.querySelector(".we-find")!.getBoundingClientRect().bottom,
+      document.querySelector(".we-code")!.getBoundingClientRect().y ===
+      document.querySelector(".we-input")!.getBoundingClientRect().y +
+        document.querySelector(".we-find")!.getBoundingClientRect().height,
   );
-  await checkFindSpace(true);
+  await checkFindSpace(gap);
   const line = (await rowAt(0).boundingBox())!;
   const next = (await rowAt(1).locator(".we-number").boundingBox())!;
   expect(line.height).toBeGreaterThan(18);
@@ -560,7 +634,7 @@ test("Find preserves scrolled text, horizontal offset and saved views across ope
   for (const expanded of [false, true]) {
     expect(await page.getByLabel("Toggle replace").getAttribute("aria-expanded")).toBe(String(expanded));
     const bar = (await page.locator(".we-find").boundingBox())!;
-    expect(await readScroll()).toEqual([top + 4 + Math.ceil(bar.height), left]);
+    expect(await readScroll()).toEqual([top + Math.ceil(bar.height), left]);
     expect(await row.locator(".we-code").boundingBox()).toEqual(before);
     expect(await selection()).toBe("sample409");
     await page.getByLabel("Toggle replace").click();
@@ -591,7 +665,7 @@ test("the last line stays anchored and scrolling back to the top reveals Find sp
     n.scrollTop = 0;
   });
   await rowAt(0).waitFor();
-  await checkFindSpace(true);
+  await checkFindSpace(62);
   await press("Escape");
   expect(await input().evaluate((n) => n.scrollTop)).toBe(0);
 });
