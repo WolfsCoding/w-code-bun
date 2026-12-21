@@ -105,6 +105,30 @@
   white-space: pre;
   tab-size: 2;
 }
+/* WebView2's thin native scrollbars still include arrow buttons on Windows. */
+@supports selector(::-webkit-scrollbar) {
+  .review-comparison pre {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+  .review-comparison pre::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .review-comparison pre::-webkit-scrollbar-button {
+    display: none;
+  }
+  .review-comparison pre::-webkit-scrollbar-thumb {
+    background: var(--input-edge);
+    border-radius: 4px;
+  }
+  .review-comparison pre::-webkit-scrollbar-thumb:hover {
+    background: var(--muted);
+  }
+  .review-comparison pre::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+}
 .review-block {
   display: grid;
   position: relative;

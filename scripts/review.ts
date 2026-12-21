@@ -184,6 +184,14 @@ try {
   for (const pane of await comparison.all()) {
     assert.equal(await pane.locator("mark").count(), 600);
     assert.equal(await pane.locator("[aria-current=true] .review-lines").textContent(), "2996");
+    assert.ok(
+      await pane.evaluate(
+        (p) =>
+          p.scrollHeight > p.clientHeight &&
+          getComputedStyle(p, "::-webkit-scrollbar").width === "8px" &&
+          getComputedStyle(p, "::-webkit-scrollbar-button").display === "none",
+      ),
+    );
   }
   await capture("scattered");
   // An external revert predates Restore. It must not be adopted by Undo.
@@ -195,7 +203,6 @@ try {
       await pane.evaluate(
         (p) =>
           getComputedStyle(p).overflow === "auto" &&
-          getComputedStyle(p).scrollbarWidth === "thin" &&
           p.scrollWidth === p.clientWidth &&
           p.scrollHeight === p.clientHeight,
       ),
