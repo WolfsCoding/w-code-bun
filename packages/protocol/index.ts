@@ -33,6 +33,7 @@ export type Entry = { name: string; path: string; directory: boolean };
 export type Repo = { branch: string; changes: { path: string; status: string }[] };
 export type Match = { path: string; line: number; text: string };
 export type Info = {
+  terminalProfiles?: import("./terminal").TerminalProfile[];
   root: string;
   name: string;
   providers: Record<Provider, boolean>;

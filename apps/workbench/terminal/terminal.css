@@ -1,0 +1,268 @@
+/* W Code threadTools and terminalPaneHeaders, scoped to the integrated terminal. */
+.rail .term-toggle {
+  margin-top: auto;
+}
+.workbench .rail .term-toggle + button {
+  margin-top: 0;
+}
+.rail .term-toggle[aria-expanded="true"] {
+  color: var(--fg);
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+/* Threads and the rail stay full height. Span both the editor and conversation. */
+main.term-layout {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: "threads left editor right tools rail" "threads left terminal terminal terminal rail";
+}
+.term-layout > .sidebar-host {
+  grid-area: threads;
+}
+.term-layout > .sidebar-host + .divider {
+  grid-area: left;
+}
+.term-layout > .editor-pane {
+  grid-area: editor;
+}
+.term-layout > .editor-pane + .divider {
+  grid-area: right;
+}
+.term-layout > .right {
+  grid-area: tools;
+}
+.term-layout > .rail {
+  grid-area: rail;
+}
+@media (max-width: 850px) {
+  .term-layout > .sidebar-host {
+    grid-area: auto;
+  }
+}
+@media (max-width: 630px) {
+  .term-layout > .right {
+    grid-area: 1/1/2/-1;
+  }
+}
+.term-panel {
+  grid-area: terminal;
+  position: relative;
+  min-width: 0;
+  max-height: calc(100vh - 172px);
+  padding-top: 4px;
+}
+.term-resize,
+.term-sash {
+  position: absolute;
+  touch-action: none;
+  border-radius: 3px;
+  transition: background-color 0.2s 0.15s;
+}
+.term-resize {
+  inset: 0 0 auto;
+  height: 4px;
+  cursor: row-resize;
+}
+.term-sash {
+  top: 0;
+  bottom: 0;
+  right: -4px;
+  width: 4px;
+  cursor: col-resize;
+}
+.term-splits[data-stacked="true"] .term-sash {
+  inset: auto 0 -4px;
+  width: auto;
+  height: 4px;
+  cursor: row-resize;
+}
+.term-panel :is(.term-resize, .term-sash):is(:hover, :active, :focus-visible) {
+  background: var(--blue);
+  outline: none;
+}
+.term-splits:not([hidden]) {
+  display: flex;
+  height: 100%;
+  gap: 4px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.term-splits[data-stacked="true"] {
+  flex-direction: column;
+}
+.term-cell {
+  position: relative;
+  min-width: 120px;
+  min-height: 80px;
+}
+.term-pane {
+  position: absolute;
+  inset: 0;
+  background: var(--surface);
+  border-radius: 8px;
+  container-type: inline-size;
+}
+.term-header {
+  display: flex;
+  align-items: center;
+  height: 41px;
+  padding: 0 8px 1px;
+  box-shadow: inset 0 -1px var(--bg);
+  font-size: 14px;
+}
+.term-header > strong {
+  margin: 0 18px 0 4px;
+  font-weight: 600;
+}
+.term-tabs {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin-right: 2px;
+}
+.term-actions {
+  margin-left: auto;
+  flex: none;
+}
+.term-header button {
+  min-height: 0;
+  border-radius: 4px;
+  padding: 0;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+}
+.term-header > button {
+  height: 20px;
+  width: 20px;
+}
+.workbench .term-header > button svg,
+.workbench .term-tab svg {
+  width: 14px;
+  height: 14px;
+}
+.term-tab {
+  display: flex;
+  align-items: center;
+  flex: none;
+  max-width: 180px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.term-tab[data-selected="true"] {
+  background: var(--bg);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 12%, transparent);
+}
+.term-tab[data-active="true"] {
+  background: var(--active);
+  color: var(--fg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 38%, transparent);
+}
+[data-theme="midnight"] .term-tab[data-active="true"] {
+  background: #253653;
+  color: #dfe7f5d6;
+}
+.term-header .term-tab button {
+  color: inherit;
+  width: 24px;
+  opacity: 0.6;
+}
+.term-header .term-tab button:first-child {
+  padding: 0 4px 0 8px;
+  width: auto;
+  display: block;
+  flex: 0 1 auto;
+  opacity: 1;
+}
+.workbench .term-header .term-tab button:not(:disabled):hover {
+  background: transparent;
+  opacity: 1;
+}
+@container (width < 240px) {
+  .term-header > strong {
+    display: none;
+  }
+}
+@container (width < 140px) {
+  .term-header button {
+    width: 16px;
+  }
+  .term-tab:not(:hover, :focus-within) button:last-child {
+    display: none;
+  }
+}
+.term-session {
+  position: absolute;
+  inset: 41px 0 0;
+  overflow: hidden;
+  border-radius: 0 0 8px 8px;
+}
+.term-screen {
+  position: absolute;
+  inset: 7px 2px 3px 12px;
+  letter-spacing: normal;
+  line-height: normal;
+}
+.term-screen .xterm {
+  height: 100%;
+}
+.term-screen .xterm .xterm-viewport {
+  background-color: var(--surface);
+}
+.term-exit {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  padding: 5px 12px;
+  gap: 12px;
+  background: var(--menu);
+  font-size: 12px;
+  color: var(--muted);
+}
+.term-exit button {
+  color: var(--blue);
+}
+.term-popup,
+.term-confirm {
+  position: fixed;
+  z-index: 20;
+  color: var(--fg);
+  background: var(--menu);
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  box-shadow: 0 6px 22px var(--shadow);
+  padding: 5px;
+}
+.term-header .term-popup button {
+  width: 100%;
+  color: var(--fg);
+  justify-content: space-between;
+  font-size: 13px;
+  gap: 24px;
+  padding: 4px 9px;
+}
+.term-confirm {
+  padding: 20px;
+}
+.term-confirm::backdrop {
+  background: #0005;
+}
+.term-confirm p {
+  color: var(--muted);
+}
+.term-confirm > .row {
+  justify-content: flex-end;
+  gap: 8px;
+}
+.term-confirm button {
+  padding: 6px 12px;
+}
+.term-confirm button:last-child {
+  background: var(--button);
+  color: white;
+}

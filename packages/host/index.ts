@@ -2,10 +2,12 @@ import { Database } from "bun:sqlite";
 import { realpathSync, statSync } from "node:fs";
 import { basename, join, relative, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
+import { terminalServer, profiles } from "./terminal";
 import { availableProviders, runAgent } from "../agents";
 import type { Job, Methods, State, WireEvent } from "../protocol";
 
 type Options = {
+  terminal?: boolean;
   root: string;
   assets: string;
   database: string;
@@ -35,6 +37,7 @@ export function startHost(options: Options) {
   const save = db.query("INSERT OR REPLACE INTO projects VALUES (?,?)");
   const jobs = new Map<string, AbortController>();
   const token = crypto.randomUUID();
+  const terminals = terminalServer(root, token);
   const methods: {
     [M in keyof Methods]: (...args: Parameters<Methods[M]>) => Promise<ReturnType<Methods[M]>>;
   } = {
@@ -44,6 +47,7 @@ export function startHost(options: Options) {
         name: basename(root) || root,
         providers: await availableProviders(),
         desktop: !!options.open,
+        terminalProfiles: options.terminal ? profiles : [],
         windows: !!options.windows,
         state: JSON.parse(load.get(stateKey)?.data ?? "null"),
       };
@@ -121,10 +125,21 @@ export function startHost(options: Options) {
     hostname: "127.0.0.1",
     port: 0,
     maxRequestBodySize: 32 * 1024 * 1024,
-    async fetch(req, server): Promise<Response> {
+    websocket: terminals.websocket,
+    async fetch(req, server): Promise<Response | undefined> {
       const url = new URL(req.url);
       const host = "127.0.0.1:" + server.port;
       if (req.headers.get("host") !== host) return new Response(null, { status: 403 });
+      if (url.pathname === "/api/terminal") {
+        if (
+          options.terminal &&
+          req.method === "GET" &&
+          req.headers.get("origin") === "http://" + host &&
+          server.upgrade(req, { data: {} })
+        )
+          return;
+        return new Response(null, { status: 403 });
+      }
       if (req.method === "GET") {
         try {
           const path = assetPath(
@@ -137,7 +152,8 @@ export function startHost(options: Options) {
               "X-Content-Type-Options": "nosniff",
               "Referrer-Policy": "same-origin",
               "Content-Security-Policy":
-                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
+                (options.terminal ? `; connect-src 'self' ws://${host}` : ""),
             },
           });
         } catch {
@@ -170,6 +186,7 @@ export function startHost(options: Options) {
     origin,
     url: origin + "/#" + token,
     close() {
+      terminals.close();
       for (const job of jobs.values()) job.abort();
       server.stop(true);
       db.close();

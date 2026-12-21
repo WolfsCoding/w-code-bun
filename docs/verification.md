@@ -14,7 +14,7 @@ The reference image is an older marketing capture. The default palette now follo
 
 The 44 px title bar, 322 px thread panel, dark editor, rounded composer and right activity rail follow the reference. The central editor begins at x=330 in both captures. Monaco uses its own tokenizer, so some identifiers and keywords have different colors. The title bar shows the actual project and native window controls. The footer links to files and commands. The composer exposes parallel runs, a model picker and read-only access. The extension store has its own rail entry.
 
-The smaller build omits the original terminal, voice input, editor splits, hosted PR and issue views, remote relay, and VS Code extension host.
+The [integrated terminal](terminal.md) uses Bun's PTY support. This capture predates the terminal rail button. The smaller build omits voice input, editor splits, hosted PR and issue views, remote relay, and the VS Code extension host.
 
 ## Other views
 

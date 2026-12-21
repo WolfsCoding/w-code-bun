@@ -1,0 +1,106 @@
+import { realpathSync } from "node:fs";
+import { isAbsolute, join } from "node:path";
+import type { ServerWebSocket, WebSocketHandler } from "bun";
+import type { TerminalProfile, TerminalRequest } from "../protocol/terminal";
+
+const windows = process.platform === "win32";
+export const profiles: TerminalProfile[] = windows ? ["PowerShell", "Command Prompt"] : ["Shell"];
+
+function command(profile: TerminalProfile) {
+  if (!profiles.includes(profile)) throw Error("Unknown shell");
+  const shell = process.env.SHELL;
+  if (!windows) return [shell && isAbsolute(shell) ? shell : "/bin/sh", "-i"];
+  // Never search the project directory for a shell or load a project-supplied profile.
+  const system = join(process.env.SystemRoot || "C:\\Windows", "System32");
+  return profile === "PowerShell"
+    ? [join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoLogo", "-NoProfile"]
+    : [join(system, "cmd.exe"), "/d"];
+}
+
+type Session = { timer?: Timer; process?: Bun.Subprocess };
+type Socket = ServerWebSocket<Session>;
+
+function validSize(cols: number, rows: number) {
+  return (
+    Number.isInteger(cols) &&
+    cols >= 2 &&
+    cols <= 1000 &&
+    Number.isInteger(rows) &&
+    rows >= 1 &&
+    rows <= 500
+  );
+}
+
+/** One socket owns exactly one PTY. No global session IDs or cross-window routing. */
+export function terminalServer(root: string, token: string) {
+  const clients = new Set<Socket>();
+  function dispose(ws: Socket) {
+    if (!clients.delete(ws)) return;
+    clearTimeout(ws.data.timer);
+    const child = ws.data.process;
+    if (!child) return;
+    if (child.exitCode === null) child.kill();
+    child.terminal?.close();
+  }
+  const websocket: WebSocketHandler<Session> = {
+    maxPayloadLength: 1024 * 1024,
+    backpressureLimit: 8 * 1024 * 1024,
+    closeOnBackpressureLimit: true,
+    idleTimeout: 0,
+    open(ws) {
+      if (clients.size >= 32) return ws.close(1013, "Too many terminals");
+      clients.add(ws);
+      ws.data.timer = setTimeout(() => ws.close(1008, "Sign in timed out"), 5000);
+    },
+    message(ws, raw) {
+      if (!clients.has(ws) || ws.readyState !== 1) return;
+      try {
+        if (typeof raw !== "string") throw Error();
+        const msg = JSON.parse(raw) as TerminalRequest;
+        const pty = ws.data.process?.terminal;
+        if (pty) {
+          if (msg.type === "input" && typeof msg.data === "string") pty.write(msg.data);
+          else if (msg.type === "resize" && validSize(msg.cols, msg.rows))
+            pty.resize(msg.cols, msg.rows);
+          else throw Error();
+          return;
+        }
+        // Authenticate before spawning. Keep the token out of socket URLs and shell arguments.
+        if (msg.type !== "open" || msg.token !== token || !validSize(msg.cols, msg.rows)) throw Error();
+        const argv = command(msg.profile);
+        if (realpathSync(root) !== root) throw Error("Workspace root changed");
+        clearTimeout(ws.data.timer);
+        const child = Bun.spawn(argv, {
+          cwd: root,
+          env: { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor" },
+          terminal: {
+            cols: msg.cols,
+            rows: msg.rows,
+            data(_, data) {
+              if (clients.has(ws) && ws.readyState === 1) ws.sendBinary(data);
+            },
+          },
+        });
+        ws.data.process = child;
+        void child.exited.then((code) => {
+          if (!clients.has(ws)) return;
+          ws.close(1000, String(code));
+          dispose(ws);
+        });
+      } catch {
+        ws.close(1008, "Terminal request failed");
+        dispose(ws);
+      }
+    },
+    close: dispose,
+  };
+  return {
+    websocket,
+    close() {
+      for (const ws of clients) {
+        dispose(ws);
+        ws.close(1001, "Project closed");
+      }
+    },
+  };
+}
