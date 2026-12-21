@@ -629,6 +629,52 @@
 .agent-chat .chat-request {
   max-height: 32vh;
 }
+.agent-chat .composer[hidden],
+.agent-chat .chat-context[hidden] {
+  display: none;
+}
+.agent-chat .chat-approval {
+  max-height: 45vh;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--fg) 13%, transparent);
+  border-radius: 14px;
+  background: var(--chat-widget);
+  overflow-wrap: anywhere;
+}
+.chat-approval strong {
+  font-weight: 700;
+}
+.agent-chat .chat-approval pre {
+  white-space: pre-wrap;
+  user-select: text;
+  margin: 1em 0;
+  font: inherit;
+  font-family: monospace;
+}
+.chat-approval-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chat-approval-actions button {
+  margin-top: 10px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  color: var(--muted);
+  font: inherit;
+}
+.chat-approval-actions button:first-child {
+  color: white;
+  font-weight: 600;
+  background: var(--button);
+}
+.chat-approval-actions button:first-child:not(:disabled):hover {
+  background: var(--button-hover);
+  color: white;
+}
+.chat-approval-actions button:not(:disabled):hover {
+  color: var(--fg);
+}
 .agent-chat .chat-request input,
 .agent-chat .chat-queue input {
   background: var(--surface);

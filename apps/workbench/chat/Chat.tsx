@@ -48,7 +48,7 @@ type ChatProps = {
   send: (compare?: boolean, queued?: boolean) => void;
   cancel: () => void;
   fork: (through?: number) => void;
-  menu: (event?:React.MouseEvent<HTMLButtonElement>) => void;
+  menu: (event?: React.MouseEvent<HTMLButtonElement>) => void;
   menuOpen?: boolean;
   openParent: () => void;
   editorText?: string;
@@ -220,6 +220,7 @@ export function Chat(props: ChatProps) {
     return () => window.removeEventListener("keydown", keys);
   }, [picker, token, queued, t.settled]);
   const request = requests[0];
+  const approval = !!request && !request.questions?.length;
   return (
     <div
       className={"agent-chat" + (draft ? " draft" : "")}
@@ -230,7 +231,17 @@ export function Chat(props: ChatProps) {
         <span className="clip project">{info.name}</span>
         <span className="slash">/</span>
         <strong className="clip fill">{t.title}</strong>
-        <button title="Thread actions" onClick={menu} aria-haspopup="menu" aria-expanded={!!props.menuOpen}>
+        {approval && (
+          <button title="Stop agent" onClick={cancel}>
+            <Square fill="currentColor" />
+          </button>
+        )}
+        <button
+          title="Thread actions"
+          onClick={menu}
+          aria-haspopup="menu"
+          aria-expanded={!!props.menuOpen}
+        >
           <Ellipsis />
         </button>
         <button title="Fork thread with context" onClick={() => props.fork()}>
@@ -295,6 +306,7 @@ export function Chat(props: ChatProps) {
           {request && <Request key={request.id} request={request} respond={respond} />}
           <div
             className={"composer" + (drag ? " drop" : "")}
+            hidden={approval}
             onDragOver={(e) => {
               e.preventDefault();
               dragging(true);
@@ -455,7 +467,7 @@ export function Chat(props: ChatProps) {
                   {queued ? <ListPlus /> : <ArrowUp />}
                 </button>
               )}
-              {busy && (
+              {busy && !approval && (
                 <button className="submit" title="Stop agent" onClick={cancel}>
                   <Square fill="currentColor" />
                 </button>
@@ -532,7 +544,7 @@ export function Chat(props: ChatProps) {
               </>
             )}
           </div>
-          <div className="row chat-context">
+          <div className="row chat-context" hidden={approval}>
             {draft && (
               <span className="row chat-local">
                 <Folder />

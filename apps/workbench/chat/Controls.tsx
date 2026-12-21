@@ -203,66 +203,76 @@ export function Request({
   const [pending, lock] = useState(false);
   const { questions } = request;
   async function reply(allow: boolean) {
+    if (pending) return;
     lock(true);
     try {
-      await respond(request.id, { allow, answers });
+      await respond(request.id, questions?.length ? { allow, answers } : { allow });
     } finally {
       lock(false);
     }
   }
+  if (!questions?.length) {
+    return (
+      <div className="chat-approval scroll" role="group" aria-label="Approval required">
+        <strong role="status">Approval required</strong>
+        <pre>
+          {request.name === "Command" && request.detail
+            ? request.detail
+            : [request.name, request.detail].filter(Boolean).join("\n")}
+        </pre>
+        <div className="chat-approval-actions">
+          <button disabled={pending} title="Approve this request once" onClick={() => reply(true)}>
+            Approve
+          </button>
+          <button disabled={pending} onClick={() => reply(false)}>
+            Decline
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
-    <div
-      className="chat-request scroll"
-      role="group"
-      aria-label={questions ? "Agent questions" : "Approval required"}
-    >
-      {questions ? (
-        questions.map((q) => (
-          <div key={q.question}>
-            <strong>{q.question}</strong>
-            {q.options?.map((o) => (
-              <button
-                key={o.label}
-                title={o.description}
-                className="item"
-                onClick={() => {
-                  const selected = new Set((answers[q.question] || "").split(", ").filter(Boolean));
-                  if (selected.has(o.label)) selected.delete(o.label);
-                  else selected.add(o.label);
-                  set({ ...answers, [q.question]: q.multiSelect ? [...selected].join(", ") : o.label });
-                }}
-              >
-                {o.label}
-                {answers[q.question]?.split(", ").includes(o.label) && <Check />}
-              </button>
-            ))}
-            <input
-              aria-label={q.question}
-              placeholder="Write an answer…"
-              value={answers[q.question] ?? ""}
-              onChange={(e) => set({ ...answers, [q.question]: e.target.value })}
-            />
-          </div>
-        ))
-      ) : (
-        <>
-          <strong>Approval required · {request.name}</strong>
-          <pre>{request.detail}</pre>
-        </>
-      )}
+    <div className="chat-request scroll" role="group" aria-label="Agent questions">
+      {questions.map((q) => (
+        <div key={q.question}>
+          <strong>{q.question}</strong>
+          {q.options?.map((o) => (
+            <button
+              key={o.label}
+              title={o.description}
+              className="item"
+              onClick={() => {
+                const selected = new Set((answers[q.question] || "").split(", ").filter(Boolean));
+                if (selected.has(o.label)) selected.delete(o.label);
+                else selected.add(o.label);
+                set({ ...answers, [q.question]: q.multiSelect ? [...selected].join(", ") : o.label });
+              }}
+            >
+              {o.label}
+              {answers[q.question]?.split(", ").includes(o.label) && <Check />}
+            </button>
+          ))}
+          <input
+            aria-label={q.question}
+            placeholder="Write an answer…"
+            value={answers[q.question] ?? ""}
+            onChange={(e) => set({ ...answers, [q.question]: e.target.value })}
+          />
+        </div>
+      ))}
       <div className="row">
         <span className="fill" role="status">
-          {questions ? "Waiting for input" : "Needs approval"}
+          Waiting for input
         </span>
         <button disabled={pending} onClick={() => reply(false)}>
-          {questions ? "Skip" : "Deny"}
+          Skip
         </button>
         <button
           className="chat-confirm"
-          disabled={pending || questions?.some((q) => !answers[q.question]?.trim())}
+          disabled={pending || questions.some((q) => !answers[q.question]?.trim())}
           onClick={() => reply(true)}
         >
-          {questions ? "Submit answers" : "Allow once"}
+          Submit answers
         </button>
       </div>
     </div>

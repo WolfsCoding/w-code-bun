@@ -43,6 +43,9 @@ const progressPrompt = "Check both search files in order";
 const commentaryOnly = "Report progress without a final answer";
 const commentaryError = "Fail during progress";
 const commentaryStop = "Stop during progress";
+const consentPrompt = "Request two separate decisions";
+const cancelPrompt = "Pause for a decision";
+const decisions: boolean[] = [];
 const secondReport = "The search list is unchanged.";
 const inspectPath = "Inspect src/search.ts";
 const editPath = "Edit src/search.ts";
@@ -257,6 +260,15 @@ const options: HostOptions = {
       emit({ type: "text", commentary: true, value: "the project." });
       await pause();
       if (prompt.endsWith(commentaryError)) throw Error(assertion);
+    } else if (prompt.endsWith(consentPrompt) || prompt.endsWith(cancelPrompt)) {
+      emit({ type: "text", value: "Waiting for a choice.", startsMessage: true, commentary: true });
+      await pause();
+      for (const id of ["first", "second"]) {
+        const answer = await ask!({ id, name: "Edit", detail: "src/" + id + ".ts" });
+        decisions.push(answer.allow);
+        if (signal.aborted) return;
+      }
+      emit({ type: "text", value: "Decisions received." });
     } else if (prompt.endsWith(unfinishedTool)) {
       emit({
         type: "tool",
@@ -413,9 +425,9 @@ try {
     await page.goto(host.url);
     return (await (await init).json()).state as State;
   }
-  async function capture(name: string) {
+  async function capture(name: string, keepPointer = false) {
     if (!shots) return;
-    await page.mouse.move(1, 1);
+    if (!keepPointer) await page.mouse.move(1, 1);
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(170);
     await page.screenshot({ path: join(shots, name + ".png") });
@@ -582,15 +594,30 @@ try {
   assert.equal(await thinking.count(), 0);
   await txt("Names and tags").click();
   await txt("Submit answers").click();
-  await txt("Approval required · Edit").waitFor();
+  const approval = chat.getByRole("group", { name: "Approval required", exact: true });
+  const approve = approval.getByRole("button", { name: "Approve", exact: true });
+  const decline = approval.getByRole("button", { name: "Decline", exact: true });
+  async function checkApproval(detail: string) {
+    await approval.getByRole("status").getByText("Approval required", { exact: true }).waitFor();
+    assert.deepEqual(await approval.locator("button").allTextContents(), ["Approve", "Decline"]);
+    assert.equal(await approval.locator("pre").textContent(), detail);
+    assert.equal(await input.isVisible(), false);
+    assert.equal(await title("Permissions").isVisible(), false);
+    assert.equal(await title("Stop agent").isVisible(), true);
+    assert.equal(await timer.count(), 0);
+    assert.equal(await thinking.count(), 0);
+  }
+  const editDetail =
+    "Edit\nsrc/search.ts\n\n- const term = query;\n+ const term = query.trim().toLowerCase();";
+  await checkApproval(editDetail);
   await page.reload();
-  await txt("Approval required · Edit").waitFor();
-  await chat.getByText("Needs approval", { exact: true }).waitFor();
+  await checkApproval(editDetail);
   assert.equal(await chat.getByText("Thinking", { exact: true }).count(), 0);
   assert.equal(calls.length, 5, "Reload must not run a second provider");
   await capture("approval");
-  await txt("Allow once").click();
+  await approve.click();
   await txt("1 file changed").waitFor();
+  await input.waitFor();
   await title("Stop agent").waitFor({ state: "detached" });
   await capture("changes");
   assert.equal(calls[4].access, "workspace-write");
@@ -1302,19 +1329,40 @@ try {
   }
   await input.fill(parallelFailure);
   await input.press("Enter");
-  await txt("Approval required · Command").waitFor();
+  await checkApproval("bun test");
   await heading.getByText("Used 1 tool and ran 1 command", { exact: true }).waitFor();
   assert.equal(await thinking.count(), 0);
   assert.deepEqual(await statuses(), ["running", "running"]);
   assert.equal(await timer.count(), 0);
-  await chat
-    .locator(".chat-request [role=status]")
-    .getByText("Needs approval", { exact: true })
-    .waitFor();
   assert.equal(await chat.locator(".chat-log [role=status]").count(), 0);
   await singleShot("pending");
   await capture("pending");
-  await txt("Allow once").click();
+  const card = (await approval.boundingBox())!;
+  const acceptBox = (await approve.boundingBox())!;
+  const declineBox = (await decline.boundingBox())!;
+  assert.deepEqual(
+    [card.x, Math.round(card.y), card.width, Math.round(card.height)],
+    [1010, 1261, 482, 138],
+  );
+  assert.equal(acceptBox.x - card.x, 15);
+  assert.equal(declineBox.x - acceptBox.x - acceptBox.width, 8);
+  assert.equal(
+    await approval.locator("strong").evaluate((el) => getComputedStyle(el).fontWeight),
+    "700",
+  );
+  console.log("Approval geometry", JSON.stringify({ card, acceptBox, declineBox }));
+  for (const [button, background] of [
+    [approve, "rgb(61, 126, 219)"],
+    [decline, "rgb(52, 54, 58)"],
+  ] as const) {
+    await button.hover();
+    await page.waitForFunction(
+      ([el, color]) => getComputedStyle(el as Element).backgroundColor === color,
+      [await button.elementHandle(), background],
+    );
+    await capture("hover-" + (await button.innerText()), true);
+  }
+  await approve.click();
   await heading.getByText("Thinking", { exact: true }).waitFor();
   assert.equal(await thinking.count(), 1);
   await singleShot("failed-wait");
@@ -1565,6 +1613,35 @@ try {
   await earlierReply.locator(".chat-work > summary").click();
   assert.deepEqual(await earlierReply.locator(".chat-work-message").allTextContents(), workTexts);
   await capture("messages-replay");
+  // Each response is bound to the current request. A consent does not carry
+  // forward to the next request, even within a single turn.
+  await page.keyboard.press("Control+n");
+  await input.fill(consentPrompt);
+  await input.press("Enter");
+  await running.getByText("Waiting for a choice.", { exact: true }).waitFor();
+  await input.fill("Keep this unsent draft");
+  finish();
+  await checkApproval("Edit\nsrc/first.ts");
+  await approve.click();
+  await approval.getByText("Edit\nsrc/second.ts", { exact: true }).waitFor();
+  await checkApproval("Edit\nsrc/second.ts");
+  assert.deepEqual(decisions, [true]);
+  await decline.click();
+  await running.getByText("Decisions received.", { exact: true }).waitFor();
+  await input.waitFor();
+  assert.deepEqual(decisions, [true, false]);
+  assert.equal(await input.inputValue(), "Keep this unsent draft");
+  assert.equal(calls.at(-1)?.access, "read-only");
+  await title("Stop agent").waitFor({ state: "detached" });
+  await input.fill(cancelPrompt);
+  await input.press("Enter");
+  await chat.getByText("Waiting for a choice.", { exact: true }).nth(1).waitFor();
+  finish();
+  await checkApproval("Edit\nsrc/first.ts");
+  await title("Stop agent").click();
+  await chat.getByText("Stopped by user", { exact: true }).waitFor();
+  await input.waitFor();
+  assert.deepEqual(decisions, [true, false, false]);
   assert.deepEqual(errors, []);
   console.log(
     "Chat demo passed. Verified W Midnight styles, mentions, attachments, restore, plan, stream, queue, stop, model, approval, user input, changes, fork, command activity and journal replay.",
