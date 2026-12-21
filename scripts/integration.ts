@@ -87,8 +87,8 @@ try {
   await title("Fork thread with context").click();
   await page.getByText("Go to parent thread", { exact: true }).waitFor();
   await title("Search").click();
-  await page.getByPlaceholder("Search files").fill("interface Project");
-  await page.getByPlaceholder("Search files").press("Enter");
+  await page.getByLabel("Search in orbit").fill("interface Project");
+  await page.getByLabel("Search in orbit").press("Enter");
   await page.locator(".result").first().click();
   await page.locator(".view-lines").getByText("interface", { exact: true }).waitFor();
   await page.waitForTimeout(350);

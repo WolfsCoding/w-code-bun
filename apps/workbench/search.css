@@ -1,0 +1,313 @@
+.project-search {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  container: project-search / inline-size;
+}
+.project-search.search-maximized {
+  position: absolute;
+  inset: 0 44px 0 4px;
+  z-index: 8;
+  background: var(--surface);
+  border-radius: 8px;
+}
+.project-search .panel-title {
+  height: 32px;
+  min-height: 32px;
+  font-size: 12px;
+  gap: 1px;
+  padding-right: 4px;
+}
+.project-search .panel-title button {
+  width: 25px;
+  padding: 4px;
+}
+.project-search .panel-title i {
+  width: 1px;
+  height: 15px;
+  margin-inline: 4px;
+  background: var(--input-edge);
+}
+.search-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: start;
+  gap: 6px 8px;
+  padding: 8px 12px;
+  max-height: 70%;
+  overflow: auto;
+  flex: none;
+}
+.project-search .search-field {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  background: var(--raised);
+  border: 1px solid var(--input-edge);
+  border-radius: 8px;
+  padding: 0 3px 0 8px;
+  gap: 1px;
+}
+.project-search .search-field:focus-within {
+  border-color: var(--blue);
+}
+.project-search .search-field :is(input, textarea) {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  field-sizing: content;
+  min-height: 32px;
+  max-height: 134px;
+  padding: 6px 0;
+  line-height: 20px;
+  scrollbar-width: thin;
+}
+.project-search .search-field button {
+  min-height: 22px;
+  width: 22px;
+  margin-top: 5px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--muted);
+}
+.project-search .search-field button[aria-pressed="true"] {
+  background: var(--active);
+  border-color: color-mix(in srgb, var(--blue) 50%, transparent);
+  color: var(--fg);
+}
+.project-search .search-controls > button {
+  height: 34px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: var(--muted);
+  padding: 0 7px;
+}
+.project-search .search-controls > :is(button[aria-expanded="true"], .search-filters:has(b)) {
+  background: var(--raised);
+  color: var(--fg);
+  border-color: var(--edge);
+}
+.search-toggle {
+  grid-column: 2;
+  grid-row: 1;
+}
+.search-filters {
+  grid-column: 3;
+  grid-row: 1;
+  anchor-name: --search-filters;
+}
+.search-replacement {
+  grid-column: 1;
+  grid-row: 2;
+}
+.project-search .search-controls .search-all {
+  grid-column: 2/-1;
+  grid-row: 2;
+  background: var(--raised);
+  color: var(--fg);
+  padding: 0 6px;
+}
+.project-search .search-controls .search-all:hover:not(:disabled) {
+  background: var(--hover);
+}
+.project-search b:not(.filetype) {
+  border-radius: 20px;
+  min-width: 16px;
+  padding: 0 4px;
+  line-height: 16px;
+  background: var(--blue);
+  color: #101c2b;
+  font-size: 12px;
+  font-weight: 500;
+  text-align: center;
+}
+#search-filters,
+.search-confirm {
+  background: var(--menu);
+  color: var(--fg);
+  border: 1px solid var(--edge);
+  box-shadow: 0 8px 30px var(--shadow);
+  border-radius: 8px;
+  padding: 12px;
+  width: min(340px, 100vw - 24px);
+  max-height: 45vh;
+  overflow: auto;
+}
+#search-filters {
+  position: fixed;
+  position-anchor: --search-filters;
+  inset: auto;
+  top: anchor(bottom);
+  right: anchor(right);
+  margin: 6px 0;
+}
+#search-filters:popover-open {
+  display: grid;
+  gap: 12px;
+}
+#search-filters .row button {
+  color: var(--blue);
+}
+#search-filters label {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--muted);
+}
+.search-status {
+  padding: 0 12px 6px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.search-status [role="alert"] {
+  color: var(--negative);
+}
+.search-results {
+  padding: 0 4px 8px;
+}
+.search-results section {
+  margin-bottom: 5px;
+}
+.search-group {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  z-index: 1;
+}
+.project-search .search-results .row {
+  border-radius: 5px;
+}
+.project-search .search-results .row:not(.selected):hover {
+  background: var(--hover);
+}
+.project-search .search-results button.fill {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  text-align: left;
+  height: 28px;
+  padding: 0 8px;
+  background: transparent;
+}
+.project-search .search-group button.fill {
+  height: 30px;
+  padding-left: 4px;
+}
+.search-group button.fill span {
+  color: var(--muted);
+  flex-shrink: 4;
+}
+.search-group button.fill b:not(.filetype) {
+  margin-left: auto;
+}
+.project-search .search-results svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.search-line {
+  scroll-margin-top: 32px;
+}
+.project-search .search-line button.fill {
+  gap: 10px;
+}
+.search-line .result > span {
+  flex: none;
+  min-width: 3ch;
+  max-width: 42%;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.project-search .search-line code {
+  white-space: pre;
+  tab-size: 2;
+  font-size: 13px;
+}
+.search-line mark,
+.search-line del,
+.search-line ins {
+  color: inherit;
+  border-radius: 2px;
+}
+.search-line mark {
+  background: #3872be80;
+}
+.search-line del {
+  background: color-mix(in srgb, var(--negative) 26%, transparent);
+}
+.search-line ins {
+  background: color-mix(in srgb, var(--positive) 28%, transparent);
+  text-decoration: none;
+}
+.search-line :is(ins, del):not(:empty) {
+  padding: 0 1px;
+}
+.project-search .search-action {
+  width: 22px;
+  min-height: 22px;
+  padding: 0;
+  color: var(--muted);
+}
+.search-results .row:not(:hover, :focus-within, .selected) .search-action {
+  display: none;
+}
+.search-confirm {
+  padding: 18px;
+}
+.search-confirm::backdrop {
+  background: #0007;
+}
+.search-confirm strong {
+  font-size: 15px;
+}
+.search-confirm p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 22vh;
+  overflow: auto;
+}
+.search-confirm .row {
+  justify-content: flex-end;
+  gap: 8px;
+}
+.project-search .search-confirm button {
+  padding: 6px 14px;
+  background: var(--raised);
+}
+.project-search .search-confirm button:last-child {
+  color: white;
+  background: var(--button);
+}
+.project-search .search-confirm button:last-child:hover {
+  background: var(--button-hover);
+}
+@container project-search (max-width:500px) {
+  .search-controls > button > span {
+    display: none;
+  }
+}
+@container project-search (max-width:260px) {
+  .project-search .panel-title button:nth-of-type(3),
+  .project-search .panel-title button:nth-of-type(4),
+  .project-search .panel-title i {
+    display: none;
+  }
+  .search-controls {
+    column-gap: 4px;
+    padding-inline: 8px;
+  }
+  .search-controls .search-field {
+    grid-column: 1/-1;
+  }
+  .project-search .search-controls .search-all {
+    grid-column: 1;
+    grid-row: 3;
+  }
+  .project-search .search-controls :is(.search-toggle, .search-filters) {
+    grid-row: auto;
+    padding-inline: 4px;
+  }
+}
