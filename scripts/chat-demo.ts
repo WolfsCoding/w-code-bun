@@ -898,24 +898,59 @@ try {
     await partial.locator(".chat-error + .answer").waitFor();
     assert.equal(await chat.locator(".chat-error").count(), 2);
   }
+  const historyLog = chat.locator(".chat-log");
+  const historyPosition = () =>
+    historyLog.evaluate((log) => ({
+      top: log.scrollTop,
+      overflow: log.scrollHeight - log.clientHeight,
+    }));
+  async function expandHistory(shot: string) {
+    // Both summaries are on screen. Playwright's click retry can scroll a moving
+    // target into view while W Code lazily populates the first work group.
+    const before = await historyPosition();
+    assert(before.overflow > 0 && before.top === before.overflow, "History follows the final answer");
+    const positions = [before];
+    for (const row of [stopped, partial]) {
+      await row.locator(".chat-work > summary").click({ scroll: "none" });
+      await row.locator(".chat-work[open] .chat-step > summary").waitFor();
+      const after = await historyPosition();
+      assert.equal(after.top, before.top, "Expanding work preserves the transcript position");
+      assert(after.overflow > positions.at(-1)!.overflow);
+      positions.push(after);
+    }
+    await stopped.locator(".chat-work .chat-stopped").getByText("Stopped by user").waitFor();
+    await partial.locator(".chat-work").getByText("Exit 1").waitFor();
+    await title("Scroll to bottom").waitFor();
+    await capture(shot);
+    assert.equal((await historyPosition()).top, before.top);
+    console.log(shot, JSON.stringify(positions));
+    return positions;
+  }
   await checkPartialHistory();
   await capture("partial-older");
   const partialCalls = calls.length;
+  const originalPositions = await expandHistory("partial-expanded");
   await restart();
   await checkPartialHistory();
   assert.equal(calls.length, partialCalls);
   await capture("partial-replay");
-  await stopped.locator(".chat-work > summary").click();
-  await partial.locator(".chat-work > summary").click();
-  await stopped.locator(".chat-work .chat-stopped").getByText("Stopped by user").waitFor();
-  await partial.locator(".chat-work").getByText("Exit 1").waitFor();
-  await title("Scroll to bottom").waitFor();
-  await capture("partial-expanded");
+  assert.deepEqual(await expandHistory("partial-expanded-replay"), originalPositions);
   // Also compare the expanded layout with W Code at the top of the transcript.
-  await chat.locator(".chat-log").hover();
+  await historyLog.hover();
   await page.mouse.wheel(0, -500);
   await page.waitForFunction(() => document.querySelector(".chat-log")?.scrollTop === 0);
   await capture("partial-expanded-top");
+  // A reader partway through history should keep their place on collapse and reopen.
+  await historyLog.hover();
+  await page.mouse.wheel(0, Math.floor(originalPositions[1].overflow / 2));
+  await page.waitForFunction(() => document.querySelector(".chat-log")!.scrollTop > 0);
+  const scrolled = await historyPosition();
+  assert(scrolled.top < originalPositions[1].overflow);
+  const failureSummary = partial.locator(".chat-work > summary");
+  await failureSummary.click({ scroll: "none" });
+  assert.equal((await historyPosition()).top, scrolled.top);
+  await failureSummary.click({ scroll: "none" });
+  assert.deepEqual(await historyPosition(), scrolled);
   await title("Scroll to bottom").click();
   await title("Scroll to bottom").waitFor({ state: "hidden" });
   await stopped.getByTitle("Restore prompt").click();
