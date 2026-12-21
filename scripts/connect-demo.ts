@@ -16,12 +16,32 @@ let signedIn = true;
 const browser = await chromium.launch();
 const title = (p: Page, name: string) => p.getByTitle(name, { exact: true });
 const button = (p: Page, name: string) => p.getByRole("button", { name, exact: true });
+const refreshDialog = (page: Page) =>
+  page
+    .getByRole("dialog", { name: "W Connect", exact: true })
+    .getByTitle("Refresh", { exact: true })
+    .click();
+async function openConnect(page: Page, via: "palette" | "menu") {
+  const menu = button(page, "Application Menu");
+  await menu.waitFor();
+  if (via === "palette") {
+    await page.keyboard.press("Control+k");
+    const command = page.getByRole("combobox", { name: "Type a command", exact: true });
+    await command.fill("W Connect");
+    await command.press("Enter");
+  } else {
+    await menu.click();
+    await page.getByRole("menuitem", { name: "View", exact: true }).click();
+    await page.getByRole("menuitem", { name: "W Connect", exact: true }).click();
+  }
+  await page.getByRole("navigation", { name: "W Connect pages" }).waitFor();
+}
 async function shot(page: Page, name: string) {
   await page.mouse.move(2, 2);
   await page.evaluate(() => document.fonts.ready);
   await page.screenshot({ path: join(output, name + ".png"), animations: "disabled" });
 }
-async function windowDemo(name: string) {
+async function windowDemo(name: string, via: "palette" | "menu") {
   const host = createConnect(db, name, {
     directory,
     ports: "3773",
@@ -64,6 +84,7 @@ async function windowDemo(name: string) {
     serviceWorkers: "block",
   });
   page.setDefaultTimeout(5000);
+  page.once("close", () => host.close());
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/*", async (route) => {
     const req = route.request(),
@@ -79,32 +100,36 @@ async function windowDemo(name: string) {
     } else if (path.startsWith("/api/")) {
       const values: Record<string, unknown> = {
         init: {
-          root: "/demo",
-          name: "Orbit",
+          root: "/demo/" + name,
+          name,
           windows: false,
           desktop: true,
           state: null,
           providers: { codex: false, claude: false },
         },
         git: { branch: "main", changes: [] },
+        recentProjects: [],
         list: [],
         persist: true,
       };
       const key = path.slice(5);
-      if (!Object.hasOwn(values, key)) throw Error("Unexpected request " + path);
+      if (!Object.hasOwn(values, key)) {
+        errors.push("Unexpected request " + path);
+        return route.abort();
+      }
       await route.fulfill({ json: values[key] });
     } else if (/^\/[a-zA-Z0-9._-]*$/.test(path)) {
       await route.fulfill({ path: join("dist", path === "/" ? "index.html" : path.slice(1)) });
     } else await route.abort();
   });
   await page.goto("https://workbench.invalid/");
-  await title(page, "W Connect").click();
+  await openConnect(page, via);
   await page.getByText("Local environment", { exact: true }).waitFor();
   return page;
 }
 try {
-  const a = await windowDemo("Notebook"),
-    b = await windowDemo("Studio");
+  const a = await windowDemo("Notebook", "palette"),
+    b = await windowDemo("Studio", "menu");
   await b.getByRole("navigation", { name: "W Connect pages" }).getByText("Sharing & access").click();
   await b.getByRole("switch", { name: "Discoverable on this desktop" }).click();
   await title(a, "Refresh").click();
@@ -126,7 +151,7 @@ try {
   await button(a, "Pin").click();
   await shot(a, "panel");
   await title(a, "Expand W Connect").click();
-  const find = a.getByRole("searchbox");
+  const find = a.getByRole("searchbox", { name: "Find a machine" });
   await find.fill("studio");
   await find.press("Enter");
   await a.getByText(/Reachable · 2 active jobs/).waitFor();
@@ -136,28 +161,28 @@ try {
   await shot(a, "map");
   await button(a, "List").click();
   reachable = false;
-  await title(a, "Refresh").filter({ visible: true }).last().click();
+  await refreshDialog(a);
   await a.getByText(/Offline · http/).waitFor();
   await shot(a, "offline");
   reachable = true;
   await button(a, "Reconnect").click();
   await a.getByText(/Reachable · http/).waitFor();
   await button(b, "Revoke").click();
-  await title(a, "Refresh").filter({ visible: true }).last().click();
+  await refreshDialog(a);
   await a.getByText(/Access revoked/).waitFor();
   await button(a, "Reconnect").click();
-  await title(b, "Refresh").filter({ visible: true }).last().click();
+  await refreshDialog(b);
   await button(b, "Deny").click();
-  await title(a, "Refresh").filter({ visible: true }).last().click();
+  await refreshDialog(a);
   await a.getByText(/Request denied/).waitFor();
   await button(a, "Account").click();
   await a.getByText("Managed tunnels in use · 1").waitFor();
   await shot(a, "account-fixture");
   signedIn = false;
-  await title(a, "Refresh").filter({ visible: true }).last().click();
+  await refreshDialog(a);
   await a.getByText("Signed out", { exact: true }).waitFor();
   await a.keyboard.press("Escape");
-  await a.locator("dialog").waitFor({ state: "detached" });
+  await a.getByRole("dialog", { name: "W Connect", exact: true }).waitFor({ state: "hidden" });
   await a.setViewportSize({ width: 980, height: 740 });
   for (const name of ["Account", "Environments", "Sharing & access"]) {
     await a
@@ -171,6 +196,17 @@ try {
     );
   }
   await button(a, "Environments").click();
+  // A fresh approval is bound to the receiving window's lifetime.
+  await button(a, "Reconnect").click();
+  await refreshDialog(b);
+  await button(b, "Approve").click();
+  await button(b, "Revoke").waitFor();
+  await title(a, "Refresh").click();
+  await a.getByText(/Reachable · 2 active jobs/).waitFor();
+  await b.close();
+  await title(a, "Refresh").click();
+  await a.getByText(/Access revoked/).waitFor();
+  assert.equal(await a.getByText(/2 active jobs/).count(), 0);
   await title(a, "More actions for Studio").click();
   await button(a, "Remove environment…").click();
   await button(a, "Cancel").click();
@@ -178,10 +214,9 @@ try {
   await button(a, "Remove environment…").click();
   await button(a, "Remove").click();
   await a.getByText("No linked environments", { exact: true }).waitFor();
-  await title(a, "Threads").click();
-  await a.keyboard.press("Control+p");
-  await a.getByLabel("Type a command").fill("W Connect");
-  await a.keyboard.press("Enter");
+  await button(a, "Conversation").click();
+  await a.getByRole("navigation", { name: "W Connect pages" }).waitFor({ state: "hidden" });
+  await openConnect(a, "menu");
   await a.getByText("No linked environments", { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log("W Connect UI passed", output);
