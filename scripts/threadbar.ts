@@ -403,9 +403,14 @@ try {
   fail.resolve();
   await page.locator(".chat-error.failed").getByText(assertion, { exact: true }).waitFor();
   await failedTool.click();
-  await page.locator(".chat-step pre").filter({ hasText: assertion }).waitFor();
+  const command = page.locator('.chat-step[data-status="failed"]');
+  assert.deepEqual(await command.locator("pre").allInnerTexts(), ["bun test"]);
   await badge("Failed").waitFor();
+  await page.mouse.move(600, 150);
   await shot("single-failed-detail");
+  await command.getByRole("button", { name: "Show command output" }).click();
+  await command.locator("pre").filter({ hasText: assertion }).waitFor();
+  await badge("Failed").waitFor();
   assert((await savedFailure).ok());
   scenario = "saved";
   await restart();
