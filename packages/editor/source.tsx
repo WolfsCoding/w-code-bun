@@ -23,7 +23,8 @@ export function positionBounds(node: HTMLTextAreaElement, starts: number[], pos:
   return code.getBoundingClientRect();
 }
 
-// Merge syntax runs and search ranges without splitting the text input or its selection.
+const none = { start: -1, end: -1 };
+// Merge syntax runs, search ranges and the painted selection without touching the text input.
 function runs(
   text: string,
   start: number,
@@ -33,6 +34,7 @@ function runs(
   current: number,
   pair: number[],
   problems: Problem[],
+  selection: Selection,
   word?: Token,
 ) {
   const nodes = [];
@@ -64,8 +66,10 @@ function runs(
       problem ? (problem.start > at ? problem.start : problem.end) : end,
       token ? (token.start > at ? token.start : token.end) : end,
       match ? (match.start > at ? match.start : match.end) : end,
+      selection.start > at ? selection.start : selection.end > at ? selection.end : end,
     );
     let kind = token && token.start <= at ? "we-" + token.kind : "";
+    if (selection.start <= at && at < selection.end) kind += " we-sel";
     if (match && match.start <= at) kind += mi === current ? " we-hit we-current" : " we-hit";
     if (word && token?.start === word.start && at >= word.start) kind += " we-word";
     if (problem && problem.start <= at) kind += " we-problem";
@@ -127,6 +131,7 @@ export const Source = memo(function Source({
   const { rows, pairs } = useMemo(() => syntax(text, path, starts), [text, path, starts]);
   const pos = head(selection);
   const active = lineAt(starts, pos);
+  const empty = selection.start === selection.end;
   const bracket = pairs.has(pos) ? pos : pos - 1;
   const word = rows[active]?.find(
     (t) =>
@@ -134,8 +139,7 @@ export const Source = memo(function Source({
       pos <= t.end &&
       ["flow", "identifier", "variable", "function", "named", "keyword", "type"].includes(t.kind),
   );
-  const pair =
-    selection.start === selection.end && pairs.has(bracket) ? [bracket, pairs.get(bracket)!] : [];
+  const pair = empty && pairs.has(bracket) ? [bracket, pairs.get(bracket)!] : [];
   const from = wrap ? 0 : Math.max(0, Math.floor(top / lineHeight) - 4);
   const to = wrap ? starts.length : Math.min(starts.length, Math.ceil((top + height) / lineHeight) + 4);
   const lines = [];
@@ -155,7 +159,11 @@ export const Source = memo(function Source({
         key={i}
         data-row={i}
         data-preview-line={i === previewLine || undefined}
-        className={"we-row" + (i === active ? " we-active" : "") + (scoped ? " we-scope" : "")}
+        className={
+          "we-row" +
+          (i === active ? (empty ? " we-active" : " we-head") : "") +
+          (scoped ? " we-scope" : "")
+        }
       >
         <div
           className="we-number"
@@ -182,8 +190,10 @@ export const Source = memo(function Source({
             index,
             pair,
             problems,
-            selection.start === selection.end ? word : undefined,
+            empty ? none : selection,
+            empty ? word : undefined,
           )}
+          {!empty && selection.start <= end && end < selection.end && <span className="we-eol" />}
         </div>
       </div>,
     );

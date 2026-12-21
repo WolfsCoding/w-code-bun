@@ -272,6 +272,21 @@ function EditorView(props: EditorProps & { session: FindSession }) {
       node.removeEventListener("selectionchange", sync);
     };
   }, []);
+  // An inline background covers only the font's content area. Pad the painted
+  // selection to the full line height of each visual line.
+  useLayoutEffect(() => {
+    const root = input.current!.parentElement!;
+    const code = root.querySelector(".we-code");
+    if (!code) return;
+    const probe = document.createElement("span");
+    probe.textContent = "x";
+    code.prepend(probe);
+    const box = probe.getBoundingClientRect(),
+      line = code.getBoundingClientRect().top;
+    probe.remove();
+    root.style.setProperty("--we-sel-top", box.top - line + "px");
+    root.style.setProperty("--we-sel-bottom", line + lineHeight - box.bottom + "px");
+  }, [lineHeight, fontSize]);
   // Restore the file's logical scroll above before applying a group widget.
   useLayoutEffect(() => {
     const node = input.current!;

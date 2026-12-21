@@ -5,7 +5,8 @@
   --we-number: #a8adbd;
   --we-cursor: #75aaff;
   --we-select: #35578480;
-  --we-muted: #43516b60;
+  /* W Code serializes theme alpha to two decimals. */
+  --we-muted: rgb(67 81 107 / 0.38);
   --we-find-range: #ffffff13;
   --we-guide: #8384854d;
   --we-panel: #2b2d30;
@@ -112,12 +113,10 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
+/* The painted layer draws the selection under the text, like W Code. */
 .we-editor .we-input::selection {
-  background: var(--we-muted);
+  background: transparent;
   color: transparent;
-}
-.we-editor .we-input:focus::selection {
-  background: var(--we-select);
 }
 .we-input::-webkit-scrollbar {
   width: 13px;
@@ -150,17 +149,45 @@
   position: relative;
   min-height: 1lh;
 }
+/* W Code draws the line band only while the selection is empty. */
 .we-active {
   background: var(--we-line);
+}
+.we-editor {
+  --we-sel-bg: var(--we-muted);
+}
+.we-editor:has(> .we-input:focus) {
+  --we-sel-bg: var(--we-select);
+}
+/* Padding fills the line height. W Code paints its range highlight over the selection. */
+.we-sel {
+  background-color: var(--we-sel-bg);
+  padding-block: var(--we-sel-top, 0) var(--we-sel-bottom, 0);
+}
+.we-eol {
+  display: inline-block;
+  position: relative;
+  width: 0;
+  height: 1lh;
+  vertical-align: top;
+}
+.we-eol::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 1ch;
+  background: var(--we-sel-bg);
 }
 .we-row.we-scope {
   background-image: linear-gradient(var(--we-find-range) 0 0);
 }
 .we-row[data-preview-line] {
   background: #ffffff12;
+  --we-sel-bg: color-mix(in srgb, var(--we-muted) 93%, rgb(255 255 255 / 0.38));
 }
 .we-editor[data-theme="light"] .we-row[data-preview-line] {
   background: var(--we-find-range);
+  --we-sel-bg: color-mix(in srgb, var(--we-muted) 92%, #00000060);
 }
 .we-number {
   position: absolute;
@@ -176,7 +203,7 @@
   pointer-events: auto;
   cursor: default;
 }
-.we-active .we-number {
+:is(.we-active, .we-head) .we-number {
   color: var(--we-fg);
 }
 .we-code {
@@ -256,11 +283,12 @@
 .we-word {
   background: #3872be50;
 }
+/* Images layer find matches over a painted selection. */
 .we-hit {
-  background: #3872be80;
+  background-image: linear-gradient(#3872be80 0 0);
 }
 .we-current {
-  background: #3872be90;
+  background-image: linear-gradient(#3872be90 0 0);
   outline: 1px solid var(--we-accent);
 }
 .we-zero {
@@ -517,6 +545,10 @@
   .we-editor .we-input {
     color: CanvasText;
     caret-color: CanvasText;
+  }
+  .we-editor .we-input::selection {
+    background: Highlight;
+    color: HighlightText;
   }
 }
 

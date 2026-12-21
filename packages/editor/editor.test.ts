@@ -321,6 +321,65 @@ test("sibling typing, undo and redo move a passive selection through character e
   }
 });
 
+test("painted selection fills full rows under text, drops the line band and dims when unfocused", async () => {
+  await page.goto(server.url.href + "?options");
+  await page.click("#split");
+  const left = input().first();
+  const right = input().nth(1);
+  const pane = page.locator(".we-editor").first();
+  const fill = () =>
+    pane.locator(".we-sel").evaluateAll((nodes) =>
+      nodes.map((n) => {
+        const box = n.getBoundingClientRect(),
+          row = n.closest(".we-row")!.getBoundingClientRect();
+        return [n.textContent, getComputedStyle(n).backgroundColor, box.top - row.top, box.height];
+      }),
+    );
+  // Wait for the selectionchange render that paints the given text.
+  const select = async (start: number, end: number, painted: string) => {
+    await left.evaluate(
+      (node: HTMLTextAreaElement, [a, b]) => node.setSelectionRange(a, b, "backward"),
+      [start, end],
+    );
+    await page.waitForFunction(
+      (text) =>
+        Array.from(
+          document.querySelector(".we-editor")!.querySelectorAll(".we-sel"),
+          (n) => n.textContent,
+        ).join("") === text,
+      painted,
+    );
+  };
+  await left.focus();
+  await select(7, 11, "type");
+  expect(await fill()).toEqual([["type", "rgba(53, 87, 132, 0.5)", 0, 18]]);
+  expect(await pane.locator(".we-active").count()).toBe(0);
+  expect(await pane.locator(".we-head").count()).toBe(1);
+  expect(
+    await input()
+      .first()
+      .evaluate((n) => getComputedStyle(n, "::selection").backgroundColor),
+  ).toBe("rgba(0, 0, 0, 0)");
+  // Selecting across a line break paints one character cell past the line end.
+  await select(36, 44, "ect';e");
+  expect(await pane.locator(".we-eol").count()).toBe(2);
+  const eol = await pane
+    .locator(".we-eol")
+    .first()
+    .evaluate((n) => getComputedStyle(n, "::after").width);
+  expect(parseFloat(eol)).toBeGreaterThan(6);
+  await select(7, 11, "type");
+  await right.focus();
+  await press("Control+Home");
+  await type("abc");
+  expect(await fill()).toEqual([["type", "rgba(67, 81, 107, 0.38)", 0, 18]]);
+  expect(await pane.locator(".we-active").count()).toBe(0);
+  await select(10, 10, "");
+  expect(await pane.locator(".we-active").count()).toBe(1);
+  await right.focus();
+  await press("Control+z");
+});
+
 test("a split keeps its selection between replacements and grows at either typing edge", async () => {
   for (const dir of ["forward", "backward"] as const) {
     await page.goto(server.url.href + "?options");
@@ -1774,7 +1833,8 @@ test("rapid scoped replacements grow the range without touching adjacent hits", 
   await press("Control+z");
   expect(await content()).toBe("a1 a2 a3 a4");
   await page.locator('.we-strip [aria-busy="false"]').waitFor();
-  expect(await page.locator(".we-hit").allTextContents()).toEqual(["a2 a3"]);
+  // The restored selection splits the painted hit at its edge.
+  expect((await page.locator(".we-hit").allTextContents()).join("")).toBe("a2 a3");
 });
 
 test("rapid replacement respects changed lookbehind, then drops queued commands on query changes", async () => {
