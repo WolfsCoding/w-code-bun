@@ -20,7 +20,7 @@ try {
     if (shots) await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
   };
   await page.goto(host.url);
-  await page.locator(".view-line").first().waitFor();
+  await page.locator(".we-input").first().waitFor();
   await page.getByTitle("Manage Worktrees (Ctrl+Shift+L)").waitFor();
   await page.getByLabel("Message agent").focus();
   await page.keyboard.press("Control+Shift+l");

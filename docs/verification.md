@@ -32,7 +32,7 @@ The counts include text, icons, and layout. W Code shows one thread and one tab 
 
 ## Test scope
 
-- Bun tests cover provider stream parsing and aborts, Monaco editing and language services, filesystem validation, Git, host authorization, custom UI state isolation and manifest validation.
+- Bun tests cover provider stream parsing and aborts, text editing, highlighting and keyboard commands, filesystem validation, Git, host authorization, custom UI state isolation and manifest validation.
 - The integration script checks draft recovery and save, local extensions, concurrent simulated providers, reply handoff, cancellation, fork, search, refresh after external changes, relaunch and the example frontend.
 - Native automation attaches Playwright to a disposable Windows WebView2 profile, saves a change, checks the file on disk, undoes it, verifies the original bytes, installs an extension, switches files and closes the application.
 - Provider adapters were exercised with test CLIs. Authenticated inference, non-Windows packaging and remote hosting have not been verified.

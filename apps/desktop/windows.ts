@@ -91,7 +91,7 @@ export function installWindowControls(win: BrowserWindow, origin: string, icon: 
 			const send = window.__electrobunSendToHost;
 			const action = action => send({ key: ${JSON.stringify(key)}, action });
 			const header = target => target.closest(".wc-titlebar") &&
-				!target.closest("button, a, input, .menubar, .monaco-action-bar, .wc-window-controls");
+				!target.closest("button, a, input, .menubar, .wc-window-controls");
 			document.addEventListener("click", event => {
 				const control = event.target.closest(".wc-window-controls button");
 				if (event.isTrusted && control) action(control.dataset.windowAction);

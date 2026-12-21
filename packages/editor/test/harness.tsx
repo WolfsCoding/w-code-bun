@@ -1,18 +1,24 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Editor } from "../index";
+import { Editor, closeFile, revealLine, runEditorAction } from "../index";
 
 const initial: Record<string, string> = {
   "/src/search.ts":
-    "import type { Project } from './project';\n\nexport function searchProjects(projects: Project[], query: string) {\n\tconst term = query.trim().toLowerCase();\n\treturn projects.filter(project => project.name.toLowerCase().includes(term));\n}\n",
-  "/src/project.ts": "export interface Project {\n\tname: string;\n\ttags: string[];\n}\n",
+    "import type { Project } from './project';\n\nexport function searchProjects(projects: Project[], query: string) {\n  const term = query.trim().toLowerCase();\n  return projects.filter(project => project.name.toLowerCase().includes(term));\n}\n",
+  "/src/project.ts": "export interface Project {\n  name: string;\n  tags: string[];\n}\n",
+  "/src/long.ts": Array.from(
+    { length: 500 },
+    (_, i) => "const sample" + i + " = '" + "a".repeat(116) + "';",
+  ).join("\r\n"),
 };
 
-// Worst-case host on purpose: `value` is always the on-disk text, never the unsaved buffer.
+// Keep the disk value unchanged while editing to exercise independent buffer lifetime.
 function App() {
   const [path, setPath] = useState("/src/search.ts");
   const [disk, setDisk] = useState(initial);
   const [log, setLog] = useState({ text: "", saves: 0, cursor: "" });
+  const [wrap, setWrap] = useState(false);
+  const [view, setView] = useState("a");
   return (
     <>
       {Object.keys(initial).map((file) => (
@@ -24,25 +30,47 @@ function App() {
         id="reload"
         onClick={() => setDisk((current) => ({ ...current, [path]: "// reloaded\n" }))}
       >
-        reload
+        Reload
       </button>
-      <output id="text">{log.text}</output>
-      <output id="saves">{log.saves}</output>
-      <output id="cursor">{log.cursor}</output>
+      <button
+        id="close"
+        onClick={() => {
+          closeFile(path);
+          setPath("/src/project.ts");
+        }}
+      >
+        Close
+      </button>
+      <button id="wrap" onClick={() => setWrap(!wrap)}>
+        Wrap
+      </button>
+      <button id="view" onClick={() => setView(view === "a" ? "b" : "a")}>
+        Switch view
+      </button>
+      <button id="find" onClick={() => runEditorAction("actions.find")}>
+        Find
+      </button>
+      <button id="reveal" onClick={() => revealLine(410, 7, 9)}>
+        Reveal
+      </button>
+      <output id="saves">{log.saves}</output> <output id="cursor">{log.cursor}</output>
       <div id="frame" style={{ width: 800, height: 400 }}>
         <Editor
           path={path}
+          viewId={view}
           value={disk[path]!}
           onChange={(text) => setLog((current) => ({ ...current, text }))}
           onSave={() => setLog((current) => ({ ...current, saves: current.saves + 1 }))}
-          onCursor={(line, column) => setLog((current) => ({ ...current, cursor: `${line}:${column}` }))}
+          onCursor={(line, column) => setLog((current) => ({ ...current, cursor: line + ":" + column }))}
           theme="midnight"
-          fontSize={14}
-          wordWrap={false}
+          fontSize={13}
+          wordWrap={wrap}
         />
       </div>
+      <output hidden id="text">
+        {log.text}
+      </output>
     </>
   );
 }
-
 createRoot(document.getElementById("root")!).render(<App />);

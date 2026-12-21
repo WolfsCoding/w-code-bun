@@ -62,7 +62,7 @@ try {
   await page.setViewportSize({ width: 1550, height: 824 });
   if (!native) await page.goto(host!.url);
   await page
-    .locator(".view-line")
+    .getByRole("textbox", { name: /Code editor/ })
     .first()
     .waitFor({ timeout: 4000 })
     .catch(async (e) => {
@@ -70,7 +70,7 @@ try {
       throw e;
     });
   await page.keyboard.press("Control+g");
-  await page.locator(".quick-input-widget input.input").pressSequentially("14:15");
+  await page.getByRole("textbox", { name: "Go to line" }).pressSequentially("14:15");
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
   await page.evaluate(() => document.fonts.ready);
@@ -89,7 +89,7 @@ try {
     await draft.fill("");
   }
   if (native) {
-    await page.locator(".view-line").first().click();
+    await page.getByRole("textbox", { name: /Code editor/ }).click();
     await page.keyboard.press("Control+Home");
     const before = await Bun.file(join(root, "src/search.ts")).text();
     await page.keyboard.insertText("// save test");
@@ -104,7 +104,7 @@ try {
     if ((await Bun.file(join(root, "src/search.ts")).text()) !== before)
       throw Error("Undo failed to restore the fixture");
     await page.keyboard.press("Control+g");
-    await page.locator(".quick-input-widget input.input").pressSequentially("14:15");
+    await page.getByRole("textbox", { name: "Go to line" }).pressSequentially("14:15");
     await page.keyboard.press("Enter");
   }
   await page.getByTitle("Extensions", { exact: true }).click();
@@ -114,7 +114,7 @@ try {
   await page.getByTitle("Explorer", { exact: true }).click();
   await page.getByText("src", { exact: true }).click();
   await page.locator(".panel-body").getByText("project.ts").click();
-  await page.locator(".view-lines").getByText("interface", { exact: true }).first().waitFor();
+  await page.locator(".we-source").getByText("interface", { exact: true }).first().waitFor();
   if (native) await screenshot("explorer");
   console.log(
     "Verified",

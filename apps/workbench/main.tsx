@@ -519,7 +519,7 @@ function Workbench({ info }: { info: Info }) {
         e.shiftKey &&
         !e.altKey &&
         !dialog &&
-        !(e.target instanceof Element && e.target.closest(".monaco-editor, .xterm"))
+        !(e.target instanceof Element && e.target.closest(".we-editor, .xterm"))
       ) {
         e.preventDefault();
         e.stopPropagation();

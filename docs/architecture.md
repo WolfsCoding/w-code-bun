@@ -10,7 +10,7 @@ The desktop and browser entry points share a web client and a Bun host. All runt
 | packages/host | Loopback HTTP, asset containment, SQLite and cancellable job registry |
 | packages/workspace | File access, content version checks, search and read-only Git operations |
 | packages/agents | Argument validation, CLI processes, JSONL parsing and cancellation |
-| packages/editor | Monaco models, language workers, themes, undo and view state |
+| packages/editor | File buffers, text input, syntax, commands, search, undo and view state |
 | packages/extensions | Bundled contributions and validation of local prompt manifests |
 | scripts/web.ts | Local browser entry point without the desktop shell |
 

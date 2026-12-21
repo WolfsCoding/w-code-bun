@@ -1,270 +1,502 @@
-import { useEffect, useRef } from "react";
-import * as monaco from "monaco-editor";
+import {
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+} from "react";
+import {
+  caret,
+  head,
+  lineAt,
+  lineStarts,
+  location,
+  normalize,
+  TextBuffer,
+  type Selection,
+  type ViewState,
+} from "./model";
+import { editKey, home, replace, type Change } from "./commands";
+import { FindBar, findMatches, initialSearch, type Search } from "./find";
+import { Source } from "./source";
+import { suggestions } from "./completion";
+import "./editor.css";
 
-type Theme = "dark" | "light" | "midnight";
-
-const workerFor: Record<string, string> = {
-  typescript: "ts",
-  javascript: "ts",
-  json: "json",
-  css: "css",
-  scss: "css",
-  less: "css",
-  html: "html",
-  handlebars: "html",
-  razor: "html",
-};
-
-// Workers are the files buildEditor() emits; they must sit next to the bundle that contains this module.
-self.MonacoEnvironment ??= {
-  getWorker: (_id, label) =>
-    new Worker(new URL(`./${workerFor[label] ?? "editor"}.worker.js`, import.meta.url)),
-};
-
-const { typescript } = monaco.languages;
-for (const defaults of [typescript.typescriptDefaults, typescript.javascriptDefaults]) {
-  defaults.setCompilerOptions({
-    target: typescript.ScriptTarget.ESNext,
-    module: typescript.ModuleKind.ESNext,
-    moduleResolution: typescript.ModuleResolutionKind.NodeJs,
-    jsx: typescript.JsxEmit.Preserve,
-    allowJs: true,
-    allowNonTsExtensions: true,
-  });
-  // Only open files are known to the worker, so semantic errors would be mostly false "cannot find module".
-  defaults.setDiagnosticsOptions({ noSemanticValidation: true });
-  defaults.setEagerModelSync(true);
-}
-
-const dark = {
-  comment: "8b949e",
-  keyword: "ff7b72",
-  type: "79c0ff",
-  string: "a5d6ff",
-  number: "79c0ff",
-  regexp: "7ee787",
-  tag: "7ee787",
-};
-const palettes = {
-  dark: {
-    base: "vs-dark",
-    ...dark,
-    bg: "#121314",
-    fg: "#BBBEBF",
-    line: "#242526",
-    selection: "#276782dd",
-    cursor: "#BBBEBF",
-    lineNumber: "#858889",
-    lineNumberActive: "#BBBEBF",
-    guide: "#8384854D",
-    guideActive: "#838485",
-    widget: "#202122",
-    widgetBorder: "#2A2B2C",
-  },
-  midnight: {
-    base: "vs-dark",
-    ...dark,
-    bg: "#191A1C",
-    fg: "#DFE1E5",
-    line: "#34363A",
-    selection: "#35578480",
-    cursor: "#75AAFF",
-    lineNumber: "#A8ADBD",
-    lineNumberActive: "#DFE1E5",
-    guide: "#8384854D",
-    guideActive: "#838485",
-    widget: "#2B2D30",
-    widgetBorder: "#393B40",
-  },
-  light: {
-    base: "vs",
-    comment: "6e7781",
-    keyword: "cf222e",
-    type: "0550ae",
-    string: "0a3069",
-    number: "0550ae",
-    regexp: "116329",
-    tag: "116329",
-    bg: "#FFFFFF",
-    fg: "#202020",
-    line: "#EAEAEA",
-    selection: "#0069CC40",
-    cursor: "#202020",
-    lineNumber: "#606060",
-    lineNumberActive: "#202020",
-    guide: "#E4E5E6",
-    guideActive: "#BBBBBB",
-    widget: "#FAFAFD",
-    widgetBorder: "#E4E5E6",
-  },
-} as const;
-
-for (const [name, p] of Object.entries(palettes)) {
-  monaco.editor.defineTheme(`w-${name}`, {
-    base: p.base,
-    inherit: true,
-    rules: [
-      { token: "", foreground: p.fg.slice(1) },
-      { token: "type.identifier", foreground: p.type },
-      { token: "comment", foreground: p.comment },
-      { token: "keyword", foreground: p.keyword },
-      { token: "type", foreground: p.type },
-      { token: "string", foreground: p.string },
-      { token: "number", foreground: p.number },
-      { token: "regexp", foreground: p.regexp },
-      { token: "tag", foreground: p.tag },
-      { token: "attribute.name", foreground: p.type },
-      { token: "delimiter", foreground: p.fg.slice(1) },
-    ],
-    colors: {
-      "editor.background": p.bg,
-      "editor.foreground": p.fg,
-      "editor.lineHighlightBackground": name === "midnight" ? p.line : "#00000000",
-      "editor.lineHighlightBorder": p.line,
-      "editor.selectionBackground": p.selection,
-      "editorCursor.foreground": p.cursor,
-      "editorLineNumber.foreground": p.lineNumber,
-      "editorLineNumber.activeForeground": p.lineNumberActive,
-      "editorIndentGuide.background1": p.guide,
-      "editorIndentGuide.activeBackground1": p.guideActive,
-      "editorWidget.background": p.widget,
-      "editorWidget.border": p.widgetBorder,
-      "editorSuggestWidget.background": p.widget,
-      "editorSuggestWidget.border": p.widgetBorder,
-      "scrollbar.shadow": "#00000000",
-    },
-  });
-}
-
-// Models hold text and undo history, so they live outside React and survive tab switches and remounts.
-const viewStates = new WeakMap<monaco.editor.ITextModel, monaco.editor.ICodeEditorViewState>();
-let mounted: monaco.editor.IStandaloneCodeEditor | null = null;
-
-function rememberView(editor: monaco.editor.IStandaloneCodeEditor) {
-  const model = editor.getModel();
-  const state = editor.saveViewState();
-  if (model && state) viewStates.set(model, state);
-}
-
-/** Drop a file's buffer and undo history. Call when its tab closes, or the next open shows the old buffer. */
-export function closeFile(path: string) {
-  monaco.editor.getModel(monaco.Uri.file(path))?.dispose();
-}
-
-/** Run a built-in action from host UI, e.g. 'editor.action.gotoLine' or 'actions.find'. */
-export function revealLine(line: number) {
-  mounted?.setPosition({ lineNumber: line, column: 1 });
-  mounted?.revealLineInCenter(line);
-  mounted?.focus();
-}
-export function runEditorAction(id: string) {
-  mounted?.focus();
-  mounted?.trigger("host", id, null);
-}
-
-export function Editor({
-  path,
-  value,
-  onChange,
-  onSave,
-  onCursor,
-  theme,
-  fontSize,
-  wordWrap,
-}: {
+export type { ViewState };
+export type EditorProps = {
   path: string;
   value: string;
   onChange: (text: string) => void;
   onSave: () => void;
   onCursor: (line: number, column: number) => void;
-  theme: Theme;
+  theme: "dark" | "light" | "midnight";
   fontSize: number;
   wordWrap: boolean;
-}) {
-  const host = useRef<HTMLDivElement>(null);
-  const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
-  const shownPath = useRef<string | null>(null);
-  const applyingExternal = useRef(false);
-  const handlers = useRef({ onChange, onSave, onCursor });
+  viewId?: string;
+  initialView?: ViewState;
+  onViewChange?: (view: ViewState) => void;
+  active?: boolean;
+};
+type Controller = {
+  reveal: (line: number, column?: number, length?: number) => void;
+  action: (id: string) => void;
+};
+const buffers = new Map<string, TextBuffer>();
+let mounted: Controller | undefined;
+export function closeFile(path: string) {
+  buffers.delete(path);
+}
+/** Lines and columns are 1-based. Length is in UTF-16 code units. */
+export function revealLine(line: number, column = 1, length = 0) {
+  mounted?.reveal(line, column, length);
+}
+export function runEditorAction(id: string) {
+  mounted?.action(id);
+}
 
-  useEffect(() => {
-    handlers.current = { onChange, onSave, onCursor };
+export function Editor(props: EditorProps) {
+  return <EditorView key={JSON.stringify([props.viewId, props.path])} {...props} />;
+}
+
+function read(input: HTMLTextAreaElement): Selection {
+  return {
+    start: input.selectionStart,
+    end: input.selectionEnd,
+    backward: input.selectionDirection === "backward",
+  };
+}
+function EditorView(props: EditorProps) {
+  const { path, value, viewId = "", active = true, fontSize, theme, wordWrap } = props;
+  const [buffer] = useState(() => buffers.get(path) ?? new TextBuffer(value));
+  const [initial] = useState(
+    () => buffer.views.get(viewId) ?? props.initialView ?? { ...caret(0), top: 0, left: 0 },
+  );
+  const [text, setText] = useState(buffer.text);
+  const [selection, setSelection] = useState<Selection>(initial);
+  const [viewport, setViewport] = useState({
+    top: initial.top,
+    left: initial.left,
+    width: 0,
+    height: 0,
   });
+  const [search, setSearch] = useState<Search | null>(null);
+  const [list, suggest] = useState<ReturnType<typeof suggestions> | null>(null);
+  function accept(word: string) {
+    if (list) apply(replace(text, list, word));
+    suggest(null);
+  }
+  const [tabFocus, setTabFocus] = useState(false);
+  const [unit] = useState(() => buffer.text.match(/^(?:\t| {2,8})(?=\S)/m)?.[0] ?? "  ");
+  const tabSize = unit === "\t" ? 2 : unit.length;
+  const input = useRef<HTMLTextAreaElement>(null);
+  const before = useRef<Selection>(initial);
+  const callback = useRef(props);
+  const lineHeight = Math.round(fontSize * 1.35);
+  const starts = useMemo(() => lineStarts(text), [text]);
+  const matches = useMemo(() => findMatches(text, search), [text, search]);
+  const index = matches.findIndex((m) => m.start === selection.start && m.end === selection.end);
+  const [pending, setPending] = useState<"center" | "nearest" | null>(null);
 
-  useEffect(() => {
-    const editor = monaco.editor.create(host.current!, {
-      model: null,
-      automaticLayout: true,
-      fontFamily:
-        "Consolas, ui-monospace, 'SF Mono', Menlo, 'Cascadia Mono', 'DejaVu Sans Mono', monospace",
-      lineHeight: 1.67,
-      tabSize: 2,
-      lineNumbersMinChars: 6,
-      padding: { top: 0, bottom: 8 },
-      minimap: { enabled: false },
-      stickyScroll: { enabled: false },
-      scrollBeyondLastLine: false,
-      smoothScrolling: true,
-      overviewRulerBorder: false,
-      fixedOverflowWidgets: true,
-      bracketPairColorization: { enabled: true },
-      guides: { indentation: true, bracketPairs: false },
-      scrollbar: { verticalScrollbarSize: 10, horizontalScrollbarSize: 10, useShadows: false },
+  function measure() {
+    const node = input.current!;
+    setViewport({
+      top: node.scrollTop,
+      left: node.scrollLeft,
+      width: node.clientWidth,
+      height: node.clientHeight,
     });
-    editorRef.current = mounted = editor;
-
-    editor.onDidChangeModelContent(() => {
-      if (!applyingExternal.current) handlers.current.onChange(editor.getValue());
-    });
-    editor.onDidChangeCursorPosition((e) =>
-      handlers.current.onCursor(e.position.lineNumber, e.position.column),
+  }
+  function sync() {
+    const next = read(input.current!);
+    before.current = next;
+    setSelection((s) =>
+      s.start === next.start && s.end === next.end && s.backward === next.backward ? s : next,
     );
-    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => handlers.current.onSave());
-
-    return () => {
-      rememberView(editor);
-      editor.dispose();
-      editorRef.current = shownPath.current = null;
-      if (mounted === editor) mounted = null;
-    };
-  }, []);
-
-  useEffect(() => {
-    const editor = editorRef.current!;
-    if (shownPath.current !== path) {
-      // Switching files: an existing buffer always wins over `value`, so unsaved edits and undo survive.
-      rememberView(editor);
-      const uri = monaco.Uri.file(path);
-      const model = monaco.editor.getModel(uri) ?? monaco.editor.createModel(value, undefined, uri);
-      editor.setModel(model);
-      const state = viewStates.get(model);
-      if (state) editor.restoreViewState(state);
-      editor.focus();
-      shownPath.current = path;
-      const position = editor.getPosition();
-      if (position) handlers.current.onCursor(position.lineNumber, position.column);
+  }
+  function select(next: Selection, reveal: "center" | "nearest" | null = "nearest") {
+    input.current!.setSelectionRange(next.start, next.end, next.backward ? "backward" : "forward");
+    sync();
+    setPending(reveal);
+  }
+  function focus() {
+    input.current!.focus({ preventScroll: true });
+  }
+  function show(next: Selection, notify: boolean) {
+    const node = input.current!;
+    if (node.value !== buffer.text) node.value = buffer.text;
+    setText(buffer.text);
+    select(next);
+    if (notify) callback.current.onChange(buffer.value);
+  }
+  function apply(change: Change) {
+    const s = read(input.current!);
+    if (buffer.text === change.text) {
+      select(change.selection);
       return;
     }
-    // Same file, new `value` that the editor did not produce: the host reloaded it. Apply as one undoable edit.
-    const model = editor.getModel()!;
-    if (value === model.getValue()) return;
-    applyingExternal.current = true;
-    model.pushEditOperations([], [{ range: model.getFullModelRange(), text: value }], () => null);
-    applyingExternal.current = false;
-  }, [path, value]);
+    buffer.change(change.text, s, change.selection);
+    show(change.selection, true);
+  }
+  function history(redo = false) {
+    const next = buffer.history(redo);
+    if (next) show(next, true);
+  }
 
-  useEffect(() => {
-    monaco.editor.setTheme(`w-${theme}`);
-  }, [theme]);
+  useLayoutEffect(() => {
+    const node = input.current!;
+    buffers.set(path, buffer);
+    if (active) focus();
+    select(initial, null);
+    node.scrollTop = initial.top;
+    node.scrollLeft = initial.left;
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    const prepare = (e: InputEvent) => {
+      before.current = read(node);
+      if (e.inputType === "historyUndo" || e.inputType === "historyRedo") {
+        e.preventDefault();
+        history(e.inputType === "historyRedo");
+      }
+    };
+    node.addEventListener("beforeinput", prepare);
+    node.addEventListener("selectionchange", sync);
+    return () => {
+      buffer.boundary();
+      observer.disconnect();
+      node.removeEventListener("beforeinput", prepare);
+      node.removeEventListener("selectionchange", sync);
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (value !== callback.current.value && value !== buffer.value)
+      show(buffer.reload(value, read(input.current!)), false);
+    else if (text !== buffer.text) show(read(input.current!), false);
+    callback.current = props;
+  });
+  useLayoutEffect(() => {
+    const pos = head(selection);
+    const row = lineAt(starts, pos);
+    if (active) callback.current.onCursor(row + 1, pos - starts[row] + 1);
+  }, [selection, starts, active]);
+  useLayoutEffect(() => {
+    const view = { ...selection, top: viewport.top, left: viewport.left };
+    buffer.views.set(viewId, view);
+    callback.current.onViewChange?.(view);
+  }, [selection, viewport.top, viewport.left]);
 
-  useEffect(() => {
-    editorRef.current!.updateOptions({ fontSize, wordWrap: wordWrap ? "on" : "off" });
-  }, [fontSize, wordWrap]);
+  // Native input handles scrolling while typing. Programmatic jumps also need to work
+  // with a wrapped line, where a logical row can occupy several screen rows.
+  useLayoutEffect(() => {
+    if (!pending) return;
+    const node = input.current!;
+    const pos = head(selection),
+      row = lineAt(starts, pos);
+    const code = node.parentElement!.querySelector<HTMLElement>('[data-row="' + row + '"] .we-code');
+    if (!code) {
+      node.scrollTop = row * lineHeight - node.clientHeight / 2;
+      measure();
+      if (node.clientHeight === 0 || node.scrollTop === viewport.top) setPending(null);
+      return;
+    }
+    const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+    let offset = pos - starts[row];
+    let rect = code.getBoundingClientRect();
+    for (let child = walker.nextNode(); child; child = walker.nextNode()) {
+      if (offset <= child.textContent!.length) {
+        const range = document.createRange();
+        range.setStart(child, offset);
+        range.collapse(true);
+        rect = range.getBoundingClientRect();
+        break;
+      }
+      offset -= child.textContent!.length;
+    }
+    const box = node.getBoundingClientRect();
+    const y = rect.top - box.top;
+    const x = rect.left - box.left;
+    if (pending === "center") node.scrollTop += y - (node.clientHeight - lineHeight) / 2;
+    else if (y < 0 || y + lineHeight > node.clientHeight)
+      node.scrollTop += y < 0 ? y : y + lineHeight - node.clientHeight;
+    if (!wordWrap && (x < 0 || x > node.clientWidth - 4)) node.scrollLeft += x - node.clientWidth / 2;
+    setPending(null);
+    measure();
+  }, [pending, viewport, selection, starts]);
 
+  function open(mode: Search["mode"]) {
+    const s = read(input.current!);
+    const seed = text.slice(s.start, s.end);
+    const query = mode === "goto" ? "" : seed && !seed.includes("\n") ? seed : (search?.query ?? "");
+    setSearch({ ...initialSearch, mode, query });
+    if (search)
+      input.current?.parentElement?.querySelector<HTMLInputElement>('[role="dialog"] input')?.select();
+  }
+  function dismiss() {
+    setSearch(null);
+    focus();
+  }
+  function move(step: number) {
+    if (search?.mode === "goto") {
+      const [line, column] = search.query.split(/[:,]/).map(Number);
+      if (line) select(location(text, starts, line, column), "center");
+      dismiss();
+    } else if (matches.length) {
+      const next =
+        index >= 0
+          ? (index + step + matches.length) % matches.length
+          : step > 0
+            ? matches.findIndex((m) => m.start >= selection.end)
+            : matches.findLastIndex((m) => m.end <= selection.start);
+      select(matches[next < 0 ? (step > 0 ? 0 : matches.length - 1) : next], "center");
+    }
+  }
+  function updateSearch(next: Search) {
+    setSearch(next);
+    if (
+      next.mode === "goto" ||
+      (next.query === search?.query &&
+        next.whole === search.whole &&
+        next.matchCase === search.matchCase)
+    )
+      return;
+    const list = findMatches(text, next);
+    const result = list.find((m) => m.start >= selection.start) ?? list[0];
+    if (result) select(result, "center");
+  }
+  function substitute(all: boolean) {
+    if (!search || !matches.length) return;
+    if (!all && index < 0) {
+      move(1);
+      return;
+    }
+    const insert = search.replacement;
+    if (!all) {
+      const change = replace(text, matches[index], insert);
+      const list = findMatches(change.text, search);
+      change.selection =
+        list.find((m) => m.start >= change.selection.end) ?? list[0] ?? change.selection;
+      apply(change);
+    } else {
+      let end = 0;
+      const parts = matches.map((m) => {
+        const part = text.slice(end, m.start);
+        end = m.end;
+        return part;
+      });
+      apply({
+        text: [...parts, text.slice(end)].join(insert),
+        selection: caret(matches[0].start + insert.length),
+      });
+    }
+  }
+  function action(id: string) {
+    if (id === "actions.find") open("find");
+    else if (id === "editor.action.startFindReplaceAction") open("replace");
+    else if (id === "editor.action.gotoLine") open("goto");
+    else {
+      focus();
+      if (id === "undo" || id === "redo") history(id === "redo");
+      else if (id === "editor.action.selectAll") input.current!.select();
+    }
+  }
+  useLayoutEffect(() => {
+    if (!active) return;
+    const controller: Controller = {
+      action,
+      reveal(line, column, length) {
+        dismiss();
+        select(location(text, starts, line, column, length), "center");
+      },
+    };
+    mounted = controller;
+    return () => {
+      if (mounted === controller) mounted = undefined;
+    };
+  });
+  function keyboard(e: KeyboardEvent<HTMLTextAreaElement>) {
+    if (e.nativeEvent.isComposing || e.getModifierState("AltGraph")) return;
+    const ctrl = e.ctrlKey || e.metaKey;
+    const k = ctrl ? e.key.toLowerCase() : e.key;
+    const s = read(e.currentTarget);
+    if (ctrl && k === " ") {
+      e.preventDefault();
+      suggest(suggestions(buffers.values(), text, s.end));
+      return;
+    }
+    if (list) {
+      const size = list.items.length;
+      if (size && (k === "ArrowDown" || k === "ArrowUp")) {
+        e.preventDefault();
+        suggest({ ...list, index: (list.index + (k === "ArrowUp" ? -1 : 1) + size) % size });
+        return;
+      }
+      if (size && (k === "Enter" || k === "Tab")) {
+        e.preventDefault();
+        accept(list.items[list.index]);
+        return;
+      }
+      suggest(null);
+      if (k === "Escape") {
+        e.preventDefault();
+        return;
+      }
+    }
+    let command = "";
+    if (ctrl && k === "s") {
+      buffer.boundary();
+      props.onSave();
+    } else if (ctrl && (k === "z" || k === "y")) history(k === "y" || e.shiftKey);
+    else if (ctrl && ["g", "f", "h"].includes(k))
+      open(k === "g" ? "goto" : k === "h" ? "replace" : "find");
+    else if (k === "F3" && search) move(e.shiftKey ? -1 : 1);
+    else if (ctrl && k === "m") setTabFocus(!tabFocus);
+    else if (ctrl && k === "/") command = "comment";
+    else if (ctrl && k === "]") command = "indent";
+    else if (ctrl && k === "[") command = "outdent";
+    else if (ctrl && k === "enter") command = e.shiftKey ? "above" : "below";
+    else if (ctrl && e.shiftKey && k === "k") command = "deleteLine";
+    else if (ctrl && k === "d") {
+      const start =
+        s.start === s.end
+          ? s.start - (text.slice(0, s.start).match(/[\w$]*$/)?.[0].length ?? 0)
+          : s.start;
+      const end =
+        s.start === s.end ? s.end + (text.slice(s.end).match(/^[\w$]*/)?.[0].length ?? 0) : s.end;
+      const next = s.start === s.end ? start : text.indexOf(text.slice(start, end), end);
+      if (next >= 0) select({ start: next, end: next + end - start });
+    } else if (e.altKey && (k === "ArrowUp" || k === "ArrowDown"))
+      command = k === "ArrowUp" ? (e.shiftKey ? "copyUp" : "up") : e.shiftKey ? "copyDown" : "down";
+    else if (ctrl || e.altKey) return;
+    else if (k === "Escape" && search) dismiss();
+    else if (k === "Home" && !wordWrap) select(home(text, s, e.shiftKey));
+    else if (k === "Tab" && tabFocus) return;
+    else if (k === "Tab" && e.shiftKey) command = "outdent";
+    else if (k === "Tab" || k === "Enter" || k === "Backspace" || k.length === 1) command = k;
+    else return;
+    if (command) {
+      const change = editKey(text, s, command, path, unit);
+      if (!change) return;
+      apply(change);
+    }
+    e.preventDefault();
+  }
+  const row = lineAt(starts, selection.end);
+  const x = text.slice(starts[row], selection.end).replaceAll("\t", " ".repeat(tabSize)).length;
+  useLayoutEffect(() => {
+    if (list)
+      input.current?.parentElement
+        ?.querySelector('[aria-selected="true"]')
+        ?.scrollIntoView({ block: "nearest" });
+  }, [list]);
   return (
     <div
-      ref={host}
-      style={{ width: "100%", height: "100%", minWidth: 0, minHeight: 0, overflow: "hidden" }}
-    />
+      className="we-editor"
+      data-theme={theme}
+      data-wrap={wordWrap}
+      style={
+        {
+          fontSize,
+          lineHeight: lineHeight + "px",
+          tabSize,
+          "--we-gutter":
+            "calc(" + Math.max(3, String(starts.length).length) + "ch + " + (lineHeight + 26) + "px)",
+          "--we-tab": tabSize + "ch",
+        } as CSSProperties
+      }
+    >
+      <Source
+        {...{ text, path, starts, selection, ...viewport, lineHeight, tabSize, matches, index }}
+        wrap={wordWrap}
+        selectLine={(line, extend) => {
+          focus();
+          const start = starts[line],
+            end = starts[line + 1] ?? text.length;
+          const anchor = extend ? (selection.backward ? selection.end : selection.start) : start;
+          select({
+            start: Math.min(start, anchor),
+            end: Math.max(end, anchor),
+            backward: start < anchor,
+          });
+        }}
+      />
+      <textarea
+        ref={input}
+        className="we-input"
+        style={{ paddingBottom: Math.max(8, viewport.height - lineHeight * 2) }}
+        aria-label={"Code editor, " + path}
+        aria-description="Use Ctrl+M to toggle Tab focus navigation."
+        aria-keyshortcuts="Control+S Control+F Control+G Control+M"
+        spellCheck={false}
+        autoCorrect="off"
+        autoCapitalize="off"
+        autoComplete="off"
+        wrap={wordWrap ? "soft" : "off"}
+        defaultValue={text}
+        onBlur={() => suggest(null)}
+        onPointerDown={() => suggest(null)}
+        onScroll={measure}
+        onSelect={sync}
+        onKeyDown={keyboard}
+        onInput={(e) => {
+          const node = e.currentTarget;
+          const next = read(node);
+          buffer.change(
+            normalize(node.value),
+            before.current,
+            next,
+            (e.nativeEvent as InputEvent).inputType === "insertText",
+          );
+          setText(buffer.text);
+          sync();
+          if (
+            (e.nativeEvent as InputEvent).data === "." &&
+            /\b[\w$]+\.$/.test(buffer.text.slice(0, next.end))
+          ) {
+            suggest(suggestions(buffers.values(), buffer.text, next.end));
+          }
+          props.onChange(buffer.value);
+        }}
+      />
+      {list && list.items.length > 0 && (
+        <div
+          className="we-suggest"
+          role="listbox"
+          aria-label="Word suggestions"
+          style={{
+            left:
+              "clamp(0px, calc(var(--we-gutter) + " + x + "ch - " + viewport.left + "px), 100% - 230px)",
+            top: Math.max(0, Math.min(viewport.height - 166, (row + 1) * lineHeight - viewport.top)),
+          }}
+        >
+          {list.items.map((word, i) => (
+            <div
+              key={word}
+              role="option"
+              aria-selected={list.index === i}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                accept(word);
+              }}
+            >
+              {word}
+            </div>
+          ))}
+        </div>
+      )}
+      {search && (
+        <FindBar
+          {...{ search, move, index }}
+          lineCount={starts.length}
+          update={updateSearch}
+          close={dismiss}
+          replace={substitute}
+          count={matches.length}
+        />
+      )}
+      <span className="we-status" role="status">
+        {tabFocus ? "Tab moves focus" : "Tab indents"}
+      </span>
+    </div>
   );
 }

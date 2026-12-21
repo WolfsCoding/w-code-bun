@@ -34,7 +34,7 @@ export function initial(info: Info): State {
     current: thread.id,
     installed: [],
     theme: "midnight",
-    fontSize: 15,
+    fontSize: 13,
     wordWrap: false,
   };
 }

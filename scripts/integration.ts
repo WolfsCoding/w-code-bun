@@ -23,7 +23,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1450, height: 850 } });
   const errors: string[] = [];
   page.on("pageerror", (error) => {
-    if (error.message !== "Canceled") errors.push(error.message);
+    errors.push(error.message);
   });
   page.setDefaultTimeout(5000);
   await page.route("**/api/init", async (route) => {
@@ -36,7 +36,7 @@ try {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(host.url);
   const title = (name: string) => page.getByTitle(name, { exact: true });
-  const lines = page.locator(".view-line").first();
+  const lines = page.getByRole("textbox", { name: /Code editor/ });
   await page.locator('.workbench[data-theme="midnight"]').waitFor();
   // Compare rendered colors to W Midnight and wc-threads, including interactive states.
   async function checkStyle(selector: string, property: string, expected: string) {
@@ -145,23 +145,23 @@ try {
   await page.getByPlaceholder("Search files").fill("interface Project");
   await page.getByPlaceholder("Search files").press("Enter");
   await page.locator(".result").first().click();
-  await page.locator(".view-lines").getByText("interface", { exact: true }).waitFor();
+  await page.locator(".we-source").getByText("interface", { exact: true }).waitFor();
   await page.waitForTimeout(350);
   await page.reload();
-  await page.locator(".view-lines").getByText("interface", { exact: true }).waitFor();
+  await page.locator(".we-source").getByText("interface", { exact: true }).waitFor();
   await title("Extensions").click();
   await page.getByText("Explain a file", { exact: true }).waitFor();
   await Bun.write(join(project.root, "src/project.ts"), "// Agent changed this file\n");
   await title("Explorer").click();
   await title("Refresh").click();
   await page
-    .locator(".view-lines")
+    .locator(".we-source")
     .getByText("Agent changed this file", { exact: false })
     .first()
     .waitFor();
   await page.getByRole("button", { name: "New Thread", exact: true }).last().click();
   await page
-    .locator(".view-lines")
+    .locator(".we-source")
     .getByText("Agent changed this file", { exact: false })
     .first()
     .waitFor();
