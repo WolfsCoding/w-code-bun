@@ -329,10 +329,12 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     const x = rect.left - box.left;
     const outside = y < 0 || y + lineHeight > node.clientHeight;
     if (pending === "location") {
-      // Center the line box, not the glyph's inset within it. Keep the
-      // preview and the accepted position on the same pixel.
+      // Center the painted line in the full editor height. WebView2
+      // subtracts its horizontal scrollbar from clientHeight.
       const top = Math.round((node.scrollTop + y - viewport.inset) / lineHeight) * lineHeight;
-      node.scrollTop = viewport.inset + top - Math.ceil((node.clientHeight - lineHeight) / 2);
+      const center = Math.ceil((node.offsetHeight - lineHeight) / 2);
+      const lastVisible = Math.max(0, node.clientHeight - lineHeight);
+      node.scrollTop = viewport.inset + top - Math.max(0, Math.min(center, lastVisible));
     } else if (pending === "center" && (!search || search.mode === "goto" || outside))
       node.scrollTop += y - (node.clientHeight - lineHeight + viewport.inset) / 2;
     else if (outside) node.scrollTop += y < 0 ? y : y + lineHeight - node.clientHeight;
