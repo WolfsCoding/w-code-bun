@@ -1,12 +1,14 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Editor, closeFile, revealLine, runEditorAction } from "../index";
+import { Editor, closeFile, getEditorIndentation, revealLine, runEditorAction } from "../index";
 
 const initial: Record<string, string> = {
   "/src/search.ts":
     "import type { Project } from './project';\n\nexport function searchProjects(projects: Project[], query: string) {\n  const term = query.trim().toLowerCase();\n  return projects.filter(project => project.name.toLowerCase().includes(term));\n}\n",
   "/src/project.ts": "export interface Project {\n  name: string;\n  tags: string[];\n}\n",
   "/src/notes.txt": "Plain text only",
+  "/src/four.txt": "top\n    one\n        two\n",
+  "/src/tabs.txt": "top\n\tone\n\t\ttwo\n",
   "/src/check.js": "const sample = { total: 14 };\nsample.total.toUpperCase();\n",
   "/src/long.ts": Array.from(
     { length: 500 },
@@ -52,10 +54,14 @@ function App() {
       <button id="find" onClick={() => runEditorAction("actions.find")}>
         Find
       </button>
+      <button id="persist" onClick={() => setDisk({ ...disk, [path]: log.text })}>
+        Write fixture
+      </button>
       <button id="reveal" onClick={() => revealLine(410, 7, 9)}>
         Reveal
       </button>
       <output id="saves">{log.saves}</output> <output id="cursor">{log.cursor}</output>
+      <output id="indentation">{getEditorIndentation(path, disk[path]).label}</output>
       <div id="frame" style={{ width: 800, height: 400 }}>
         <Editor
           path={path}

@@ -47,6 +47,10 @@ type Controller = {
 };
 const buffers = new Map<string, TextBuffer>();
 let mounted: Controller | undefined;
+/** Before the first editor mount the host only has the file's opening text. */
+export function getEditorIndentation(path: string, initialValue: string) {
+  return buffers.get(path)?.indentation ?? detectIndentation(initialValue, path);
+}
 export function closeFile(path: string) {
   if (buffers.delete(path)) projectChanged();
 }
@@ -74,7 +78,7 @@ function EditorView(props: EditorProps) {
   const [buffer] = useState(() => {
     let model = buffers.get(path);
     if (!model) {
-      model = new TextBuffer(value);
+      model = new TextBuffer(value, path);
       buffers.set(path, model);
     }
     return model;
@@ -100,15 +104,25 @@ function EditorView(props: EditorProps) {
     suggest(null);
   }
   const [tabFocus, setTabFocus] = useState(false);
-  const { unit, tabSize } = useMemo(() => detectIndentation(text), [text]);
+  const { unit, tabSize } = buffer.indentation;
   const before = useRef<Selection>(initial);
   const callback = useRef(props);
   const lineHeight = Math.round(fontSize * 1.35);
   const starts = useMemo(() => lineStarts(text), [text]);
-  const { matches, error, busy } = useMatches(text, search);
+  const { matches, preview, error, busy } = useMatches(text, search);
   const [replacementError, setReplacementError] = useState<string>();
-  const requestedStart = useRef<number | null>(null);
-  const index = matches.findIndex((m) => m.start === selection.start && m.end === selection.end);
+  const requestedStart = useRef<{ text: string; offset: number } | null>(null);
+  const [queue, setQueue] = useState<{
+    search: Search;
+    text: string;
+    commands: ("one" | "all")[];
+  } | null>(null);
+  const isSelected = (m: Selection) => m.start === selection.start && m.end === selection.end;
+  const index = matches.findIndex(isSelected);
+  // The counter can show the preceding match while typing between hits. Only
+  // an exact selection qualifies for a replacement.
+  const counterIndex =
+    index < 0 && search?.regex ? matches.findLastIndex((m) => m.start < selection.start) : index;
   const [pending, setPending] = useState<"center" | "nearest" | null>(null);
 
   function measure() {
@@ -292,35 +306,77 @@ function EditorView(props: EditorProps) {
         next.matchCase === search.matchCase)
     )
       return;
-    requestedStart.current = selection.start;
+    requestedStart.current = { text, offset: selection.start };
   }
+  function substitute(all: boolean) {
+    if (!search || (!busy && !matches.length)) return;
+    setQueue((previous) => ({
+      search,
+      text,
+      commands: [
+        ...(previous?.search === search && previous.text === text ? previous.commands : []),
+        all ? "all" : "one",
+      ],
+    }));
+  }
+  // Each edit invalidates all captures, including lookaround outside the splice.
+  // Queue commands only. Resolve each against the worker result for its exact text.
   useLayoutEffect(() => {
-    if (busy || requestedStart.current === null) return;
+    if (queue && (queue.search !== search || queue.text !== text || text !== buffer.text || !active)) {
+      setQueue(null);
+      return;
+    }
+    if (busy || text !== buffer.text) return;
     const start = requestedStart.current;
     requestedStart.current = null;
-    const result = matches.find((m) => m.start >= start) ?? matches[0];
-    if (result) select(result, "center");
-  }, [matches, busy, search]);
-  function substitute(all: boolean) {
-    if (!search || !matches.length) return;
-    if (!all && index < 0) {
-      move(1);
+    let current = index;
+    if (start?.text === text && matches.length) {
+      current = Math.max(
+        0,
+        matches.findIndex((m) => m.start >= start.offset),
+      );
+      select(matches[current], "center");
+    }
+    if (!queue) return;
+    setQueue(null);
+    if (!matches.length) return;
+    for (const [i, command] of queue.commands.entries()) {
+      const all = command === "all";
+      if (!all && current < 0) {
+        current = Math.max(
+          0,
+          matches.findIndex((m) => m.start >= selection.end),
+        );
+        select(matches[current], "center");
+        continue;
+      }
+      const match = matches[current];
+      const change = replaceMatches(text, all ? matches : [match], queue.search.replacement);
+      if (!change) {
+        setReplacementError("Replacement too large. Narrow the search.");
+        return;
+      }
+      setReplacementError(undefined);
+      if (change.text === text) {
+        if (!all) {
+          current = (current + 1) % matches.length;
+          select(matches[current], "center");
+        }
+        continue;
+      }
+      if (!all) {
+        // Skip a lookahead that still matches at the original boundary.
+        requestedStart.current = {
+          text: change.text,
+          offset: change.selection.end + Number(match.start === match.end),
+        };
+      }
+      if (i + 1 < queue.commands.length)
+        setQueue({ ...queue, text: change.text, commands: queue.commands.slice(i + 1) });
+      apply(change);
       return;
     }
-    const change = replaceMatches(text, all ? matches : [matches[index]], search.replacement);
-    if (!change) {
-      setReplacementError("Replacement too large. Narrow the search.");
-      return;
-    }
-    setReplacementError(undefined);
-    if (!all) {
-      const match = matches[index];
-      if (change.text === text) return move(1);
-      // Skip the original boundary if a lookahead still matches after the insertion.
-      requestedStart.current = change.selection.end + Number(match.start === match.end);
-    }
-    apply(change);
-  }
+  }, [matches, busy, search, queue, text, active]);
   function action(id: string) {
     if (id === "actions.find") open("find");
     else if (id === "editor.action.startFindReplaceAction") open("replace");
@@ -463,7 +519,9 @@ function EditorView(props: EditorProps) {
       }
     >
       <Source
-        {...{ text, path, starts, selection, ...viewport, lineHeight, tabSize, matches, index }}
+        {...{ text, path, starts, selection, ...viewport, lineHeight, tabSize }}
+        index={preview ? preview.findIndex(isSelected) : index}
+        matches={preview ?? matches}
         problems={problems}
         wrap={wordWrap}
         selectLine={(line, extend) => {
@@ -492,6 +550,10 @@ function EditorView(props: EditorProps) {
         autoComplete="off"
         wrap={wordWrap ? "soft" : "off"}
         defaultValue={text}
+        onFocus={() => {
+          requestedStart.current = null;
+          setQueue(null);
+        }}
         onBlur={() => {
           buffer.boundary();
           language.dismiss();
@@ -555,7 +617,8 @@ function EditorView(props: EditorProps) {
       )}
       {search && (
         <FindBar
-          {...{ search, move, index, busy }}
+          {...{ search, move, busy }}
+          index={counterIndex}
           error={error ?? replacementError}
           lineCount={starts.length}
           update={updateSearch}

@@ -496,6 +496,8 @@ test("slow regex work is cancellable, times out and leaves search usable", async
   await count("1 of 1");
   expect(await selection()).toBe("!");
   await find().fill("(a+)+$");
+  await replacement().fill("bad");
+  await press("Control+Enter");
   await page.getByRole("alert").getByText("Regular expression timed out").waitFor();
   expect(await content()).toBe(original);
   await find().fill("a+");
@@ -503,20 +505,135 @@ test("slow regex work is cancellable, times out and leaves search usable", async
   expect(await selection()).toBe("a".repeat(90));
 });
 
+// Hold real worker requests so even a fast machine sees multiple keystrokes
+// during the same pending search. Releasing resumes normal worker execution.
+async function holdRegex() {
+  await page.evaluate(() => {
+    const original = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message) {
+      if (!message.query) return original.call(this, message);
+      window.addEventListener("release-regex", () => original.call(this, message), { once: true });
+    };
+    window.addEventListener(
+      "release-regex",
+      () => {
+        Worker.prototype.postMessage = original;
+      },
+      { once: true },
+    );
+  });
+}
+async function releaseRegex() {
+  await page.evaluate(() => window.dispatchEvent(new Event("release-regex")));
+  await page.locator('.we-strip [aria-busy="false"]').waitFor();
+}
+
+test("successive typing keeps regex counts and repositions unaffected highlights until refreshed", async () => {
+  await openReplace("cat cat cat");
+  await regex().click();
+  await find().fill("c.t");
+  await count("1 of 3");
+  await holdRegex();
+  await input().focus();
+  await press("Control+Home");
+  await press("Control+ArrowRight");
+  await count("1 of 3");
+  for (const key of ["x", "y", "z"]) {
+    await type(key);
+    expect(await page.locator('.we-strip [aria-busy="true"]').innerText()).toBe("1 of 3");
+    expect(await page.locator(".we-hit").allTextContents()).toEqual(["cat", "cat", "cat"]);
+  }
+  await press("Control+End");
+  await type(" cat");
+  expect(await page.locator(".we-hit").allTextContents()).toEqual(["cat", "cat", "cat"]);
+  await releaseRegex();
+  await count("4 of 4");
+  expect(await page.locator(".we-hit").count()).toBe(4);
+});
+
+test("rapid regex Enter presses wait for fresh captures, each with independent undo", async () => {
+  await openReplace("n1 n22 n333");
+  await regex().click();
+  await find().fill("n(\\d+)");
+  await count("1 of 3");
+  await replacement().fill("number-$1");
+  await holdRegex();
+  await press("Enter");
+  await press("Enter");
+  await press("Enter");
+  expect(await content()).toBe("number-1 n22 n333");
+  expect(await page.getByTitle("Replace (Enter)").isEnabled()).toBe(true);
+  await releaseRegex();
+  await count("No results");
+  expect(await content()).toBe("number-1 number-22 number-333");
+  await press("Escape");
+  for (const expected of ["number-1 number-22 n333", "number-1 n22 n333", "n1 n22 n333"]) {
+    await press("Control+z");
+    expect(await content()).toBe(expected);
+  }
+});
+
+test("rapid replacement respects changed lookbehind, then drops queued commands on query changes", async () => {
+  await openReplace("aaa aaa");
+  await regex().click();
+  await find().fill("(?<=a)a");
+  await count("1 of 4");
+  await replacement().fill("XYZ");
+  await holdRegex();
+  await press("Enter");
+  await page.getByTitle("Replace (Enter)").click();
+  await releaseRegex();
+  await count("No results");
+  expect(await content()).toBe("aXYZa aXYZa");
+  await find().fill("XYZ");
+  await count("1 of 2");
+  await replacement().fill("-");
+  await holdRegex();
+  await press("Enter");
+  await press("Control+Enter");
+  await find().fill("a");
+  await releaseRegex();
+  expect(await content()).toBe("a-a aXYZa");
+});
+
+test("editing the document cancels outstanding replacements and refreshes zero-width markers", async () => {
+  await openReplace("abc");
+  await regex().click();
+  await find().fill("(?:)");
+  await count("1 of 4");
+  await replacement().fill("+");
+  await holdRegex();
+  await press("Enter");
+  await press("Control+Enter");
+  await input().focus();
+  await press("Control+End");
+  await press("Backspace");
+  await press("Backspace");
+  expect(await content()).toBe("+a");
+  await releaseRegex();
+  expect(await content()).toBe("+a");
+  expect(await page.locator(".we-zero").count()).toBe(3);
+});
+
 test("indentation label, Tab and undo agree on spaces and tabs", async () => {
-  expect(detectIndentation("plain text").label).toBe("2 spaces");
+  expect(detectIndentation("plain text").label).toBe("4 spaces");
+  expect(detectIndentation("", "compose.yaml").label).toBe("2 spaces");
+  expect(detectIndentation("", "docs/plan.prompt.md").label).toBe("2 spaces");
+  expect(detectIndentation("a\n    b", "file.yml").label).toBe("4 spaces");
   expect(detectIndentation("        a\n    b\nc").label).toBe("4 spaces");
-  for (const [unit, label] of [
-    ["\t", "Tabs"],
-    ["    ", "4 spaces"],
-    ["  ", "2 spaces"],
+  for (const [file, unit, label] of [
+    ["tabs", "\t", "Tab Size: 4"],
+    ["four", "    ", "4 spaces"],
+    ["search", "  ", "2 spaces"],
   ]) {
+    await page.click("#" + file);
     const text = "top\n" + unit + "one\n" + unit.repeat(2) + "two\n";
     expect(detectIndentation(text.replaceAll("\n", "\r\n"))).toEqual({
       unit,
       label,
-      tabSize: Math.max(unit.length, 2),
+      tabSize: unit === "\t" ? 4 : unit.length,
     });
+    expect(await page.locator("#indentation").innerText()).toBe(label);
     await press("Control+a");
     await page.keyboard.insertText(text);
     await press("Tab");
@@ -524,5 +641,31 @@ test("indentation label, Tab and undo agree on spaces and tabs", async () => {
     await press("Control+z");
     expect(await content()).toBe(text);
   }
+});
+test("indentation survives pasted text, view changes and saves, then redetects on reopen", async () => {
+  await page.click("#notes");
+  await press("Control+a");
+  await page.keyboard.insertText("top\n\tone\n\ttwo\n");
+  await press("Tab");
+  expect(await content()).toEndWith("\n    ");
+  expect(await page.locator("#indentation").innerText()).toBe("4 spaces");
+  await page.click("#four");
+  const text = "block\n  one\n    two\n  three\n";
+  await press("Control+a");
+  await page.keyboard.insertText(text);
+  await page.click("#persist");
+  await page.click("#notes");
+  await page.click("#four");
+  await page.click("#view");
+  expect(await page.locator("#indentation").innerText()).toBe("4 spaces");
+  await press("Control+End");
+  await press("Tab");
+  expect(await content()).toBe(text + "    ");
+  await page.click("#close");
+  await page.click("#four");
+  expect(await page.locator("#indentation").innerText()).toBe("2 spaces");
+  await press("Control+End");
+  await press("Tab");
+  expect(await content()).toBe(text + "  ");
 });
 test("no asset or runtime failures", () => expect(problems).toEqual([]));
