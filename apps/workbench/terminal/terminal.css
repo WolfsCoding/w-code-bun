@@ -44,6 +44,14 @@ main.term-layout {
     grid-area: 1/1/2/-1;
   }
 }
+/* A thread without files, Issues and Pull Requests replace both upper panes. */
+.term-layout:not(:has(> .editor-pane)) > :is(.right, .issues-page, .pulls) {
+  grid-area: 1 / editor-start / 2 / tools-end;
+  position: relative;
+  inset: auto;
+  min-width: 0;
+  max-width: none;
+}
 .term-panel {
   grid-area: terminal;
   position: relative;
