@@ -207,6 +207,9 @@ try {
   await page.keyboard.press("Control+Shift+]");
   assert.equal(await current.innerText(), third);
   await page.keyboard.press("Control+Shift+p");
+  assert.equal(await bar.locator(".current").getAttribute("data-section"), "Active");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+Alt+Shift+p");
   assert.equal(await bar.locator(".current").getAttribute("data-section"), "Pinned");
   await page.keyboard.press("Control+Shift+s");
   assert.equal(await bar.locator(".current").getAttribute("data-section"), "Settled");

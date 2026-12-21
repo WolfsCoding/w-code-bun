@@ -4,6 +4,20 @@ import type { State, Thread } from "../../../packages/protocol";
 export const sections = ["Pinned", "Active", "Working", "Snoozed", "Settled", "Archived"] as const;
 export type Section = (typeof sections)[number];
 export type Preferences = NonNullable<State["threadbar"]>;
+// Device settings are inputs only. Never copy them into the per-project overrides.
+export type SidebarPreferences = {
+  hiddenNavigationEntries?: readonly string[];
+  projectOrder?: "updated_at" | "created_at" | "manual";
+  projectGrouping?: boolean;
+  workingSection?: boolean;
+  confirmUnpin?: boolean;
+  confirmArchive?: boolean;
+};
+type RowPreferences = {
+  folders?: boolean;
+  sort?: SidebarPreferences["projectOrder"];
+  workingSection?: boolean;
+};
 export type Edit = Partial<
   Pick<
     Thread,
@@ -29,7 +43,7 @@ function activityLabel(thread: Thread, status: string) {
   return thread.messages.at(-1)?.role === "error" ? "Failed" : "Done";
 }
 
-function describe(thread: Thread, status: string, folders: boolean, now: number) {
+function describe(thread: Thread, status: string, separateWorking: boolean, now: number) {
   const { archivedAt, settled, pinned, snoozedUntil, updated } = thread;
   const activity = activityLabel(thread, status);
   const attention = activity === "Input" || activity === "Approval" || activity === "Plan Ready";
@@ -39,7 +53,7 @@ function describe(thread: Thread, status: string, folders: boolean, now: number)
   else if (sleeping) section = "Snoozed";
   else if (settled) section = "Settled";
   else if (pinned) section = "Pinned";
-  else if (status && !folders && !attention) section = "Working";
+  else if (status && separateWorking && !attention) section = "Working";
   const label = sleeping || archivedAt ? "" : activity;
   const time = archivedAt ?? snoozedUntil ?? (settled ? thread.settledAt : undefined) ?? updated;
   return { thread, section, label, time } as const;
@@ -49,14 +63,15 @@ export function projectRows(
   threads: Thread[],
   project: string,
   status: Record<string, string>,
-  prefs: Preferences,
+  prefs: RowPreferences,
   query: string,
   now: number,
 ) {
   const needle = query.trim().toLowerCase();
+  const separateWorking = !prefs.folders && prefs.workingSection !== false;
   const buckets = new Map<Section, Row[]>(sections.map((section) => [section, []]));
   for (const t of threads) {
-    const row = describe(t, status[t.id], !!prefs.folders, now);
+    const row = describe(t, status[t.id], separateWorking, now);
     if (
       needle &&
       !linkedPull(t)
@@ -77,6 +92,7 @@ export function projectRows(
         const fallback = section === "Pinned" ? Infinity : -Infinity;
         const order = (a.thread.order ?? fallback) - (b.thread.order ?? fallback);
         if (order) return order;
+        if (prefs.sort === "manual") return 0;
         if (prefs.sort === "created_at")
           return (b.thread.createdAt ?? b.time) - (a.thread.createdAt ?? a.time);
       }

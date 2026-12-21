@@ -5,6 +5,7 @@ export type MenuItem = {
   label: string;
   run: () => void;
   checked?: boolean;
+  shortcut?: string;
   sub?: boolean;
   divider?: boolean;
 };
@@ -60,6 +61,8 @@ export function Menu({ menu, close }: { menu: MenuState; close: () => void }) {
           key={item.label}
           role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
           aria-checked={item.checked}
+          aria-keyshortcuts={item.shortcut?.replace("Ctrl", "Control")}
+          data-shortcut={item.shortcut}
           className={item.divider ? "tb-divided" : ""}
           onClick={() => {
             close();
