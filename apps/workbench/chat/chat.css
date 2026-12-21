@@ -371,8 +371,7 @@
     opacity: 0;
   }
 }
-.chat-step pre,
-.chat-request pre {
+.chat-step pre {
   margin: 4px;
   padding: 10px;
   white-space: pre-wrap;
@@ -628,7 +627,6 @@
   object-fit: cover;
 }
 .agent-chat .chat-suggestions,
-.agent-chat .chat-request,
 .agent-chat .chat-queue {
   background: var(--menu);
   border: 1px solid var(--edge);
@@ -650,14 +648,12 @@
 .chat-suggestions button[aria-selected="true"] {
   background: var(--hover);
 }
-.agent-chat .chat-request {
-  max-height: 32vh;
-}
 .agent-chat .composer[hidden],
 .agent-chat .chat-context[hidden] {
   display: none;
 }
-.agent-chat .chat-approval {
+.agent-chat .chat-approval,
+.agent-chat .chat-request {
   max-height: 45vh;
   padding: 14px;
   border: 1px solid color-mix(in srgb, var(--fg) 13%, transparent);
@@ -665,7 +661,8 @@
   background: var(--chat-widget);
   overflow-wrap: anywhere;
 }
-.chat-approval strong {
+.chat-approval strong,
+.chat-request strong {
   font-weight: 700;
 }
 .agent-chat .chat-approval pre {
@@ -699,7 +696,43 @@
 .chat-approval-actions button:not(:disabled):hover {
   color: var(--fg);
 }
-.agent-chat .chat-request input,
+.chat-request label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  margin-block: 4px;
+}
+.chat-request p {
+  margin: 6px 0;
+}
+.chat-request input {
+  color-scheme: light;
+  font: revert;
+}
+.chat-request input:focus-visible {
+  outline: 1px solid var(--blue);
+}
+.chat-request input[type="text"] {
+  background: var(--chat-widget);
+  color: inherit;
+  border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+  border-radius: 6px;
+  padding: 8px;
+}
+.chat-request input[type="text"]::placeholder {
+  color: revert;
+}
+.chat-request .chat-approval-actions button:disabled {
+  background: var(--chat-widget);
+  color: var(--muted);
+  opacity: 1;
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-request:not(:hover) .chat-approval-actions:not(:focus-within) button:last-child {
+    opacity: 0;
+  }
+}
 .agent-chat .chat-queue input {
   background: var(--surface);
   border: 1px solid var(--edge);

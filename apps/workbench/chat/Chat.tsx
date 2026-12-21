@@ -108,6 +108,18 @@ export function Chat(props: ChatProps) {
   }, []);
   const suggestions = useSuggestions(token, t.tabs);
   const busy = status[t.id];
+  const request = requests[0];
+  const pending = !!request;
+  const wasPending = useRef(false);
+  useLayoutEffect(() => {
+    if (pending) {
+      pick(undefined);
+      suggest("");
+    } else if (wasPending.current && document.activeElement === document.body) {
+      input.current?.focus();
+    }
+    wasPending.current = pending;
+  }, [pending]);
   const draft = t.messages.length === 0 && !t.settled;
   const queued = !!busy || !!t.queue?.length;
   const valid = !!t.draft.trim() && info.providers[t.provider] && !reading;
@@ -118,7 +130,7 @@ export function Chat(props: ChatProps) {
     input.current?.focus();
   }
   function submit(resume = false) {
-    if (resume ? busy || !t.queue?.length : !valid) return;
+    if (pending || (resume ? busy || !t.queue?.length : !valid)) return;
     if (
       t.access === "workspace-write" &&
       (resume || !queued) &&
@@ -201,6 +213,7 @@ export function Chat(props: ChatProps) {
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
+      if (pending) return;
       if (e.key === "Escape" && (picker || token)) {
         e.preventDefault();
         close();
@@ -218,9 +231,7 @@ export function Chat(props: ChatProps) {
     }
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
-  }, [picker, token, queued, t.settled]);
-  const request = requests[0];
-  const approval = !!request && !request.questions?.length;
+  }, [picker, token, queued, t.settled, pending]);
   return (
     <div
       className={"agent-chat" + (draft ? " draft" : "")}
@@ -231,7 +242,7 @@ export function Chat(props: ChatProps) {
         <span className="clip project">{info.name}</span>
         <span className="slash">/</span>
         <strong className="clip fill">{t.title}</strong>
-        {approval && (
+        {pending && (
           <button title="Stop agent" onClick={cancel}>
             <Square fill="currentColor" />
           </button>
@@ -306,7 +317,7 @@ export function Chat(props: ChatProps) {
           {request && <Request key={request.id} request={request} respond={respond} />}
           <div
             className={"composer" + (drag ? " drop" : "")}
-            hidden={approval}
+            hidden={pending}
             onDragOver={(e) => {
               e.preventDefault();
               dragging(true);
@@ -467,7 +478,7 @@ export function Chat(props: ChatProps) {
                   {queued ? <ListPlus /> : <ArrowUp />}
                 </button>
               )}
-              {busy && !approval && (
+              {busy && !pending && (
                 <button className="submit" title="Stop agent" onClick={cancel}>
                   <Square fill="currentColor" />
                 </button>
@@ -544,7 +555,7 @@ export function Chat(props: ChatProps) {
               </>
             )}
           </div>
-          <div className="row chat-context" hidden={approval}>
+          <div className="row chat-context" hidden={pending}>
             {draft && (
               <span className="row chat-local">
                 <Folder />

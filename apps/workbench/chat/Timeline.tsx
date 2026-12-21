@@ -439,7 +439,6 @@ const Row = memo(function Row({
   const stopped = terminal && isUserStop(terminal);
   const notice = terminal && errorRow(terminal, index + 1);
   const user = m.role === "user";
-  const { liveIds, thinking } = liveActivity(m.steps, busy);
   const pending = busy === "Needs approval" || busy === "Waiting for input";
   const inlineAnswer =
     !!m.text &&
@@ -447,6 +446,7 @@ const Row = memo(function Row({
     m.answerStepIndex !== undefined &&
     (m.answerStepIndex < (m.steps?.length ?? 0) || m.answerWorkIndex !== undefined);
   const items = orderedWork(m, inlineAnswer);
+  const { liveIds, thinking } = liveActivity(items, busy, !!m.text && !inlineAnswer);
   const stepsOnly = (!busy || pending) && !m.text && items.length && !changes.size;
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (

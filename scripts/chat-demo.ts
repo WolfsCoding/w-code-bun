@@ -43,6 +43,11 @@ const progressPrompt = "Check both search files in order";
 const commentaryOnly = "Report progress without a final answer";
 const commentaryError = "Fail during progress";
 const commentaryStop = "Stop during progress";
+const betweenReads = "Check both fields";
+const questionsPrompt = "Choose search options";
+const skipQuestions = "Skip the selection";
+const stopQuestions = "Stop during selection";
+const keptDraft = "Keep this question draft";
 const consentPrompt = "Request two separate decisions";
 const cancelPrompt = "Pause for a decision";
 const decisions: boolean[] = [];
@@ -255,6 +260,48 @@ const options: HostOptions = {
       });
       await pause();
       emit({ type: "text", startsMessage: true, value: "\n\nBoth fields match." });
+    } else if (prompt.endsWith(betweenReads)) {
+      emit({
+        type: "tool",
+        value: { id: "a", name: "Read", detail: "src/search.ts", status: "completed" },
+      });
+      await pause();
+      emit({ type: "text", startsMessage: true, commentary: true, value: "Checking **tags**." });
+      await pause();
+      emit({ type: "status", value: "running" });
+      await pause();
+      emit({
+        type: "tool",
+        value: { id: "b", name: "Read", detail: "src/project.ts", status: "completed" },
+      });
+      await pause();
+      emit({ type: "text", startsMessage: true, value: "Both fields match." });
+    } else if ([questionsPrompt, skipQuestions, stopQuestions].some((p) => prompt.endsWith(p))) {
+      emit({ type: "text", commentary: true, value: "Checking options." });
+      await pause();
+      const answer = await ask!({
+        id: "fields",
+        name: "AskUserQuestion",
+        detail: "",
+        questions: [
+          {
+            question: "Search which fields?",
+            multiSelect: true,
+            options: [{ label: "Names" }, { label: "Tags" }],
+          },
+          { question: "What is the query?" },
+        ],
+      });
+      if (signal.aborted || prompt.endsWith(skipQuestions)) {
+        assert.deepEqual(answer, { allow: false });
+        if (!signal.aborted) emit({ type: "text", value: "Selection skipped." });
+        return;
+      }
+      assert.deepEqual(answer, {
+        allow: true,
+        answers: { "Search which fields?": "Names, Tags, Notes", "What is the query?": "Orbit" },
+      });
+      emit({ type: "text", value: "Search options received." });
     } else if ([commentaryOnly, commentaryError, commentaryStop].some((p) => prompt.endsWith(p))) {
       emit({ type: "text", startsMessage: true, commentary: true, value: "Inspecting " });
       emit({ type: "text", commentary: true, value: "the project." });
@@ -530,8 +577,10 @@ try {
   await capture("queue");
   finish();
   await running.locator("pre").filter({ hasText: "8 passed, 0 failed" }).waitFor({ state: "attached" });
-  await running.getByText("Running bun", { exact: true }).waitFor();
-  assert.equal(await thinking.count(), 0);
+  // The result updates the existing operation above the message.
+  await running.getByText("bun test src/search.test.ts", { exact: true }).waitFor();
+  assert.equal(await running.locator(".chat-tool-group").count(), 0);
+  await thinking.waitFor();
   finish();
   await page.locator(".answer").filter({ hasText: "All eight passed." }).waitFor();
   await txt("Summarize the results").waitFor();
@@ -591,10 +640,40 @@ try {
   assert.equal(calls.length, 4);
   await send.click();
   await txt("Allow once").click();
-  await chat.getByText("Waiting for input", { exact: true }).waitFor();
-  assert.equal(await thinking.count(), 0);
-  await txt("Names and tags").click();
-  await txt("Submit answers").click();
+  const questions = chat.getByRole("group", { name: "Agent questions", exact: true });
+  const submitAnswers = questions.getByRole("button", { name: "Submit answers" });
+  async function checkQuestions() {
+    await questions.waitFor();
+    assert.equal(await input.isVisible(), false);
+    assert.equal(await chat.locator(".chat-context").isVisible(), false);
+    assert.equal(await title("Stop agent").isVisible(), true);
+    assert.equal(await timer.count(), 0);
+    assert.equal(await thinking.count(), 0);
+    assert.equal(await submitAnswers.isDisabled(), true);
+  }
+  await checkQuestions();
+  const questionCard = (await questions.boundingBox())!;
+  console.log("Question geometry", JSON.stringify(questionCard));
+  assert.deepEqual(
+    [questionCard.x, questionCard.y, questionCard.width, questionCard.height].map(Math.round),
+    [1010, 577, 482, 206],
+  );
+  await capture("question");
+  await page.reload();
+  await checkQuestions();
+  const choice = questions.getByRole("radio", { name: "Names and tags" });
+  await choice.press("Space");
+  assert(await choice.isChecked());
+  const custom = questions.getByRole("textbox", { name: "Which fields should match?" });
+  await custom.fill("Other");
+  assert.equal(await choice.isChecked(), false);
+  await choice.press("Space");
+  assert.equal(await custom.inputValue(), "");
+  await capture("question-reload");
+  await questions.getByRole("radio", { name: "Names only" }).click();
+  await choice.click();
+  await capture("question-pointer");
+  await submitAnswers.press("Enter");
   const approval = chat.getByRole("group", { name: "Approval required", exact: true });
   const approve = approval.getByRole("button", { name: "Approve", exact: true });
   const decline = approval.getByRole("button", { name: "Decline", exact: true });
@@ -1548,7 +1627,15 @@ try {
   assert.deepEqual(recoveredLate[0].workMessages, firstSnapshot.workMessages);
   await checkLate(firstTurn, true);
   await checkLate(running, false);
+  const replayedLint = firstTurn.locator("details.chat-step").filter({ hasText: "bun run lint" });
+  assert.equal(await replayedLint.evaluate((node) => node.hasAttribute("open")), false);
   await capture("late-replay");
+  await replayedLint.locator("summary").click();
+  assert.deepEqual(await replayedLint.locator("pre").allInnerTexts(), ["bun run lint"]);
+  await replayedLint.getByRole("button", { name: "Show command output" }).click();
+  await replayedLint.getByText("Lint failed", { exact: true }).waitFor();
+  await capture("late-replay-output");
+  await replayedLint.locator("summary").click();
   await firstTurn.locator(".chat-work > summary").click();
   await firstTurn.getByText("Exit 1", { exact: true }).waitFor();
   await capture("late-replay-open");
@@ -1645,6 +1732,56 @@ try {
   await earlierReply.locator(".chat-work > summary").click();
   assert.deepEqual(await earlierReply.locator(".chat-work-message").allTextContents(), workTexts);
   await capture("messages-replay");
+  // Match the W Code ACP read/message/read sequence. Explicit commentary and
+  // a subsequent running status are separate events in the replica protocol.
+  await page.keyboard.press("Control+n");
+  await withholdSnapshotsAfterDraft(firstPrompt);
+  await input.press("Enter");
+  await running.locator(".chat-meta").waitFor();
+  await input.fill(betweenReads);
+  await input.press("Enter");
+  await heading.getByText("Read src/search.ts", { exact: true }).waitFor();
+  const betweenCalls = calls.length;
+  await capture("between-read");
+  finish();
+  async function checkProgress(resumed: boolean) {
+    await prose.getByText("Checking tags.", { exact: true }).waitFor();
+    if (resumed) await thinking.waitFor();
+    assert.equal(await group.count(), 0);
+    assert.deepEqual(await operations.locator("span").allTextContents(), ["Used", "Read src/search.ts"]);
+    assert.equal(await running.locator(".chat-step + .chat-work-message:last-child").count(), 1);
+    assert.equal(await timer.count(), 1);
+    assert.equal(await thinking.count(), resumed ? 1 : 0);
+  }
+  await checkProgress(false);
+  await capture("between-message");
+  finish();
+  await checkProgress(true);
+  await capture("between-resumed");
+  await page.reload();
+  await checkProgress(true);
+  await capture("between-reload");
+  finish();
+  await heading.getByText("Read src/project.ts", { exact: true }).waitFor();
+  assert.equal(await group.count(), 1);
+  assert.equal(await thinking.count(), 0);
+  await capture("between-next");
+  finish();
+  await fold.waitFor();
+  await running.getByText("Both fields match.", { exact: true }).waitFor();
+  await fold.click();
+  await capture("between-expanded");
+  const afterReads = assistantReplies(await restart()).at(-1)!;
+  assert.deepEqual(afterReads.workMessages, [
+    { stepIndex: 1, commentary: true, text: "Checking **tags**." },
+  ]);
+  assert.equal(afterReads.text, "Both fields match.");
+  assert.equal(calls.length, betweenCalls);
+  await fold.click();
+  assert.equal(await group.count(), 0);
+  assert.equal(await running.locator(".chat-step + .chat-work-message + .chat-step").count(), 1);
+  assert.equal(await thinking.count(), 0);
+  await capture("between-replay");
   // Each response is bound to the current request. A consent does not carry
   // forward to the next request, even within a single turn.
   await page.keyboard.press("Control+n");
@@ -1674,6 +1811,60 @@ try {
   await chat.getByText("Stopped by user", { exact: true }).waitFor();
   await input.waitFor();
   assert.deepEqual(decisions, [true, false, false]);
+  await page.keyboard.press("Control+n");
+  for (const prompt of [questionsPrompt, skipQuestions, stopQuestions]) {
+    await input.fill(prompt);
+    await input.press("Enter");
+    await running.getByText("Checking options.", { exact: true }).waitFor();
+    const savedDraft = page.waitForResponse(
+      (res) =>
+        res.url().endsWith("/api/persist") &&
+        res.request().postDataJSON()[0].threads[0].draft === keptDraft,
+    );
+    await input.fill(keptDraft);
+    await savedDraft;
+    const questionCalls: number = calls.length;
+    finish();
+    await checkQuestions();
+    if (prompt === questionsPrompt) {
+      await page.reload();
+      await checkQuestions();
+      await questions.getByRole("checkbox", { name: "Names" }).press("Space");
+      await page.keyboard.press("Tab");
+      await page.keyboard.press("Space");
+      assert(await questions.getByRole("checkbox", { name: "Tags" }).isChecked());
+      await questions.getByRole("textbox", { name: "Search which fields?" }).fill("Notes");
+      assert(await submitAnswers.isDisabled());
+      await questions.getByRole("textbox", { name: "What is the query?" }).fill("Orbit");
+      await page.keyboard.press("Tab");
+      assert(await submitAnswers.evaluate((el) => el === document.activeElement));
+      await capture("questions-ready");
+      await page.keyboard.press("Enter");
+      await running.getByText("Search options received.", { exact: true }).waitFor();
+    } else if (prompt === skipQuestions) {
+      await questions.getByRole("textbox", { name: "What is the query?" }).fill("Unsubmitted");
+      await page.keyboard.press("Tab");
+      const skip = questions.getByRole("button", { name: "Skip" });
+      assert(
+        await skip.evaluate(
+          (el) => el === document.activeElement && getComputedStyle(el).opacity === "1",
+        ),
+      );
+      await page.keyboard.press("Enter");
+      await running.getByText("Selection skipped.", { exact: true }).waitFor();
+    } else {
+      await title("Stop agent").click();
+      await chat.getByText("Stopped by user", { exact: true }).waitFor();
+    }
+    await input.waitFor();
+    await title("Stop agent").waitFor({ state: "detached" });
+    assert.equal(await input.inputValue(), keptDraft);
+    assert(await input.evaluate((el) => el === document.activeElement));
+    assert.equal(calls.length, questionCalls);
+    assert.equal(await chat.locator(".chat-context").isVisible(), true);
+    if (prompt !== skipQuestions)
+      await capture(prompt === questionsPrompt ? "questions-answered" : "questions-stopped");
+  }
   assert.deepEqual(errors, []);
   console.log(
     "Chat demo passed. Verified W Midnight styles, mentions, attachments, restore, plan, stream, queue, stop, model, approval, user input, changes, fork, command activity and journal replay.",

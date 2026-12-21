@@ -64,6 +64,20 @@ test("a completed read remains live during the wait but host preparation does no
   }
 });
 
+test("a message ends a settled tool's live wait even when work resumes", () => {
+  const read = { id: "a", name: "Read", status: "completed" } as const;
+  const note = { stepIndex: 1, commentary: true, text: "Checking tags." } as const;
+  const idle = { liveIds: new Set<string>(), thinking: true };
+  expect(liveActivity([read, note], "Working…")).toEqual(idle);
+  expect(liveActivity([read], "Working…", true)).toEqual(idle);
+  expect(liveActivity([{ ...read, status: "failed" }, note], "Working…")).toEqual(idle);
+  expect(liveActivity([read, note], "Streaming…").thinking).toBe(false);
+  expect(liveActivity([read, note, { ...read, id: "b" }], "Working…").liveIds).toEqual(new Set(["b"]));
+  expect(liveActivity([{ ...read, status: "running" }, note], "Working…").liveIds).toEqual(
+    new Set(["a"]),
+  );
+});
+
 test("overlapping tools settle independently and pause for user requests", () => {
   const command = { id: "test", name: "Command", status: "running" } as const;
   const read = { id: "notes", name: "Read", status: "running" } as const;

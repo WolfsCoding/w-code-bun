@@ -199,14 +199,23 @@ export function Request({
   request: AgentRequest;
   respond: (id: string, reply: AgentReply) => Promise<void>;
 }) {
-  const [answers, set] = useState<Record<string, string>>({});
+  const [fields, setFields] = useState<Record<number, { choices: string[]; custom: string }>>({});
   const [pending, lock] = useState(false);
   const { questions } = request;
+  const answers = Object.fromEntries(
+    (questions ?? []).map((q, i) => {
+      const field = fields[i];
+      return [
+        q.question,
+        field ? [...field.choices, field.custom.trim()].filter(Boolean).join(", ") : "",
+      ];
+    }),
+  );
   async function reply(allow: boolean) {
     if (pending) return;
     lock(true);
     try {
-      await respond(request.id, questions?.length ? { allow, answers } : { allow });
+      await respond(request.id, allow && questions?.length ? { allow, answers } : { allow });
     } finally {
       lock(false);
     }
@@ -233,46 +242,58 @@ export function Request({
   }
   return (
     <div className="chat-request scroll" role="group" aria-label="Agent questions">
-      {questions.map((q) => (
-        <div key={q.question}>
-          <strong>{q.question}</strong>
-          {q.options?.map((o) => (
-            <button
-              key={o.label}
-              title={o.description}
-              className="item"
-              onClick={() => {
-                const selected = new Set((answers[q.question] || "").split(", ").filter(Boolean));
-                if (selected.has(o.label)) selected.delete(o.label);
-                else selected.add(o.label);
-                set({ ...answers, [q.question]: q.multiSelect ? [...selected].join(", ") : o.label });
-              }}
-            >
-              {o.label}
-              {answers[q.question]?.split(", ").includes(o.label) && <Check />}
-            </button>
-          ))}
-          <input
-            aria-label={q.question}
-            placeholder="Write an answer…"
-            value={answers[q.question] ?? ""}
-            onChange={(e) => set({ ...answers, [q.question]: e.target.value })}
-          />
-        </div>
-      ))}
-      <div className="row">
-        <span className="fill" role="status">
-          Waiting for input
-        </span>
-        <button disabled={pending} onClick={() => reply(false)}>
-          Skip
-        </button>
+      {questions.map((q, i) => {
+        const { choices, custom } = fields[i] ?? { choices: [], custom: "" };
+        const header = "header" in q && typeof q.header === "string" && q.header;
+        return (
+          <div key={i} role="group" aria-label={q.question}>
+            <strong>{header || "Waiting for input"}</strong>
+            <p>{q.question}</p>
+            {q.options?.map((o, j) => (
+              <label key={o.label} title={o.description}>
+                <input
+                  type={q.multiSelect ? "checkbox" : "radio"}
+                  name={"question-" + i}
+                  autoFocus={!i && !j}
+                  checked={choices.includes(o.label)}
+                  onChange={(event) => {
+                    const selected = q.multiSelect ? new Set(choices) : new Set<string>();
+                    if (event.target.checked) selected.add(o.label);
+                    else selected.delete(o.label);
+                    setFields({
+                      ...fields,
+                      [i]: { choices: [...selected], custom: q.multiSelect ? custom : "" },
+                    });
+                  }}
+                />
+                {o.label}
+              </label>
+            ))}
+            <input
+              type="text"
+              autoFocus={!i && !q.options?.length}
+              aria-label={q.question}
+              placeholder="Write an answer…"
+              value={custom}
+              onChange={(event) =>
+                setFields({
+                  ...fields,
+                  [i]: { choices: q.multiSelect ? choices : [], custom: event.target.value },
+                })
+              }
+            />
+          </div>
+        );
+      })}
+      <div className="chat-approval-actions">
         <button
-          className="chat-confirm"
           disabled={pending || questions.some((q) => !answers[q.question]?.trim())}
           onClick={() => reply(true)}
         >
           Submit answers
+        </button>
+        <button disabled={pending} onClick={() => reply(false)}>
+          Skip
         </button>
       </div>
     </div>

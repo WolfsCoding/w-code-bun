@@ -1,5 +1,6 @@
 import type { Message } from "../../../packages/protocol";
 import type { ToolStep } from "../../../packages/agents";
+import type { WorkItem } from "./toolGroups";
 
 import { isPreparation } from "../../../packages/protocol/transcript";
 export { completedText, isPreparation } from "../../../packages/protocol/transcript";
@@ -28,17 +29,17 @@ export function commandFailure(exitCode?: number) {
   return Number.isSafeInteger(exitCode) && exitCode ? "Exit " + exitCode : "Failed";
 }
 
-// Each concurrent tool stays live until its own result arrives. When all tools
-// settle, keep the last provider tool live while waiting for the next item.
-export function liveActivity(steps: ToolStep[] | undefined, busy?: string) {
+// A settled tool can stay live only while it is the last entry in the turn.
+// Later messages don't affect operations that are actually still running.
+export function liveActivity(items: WorkItem[] | undefined, busy?: string, trailingAnswer = false) {
   const liveIds = new Set<string>();
   if (!busy || busy === "Needs approval" || busy === "Waiting for input")
     return { liveIds, thinking: false };
-  for (const step of steps ?? []) {
-    if (step.status === "running") liveIds.add(step.id);
+  for (const item of items ?? []) {
+    if ("status" in item && item.status === "running") liveIds.add(item.id);
   }
-  const last = steps?.at(-1);
-  if (!liveIds.size && busy === "Working…" && last && !isPreparation(last)) {
+  const last = trailingAnswer ? undefined : items?.at(-1);
+  if (!liveIds.size && busy === "Working…" && last && "status" in last && !isPreparation(last)) {
     // A failed last operation keeps the expandable Thinking heading, even alone.
     if (last.status === "completed" || last.status === "failed") liveIds.add(last.id);
   }
