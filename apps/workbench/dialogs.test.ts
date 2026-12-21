@@ -109,7 +109,8 @@ test("W Midnight confirmations use a plain scrim and fit narrow windows", async 
     width: 468,
     background: "rgba(0, 0, 0, 0.5)",
     filter: "none",
-    button: "rgb(96, 69, 255)",
+    // The focused primary button takes its hover fill, as in W Code.
+    button: "rgb(112, 88, 255)",
     outline: "solid",
   });
   await page.setViewportSize({ width: 320, height: 280 });
