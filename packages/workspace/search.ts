@@ -195,7 +195,13 @@ export async function searchContents(
         const value = options.replace === undefined ? undefined : replacement(match, options, eol);
         previewLength += value?.length ?? 0;
         if (previewLength > 4_000_000) throw Error("Replacement preview too large. Narrow the search.");
-        row.occurrences.push({ start, end: start + match[0].length, replacement: value });
+        row.occurrences.push({
+          start,
+          end: start + match[0].length,
+          column: start - lineStart + 1,
+          length: match[0].replace(/\r\n/g, "\n").length,
+          replacement: value,
+        });
         if (++occurrences >= 10000) return true;
       }
     }
