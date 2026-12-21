@@ -1,6 +1,6 @@
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Columns2, Ellipsis, Pin, PinOff, Save, X } from "lucide-react";
-import { Editor, FindSession, type FindOptions } from "../../packages/editor";
+import { Editor, FindSession, type EditorProps, type FindOptions } from "../../packages/editor";
 import { groupsOf, type GroupAction, type EditorGroup } from "../../packages/editor/groups";
 import type { Thread, State, Repo } from "../../packages/protocol";
 import { FileIcon } from "./panels";
@@ -12,6 +12,7 @@ type Props = {
   thread: Thread;
   state: State;
   onFindOptionChange: (key: keyof FindOptions, enabled: boolean) => void;
+  onGoToLine: EditorProps["onGoToLine"];
   repo: Repo;
   buffers: Record<string, { text: string; saved: string }>;
   errors: Record<string, string>;
@@ -47,6 +48,7 @@ function GroupView({
   thread,
   state,
   onFindOptionChange,
+  onGoToLine,
   buffers,
   errors,
   repo,
@@ -221,6 +223,7 @@ function GroupView({
             findSession={findSession}
             findOptions={state.findOptions}
             onFindOptionChange={onFindOptionChange}
+            onGoToLine={onGoToLine}
             initialView={Object.hasOwn(group.views, active) ? group.views[active] : undefined}
             onViewChange={(view) => dispatch({ type: "view", view, id, path: active })}
             onChange={(text) => edit(text, active)}

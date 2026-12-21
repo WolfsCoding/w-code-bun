@@ -264,6 +264,48 @@
     --offset: max(4dvh, 52px);
   }
 }
+.wc-location[open] {
+  --offset: 44px;
+  width: min(602px, 100vw - 16px);
+  border-radius: 12px;
+  box-shadow: 0 4px 16px #0002;
+}
+.wc-location::backdrop {
+  background: transparent;
+  backdrop-filter: none;
+}
+.wc-location .wc-command-input {
+  gap: 0;
+  padding: 0 15px;
+  min-height: 47px;
+  color: var(--fg);
+  border-bottom: 1px solid var(--edge);
+}
+.wc-location .wc-command-input svg {
+  margin-right: 11px;
+}
+.wc-location [role="status"] {
+  padding: 8px 8px 6px;
+}
+.workbench .wc-location [role="status"] button {
+  width: 100%;
+  min-height: 28px;
+  background: var(--active);
+  color: var(--fg);
+  padding: 4px 12px;
+  border-radius: 6px;
+  font-size: 13px;
+  text-align: left;
+  justify-content: flex-start;
+}
+.wc-location .wc-command-help {
+  padding: 10px 16px;
+  gap: 12px;
+  background: transparent;
+}
+.wc-location kbd {
+  min-height: 18px;
+}
 @media (forced-colors: active) {
   .wc-results [aria-selected="true"] {
     outline: 1px solid Highlight;

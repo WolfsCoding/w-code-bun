@@ -57,6 +57,11 @@ export type EditorProps = {
   findOptions?: Partial<FindOptions>;
   /** Merge this single flag into workspace state without saving search text. */
   onFindOptionChange?: (key: keyof FindOptions, enabled: boolean) => void;
+  onGoToLine?: (prompt: {
+    hint: (value: string) => string;
+    preview: (value: string) => (() => void) | undefined;
+    submit: (value: string) => void;
+  }) => void;
   initialView?: ViewState;
   onViewChange?: (view: ViewState) => void;
   active?: boolean;
@@ -331,6 +336,37 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   }, [pending, viewport, selection, starts]);
 
   function open(mode: Search["mode"]) {
+    if (mode === "goto" && props.onGoToLine) {
+      const node = input.current!;
+      // Character offsets include the model's CRLFs. A textarea always uses LF.
+      const raw = buffer.eol === "\r\n" ? buffer.value : text;
+      const source = { text: raw, starts: raw === text ? starts : lineStarts(raw) };
+      const resolve = (value: string) => resolveGoTo(value, source, tabSize);
+      const original = read(node);
+      const { scrollTop, scrollLeft } = node;
+      const jump = (value: string) => {
+        const target = resolve(value).target;
+        if (!target || input.current !== node || buffer.text !== text) return false;
+        select(location(text, starts, target.line, target.column), "center");
+        return true;
+      };
+      props.onGoToLine({
+        hint: (value) => resolve(value).hint,
+        preview(value) {
+          if (!jump(value)) return;
+          return () => {
+            if (input.current !== node || buffer.text !== text) return;
+            select(original, null);
+            node.scrollTo(scrollLeft, scrollTop);
+            measure();
+          };
+        },
+        submit(value) {
+          if (jump(value)) focus();
+        },
+      });
+      return;
+    }
     setFocusOnOpen(true);
     if (mode === "goto") setScope();
     const query =

@@ -61,7 +61,7 @@ export function resolveGoTo(
   const range = full
     ? "Enter a line number from 1 to " + source.starts.length + ", optionally followed by :column."
     : "Enter a modified line shown in this preview, optionally followed by :column.";
-  const offset = /^::?\s*(-?\d+)$/.exec(value);
+  const offset = /^::?\s*([+-]?\d+)/.exec(value);
   if (offset && full) {
     const n = Number(offset[1]);
     const { text, starts } = source;
@@ -73,13 +73,14 @@ export function resolveGoTo(
         : starts[row + 1] - (text[starts[row + 1] - 2] === "\r" ? 2 : 1);
     const column = Math.min(index, stop) - starts[row] + 1;
     return {
-      hint: "Go to line " + (row + 1) + " at column " + column + ".",
+      hint: "Press 'Enter' to go to line " + (row + 1) + " at column " + column + ".",
       target: { line: row + 1, column },
     };
   }
-  const match = /^(-?\d+)(?:\s*[:,#]\s*(-?\d+)?)?$/.exec(value);
-  if (!match) return { hint: range };
-  let line = Number(match[1]);
+  // Quick access accepts a decimal prefix for each of the first two fields.
+  const [lineField, columnField] = value.split(/[:,#]/, 2);
+  let line = Number.parseInt(lineField, 10);
+  if (Number.isNaN(line)) return { hint: range };
   let text: string | undefined;
   if (full) {
     const count = source.starts.length;
@@ -89,6 +90,11 @@ export function resolveGoTo(
     text = source.lineText(line);
     if (text === undefined) return { hint: "Line unavailable in this preview" };
   }
-  const { column, visible } = resolveColumn(text, Number(match[2] ?? 1), tabSize);
-  return { hint: "Go to line " + line + " at column " + visible + ".", target: { line, column } };
+  const requested = Number.parseInt(columnField, 10);
+  const { column, visible } = resolveColumn(text, Number.isNaN(requested) ? 1 : requested, tabSize);
+  const hint =
+    "Press 'Enter' to go to line " +
+    line +
+    (Number.isNaN(requested) ? " or enter a column number." : " at column " + visible + ".");
+  return { hint, target: { line, column } };
 }

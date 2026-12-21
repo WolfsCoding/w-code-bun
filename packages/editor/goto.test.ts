@@ -22,6 +22,9 @@ test("full documents clamp lines and accept reverse positions and visual columns
   expect(go(" -3 , -5 ")).toEqual({ line: 2, column: 3 });
   expect(go("3#3")).toEqual({ line: 3, column: 3 });
   expect(go("2:")).toEqual({ line: 2, column: 1 });
+  expect(go("2abc")).toEqual(go("2"));
+  expect(go("+3")).toEqual(go("3"));
+  expect(go("1:2:3")).toEqual(go("1:2"));
   expect(go("abc")).toBeUndefined();
   expect(resolveGoTo("", source, 4).hint).toContain("1 to 4");
 });

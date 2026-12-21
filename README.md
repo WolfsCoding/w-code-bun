@@ -49,7 +49,9 @@ In Source Control, open a working file to compare its changes. Full-file preview
 
 In the editor or a single-file Git preview, click the position in the status bar or press **Ctrl+G**. Enter a line number or a position such as `12:3`, `12,3` or `12#3`. Full files clamp to the nearest valid line. Use `-1` for the last line or `::10` for the tenth character position. Staged and partial previews can only navigate to modified-side lines included in the patch.
 
-Git previews are read-only. **Ctrl+S** is blocked while a preview is open. Close the preview to return to the source selection and save any edits.
+Go to Line previews the destination as you type. Press **Escape** to restore the prior view or **Enter** to move there.
+
+Git previews are read-only. **Ctrl+S** is blocked while a preview is open. Close the preview to return to the source selection and save any edits. For a single text file, the footer shows indentation from the staged version or the working file being compared. Working files also show their encoding and line endings.
 
 Search includes unsaved text from open files across threads when the file is readable, within the project and under the 1 MiB limit. Unsaved matches are computed in the workbench. Use the arrow keys to select a result and Enter to reveal the match. Filters accept comma-separated globs, such as `src/**/*.{ts,tsx}, docs`. By default Search honors `.gitignore` and `.ignore` and skips common dependency and build folders. Results are limited to 500 matching lines, 100 per file and 10,000 occurrences. Narrow a truncated search before replacing all.
 

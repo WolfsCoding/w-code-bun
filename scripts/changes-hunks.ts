@@ -996,6 +996,13 @@ try {
     };
     await page.keyboard.press("Control+g");
     await goTo.fill("1");
+    const prompt = page.locator("dialog.wc-location");
+    await prompt.waitFor();
+    assert.equal(
+      await prompt.evaluate((el) => getComputedStyle(el, "::backdrop").backdropFilter),
+      "none",
+    );
+    assert.equal(await prompt.evaluate((el: HTMLElement) => el.offsetTop), 44);
     await preview.locator('[data-preview-line][data-modified-line="1"]').waitFor();
     assert.equal(await scroller.evaluate((el) => el.scrollTop), 0);
     await goTo.press("Escape");

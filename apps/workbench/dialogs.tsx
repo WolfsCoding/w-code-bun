@@ -206,13 +206,14 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
     action();
   }
   return (
-    <Modal className="wc-palette" label={d.title} close={close}>
+    <Modal className={d.preview ? "wc-palette wc-location" : "wc-palette"} label={d.title} close={close}>
       <div className="wc-command-input">
         <Search />
+        {d.preview && <span aria-hidden="true">{query.startsWith("::") ? "" : ":"}</span>}
         <input
           ref={input}
           aria-label={d.title}
-          placeholder={d.title}
+          placeholder={d.preview ? undefined : d.title}
           autoComplete="off"
           spellCheck={false}
           role={hasList ? "combobox" : undefined}
@@ -286,9 +287,25 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
         </div>
       )}
       {hasList && !list.length && <div role="status">No results found</div>}
-      {d.hint && <div role="status">{d.hint(query)}</div>}
+      {d.hint && (
+        <div role="status">
+          {d.preview ? (
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={() => {
+                if (d.submit && query.trim()) select(() => d.submit!(query.trim()));
+              }}
+            >
+              {d.hint(query)}
+            </button>
+          ) : (
+            d.hint(query)
+          )}
+        </div>
+      )}
       <div className="wc-command-help">
-        {hasList && (
+        {(hasList || d.preview) && (
           <span>
             <kbd>
               <ArrowUp />
@@ -300,7 +317,7 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
           </span>
         )}
         <span>
-          <kbd>Enter</kbd> {d.submit ? "Submit" : "Select"}
+          <kbd>Enter</kbd> {d.submit && !d.preview ? "Submit" : "Select"}
         </span>
         <span>
           <kbd>Esc</kbd> Close

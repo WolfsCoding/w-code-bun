@@ -98,6 +98,14 @@ try {
   assert.deepEqual(await view(0), original);
   await press("Control+z");
   assert(!(await first.inputValue()).includes("shared edit"));
+  const beforeJump = await view(1);
+  await press("Control+g");
+  const location = page.getByRole("textbox", { name: "Go to line", exact: true });
+  await location.fill("1:1");
+  assert.deepEqual((await view(1)).slice(0, 2), [0, 0]);
+  await press("Escape");
+  assert.deepEqual(await view(1), beforeJump);
+  assert.deepEqual(await view(0), original);
   await press("Control+g");
   await page.keyboard.type("18:5");
   await press("Enter");

@@ -841,6 +841,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         {!fullChat && (
           <EditorGroups
             covered={pullsOpen || panel === "Issues"}
+            onGoToLine={(prompt) => show({ title: "Go to line", items: [], ...prompt })}
             onFindOptionChange={(key, enabled) =>
               set((s) => ({ ...s, findOptions: { ...s.findOptions, [key]: enabled } }))
             }
