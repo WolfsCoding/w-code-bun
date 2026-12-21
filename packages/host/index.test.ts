@@ -103,10 +103,11 @@ test("only the bundled desktop can list and activate saved local projects", asyn
     expect((await (await api("init", [], desktop)).json()).newThread).toBeFalse();
     const info = (await (await api("init")).json()) as Info;
     info.state!.threads[0].settled = true;
+    info.state!.threads[0].createdAt=1;
     await api("persist", [info.state]);
     await api("persist", [info.state], custom);
     expect(await (await api("recentProjects", [], desktop)).json()).toEqual([
-      { name: "orbit", root, count: 4 },
+      { name: "orbit", root, count: 4,createdAt:1,updatedAt:Math.max(...info.state!.threads.map(t=>t.updated)) },
     ]);
     for (const target of [host, custom]) {
       expect(await (await api("recentProjects", [], target)).json()).toEqual([]);
