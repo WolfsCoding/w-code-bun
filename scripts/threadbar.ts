@@ -5,6 +5,8 @@ import { rm } from "node:fs/promises";
 import { chromium } from "playwright";
 import { createThread } from "../apps/workbench/state";
 import type { State } from "../packages/protocol";
+import type { PullPage } from "../packages/pulls/model";
+import type { IssuePage } from "../packages/issues/types";
 import { startHost } from "../packages/host";
 import { fixture } from "./fixture";
 
@@ -71,6 +73,56 @@ try {
     await route.fulfill({ response, json: { ...data, providers: { codex: true, claude: true } } });
   });
   const bar = page.locator(".threadbar");
+  const repository = "example/orbit";
+  const shared = { repository, author: "maya", updatedAt: new Date().toISOString(), labels: [] };
+  const pullTitle = "Improve keyboard navigation in search";
+  const issueTitle = "Preserve focus after switching projects";
+  const pulls: PullPage = {
+    repository,
+    total: 1,
+    next: null,
+    rows: [
+      {
+        ...shared,
+        number: 42,
+        title: pullTitle,
+        url: "https://github.com/example/orbit/pull/42",
+        state: "open",
+        draft: false,
+        additions: 12,
+        deletions: 3,
+        review: null,
+        checks: null,
+        conflicts: false,
+      },
+    ],
+  };
+  const issues: IssuePage = {
+    repository,
+    next: null,
+    rows: [
+      {
+        ...shared,
+        number: 17,
+        title: issueTitle,
+        url: "https://github.com/example/orbit/issues/17",
+        state: "OPEN",
+        stateReason: null,
+        createdAt: shared.updatedAt,
+        closedAt: null,
+        assignees: [],
+        commentCount: 0,
+      },
+    ],
+  };
+  // Exercise the real page callbacks without contacting GitHub.
+  await page.route(/\/api\/(pull|issue)/, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/pulls") return route.fulfill({ json: pulls });
+    if (path === "/api/issueList") return route.fulfill({ json: issues });
+    errors.push("Unexpected forge call " + path);
+    return route.abort();
+  });
   const search = bar.getByRole("searchbox");
   const row = (name: string) => bar.getByRole("button", { name, exact: true });
   const option = (name: string) =>
@@ -220,19 +272,76 @@ try {
   assert(await bar.evaluate((node) => node.scrollWidth === node.clientWidth));
   assert(await bar.locator(".tb-list").evaluate((node) => node.scrollWidth === node.clientWidth));
   await search.press("Escape");
-  await page.evaluate(() => {
-    for (const action of ["pulls", "issues"])
-      window.addEventListener("wcb:open-" + action, () => (document.body.dataset[action] = "received"));
-  });
+  const pullRow = page.locator(".pr-row").getByText(pullTitle, { exact: true });
+  const issueRow = page.locator(".is-row").getByText(issueTitle, { exact: true });
+  // Both forge pages dismiss the overlay sidebar at <= 850px.
   await row("Pull Requests").click();
+  await pullRow.waitFor();
+  await bar.waitFor({ state: "hidden" });
+  await shot("narrow-pulls");
+  await page.keyboard.press("Control+b");
   await row("Issues").click();
-  assert.deepEqual(
-    await page.evaluate(() => [document.body.dataset.pulls, document.body.dataset.issues]),
-    ["received", "received"],
-  );
+  await issueRow.waitFor();
+  await pullRow.waitFor({ state: "detached" });
+  await bar.waitFor({ state: "hidden" });
+  await issueRow.click({ trial: true });
+  await shot("narrow-issues");
+  await page.getByRole("button", { name: "Back to workspace" }).click();
+
+  await page.setViewportSize({ width: 1550, height: 824 });
+  await page.keyboard.press("Control+b");
+  await bar.waitFor();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const toggleLink = async (name: string, visible: boolean) => {
+    const saved = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/preferences") &&
+        response.request().postDataJSON()[1]?.hiddenNavigationEntries !== undefined,
+    );
+    await settings.getByRole("checkbox", { name, exact: true }).setChecked(visible);
+    assert((await saved).ok());
+  };
+  const openLinks = async () => {
+    await page.keyboard.press("Control+,");
+    await settings.getByRole("button", { name: "Navigation entries", exact: true }).click();
+  };
+  const closeLinks = async () => {
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await settings.waitFor({ state: "hidden" });
+  };
+  await openLinks();
+  await toggleLink("Issues", false);
+  await closeLinks();
+  assert.equal(await row("Issues").count(), 0);
+  await row("Pull Requests").waitFor();
+  await restart();
+  assert.equal(await row("Issues").count(), 0);
+  await row("Pull Requests").waitFor();
+  await shot("hidden-issues");
+  await openLinks();
+  await toggleLink("Pull requests", false);
+  await closeLinks();
+  assert.equal(await bar.locator(".tb-nav").count(), 0);
+  await openLinks();
+  await toggleLink("Issues", true);
+  await closeLinks();
+  await row("Issues").waitFor();
+  assert.equal(await row("Pull Requests").count(), 0);
+  await openLinks();
+  await toggleLink("Pull requests", true);
+  await closeLinks();
+  await row("Pull Requests").click();
+  await pullRow.waitFor();
+  await shot("pulls");
+  await row("Issues").click();
+  await issueRow.waitFor();
+  await pullRow.waitFor({ state: "detached" });
+  await bar.waitFor();
+  await shot("issues");
   assert.deepEqual(errors, []);
   console.log(
-    "Threadbar passed: W Midnight, empty, search, focus, multi-select, undo, snooze, live status, rename, drag, persistence, project folders, shortcuts, narrow width, forge events.",
+    "Threadbar passed: W Midnight, empty, search, focus, multi-select, undo, snooze, live status, rename, drag, persistence, project folders, shortcuts, navigation settings, narrow and desktop PR to Issues navigation.",
   );
 } finally {
   finish.resolve();
