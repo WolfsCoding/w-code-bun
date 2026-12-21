@@ -1,0 +1,65 @@
+.workbench .editor-pane {
+  flex-direction: row;
+}
+.we-group {
+  min-width: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex-basis: 0;
+  overflow: hidden;
+}
+.we-group .tabs {
+  padding: 5px 6px 6px;
+}
+.we-group .tab-strip {
+  height: 100%;
+}
+.workbench .we-group .tabs > button {
+  padding: 3px;
+  min-width: 24px;
+}
+.workbench .we-group .tab[data-pinned="true"] button + button {
+  opacity: 1;
+  position: relative;
+}
+.we-group .tab[data-pinned="true"] .dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+}
+.we-group .we-git {
+  font-size: 11px;
+  font-weight: 600;
+  margin-left: 3px;
+}
+.we-group .tab:has(.we-git) {
+  color: var(--positive);
+}
+.we-group[data-focused="false"] .tab.active {
+  border-color: transparent;
+}
+.we-actions {
+  position: absolute;
+  z-index: 6;
+  top: 36px;
+  right: 5px;
+  max-width: calc(100% - 10px);
+  background: var(--menu);
+  color: var(--fg);
+  border: 1px solid var(--edge);
+  padding: 4px;
+  box-shadow: 0 6px 20px var(--shadow);
+  border-radius: 7px;
+}
+.workbench .we-actions button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 5px 12px;
+  overflow-wrap: anywhere;
+}
+
+.editor-pane .divider:focus-visible {
+  background: var(--blue);
+  outline: none;
+}

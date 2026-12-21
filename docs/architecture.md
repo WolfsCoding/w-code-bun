@@ -10,7 +10,7 @@ The desktop and browser entry points share a web client and a Bun host. All runt
 | packages/host | Loopback HTTP, asset containment, SQLite and cancellable job registry |
 | packages/workspace | File access, content version checks, search, Git status, diffs, staging and local commits |
 | packages/agents | Argument validation, CLI processes, JSONL parsing and cancellation |
-| packages/editor | File buffers, text input, syntax, commands, search, undo and view state |
+| packages/editor | File buffers, text input, syntax, commands, search, undo and group state |
 | packages/extensions | Bundled contributions and validation of local prompt manifests |
 | scripts/web.ts | Local browser entry point without the desktop shell |
 
@@ -29,3 +29,11 @@ The workbench holds the current state in memory and serializes a snapshot per ro
 ## Boundaries for future work
 
 A remote web service would need authenticated users, workspace authorization, durable background jobs, event replay and conflict handling for concurrent clients. The local token is for one trusted browser or webview. Keep the host bound to loopback. A remote extension registry would also need distribution, signing and update policies. Local command manifests currently accept data only.
+
+## Editor
+
+The editor uses an accessible textarea over a syntax layer. It keeps UTF-16 offsets against LF text and preserves original line endings on undo. Each path has one shared text buffer. Each thread and group has its own view. The optional group state restores the layout from the workspace snapshot. The legacy tabs array remains the union of open files and active remains the focused path.
+
+The host can call `revealLine(line, column = 1, length = 0)` with one-based coordinates. The length selects a match in UTF-16 units. The find, replace and go-to-line commands target the active editor. Highlighting and completions use local lexical rules. Files above 400,000 UTF-16 units use plain text, and word wrap lays out all rows.
+
+After `bun run build:web`, run `bun scripts/editor-groups.ts` to test an isolated Orbit session with multiple groups, pinning, thread switching and reload. Set `WCB_EDITOR_SHOTS` to an output directory to capture the workbench, split view and tab actions.

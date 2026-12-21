@@ -18,22 +18,22 @@ import {
   Copy,
   X,
   FolderOpen,
-  PanelRight,
-  Save,
   Command,
   FilePlus2,
   Files,
   PanelLeft,
   SquarePen,
 } from "lucide-react";
-import { Editor, runEditorAction, closeFile, revealLine } from "../../packages/editor";
+import { EditorGroups } from "./editorGroups";
+import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/groups";
+import { runEditorAction, closeFile, revealLine } from "../../packages/editor";
 import { available, type Extension } from "../../packages/extensions";
 import type { Info, Thread, State, Repo } from "../../packages/protocol";
 import { initial, createThread, titleSeed, promptFor, language, nameOf, type Panel } from "./state";
 import { Chat } from "./chat";
 import { Sidebar } from "./threadbar/Sidebar";
 import { placement } from "./threadbar/model";
-import { Panels, FileIcon } from "./panels";
+import { Panels } from "./panels";
 import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
 import { ChangesDiff, type Review } from "./changes-diff";
 import { useExplorerActions } from "./explorer/useExplorerActions";
@@ -75,7 +75,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [revision, rev] = useState(0);
   const [status, activity] = useState<Record<string, string>>({});
   const [buffers, update] = useState<Record<string, BufferState>>(info.state?.recovery ?? {});
-  const [failed, readError] = useState("");
+  const [errors, readError] = useState<Record<string, string>>({});
   const [position, cursor] = useState("1:1");
   const [dialog, show] = useState<WorkbenchDialog | null>(null);
   const [notice, notify] = useState("");
@@ -96,7 +96,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const file = Object.hasOwn(buffers, active) ? buffers[active] : undefined;
   const dirty = (path: string) => buffers[path]?.text !== buffers[path]?.saved;
   const pending = useRef(new Set<string>());
-  const requestedLine = useRef<{ path: string; line: number } | null>(null);
+  const requestedLine = useRef<{ path: string; line: number; column?: number; length?: number } | null>(
+    null,
+  );
   const report = (e: unknown) => notify(e instanceof Error ? e.message : String(e));
   const change = (patch: Partial<State>) => set((s) => ({ ...s, ...patch }));
   const settings = useSettings(info, state, change, report);
@@ -164,6 +166,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     if (!fork) {
       Object.assign(next, freshThreadDefaults(t, preferences));
     }
+    if (fork || preferences.reuseTabs) {
+      next.editorGroups = source.editorGroups;
+      next.activeGroup = source.activeGroup;
+    }
     set((s) => ({ ...s, threads: [next, ...s.threads], current: next.id }));
     view("Threads");
   }
@@ -206,35 +212,44 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     }, 120);
     return () => clearTimeout(timer);
   }, [state, buffers]);
+  const visibleFiles = JSON.stringify([
+    ...new Set(
+      groupsOf(t)
+        .map((group) => group.active)
+        .filter(Boolean),
+    ),
+  ]);
   useEffect(() => {
-    readError("");
-    if (!active || (file && file.text !== file.saved)) return;
+    readError({});
     let alive = true;
-    call("read", active)
-      .then((data) => {
-        if (alive)
-          update((b) => {
-            const old = b[active];
-            return old && (old.version === data.version || old.text !== old.saved)
-              ? b
-              : { ...b, [active]: { ...data, saved: data.text } };
-          });
-      })
-      .catch((e) => {
-        if (alive) {
-          readError(e.message);
-          if (file) report(e);
-        }
-      });
+    for (const path of JSON.parse(visibleFiles) as string[]) {
+      if (dirty(path)) continue;
+      call("read", path)
+        .then((data) => {
+          if (alive)
+            update((b) => {
+              const old = Object.hasOwn(b, path) ? b[path] : undefined;
+              return old && (old.version === data.version || old.text !== old.saved)
+                ? b
+                : { ...b, [path]: { ...data, saved: data.text } };
+            });
+        })
+        .catch((e) => {
+          if (alive) {
+            readError((errors) => ({ ...errors, [path]: e.message }));
+            if (Object.hasOwn(buffers, path)) report(e);
+          }
+        });
+    }
     return () => {
       alive = false;
     };
-  }, [active, revision]);
+  }, [visibleFiles, revision]);
   useEffect(() => {
     const target = requestedLine.current;
     if (target && file && target.path === active) {
       requestedLine.current = null;
-      requestAnimationFrame(() => revealLine(target.line));
+      requestAnimationFrame(() => revealLine(target.line, target.column, target.length));
     }
   }, [active, !!file]);
   const explorer = useExplorerActions({
@@ -249,19 +264,25 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     release: closeFile,
     chat: () => view("Threads"),
   });
-  function open(path: string, line?: number) {
-    setReview(null);
-    explorer.reveal();
-    if (line && path === active && file) revealLine(line);
-    else requestedLine.current = line ? { path, line } : null;
-    patch((x) => ({
-      active: path,
-      preview: x.preview === path ? undefined : x.preview,
-      tabs: x.tabs.includes(path) ? x.tabs : [...x.tabs, path],
+  function dispatch(action: GroupAction) {
+    if (action.type === "open") setReview(null);
+    patch((thread) => ({
+      ...updateGroups(thread, action),
+      ...("path" in action && action.type !== "view" && action.path === thread.preview
+        ? { preview: undefined }
+        : {}),
     }));
   }
-  function closeTab(path: string, force = false) {
-    const shared = state.threads.some((x) => x.id !== t.id && x.tabs.includes(path));
+  function open(path: string, line?: number, column?: number, length?: number) {
+    explorer.reveal();
+    if (line && path === active && file) revealLine(line, column, length);
+    else requestedLine.current = line ? { path, line, column, length } : null;
+    dispatch({ type: "open", path });
+  }
+  function closeTab(path: string, group: string, force = false) {
+    const shared =
+      groupsOf(t).some((g) => g.id !== group && g.tabs.includes(path)) ||
+      state.threads.some((x) => x.id !== t.id && x.tabs.includes(path));
     if (dirty(path) && !force && !shared) {
       show({
         title: "Save changes to " + nameOf(path) + "?",
@@ -269,25 +290,20 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         cancelLabel: "Keep editing",
         confirmLabel: "Discard edits",
         destructive: true,
-        onConfirm: () => closeTab(path, true),
+        onConfirm: () => closeTab(path, group, true),
         secondary: [
           "Save and close",
           async () => {
             const b = buffers[path];
             await call("save", path, b.text, b.version);
-            closeTab(path, true);
+            closeTab(path, group, true);
             refresh();
           },
         ],
       });
       return;
     }
-    const tabs = t.tabs.filter((p) => p !== path);
-    patch({
-      tabs,
-      preview: t.preview === path ? undefined : t.preview,
-      active: path === active ? tabs.at(-1) || "" : active,
-    });
+    dispatch({ type: "close", id: group, path });
     if (!shared) {
       update((b) => {
         const next = { ...b };
@@ -297,9 +313,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       setTimeout(() => closeFile(path), 0);
     }
   }
-  function edit(text: string) {
-    if (t.preview === active) patch({ preview: undefined });
-    update((b) => ({ ...b, [active]: { ...b[active], text } }));
+  function edit(text: string, path = active) {
+    if (t.preview === path) patch({ preview: undefined });
+    update((b) => ({ ...b, [path]: { ...b[path], text } }));
   }
   async function save() {
     if (!file || !dirty(active)) return;
@@ -541,7 +557,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   confirmAction(!t.settled && preferences.confirmArchive, "Settle thread", () => {
                     patch(placement(t.settled ? "Active" : "Settled", Date.now()));
                     if (!t.settled) {
-                      const other = state.threads.find((x) => x.id !== t.id && !x.settled && !x.archivedAt);
+                      const other = state.threads.find(
+                        (x) => x.id !== t.id && !x.settled && !x.archivedAt,
+                      );
                       other ? select(other.id) : create();
                     }
                   }),
@@ -618,7 +636,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
-      if (settings.open || e.defaultPrevented || worktreesOpen || document.querySelector("dialog:modal")) return;
+      if (settings.open || e.defaultPrevented || worktreesOpen || document.querySelector("dialog:modal"))
+        return;
       if (terminal.closing || (!dialog && terminal.keys(e))) return;
       if (e.isComposing || (!e.ctrlKey && !e.metaKey)) return;
       const rawKey = e.key.toLowerCase();
@@ -636,7 +655,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         showWorktrees(true);
         return;
       }
-      if(e.shiftKey && rawKey==="h"){ e.preventDefault(); view("Search", true); return; }
+      if (e.shiftKey && rawKey === "h") {
+        e.preventDefault();
+        view("Search", true);
+        return;
+      }
       const key = chord(e);
       if (!key) return;
       const shortcuts: Record<CommandId, () => void> = {
@@ -740,84 +763,43 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         {panel === "Issues" && (
           <IssuesPage {...{ state, change, select, issue, selectIssue }} close={() => view("Threads")} />
         )}
-        <section
-          className="pane editor-pane fill"
-          style={panel === "Issues" ? { display: "none" } : undefined}
-        >
-          <nav className="row tabs">
-            <div className="row tab-strip fill">
-              {t.tabs.map((path) => (
-                <div
-                  key={path}
-                  data-preview={(path === t.preview && !dirty(path)) || undefined}
-                  className={"tab row " + (path === active && !review ? "active" : "")}
-                  onMouseDown={(e) => {
-                    if (e.button === 1) closeTab(path);
-                  }}
-                >
-                  <button onClick={() => open(path)} title={path}>
-                    <FileIcon path={path} />
-                    <span className="clip">{nameOf(path)}</span>
-                  </button>
-                  <button title={"Close " + nameOf(path)} onClick={() => closeTab(path)}>
-                    {dirty(path) ? <i className="dot" /> : <X />}
-                  </button>
-                </div>
-              ))}
-            </div>
-            {file && (
-              <button title="Save" disabled={!dirty(active)} onClick={save}>
-                <Save />
+        {panel !== "Issues" && (
+          <EditorGroups
+            review={
+              review && (
+                <ChangesDiff
+                  {...{ review, repo, revision, open, dirty }}
+                  close={() => setReview(null)}
+                />
+              )
+            }
+            thread={t}
+            {...{ state, repo, buffers, errors, dispatch, edit, save, cursor }}
+            close={closeTab}
+            togglePanel={() => rightPane(!right)}
+          >
+            <div className="welcome">
+              <img src="/mark.svg" alt="W Code" />
+              <strong>{info.name}</strong>
+              <button onClick={() => view("Explorer")}>
+                <Files />
+                Browse files<kbd>Ctrl Shift E</kbd>
               </button>
-            )}
-            <button title="Toggle side panel" onClick={() => rightPane(!right)}>
-              <PanelRight />
-            </button>
-          </nav>
-          <div className="fill editor-space">
-            {review && (
-              <ChangesDiff {...{ review, repo, revision, open, dirty }} close={() => setReview(null)} />
-            )}
-            {file ? (
-              <Editor
-                path={active}
-                value={file.text}
-                onChange={edit}
-                onSave={save}
-                onCursor={(line, col) => cursor(line + ":" + col)}
-                theme={state.theme}
-                fontSize={state.fontSize}
-                wordWrap={state.wordWrap}
-              />
-            ) : active ? (
-              <div className="welcome">
-                {failed || "Opening file…"}
-                {failed && <button onClick={() => closeTab(active)}>Close tab</button>}
-              </div>
-            ) : (
-              <div className="welcome">
-                <img src="/mark.svg" alt="W Code" />
-                <strong>{info.name}</strong>
-                <button onClick={() => view("Explorer")}>
-                  <Files />
-                  Browse files<kbd>{hint("explorer")}</kbd>
-                </button>
-                <button onClick={newFile}>
-                  <FilePlus2 />
-                  New file
-                </button>
-                <button onClick={commands}>
-                  <Command />
-                  Commands<kbd>{hint("palette")}</kbd>
-                </button>
-                <button onClick={() => view("Threads")}>
-                  <SquarePen />
-                  Ask an agent
-                </button>
-              </div>
-            )}
-          </div>
-        </section>
+              <button onClick={newFile}>
+                <FilePlus2 />
+                New file
+              </button>
+              <button onClick={commands}>
+                <Command />
+                Commands<kbd>Ctrl P</kbd>
+              </button>
+              <button onClick={() => view("Threads")}>
+                <SquarePen />
+                Ask an agent
+              </button>
+            </div>
+          </EditorGroups>
+        )}
         {right && panel !== "Issues" && (
           <>
             {divider(1)}
@@ -908,7 +890,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         <SettingsDialog
           controller={settings}
           {...{ info, state, detected }}
-          restore={(id) => patch(placement("Active",Date.now()), id)}
+          restore={(id) => patch(placement("Active", Date.now()), id)}
         />
       )}
       {notice && (

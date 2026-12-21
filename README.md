@@ -45,7 +45,13 @@ Replace previews edits and supports regular expression captures such as `$1`. Th
 | Ctrl+Shift+E / F / X | Explorer / search / extensions |
 | Ctrl+Shift+H | Replace in files |
 | Ctrl+S | Save |
-| Ctrl+G / F | Go to line / find in editor |
+| Ctrl+G / F / H | Go to line and optional column / find / replace in the editor |
+| Ctrl+\ | Split the editor to the right |
+| Ctrl+1 through Ctrl+9 | Focus an editor group |
+| Ctrl+Space | Suggest words from open files |
+| Ctrl+M | Toggle whether Tab indents or moves keyboard focus |
+
+Right-click a tab to pin it or use More Editor Actions to join split groups. Each thread remembers its groups, tabs, active file, selection and scroll position. Edits and undo history are shared across views of the same file. Undo history lasts until the last tab for the file closes or the app reloads.
 
 ## Extend the app
 

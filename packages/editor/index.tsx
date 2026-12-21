@@ -68,9 +68,16 @@ function read(input: HTMLTextAreaElement): Selection {
 }
 function EditorView(props: EditorProps) {
   const { path, value, viewId = "", active = true, fontSize, theme, wordWrap } = props;
-  const [buffer] = useState(() => buffers.get(path) ?? new TextBuffer(value));
+  const [buffer] = useState(() => {
+    let model = buffers.get(path);
+    if (!model) {
+      model = new TextBuffer(value);
+      buffers.set(path, model);
+    }
+    return model;
+  });
   const [initial] = useState(
-    () => buffer.views.get(viewId) ?? props.initialView ?? { ...caret(0), top: 0, left: 0 },
+    () => props.initialView ?? buffer.views.get(viewId) ?? { ...caret(0), top: 0, left: 0 },
   );
   const [text, setText] = useState(buffer.text);
   const [selection, setSelection] = useState<Selection>(initial);
@@ -145,7 +152,7 @@ function EditorView(props: EditorProps) {
 
   useLayoutEffect(() => {
     const node = input.current!;
-    buffers.set(path, buffer);
+    node.style.paddingBottom = Math.max(8, node.clientHeight - lineHeight) + "px";
     if (active) focus();
     select(initial, null);
     node.scrollTop = initial.top;
@@ -172,7 +179,17 @@ function EditorView(props: EditorProps) {
   useLayoutEffect(() => {
     if (value !== callback.current.value && value !== buffer.value)
       show(buffer.reload(value, read(input.current!)), false);
-    else if (text !== buffer.text) show(read(input.current!), false);
+    else if (text !== buffer.text) {
+      // A sibling group edited this buffer. Keep the passive viewport where the reader left it.
+      const node = input.current!;
+      const { scrollTop, scrollLeft } = node;
+      const previous = read(node);
+      node.value = buffer.text;
+      setText(buffer.text);
+      select(previous, null);
+      node.scrollTo(scrollLeft, scrollTop);
+      measure();
+    }
     callback.current = props;
   });
   useLayoutEffect(() => {
@@ -400,7 +417,11 @@ function EditorView(props: EditorProps) {
           lineHeight: lineHeight + "px",
           tabSize,
           "--we-gutter":
-            "calc(" + Math.max(3, String(starts.length).length) + "ch + " + (lineHeight + 26) + "px)",
+            "round(nearest, " +
+            Math.max(3, String(starts.length).length) +
+            "ch + " +
+            (lineHeight + 26) +
+            "px, 1px)",
           "--we-tab": tabSize + "ch",
         } as CSSProperties
       }
@@ -423,7 +444,7 @@ function EditorView(props: EditorProps) {
       <textarea
         ref={input}
         className="we-input"
-        style={{ paddingBottom: Math.max(8, viewport.height - lineHeight * 2) }}
+        style={{ paddingBottom: Math.max(8, viewport.height - lineHeight) }}
         aria-label={"Code editor, " + path}
         aria-description="Use Ctrl+M to toggle Tab focus navigation."
         aria-keyshortcuts="Control+S Control+F Control+G Control+M"
@@ -433,7 +454,10 @@ function EditorView(props: EditorProps) {
         autoComplete="off"
         wrap={wordWrap ? "soft" : "off"}
         defaultValue={text}
-        onBlur={() => suggest(null)}
+        onBlur={() => {
+          buffer.boundary();
+          suggest(null);
+        }}
         onPointerDown={() => suggest(null)}
         onScroll={measure}
         onSelect={sync}

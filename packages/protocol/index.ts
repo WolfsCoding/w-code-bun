@@ -26,6 +26,8 @@ export type Thread = {
   messages: Message[];
   tabs: string[];
   preview?: string;
+  editorGroups?: import("../editor/groups").EditorGroup[];
+  activeGroup?: string;
   active: string;
   draft: string;
 };
