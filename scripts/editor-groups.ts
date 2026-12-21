@@ -78,9 +78,9 @@ try {
   await page.mouse.up();
   const width = (await first.boundingBox())!.width;
   assert(width > (await second.boundingBox())!.width + 80);
-  await title("Add keyboard shortcuts").click();
+  await page.locator(".threadbar").getByText("Add keyboard shortcuts", {exact:true}).click();
   await first.waitFor({ state: "detached" });
-  await title("Improve project search").click();
+  await page.locator(".threadbar").getByText("Improve project search", {exact:true}).click();
   await second.waitFor();
   assert.deepEqual(await view(0), original);
   assert.deepEqual(await view(1), right);

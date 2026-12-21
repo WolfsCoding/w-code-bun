@@ -736,7 +736,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         {right && !pullsOpen && panel !== "Issues" && (
           <>
             {!fullChat && divider(1)}
-            <aside className="pane right" style={fullChat ? {flex:1} : { width: widths[1] }}>
+            <aside className={fullChat ? "pane right full-chat" : "pane right"} style={fullChat ? undefined : { width: widths[1] }}>
               {panel === "Threads" ? (
                 <Chat
                   key={t.id}
