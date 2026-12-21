@@ -1,0 +1,82 @@
+import { afterEach, beforeEach, test, expect } from "bun:test";
+import { rm } from "node:fs/promises";
+import { resolve } from "node:path";
+import { fixture } from "../../scripts/fixture";
+import { startHost, assetPath } from "./index";
+import { parseExtension } from "../extensions";
+import type { Info } from "../protocol";
+
+let project: Awaited<ReturnType<typeof fixture>>;
+let host: ReturnType<typeof startHost>;
+const assets = resolve(import.meta.dir, "../../examples/frontend");
+beforeEach(async () => {
+  project = await fixture();
+  host = startHost({
+    ...project,
+    assets,
+    run: async (input, emit) => {
+      emit({ type: "status", value: "working" });
+      if (input.prompt === "stop")
+        await new Promise<void>((r) =>
+          input.signal.addEventListener("abort", () => r(), { once: true }),
+        );
+      input.signal.throwIfAborted();
+      emit({ type: "text", value: input.prompt });
+    },
+  });
+});
+afterEach(async () => {
+  host.close();
+  await rm(project.profile, { recursive: true, force: true });
+});
+function api(name: string, args: unknown = [], target = host, extra: Record<string, string> = {}) {
+  return fetch(target.origin + "/api/" + name, {
+    method: "POST",
+    headers: {
+      origin: target.origin,
+      authorization: "Bearer " + new URL(target.url).hash.slice(1),
+      ...extra,
+    },
+    body: JSON.stringify(args),
+  });
+}
+test("rejects foreign requests, invalid credentials, inherited methods and asset escapes", async () => {
+  expect((await api("init", [], host, { origin: "http://other.invalid" })).status).toBe(403);
+  expect((await api("init", [], host, { origin: "null" })).status).toBe(403);
+  expect(
+    (await api("init", [], host, { origin: "null", "sec-fetch-site": "same-origin" })).ok,
+  ).toBeTrue();
+  expect((await api("init", [], host, { authorization: "wrong" })).status).toBe(403);
+  expect((await api("toString")).status).toBe(400);
+  expect(() => assetPath(assets, "../../package.json")).toThrow();
+  expect((await api("read", ["../state.sqlite"])).status).toBe(400);
+});
+test("custom frontend state is isolated on the same workspace", async () => {
+  const other = startHost({ ...project, assets, stateKey: JSON.stringify([project.root, assets]) });
+  try {
+    const info = (await (await api("init")).json()) as Info;
+    expect(info.state?.threads.length).toBe(5);
+    expect(((await (await api("init", [], other)).json()) as Info).state).toBeNull();
+    await api("persist", [{ ...info.state, theme: "light" }], other);
+    expect(((await (await api("init")).json()) as Info).state?.theme).toBe("dark");
+  } finally {
+    other.close();
+  }
+});
+test("runs separate threads, blocks duplicate turns and cancels one stream", async () => {
+  const job = { provider: "codex", access: "read-only", id: "a", prompt: "stop" };
+  const a = await api("run", job);
+  expect((await api("run", job)).status).toBe(400);
+  await expect((await api("run", { ...job, id: "b", prompt: "finished" })).text()).resolves.toContain(
+    '"type":"end"',
+  );
+  expect(await (await api("cancel", ["a"])).json()).toBeTrue();
+  expect(await a.text()).toContain("Stopped");
+});
+test("manifest accepts a prompt only and strips extraneous keys", async () => {
+  const sample = await Bun.file(resolve(assets, "../explain.json")).json();
+  const ext = parseExtension(JSON.stringify({ ...sample, exec: "never run" }));
+  expect(ext.id).toBe("local.explain");
+  expect(ext).not.toHaveProperty("exec");
+  expect(() => parseExtension('{"kind":"script"}')).toThrow();
+});

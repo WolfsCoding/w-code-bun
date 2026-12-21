@@ -1,0 +1,127 @@
+import { chromium, type Browser } from "playwright";
+import { join, resolve } from "node:path";
+import { rm } from "node:fs/promises";
+import { fixture } from "./fixture";
+import { startHost } from "../packages/host";
+import { createServer } from "node:net";
+
+const { profile, root, database } = await fixture();
+const native = process.argv.includes("--native");
+const bin = resolve("build/dev-win-x64/WCodeBun-dev/bin");
+let app: ReturnType<typeof Bun.spawn> | undefined;
+let browser: Browser | undefined;
+let host: ReturnType<typeof startHost> | undefined;
+try {
+  if (native) {
+    const socket = createServer();
+    await new Promise<void>((r) => socket.listen(0, "127.0.0.1", () => r()));
+    const { port } = socket.address() as { port: number };
+    socket.close();
+    app = Bun.spawn([join(bin, "launcher.exe")], {
+      cwd: bin,
+      env: {
+        ...process.env,
+        WCB_VERIFY: "1",
+        WCB_FOLDER: root,
+        WCB_PROFILE: profile,
+        WEBVIEW2_USER_DATA_FOLDER: join(profile, "webview"),
+        WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: "--remote-debugging-port=" + port,
+      },
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    const endpoint = "http://127.0.0.1:" + port;
+    for (let i = 0; i < 80; i++) {
+      if (
+        await fetch(endpoint + "/json/version").then(
+          (r) => r.ok,
+          () => false,
+        )
+      )
+        break;
+      if (app.exitCode !== null) throw Error("Electrobun exited with " + app.exitCode);
+      await Bun.sleep(125);
+    }
+    browser = await chromium.connectOverCDP(endpoint, { timeout: 6000 });
+  } else {
+    host = startHost({ root, database, assets: resolve("dist") });
+    browser = await chromium.launch();
+  }
+  const context = browser.contexts()[0] || (await browser.newContext());
+  const page = native
+    ? (context.pages()[0] ?? (await context.waitForEvent("page", { timeout: 6000 })))
+    : await context.newPage();
+  page.setDefaultTimeout(7500);
+  page.on("pageerror", (e) => console.error(e.message));
+  page.on("console", (m) => {
+    if (m.type() === "error") console.error(m.text().split("#")[0]);
+  });
+  await page.setViewportSize({ width: 1550, height: 824 });
+  if (!native) await page.goto(host!.url);
+  await page
+    .locator(".view-line")
+    .first()
+    .waitFor({ timeout: 4000 })
+    .catch(async (e) => {
+      console.log(await page.locator("body").innerText());
+      throw e;
+    });
+  await page.keyboard.press("Control+g");
+  await page.locator(".quick-input-widget input.input").pressSequentially("14:15");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(350);
+  const screenshot = async (name: string) =>
+    page.screenshot({ path: "docs/" + name + ".png", animations: "disabled", timeout: 6000 });
+  await screenshot(native ? "desktop" : "workbench");
+  if (native) {
+    await page.locator(".view-line").first().click();
+    await page.keyboard.press("Control+Home");
+    const before = await Bun.file(join(root, "src/search.ts")).text();
+    await page.keyboard.insertText("// save test");
+    await page.locator(".dot").waitFor();
+    await page.keyboard.press("Control+s");
+    await page.locator(".dot").waitFor({ state: "detached" });
+    if (!(await Bun.file(join(root, "src/search.ts")).text()).startsWith("// save test"))
+      throw Error("Native save did not reach disk");
+    for (let i = 0; i < 5; i++) await page.keyboard.press("Control+z");
+    await page.keyboard.press("Control+s");
+    await page.locator(".dot").waitFor({ state: "detached" });
+    if ((await Bun.file(join(root, "src/search.ts")).text()) !== before)
+      throw Error("Undo failed to restore the fixture");
+    await page.keyboard.press("Control+g");
+    await page.locator(".quick-input-widget input.input").pressSequentially("14:15");
+    await page.keyboard.press("Enter");
+  }
+  await page.getByTitle("Extensions", { exact: true }).click();
+  await page.getByText("Install", { exact: true }).nth(1).click();
+  await page.getByText("Uninstall", { exact: true }).waitFor();
+  if (native) await screenshot("extensions");
+  await page.getByTitle("Explorer", { exact: true }).click();
+  await page.getByText("src", { exact: true }).click();
+  await page.locator(".panel-body").getByText("project.ts").click();
+  await page.locator(".view-lines").getByText("interface", { exact: true }).first().waitFor();
+  if (native) await screenshot("explorer");
+  console.log(
+    "Verified",
+    native ? "Electrobun WebView2" : "Chromium",
+    "editor, store and file explorer",
+  );
+  if (native)
+    await page
+      .locator("[data-window-action=close]")
+      .click({ timeout: 1500 })
+      .catch(() => {});
+} finally {
+  await browser?.close().catch(() => {});
+  host?.close();
+  if (app) {
+    await Promise.race([app.exited, Bun.sleep(1800)]);
+    if (app.exitCode === null) Bun.spawnSync(["taskkill.exe", "/PID", String(app.pid), "/T", "/F"]);
+  }
+  if (native) await Bun.sleep(1200);
+  await rm(profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 300 }).catch(() =>
+    console.warn("Temporary profile still locked", profile),
+  );
+}

@@ -1,0 +1,94 @@
+import { BrowserWindow } from "electrobun/main/browser-window";
+import { openFileDialog, showMessageBox, quit } from "electrobun/main/utils";
+import { join, dirname, resolve } from "node:path";
+import { homedir } from "node:os";
+import { mkdirSync, realpathSync } from "node:fs";
+import { startHost, assetPath } from "../../packages/host";
+
+const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");
+mkdirSync(profile, { recursive: true, mode: 0o700 });
+const bundled = join(dirname(process.execPath), "../Resources/app/web");
+const windows = process.platform === "win32" ? await import("./windows") : null;
+windows?.setAppIdentity();
+const views = new Map<string, BrowserWindow>();
+
+// A separate loopback origin and fresh capability for each window.
+function openWindow(folder: string, assets = bundled) {
+  const root = realpathSync(folder);
+  const key = JSON.stringify([root, assets]);
+  const existing = views.get(key);
+  if (existing) {
+    existing.activate();
+    return;
+  }
+  const chrome = !!windows && assets === bundled;
+  const host = startHost({
+    root,
+    assets,
+    stateKey: assets === bundled ? root : key,
+    windows: chrome,
+    database: join(profile, "state.sqlite"),
+    async open(target) {
+      if (target === "builtin") {
+        openWindow(root);
+        return true;
+      }
+      const [path] = await openFileDialog({
+        startingFolder: root,
+        canChooseFiles: false,
+        canChooseDirectory: true,
+        allowsMultipleSelection: false,
+      });
+      if (!path) return false;
+      if (target === "workspace") {
+        openWindow(path);
+        return true;
+      }
+      // Adapted from DesktopCustomFrontend.openDirectory in T3 Code.
+      const dir = realpathSync(path);
+      assetPath(dir, "index.html");
+      const { response } = await showMessageBox({
+        type: "warning",
+        title: "Custom frontend",
+        message: "Trust this frontend with your project?",
+        detail:
+          dir +
+          "\nIt can read and write files and run local coding agents. Only open a build you trust.",
+        buttons: ["Cancel", "Trust and open"],
+        defaultId: 0,
+        cancelId: 0,
+      });
+      if (response !== 1) return false;
+      openWindow(root, dir);
+      return true;
+    },
+  });
+  const win = new BrowserWindow({
+    title: "W Code Bun",
+    titleBarStyle: chrome ? "hiddenInset" : "default",
+    hidden: process.env.WCB_VERIFY === "1",
+    renderer: "native",
+    frame: { width: 1500, height: 900 },
+    sandbox: true,
+    navigationRules: JSON.stringify(["^*", host.origin + "/*"]),
+    url: host.url,
+  });
+  views.set(key, win);
+  if (chrome) windows?.installWindowControls(win, host.origin, join(bundled, "code.ico"));
+  win.on("close", () => {
+    views.delete(key);
+    host.close();
+  });
+}
+const folder =
+  process.env.WCB_FOLDER ||
+  (
+    await openFileDialog({
+      startingFolder: homedir(),
+      canChooseFiles: false,
+      canChooseDirectory: true,
+      allowsMultipleSelection: false,
+    })
+  )[0];
+if (folder) openWindow(resolve(folder));
+else quit(0);

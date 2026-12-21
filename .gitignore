@@ -1,0 +1,8 @@
+node_modules/
+.hutch/
+build/
+artifacts/
+dist/
+*.log
+.env*
+.local/

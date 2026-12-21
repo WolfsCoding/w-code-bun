@@ -1,0 +1,9 @@
+{
+  "id": "explain",
+  "kind": "Agent",
+  "name": "Explain a file",
+  "version": "1.0.0",
+  "description": "Trace the data flow and summarize the important decisions in an open file.",
+  "command": "Explain active file",
+  "prompt": "Explain this file to a new contributor. Trace a typical input through the code and identify one edge case."
+}

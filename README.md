@@ -1,0 +1,57 @@
+# W Code Bun
+
+A local coding workbench built with Bun, Electrobun, React and Monaco. Each project opens in its own window. Each conversation keeps its open tabs, draft and provider session.
+
+![W Code Bun in the native Windows WebView2 window](docs/desktop.png)
+
+## Run
+
+Use Bun and Git. The first Electrobun build downloads the pinned Hutch toolchain and projects its SDK into `.hutch`. The desktop build was tested with Bun 1.4.3, Electrobun 2.0.8 and WebView2 on Windows x64.
+
+```powershell
+bun install --frozen-lockfile
+bun run start
+```
+
+Pass a folder to edit another project, for example `bun run start "C:\code\orbit"`. You can also choose a folder from the project name in the title bar. Launching the compiled app directly opens a folder picker. `bun run build` puts a Windows development build in `build/dev-win-x64/WCodeBun-dev`. Keep its `bin` and `Resources` directories together.
+
+For browser development, `bun run web` starts the same workbench with a loopback-only host and separate storage. Open the private URL printed in your terminal. Anyone who obtains that URL can control the project. Use one browser tab per project. This mode is for local use.
+
+## Work with agents
+
+Install and sign in to the Codex or Claude Code CLI, then launch the app with the executable on PATH. The editor works without either provider. Settings reports executable discovery only. Your provider determines which models and reasoning levels you can use. Sending prompts uses your provider account and may incur costs.
+
+- Pick a provider, model and reasoning level in the composer. Enter sends and Shift+Enter inserts a newline. The paperclip includes the active editor contents, including unsaved edits.
+- New threads begin read-only. Choose **Workspace write** to permit edits. Claude uses a restricted file-tool list. Codex uses its workspace sandbox. Use trusted projects and review diffs, since provider CLIs control enforcement and all threads share the working tree.
+- The two-arrow button asks both providers in parallel with read-only access. It requires both CLIs. From a write-enabled thread it creates two read-only children. Use the thread list to compare their responses.
+- Fork to branch the conversation. The new session receives up to 24,000 characters of earlier conversation. **Copy reply into parent draft** brings a child response back for review before you send it.
+- Stop cancels the running provider process. Pin, rename, settle or restore a thread from its actions menu.
+
+History, settings, extensions and unsaved recovery buffers are stored in SQLite under `~/.w-code-bun`. These files contain plaintext project data. Saves check for conflicting disk changes. Recovery is debounced, so save important edits before quitting. Files must be UTF-8 text up to 1 MiB. Search returns at most 200 results and skips common dependency and build folders. It does not interpret .gitignore.
+
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+P | Commands |
+| Ctrl+N | New thread |
+| Ctrl+B | Toggle thread list |
+| Ctrl+Shift+E / F / X | Explorer / search / extensions |
+| Ctrl+S | Save |
+| Ctrl+G / F | Go to line / find in editor |
+
+## Extend the app
+
+Open **Extensions** in the right rail to install, run and uninstall the five bundled extensions. To add your own agent command, use **Import JSON** and choose [the example manifest](examples/explain.json). Imported commands put a prompt into the composer. Inspect it before sending. The store is local, with no executable third-party plugins or remote marketplace.
+
+Under **Settings**, choose **Open custom frontend** and select [examples/frontend](examples/frontend). The desktop host checks the built folder, asks for trust and opens it in a separate window. Custom frontends have workspace and agent access. Their saved UI state is separate. Only grant access to trusted builds.
+
+[Architecture and protocol](docs/architecture.md) · [Screenshot comparison](docs/verification.md) · [Sources and notices](NOTICE.md)
+
+## Verify
+
+```powershell
+bunx --bun playwright install chromium
+bun run verify
+bun run screenshots
+```
+
+Verification type-checks the code, runs the test suite, builds the desktop app and exercises the workbench with two local provider simulators. The Windows screenshot script starts a disposable project and captures browser and native views. It requires WebView2. No live model calls are made by these scripts.
