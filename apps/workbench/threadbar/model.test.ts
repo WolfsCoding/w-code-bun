@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createThread } from "../state";
-import { inverse, placement, projectRows, reorder, snoozeOptions } from "./model";
+import { finishRun, inverse, placement, projectRows, reorder, snoozeOptions } from "./model";
 
 const thread = (n: number) => ({
   ...createThread("codex"),
@@ -80,6 +80,45 @@ test("case insensitive project, draft, status, model and message search", () => 
     expect(projectRows(threads, "orbit", {}, {}, query, 200).get("Active")).toHaveLength(1);
   }
   expect(projectRows(threads, "orbit", {}, {}, "missing", 200).get("Active")).toHaveLength(0);
+});
+test("the terminal flag distinguishes a provider saying Stopped from user and legacy stops", () => {
+  const error = { role: "error", text: "Stopped" } as const;
+  const failed = finishRun({
+    ...thread(1),
+    unread: false,
+    messages: [{ ...error, stoppedByUser: false }],
+  });
+  const stopped = finishRun({
+    ...thread(2),
+    unread: true,
+    messages: [{ ...error, text: "Cancelled", stoppedByUser: true }],
+  });
+  const legacy = { ...thread(3), unread: true, messages: [error] };
+  expect([failed.unread, stopped.unread, finishRun(legacy).unread]).toEqual([true, false, false]);
+  const rows = projectRows([failed, stopped, legacy], "orbit", {}, {}, "", 100);
+  expect(rows.get("Active")!.map((row) => row.label)).toEqual(["", "", "Failed"]);
+});
+test("only the latest terminal result counts, and live work and read actions mask the badge", () => {
+  const failure = { role: "error", text: "Provider unavailable", turnId: "a" } as const;
+  const failed = finishRun({ ...thread(1), unread: false, messages: [failure] });
+  const label = (item: typeof failed, status = "") =>
+    projectRows([item], "orbit", { 1: status }, { folders: true }, "", 100).get("Active")![0].label;
+  expect(label(failed)).toBe("Failed");
+  expect(label(failed, "Starting")).toBe("Setting up");
+  expect(label(failed, "Working")).toBe("Working");
+  expect(label({ ...failed, unread: false })).toBe("");
+  const next = { role: "user", text: "Retry", turnId: "b" } as const;
+  const reply = {
+    role: "assistant" as const,
+    text: "Recovered",
+    turnId: "b",
+    steps: [{ id: "test", name: "Command", status: "failed" as const }],
+  };
+  const retry = { ...failed, unread: false, messages: [failure, next, reply] };
+  expect(label(finishRun(retry))).toBe("");
+  expect(label(finishRun({ ...retry, messages: [failure, next, { ...reply, finishedAt: 50 }] }))).toBe(
+    "Done",
+  );
 });
 test("snooze options are future times, even on a Sunday evening", () => {
   const date = new Date(2026, 11, 20, 19);

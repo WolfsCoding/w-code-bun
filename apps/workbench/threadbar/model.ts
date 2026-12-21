@@ -1,5 +1,6 @@
 // Placement follows wc-threads/src/inbox.ts and navigation.ts. See licenses/code-oss.txt.
 import type { State, Thread } from "../../../packages/protocol";
+import { isUserStop } from "../chat/work";
 
 export const sections = ["Pinned", "Active", "Working", "Snoozed", "Settled", "Archived"] as const;
 export type Section = (typeof sections)[number];
@@ -31,6 +32,15 @@ export function linkedPull(thread: Thread & { pullRequests?: { number: number }[
   return thread.pullRequests?.[0];
 }
 
+// W compares the latest run's completion with the last visit, even on the open thread.
+// Only reconcile at the transition to idle so a later visit or Mark as Read sticks.
+export function finishRun(thread: Thread) {
+  const last = thread.messages.at(-1);
+  if (!last || last.role === "user" || (last.role === "assistant" && !last.finishedAt)) return thread;
+  const unread = last.role !== "error" || !isUserStop(last);
+  return thread.unread === unread ? thread : { ...thread, unread };
+}
+
 function activityLabel(thread: Thread, status: string) {
   if (/approval/i.test(status)) return "Approval";
   if (/awaiting input|needs input|user input/i.test(status)) return "Input";
@@ -40,7 +50,9 @@ function activityLabel(thread: Thread, status: string) {
   if (status) return "Working";
   if (thread.snoozedUntil) return "Woke";
   if (!thread.unread) return "";
-  return thread.messages.at(-1)?.role === "error" ? "Failed" : "Done";
+  const last = thread.messages.at(-1);
+  if (last?.role === "error") return isUserStop(last) ? "" : "Failed";
+  return "Done";
 }
 
 function describe(thread: Thread, status: string, separateWorking: boolean, now: number) {

@@ -12,11 +12,45 @@ import { fixture } from "./fixture";
 
 const project = await fixture();
 const finish = Promise.withResolvers<void>();
+const fail = Promise.withResolvers<void>();
+const retry = Promise.withResolvers<void>();
+const commandPrompt = "Read notes and ask before running tests";
+const retryPrompt = "Run the checks again";
+const stopPrompt = "Keep checking until I stop";
+const maskedPrompt = "Report a provider error that looks like a stop";
+const assertion = "Fixture assertion failed";
 const host = startHost({
   ...project,
   assets: resolve("dist"),
-  run: async (_input, emit) => {
+  run: async ({ prompt, signal }, emit) => {
     emit({ type: "status", value: "running" });
+    const command = { id: "test", name: "Command", detail: "bun test" };
+    if (prompt.endsWith(commandPrompt)) {
+      emit({
+        type: "tool",
+        value: { id: "read", name: "Read", detail: "notes.md", status: "completed" },
+      });
+      emit({ type: "tool", value: { ...command, status: "failed", exitCode: 1, output: assertion } });
+      await fail.promise;
+      throw Error(assertion);
+    }
+    if (prompt.endsWith(maskedPrompt)) {
+      emit({ type: "text", value: "Checking the provider." });
+      throw Error("Stopped");
+    }
+    if (prompt.endsWith(stopPrompt)) {
+      emit({ type: "tool", value: { ...command, status: "running" } });
+      if (!signal.aborted)
+        await new Promise<void>((done) =>
+          signal.addEventListener("abort", () => done(), { once: true }),
+        );
+      return;
+    }
+    if (prompt.endsWith(retryPrompt)) {
+      await retry.promise;
+      emit({ type: "text", value: "All checks passed." });
+      return;
+    }
     await finish.promise;
     emit({ type: "text", value: "All keyboard tests passed." });
   },
@@ -339,13 +373,78 @@ try {
   await pullRow.waitFor({ state: "detached" });
   await bar.waitFor();
   await shot("issues");
+
+  scenario = "reference";
+  await page.setViewportSize({ width: 1550, height: 1440 });
+  await restart();
+  const input = page.getByLabel("Message agent");
+  const send = async (prompt: string) => {
+    await input.fill(prompt);
+    await input.press("Enter");
+  };
+  const badge = (label: string) => bar.locator(`.current .tb-time[data-status="${label}"]`);
+  const timestamp = bar.locator(".current .tb-time:not([data-status])");
+  await send(commandPrompt);
+  await page.locator(".chat-tool-group > summary").filter({ hasText: "Thinking" }).click();
+  const failedTool = page.locator(".chat-step > summary").filter({ hasText: "Exit 1" });
+  await failedTool.waitFor();
+  await badge("Working").waitFor();
+  await shot("failed-tool-waiting");
+  const savedFailure = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      response
+        .request()
+        .postDataJSON()[0]
+        .threads.some(
+          (t: State["threads"][number]) => t.unread && t.messages.at(-1)?.text === assertion,
+        ),
+  );
+  fail.resolve();
+  await page.locator(".chat-error.failed").getByText(assertion, { exact: true }).waitFor();
+  await failedTool.click();
+  await page.locator(".chat-step pre").filter({ hasText: assertion }).waitFor();
+  await badge("Failed").waitFor();
+  await shot("single-failed-detail");
+  assert((await savedFailure).ok());
+  scenario = "saved";
+  await restart();
+  await badge("Failed").waitFor();
+  const activeRow = bar.locator(".current .tb-open");
+  await activeRow.click({ button: "right" });
+  await option("Mark as Read").click();
+  await timestamp.waitFor();
+  await bar.getByRole("button", { name: "Undo", exact: true }).click();
+  await badge("Failed").waitFor();
+  await page.mouse.move(600, 150);
+  await send(retryPrompt);
+  await badge("Working").waitFor();
+  await shot("retry-working");
+  retry.resolve();
+  await badge("Done").waitFor();
+  await shot("retry-done");
+  await activeRow.click();
+  await page.mouse.move(600, 150);
+  await timestamp.waitFor();
+  await send(maskedPrompt);
+  await page.locator(".chat-error.failed").getByText("Stopped", { exact: true }).waitFor();
+  await badge("Failed").waitFor();
+  await shot("provider-stopped");
+  await send(stopPrompt);
+  await badge("Working").waitFor();
+  await page.getByTitle("Stop agent", { exact: true }).click();
+  await page.getByText("Stopped by user", { exact: true }).waitFor();
+  await timestamp.waitFor();
+  await shot("user-stopped");
   assert.deepEqual(errors, []);
   console.log(
-    "Threadbar passed: W Midnight, empty, search, focus, multi-select, undo, snooze, live status, rename, drag, persistence, project folders, shortcuts, navigation settings, narrow and desktop PR to Issues navigation.",
+    "Threadbar passed: W Midnight, empty, search, focus, multi-select, undo, snooze, live status, rename, drag, persistence, project folders, shortcuts, navigation settings, narrow and desktop PR to Issues navigation, provider failure, retry and user stop.",
   );
 } finally {
   finish.resolve();
+  fail.resolve();
+  retry.resolve();
   await browser.close();
-  host.close();
-  await rm(project.profile, { recursive: true, force: true });
+  await host.close();
+  await rm(project.profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 300 });
 }

@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type Dispatch,
@@ -20,6 +21,7 @@ import type { Info, State, Thread } from "../../../packages/protocol";
 import { ConfirmDialog } from "../dialogs";
 import { Menu, type MenuItem, type MenuState } from "./Menu";
 import {
+  finishRun,
   inverse,
   linkedPull,
   placement,
@@ -68,6 +70,17 @@ export function Sidebar({
   openIssues,
 }: Props) {
   const { threads, current, threadbar: local = {} } = state;
+  const previousStatus = useRef(status);
+  useLayoutEffect(() => {
+    const previous = previousStatus.current;
+    previousStatus.current = status;
+    const finished = Object.keys(status).filter((id) => !status[id] && previous[id] !== status[id]);
+    if (!finished.length) return;
+    update((s) => ({
+      ...s,
+      threads: s.threads.map((t) => (finished.includes(t.id) ? finishRun(t) : t)),
+    }));
+  }, [status, update]);
   const {
     projectOrder = "updated_at",
     projectGrouping = true,
