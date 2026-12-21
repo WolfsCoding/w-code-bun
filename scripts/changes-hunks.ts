@@ -988,7 +988,7 @@ try {
     await preview.locator('[data-preview-line][data-modified-line="1"]').waitFor();
     assert.equal(await scroller.evaluate((el) => el.scrollTop), 0);
     await goTo.press("Escape");
-    await checkPosition("cancel-go-to");
+    await checkPosition("cancel-go-to", 54);
     await page.keyboard.press("Control+g");
     await jump("120:11", "120:11");
     await page.getByTitle("Go to Line/Column (Ctrl+G)").click();
