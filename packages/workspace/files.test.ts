@@ -14,7 +14,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(sandbox, { recursive: true, force: true }));
 
-test("file listing applies the Explorer ignore rules and uses forward slashes", async () => {
+test("file listing applies Git's ignore rules and uses forward slashes", async () => {
   expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(0);
   await ws.save(".gitignore", "*.local.ts\ncache/\n", null);
   await ws.save("README.md", "", null);
@@ -22,7 +22,6 @@ test("file listing applies the Explorer ignore rules and uses forward slashes", 
   await ws.save("src/config.local.ts", "", null);
   await ws.save("cache/a.txt", "", null);
   await ws.save("node_modules/pad/index.js", "", null);
-  await ws.save("dist/out.js", "", null);
   await ws.save("docs/[x]/notes.md", "", null);
   expect((await ws.files()).paths.sort()).toEqual([
     ".gitignore",
@@ -30,6 +29,31 @@ test("file listing applies the Explorer ignore rules and uses forward slashes", 
     "docs/[x]/notes.md",
     "src/utils/strings.ts",
   ]);
+});
+
+test("file listing hides W Code's default excludes, not build folders the Explorer dims", async () => {
+  expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(0);
+  await ws.save(".gitignore", "dist/\n", null);
+  for (const folder of ["build", "coverage", "dist", "out", "target"])
+    await ws.save("app/" + folder + "/kept.ts", "", null);
+  for (const path of [
+    "node_modules/a.js",
+    "bower_components/a.js",
+    ".svn/a",
+    "Thumbs.db",
+    "x.code-search",
+  ])
+    await ws.save("app/" + path, "", null);
+  expect((await ws.files()).paths.sort()).toEqual([
+    ".gitignore",
+    "app/build/kept.ts",
+    "app/coverage/kept.ts",
+    "app/out/kept.ts",
+    "app/target/kept.ts",
+  ]);
+  const dimmed = (await ws.explore("app")).filter((e) => e.ignored).map((e) => e.name);
+  expect(dimmed).toEqual(["build", "coverage", "dist", "node_modules", "out", "target"]);
+  expect((await ws.findPaths("kept")).entries).toBeEmpty();
 });
 
 test("file listing keeps every ignore rule when the project holds a submodule or nested repository", async () => {

@@ -13,6 +13,10 @@ const generated = new Set([
   "coverage",
   "target",
 ]);
+// W Code's default files.exclude and search.exclude. The .git folder is never listed.
+const searchExcluded =
+  /^(node_modules|bower_components|\.svn|\.hg|\.jj|\.DS_Store|Thumbs\.db|.*\.code-search)$/;
+
 export async function explorerEntries(root: string, entries: Entry[]): Promise<ExplorerEntry[]> {
   const ignored = await checkIgnoredPaths(
     root,
@@ -69,7 +73,7 @@ export async function listFiles(root: string, list: (path: string) => Promise<En
       entries.map((e) => e.path),
     );
     for (const entry of entries) {
-      if (ignored.has(entry.path) || (entry.directory && generated.has(entry.name))) continue;
+      if (ignored.has(entry.path) || searchExcluded.test(entry.name)) continue;
       if (entry.directory) queue.push(entry.path);
       else if (paths.length === limit) return { paths, truncated: true };
       else paths.push(entry.path);
