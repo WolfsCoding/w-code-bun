@@ -567,6 +567,23 @@
 .patch-code:not(.split) .patch-row:focus {
   outline: none;
 }
+.changes-preview:focus,
+.patch-single .patch-code:focus {
+  outline: none;
+}
+.patch-code:focus .patch-row[data-current-edit] .patch-line:last-child .patch-text::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  top: var(--caret-y, 0);
+  left: var(--caret-x, 0);
+  height: 18px;
+  width: 2px;
+  background: var(--fg);
+}
+.patch-code:focus .patch-row[data-current-edit] .patch-text.pan::after {
+  transform: translateX(var(--patch-offset, 0px));
+}
 [data-theme="midnight"] .patch-code .patch-row:focus-within,
 [data-theme="midnight"] .patch-code:not(:has(.patch-row:focus-within)) .patch-row[data-current-edit] {
   --patch-insert: #344039;

@@ -912,6 +912,18 @@ try {
     const split = mode === "Split";
     const initial = split ? 455 : 473;
     await assertReveal(45, initial, 337);
+    const modified = preview.locator(".patch-code");
+    assert(await modified.evaluate((el) => el === document.activeElement));
+    for (const [key, expected] of [
+      ["ArrowRight", "45:2"],
+      ["ArrowDown", "46:2"],
+      ["ArrowUp", "45:2"],
+      ["End", "45:28"],
+      ["Home", "45:1"],
+    ]) {
+      await page.keyboard.press(key);
+      assert.equal(await footerPosition(), expected);
+    }
     await scroller.evaluate((el) => (el.scrollTop += 1350));
     const checkPosition = async (step: string, shift = 0) => {
       const marker = scroller.locator(".patch-row").filter({ hasText: "item110" });
@@ -928,10 +940,16 @@ try {
     };
     await checkPosition("manual");
     assert.equal(await footerPosition(), "45:1");
-    await stage.nth(2).click();
+    // The preview owns navigation only when its text has focus. Hunk
+    // controls must still receive their own keyboard activation.
+    await stage.nth(2).focus();
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await footerPosition(), "45:1");
+    await page.keyboard.press("Enter");
     await stage.nth(2).waitFor({ state: "detached" });
     await stage.nth(1).waitFor();
     await checkPosition("stage-last");
+    assert(await modified.evaluate((el) => el === document.activeElement));
     assert.equal(await footerPosition(), "121:1");
     assert.equal(git("show", ":" + otherFile), lastOnly);
     assert.equal(await otherDisk.text(), changed);
