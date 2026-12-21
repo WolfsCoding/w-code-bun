@@ -210,12 +210,14 @@ export type Methods = IssueMethods & {
     path: string | null,
     target: "before" | "after",
   ) => string[];
+  forgetPendingRestore: (thread: string, turn: string, path: string) => boolean;
   restoreCheckpoint: (
     thread: string,
     turn: string,
     path: string | null,
     target: "before" | "after",
     expected?: string[],
+    expectedPending?: string[],
   ) => boolean;
   connect: (
     action: import("../connect/types").ConnectAction,

@@ -232,6 +232,7 @@ export function TurnReview({
   const current = turns?.find((t) => t.id === id);
   const file = files?.find((f) => f.path === path);
   const remaining = files?.filter((f) => !f.restored) ?? [];
+  const interrupted = remaining.filter((f) => f.pendingRestore);
   const restored = files?.filter((f) => f.restored) ?? [];
   const batchLabel = restored.length ? "Restore remaining files" : "Restore all files";
   const alreadyMatches = !!file && matched === file;
@@ -308,6 +309,20 @@ export function TurnReview({
     },
     [thread, id, path],
   );
+  function forgetAttempt() {
+    ask({
+      title: "Forget interrupted restore?",
+      description: "Keep " + path + " as it is. This attempt will no longer be eligible for Undo.",
+      confirmLabel: "Forget attempt",
+      destructive: true,
+      onConfirm: async () => {
+        await call("forgetPendingRestore", thread, id, path);
+        changes(await call("turnChanges", thread, id));
+        setError("");
+        setNotice("Forgot the interrupted restore. No files changed.");
+      },
+    });
+  }
   async function restore(all: boolean, undo: boolean) {
     if (!files || !file) return;
     const selected = all ? (undo ? restored : remaining) : [file];
@@ -330,6 +345,7 @@ export function TurnReview({
       return;
     }
     const pending = new Set(writes);
+    const attempts = selected.filter((f) => f.pendingRestore).map((f) => f.path);
     if (selected.filter((f) => pending.has(f.path)).length !== writes.length) {
       setError("The restore history changed. Reopen Turn history to review it again.");
       return;
@@ -347,7 +363,11 @@ export function TurnReview({
       .map(
         (f) =>
           (!pending.has(f.path)
-            ? "Already matches, skip "
+            ? f.pendingRestore
+              ? "Already matches, include in Undo "
+              : undo
+                ? "Already matches, clear Undo for "
+                : "Already matches, skip "
             : f[target] === null
               ? "Remove "
               : f[undo ? "before" : "after"] === null
@@ -363,14 +383,20 @@ export function TurnReview({
         "Return file contents to the state " +
         target +
         " this turn." +
-        " Later edits block this action. Conversation history stays unchanged.\n\n" +
+        " Later edits block this action. Conversation history stays unchanged." +
+        (attempts.some((name) => !pending.has(name))
+          ? " If you reverted a file yourself, cancel and forget its interrupted restore first."
+          : "") +
+        "\n\n" +
         list,
       confirmLabel: writes.length ? label : "Update history",
       destructive: writes.length > 0,
       onConfirm: async () => {
-        const conflict = selected.find((f) => pending.has(f.path) && dirty(f.path));
+        const conflict = selected.find(
+          (f) => (pending.has(f.path) || f.pendingRestore || undo) && dirty(f.path),
+        );
         if (conflict) throw Error("Save or discard unsaved changes in " + conflict.path + " first.");
-        await call("restoreCheckpoint", thread, id, all ? null : path, target, writes);
+        await call("restoreCheckpoint", thread, id, all ? null : path, target, writes, attempts);
         const rows = await call("turnChanges", thread, id);
         changes(rows);
         setNotice(
@@ -425,12 +451,21 @@ export function TurnReview({
                   }}
                 >
                   {files!.map((f) => (
-                    <option key={f.path}>{f.path}</option>
+                    <option key={f.path} value={f.path}>
+                      {f.path}
+                      {f.pendingRestore ? " (interrupted restore)" : ""}
+                    </option>
                   ))}
                 </select>
                 <button disabled={dirty(path)} onClick={() => restore(false, !!file.restored)}>
                   <RotateCcw />
-                  {file.restored ? "Undo restore" : alreadyMatches ? "Check again" : "Restore file"}
+                  {file.restored
+                    ? "Undo restore"
+                    : file.pendingRestore
+                      ? "Resume restore"
+                      : alreadyMatches
+                        ? "Check again"
+                        : "Restore file"}
                 </button>
                 {files && files.length > 1 && canRestoreBatch && (
                   <button
@@ -449,7 +484,20 @@ export function TurnReview({
                   </button>
                 )}
               </div>
-              {(dirty(path) || alreadyMatches || (file.before === null && !file.restored) || notice) && (
+              {interrupted.length > 0 && (
+                <div className="row review-actions" role="status">
+                  <span className="fill">
+                    {file.pendingRestore
+                      ? "Restore was interrupted. If you reverted this file yourself, forget the attempt to keep it out of Undo."
+                      : "An interrupted restore needs review. Select a marked file to resume or forget it."}
+                  </span>
+                  {file.pendingRestore && <button onClick={forgetAttempt}>Forget attempt</button>}
+                </div>
+              )}
+              {(dirty(path) ||
+                alreadyMatches ||
+                (file.before === null && !file.restored && !file.pendingRestore) ||
+                notice) && (
                 <p role="status">
                   {notice ||
                     (dirty(path)

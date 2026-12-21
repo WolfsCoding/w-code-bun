@@ -183,6 +183,10 @@ export function startHost(options: HostOptions) {
       validateCheckout();
       return journal.previewCheckpoint(...args);
     },
+    async forgetPendingRestore(...args) {
+      validateCheckout();
+      return journal.forgetPendingRestore(...args);
+    },
     async restoreCheckpoint(...args) {
       validateCheckout();
       return journal.restoreCheckpoint(...args);

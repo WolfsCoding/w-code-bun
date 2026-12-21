@@ -441,14 +441,28 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     previewCheckpoint(thread: string, id: string, path: string | null, target: "before" | "after") {
       return plan(thread, id, path, target).writes;
     },
+    forgetPendingRestore(thread: string, id: string, path: string) {
+      if (active.size) throw Error("Wait for active turns to finish before changing restore history.");
+      // Only clear the unfinished attempt. Never touch the file or a completed Undo record.
+      if (typeof path !== "string" || !clearIntent.run(scope, thread, id, path).changes)
+        throw Error("No matching interrupted restore");
+      return true;
+    },
     restoreCheckpoint(
       thread: string,
       id: string,
       path: string | null,
       target: "before" | "after",
       expected?: string[],
+      expectedPending?: string[],
     ) {
       const { rows, writes, remaining, apply } = plan(thread, id, path, target);
+      if (
+        expectedPending !== undefined &&
+        JSON.stringify(expectedPending) !==
+          JSON.stringify(rows.filter((r) => r.pendingRestore).map((r) => r.path))
+      )
+        throw Error("The restore history changed. Cancel and review the restore again.");
       if (expected !== undefined && JSON.stringify(expected) !== JSON.stringify(writes))
         throw Error("The files to update changed. Cancel and review the restore again.");
       // Commit intent before publishing. Retrying after a crash can reclaim our

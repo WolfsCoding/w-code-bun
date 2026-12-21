@@ -230,6 +230,29 @@ test("Undo all leaves independently reverted, recreated and removed files alone"
   expect((await workspace.read("external.txt")).text).toBe("back");
   expect(await Bun.file(join(project.root, "already-gone.ts")).exists()).toBeFalse();
 });
+test("forgetting an interrupted restore excludes an independent revert from Undo and invalidates stale confirmations", async () => {
+  const path = "src/project.ts";
+  const log = history(db, project.root, workspace);
+  const after = await workspace.read(path);
+  const turn = log.start({ ...job, access: "workspace-write" });
+  turn.finish({ type: "end", value: "" }, "completed", "Recorded files", [
+    { path, before: "previous", after: after.text, version: after.version },
+  ]);
+  db.run("INSERT INTO restoreIntents VALUES(?,?,?,?)", [project.root, job.id, "turn-1", path]);
+  await Bun.write(join(project.root, path), "previous");
+  expect(() => log.forgetPendingRestore("other", "turn-1", path)).toThrow("No matching");
+  expect(() => log.restoreCheckpoint(job.id, "turn-1", null, "before", [], [])).toThrow(
+    "history changed",
+  );
+  expect(log.forgetPendingRestore(job.id, "turn-1", path)).toBeTrue();
+  expect(() => log.forgetPendingRestore(job.id, "turn-1", path)).toThrow("No matching");
+  expect(() => log.restoreCheckpoint(job.id, "turn-1", null, "before", [], [path])).toThrow(
+    "history changed",
+  );
+  expect(log.restoreCheckpoint(job.id, "turn-1", null, "before", [], [])).toBeTrue();
+  expect(() => log.restoreCheckpoint(job.id, "turn-1", null, "after")).toThrow("No matching restore");
+  expect((await workspace.read(path)).text).toBe("previous");
+});
 test("retries a partially written checkpoint and undo after reopening without rewriting completed files", async () => {
   const file = join(project.root, "src/project.ts");
   const pending = join(project.root, "src/search.ts");

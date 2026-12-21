@@ -33,7 +33,9 @@ Install and sign in to the Codex or Claude Code CLI, then launch the app with th
 
 Use **Turn history** in Commands or **Review turn** on a completed reply to inspect activity and compare recorded files. Stop retains a review of tracked and unignored text edits within [snapshot limits](docs/architecture.md). A reload reconnects to an active job while its host is still running.
 
-Choose **Restore file** or **Restore all files** to review which files will be replaced, recreated or removed. After restoring one file, **Restore remaining files** skips the files you already restored, even if you have edited them since. The host checks the recorded contents against disk before applying changes. Files that already match are listed as skipped. Undo remains available after reopening and leaves independently reverted files untouched. This restores recorded text only. Conversation and provider sessions stay unchanged.
+Choose **Restore file** or **Restore all files** to review which files will be replaced, recreated or removed. After restoring one file, **Restore remaining files** skips the files you already restored, even if you have edited them since. The host checks each file against disk before applying changes. Undo remains available after reopening. If a later edit blocks **Undo all restores**, you can still undo unchanged files individually. Restore covers recorded text only. Conversation and provider sessions stay unchanged.
+
+If a restore was interrupted, select a marked file in **Turn history**. Choose **Resume restore** to finish it. If the file already matches, **Update history** includes it in Undo without writing to disk. If you reverted it yourself, choose **Forget attempt** to keep it out of Undo. Files that already matched before the restore began are skipped automatically.
 
 History, checkpoints, settings, extensions and unsaved recovery buffers are stored in SQLite under `~/.w-code-bun`. These files contain plaintext project data. If a save conflicts, compare the editor text with the current disk version before choosing which to keep. Search Commands for **Open unsaved file** to find buffers across threads. Recovery is debounced, so save important edits before quitting. Files must be UTF-8 text up to 1 MiB.
 
@@ -43,20 +45,20 @@ Replace previews edits and supports regular expression captures such as `$1`. Cl
 
 For files with unsaved edits, Replace updates the editor buffer. Use Undo in each affected file to reverse the replacement, or save to write it to disk. If the text changes while you review a preview, check the new matches and try again. For clean files, Replace checks the disk version and writes directly. A late save failure can leave earlier writes on disk. A mixed replacement tries to roll those writes back if their versions still match.
 
-| Shortcut | Action |
-| --- | --- |
-| Ctrl+P | Commands |
-| Ctrl+N | New thread |
-| Ctrl+B | Toggle thread list |
-| Ctrl+Shift+E / F / X | Explorer / search / extensions |
-| Ctrl+Shift+H | Replace in files |
-| Ctrl+S | Save |
-| Ctrl+G / F / H | Go to line and optional column / find / replace in the editor |
-| Ctrl+\ | Split the editor to the right |
-| Ctrl+1 through Ctrl+9 | Focus an editor group |
-| Ctrl+Space | Suggest completions from open files |
-| Ctrl+K then Ctrl+I / F8 | Type information / next diagnostic in a TS or JS editor |
-| Ctrl+M | Toggle whether Tab indents or moves keyboard focus |
+| Shortcut                | Action                                                        |
+| ----------------------- | ------------------------------------------------------------- |
+| Ctrl+P                  | Commands                                                      |
+| Ctrl+N                  | New thread                                                    |
+| Ctrl+B                  | Toggle thread list                                            |
+| Ctrl+Shift+E / F / X    | Explorer / search / extensions                                |
+| Ctrl+Shift+H            | Replace in files                                              |
+| Ctrl+S                  | Save                                                          |
+| Ctrl+G / F / H          | Go to line and optional column / find / replace in the editor |
+| Ctrl+\                  | Split the editor to the right                                 |
+| Ctrl+1 through Ctrl+9   | Focus an editor group                                         |
+| Ctrl+Space              | Suggest completions from open files                           |
+| Ctrl+K then Ctrl+I / F8 | Type information / next diagnostic in a TS or JS editor       |
+| Ctrl+M                  | Toggle whether Tab indents or moves keyboard focus            |
 
 Select text in the editor, open Find or Replace and press **Alt+L** to limit matches to that selection. Press **Alt+P** in Replace to preserve case, or **Alt+R** to toggle regular expressions. Regex replacements accept numbered and named captures and the case directives `\u`, `\l`, `\U` and `\L`. The status bar shows the indentation detected when you opened the file. It stays fixed as you edit.
 

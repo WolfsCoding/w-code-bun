@@ -1,4 +1,5 @@
 import { chromium } from "playwright";
+import { Database } from "bun:sqlite";
 import { rm, mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
@@ -246,6 +247,51 @@ try {
   await page.getByText("Undid restore for 4 recorded files").waitFor();
   assert.equal(await Bun.file(created).text(), "export const active = true;\r\n");
   assert.equal(await Bun.file(shared).text(), rewrite("oldValue"));
+  assert.equal((await Bun.file(shared).stat()).mtimeMs, existing.mtimeMs);
+  // Simulate a crash after a write and an independent revert of a second
+  // planned file. The two identical disk states require different Undo choices.
+  await title("Close history").click();
+  const db = new Database(project.database);
+  try {
+    assert.equal(
+      db.run(
+        "INSERT INTO restoreIntents SELECT scope,thread,id,path FROM turnChanges WHERE path IN ('src/third.ts','src/utility.ts')",
+      ).changes,
+      2,
+    );
+  } finally {
+    db.close();
+  }
+  await rm(created);
+  await page.reload();
+  await page.getByLabel("Message agent").waitFor();
+  await page.keyboard.press("Control+p");
+  await page.getByRole("combobox").fill("Turn history");
+  await page.keyboard.press("Enter");
+  await page.getByText(/An interrupted restore needs review/).waitFor();
+  assert.equal(await filePicker.locator("option").filter({ hasText: "interrupted restore" }).count(), 2);
+  await filePicker.selectOption("src/third.ts");
+  await page.getByText(/Restore was interrupted/).waitFor();
+  await capture("interrupted-restore");
+  await click("Restore all files");
+  await confirm.getByText(/Already matches, include in Undo src\/third.ts/).waitFor();
+  await confirm.getByText(/Already matches, include in Undo src\/utility.ts/).waitFor();
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await click("Forget attempt");
+  await confirm.getByRole("button", { name: "Forget attempt" }).click();
+  await page.getByText(/Forgot the interrupted restore/).waitFor();
+  await filePicker.selectOption("src/utility.ts");
+  await click("Resume restore");
+  await confirm.getByText(/Already matches, include in Undo src\/utility.ts/).waitFor();
+  await capture("resume-history");
+  await confirm.getByRole("button", { name: "Update history" }).click();
+  await page.getByText("No files changed.", { exact: true }).waitFor();
+  assert.equal(await Bun.file(created).exists(), false);
+  await click("Undo all restores");
+  assert.ok(!(await confirm.innerText()).includes("src/third.ts"));
+  await confirm.getByRole("button", { name: "Undo all restores" }).click();
+  await page.getByText("Undid restore for 1 recorded file").waitFor();
+  assert.equal(await Bun.file(created).text(), "export const active = true;\r\n");
   assert.equal((await Bun.file(shared).stat()).mtimeMs, existing.mtimeMs);
   await filePicker.selectOption("src/utility.ts");
   await click("Restore file");
