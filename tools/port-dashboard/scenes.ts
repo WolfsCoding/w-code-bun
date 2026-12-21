@@ -6,10 +6,53 @@ type Comparison = {
   log: string;
   reference: string;
   referenceLabel: string;
-  region?: "activity" | "transcript" | "editor";
+  region?: "activity" | "transcript" | "editor" | "group";
   widget?: "find" | "replace";
 };
 export const comparisons: Comparison[] = [
+  ...[
+    ["running", "Running"],
+    ["expanded", "Expanded"],
+    ["first-pair", "First pair"],
+    ["second-read", "Second read"],
+    ["last", "Last tool"],
+    ["answer", "Answer"],
+    ["finished", "Finished"],
+    ["output", "Output"],
+    ["closed", "Closed"],
+  ].map(([name, title]) => ({
+    region: "group" as const,
+    title,
+    file: `chat-demo/${name}.png`,
+    label: "Grouped tools · " + title + " (simulated)",
+    log: "group-" + name,
+    reference: `grouped/${name}.png`,
+    referenceLabel: "Grouped tools · " + title,
+  })),
+  ...["native-hunks", "changes-hunks"].map((folder) => ({
+    region: "editor" as const,
+    title: folder === "native-hunks" ? "Delete · WebView2" : "Delete · Chromium",
+    file: folder + "/whole-lines.png",
+    label: "Git · whole-line deletions",
+    log: folder + "-whole-lines",
+    reference: "git/whole-lines.png",
+    referenceLabel: "Git · whole-line deletions",
+  })),
+  ...[
+    ["auto-900", "Auto · 900 stacked"],
+    ["auto-901", "Auto · 901 split"],
+    ["split-660", "Split · 660"],
+    ["stacked-1200", "Stacked · 1200"],
+    ["opened-wide", "Open wide · 1200"],
+    ["split-narrow", "Narrow split · 660"],
+  ].map(([name, title]) => ({
+    title,
+    file: "native-hunks/" + name + ".png",
+    log: "",
+    label: "Git · " + title + " (visual only)",
+    reference: "responsive/" + name + ".png",
+    referenceLabel: "Git · " + title + " (visual only)",
+  })),
   {
     title: "Standard",
     file: "workbench.png",
@@ -140,6 +183,22 @@ export const comparisons: Comparison[] = [
 ];
 
 const labels: Record<string, string> = {
+  "native-hunks/whole-lines-split.png": "Git · split whole-line changes at 1550 px (unscored)",
+  "review/interrupted-restore.png": "Interrupted restore",
+  "review/resume-history.png": "Resume restore from Turn history",
+  "native-pending/interrupted-restore.png": "Interrupted restore",
+  "native-pending/pending-batch.png": "Pending restore across files",
+  "native-pending/forget-attempt.png": "Forget attempt and keep an independent revert",
+  "native-pending/resume-history.png": "Resume restore from Turn history",
+  "native-pending/undo-after-reload.png": "Undo resumed changes after reload",
+  "native-group-find/cold-find.png": "Find after switching to an unloaded file",
+  "native-group-find/closed-f3.png": "F3 with Find closed",
+  "native-group-find/split-find.png": "Independent Find in split editors",
+  "editor-groups/split-find.png": "Independent Find in split editors",
+  "chat-demo/pending.png": "Pending tool activity",
+  "chat-demo/failed-wait.png": "Waiting after a tool failure",
+  "chat-demo/failed.png": "Failed tool activity",
+  "chat-demo/failed-replay.png": "Failed activity after reload (unscored)",
   "desktop.png": "Desktop",
   "connect-demo/approval.png": "Local W Connect approval",
   "issues/detail.png": "GitHub issue detail (fixture)",

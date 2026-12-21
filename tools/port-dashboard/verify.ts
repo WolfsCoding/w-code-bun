@@ -279,7 +279,9 @@ try {
         assert(!l.state?.endsWith(".png"));
       }
       assert.equal(native + chromium + references, expected.length);
-      const split = report.evidence.join(" ").match(/(\d+) native, (\d+) Chromium and (\d+) references/);
+      const split = report.evidence
+        .join(" ")
+        .match(/(\d+) (?:native|WebView2), (\d+) Chromium and (\d+) references/);
       if (split) assert.deepEqual([native, chromium, references], split.slice(1).map(Number));
       console.log(
         `Matched ${indexed.size} PNGs, checksums and timestamps. ${expected.length} selections include ${native} native, ${chromium} Chromium and ${references} references.`,
@@ -307,14 +309,14 @@ try {
       if (url?.endsWith("/docs/composer.png")) assert.match(label!, /^Replica .* · Conversation draft$/);
     }
   }
-  const widths = [1360, 1101, 768, 728, 390, 320];
+  const widths = [1360, 1101, 901, 900, 768, 728, 390, 320];
   for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
     assert(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
       `Overflow at ${width}px`,
     );
-    if (width === 1360 || width === 390)
+    if (!Bun.argv.includes("--no-screenshots") && (width === 1360 || width === 390))
       await page.screenshot({
         path: join(output, width === 390 ? "mobile.png" : "desktop.png"),
         fullPage: true,
@@ -344,6 +346,37 @@ try {
   const findLog = join(root, "native-find.log");
   const findData = existsSync(findLog) ? readFileSync(findLog) : null;
   const findRows = findData?.toString(findData[0] === 255 ? "utf16le" : "utf8").split("\n") ?? [];
+  const responsive = join(root, "responsive.jsonl");
+  const layouts: { shot: string; width: number; split: boolean }[] = existsSync(responsive)
+    ? readFileSync(responsive, "utf8")
+        .trim()
+        .split(/\r?\n/)
+        .map((line) => JSON.parse(line))
+    : [];
+  if (layouts.length) {
+    for (const engine of ["native-hunks", "changes-hunks"]) {
+      const data = readFileSync(join(root, engine + ".log"));
+      const samples = data
+        .toString(data[0] === 255 ? "utf16le" : "utf8")
+        .trim()
+        .split(/\r?\n/)
+        .filter((line) => line.startsWith('{"shot"'))
+        .map((line) => JSON.parse(line));
+      assert.deepEqual(samples, layouts, engine + " responsive results");
+      assert(!pairs.some((p) => p.log === engine + "-whole-lines-split.log"));
+    }
+    assert.equal(new Set(layouts.map((row) => row.shot)).size, layouts.length);
+    assert.equal(layouts.find((row) => row.shot === "auto-900")?.split, false);
+    assert.equal(layouts.find((row) => row.shot === "auto-901")?.split, true);
+    console.log("Matched " + layouts.length + " responsive records across both engines.");
+  }
+  const dimensions = await slides.evaluateAll((images) =>
+    images.map((img) => [
+      (img as HTMLImageElement).naturalWidth,
+      (img as HTMLImageElement).naturalHeight,
+    ]),
+  );
+  let visuals = 0;
   for (const scene of comparisons) {
     const mapping = pairs.find((p) => p.file === scene.file && p.kind === "reference");
     const i = captures.findIndex((url) => url.endsWith("/" + manager.commit + "/" + scene.file));
@@ -353,6 +386,7 @@ try {
       assert.equal(mapping.log, scene.log + ".log");
     }
     if (i < 0 || j < 0) continue;
+    if (mapping) assert.deepEqual(dimensions[i], dimensions[j], scene.file);
     await page.selectOption("#index", String(i));
     assert.equal(await active.getAttribute("src"), captures[i]);
     await page.click("#compare");
@@ -361,6 +395,17 @@ try {
     await page.click("#compare");
     assert.equal(await active.getAttribute("src"), captures[i]);
     paired++;
+    if (scene.reference.startsWith("responsive/")) {
+      const sample = layouts.find((row) => scene.file.endsWith("/" + row.shot + ".png"));
+      assert(sample && !mapping, scene.file);
+      assert.equal(dimensions[i][0], dimensions[j][0] + 1);
+      assert.equal(dimensions[i][1], dimensions[j][1]);
+      const control = page.locator(`.visual [data-slide="${i}"]`);
+      assert.equal(await control.locator("b").innerText(), sample.split ? "Split" : "Stacked");
+      assert((await control.innerText()).includes(String(sample.width)));
+      assert.equal(await page.locator(`.comparison [data-slide="${i}"]`).count(), 0);
+      visuals++;
+    }
     if (pairs.length && !mapping) continue;
     const log = join(port, "shots", "manager", manager.commit, scene.log + ".log");
     if (!existsSync(log)) continue;
@@ -393,10 +438,15 @@ try {
     }
     if (scene.region) {
       const expected =
-        scene.region === "activity" ? region("activity")[2] + " px" : region(scene.region)[3] + "%";
+        scene.region === "activity" || scene.region === "group"
+          ? region(scene.region)[2] + " px"
+          : region(scene.region)[3] + "%";
       assert.equal(await bar.locator("strong").innerText(), expected);
       const extra = scene.region !== "editor" ? "conversation" : (scene.widget ?? "panel");
-      assert.equal(await bar.locator("span").last().innerText(), region(extra)[3] + "%");
+      assert.equal(
+        await bar.locator("span").last().innerText(),
+        scene.region === "group" ? region("transcript")[2] + " px" : region(extra)[3] + "%",
+      );
     }
     const pixels = await active.evaluate(
       (img) => (img as HTMLImageElement).naturalWidth * (img as HTMLImageElement).naturalHeight,
@@ -408,6 +458,13 @@ try {
     measured++;
   }
   assert.equal(await page.locator(".comparison button").count(), measured);
+  for (const link of await page.locator(".examples button").all()) {
+    const index = Number(await link.getAttribute("data-slide"));
+    await page.selectOption("#index", String(index));
+    await link.click();
+    assert.equal(await active.getAttribute("src"), captures[index]);
+  }
+  assert.equal(visuals, captures.filter((url) => url.includes("/reference/responsive/")).length);
   const replays = pairs.filter((p) => p.kind === "replay");
   if (pairs.length) {
     assert.equal(measured + replays.length, pairs.length);
@@ -455,13 +512,18 @@ try {
   assert.equal(await page.inputValue("#index"), "0");
   for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
-    assert(
-      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
-      `Snapshot overflow at ${width}px`,
-    );
+    for (const view of await page.locator("[data-view]").all()) {
+      await view.click();
+      assert.equal(await view.getAttribute("aria-pressed"), "true");
+      assert.equal(await page.locator("[data-panel]:visible").count(), 1);
+      assert(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+        `Snapshot overflow at ${width}px`,
+      );
+    }
   }
   console.log(
-    `Verified ${captures.length} gallery entries, ${paired} paired scenes, ${measured} measurements and wrapping.`,
+    `Verified ${captures.length} gallery entries, ${paired} paired scenes, ${measured} measurements, ${visuals} responsive pairs and wrapping.`,
   );
   assert.deepEqual(errors, []);
   console.log(

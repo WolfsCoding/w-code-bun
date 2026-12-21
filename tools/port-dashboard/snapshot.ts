@@ -85,7 +85,39 @@ function readPairs(row: Row) {
     return { ...pair, index, target, log: pair.log.slice(0, -4) };
   });
 }
-const mapped = integrated ? readPairs(manager) : [];
+// T3 inlines PNGs in the thread. Keep the local milestone complete and include
+// the comparison pairs and supporting examples in the smaller thread copy.
+const threadCopy = Bun.argv.includes("--thread");
+const examples = [
+  "native-group-find/cold-find.png",
+  "native-group-find/closed-f3.png",
+  "native-group-find/split-find.png",
+  "editor-groups/split-find.png",
+  "native-pending/interrupted-restore.png",
+  "native-pending/pending-batch.png",
+  "native-pending/forget-attempt.png",
+  "native-pending/resume-history.png",
+  "native-pending/undo-after-reload.png",
+];
+function threadSelection(row: Row) {
+  const keep = new Set(readPairs(row).flatMap((pair) => [pair.index, pair.target]));
+  const files = [
+    ...examples,
+    "native-hunks/whole-lines-split.png",
+    "reference/git/changes.png",
+    ...comparisons.flatMap((scene) => [scene.file, "reference/" + scene.reference]),
+  ];
+  row.screenshots.forEach((url, i) => {
+    if (files.some((file) => url.endsWith("/" + file))) keep.add(i);
+  });
+  return {
+    ...row,
+    screenshots: row.screenshots.filter((_, i) => keep.has(i)),
+    captions: row.captions.filter((_, i) => keep.has(i)),
+  };
+}
+const selection = integrated && threadCopy ? threadSelection(manager) : manager;
+const mapped = integrated && selection ? readPairs(selection) : [];
 const replays = mapped.filter((pair) => pair.kind === "replay");
 function selectedScenes(row: Row) {
   return comparisons.flatMap((scene) => {
@@ -105,6 +137,7 @@ function gallery(row: Row) {
     .filter((scene) => scene.referenceIndex >= 0)
     .map((scene) => [scene.index, scene.referenceIndex]);
   const initial =
+    scenes.find((s) => s.log === "group-expanded" && s.referenceIndex >= 0)?.index ??
     scenes.find((s) => s.log === "partial-expanded" && s.referenceIndex >= 0)?.index ??
     pairs.at(-1)?.[0] ??
     0;
@@ -122,7 +155,7 @@ function gallery(row: Row) {
     })
     .join("");
   return `<section class="gallery">
-    <header><h3>${escape(batch)}</h3><small>${row.captions.filter((c) => c.startsWith(batch)).length} replica · ${row.captions.filter((c) => c.startsWith("Live W Code")).length} live W Code</small></header>
+    <header><h3>${escape(batch)}${threadCopy ? " · highlights" : ""}</h3><small>${row.captions.filter((c) => c.startsWith(batch)).length} replica · ${row.captions.filter((c) => c.startsWith("Live W Code")).length} live W Code</small></header>
     <div class="controls"><button aria-label="Previous capture" id="prev">←</button><select id="index" aria-label="Select capture">${options}</select><button aria-label="Next capture" id="next">→</button></div>
     <div id="slides">${slides}</div>
     <small id="caption"></small>
@@ -135,6 +168,10 @@ function gallery(row: Row) {
   const pairs=${JSON.stringify(pairs)};
   const replays=${JSON.stringify(replays.map((pair) => [pair.index, pair.target]))};
   let current=0, replica=-1, target=-1, returning=-1;
+  function panel(name){
+    document.querySelectorAll("[data-panel]").forEach(p=>p.hidden=p.dataset.panel!==name);
+    document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===name)));
+  }
   function show(n){
     current=(n+slides.length)%slides.length;
     slides.forEach((img,i)=>img.hidden=i!==current);
@@ -153,7 +190,12 @@ function gallery(row: Row) {
       compare.textContent=replay?"Show original replica":"Back to replay";
     }
     returning=-1;
-    document.querySelectorAll("[data-slide]").forEach(b=>b.setAttribute("aria-pressed",String(Number(b.dataset.slide)===current)));
+    document.querySelectorAll("[data-slide]").forEach(b=>{
+      const active=Number(b.dataset.slide)===(live?target:current);
+      b.setAttribute("aria-pressed",String(active));
+      const owner=b.closest("[data-panel]");
+      if(active && owner) panel(owner.dataset.panel);
+    });
     document.getElementById("position").textContent=(live?"Live W Code":"${escape(revision!)}")+" · "+(current+1)+" / "+slides.length;
   }
   picker.onchange=()=>show(picker.selectedIndex);
@@ -164,6 +206,8 @@ function gallery(row: Row) {
     show(target);
   };
   document.addEventListener("click",event=>{
+    const view=event.target.closest("[data-view]");
+    if(view) panel(view.dataset.view);
     const button=event.target.closest("[data-slide]");
     if(button) show(Number(button.dataset.slide));
   });
@@ -205,7 +249,7 @@ function orbitComparison(row: Row, root: string) {
     )
     .join("");
   function table(
-    region: "activity" | "editor" | "transcript",
+    region: "activity" | "editor" | "transcript" | "group",
     heading: string,
     metric: string,
     secondary: string,
@@ -215,9 +259,12 @@ function orbitComparison(row: Row, root: string) {
       .filter((scene) => scene.region === region && Boolean(scene.widget) === widgets)
       .map((scene) => {
         const area = measurement(scene.data, region);
-        const primary = region === "activity" ? area.count + " px" : area.percent;
-        const column = region !== "editor" ? "conversation" : (scene.widget ?? "panel");
-        const extra = column ? measurement(scene.data, column).percent : "—";
+        const primary = region === "activity" || region === "group" ? area.count + " px" : area.percent;
+        const extra =
+          region === "group"
+            ? measurement(scene.data, "transcript").count + " px"
+            : measurement(scene.data, region !== "editor" ? "conversation" : (scene.widget ?? "panel"))
+                .percent;
         return `<button data-slide="${scene.index}"><span>${escape(scene.title)}</span><strong>${primary}</strong><span>${extra}</span><b>${scene.viewport.percent}</b></button>`;
       })
       .join("");
@@ -246,27 +293,87 @@ function orbitComparison(row: Row, root: string) {
         : "";
     })
     .filter(Boolean);
-  const note = row.evidence.find((line) => /RGB channel/i.test(line)) || "";
-  const threshold = note.match(/>\s*(\d+)\s*max RGB/i)?.[1];
-  const fixture =
-    logText(root, "aligned.log").includes("CLI resume with fixture session") &&
-    row.evidence.some((line) => /synthetic CLI/i.test(line) && /no model requests/i.test(line))
-      ? "<p>The aligned scenes used a synthetic local CLI with session resume. No live model calls.</p>"
-      : "";
+  const threshold = row.evidence.join(" ").match(/(?:RGB tolerance\s+|>\s*)(\d+)/i)?.[1];
+  function links(files: string[]) {
+    return files
+      .map((file) => {
+        const index = row.screenshots.findIndex((url) => url.endsWith("/" + file));
+        return index < 0
+          ? ""
+          : `<button data-slide="${index}">${escape(row.captions[index].replace(batch + " · ", ""))}</button>`;
+      })
+      .join("");
+  }
+  const responsive = logText(root, "responsive.jsonl")
+    .trim()
+    .split(/\r?\n/)
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as { shot: string; width: number; split: boolean });
+  const visual = scenes
+    .filter((scene) => scene.reference.startsWith("responsive/"))
+    .map((scene) => {
+      const check = responsive.find((test) => scene.file.endsWith("/" + test.shot + ".png"));
+      if (!check) throw Error("No layout record for " + scene.file);
+      return `<button data-slide="${scene.index}"><span>${escape(scene.title)}</span><b>${check.split ? "Split" : "Stacked"}</b></button>`;
+    })
+    .join("");
+  const group = table("group", "Grouped tools · 482 × 250 at (1010, 448)", "Group", "Text");
+  const activity = table("activity", "Tool activity · 482 × 211 at (1010, 408)", "Activity", "Panel");
+  const find = table("editor", "Find and Replace · line one position", "Editor", "Widget", true);
+  const git = table("editor", "Git diff · 663 × 710 editor", "Editor", "Panel");
+  const chat = workbench
+    .filter((scene) => ["split", "wide"].includes(scene.log))
+    .map((scene) => scene.title + " " + measurement(scene.data, "chat").percent)
+    .join(" · ");
+  const restore = links(examples);
+  const views = [
+    {
+      name: "Tools",
+      content: group + activity,
+      note: group
+        ? "The Text column counts differing pixels across the 482 × 680 transcript. The Group column covers only the tool rows."
+        : "",
+    },
+    {
+      name: "Find & restore",
+      content:
+        find +
+        (restore
+          ? `<div class="examples"><h4>Find and interrupted restore · replica</h4>${restore}</div>`
+          : ""),
+      note: logText(root, "native-pending.log").includes("Explicit Forget")
+        ? "Forget excluded the independent revert. Resume and Undo after reload affected only README.md."
+        : "",
+    },
+    {
+      name: "Git layouts",
+      content:
+        git +
+        (visual
+          ? `<div class="examples visual"><h4>Matched editor widths · visual only</h4>${visual}</div>`
+          : ""),
+      note: visual
+        ? `Wrap measures whole-line additions in the punctuation fixture. Delete measures whole-line removals. All ${responsive.length} layout checks matched across both engines. W Code’s viewport was one pixel narrower for the six visual pairs. Both split deletion attempts were excluded (1550 vs. 2200 px).`
+        : "",
+    },
+    {
+      name: "Workbench & chat",
+      content:
+        table("transcript", "Older turns · 482 × 680 transcript", "Region", "Panel") +
+        (buttons
+          ? `<div class="comparison"><h4>Workbench · 1550 × 824 viewport</h4>${buttons}${chat ? `<p>Chat region · ${escape(chat)}</p>` : ""}</div>`
+          : ""),
+      note: mapped.some((pair) => pair.other.endsWith("/expanded-no-scroll.png"))
+        ? "Natural expansion compares both transcripts at scrollTop 2. At top compares both at 0."
+        : "",
+    },
+  ].filter((view) => view.content);
   return `<section><h3>Pixels differing from live W Code</h3>
-    <p>Select a row to compare captures.${threshold ? " A pixel counts when any RGB channel differs by more than " + threshold + "." : ""}</p>
-    <div class="grid measures">
-    <div>
-    ${table("transcript", "Older turns · 482 × 680 transcript", "Region", "Panel")}
-    ${table("editor", "Git diff · 663 × 710 editor", "Editor", "Panel")}
-    ${table("activity", "Simulated activity · 482 × 211 at (1010, 408)", "Activity", "Panel")}
-    </div><div>
-    ${table("editor", "Find and Replace · line one position", "Editor", "Widget", true)}
-    ${buttons ? `<div class="comparison"><h4>Workbench · 1550 × 824 viewport</h4>${buttons}</div>` : ""}
-    </div></div>
-    ${mapped.some((pair) => pair.other.endsWith("/expanded-no-scroll.png")) ? "<p>Natural expansion compares both transcripts at scrollTop 2. At top compares both at 0. A Playwright click retry scrolled the earlier W Code reference.</p>" : ""}
+    <p>Choose a scene to inspect the captures.${threshold ? " A pixel counts when any RGB channel differs by more than " + threshold + "." : ""}</p>
+    <div class="views">${views.map((view, i) => `<button data-view="${i}" aria-pressed="${i === 0}">${escape(view.name)}</button>`).join("")}</div>
+    ${views.map((view, i) => `<div data-panel="${i}" ${i ? "hidden" : ""}><div class="grid measures">${view.content}</div>${view.note ? `<p>${escape(view.note)}</p>` : ""}</div>`).join("")}
     ${replayLinks.length ? `<p>Replica replays · viewport differences &nbsp; ${replayLinks.join(" &nbsp; · &nbsp; ")}</p>` : ""}
-    ${fixture}</section>`;
+    ${row.evidence.some((line) => /no model requests|no live model calls/i.test(line)) ? "<p>Provider activity was simulated. No live model calls.</p>" : ""}</section>`;
 }
 function checks(root: string) {
   const log = logText(root, "verify.log");
@@ -290,7 +397,12 @@ function checks(root: string) {
       ? "The WebView2 log reports an exception."
       : "";
   const scenarioCount = existsSync(root)
-    ? readdirSync(root).filter((name) => existsSync(join(root, name, "run.log"))).length
+    ? readdirSync(root, { withFileTypes: true }).filter(
+        (entry) =>
+          entry.isDirectory() &&
+          !entry.name.startsWith("native-") &&
+          (existsSync(join(root, entry.name, "run.log")) || existsSync(join(root, entry.name + ".log"))),
+      ).length
     : 0;
   return { tests, nativeNote, scenarioCount };
 }
@@ -311,7 +423,7 @@ function combinedReview(row: Row) {
   const { tests, nativeNote, scenarioCount } = checks(root);
   const counts = ["Native WebView2", "Chromium", "Live W Code"]
     .map((name) => {
-      const count = row.captions.filter((c) =>
+      const count = (manager ?? row).captions.filter((c) =>
         c.startsWith(name === "Live W Code" ? name : batch + " · " + name),
       ).length;
       return count ? count + " " + name : "";
@@ -353,9 +465,15 @@ function combinedReview(row: Row) {
   const gitPaired = selectedScenes(row).some(
     (scene) => scene.reference === "git/open-diff.png" && scene.referenceIndex >= 0,
   );
+  const groupFind = logText(root, "native-group-find.log");
+  const findTiming =
+    groupFind.includes("Keys delivered after paint") &&
+    groupFind.includes("Split searches independent") &&
+    row.evidence.some((line) => line.includes("61265f4") && line.includes("Ctrl+F"));
   const gaps = row.gaps.filter((gap) => !/\b(judges|verdicts|reviews of)\b/i.test(gap));
   return `<section><header><h3>${title(row)} · ${escape(row.commit.slice(0, 7))}</h3><span class="done">${tests}</span></header>
     <p>${escape(summary)}</p>
+    ${findTiming ? `<p>Ctrl+F missed immediately after reload on 61265f4. After paint it passed on 61265f4 and the fresh ${escape(row.commit)} WebView2 build using CDP input.</p>` : ""}
     ${wrap ? "<p>At the same width, moving the WebView2 scrollbar into the right margin shifted the break from column 72 on 516ba40 to the expected 73.</p>" : ""}
     ${searchNote}
     ${
@@ -368,7 +486,7 @@ function combinedReview(row: Row) {
     }
     <div class="grid judges">${judges}</div></section>
     ${gallery(row)}
-    <small>${counts}${scenarioCount ? " · " + scenarioCount + " scenario logs" : ""}</small>
+    <small>${threadCopy ? "Full selection · " : ""}${counts}${scenarioCount ? " · " + scenarioCount + " scenario logs" : ""}</small>
     ${orbitComparison(row, root)}
     ${
       gaps.length
@@ -410,6 +528,11 @@ i{height:6px;flex:1;background:currentColor;border-radius:4px}
 .comparison{margin-top:8px}.comparison button{display:grid;align-items:center;gap:12px;grid-template-columns:125px 1fr 48px;text-align:left;background:none;color:inherit;width:100%;height:28px;padding:0 6px;border:none;border-radius:var(--radius);cursor:pointer;font:inherit}
 .comparison button:hover,.comparison button[aria-pressed=true]{background:var(--secondary)}.comparison b{text-align:right;font-variant-numeric:tabular-nums}.track{background:var(--border);border-radius:4px}.track i{display:block;color:var(--info)}
 .measures{row-gap:8px}.comparison h4{margin:0 0 6px;font-weight:600}
+.views{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0 4px}
+.views button,.examples button{cursor:pointer;color:inherit;background:transparent;border:0;border-radius:var(--radius);padding:5px 8px;font:inherit}
+.views button[aria-pressed=true]{color:var(--primary-foreground);background:var(--primary)}
+.views button:hover,.examples button:hover,.examples button[aria-pressed=true]{color:var(--foreground);background:var(--secondary)}
+.examples h4{margin:8px 0 6px}.examples button{width:100%;display:flex;justify-content:space-between;text-align:left;padding:3px 4px;font-size:12px}
 .readings button,.readings>div{display:grid;grid-template-columns:minmax(0,2.4fr) repeat(3,minmax(0,1fr));gap:4px;padding:0 4px;text-align:right;font-variant-numeric:tabular-nums}
 .readings button{height:auto;min-height:23px}.readings span:first-child{text-align:left;color:inherit}.readings strong{font-size:13px;letter-spacing:normal}
 .jump,summary{cursor:pointer;color:var(--info);padding:0;background:none;border:none;font:inherit}summary{margin-top:8px}
@@ -435,8 +558,8 @@ b{font-weight:550}
 ${warnings.map((w) => `<p class="blocked">${escape(w)}</p>`).join("")}
 <div class="grid">${areas.map((r) => `<div class="line">${title(r)}<span class="${r.tone}">${escape(r.status)}</span></div>`).join("")}</div>
 ${
-  integrated
-    ? combinedReview(manager)
+  integrated && selection
+    ? combinedReview(selection)
     : `
 ${manager ? `<section><h3>${title(manager)}</h3><p>${escape(manager.summary)}</p></section>` : ""}
 <section><h3>Theme &amp; judges</h3>${review.map(verdict).join("")}</section>
@@ -447,5 +570,8 @@ ${details("Evidence", recent, "evidence")}`
 }
 </body></html>`;
 mkdirSync(output, { recursive: true });
-writeFileSync(join(output, "snapshot.html"), page);
-if (integrated) writeFileSync(join(output, `milestone-${revision}.html`), page);
+if (threadCopy) writeFileSync(join(output, `thread-${revision}.html`), page);
+else {
+  writeFileSync(join(output, "snapshot.html"), page);
+  if (integrated) writeFileSync(join(output, `milestone-${revision}.html`), page);
+}
