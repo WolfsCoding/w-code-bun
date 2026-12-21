@@ -57,7 +57,14 @@ type BufferState = { text: string; saved: string; version: string };
 function Workbench({ info: initialInfo }: { info: Info }) {
   const [providers, detected] = useState(initialInfo.providers);
   const info = providers === initialInfo.providers ? initialInfo : { ...initialInfo, providers };
-  const [state, set] = useState(() => initial(info));
+  const [state, set] = useState(() => {
+    const state = initial(info);
+    if (!info.state && info.worktreeDraft) {
+      state.threads[0].draft = info.worktreeDraft;
+      state.threads[0].access = "read-only";
+    }
+    return state;
+  });
   const [visited, remember] = useState<Panel[]>([]);
   const [panel, switchPanel] = useState<Panel>("Threads");
   const [searchRequest, focusSearch] = useState({ replace: false });
@@ -796,7 +803,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           </>
         )}
       </footer>
-      {worktreesOpen && <Worktrees desktop={info.desktop} close={() => showWorktrees(false)} />}
+      {worktreesOpen && (
+        <Worktrees key={t.id} thread={t.id} desktop={info.desktop} close={() => showWorktrees(false)} />
+      )}
       {dialog && (
         <Palette
           key={dialog.title}

@@ -107,6 +107,8 @@ export type ExplorerOperation =
 export type Match = { path: string; line: number; text: string };
 export type RecentProject = { root: string; name: string; count: number };
 export type Worktree = {
+  status: "Clean" | "Modified" | "Missing" | "Locked" | "Unavailable";
+  link?: "From this thread" | "Source checkout";
   path: string;
   branch: string;
   head: string;
@@ -117,11 +119,20 @@ export type Worktree = {
 export type WorktreeCatalog = {
   trees: Worktree[];
   bases: { ref: string; commit: string }[];
+  context?: { thread: string; text: string };
 };
 export type WorktreeRequest =
-  { kind: "open"; path: string } | { kind: "create"; branch: string; ref: string; commit: string };
+  | { kind: "open"; path: string }
+  | {
+      kind: "create";
+      branch: string;
+      ref: string;
+      commit: string;
+      context?: WorktreeCatalog["context"];
+    };
 export type Info = {
   worktrees?: boolean;
+  worktreeDraft?: string;
   terminalProfiles?: import("./terminal").TerminalProfile[];
   preferences?: StoredPreferences;
   newThread?: boolean;
@@ -179,7 +190,7 @@ export type Methods = IssueMethods & {
   search: (query: string) => Match[];
   searchContents: (options: SearchOptions) => SearchResults;
   git: () => Repo;
-  worktrees: () => WorktreeCatalog;
+  worktrees: (thread?: string) => WorktreeCatalog;
   openWorktree: (request: WorktreeRequest) => { url?: string };
   diff: (path: string, scope?: GitScope, from?: string | null) => string;
   gitAction: (action: GitAction) => boolean;
