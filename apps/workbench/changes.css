@@ -293,7 +293,9 @@
 .patch-select {
   display: flex;
   align-items: flex-start;
-  justify-content: center;
+  /* Leave five pixels between the 13px control and a full-width number.
+     Borrow that space from the adjacent gutter, not from the code. */
+  padding-left: 1px;
   user-select: none;
 }
 .patch-select input[type="checkbox"] {
@@ -491,7 +493,7 @@
 .split .patch-line,
 .split .patch-empty {
   display: grid;
-  grid-template-columns: 18px var(--old-gutter) 14px minmax(0, 1fr);
+  grid-template-columns: 19px var(--old-gutter) 13px minmax(0, 1fr);
   grid-template-rows: max-content 1fr;
   padding-right: 0;
 }
@@ -510,7 +512,7 @@
 }
 /* W Code's split editor border is outside the measured content width. */
 .split .patch-row > :last-child {
-  grid-template-columns: 18px var(--new-gutter) 14px minmax(0, 1fr);
+  grid-template-columns: 19px var(--new-gutter) 13px minmax(0, 1fr);
   box-sizing: content-box;
   width: 100%;
   border-left: 1px solid var(--edge);
@@ -524,7 +526,7 @@
 }
 .patch-code:not(.split) .patch-line {
   grid-template-columns:
-    22px 13px var(--old-gutter) calc(18px + var(--new-gutter))
+    22px 19px var(--old-gutter) calc(12px + var(--new-gutter))
     14px minmax(0, 1fr);
   /* The 29px trailing margin includes any space taken by a native scrollbar. */
   padding-right: clamp(0px, 29px + 100% - 100cqw, 29px);
