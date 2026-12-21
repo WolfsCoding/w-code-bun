@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline' file:; style-src 'unsafe-inline'; img-src file:; base-uri 'none'"
+    />
+    <title>W Code · Replica dashboard</title>
+    <style>
+      /* styles */
+    </style>
+  </head>
+  <body>
+    <header>
+      <svg
+        aria-hidden="true"
+        width="32"
+        height="24"
+        viewBox="0 0 32 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="4"
+        stroke-linejoin="round"
+      >
+        <path d="M2 3l7 18 7-16 7 16 7-18" />
+      </svg>
+      <h1>W Code <span>/</span> Replica dashboard</h1>
+      <div id="health" role="status">Connecting…</div>
+    </header>
+    <main>
+      <div id="warnings" role="alert"></div>
+      <section aria-label="Feature overview" id="overview"></section>
+      <div class="columns">
+        <section>
+          <div class="toolbar">
+            <h2>Feature areas</h2>
+            <select id="filter" aria-label="Filter areas">
+              <option value="all">All areas</option>
+              <option value="reported">Reported</option>
+              <option value="unreported">Unreported</option>
+              <option value="gaps">With gaps</option>
+              <option value="blocked">Blocked</option>
+              <option value="done">Complete</option>
+            </select>
+            <input
+              type="search"
+              id="search"
+              aria-label="Search feature reports"
+              placeholder="Search reports"
+            />
+          </div>
+          <div class="table">
+            <div class="grid labels">
+              <span>Area</span><span>Status</span><span>Gaps</span><span>Evidence</span
+              ><span>Updated</span>
+            </div>
+            <div id="features"></div>
+          </div>
+        </section>
+        <aside>
+          <section>
+            <div class="toolbar"><h2>Theme &amp; judges</h2></div>
+            <div class="table" id="reviews"></div>
+          </section>
+          <section id="focus">
+            <div class="toolbar">
+              <h2 id="mode">Latest report</h2>
+              <button id="follow" hidden>Follow latest</button>
+            </div>
+            <div class="table" id="detail" tabindex="-1"></div>
+          </section>
+          <section>
+            <div class="toolbar"><h2>Coordination</h2></div>
+            <div class="table" id="support"></div>
+          </section>
+        </aside>
+      </div>
+    </main>
+    <script>
+      /* client */
+    </script>
+  </body>
+</html>

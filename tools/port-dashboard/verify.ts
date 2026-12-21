@@ -1,0 +1,164 @@
+import assert from "node:assert/strict";
+import { copyFileSync, mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { chromium } from "playwright";
+import { output, readBoard, serialize } from "./model";
+
+// Exercise the generated page without ever writing into the shared report directory.
+const fixture = join(output, "verify");
+mkdirSync(join(fixture, "reports"), { recursive: true });
+const write = (name: string, content: string) => writeFileSync(join(fixture, name), content);
+const link = "t3-thread://v2/local/example";
+write(
+  "threads.json",
+  "\uFEFF" +
+    JSON.stringify([
+      { key: "chat", link: `[Chat](${link})` },
+      { key: "editor", link: "javascript:alert(0)" },
+    ]),
+);
+write(
+  "reports/chat.json",
+  JSON.stringify({
+    key: "chat",
+    status: "working",
+    updatedAt: "2026-01-01T10:00:00Z",
+    gaps: ["Check focus"],
+    summary: "</script><em>Test</em>",
+  }),
+);
+mkdirSync(join(fixture, "dashboard"), { recursive: true });
+const judges = ["opus", "fable"];
+write(
+  "dashboard/baseline.json",
+  JSON.stringify(
+    Object.fromEntries(
+      judges.map((key) => [
+        key,
+        {
+          title: key,
+          commit: "0daeb6b",
+          status: "needs work",
+          gaps: 1,
+        },
+      ]),
+    ),
+  ),
+);
+for (const key of judges)
+  write(
+    `reports/${key}.json`,
+    JSON.stringify({
+      key,
+      status: "needs work",
+      commit: "0daeb6b",
+      verdict: "Needs changes",
+      gaps: ["Review"],
+    }),
+  );
+write("reports/editor.json", "{");
+write("reports/search.json", "{}");
+const first = readBoard(fixture);
+assert.equal(first.warnings.length, 2);
+assert.equal(first.rows.find((r) => r.key === "editor")?.link, "");
+assert.equal(first.rows.find((r) => r.key === "chat")?.link, link);
+assert.equal(first.rows.filter((r) => r.feature).length, 14);
+assert(!serialize(first).includes("</script>"));
+copyFileSync(join(output, "index.html"), join(fixture, "index.html"));
+write("data.js", `window.portDashboard(${serialize(first)}, ${Date.now() - 65_000})`);
+
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ viewport: { width: 1360, height: 940 } });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.setDefaultTimeout(10000);
+  const open = async (folder: string) => {
+    await page.goto(pathToFileURL(join(folder, "index.html")).href);
+  };
+  await open(fixture);
+  await page.waitForSelector("#health.stale");
+  assert.equal(await page.locator("#features button").count(), 14);
+  assert.equal(await page.locator("#detail em").count(), 0);
+  assert.match(await page.innerText("#detail"), /<em>Test<\/em>/);
+  assert.match(await page.innerText("#reviews"), /Needs changes/);
+  assert.equal(await page.locator("#reviews .judge").filter({ hasText: "Baseline 0daeb6b" }).count(), 2);
+  await page.selectOption("#filter", "gaps");
+  assert.equal(await page.locator("#features button").count(), 1);
+  await page.click('[data-key="chat"]');
+  assert.equal(await page.getAttribute("#detail a", "href"), link);
+  write(
+    "reports/search.json",
+    JSON.stringify({
+      status: "verified",
+      updatedAt: "2026-01-02T10:00:00Z",
+      evidence: ["12 tests passed"],
+    }),
+  );
+  for (const key of judges)
+    write(`reports/${key}.json`, JSON.stringify({ key, status: "approved", commit: "abc1234" }));
+  write("data.js", `window.portDashboard(${serialize(readBoard(fixture))}, ${Date.now()})`);
+  await page.waitForSelector("#health.live");
+  assert.equal(
+    await page
+      .locator("#reviews .prior")
+      .filter({ hasText: /Baseline 0daeb6b .*needs work/ })
+      .count(),
+    2,
+  );
+  assert.equal(await page.locator("#reviews .judge").filter({ hasText: "abc1234" }).count(), 2);
+  assert.equal(await page.innerText("#detail h3"), "Chat");
+  assert.equal(await page.locator("#features button").count(), 1);
+  await page.click("#follow");
+  assert.equal(await page.innerText("#detail h3"), "Search");
+  assert.match(await page.innerText("#detail"), /12 tests passed/);
+  await page.selectOption("#filter", "all");
+  await page.fill("#search", "12 tests");
+  assert.equal(await page.locator("#features button").count(), 1);
+  console.log(
+    "Passed isolated report parsing, safe links, stale state, live reload, selection, filtering, verdicts and evidence.",
+  );
+  await open(output);
+  await page.waitForSelector("#health.live");
+  assert.equal(await page.locator("#features button").count(), 14);
+  for (const key of ["manager", "theme"]) {
+    await page.click(`[data-key="${key}"]`);
+    await page.evaluate(async () => Promise.all([...document.images].map((img) => img.decode())));
+    const links = await page.locator(".shots a").evaluateAll((anchors) =>
+      anchors.map((a) => ({
+        url: a.getAttribute("href"),
+        source: a.querySelector("img")?.src,
+        label: a.textContent,
+      })),
+    );
+    for (const { url, source, label } of links) {
+      assert.equal(url, source);
+      if (url?.includes("/shots/reference/")) assert.match(label!, /^Live W Code · /);
+      if (url?.endsWith("/w-midnight/start.png")) assert.equal(label, "Live W Code · Start screen");
+      if (url?.endsWith("/w-midnight/composer.png"))
+        assert.equal(label, "Live W Code · New-thread draft");
+      if (url?.endsWith("/docs/composer.png")) assert.match(label!, /^Replica .* · Conversation draft$/);
+    }
+    console.log(
+      key,
+      links.map((l) => l.label),
+    );
+  }
+  for (const width of [1360, 1101, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      `Overflow at ${width}px`,
+    );
+    if (width === 1360 || width === 390)
+      await page.screenshot({
+        path: join(output, width === 390 ? "mobile.png" : "desktop.png"),
+        fullPage: true,
+      });
+  }
+  assert.deepEqual(errors, []);
+  console.log("Passed live watcher, 14 feature rows, local image loading and 5 viewport checks.");
+} finally {
+  await browser.close();
+}

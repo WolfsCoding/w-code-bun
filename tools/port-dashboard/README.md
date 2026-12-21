@@ -1,0 +1,37 @@
+# W Code port dashboard
+
+Open [the live dashboard](C:/Users/Poyixq/code/w-code-bun/.port/dashboard/index.html) as a local file in a browser with JavaScript enabled. Keep the sibling `data.js` in place. A static file viewer may only show the HTML source.
+
+The page follows the latest timestamped report. Select any area, judge or coordination row to keep its report open. **Follow latest** resumes automatic selection. **Open thread** uses the registered T3 Code link. The operating system needs a handler for `t3-thread://`. Screenshots open locally at full size.
+
+## Run from the project root
+
+Check the existing watcher before restarting it. A second start reports the existing PID and exits.
+
+```powershell
+bun tools/port-dashboard/watch.ts status
+bun tools/port-dashboard/watch.ts stop
+bun tools/port-dashboard/watch.ts start
+```
+
+The last command runs in the foreground. For a hidden background start or restart, use the following after stopping the existing watcher.
+
+```powershell
+$root = 'C:/Users/Poyixq/code/w-code-bun'
+Start-Process -FilePath (Get-Command bun).Source -WindowStyle Hidden -WorkingDirectory $root -ArgumentList "$root/tools/port-dashboard/watch.ts" -RedirectStandardOutput "$root/.port/dashboard-watch.log" -RedirectStandardError "$root/.port/dashboard-errors.log"
+```
+
+Restart and reload the page after changing the template, stylesheet, script or watcher. The watcher runs locally until stopped or the session ends. It does not install a startup task or open a network port.
+
+## Data and checks
+
+The manager's captures under `.port/shots/reference/` show live W Code. The W Midnight row shows the replica with its report revision. A new-thread draft and an existing conversation draft exercise different states.
+
+The local archive at `C:/Users/Poyixq/code/w-code-bun/.port/dashboard/baseline.json` preserves the Opus and Fable verdicts, dates and gap counts from the original reports for `0daeb6b`. Keep it alongside the generated files. When the judges review a later revision, each row shows the original verdict beneath the current one.
+
+The watcher reads `C:/Users/Poyixq/code/w-code-bun/.port/threads.json` and `C:/Users/Poyixq/code/w-code-bun/.port/reports/*.json`. It regenerates files inside `.port/dashboard/` on changes. A five-second rescan catches missed events. The visible page rereads the sibling script every 2.5 seconds and on return to the tab. A heartbeat every 15–20 seconds keeps the Live indicator current. After 45 seconds without one the page displays Stale and retains the latest data.
+
+Counts are limited to the 14 feature areas. Reporting means a readable report with a status. Marked complete counts explicit completion statuses in `model.ts`. Reported gaps and evidence reflect supplied list entries. Evidence may include inspections or commits as well as tests. Theme, judges and coordination appear separately. Judge findings may overlap with each other and with feature reports.
+
+- Run `bun tools/port-dashboard/verify.ts` with the watcher active to check report parsing, live refresh, selection, links, screenshots and responsive layout in Playwright Chromium. Fixtures stay in `.port/dashboard/verify/`.
+- Run `bun tools/port-dashboard/snapshot.ts` for a point-in-time thread view at `C:/Users/Poyixq/code/w-code-bun/.port/dashboard/snapshot.html`. Preview that file with `html_preview`, then use `html_render` with the measured height. This compact view samples the newest four reports per section and truncates long entries. The live page has the full text.
