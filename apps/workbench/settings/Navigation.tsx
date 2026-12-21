@@ -25,8 +25,9 @@ export function Navigation({ page, desktop, go }: Props) {
   useEffect(() => {
     const narrow = matchMedia("(width < 768px)");
     function resized() {
-      if (narrow.matches) search("");
-      expand(false);
+      // The media event can follow a slash shortcut that already opened compact search.
+      if (!narrow.matches) expand(false);
+      else if (document.activeElement !== input.current) search("");
     }
     narrow.addEventListener("change", resized);
     function handle(e: globalThis.KeyboardEvent) {

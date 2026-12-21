@@ -14,9 +14,6 @@
   white-space: pre;
   overflow: auto;
 }
-.workbench .log {
-  font-size: var(--chat-font-size, 15px);
-}
 .pref-modal {
   --inset: 40px;
   --line: color-mix(in srgb, var(--fg) 10%, transparent);

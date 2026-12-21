@@ -5,6 +5,18 @@ import { binding, defaults, freshThreadDefaults, resolvePreferences } from "./in
 import { createThread } from "../../apps/workbench/state";
 import { searchSettings } from "../../apps/workbench/settings/catalog";
 
+test("both scopes start with 13px fonts and project overrides cannot mask device typography", () => {
+  using db = new Database(":memory:");
+  const prefs = preferenceStore(db, "A", "A");
+  for (const scope of ["device", "project"] as const) {
+    expect(resolvePreferences(prefs.read(), scope)).toMatchObject({ fontSize: 13, chatFontSize: 13 });
+  }
+  prefs.update("device", { fontSize: 14, chatFontSize: 15 });
+  expect(() => prefs.update("project", { fontSize: 18 })).toThrow();
+  expect(() => prefs.update("project", { chatFontSize: 17 })).toThrow();
+  expect(resolvePreferences(prefs.read())).toMatchObject({ fontSize: 14, chatFontSize: 15 });
+});
+
 test("device values span projects, per-project overrides inherit again after reset", () => {
   using db = new Database(":memory:");
   const a = preferenceStore(db, "A", "A");
