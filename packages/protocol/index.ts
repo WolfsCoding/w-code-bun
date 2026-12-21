@@ -97,6 +97,7 @@ export type CommitOptions = {
 };
 export type GitAction = { revision: string } & (
   | { kind: "stage" | "unstage"; paths: string[] }
+  | { kind: "stageHunk" | "unstageHunk"; path: string; hunk: number; hunkId: string }
   | { kind: "commit"; message: string; options: CommitOptions }
 );
 export type ExplorerEntry = Entry & { ignored?: boolean };
