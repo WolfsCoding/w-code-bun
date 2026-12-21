@@ -45,15 +45,31 @@ export async function findPaths(root: string, list: (path: string) => Promise<En
   return { entries, truncated: false };
 }
 
+// Like W Code's file search, ignore rules win over the index. That also keeps Git from
+// rejecting a whole batch for one path inside a submodule. Without a repository there
+// are no rules; any other failure must not pass ignored files off as found.
+async function searchIgnored(root: string, paths: string[]) {
+  return checkIgnoredPaths(root, paths, "--no-index").catch((error: Error) => {
+    if (error.message.includes("not a git repository")) return new Set<string>();
+    throw error;
+  });
+}
+
 export async function listFiles(root: string, list: (path: string) => Promise<Entry[]>, limit = 10_000) {
   const paths: string[] = [];
   const queue = [""];
   for (let index = 0; index < queue.length;) {
     const batch = queue.slice(index, index + 16);
     index += batch.length;
-    const batches = await Promise.all(batch.map((p) => (p ? list(p).catch(() => []) : list(p))));
-    for (const entry of await explorerEntries(root, batches.flat())) {
-      if (entry.ignored) continue;
+    const entries = (
+      await Promise.all(batch.map((p) => (p ? list(p).catch(() => []) : list(p))))
+    ).flat();
+    const ignored = await searchIgnored(
+      root,
+      entries.map((e) => e.path),
+    );
+    for (const entry of entries) {
+      if (ignored.has(entry.path) || (entry.directory && generated.has(entry.name))) continue;
       if (entry.directory) queue.push(entry.path);
       else if (paths.length === limit) return { paths, truncated: true };
       else paths.push(entry.path);

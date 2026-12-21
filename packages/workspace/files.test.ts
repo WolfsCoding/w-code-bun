@@ -32,6 +32,52 @@ test("file listing applies the Explorer ignore rules and uses forward slashes", 
   ]);
 });
 
+test("file listing keeps every ignore rule when the project holds a submodule or nested repository", async () => {
+  const run = (cwd: string, ...args: string[]) => {
+    const config = ["user.name=Demo", "user.email=demo@example.invalid", "commit.gpgSign=false"];
+    const all = [...config, "protocol.file.allow=always"].flatMap((c) => ["-c", c]);
+    const result = Bun.spawnSync(["git", ...all, ...args], { cwd });
+    if (result.exitCode) throw Error(result.stderr.toString());
+  };
+  const source = join(sandbox, "source");
+  mkdirSync(source);
+  const library = new Workspace(source);
+  await library.save(".gitignore", "secret.txt\n", null);
+  await library.save("kept.ts", "", null);
+  run(source, "init", "-q");
+  run(source, "add", ".");
+  run(source, "commit", "-qm", "Initial");
+  run(root, "init", "-q");
+  run(root, "submodule", "add", "-q", source, "sub");
+  await ws.save("forced.md", "", null);
+  run(root, "add", "forced.md");
+  await ws.save(".gitignore", "*.log\nforced.md\n", null);
+  await ws.save("other/b.log", "", null);
+  await ws.save("other/ok.ts", "", null);
+  await ws.save("sub/secret.txt", "", null);
+  await ws.save("sub/x.log", "", null);
+  await ws.save("plain/.gitignore", "hidden.ts\n", null);
+  await ws.save("plain/deep/hidden.ts", "", null);
+  await ws.save("plain/deep/z.ts", "", null);
+  run(join(root, "plain"), "init", "-q");
+  expect((await ws.files()).paths.sort()).toEqual([
+    ".gitignore",
+    ".gitmodules",
+    "other/ok.ts",
+    "plain/.gitignore",
+    "plain/deep/z.ts",
+    "sub/.gitignore",
+    "sub/kept.ts",
+  ]);
+});
+
+test("file listing fails instead of showing ignored files when Git cannot check them", async () => {
+  expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(0);
+  await ws.save("a.ts", "", null);
+  writeFileSync(join(root, ".git/config"), "[broken");
+  await expect(ws.files()).rejects.toThrow("bad config");
+});
+
 test("file listing stops at the cap and reports truncation", async () => {
   for (let i = 0; i < 4; i++) writeFileSync(join(root, "item" + i), "");
   const list = (path: string) => ws.list(path);

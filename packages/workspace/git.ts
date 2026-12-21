@@ -60,9 +60,10 @@ export async function ignoredPaths(root: string) {
   ]);
   return new Set(paths.split("\0"));
 }
-export async function checkIgnoredPaths(root: string, paths: string[]) {
+export async function checkIgnoredPaths(root: string, paths: string[], ...flags: "--no-index"[]) {
   if (!paths.length) return new Set<string>();
-  const result = await git(root, ["check-ignore", "--stdin", "-z"], paths.join("\0") + "\0", true);
+  const args = ["check-ignore", ...flags, "--stdin", "-z"];
+  const result = await git(root, args, paths.join("\0") + "\0", true);
   return new Set(result.split("\0"));
 }
 
