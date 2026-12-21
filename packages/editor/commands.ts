@@ -1,6 +1,6 @@
 import { caret, head, type Selection } from "./model";
 
-export type Change = { text: string; selection: Selection };
+export type Change = { text: string; selection: Selection; replacements?: Uint32Array };
 export function replace(
   text: string,
   { start, end }: Selection,

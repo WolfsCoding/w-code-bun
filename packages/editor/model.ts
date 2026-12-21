@@ -66,14 +66,15 @@ type Edit = {
   after: Selection;
   oldFormat: DocumentFormat;
   newFormat: DocumentFormat;
+  replacements?: Uint32Array;
 };
 
 /** Unchanged prefix and suffix around a single edit, in UTF-16 offsets. */
-export function unchangedEdges(before: string, after: string) {
+export function unchangedEdges(before: string, after: string, limit = before.length) {
   let at = 0,
     suffix = 0;
   const common = Math.min(before.length, after.length);
-  while (at < common && before[at] === after[at]) at++;
+  while (at < common && at < limit && before[at] === after[at]) at++;
   while (suffix < common - at && before.at(-1 - suffix) === after.at(-1 - suffix)) suffix++;
   return { at, suffix };
 }
@@ -87,6 +88,8 @@ export class TextBuffer {
   private undoStack: Edit[] = [];
   private redoStack: Edit[] = [];
   private lastTyping = 0;
+  private spans: number[] | Uint32Array = [];
+  private inverse = false;
   private readonly restored = new WeakMap<ViewState, Selection>();
   confirmedReads = 0;
   lastReload = false;
@@ -121,13 +124,44 @@ export class TextBuffer {
       this.restored.set(view, restoreSelection(this.text, next, this.restored.get(view) ?? view));
     }
   }
-  change(text: string, before: Selection, after: Selection, typing = false, format = this.format) {
+  // The triples are [original start, removed length, inserted length].
+  // Walk left to right. When undoing, earlier edits have already been
+  // reversed, so each next span starts at its original offset again.
+  siblingSelection(range: Selection): Selection {
+    let { start, end } = range;
+    let shift = 0;
+    for (let i = 0; i < this.spans.length; i += 3) {
+      const at = this.spans[i] + shift;
+      if (at > end) break;
+      const removed = this.spans[i + (this.inverse ? 2 : 1)];
+      const added = this.spans[i + (this.inverse ? 1 : 2)];
+      const move = (offset: number) =>
+        offset < at + removed ? Math.min(offset, at + added) : offset + added - removed;
+      // Insertion at either edge grows a selection. A caret stays a caret.
+      if (start !== at) start = move(start);
+      end = move(end);
+      if (!this.inverse) shift += added - removed;
+    }
+    return start === end || range.start === range.end ? caret(end) : { ...range, start, end };
+  }
+  change(
+    text: string,
+    before: Selection,
+    after: Selection,
+    typing = false,
+    replacements?: Uint32Array,
+    format = this.format,
+  ) {
     if (text === this.text && format === this.format) return;
     this.lastReload = format !== this.format;
     if (this.lastReload) this.trackViews(text);
-    const { at, suffix } = unchangedEdges(this.text, text);
+    // Typing the same character as its neighbour can make a text-only
+    // comparison place the insertion beyond the actual cursor.
+    const { at, suffix } = unchangedEdges(this.text, text, typing ? before.start : undefined);
     const removed = this.text.slice(at, this.text.length - suffix);
     const added = text.slice(at, text.length - suffix);
+    this.spans = replacements ?? [at, removed.length, added.length];
+    this.inverse = false;
     const prev = this.undoStack.at(-1);
     const now = Date.now();
     if (
@@ -151,6 +185,7 @@ export class TextBuffer {
         after,
         oldFormat: this.format,
         newFormat: format,
+        replacements,
       });
       if (this.undoStack.length > 500) this.undoStack.shift();
     }
@@ -169,7 +204,7 @@ export class TextBuffer {
   reload(raw: string, selection: Selection, dormant = false) {
     const next = baseline(raw);
     const { before, after } = reloadSelection(this.text, next.text, selection, dormant);
-    this.change(next.text, before, after, false, next);
+    this.change(next.text, before, after, false, undefined, next);
     return after;
   }
   history(redo = false) {
@@ -178,6 +213,8 @@ export class TextBuffer {
     if (!step) return;
     (redo ? this.undoStack : this.redoStack).push(step);
     const { at, removed, added } = step;
+    this.spans = step.replacements ?? [at, removed.length, added.length];
+    this.inverse = !redo;
     this.lastReload = step.oldFormat !== step.newFormat;
     const next =
       this.text.slice(0, at) +

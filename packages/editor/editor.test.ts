@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from
 import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
 import { TextBuffer, caret, detectIndentation, lineStarts, location } from "./model";
+import { replaceMatches } from "./replacement";
 import { syntax } from "./syntax";
 
 let server: ReturnType<typeof Bun.serve>;
@@ -318,6 +319,88 @@ test("sibling typing, undo and redo move a passive selection through character e
     expect(await range()).toEqual([10, 14, direction, "type"]);
     await press("Control+z");
   }
+});
+
+test("a split keeps its selection between replacements and grows at either typing edge", async () => {
+  for (const dir of ["forward", "backward"] as const) {
+    await page.goto(server.url.href + "?options");
+    await page.click("#split");
+    const active = input().first();
+    const sibling = input().nth(1);
+    const original = await active.inputValue();
+    const start = original.indexOf("const term");
+    const range = () =>
+      sibling.evaluate((node: HTMLTextAreaElement) => [
+        node.selectionStart,
+        node.selectionDirection,
+        node.value.slice(node.selectionStart, node.selectionEnd),
+      ]);
+    await sibling.evaluate(
+      (node: HTMLTextAreaElement, { start, dir }) => node.setSelectionRange(start, start + 10, dir),
+      { start, dir },
+    );
+    await active.focus();
+    await press("Control+h");
+    await page.getByRole("textbox", { name: "Find", exact: true }).fill("query");
+    await page.getByRole("textbox", { name: "Replace", exact: true }).fill("searchTerm");
+    await press("Control+Enter");
+    await press("Escape");
+    const moved = start + 5;
+    expect(await active.inputValue()).toBe(original.replaceAll("query", "searchTerm"));
+    expect(await range()).toEqual([moved, dir, "const term"]);
+    await press("Control+z");
+    expect(await range()).toEqual([start, dir, "const term"]);
+    await press("Control+y");
+    expect(await range()).toEqual([moved, dir, "const term"]);
+    for (const edge of [0, 10]) {
+      await active.evaluate(
+        (node: HTMLTextAreaElement, at) => node.setSelectionRange(at, at),
+        moved + edge,
+      );
+      await type("X");
+      const expected = [moved, dir, edge ? "const termX" : "Xconst term"];
+      expect(await range()).toEqual(expected);
+      await press("Control+z");
+      expect(await range()).toEqual([moved, dir, "const term"]);
+      await press("Control+y");
+      expect(await range()).toEqual(expected);
+      await press("Control+z");
+    }
+  }
+});
+
+test("sibling mapping uses each capture length and the exact insertion point in a repeated run", () => {
+  const buffer = new TextBuffer("A.BBB.middle.CC");
+  const original = { start: 6, end: 12, backward: true };
+  const matches = Array.from(buffer.text.matchAll(/[A-Z]+/g), (match) => {
+    const start = match.index,
+      end = start + match[0].length;
+    return { start, end, captures: [[start, end] as [number, number]] };
+  });
+  const change = replaceMatches(buffer.text, matches, {
+    mode: "replace",
+    query: "[A-Z]+",
+    replacement: "$0$0",
+    regex: true,
+    matchCase: true,
+    whole: false,
+    preserveCase: false,
+  })!;
+  buffer.change(change.text, caret(0), change.selection, false, change.replacements);
+  const moved = buffer.siblingSelection(original);
+  expect(moved).toEqual({ start: 10, end: 16, backward: true });
+  expect(buffer.text.slice(moved.start, moved.end)).toBe("middle");
+  buffer.history();
+  expect(buffer.siblingSelection(moved)).toEqual(original);
+  buffer.history(true);
+  expect(buffer.siblingSelection(original)).toEqual(moved);
+
+  const repeated = new TextBuffer("abbb");
+  repeated.change("abbbb", caret(1), caret(2), true);
+  expect(repeated.siblingSelection({ start: 0, end: 1 })).toMatchObject({ start: 0, end: 2 });
+  expect(repeated.siblingSelection(caret(1))).toEqual(caret(2));
+  repeated.history();
+  expect(repeated.siblingSelection(caret(2))).toEqual(caret(1));
 });
 
 test("reload of a pinned comparison source preserves both endpoints and clamps truncations", () => {

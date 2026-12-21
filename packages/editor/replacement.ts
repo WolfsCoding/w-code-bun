@@ -97,11 +97,16 @@ export function replaceMatches(text: string, matches: Match[], search: Search): 
   // Empty optional captures still cost work even though they add no text.
   if (Array.isArray(pattern) && pattern.length * matches.length > 2_000_000) return;
   const parts: string[] = [];
+  // Store offsets and lengths only. Captures and replacement strings need
+  // not survive the command for a sibling to follow its selection on undo.
+  const replacements = new Uint32Array(matches.length * 3);
+  let slot = 0;
   const maxInserted = 16_000_000;
   let end = 0,
     added = 0,
     first = 0;
   for (const match of matches) {
+    const previous = added;
     parts.push(text.slice(end, match.start));
     if (typeof pattern === "string") {
       const insert = search.preserveCase
@@ -122,8 +127,11 @@ export function replaceMatches(text: string, matches: Match[], search: Search): 
       }
     }
     if (match === matches[0]) first = match.start + added;
+    replacements[slot++] = match.start;
+    replacements[slot++] = match.end - match.start;
+    replacements[slot++] = added - previous;
     end = match.end;
   }
   parts.push(text.slice(end));
-  return { text: parts.join(""), selection: caret(first) };
+  return { text: parts.join(""), selection: caret(first), replacements };
 }

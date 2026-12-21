@@ -15,12 +15,11 @@ import {
   location,
   normalize,
   TextBuffer,
-  unchangedEdges,
   type Selection,
   type ViewState,
 } from "./model";
 import { editKey, home, replace, type Change } from "./commands";
-import { moveSelection, reloadSelection } from "./reload";
+import { reloadSelection } from "./reload";
 import { FindBar, findKeys, type FindOption } from "./find";
 import { resolveGoTo, selectedCharacters, statusColumn } from "./goto";
 import {
@@ -223,7 +222,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
       select(change.selection);
       return;
     }
-    buffer.change(change.text, s, change.selection);
+    buffer.change(change.text, s, change.selection, false, change.replacements);
     show(change.selection, true);
   }
   function history(redo = false) {
@@ -284,9 +283,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
       if (buffer.lastReload) {
         select(reloadSelection(text, buffer.text, previous, dormant()).after, null);
       } else {
-        // Sibling typing moves the passive selection by the changed character span.
-        const { at, suffix } = unchangedEdges(text, buffer.text);
-        select(moveSelection(previous, at, text.length - suffix, buffer.text.length - suffix), null);
+        select(buffer.siblingSelection(previous), null);
       }
       node.scrollTo(scrollLeft, scrollTop);
       measure();
