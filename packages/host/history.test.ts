@@ -55,7 +55,7 @@ test("replays interrupted turns after a database restart and preserves a later s
   expect(next.turnEvents("wrong", "turn-1")).toHaveLength(0);
   expect(history(db, "custom", workspace).turns(job.id)).toHaveLength(0);
 });
-test("recovers partial client writes exactly once and pages long streams", () => {
+test("recovers partial client writes exactly once and pages long streams", async () => {
   const log = history(db, project.root, workspace);
   const turn = log.start(job);
   state.threads[0].messages.push(
@@ -67,6 +67,14 @@ test("recovers partial client writes exactly once and pages long streams", () =>
   })();
   turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
   expect(log.turnEvents(job.id, "turn-1")).toHaveLength(500);
+  const replay = await new Response(log.follow(job.id, "turn-1")).text();
+  const events = replay
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  expect(events).toHaveLength(502);
+  expect(events.at(-1).type).toBe("end");
+  expect(events.filter((event) => event.type === "text")).toHaveLength(501);
   log.acknowledge(state); // A partial response persisted after run completion must still replay.
   const thread = log.recover(log.recover(state))!.threads[0];
   expect(thread.messages.filter((m) => m.turnId === job.turnId)).toHaveLength(2);

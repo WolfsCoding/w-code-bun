@@ -41,9 +41,12 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       .all(scope, thread, id, after)
       .map(({ sequence, time, payload }) => ({ sequence, time, event: JSON.parse(payload) }));
   }
+  const listeners = new Set<(thread: string, id: string) => void>();
   function append(thread: string, id: string, event: WireEvent) {
-    insert.run(scope, thread, id, Date.now(), JSON.stringify(event));
+    const time = event.type === "end" || event.type === "error" ? event.finishedAt : undefined;
+    insert.run(scope, thread, id, time ?? Date.now(), JSON.stringify(event));
     if (event.type === "session") recordSession.run(event.value, scope, thread, id);
+    for (const notify of listeners) notify(thread, id);
   }
   const clearBaseline = db.query("DELETE FROM turnBaselines WHERE scope=? AND thread=? AND id=?");
   let closed = false;
@@ -104,6 +107,51 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     end(row.thread, row.id, interrupted, "interrupted", "No final checkpoint.", []);
   }
   const active = new Map<string, string>();
+  // Rebuild from committed pages, then wait for appends. No provider is launched here.
+  function follow(thread: string, id: string) {
+    if (
+      typeof thread !== "string" ||
+      typeof id !== "string" ||
+      !db.query("SELECT 1 FROM turns WHERE scope=? AND thread=? AND id=?").get(scope, thread, id)
+    )
+      throw Error("Unknown turn");
+    const encoder = new TextEncoder();
+    let cursor = 0;
+    let cancelled = false;
+    let wake: (() => void) | undefined;
+    const notify = (owner: string, turn: string) => {
+      if (thread === owner && id === turn) wake?.();
+    };
+    return new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        while (!closed && !cancelled) {
+          const rows = turnEvents(thread, id, cursor);
+          if (rows.length) {
+            const last = rows[rows.length - 1];
+            cursor = last.sequence;
+            controller.enqueue(
+              encoder.encode(rows.map((row) => JSON.stringify(row.event) + "\n").join("")),
+            );
+            if (last.event.type === "error" || last.event.type === "end") controller.close();
+            return;
+          }
+          if (active.get(thread) !== id) break;
+          // There is no await between reading the last page and subscribing.
+          await new Promise<void>((resolve) => {
+            wake = resolve;
+            listeners.add(notify);
+          });
+          listeners.delete(notify);
+          wake = undefined;
+        }
+        if (!cancelled) controller.close();
+      },
+      cancel() {
+        cancelled = true;
+        wake?.();
+      },
+    });
+  }
   function start(job: Job) {
     const id = job.turnId ?? crypto.randomUUID();
     if (
@@ -115,6 +163,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     )
       throw Error("Invalid turn");
     // Never log promptFor context, editor attachments, images or the provider's raw input.
+    const startedAt = Date.now();
     db.run("INSERT INTO turns VALUES(?,?,?,?,?,?,?,?,?,?,?)", [
       scope,
       job.id,
@@ -122,7 +171,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       job.provider,
       job.access,
       job.userText ?? "",
-      Date.now(),
+      startedAt,
       "running",
       job.sessionId ?? null,
       job.access === "read-only" ? "Read-only turn." : "Recording changes…",
@@ -130,6 +179,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     ]);
     active.set(job.id, id);
     return {
+      startedAt,
       baseline(before: Snapshot) {
         if (active.get(job.id) !== id) return;
         db.run("INSERT INTO turnBaselines VALUES(?,?,?,?)", [
@@ -283,6 +333,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     recoverCheckpoints,
     acknowledge,
     turnEvents,
+    follow,
     close() {
       closed = true;
       for (const [thread, id] of active)

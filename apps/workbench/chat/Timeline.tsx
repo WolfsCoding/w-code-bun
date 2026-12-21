@@ -131,7 +131,7 @@ function Work({ message, busy }: { message: Message; busy?: string }) {
             <summary className={step.status === "failed" ? "failed" : ""}>
               {step.status === "running" && live ? (
                 <LoaderCircle className="spin" />
-              ) : step.name === "Command" ? (
+              ) : step.name === "Command" || step.id.startsWith("workspace-preparation:") ? (
                 <Terminal />
               ) : (
                 <FileCode />

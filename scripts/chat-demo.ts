@@ -345,15 +345,18 @@ try {
   const summary = thought.locator(".chat-work > summary");
   await summary.waitFor();
   const recorded = await completed;
-  assert.deepEqual(recorded.providerStatuses, ["running", "reasoning", "done"]);
-  assert(!recorded.steps?.length);
+  assert.deepEqual(recorded.providerStatuses, ["reasoning"]);
+  assert.deepEqual(
+    recorded.steps?.map((step) => [step.name, step.status]),
+    [["Preparing workspace", "completed"]],
+  );
   assert(recorded.createdAt && recorded.finishedAt);
   assert.equal(await summary.innerText(), "Worked for " + workDuration(recorded));
   assert.equal(await timer.count(), 0);
   await summary.click();
   await thought.getByText("Thought", { exact: true }).waitFor();
   assert.deepEqual(await thought.locator(".chat-status").allTextContents(), ["Thought"]);
-  assert.equal(await thought.locator(".chat-step").count(), 0);
+  await thought.locator(".chat-step").getByText("Preparing workspace").waitFor();
   await capture("reasoning");
   await summary.click();
 
@@ -383,6 +386,9 @@ try {
   await page.goto(host.url);
   const { state } = await (await init).json();
   const recovered = savedReply(state, explanation)!;
+  assert.equal(recorded.createdAt, recovered.createdAt);
+  assert.equal(recorded.finishedAt, recovered.finishedAt);
+  assert.equal(echoMessage.finishedAt, savedReply(state, textOnly)?.finishedAt);
   assert.deepEqual(recovered.providerStatuses, recorded.providerStatuses);
   assert.deepEqual(savedReply(state, textOnly)?.providerStatuses, echoMessage.providerStatuses);
   await reply.locator(".chat-meta").waitFor();
@@ -392,7 +398,8 @@ try {
   assert.equal(await summary.innerText(), "Worked for " + workDuration(recovered));
   await summary.click();
   await thought.getByText("Thought", { exact: true }).waitFor();
-  assert.equal(await chat.locator(".chat-step").count(), 0);
+  assert.equal(await chat.locator(".chat-step").count(), 1);
+  await chat.locator(".chat-step").getByText("Preparing workspace").waitFor();
   assert.doesNotMatch(await chat.innerText(), /Provider started|Provider finished/);
   await capture("recovered");
   await page.reload();
@@ -420,7 +427,7 @@ try {
   await parsed.locator(".chat-work > summary").click();
   await parsed.getByText("Thought", { exact: true }).waitFor();
   assert.equal(calls.at(-1)?.provider, "codex");
-  assert.equal(await parsed.locator(".chat-step").count(), 0);
+  assert.deepEqual(await parsed.locator(".chat-step summary").allInnerTexts(), ["Preparing workspace"]);
   assert.doesNotMatch((await parsed.textContent()) ?? "", /SENTINEL/);
   await page.setViewportSize({ width: 540, height: 650 });
   assert(await chat.evaluate((n) => n.scrollWidth === n.clientWidth));

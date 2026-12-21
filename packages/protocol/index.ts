@@ -159,10 +159,12 @@ export type Info = {
 export type Job = Pick<Thread, "id" | "provider" | "model" | "effort" | "access" | "sessionId"> & {
   prompt: string;
   userText?: string;
+  prepareWorkspace?: boolean;
   turnId?: string;
   images?: string[];
 };
-export type WireEvent = AgentEvent | { type: "error" | "end"; value: string };
+export type WireEvent =
+  AgentEvent | { type: "error" | "end"; value: string; startedAt?: number; finishedAt?: number };
 export type TurnSummary = {
   id: string;
   started: number;

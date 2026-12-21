@@ -107,8 +107,9 @@ export function useChatRuns(
     }
     const providerStatuses: ProviderStatus[] = [];
     let failure = "";
+    let timing: { startedAt?: number; finishedAt?: number } | undefined;
     try {
-      await run(
+      const terminal = await run(
         {
           id,
           turnId,
@@ -119,6 +120,7 @@ export function useChatRuns(
           sessionId,
           prompt: composePrompt({ ...thread, sessionId }, draft),
           userText: draft.text,
+          prepareWorkspace: !thread.messages.length && !sessionId,
           images: draft.attachments?.flatMap((a) => (a.image ? [a.image] : [])),
         },
         (event) => {
@@ -165,11 +167,14 @@ export function useChatRuns(
         },
         !!resume,
       );
-      if (!resume && access === "read-only" && thread.access === "read-only") advance.current.add(id);
+      timing = terminal;
+      if (terminal.type === "error") failure = terminal.value || "Agent stopped";
+      else if (!resume && access === "read-only" && thread.access === "read-only")
+        advance.current.add(id);
     } catch (e) {
       failure = e instanceof Error ? e.message : String(e);
     } finally {
-      const finishedAt = Date.now();
+      const finishedAt = timing?.finishedAt ?? Date.now();
       patch(
         (t) => ({
           updated: finishedAt,
@@ -178,7 +183,12 @@ export function useChatRuns(
             const steps = m.steps?.map((step) =>
               step.status === "running" ? { ...step, status: "interrupted" as const } : step,
             );
-            const done: Message = { ...m, steps, finishedAt };
+            const done: Message = {
+              ...m,
+              steps,
+              createdAt: timing?.startedAt ?? m.createdAt,
+              finishedAt,
+            };
             // Match journal recovery. Lifecycle flags carry no work item details.
             const statuses =
               !failure && !steps?.length

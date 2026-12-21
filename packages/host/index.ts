@@ -47,6 +47,7 @@ export function assetPath(dir: string, path: string) {
 
 export function startHost(options: HostOptions) {
   const root = realpathSync(options.root);
+  const identity = statSync(root, { bigint: true });
   const stateKey = options.stateKey ?? root;
   const openWorktree = stateKey === root ? options.openWorktree : undefined;
   const assets = realpathSync(options.assets);
@@ -226,6 +227,11 @@ export function startHost(options: HostOptions) {
       return options.open?.(target) ?? false;
     },
   };
+  function streamResponse(stream: ReadableStream<Uint8Array>) {
+    return new Response(stream, {
+      headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" },
+    });
+  }
   function run(body: Job) {
     const { id, provider, prompt, access, model, sessionId, effort } = body;
     if (
@@ -261,9 +267,35 @@ export function startHost(options: HostOptions) {
         const capture = () => snapshot(root, workspace, job.signal).catch(() => null);
         async function execute() {
           await recovered;
-          const before = access === "workspace-write" ? await capture() : null;
+          let before = null;
           let result: WireEvent = { type: "end", value: "" };
           try {
+            job.signal.throwIfAborted();
+            // Validate the chosen checkout before reading a baseline or giving a provider its cwd.
+            const preparation = {
+              id: "workspace-preparation:" + body.turnId,
+              name: "Preparing workspace",
+            };
+            const report = (status: "running" | "completed" | "failed") => {
+              if (body.prepareWorkspace === true)
+                emit({ type: "tool", value: { ...preparation, status } });
+            };
+            report("running");
+            try {
+              const current = statSync(root, { bigint: true });
+              if (
+                !current.isDirectory() ||
+                current.dev !== identity.dev ||
+                current.ino !== identity.ino ||
+                realpathSync(root) !== root
+              )
+                throw Error("Workspace directory changed. Reopen the project.");
+              report("completed");
+            } catch (error) {
+              report("failed");
+              throw error;
+            }
+            before = access === "workspace-write" ? await capture() : null;
             job.signal.throwIfAborted();
             if (before) turn.baseline(before);
             await (options.run ?? runAgent)(
@@ -299,6 +331,7 @@ export function startHost(options: HostOptions) {
                   files: [],
                 };
           if (job.signal.aborted) result = { type: "error", value: "Stopped" };
+          result = { ...result, startedAt: turn.startedAt, finishedAt: Date.now() };
           turn.finish(
             result,
             job.signal.aborted ? "interrupted" : result.type === "end" ? "completed" : "failed",
@@ -321,9 +354,7 @@ export function startHost(options: HostOptions) {
         // The stream is a subscriber. Only the stop RPC or host shutdown cancels a provider.
       },
     });
-    return new Response(stream, {
-      headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" },
-    });
+    return streamResponse(stream);
   }
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -377,6 +408,7 @@ export function startHost(options: HostOptions) {
         if (!url.pathname.startsWith("/api/")) throw Error("Unknown request");
         const args = await req.json();
         if (method === "run") return run(args);
+        if (method === "follow") return streamResponse(journal.follow(args.id, args.turnId));
         if (!Object.hasOwn(methods, method) || !Array.isArray(args)) throw Error("Unknown method");
         const result = await Reflect.apply(methods[method as keyof Methods], methods, args);
         return Response.json(result);
