@@ -8,6 +8,7 @@ import type {
   ActiveTurn,
   ProviderStatus,
 } from "../../../packages/protocol";
+import { appendReplyText } from "../../../packages/protocol/transcript";
 import { call, run } from "../api";
 import { promptFor, titleSeed, createThread } from "../state";
 import { completedText } from "./work";
@@ -139,7 +140,7 @@ export function useChatRuns(
             patch({ sessionId: event.value }, id);
           if (event.type === "text" && event.value) {
             working("Streaming…");
-            reply((m) => ({ ...m, text: m.text + event.value }));
+            reply((m) => ({ ...m, ...appendReplyText(m, event) }));
           }
           if (event.type === "usage") reply((m) => ({ ...m, usage: event.value }));
           if (event.type === "tool") {

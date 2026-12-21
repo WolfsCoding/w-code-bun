@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ToolStep } from "../../../packages/agents";
-import { groupSteps, needsToolGroup, summarizeTools, toolLabel } from "./toolGroups";
+import { completedSections, groupSteps, needsToolGroup, summarizeTools, toolLabel } from "./toolGroups";
 import { liveActivity } from "./work";
 
 const command: ToolStep = { id: "cmd", name: "Command", detail: "bun test", status: "completed" };
@@ -11,6 +11,26 @@ const prep: ToolStep = {
   status: "completed",
 };
 const failure: ToolStep = { ...command, id: "failure", status: "failed", exitCode: 1 };
+
+test("folds split around failures first seen after an answer, including a zero cutoff", () => {
+  const early = { ...failure, id: "early" };
+  const late = { ...failure, id: "late" };
+  const steps = [prep, early, failure, read, late, command];
+  expect(completedSections(steps, 2)).toEqual([
+    { fold: true, steps: [prep, early] },
+    { fold: false, steps: [failure] },
+    { fold: true, steps: [read] },
+    { fold: false, steps: [late] },
+    { fold: true, steps: [command] },
+  ]);
+  expect(completedSections([failure, late], 0)).toEqual([
+    { fold: false, steps: [failure] },
+    { fold: false, steps: [late] },
+  ]);
+  expect(completedSections([], 0)).toEqual([]);
+  for (const cutoff of [undefined, -1, NaN, steps.length])
+    expect(completedSections(steps, cutoff)).toEqual([{ fold: true, steps }]);
+});
 
 test("lone live operations expand, completed reads flatten, and edits keep their file summary", () => {
   const idle = new Set<string>();

@@ -13,7 +13,14 @@ import {
 } from "lucide-react";
 import type { Message, Thread } from "../../../packages/protocol";
 import type { ToolStep } from "../../../packages/agents";
-import { groupSteps, needsToolGroup, summarizeTools, toolKind, toolLabel } from "./toolGroups";
+import {
+  completedSections,
+  groupSteps,
+  needsToolGroup,
+  summarizeTools,
+  toolKind,
+  toolLabel,
+} from "./toolGroups";
 import {
   commandFailure,
   commandText,
@@ -258,43 +265,50 @@ function Work({
   stop?: ReactNode;
 }) {
   // Provider markers belong to turn history. A user stop is itself a work item.
-  const { steps } = message;
+  const { steps = [], answerStepIndex } = message;
   // Keep the user's choice when a live batch moves under the completed work fold.
   const expanded = useRef(new Set<string>());
-  const list =
-    steps?.length || stop ? (
-      <div className="chat-work-list">
-        {groupSteps(steps ?? [], !busy && !fold).map((batch) =>
+  function workList(items: ToolStep[], notice?: ReactNode, key?: string) {
+    return items.length || notice ? (
+      <div key={key} className="chat-work-list">
+        {groupSteps(items, !busy && !fold).map((batch) =>
           needsToolGroup(batch, liveIds) ? (
             <ToolGroup key={batch[0].id} steps={batch} liveIds={liveIds} expanded={expanded.current} />
           ) : (
             <Step key={batch[0].id} step={batch[0]} live={liveIds.has(batch[0].id)} />
           ),
         )}
-        {stop}
+        {notice}
       </div>
     ) : null;
-  if (busy === "Needs approval" || busy === "Waiting for input") return list;
+  }
+  if (busy === "Needs approval" || busy === "Waiting for input") return workList(steps);
   if (busy)
     return (
       <>
         <div className="chat-working">
           <WorkingTimer key={message.createdAt} started={message.createdAt} />
         </div>
-        {list}
+        {workList(steps)}
       </>
     );
-  if (!list || !fold) return list;
+  if (!fold) return workList(steps, stop);
+  const sections = completedSections(steps, answerStepIndex);
+  if (stop && !sections.at(-1)?.fold) sections.push({ steps: [], fold: true });
   const duration = workDuration(message);
-  return (
-    <details className="chat-work">
-      <summary>
-        {duration ? "Worked for " + duration : "Worked"}
-        <ChevronRight />
-      </summary>
-      {list}
-    </details>
-  );
+  return sections.map((section, i) => {
+    const key = section.steps[0]?.id ?? "stop";
+    if (!section.fold) return workList(section.steps, undefined, key);
+    return (
+      <details key={key} className="chat-work">
+        <summary>
+          {duration ? "Worked for " + duration : "Worked"}
+          <ChevronRight />
+        </summary>
+        {workList(section.steps, i === sections.length - 1 ? stop : null)}
+      </details>
+    );
+  });
 }
 const Row = memo(function Row({
   m,

@@ -34,6 +34,10 @@ const stopLikeError = "Report a provider error that looks like a stop";
 const unfinishedTool = "Summarize without a final tool event";
 const parallelTools = "Check the project and read both search files in parallel";
 const parallelFailure = "Read notes and ask before running tests";
+const lateFailure = "Report two checks around the answer";
+const onlyLateFailure = "Report a check after replying";
+const firstReport = "Checking search.\n\nThe search list is ready.";
+const secondReport = "The search list is unchanged.";
 const inspectPath = "Inspect src/search.ts";
 const editPath = "Edit src/search.ts";
 const editDiff = [
@@ -182,6 +186,30 @@ const options: HostOptions = {
       emit({ type: "tool", value: { ...command, status: "failed", exitCode: 1, output: assertion } });
       await pause();
       throw Error(assertion);
+    } else if (prompt.endsWith(lateFailure) || prompt.endsWith(onlyLateFailure)) {
+      const early = { id: "early", name: "Command", detail: "bun test" };
+      if (prompt.endsWith(lateFailure)) {
+        emit({ type: "text", value: "Checking search.", startsMessage: true, commentary: true });
+        emit({ type: "tool", value: { ...early, status: "running" } });
+        emit({ type: "text", value: "\n\nThe search list is ready", startsMessage: true });
+        emit({ type: "tool", value: { ...early, status: "failed", exitCode: 1 } });
+      } else {
+        emit({ type: "text", value: "The search list is unchanged", startsMessage: true });
+      }
+      emit({
+        type: "tool",
+        value: {
+          id: "late",
+          name: "Command",
+          detail: "bun run lint",
+          status: "failed",
+          exitCode: 2,
+          output: "Lint failed",
+        },
+      });
+      // The final token is a delta. It must not move the answer past the failure.
+      emit({ type: "text", value: "." });
+      await pause();
     } else if (prompt.endsWith(unfinishedTool)) {
       emit({
         type: "tool",
@@ -1313,6 +1341,77 @@ try {
   await operations.getByText("Read test.ts", { exact: true }).waitFor();
   assert.deepEqual(await operations.locator("span").allTextContents(), ["Used", "Read test.ts"]);
   assert.equal(await operations.getByText("Using", { exact: true }).count(), 0);
+
+  // Distinguish an update to an earlier tool from one first seen after the answer.
+  await page.setViewportSize({ width: 1550, height: 1080 });
+  await page.keyboard.press("Control+n");
+  await withholdSnapshotsAfterDraft(lateFailure);
+  const firstTurn = chat.locator(".chat-agent").first();
+  async function checkLate(row: typeof firstTurn, withEarlier: boolean) {
+    await row.locator(".chat-meta").waitFor();
+    const external = row.locator(":scope > .chat-work-list > .chat-step > summary.failed");
+    await external.waitFor();
+    assert.deepEqual(await external.locator("span").allTextContents(), ["Exit 2", "bun run lint"]);
+    assert.equal(await row.locator(":scope > .chat-work-list + .answer").count(), 1);
+    assert.equal(await row.locator(".chat-work").count(), withEarlier ? 1 : 0);
+    if (withEarlier) {
+      assert.equal(await row.locator(".chat-work + .chat-work-list").count(), 1);
+      assert.equal(await row.locator(".chat-work .chat-step").count(), 2);
+      assert.equal(await row.getByText("Exit 1", { exact: true }).isVisible(), false);
+    }
+    assert.equal(await timer.count(), 0);
+  }
+  await input.press("Enter");
+  await running.getByText("The search list is ready.", { exact: true }).waitFor();
+  await timer.waitFor();
+  assert.equal(await fold.count(), 0);
+  assert.deepEqual(await statuses(), ["failed", "failed"]);
+  await capture("late-live");
+  const activeLateCalls = calls.length;
+  await page.reload();
+  await timer.waitFor();
+  await running.getByText("The search list is ready.", { exact: true }).waitFor();
+  assert.equal(await fold.count(), 0);
+  assert.deepEqual(await statuses(), ["failed", "failed"]);
+  assert.equal(calls.length, activeLateCalls);
+  const firstSave = waitForSnapshot(firstReport);
+  finish();
+  await checkLate(firstTurn, true);
+  const firstSnapshot = await firstSave;
+  assert.equal(firstSnapshot.answerStepIndex, 2);
+  assert.deepEqual(
+    firstSnapshot.steps?.map((step) => step.name),
+    ["Preparing workspace", "Command", "Command"],
+  );
+  await capture("late-failure");
+  await fold.click();
+  await running.getByText("Exit 1", { exact: true }).waitFor();
+  await running.getByText("Exit 2", { exact: true }).click();
+  await running.locator("pre").filter({ hasText: "Lint failed" }).waitFor();
+  await capture("late-failure-open");
+  await fold.click();
+  await input.fill(onlyLateFailure);
+  await input.press("Enter");
+  await running.getByText(secondReport, { exact: true }).waitFor();
+  const secondSave = waitForSnapshot(secondReport);
+  finish();
+  await checkLate(running, false);
+  assert.equal((await secondSave).answerStepIndex, 0);
+  await capture("late-zero");
+  const callsBeforeReplay = calls.length;
+  const recoveredLate = assistantReplies(await restart());
+  assert.equal(calls.length, callsBeforeReplay);
+  assert.deepEqual(
+    recoveredLate.map((m) => m.answerStepIndex),
+    [2, 0],
+  );
+  assert.deepEqual(recoveredLate[0].steps, firstSnapshot.steps);
+  await checkLate(firstTurn, true);
+  await checkLate(running, false);
+  await capture("late-replay");
+  await firstTurn.locator(".chat-work > summary").click();
+  await firstTurn.getByText("Exit 1", { exact: true }).waitFor();
+  await capture("late-replay-open");
   assert.deepEqual(errors, []);
   console.log(
     "Chat demo passed. Verified W Midnight styles, mentions, attachments, restore, plan, stream, queue, stop, model, approval, user input, changes, fork, command activity and journal replay.",

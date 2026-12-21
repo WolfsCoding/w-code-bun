@@ -1,6 +1,24 @@
 import type { ToolStep } from "../../../packages/agents";
 import { isPreparation } from "./work";
 
+// wc-threads keeps failures first seen after the answer outside the work fold.
+// The final answer itself renders after all sections. An earlier tool's result
+// keeps its original index, even if the failure event came after the answer.
+export function completedSections(steps: ToolStep[], answerStepIndex?: number) {
+  const sections: { steps: ToolStep[]; fold: boolean }[] = [];
+  let start = 0;
+  if (answerStepIndex !== undefined && Number.isInteger(answerStepIndex) && answerStepIndex >= 0) {
+    for (let i = answerStepIndex; i < steps.length; i++) {
+      if (steps[i].status !== "failed") continue;
+      if (i > start) sections.push({ steps: steps.slice(start, i), fold: true });
+      sections.push({ steps: [steps[i]], fold: false });
+      start = i + 1;
+    }
+  }
+  if (start < steps.length) sections.push({ steps: start ? steps.slice(start) : steps, fold: true });
+  return sections;
+}
+
 // Host preparation is a separate activity. A failed operation stays visible
 // on an unfolded terminal turn, even when surrounded by successful tools.
 export function groupSteps(steps: ToolStep[], separateFailures: boolean) {
