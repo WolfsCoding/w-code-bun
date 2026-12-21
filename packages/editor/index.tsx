@@ -247,8 +247,8 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     return () => observer.disconnect();
   }, [search?.mode, error, replacementError, lineHeight]);
   useLayoutEffect(() => {
-    if (value !== callback.current.value && value !== buffer.value)
-      show(buffer.reload(value, read(input.current!)), false);
+    const reloaded = buffer.receive(value, read(input.current!));
+    if (reloaded) show(reloaded, false);
     else if (text !== buffer.text) {
       // A sibling group edited this buffer. Keep the passive viewport where the reader left it.
       const node = input.current!;

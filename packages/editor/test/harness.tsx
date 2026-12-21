@@ -48,6 +48,19 @@ function App() {
       >
         Reload
       </button>
+      {location.search === "?reload" && (
+        <button
+          id="external"
+          onClick={() =>
+            setDisk((current) => ({
+              ...current,
+              "/src/search.ts": current["/src/search.ts"] + "// external\n",
+            }))
+          }
+        >
+          Append to search.ts
+        </button>
+      )}
       <button
         id="close"
         onClick={() => {

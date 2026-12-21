@@ -80,6 +80,7 @@ export function unchangedEdges(before: string, after: string) {
 // Keep splices in history so editing a large file does not retain one copy per keystroke.
 export class TextBuffer {
   readonly indentation: Readonly<ReturnType<typeof detectIndentation>>;
+  private hostValue: string;
   private format: DocumentFormat;
   private undoStack: Edit[] = [];
   private redoStack: Edit[] = [];
@@ -87,6 +88,7 @@ export class TextBuffer {
   views = new Map<string, ViewState>();
   text: string;
   constructor(value: string, path = "") {
+    this.hostValue = value;
     this.format = baseline(value);
     this.text = this.format.text;
     this.indentation = detectIndentation(value, path);
@@ -134,9 +136,18 @@ export class TextBuffer {
     this.text = text;
     this.format = format;
   }
+  // The host may keep passing an unchanged disk snapshot while the user
+  // types. Remember it across view unmounts without discarding local edits.
+  receive(raw: string, before: Selection) {
+    if (raw === this.hostValue) return;
+    this.hostValue = raw;
+    if (raw !== this.value) return this.reload(raw, before);
+  }
   reload(raw: string, before: Selection) {
     const next = baseline(raw);
-    const after = caret(Math.min(head(before), next.text.length));
+    // Keep both ends and their direction. A truncation through the range
+    // leaves a caret at the new EOF in W Code, even for a backward selection.
+    const after = before.end > next.text.length ? caret(next.text.length) : before;
     this.change(next.text, before, after, false, next);
     return after;
   }

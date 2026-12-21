@@ -218,6 +218,69 @@ test("host reload is undoable without echo", async () => {
   await press("Control+z");
   expect(await content()).toBe(original);
 });
+
+test("disk updates keep selection direction across focus, tab remount, undo and redo", async () => {
+  await page.goto(server.url.href + "?reload");
+  const raw = await content();
+  const range = () =>
+    input().evaluate((node: HTMLTextAreaElement) => [
+      node.selectionStart,
+      node.selectionEnd,
+      node.selectionDirection,
+      node === document.activeElement,
+    ]);
+  // Dispatch a host update without moving focus out of the editor.
+  const append = () => page.locator("#external").evaluate((button: HTMLButtonElement) => button.click());
+  for (const direction of ["forward", "backward"] as const) {
+    const before = await content();
+    const expected = [158, 165, direction, true];
+    await input().evaluate((node: HTMLTextAreaElement, dir) => {
+      node.focus();
+      node.setSelectionRange(158, 165, dir);
+    }, direction);
+    await append();
+    expect(await content()).toBe(before + "// external\n");
+    expect(await range()).toEqual(expected);
+    await page.click("#project");
+    await append();
+    await page.click("#search");
+    expect(await content()).toBe(before + "// external\n// external\n");
+    expect(await range()).toEqual(expected);
+    if (before === raw) expect(await page.locator("#text").textContent()).toBe("");
+    await press("Control+z");
+    expect(await content()).toBe(before + "// external\n");
+    expect(await range()).toEqual(expected);
+    await press("Control+y");
+    expect(await content()).toBe(before + "// external\n// external\n");
+    expect(await range()).toEqual(expected);
+  }
+  expect(await page.locator("#saves").textContent()).toBe("0");
+});
+
+test("reload of a pinned comparison source preserves both endpoints and clamps truncations", () => {
+  const source = Array.from(
+    { length: 180 },
+    (_, i) => "export const item" + String(i + 1).padStart(3, "0") + " = " + (i + 1) + ";",
+  ).join("\n");
+  const updated = source.replace("158 = 158;", "158 = 1580;").replaceAll("\n", "\r\n");
+  for (const backward of [true, false]) {
+    const b = new TextBuffer(source);
+    const range = { ...location(source, lineStarts(source), 7, 3, 7), backward };
+    expect(range).toEqual({ start: 158, end: 165, backward });
+    expect(b.reload(updated, range)).toEqual(range);
+    expect(b.history()).toEqual(range);
+    expect(b.value).toBe(source);
+    expect(b.history(true)).toEqual(range);
+    expect(b.value).toBe(updated);
+    expect(b.reload(b.text.slice(0, 162), range)).toEqual(caret(162));
+    expect(b.history()).toEqual(range);
+    expect(b.history(true)).toEqual(caret(162));
+    expect(b.reload("", caret(162))).toEqual(caret(0));
+    expect(b.history()).toEqual(caret(162));
+    expect(b.history(true)).toEqual(caret(0));
+  }
+});
+
 test("mixed endings, clamped locations, comments and quoted brackets", () => {
   const b = new TextBuffer("α\r\nb\nc\r");
   b.change(b.text + "!", caret(6), caret(7));
