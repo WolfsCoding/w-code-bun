@@ -32,7 +32,7 @@ function verdict(row: Row) {
       : [row.isBaseline ? "Baseline " + row.commit : row.commit, row.gaps.length + " gaps"];
   const context = row.reported ? [...info, row.verdict || row.summary].filter(Boolean) : [];
   return `<p><b>${title(row)}</b> · <span class="${row.tone}">${escape(row.status)}</span>${context.length ? " · " + escape(context.join(" · ")) : ""}</p>${[
-    row.previousReview,
+    ...row.reviewHistory,
     row.prior,
   ]
     .filter(Boolean)
@@ -107,12 +107,28 @@ function combinedReview(row: Row) {
     .filter((r) => r.key !== "theme")
     .map((r) => {
       const current = r.commit.startsWith(revision!);
-      const previous = r.commit.startsWith("a38c254")
-        ? `a38c254 · ${r.status} · ${r.gaps.length} gaps`
-        : r.previousReview;
-      return `<div><b>${title(r)}</b> · <span class="${current ? r.tone : "review"}">${current ? escape(r.status) + " · " + r.gaps.length + " gaps" : "Pending"}</span><br><small>${escape(previous)}</small><br><small>${escape(r.prior)}</small></div>`;
+      const history = [...r.reviewHistory, r.prior];
+      if (!current && r.reported) history.unshift(`${r.commit} · ${r.status} · ${r.gaps.length} gaps`);
+      return `<div><b>${title(r)}</b> · <span class="${current ? r.tone : "review"}">${current ? escape(r.status) + " · " + r.gaps.length + " gaps" : "Pending"}</span>${history
+        .filter(Boolean)
+        .map((label) => `<br><small>${escape(label)}</small>`)
+        .join("")}</div>`;
     })
     .join("");
+  if (revision === "78e279b")
+    return `<section><header><h3>${title(row)} · 78e279b</h3><span class="done">131 tests passed · 974 assertions</span></header>
+    <p>The main integration and 16 Chromium scenarios passed. WebView2 passed regex replacement, undo and Git hunk checks.</p>
+    <p><b class="review">Open startup issue</b> · WebView2 rejected a promise before interaction (remoteObjectId 0, callId 2). The native checks introduced no further errors.</p>
+    <div class="grid judges">${judges}</div></section>
+    ${gallery(row)}
+    <section><h3>Aligned Orbit fixtures · 1550 × 824</h3>
+    <p>Two simulated text-only turns recorded running and done events with measured durations. The replica displays a second work row that is absent in live W Code.</p>
+    <div class="grid"><p><b>Split view</b> · 27,489 pixels differ (2.15%)</p><p><b>Full-width chat</b> · 19,220 pixels differ (1.50%)</p></div>
+    <p>These measurements cover individual screens. The standard fixture uses five threads and two tabs. GitHub uses fixtures and W Connect runs locally.</p></section>
+    <section><h3>Open integration gaps</h3>${row.gaps
+      .slice(0, 4)
+      .map((gap) => `<p>${escape(gap)}</p>`)
+      .join("")}</section>`;
   return `<section><header><h3>${title(row)} · ${escape(revision!)}</h3><span class="done">14 branches merged</span></header>
   <p>117 tests passed with 826 assertions. The Chromium workbench, 15 browser scenarios and isolated WebView2 save and undo checks passed. Providers were simulated, GitHub used fixtures and W Connect ran locally.</p>
   <div class="grid judges">${judges}</div></section>
@@ -126,7 +142,7 @@ function combinedReview(row: Row) {
     .join("")}</section>`;
 }
 function milestone() {
-  if (revision === "a5675d9") return combinedReview(manager!);
+  if (revision === "a5675d9" || revision === "78e279b") return combinedReview(manager!);
   if (revision !== "a38c254" && revision !== "dd27baa")
     return gallery(manager!) + review.map(verdict).join("");
   const captures = manager!.screenshots
@@ -142,7 +158,7 @@ function milestone() {
         : row.prior;
       const outcome = current
         ? row.status + " · " + row.gaps.length + " gaps"
-        : row.previousReview || "In review";
+        : row.reviewHistory.find((t) => t.startsWith("a38c254")) || "In review";
       return `<div><b>${title(row)}</b> · <span class="${current ? row.tone : "review"}">${escape(outcome)}</span><br><small>${escape(baseline)}</small></div>`;
     })
     .join("");

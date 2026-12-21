@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { output, port, readBoard, serialize } from "./model";
@@ -30,12 +31,14 @@ write(
 );
 mkdirSync(join(fixture, "dashboard"), { recursive: true });
 const judges = ["opus", "fable"];
-mkdirSync(join(fixture, "reviews", "a38c254"), { recursive: true });
-for (const key of judges)
-  write(
-    `reviews/a38c254/${key}.json`,
-    JSON.stringify({ key, commit: "a38c254", status: "needs work", gaps: ["Test gap"] }),
-  );
+for (const commit of ["a38c254", "a5675d9"]) {
+  mkdirSync(join(fixture, "reviews", commit), { recursive: true });
+  for (const key of judges)
+    write(
+      `reviews/${commit}/${key}.json`,
+      JSON.stringify({ key, commit, status: "needs work", gaps: ["Test gap"] }),
+    );
+}
 write(
   "dashboard/baseline.json",
   JSON.stringify(
@@ -119,6 +122,10 @@ try {
     await page.locator("#reviews .prior").filter({ hasText: "a38c254 · needs work" }).count(),
     2,
   );
+  assert.equal(
+    await page.locator("#reviews .prior").filter({ hasText: "a5675d9 · needs work" }).count(),
+    2,
+  );
   write("reports/opus.json", JSON.stringify({ status: "approved", updatedAt: "2100-01-01T10:00:00Z" }));
   const future = readBoard(fixture).rows.find((row) => row.key === "opus")!;
   assert(future.sortTime < future.time && future.sortTime <= Date.now() + 1000);
@@ -140,6 +147,7 @@ try {
     const judge = page.locator(`#reviews [data-key="${key}"]`);
     assert.match(await judge.innerText(), /Baseline 0daeb6b/);
     assert.match(await judge.innerText(), /a38c254/);
+    assert.match(await judge.innerText(), /a5675d9/);
     assert.match(await judge.innerText(), /needs work/i);
   }
   for (const key of ["manager", "theme"]) {
@@ -167,6 +175,38 @@ try {
         expected,
       );
       assert.equal(new Set(links.map((l) => l.label)).size, links.length);
+      if (report.commit === "78e279b") {
+        const root = resolve(port, "shots", "manager", report.commit);
+        const files = JSON.parse(
+          readFileSync(join(root, "captures.json"), "utf8").replace(/^\uFEFF/, ""),
+        );
+        const indexed = new Set<string>();
+        for (const entry of files) {
+          const file = resolve(entry.path);
+          assert(file.startsWith(root + sep) && file.endsWith(".png"));
+          assert(!indexed.has(pathToFileURL(file).href));
+          assert.equal(
+            createHash("sha256").update(readFileSync(file)).digest("hex"),
+            entry.sha256.toLowerCase(),
+            file,
+          );
+          assert(Math.abs(statSync(file).mtimeMs - Date.parse(entry.utc)) < 1.01, file);
+          indexed.add(pathToFileURL(file).href);
+        }
+        assert.equal(indexed.size, 111);
+        const selected = links.filter((l) => l.group === "Integrated replica 78e279b");
+        assert.equal(selected.length, 27);
+        assert.equal(links.filter((l) => l.group === "Live W Code").length, 2);
+        assert.equal(selected.filter((l) => l.state?.startsWith("Native WebView2 · ")).length, 7);
+        for (const l of selected) {
+          assert(indexed.has(l.url!));
+          const native = /\/78e279b\/(native-hunks\/.*|desktop\.png|composer\.png)$/.test(l.url!);
+          assert.match(l.state!, native ? /^Native WebView2 · / : /^Chromium · /);
+        }
+        console.log(
+          "Matched 111 checksums and timestamps, 7 native views, 20 Chromium views and 2 live references.",
+        );
+      }
       if (report.commit === "a5675d9") {
         const selected = links.filter((l) => l.group === "Integrated replica a5675d9");
         assert.equal(selected.length, 23);
@@ -222,11 +262,19 @@ try {
         fullPage: true,
       });
   }
-  const milestone = join(output, "milestone-a5675d9.html");
-  if (existsSync(milestone)) {
+  for (const [revision, count] of [
+    ["a5675d9", 25],
+    ["78e279b", 29],
+  ] as const) {
+    const milestone = join(output, "milestone-" + revision + ".html");
+    if (!existsSync(milestone)) continue;
     await page.goto(pathToFileURL(milestone).href);
     await page.evaluate(async () => Promise.all([...document.images].map((img) => img.decode())));
-    assert.equal(await page.locator("#slides img").count(), 25);
+    assert.equal(await page.locator("#slides img").count(), count);
+    if (revision === "78e279b") {
+      assert.match(await page.innerText("body"), /remoteObjectId 0, callId 2/);
+      assert.doesNotMatch(await page.innerText("body"), /simulated Read event/);
+    }
     const active = page.locator("#slides img:visible");
     for (const [view, reference] of [
       ["Aligned workbench", "Editor and conversation"],
@@ -239,12 +287,15 @@ try {
       assert((await active.getAttribute("alt"))?.includes(view));
       await page.click("#next");
     }
+    await page.selectOption("#index", "0");
     assert.match((await active.getAttribute("alt"))!, /Desktop/);
     await page.click("#prev");
-    assert.match((await active.getAttribute("alt"))!, /Aligned full-width chat/);
+    assert.equal(await page.inputValue("#index"), String(count - 1));
     await page.selectOption("#index", "1");
     assert.match((await active.getAttribute("alt"))!, /Chromium · Workbench/);
-    console.log("Passed 25-image milestone loading, both reference pairs, wrapping and selection.");
+    console.log(
+      "Passed " + count + "-image milestone loading, both reference pairs, wrapping and selection.",
+    );
   }
   assert.deepEqual(errors, []);
   console.log("Passed live watcher, 14 feature rows, local image loading and 5 viewport checks.");

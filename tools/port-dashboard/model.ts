@@ -70,12 +70,19 @@ const nativeViews: Record<string, string> = {
   "composer.png": "Conversation draft",
   "explorer.png": "File Explorer",
   "extensions.png": "Extensions",
+  "native-hunks/regex.png": "Regex capture replacement",
+  "native-hunks/regex-invalid.png": "Invalid regular expression",
+  "native-hunks/stage-hunks.png": "Stage a Git hunk",
+  "native-hunks/partial-index.png": "Partially staged file",
+  "native-hunks/unstage-hunks.png": "Unstage a Git hunk",
 };
 const browserViews: Record<string, string> = {
   ...secondBatch,
   "workbench.png": "Workbench",
   "chat-demo/approval.png": "Provider approval (simulated)",
   "chat-demo/changes.png": "Chat changes (simulated)",
+  "chat-demo/text-only.png": "Text-only work log",
+  "chat-demo/text-only-expanded.png": "Expanded text-only work log",
   "review/history.png": "Turn history",
   "review/conflict.png": "Save conflict comparison",
   "editor-groups/quick-info.png": "TypeScript quick info",
@@ -197,6 +204,10 @@ export function readBoard(root = port) {
       warnings.push("Cannot read the archived baseline reviews.");
     }
   }
+  const reviews = join(root, "reviews");
+  const revisions = existsSync(reviews)
+    ? readdirSync(reviews).filter((name) => /^[a-f0-9]{7,40}$/.test(name))
+    : [];
   const rows = [...keys].map(([key, title]) => {
     const thread = roster.get(key);
     const report = reports.get(key);
@@ -209,16 +220,22 @@ export function readBoard(root = port) {
       object(saved) && !isBaseline
         ? `Baseline ${str(saved.commit)} · ${str(saved.title)} · ${str(saved.status)} · ${saved.gaps} gaps`
         : "";
-    let previousReview = "";
-    if (["opus", "fable"].includes(key) && !commit.startsWith("a38c254")) {
-      const path = join(root, "reviews", "a38c254", key + ".json");
-      if (existsSync(path)) {
+    const history: { label: string; time: number }[] = [];
+    if (["opus", "fable"].includes(key)) {
+      for (const rev of revisions) {
+        if (commit.startsWith(rev) || (object(saved) && saved.commit === rev)) continue;
+        const path = join(reviews, rev, key + ".json");
+        if (!existsSync(path)) continue;
         try {
           const review = JSON.parse(readFileSync(path, "utf8").replace(/^\uFEFF/, ""));
-          if (review.commit !== "a38c254" || review.key !== key || !str(review.status)) throw Error();
-          previousReview = `a38c254 · ${str(review.status)} · ${list(review.gaps).length} gaps`;
+          if (!str(review.commit).startsWith(rev) || review.key !== key || !str(review.status))
+            throw Error();
+          history.push({
+            time: statSync(path).mtimeMs,
+            label: `${rev} · ${str(review.status)} · ${list(review.gaps).length} gaps`,
+          });
         } catch {
-          warnings.push(`Cannot read the a38c254 review for ${title}.`);
+          warnings.push(`Cannot read the ${rev} review for ${title}.`);
         }
       }
     }
@@ -241,7 +258,7 @@ export function readBoard(root = port) {
       commit,
       isBaseline,
       prior,
-      previousReview,
+      reviewHistory: history.sort((a, b) => b.time - a.time).map((item) => item.label),
       sortTime: sortTimes.get(key) || 0,
       time: Date.parse(str(report?.updatedAt)) || 0,
     };
