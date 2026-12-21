@@ -38,6 +38,7 @@ import type {
   SearchResults,
 } from "../../packages/protocol/search";
 import { call } from "./api";
+import { ConfirmDialog } from "./dialogs";
 import { DirtyFileError, occurrenceCount, replaceMatches } from "./searchReplace";
 import "./search.css";
 
@@ -194,23 +195,23 @@ function Filters({
   );
 }
 
-function Preview({ row }: { row: SearchLine }) {
+function Preview({ row, selected }: { row: SearchLine; selected?: number }) {
   const parts: ReactNode[] = [];
   let cursor = 0;
   for (const [index, { start, end, replacement }] of row.occurrences.entries()) {
     const from = start - row.offset;
-    if (from >= row.text.length && from > 0) break;
+    if (from > row.text.length) break;
     const to = end - row.offset;
     const text = row.text.slice(from, to);
     parts.push(row.text.slice(cursor, from));
     parts.push(
       replacement === undefined ? (
-        <mark key={start} data-match={index}>
+        <mark key={start} data-match={index} aria-current={index === selected || undefined}>
           {text || "▏"}
         </mark>
       ) : (
-        <span key={start} data-match={index}>
-          <del>{text}</del>
+        <span key={start} data-match={index} aria-current={index === selected || undefined}>
+          <del>{text || "▏"}</del>
           <ins>{replacement.replaceAll("\n", "↵")}</ins>
         </span>
       ),
@@ -244,14 +245,13 @@ export function SearchView({
   const input = useRef<HTMLTextAreaElement>(null);
   const replaceInput = useRef<HTMLTextAreaElement>(null);
   const container = useRef<HTMLDivElement>(null);
-  const confirm = useRef<HTMLDialogElement>(null);
   const latestDirty = useRef(dirty);
   latestDirty.current = dirty;
   const [options, setOptions] = useState<SearchOptions>({ query: "" });
   const [filters, setFilters] = useState(defaults);
   const [replacing, toggleReplace] = useState(false);
   const [replacement, setReplacement] = useState("");
-  const [selection, select] = useState(0);
+  const [selection, select] = useState<{ path: string; version: string; start: number } | null>(null);
   const [flat, list] = useState(false);
   const [maximized, maximize] = useState(false);
   const [collapsed, fold] = useState<string[]>([]);
@@ -280,15 +280,31 @@ export function SearchView({
   const pending = hasQuery && key !== answer?.key;
   const results = hasQuery && !pending ? answer?.result : undefined;
   const groups = results?.groups ?? [];
-  const rows = groups.flatMap((group) =>
-    collapsed.includes(group.path) ? [] : group.lines.map((row) => ({ group, row })),
+  const matches = groups.flatMap((group) =>
+    collapsed.includes(group.path)
+      ? []
+      : group.lines.flatMap((row) =>
+          row.occurrences.map((match, index) => ({ group, row, match, index })),
+        ),
   );
-  const current = rows[selection];
-  const count = groups.reduce((n, g) => n + g.lines.length, 0);
+  // Replacement previews re-fetch the rows. Keep the chosen occurrence by source address.
+  const position = selection
+    ? Math.max(
+        0,
+        matches.findIndex(
+          ({ group, match }) =>
+            group.path === selection.path &&
+            group.version === selection.version &&
+            match.start === selection.start,
+        ),
+      )
+    : 0;
+  const current = matches[position];
+  const count = occurrenceCount(groups);
   const invalid = hasQuery && !pending && answer?.error;
   const truncated = results?.truncated;
   const blocked = busy || !groups.length || truncated;
-  const allCollapsed = !!groups.length && rows.length === 0;
+  const allCollapsed = !!groups.length && matches.length === 0;
 
   useEffect(() => {
     if (searchRequest.replace) toggleReplace(true);
@@ -311,7 +327,6 @@ export function SearchView({
         .then((result) => {
           if (active) {
             setAnswer({ key, result });
-            select(0);
             fold([]);
           }
         })
@@ -330,15 +345,21 @@ export function SearchView({
     notify("");
   }, [JSON.stringify(request), attempt]);
 
+  useEffect(() => {
+    select(null);
+  }, [options.query, options.caseSensitive, options.wholeWord, options.useRegex, filters, attempt]);
+
   function update(patch: Partial<SearchOptions>) {
     setOptions({ ...options, ...patch });
   }
-  function reveal(path: string, row: SearchLine, target?: EventTarget) {
-    const index =
-      target instanceof Element ? target.closest<HTMLElement>("[data-match]")?.dataset.match : undefined;
-    const match = row.occurrences[Number(index ?? 0)];
+  function choose(group: SearchGroup, row: SearchLine, index: number) {
+    select({ path: group.path, version: group.version, start: row.occurrences[index].start });
+  }
+  function reveal(group: SearchGroup, row: SearchLine, index: number) {
+    const match = row.occurrences[index];
+    choose(group, row, index);
     maximize(false);
-    open(path, row.line, match.column, match.length);
+    open(group.path, row.line, match.column, match.length);
   }
   function reset() {
     setOptions({ query: "" });
@@ -348,27 +369,23 @@ export function SearchView({
     input.current?.focus();
   }
   function move(delta: number) {
-    if (!rows.length) return;
-    const next = (selection + delta + rows.length) % rows.length;
-    select(next);
+    if (!matches.length) return;
+    const next = matches[(position + delta + matches.length) % matches.length];
+    choose(next.group, next.row, next.index);
     requestAnimationFrame(() =>
       container.current?.querySelector(".search-line.selected")?.scrollIntoView({ block: "nearest" }),
     );
   }
   function toggle(path: string) {
     fold(collapsed.includes(path) ? collapsed.filter((p) => p !== path) : [...collapsed, path]);
-    select(0);
+    select(null);
   }
   function dismiss(group: SearchGroup, row?: SearchLine) {
     const next = groups
       .map((g) => (g !== group ? g : { ...g, lines: g.lines.filter((l) => row && l !== row) }))
       .filter((g) => g.lines.length);
     setAnswer({ key, result: { groups: next, truncated: !!truncated } });
-    select(0);
-  }
-  function confirmReplace(files: SearchGroup[]) {
-    review(files);
-    confirm.current?.showModal();
+    select(null);
   }
   async function apply(files: SearchGroup[]) {
     if (busy) return;
@@ -394,12 +411,13 @@ export function SearchView({
     }
   }
   function one(group: SearchGroup, row: SearchLine) {
-    void apply([{ ...group, lines: [{ ...row, occurrences: row.occurrences.slice(0, 1) }] }]);
+    const match = current?.row === row ? current.match : row.occurrences[0];
+    void apply([{ ...group, lines: [{ ...row, occurrences: [match] }] }]);
   }
   function keys(e: KeyboardEvent<HTMLDivElement>) {
     if (
       e.nativeEvent.isComposing ||
-      confirm.current?.open ||
+      targets.length ||
       (e.target as HTMLElement).closest("#search-filters")
     )
       return;
@@ -417,9 +435,11 @@ export function SearchView({
       input.current?.select();
     } else if (key === "f4") move(e.shiftKey ? -1 : 1);
     else if (key === "enter" && (e.ctrlKey || e.metaKey) && e.altKey && replacing && !blocked)
-      confirmReplace(groups);
+      review(groups);
     else if (e.target instanceof HTMLTextAreaElement) {
-      if (key === "arrowdown") move(1);
+      if (e.shiftKey && (e.ctrlKey || e.metaKey) && e.code === "Digit1" && replacing && current && !busy)
+        one(current.group, current.row);
+      else if (key === "arrowdown") move(1);
       else if (key === "arrowup") move(-1);
       else if (key === "tab" && !e.shiftKey && replacing && e.target === input.current)
         replaceInput.current?.focus();
@@ -430,7 +450,7 @@ export function SearchView({
         else setReplacement(e.target.value);
       } else if (key === "enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
         if (e.target === replaceInput.current) retry((i) => i + 1);
-        else if (current && !busy) reveal(current.group.path, current.row);
+        else if (current && !busy) reveal(current.group, current.row, current.index);
       } else return;
     } else return;
     e.preventDefault();
@@ -474,7 +494,7 @@ export function SearchView({
           onClick={() => {
             list(!flat);
             fold([]);
-            select(0);
+            select(null);
           }}
         >
           {flat ? <ListTree /> : <AlignLeft />}
@@ -484,7 +504,7 @@ export function SearchView({
           disabled={flat || !groups.length}
           onClick={() => {
             fold(allCollapsed ? [] : groups.map((g) => g.path));
-            select(0);
+            select(null);
           }}
         >
           {allCollapsed ? <ListCollapse /> : <CopyMinus />}
@@ -564,7 +584,7 @@ export function SearchView({
                 <CaseUpper />
               </Toggle>
             </div>
-            <button className="search-all" disabled={blocked} onClick={() => confirmReplace(groups)}>
+            <button className="search-all" disabled={blocked} onClick={() => review(groups)}>
               Replace All
             </button>
           </>
@@ -622,14 +642,14 @@ export function SearchView({
                     <FileIcon path={path} />
                     <strong className="clip">{path.slice(split + 1)}</strong>
                     <span className="clip">{path.slice(0, Math.max(0, split))}</span>
-                    <b>{lines.length}</b>
+                    <b>{occurrenceCount([group])}</b>
                   </button>
                   {replacing && (
                     <button
                       className="search-action"
                       title="Replace All in File"
                       disabled={blocked}
-                      onClick={() => confirmReplace([group])}
+                      onClick={() => review([group])}
                     >
                       <ReplaceAll />
                     </button>
@@ -644,13 +664,23 @@ export function SearchView({
                   <div
                     key={row.line}
                     className={"row search-line" + (current?.row === row ? " selected" : "")}
-                    onMouseMove={() => select(rows.findIndex((r) => r.row === row))}
+                    onMouseMove={() => {
+                      // Moving toward a Replace button must not change its target.
+                      if (!replacing && current?.row !== row) choose(group, row, 0);
+                    }}
                   >
                     <button
                       className="result fill"
                       disabled={busy}
                       title={path + ":" + row.line + "  " + row.text}
-                      onClick={(event) => reveal(path, row, event.target)}
+                      onClick={({ target }) => {
+                        const index =
+                          target instanceof Element
+                            ? target.closest<HTMLElement>("[data-match]")?.dataset.match
+                            : undefined;
+                        const selected = current?.row === row ? current.index : 0;
+                        reveal(group, row, Number(index ?? selected));
+                      }}
                       onKeyDown={(e) => {
                         if (e.key === "Delete") dismiss(group, row);
                         else if (
@@ -668,8 +698,17 @@ export function SearchView({
                         {flat ? path + ":" : ""}
                         {row.line}
                       </span>
-                      <Preview row={row} />
+                      <Preview row={row} selected={current?.row === row ? current.index : undefined} />
                     </button>
+                    {replacing && row.occurrences.length > 1 && current?.row === row && (
+                      <button
+                        className="search-next-match"
+                        title="Next occurrence on this line"
+                        onClick={() => choose(group, row, (current.index + 1) % row.occurrences.length)}
+                      >
+                        {current.index + 1}/{row.occurrences.length}
+                      </button>
+                    )}
                     {replacing && (
                       <button
                         className="search-action"
@@ -693,25 +732,24 @@ export function SearchView({
           );
         })}
       </div>
-      <dialog ref={confirm} aria-labelledby="search-confirm-title" className="search-confirm">
-        <strong id="search-confirm-title">Replace All</strong>
-        <p>
-          Replace {plural(occurrenceCount(targets), "occurrence")} across{" "}
-          {plural(targets.length, "file")}
-          {replacement ? " with “" + replacement + "”" : " with empty text"}?
-        </p>
-        <div className="row">
-          <button onClick={() => confirm.current?.close()}>Cancel</button>
-          <button
-            onClick={() => {
-              confirm.current?.close();
-              void apply(targets);
-            }}
-          >
-            Replace
-          </button>
-        </div>
-      </dialog>
+      {targets.length > 0 && (
+        <ConfirmDialog
+          close={() => review([])}
+          dialog={{
+            title: "Replace All",
+            description:
+              "Replace " +
+              plural(occurrenceCount(targets), "occurrence") +
+              " across " +
+              plural(targets.length, "file") +
+              (replacement ? " with “" + replacement + "”" : " with empty text") +
+              "?",
+            confirmLabel: "Replace",
+            destructive: true,
+            onConfirm: () => apply(targets),
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -35,7 +35,7 @@ History, settings, extensions and unsaved recovery buffers are stored in SQLite 
 
 Search scans saved project files. Use the arrow keys to select a result and Enter to open its line. Filters accept comma-separated globs, such as `src/**/*.{ts,tsx}, docs`. By default Search honors `.gitignore` and `.ignore` and skips common dependency and build folders. Results are limited to 500 matching lines, 100 per file and 10,000 occurrences. Narrow a truncated search before replacing all.
 
-Replace previews edits and supports regular expression captures such as `$1`. The row action replaces the first match on that line. File and project actions ask for confirmation. Save or discard unsaved changes in affected files first. Each file is version-checked before writing. If a later save fails, earlier saves remain on disk.
+Replace previews edits and supports regular expression captures such as `$1`. Click a highlight or use the arrow keys to select a match, then choose **Replace occurrence**. On lines with multiple matches, the counter cycles through them. File and project actions ask for confirmation. Save or discard unsaved changes in affected files first. Each file is version-checked before writing. If a later save fails, earlier saves remain on disk.
 
 | Shortcut | Action |
 | --- | --- |
