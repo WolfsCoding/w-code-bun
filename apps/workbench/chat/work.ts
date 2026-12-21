@@ -7,7 +7,16 @@ export function workDuration({ createdAt, finishedAt }: Message) {
   if (!Number.isFinite(ms) || ms < 0) return;
   if (ms < 1000) return Math.max(1, ms) + "ms";
   if (ms < 9950) return (ms / 1000).toFixed(1) + "s";
-  const seconds = Math.round(ms / 1000);
+  return formatSeconds(Math.round(ms / 1000));
+}
+
+export function liveDuration(started: number | undefined, now: number) {
+  if (typeof started !== "number" || !Number.isFinite(now - started)) return;
+  return formatSeconds(Math.max(0, Math.floor((now - started) / 1000)));
+}
+
+function formatSeconds(seconds: number) {
+  if (!seconds) return "0s";
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
     .map((part, i) => (part ? part + ["h", "m", "s"][i] : ""))
     .filter(Boolean)

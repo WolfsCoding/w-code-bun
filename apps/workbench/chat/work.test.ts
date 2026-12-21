@@ -1,5 +1,16 @@
 import { expect, test } from "bun:test";
-import { workDuration } from "./work";
+import { liveDuration, workDuration } from "./work";
+
+test("live duration uses whole elapsed seconds from the original start across clock jumps", () => {
+  expect(liveDuration(undefined, 1000)).toBeUndefined();
+  expect(liveDuration(NaN, 1000)).toBeUndefined();
+  expect(liveDuration(2000, 1000)).toBe("0s");
+  expect(liveDuration(1000, 1999)).toBe("0s");
+  expect(liveDuration(1000, 2000)).toBe("1s");
+  expect(liveDuration(1000, 60999)).toBe("59s");
+  expect(liveDuration(1000, 61000)).toBe("1m");
+  expect(liveDuration(1000, 3662999)).toBe("1h 1m 1s");
+});
 
 test("legacy or invalid timing cannot produce a duration", () => {
   const message = { role: "assistant", text: "Done" } as const;

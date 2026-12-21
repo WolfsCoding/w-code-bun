@@ -41,9 +41,6 @@ export function useChatRuns(
   const active = useRef(new Set<string>());
   // Promotion is intentionally in memory. Persisted queues require explicit resume on reload.
   const advance = useRef(new Set<string>());
-  function working(id: string, text: string) {
-    activity((prev) => ({ ...prev, [id]: text }));
-  }
   useEffect(() => {
     for (const turn of running) {
       const thread = state.threads.find((t) => t.id === turn.thread);
@@ -66,8 +63,14 @@ export function useChatRuns(
       createdAt: now,
     };
     const assistant: Message = { role: "assistant", text: "", turnId, createdAt: now };
+    let currentStatus = "";
+    function working(text: string) {
+      if (currentStatus === text) return;
+      currentStatus = text;
+      activity((prev) => ({ ...prev, [id]: text }));
+    }
     active.current.add(id);
-    working(id, "Starting…");
+    working("Starting…");
     if (resume)
       patch(
         (t) => ({
@@ -119,21 +122,20 @@ export function useChatRuns(
           images: draft.attachments?.flatMap((a) => (a.image ? [a.image] : [])),
         },
         (event) => {
-          if (event.type === "status" && (event.value === "running" || event.value === "done"))
-            providerStatuses.push(event.value);
+          if (event.type === "status") {
+            const status = event.value;
+            if (status === "running" || status === "done" || status === "reasoning")
+              providerStatuses.push(status);
+            working(status === "reasoning" ? "Thinking" : "Working…");
+          }
+          if (currentStatus === "Thinking" && (event.type === "text" || event.type === "tool"))
+            working("Working…");
           if (
             event.type === "session" &&
             access === thread.access &&
             (!resume || resume.provider === thread.provider)
           )
             patch({ sessionId: event.value }, id);
-          if (event.type === "status" && event.value !== "done")
-            working(
-              id,
-              event.value === "running"
-                ? "Working…"
-                : event.value.replace(/^tool:/, "").replaceAll("_", " "),
-            );
           if (event.type === "text") reply((m) => ({ ...m, text: m.text + event.value }));
           if (event.type === "usage") reply((m) => ({ ...m, usage: event.value }));
           if (event.type === "tool") {
@@ -150,7 +152,7 @@ export function useChatRuns(
             });
           }
           if (event.type === "approval" || event.type === "input") {
-            working(id, event.type === "approval" ? "Needs approval" : "Waiting for input");
+            working(event.type === "approval" ? "Needs approval" : "Waiting for input");
             updateRequests((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), event.value] }));
           }
           if (event.type === "resolved") {
@@ -158,7 +160,7 @@ export function useChatRuns(
               ...prev,
               [id]: prev[id]?.filter((item) => item.id !== event.value) ?? [],
             }));
-            working(id, "Working…");
+            working("Working…");
           }
         },
         !!resume,
@@ -177,9 +179,12 @@ export function useChatRuns(
               step.status === "running" ? { ...step, status: "interrupted" as const } : step,
             );
             const done: Message = { ...m, steps, finishedAt };
-            // Only keep the provider lifecycle as a work log when there are no tool details.
-            if (!failure && !steps?.length && providerStatuses.length)
-              done.providerStatuses = providerStatuses;
+            // Match journal recovery. Lifecycle flags carry no work item details.
+            const statuses =
+              !failure && !steps?.length
+                ? providerStatuses
+                : providerStatuses.filter((status) => status === "reasoning");
+            if (statuses.length) done.providerStatuses = statuses;
             if (!failure)
               return [
                 { ...done, text: m.text || (steps?.length ? "" : "Completed without a text response.") },
@@ -199,7 +204,7 @@ export function useChatRuns(
         threads: s.threads.map((t) => (t.id === id ? { ...t, unread: s.current !== id } : t)),
       }));
       onFinish(id, thread.title, !!failure);
-      working(id, "");
+      working("");
       refresh();
     }
   }
