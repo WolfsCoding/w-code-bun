@@ -251,7 +251,9 @@ export function Request({
         </>
       )}
       <div className="row">
-        <span className="fill" />
+        <span className="fill" role="status">
+          {questions ? "Waiting for input" : "Needs approval"}
+        </span>
         <button disabled={pending} onClick={() => reply(false)}>
           {questions ? "Skip" : "Deny"}
         </button>

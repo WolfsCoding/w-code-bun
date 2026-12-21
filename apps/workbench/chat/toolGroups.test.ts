@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ToolStep } from "../../../packages/agents";
-import { groupSteps, summarizeTools } from "./toolGroups";
+import { groupSteps, needsToolGroup, summarizeTools, toolLabel } from "./toolGroups";
 import { liveActivity } from "./work";
 
 const command: ToolStep = { id: "cmd", name: "Command", detail: "bun test", status: "completed" };
@@ -11,6 +11,30 @@ const prep: ToolStep = {
   status: "completed",
 };
 const failure: ToolStep = { ...command, id: "failure", status: "failed", exitCode: 1 };
+
+test("lone live operations expand, completed reads flatten, and edits keep their file summary", () => {
+  const idle = new Set<string>();
+  const edit = { ...read, name: "Edit" };
+  for (const step of [command, read, edit])
+    expect(needsToolGroup([step], new Set([step.id]))).toBe(true);
+  for (const step of [command, read, failure]) expect(needsToolGroup([step], idle)).toBe(false);
+  expect(needsToolGroup([prep], new Set([prep.id]))).toBe(false);
+  expect(needsToolGroup([edit], idle)).toBe(true);
+  expect(summarizeTools([edit])).toEqual({ icon: "edit", text: "Changed 1 file" });
+  expect(toolLabel(edit)).toEqual({ icon: "edit", verb: "Edited", detail: "search.ts" });
+  expect(toolLabel(edit, true).verb).toBe("Editing");
+  expect(toolLabel(read)).toEqual({ icon: "tool", verb: "Used", detail: "Read search.ts" });
+  expect(toolLabel({ ...read, name: "Grep" })).toEqual({
+    icon: "search",
+    verb: "Searched",
+    detail: "search.ts",
+  });
+  expect(toolLabel({ ...read, status: "failed" })).toEqual({
+    icon: "failed",
+    verb: "Failed",
+    detail: "Read search.ts",
+  });
+});
 
 test("preparation stays separate and terminal failures break unfolded groups", () => {
   const steps = [prep, command, read, failure, { ...read, id: "notes" }];

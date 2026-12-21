@@ -302,7 +302,11 @@
   width: 16px;
   height: 16px;
 }
-.chat-log :is(.chat-step, .chat-tool-group) > summary:not(:hover, :focus-visible) > svg:last-child {
+.chat-agent > .chat-work-list > [data-status="failed"]:not(:first-child),
+.chat-agent > .chat-work-list > [data-status="failed"] + * {
+  margin-top: 8px;
+}
+.chat-log .chat-tool-group > summary:not(:hover, :focus-visible) > svg:last-child {
   opacity: 0;
 }
 .chat-log .chat-tool-group > summary > svg.lucide,

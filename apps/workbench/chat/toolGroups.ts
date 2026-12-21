@@ -30,6 +30,30 @@ export function toolKind(step: ToolStep) {
   return "tool";
 }
 
+// A live tool has a summary above its operation, even when it runs alone.
+// Edits keep that summary after completion to show the unique file count.
+export function needsToolGroup(steps: ToolStep[], liveIds: ReadonlySet<string>) {
+  const first = steps[0];
+  return (
+    steps.length > 1 || (!isPreparation(first) && (liveIds.has(first.id) || toolKind(first) === "edit"))
+  );
+}
+
+export function toolLabel(step: ToolStep, live = false) {
+  const kind = toolKind(step);
+  const icon = kind === "web" ? "search" : kind;
+  const verbs = live
+    ? { edit: "Editing", tool: "Using", search: "Searched", command: "Running" }
+    : { edit: "Edited", tool: "Used", search: "Searched", command: "Ran" };
+  const detail =
+    icon === "tool"
+      ? [step.name, step.detail].filter(Boolean).join(" ")
+      : step.detail || step.changes?.map((c) => c.path).join(", ") || step.name;
+  return step.status === "failed"
+    ? ({ icon: "failed", verb: "Failed", detail } as const)
+    : ({ icon, verb: verbs[icon], detail } as const);
+}
+
 type Kind = ReturnType<typeof toolKind>;
 const formats: Record<Kind | "other", [string, string]> = {
   command: ["ran 1 command", "ran # commands"],

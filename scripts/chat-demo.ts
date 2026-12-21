@@ -34,6 +34,18 @@ const stopLikeError = "Report a provider error that looks like a stop";
 const unfinishedTool = "Summarize without a final tool event";
 const parallelTools = "Check the project and read both search files in parallel";
 const parallelFailure = "Read notes and ask before running tests";
+const inspectPath = "Inspect src/search.ts";
+const editPath = "Edit src/search.ts";
+const editDiff = [
+  "--- src/search.ts",
+  "+++ src/search.ts",
+  "@@ -1,1 +1,1 @@",
+  "-const term = query;",
+  "\\ No newline at end of file",
+  "+const term = query.trim();",
+  "\\ No newline at end of file",
+  "",
+].join("\n");
 const queryPrompt = "What happens when the query is empty?";
 const queryReply =
   "An empty query returns the first ten projects in their original order. You can change that with the `limit` option.";
@@ -144,6 +156,21 @@ const options: HostOptions = {
         await pause();
       }
       emit({ type: "text", value: "Both checks and both reads finished." });
+    } else if (prompt.endsWith(inspectPath) || prompt.endsWith(editPath)) {
+      // The ACP fixture supplies a diff without writing the workspace.
+      const edit = prompt.endsWith(editPath);
+      const tool = { id: "one", name: edit ? "Edit" : "Read", detail: "src/search.ts" };
+      emit({ type: "tool", value: { ...tool, status: "running" } });
+      await pause();
+      emit({
+        type: "tool",
+        value: { ...tool, status: "completed", output: edit ? editDiff : undefined },
+      });
+      await pause();
+      emit({
+        type: "text",
+        value: edit ? "I updated the search file." : "I inspected the search file.",
+      });
     } else if (prompt.endsWith(parallelFailure)) {
       const read = { id: "read", name: "Read", detail: "notes.md" };
       const command = { id: "test", name: "Command", detail: "bun test" };
@@ -808,7 +835,9 @@ try {
   await chat.locator(".chat-agent .chat-meta").waitFor();
   await input.fill(stopCommand);
   await input.press("Enter");
-  const commandRows = chat.locator(".chat-step > summary, .chat-error");
+  const commandRows = chat.locator(
+    ".chat-work-list > .chat-step > summary, .chat-tool-group > summary, .chat-error",
+  );
   const labels = () =>
     commandRows.evaluateAll((rows) =>
       rows.map((row) => Array.from(row.querySelectorAll("span"), (span) => span.textContent)),
@@ -1055,7 +1084,7 @@ try {
   await chat.locator(".chat-agent .chat-meta").waitFor();
   await input.fill(parallelTools);
   await input.press("Enter");
-  const operations = running.locator(".chat-step > summary");
+  const operations = running.locator(".chat-step > summary, .chat-step.chat-activity");
   const group = running.locator(".chat-tool-group");
   const heading = group.locator(":scope > summary");
   const statuses = () =>
@@ -1140,36 +1169,115 @@ try {
   );
   await capture("parallel-replay");
 
-  await withholdSnapshotsAfterDraft(parallelFailure);
+  await page.setViewportSize({ width: 1550, height: 1440 });
+  await page.keyboard.press("Control+n");
+  await withholdSnapshotsAfterDraft(firstPrompt);
+  await input.press("Enter");
+  await chat.locator(".chat-agent .chat-meta").waitFor();
+  const fold = running.locator(".chat-work > summary");
+  const singleShot = (name: string) => capture("single-" + name);
+  const wrench = "M14 6a5 5 0 0 0-5 7l-6 6 2 2 6-6a5 5 0 0 0 7-5l-3 3-4-4z";
+  const pencil = "m15 5 4 4M4 20l5-1L21 7l-4-4L5 15z";
+  for (const edit of [false, true]) {
+    const name = edit ? "edit" : "read";
+    await input.fill(edit ? editPath : inspectPath);
+    await input.press("Enter");
+    const live = edit ? ["Editing", "src/search.ts"] : ["Using", "Read src/search.ts"];
+    const settled = edit ? ["Edited", "src/search.ts"] : ["Used", "Read src/search.ts"];
+    await checkLiveGroup(live, ["running"]);
+    assert.equal(
+      await heading.locator("svg:first-child path").getAttribute("d"),
+      edit ? pencil : wrench,
+    );
+    await singleShot(name + "-running");
+    await heading.click();
+    await operations.waitFor();
+    assert.deepEqual(await operations.locator("span").allTextContents(), settled);
+    await singleShot(name + "-live-open");
+    finish();
+    await group.locator('[data-status="completed"]').waitFor();
+    await checkLiveGroup(live, ["completed"]);
+    await singleShot(name + "-done");
+    finish();
+    await fold.waitFor();
+    await singleShot(name + "-answer");
+    await fold.click();
+    await operations.waitFor();
+    assert.deepEqual(await operations.locator("span").allTextContents(), settled);
+    assert.equal(
+      await operations.locator("svg:first-child path").getAttribute("d"),
+      edit ? pencil : wrench,
+    );
+    await singleShot(name + "-finished");
+    if (edit) {
+      assert.equal(await heading.innerText(), "Changed 1 file");
+      await heading.click();
+      assert.equal(await operations.isVisible(), false);
+      await singleShot("edit-closed");
+      await heading.click();
+      await singleShot("edit-expanded");
+      await operations.click();
+      assert.equal(await group.locator("pre").innerText(), editDiff);
+      await singleShot("edit-detail");
+    } else {
+      assert.equal(await group.count(), 0);
+      assert.equal(await running.locator(".chat-step > summary").count(), 0);
+    }
+    await fold.click();
+  }
+  await input.fill(parallelFailure);
   await input.press("Enter");
   await txt("Approval required · Command").waitFor();
   await heading.getByText("Used 1 tool and ran 1 command", { exact: true }).waitFor();
   assert.equal(await thinking.count(), 0);
   assert.deepEqual(await statuses(), ["running", "running"]);
+  assert.equal(await timer.count(), 0);
+  await chat
+    .locator(".chat-request [role=status]")
+    .getByText("Needs approval", { exact: true })
+    .waitFor();
+  assert.equal(await chat.locator(".chat-log [role=status]").count(), 0);
+  await singleShot("pending");
   await capture("pending");
   await txt("Allow once").click();
   await heading.getByText("Thinking", { exact: true }).waitFor();
   assert.equal(await thinking.count(), 1);
+  await singleShot("failed-wait");
   await heading.click();
   const failedOperation = operations.filter({ hasText: "Exit 1" });
   await failedOperation.waitFor();
   assert.deepEqual(await statuses(), ["completed", "failed"]);
   await capture("failed-wait");
+  await singleShot("failed-open");
   finish();
-  async function checkGroupFailure() {
+  async function checkGroupFailure(replayed = false) {
     await chat.locator(".chat-error.failed").getByText(assertion, { exact: true }).waitFor();
     assert.equal(await group.count(), 0);
     assert.equal(await operations.count(), 2);
+    assert.deepEqual(await operations.first().locator("span").allTextContents(), [
+      "Used",
+      "Read notes.md",
+    ]);
+    assert.equal(await operations.first().locator("path").getAttribute("d"), wrench);
+    const tops = await chat
+      .locator(".chat-agent:last-of-type .chat-step, .chat-error.failed")
+      .evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().top));
+    assert.deepEqual(
+      tops.map((y) => y - tops[0]),
+      [0, 34, 68],
+    );
     assert.deepEqual(await failedOperation.locator("span").allTextContents(), ["Exit 1", "bun test"]);
     assert.equal(await thinking.count(), 0);
+    await singleShot(replayed ? "failed-replay" : "failed");
     await failedOperation.click();
     await running.locator(".chat-step pre").filter({ hasText: assertion }).waitFor();
   }
   await checkGroupFailure();
+  await singleShot("failed-detail");
   await capture("failed");
   const beforeFailedRestart = calls.length;
   const failedReplay = assistantReplies(await restart());
-  await checkGroupFailure();
+  await checkGroupFailure(true);
   assert.equal(calls.length, beforeFailedRestart);
   assert.equal(failedReplay.at(-1)?.steps?.at(-1)?.exitCode, 1);
   await capture("failed-replay");
@@ -1182,7 +1290,7 @@ try {
   await chat.locator(".chat-agent .chat-meta").waitFor();
   await input.fill(stopCommand);
   await input.press("Enter");
-  const liveRead = operations.filter({ hasText: "Read test.ts" });
+  const liveRead = heading.filter({ hasText: "Read test.ts" });
   await liveRead.getByText("Using", { exact: true }).waitFor();
   await capture("read-running");
   await toolResult.waitFor({ state: "attached" });
@@ -1202,7 +1310,8 @@ try {
   assert.equal(calls.length, readCalls);
   assert.equal(readReplay[1].steps?.[0].status, "completed");
   await running.locator(".chat-work > summary").click();
-  await operations.getByText("test.ts", { exact: true }).waitFor();
+  await operations.getByText("Read test.ts", { exact: true }).waitFor();
+  assert.deepEqual(await operations.locator("span").allTextContents(), ["Used", "Read test.ts"]);
   assert.equal(await operations.getByText("Using", { exact: true }).count(), 0);
   assert.deepEqual(errors, []);
   console.log(

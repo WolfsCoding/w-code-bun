@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import type { Message, Thread } from "../../../packages/protocol";
 import type { ToolStep } from "../../../packages/agents";
-import { groupSteps, summarizeTools, toolKind } from "./toolGroups";
+import { groupSteps, needsToolGroup, summarizeTools, toolKind, toolLabel } from "./toolGroups";
 import {
   commandFailure,
   commandText,
@@ -131,7 +131,7 @@ function WorkIcon({ name, failed }: { name: keyof typeof workIcons; failed?: boo
 }
 
 type StepProps = { step: ToolStep; live?: boolean; grouped?: boolean };
-function StepLabel({ step, live, grouped }: StepProps) {
+function StepLabel({ step, live }: StepProps) {
   const kind = isPreparation(step) ? "tool" : toolKind(step);
   const failed = step.status === "failed";
   if (kind === "command") {
@@ -144,28 +144,19 @@ function StepLabel({ step, live, grouped }: StepProps) {
       </>
     );
   }
-  if (failed || grouped || (live && !isPreparation(step))) {
-    const icon = kind === "web" ? "search" : kind;
-    const verbs = live
-      ? { edit: "Editing", tool: "Using", search: "Searched" }
-      : { edit: "Edited", tool: "Used", search: "Searched" };
+  if (failed || !isPreparation(step)) {
+    const { icon, verb, detail } = toolLabel(step, live);
     return (
       <>
-        <WorkIcon name={failed ? "failed" : icon} />
-        <span>{failed ? "Failed" : verbs[icon]}</span>
-        <span className="clip fill">{[step.name, step.detail].filter(Boolean).join(" ")}</span>
+        <WorkIcon name={icon} />
+        <span>{verb}</span>
+        <span className="clip fill">{detail}</span>
       </>
     );
   }
   return (
     <>
-      {live ? (
-        <LoaderCircle className="spin" />
-      ) : isPreparation(step) ? (
-        <WorkIcon name="command" />
-      ) : (
-        <FileCode />
-      )}
+      {live ? <LoaderCircle className="spin" /> : <WorkIcon name="command" />}
       <span>{step.name}</span>
       {step.detail && <span className="clip fill">{step.detail}</span>}
       {step.status === "interrupted" && "Interrupted"}
@@ -175,7 +166,9 @@ function StepLabel({ step, live, grouped }: StepProps) {
 
 function Step(props: StepProps) {
   const { step, grouped } = props;
-  const details = stepDetails(step);
+  // The path or query is already in the label. Only offer a disclosure for
+  // additional data, retaining the original shell input for commands.
+  const details = isPreparation(step) || toolKind(step) === "command" ? stepDetails(step) : step.output;
   const label = <StepLabel {...props} />;
   const failed = step.status === "failed";
   const rowClass = failed ? "chat-activity failed" : "chat-activity";
@@ -190,7 +183,6 @@ function Step(props: StepProps) {
     <details className="chat-step" data-status={step.status}>
       <summary className={rowClass} title={title}>
         {label}
-        {!grouped && <ChevronRight />}
       </summary>
       <pre>{details}</pre>
     </details>
@@ -239,7 +231,7 @@ function ToolGroup({
         else expanded.delete(id);
       }}
     >
-      <summary className="chat-activity" data-live={!!current}>
+      <summary className="chat-activity" data-live={!!current && current.status !== "failed"}>
         <GroupLabel steps={steps} current={current} />
         <ChevronRight />
       </summary>
@@ -273,15 +265,16 @@ function Work({
     steps?.length || stop ? (
       <div className="chat-work-list">
         {groupSteps(steps ?? [], !busy && !fold).map((batch) =>
-          batch.length === 1 ? (
-            <Step key={batch[0].id} step={batch[0]} live={liveIds.has(batch[0].id)} />
-          ) : (
+          needsToolGroup(batch, liveIds) ? (
             <ToolGroup key={batch[0].id} steps={batch} liveIds={liveIds} expanded={expanded.current} />
+          ) : (
+            <Step key={batch[0].id} step={batch[0]} live={liveIds.has(batch[0].id)} />
           ),
         )}
         {stop}
       </div>
     ) : null;
+  if (busy === "Needs approval" || busy === "Waiting for input") return list;
   if (busy)
     return (
       <>
@@ -347,7 +340,8 @@ const Row = memo(function Row({
   const notice = terminal && errorRow(terminal, index + 1);
   const user = m.role === "user";
   const { liveIds, thinking } = liveActivity(m.steps, busy);
-  const stepsOnly = !busy && !m.text && m.steps?.length && !changes.size;
+  const pending = busy === "Needs approval" || busy === "Waiting for input";
+  const stepsOnly = (!busy || pending) && !m.text && m.steps?.length && !changes.size;
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (
     <article className={user ? "chat-user" : stepsOnly ? "chat-agent chat-steps-only" : "chat-agent"}>
@@ -548,12 +542,6 @@ export function Timeline({
             reuse={reuse}
           />
         ))}
-        {(busy === "Needs approval" || busy === "Waiting for input") && (
-          <div className="chat-status" role="status">
-            <LoaderCircle className="spin" />
-            {busy}
-          </div>
-        )}
       </div>
       {away && (
         <button className="chat-bottom" title="Scroll to bottom" onClick={bottom}>
