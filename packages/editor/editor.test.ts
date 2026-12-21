@@ -15,6 +15,10 @@ beforeAll(async () => {
     target: "browser",
   });
   if (!app.success) throw new AggregateError(app.logs);
+  expect(app.outputs.filter((asset) => asset.path.endsWith(".gz"))).toHaveLength(1);
+  expect(await app.outputs.find((asset) => asset.path.endsWith("/harness.js"))!.text()).not.toContain(
+    "createLanguageService(",
+  );
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -32,6 +36,9 @@ beforeAll(async () => {
   browser = await chromium.launch();
   page = await browser.newPage();
   page.setDefaultTimeout(3500);
+  page.on("request", (r) => {
+    if (new URL(r.url()).origin !== server.url.origin) problems.push("unexpected URL " + r.url());
+  });
   page.on("pageerror", (e) => problems.push(e.message));
   page.on("console", (m) => {
     if (m.type() === "error") problems.push(m.text());
@@ -221,5 +228,150 @@ test("mixed endings, clamped locations, comments and quoted brackets", () => {
   const { pairs, rows } = syntax(code, "a.ts", lineStarts(code));
   expect(pairs.size).toBe(4);
   expect(rows[1][0].kind).toBe("comment");
+});
+
+test("plain text does not request the compiler and JS loads one local worker on demand", async () => {
+  await page.goto(server.url.href + "?fixture=plain#plain");
+  await input().waitFor();
+  expect(await content()).toBe("Plain text only");
+  await type("Text ");
+  await press("Control+Space");
+  await press("Escape");
+  await page.waitForTimeout(650);
+  expect(page.workers()).toHaveLength(0);
+  const assets = () =>
+    page.evaluate(
+      () => performance.getEntriesByType("resource").filter((x) => x.name.endsWith(".gz")).length,
+    );
+  expect(await assets()).toBe(0);
+  await page.click("#check");
+  const issue = page.locator(".we-problem").first();
+  await issue.waitFor({ timeout: 8000 });
+  expect(await issue.innerText()).toBe("toUpperCase");
+  expect(await assets()).toBe(1);
+  expect(page.workers()).toHaveLength(1);
+  await press("F8");
+  expect(await selection()).toBe("toUpperCase");
+  const hint = page.getByRole("tooltip");
+  expect(await hint.innerText()).toContain("ts(2339)");
+  await page.keyboard.insertText("toFixed");
+  await issue.waitFor({ state: "detached" });
+  await press("Control+End");
+  await type("sample.total.");
+  const list = page.getByRole("listbox", { name: "TypeScript suggestions" });
+  await list.getByRole("option", { name: "toFixed", exact: true }).click();
+  expect(await content()).toEndWith("sample.total.toFixed");
+  expect(await assets()).toBe(1);
+});
+
+test("large sources and a missing worker API keep basic editing available", async () => {
+  await press("Control+a");
+  await page.keyboard.insertText("//" + "a".repeat(200_001));
+  await page.waitForTimeout(600);
+  expect(page.workers()).toHaveLength(0);
+  expect(
+    await page.evaluate(() =>
+      performance.getEntriesByType("resource").some((r) => r.name.endsWith(".gz")),
+    ),
+  ).toBe(false);
+  await page.evaluate(() => Object.defineProperty(window, "Worker", { value: undefined }));
+  await press("Control+z");
+  expect(await content()).toStartWith("import type");
+  await press("Control+End");
+  await type("sea");
+  await press("Control+Space");
+  await press("Tab");
+  expect(await content()).toEndWith("searchProjects");
+  await press("Control+s");
+  expect(await page.locator("#saves").innerText()).toBe("1");
+});
+
+test("TypeScript diagnostics and quick info reflect live edits without executing the file", async () => {
+  await press("Control+a");
+  await page.keyboard.insertText(
+    "throw new Error('must never execute');\nconst count: number = 'bad';\nfunction greet(term: string) { return term.trim(); }\n",
+  );
+  const issue = page.locator(".we-problem").first();
+  await issue.waitFor({ timeout: 8000 });
+  expect(await issue.innerText()).toBe("count");
+  const point = await issue.boundingBox();
+  await page.mouse.move(point!.x + 5, point!.y + 6);
+  const tooltip = page.getByRole("tooltip");
+  await tooltip.getByText(/not assignable/).waitFor();
+  expect(await tooltip.innerText()).toContain("ts(2322)");
+  const param = await page.locator(".we-source").getByText("term", { exact: true }).last().boundingBox();
+  await page.mouse.move(param!.x + 4, param!.y + 5);
+  await tooltip.getByText("(parameter) term: string", { exact: true }).waitFor();
+  await press("Escape");
+  await press("Control+Home");
+  await press("ArrowDown");
+  await press("End");
+  await press("Shift+Home");
+  await page.keyboard.insertText("const count: number = 42;");
+  await issue.waitFor({ state: "detached" });
+  await page.waitForTimeout(700);
+  expect(await page.locator(".we-problem").count()).toBe(0);
+  await press("Control+Home");
+  await press("ArrowDown");
+  for (let i = 0; i < 7; i++) await press("ArrowRight");
+  await press("Control+k");
+  await press("Control+i");
+  await tooltip.getByText("const count: number").waitFor();
+});
+
+test("semantic suggestions resolve an unsaved imported interface and ignore unrelated words", async () => {
+  await page.click("#project");
+  await press("Control+Home");
+  await press("End");
+  await press("Enter");
+  await type("priority: number;");
+  await page.click("#search");
+  await press("Control+End");
+  await type("const row = {} as Project;");
+  await press("Enter");
+  await type("row.");
+  const list = page.getByRole("listbox", { name: "TypeScript suggestions" });
+  await list.waitFor({ timeout: 8000 });
+  expect(await list.getByRole("option").allTextContents()).toEqual(["name", "priority", "tags"]);
+  await type("pr");
+  await list.getByRole("option", { name: "priority" }).waitFor();
+  await press("Tab");
+  expect(await content()).toEndWith("row.priority");
+  await type(".");
+  await press("Escape");
+  await page.waitForTimeout(500);
+  expect(await page.getByRole("listbox").count()).toBe(0);
+  await page.click("#notes");
+  await page.waitForTimeout(510);
+  expect(await page.locator(".we-problem").count()).toBe(0);
+});
+
+test("W Midnight operator, numeric and guide geometry follow the Orbit fixture", async () => {
+  await press("Control+a");
+  await page.keyboard.insertText(
+    "  limit?: number;\n  const { query, limit = 10 } = options;\n    if (!term || !query) {}\n  const id = (x: number) => x;",
+  );
+  for (const [word, color] of [
+    ["=", "rgb(212, 212, 212)"],
+    ["?:", "rgb(212, 212, 212)"],
+    ["!", "rgb(212, 212, 212)"],
+    ["||", "rgb(212, 212, 212)"],
+    ["10", "rgb(181, 206, 168)"],
+    ["=>", "rgb(255, 123, 114)"],
+  ]) {
+    expect(
+      await page
+        .locator(".we-source")
+        .getByText(word, { exact: true })
+        .first()
+        .evaluate((n) => getComputedStyle(n).color),
+    ).toBe(color);
+  }
+  for (const row of [0, 1, 2]) {
+    const el = page.locator('[data-row="' + row + '"]');
+    const guide = await el.locator(".we-guides").boundingBox();
+    const token = await el.locator("span").first().boundingBox();
+    expect(guide!.x + guide!.width).toBeLessThan(token!.x);
+  }
 });
 test("no asset or runtime failures", () => expect(problems).toEqual([]));

@@ -36,6 +36,9 @@
   letter-spacing: normal;
   user-select: text;
 }
+.we-editor[data-theme="midnight"] {
+  --we-guide: #393a3b;
+}
 .we-editor[data-theme="dark"] {
   --we-bg: #121314;
   --we-fg: #bbbebf;
@@ -186,6 +189,15 @@
 }
 .we-editor[data-theme="light"] .we-named {
   color: #267f99;
+}
+.we-editor[data-theme="midnight"] .we-operator {
+  color: #d4d4d4;
+}
+.we-numeric {
+  color: var(--we-type);
+}
+.we-editor[data-theme="midnight"] .we-numeric {
+  color: #b5cea8;
 }
 .we-keyword {
   color: var(--we-keyword);
