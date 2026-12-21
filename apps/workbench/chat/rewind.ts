@@ -65,6 +65,34 @@ function preview(text: string) {
   return line.length > 150 ? line.slice(0, 149) + "…" : line;
 }
 
+// Rows of the message pickers in wc-threads forks.ts, newest first: sent messages that
+// can be rewound, or replies to fork after. A turn keeps its number after a rewind.
+export function pickerRows(
+  thread: Thread,
+  turns: TurnSummary[],
+  action: "edit" | "rewind" | "fork",
+  busy: boolean,
+) {
+  const ordinal = new Map(turns.toReversed().map((turn, at) => [turn.id, at + 1]));
+  const listed = (message: Message, index: number) =>
+    action === "fork"
+      ? message.role === "assistant" &&
+        !!message.text.trim() &&
+        !(busy && index === thread.messages.length - 1)
+      : sentHere(thread, message) &&
+        !!rewindTarget(thread, index, turns) &&
+        (action === "rewind" || !!message.text.trim());
+  return thread.messages
+    .flatMap((message, index): [label: string, index: number, hint: string][] => {
+      if (!listed(message, index)) return [];
+      const turn = sentHere(thread, message) && ordinal.get(message.turnId!);
+      return [
+        [preview(message.text) || "Attachment", index, turn ? "Turn " + turn : "Inherited response"],
+      ];
+    })
+    .reverse();
+}
+
 // Title, first three paragraphs and both actions follow wc-threads forks.ts. W Code
 // restores a whole isolated worktree. Here each recorded file is checked instead.
 // W Code refuses a provider that cannot rewind. Here its session starts over, and the

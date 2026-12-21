@@ -26,7 +26,7 @@ import {
 import { available, type Extension } from "../../packages/extensions";
 import type { Info, Thread, State, Repo } from "../../packages/protocol";
 import { initial, createThread, language, nameOf, positionLabel, type Panel } from "./state";
-import { Chat } from "./chat/Chat";
+import { Chat, type ChatHandle } from "./chat/Chat";
 import { useChatRuns } from "./chat/useChatRuns";
 import { Sidebar } from "./threadbar/Sidebar";
 import { placement } from "./threadbar/model";
@@ -92,6 +92,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [reviewPosition, setReviewPosition] = useState<DiffPosition | null>(null);
   const [reviewMetadata, setReviewMetadata] = useState<DiffMetadata | null>(null);
   const goToDiff = useRef<GoToDiff | null>(null);
+  const chat = useRef<ChatHandle>(null);
   const [dialog, show] = useState<WorkbenchDialog | null>(null);
   const [notice, notify] = useState("");
   const [historyId, reviewTurn] = useState<string>();
@@ -686,6 +687,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       ["Replace in files", () => view("Search", true), "Ctrl+Shift+H"],
       ["Show GitHub Pull Requests", () => showPulls(null)],
       ["Turn history", () => reviewTurn("")],
+      [
+        "Rewind, Fork or Start a Side Chat",
+        () => (chat.current ? chat.current.forks() : notify("Open an active conversation first.")),
+      ],
       ...Object.keys(buffers)
         .filter(dirty)
         .map((path): Action => ["Open unsaved file · " + path, () => open(path)]),
@@ -895,6 +900,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             >
               {panel === "Threads" ? (
                 <Chat
+                  ref={chat}
                   key={t.id}
                   {...{ info, thread: t, status, patch, open, preferences }}
                   requests={requests[t.id] ?? []}

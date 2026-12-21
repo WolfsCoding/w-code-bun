@@ -10,6 +10,8 @@ export { ActionMenu, Popover, type MenuItem } from "./popover";
 export type Action = [label: string, action: () => void, hint?: string];
 export type Dialog = {
   title: string;
+  /** Shown in the empty input instead of the title. */
+  placeholder?: string;
   items: Action[];
   submit?: (text: string) => void;
   resolve?: (text: string) => Destination | undefined;
@@ -228,7 +230,7 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
         <input
           ref={input}
           aria-label={d.title}
-          placeholder={d.preview ? undefined : d.title}
+          placeholder={d.preview ? undefined : (d.placeholder ?? d.title)}
           autoComplete="off"
           spellCheck={false}
           role={hasList ? "combobox" : undefined}

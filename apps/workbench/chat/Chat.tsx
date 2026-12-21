@@ -1,11 +1,13 @@
 import {
   useEffect,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
   useMemo,
   useCallback,
   type CSSProperties,
+  type Ref,
 } from "react";
 import { flushSync } from "react-dom";
 import {
@@ -29,8 +31,16 @@ import {
 import type { Info, Thread, Attachment, WireEvent } from "../../../packages/protocol";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
 import { call } from "../api";
-import { ConfirmDialog, type Confirmation } from "../dialogs";
-import { keptSession, restorablePaths, resumable, rewindCopy, rewindTarget, rewound } from "./rewind";
+import { Palette, type Action, type WorkbenchDialog } from "../dialogs";
+import {
+  keptSession,
+  pickerRows,
+  restorablePaths,
+  resumable,
+  rewindCopy,
+  rewindTarget,
+  rewound,
+} from "./rewind";
 import { Timeline } from "./Timeline";
 import { display, Logo, ModelPicker, names, Permissions, Queue, Request } from "./Controls";
 import {
@@ -65,6 +75,17 @@ type ChatProps = {
   unsaved?: (path: string) => boolean;
   /** Called after a rewind wrote files, with the paths it removed. */
   onFilesRestored?: (removed: string[]) => void;
+  ref?: Ref<ChatHandle>;
+};
+export type ChatHandle = {
+  /** Opens the picker of W Code's Rewind, Fork or Start a Side Chat command. */
+  forks: () => void;
+};
+// Labels of wc-threads forks.ts.
+const forkActions = {
+  edit: "Edit from Here",
+  rewind: "Rewind Conversation",
+  fork: "Fork from Response",
 };
 type Picker = "model" | "attach" | "permissions" | "confirm" | "resume";
 
@@ -98,13 +119,57 @@ export function Chat(props: ChatProps) {
   });
   const latest = useRef(props);
   latest.current = props;
-  const [confirmation, confirm] = useState<Confirmation>();
+  const [dialog, show] = useState<WorkbenchDialog>();
+  const working = () => {
+    const { status, requests, thread } = latest.current;
+    if (status[thread.id] || requests.length)
+      throw Error("Finish or stop pending turns before rewinding.");
+  };
+  const report = (e: unknown) => warn(e instanceof Error ? e.message : String(e));
+  // The second picker of wc-threads forks.ts.
+  async function pickMessage(action: "edit" | "rewind" | "fork") {
+    try {
+      if (action !== "fork") working();
+      const { thread, status } = latest.current;
+      const rows = pickerRows(thread, await call("turns", thread.id), action, !!status[thread.id]);
+      if (!rows.length)
+        throw Error(
+          action === "fork"
+            ? "No completed responses are available."
+            : "No sent message can be rewound.",
+        );
+      show({
+        title: forkActions[action],
+        placeholder:
+          action === "fork"
+            ? "Fork at the end of the selected response’s turn"
+            : "Rewind to before a sent message",
+        items: rows.map(([label, index, hint]) => [
+          label,
+          () => (action === "fork" ? latest.current.fork(index) : void rewind(index, action === "edit")),
+          hint,
+        ]),
+      });
+    } catch (e) {
+      report(e);
+    }
+  }
+  useImperativeHandle(props.ref, () => ({
+    forks() {
+      const { thread, openParent } = latest.current;
+      const actions = (["edit", "rewind", "fork"] as const).filter(
+        (action) => action === "fork" || !thread.settled,
+      );
+      show({
+        title: thread.title,
+        items: [
+          ...actions.map((action): Action => [forkActions[action], () => void pickMessage(action)]),
+          ...(thread.parent ? [["Open Parent", openParent] as Action] : []),
+        ],
+      });
+    },
+  }));
   async function rewind(index: number, edit: boolean) {
-    const working = () => {
-      const { status, requests, thread } = latest.current;
-      if (status[thread.id] || requests.length)
-        throw Error("Finish or stop pending turns before rewinding.");
-    };
     try {
       working();
       const { thread, info } = latest.current;
@@ -141,7 +206,7 @@ export function Chat(props: ChatProps) {
         warn("");
       };
       const copy = rewindCopy(thread, target, edit, files.length, info.name, resumes);
-      confirm({
+      show({
         title: copy.title,
         description: copy.description,
         confirmLabel: copy.keep,
@@ -653,11 +718,11 @@ export function Chat(props: ChatProps) {
           </div>
         </div>
       )}
-      {confirmation && (
-        <ConfirmDialog
-          dialog={confirmation}
+      {dialog && (
+        <Palette
+          dialog={dialog}
           close={() => {
-            flushSync(() => confirm(undefined));
+            flushSync(() => show((current) => (current === dialog ? undefined : current)));
             // A rewind removes the message action that focus would return to.
             if (document.activeElement === document.body) input.current?.focus();
           }}

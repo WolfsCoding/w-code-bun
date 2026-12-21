@@ -2,7 +2,15 @@ import { expect, test } from "bun:test";
 import { buildArgs } from "../../../packages/agents";
 import type { Thread, TurnChange, TurnSummary, WireEvent } from "../../../packages/protocol";
 import { createThread, promptFor } from "../state";
-import { restorablePaths, resumable, rewindCopy, rewindTarget, rewound, sentHere } from "./rewind";
+import {
+  pickerRows,
+  restorablePaths,
+  resumable,
+  rewindCopy,
+  rewindTarget,
+  rewound,
+  sentHere,
+} from "./rewind";
 
 const turn = (id: string, status: TurnSummary["status"] = "completed") =>
   ({ id, status }) as TurnSummary;
@@ -61,6 +69,40 @@ test("a fork offers rewind only on the messages it sent itself", () => {
   // Journal recovery restores a sent message without its time. Rewinding it would work,
   // but it cannot be told apart from a copied one.
   expect(sentHere(fork, sent())).toBeFalse();
+});
+
+test("the pickers list rewindable messages and replies newest first with their turn", () => {
+  const thread = conversation();
+  expect(pickerRows(thread, turns, "rewind", false)).toEqual([
+    ["Third", 5, "Turn 4"],
+    ["Second", 3, "Turn 2"],
+    ["First", 1, "Turn 1"],
+  ]);
+  // Edit from Here needs text to return to the draft.
+  const blank = { ...thread, messages: thread.messages.with(3, { ...thread.messages[3], text: " " }) };
+  expect(pickerRows(blank, turns, "rewind", false)[1]).toEqual(["Attachment", 3, "Turn 2"]);
+  expect(pickerRows(blank, turns, "edit", false).map((row) => row[1])).toEqual([5, 1]);
+  expect(pickerRows(thread, turns, "fork", false)).toEqual([
+    ["Reply 3", 6, "Turn 4"],
+    ["Reply 2", 4, "Turn 2"],
+    ["Reply 1", 2, "Turn 1"],
+  ]);
+  // The reply of a running turn is not complete.
+  expect(pickerRows(thread, turns, "fork", true).map((row) => row[1])).toEqual([4, 2]);
+  // A fork lists what it inherited for forking only.
+  const sent = (message: Thread["messages"][number], createdAt: number) => ({ ...message, createdAt });
+  const fork = {
+    ...thread,
+    parent: "parent",
+    createdAt: 200,
+    messages: thread.messages.map((message, index) => sent(message, index < 5 ? 100 : 300)),
+  };
+  expect(pickerRows(fork, turns, "rewind", false)).toEqual([["Third", 5, "Turn 4"]]);
+  expect(pickerRows(fork, turns, "fork", false).map((row) => row[2])).toEqual([
+    "Turn 4",
+    "Inherited response",
+    "Inherited response",
+  ]);
 });
 
 test("a Claude rewind resumes once at the kept message and keeps the draft", () => {

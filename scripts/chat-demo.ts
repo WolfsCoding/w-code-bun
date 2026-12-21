@@ -2156,6 +2156,43 @@ try {
     assert.equal(await userRows.count(), 4);
     assert.deepEqual(rewindStatuses(), Array(4).fill("completed"));
 
+    // The same choice from the keyboard: W Code's command, then its two pickers.
+    const pickerRows = async (name: string) => {
+      const rows = page.getByRole("dialog", { name, exact: true }).getByRole("option");
+      await rows.first().waitFor();
+      return rows.evaluateAll((rows) =>
+        rows.map((row) => [...row.children].map((part) => part.textContent)),
+      );
+    };
+    await input.focus();
+    await page.keyboard.press("Control+p");
+    await page.getByRole("combobox").fill("Rewind, Fork or Start a Side Chat");
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await pickerRows(outline), [
+      ["Edit from Here"],
+      ["Rewind Conversation"],
+      ["Fork from Response"],
+    ]);
+    await capture("rewind-picker");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    assert.deepEqual(await pickerRows("Rewind Conversation"), [
+      [rewindHold, "Turn 4"],
+      [tagType, "Turn 3"],
+      [startNotes, "Turn 2"],
+      [outline, "Turn 1"],
+    ]);
+    const messageFilter = page.getByRole("combobox", { name: "Rewind Conversation" });
+    assert.equal(await messageFilter.getAttribute("placeholder"), "Rewind to before a sent message");
+    await capture("rewind-messages");
+    await messageFilter.fill(startNotes);
+    await page.keyboard.press("Enter");
+    await page.getByRole("alertdialog", { name: heading("3 turns"), exact: true }).waitFor();
+    assert(await rewindButtons.first().evaluate((el) => el === document.activeElement));
+    await page.keyboard.press("Escape");
+    await rewindDialog.waitFor({ state: "detached" });
+    assert(await input.evaluate((el) => el === document.activeElement));
+
     // A restore can fail after later turns were already put back. history.test.ts covers
     // the host. Here its error is simulated, and an open editor must show the disk again.
     await chat.locator(".chat-changes button").filter({ hasText: "notes.md" }).last().click();
