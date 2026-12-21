@@ -33,6 +33,7 @@ const assertion = "Fixture assertion failed";
 const stopLikeError = "Report a provider error that looks like a stop";
 const unfinishedTool = "Summarize without a final tool event";
 const parallelTools = "Check the project and read both search files in parallel";
+const parallelFailure = "Read notes and ask before running tests";
 const queryPrompt = "What happens when the query is empty?";
 const queryReply =
   "An empty query returns the first ten projects in their original order. You can change that with the `limit` option.";
@@ -138,12 +139,22 @@ const options: HostOptions = {
       ];
       for (const tool of tools) emit({ type: "tool", value: { ...tool, status: "running" } });
       await pause();
-      for (const tool of [tools[0], tools[2]])
-        emit({ type: "tool", value: { ...tool, status: "completed" } });
-      await pause();
-      for (const tool of [tools[1], tools[3]])
-        emit({ type: "tool", value: { ...tool, status: "completed" } });
+      for (const batch of [[tools[0], tools[3]], [tools[2]], [tools[1]]]) {
+        for (const tool of batch) emit({ type: "tool", value: { ...tool, status: "completed" } });
+        await pause();
+      }
       emit({ type: "text", value: "Both checks and both reads finished." });
+    } else if (prompt.endsWith(parallelFailure)) {
+      const read = { id: "read", name: "Read", detail: "notes.md" };
+      const command = { id: "test", name: "Command", detail: "bun test" };
+      emit({ type: "tool", value: { ...read, status: "running" } });
+      emit({ type: "tool", value: { ...command, status: "running" } });
+      const decision = await ask!(command);
+      assert.equal(decision.allow, true);
+      emit({ type: "tool", value: { ...read, status: "completed" } });
+      emit({ type: "tool", value: { ...command, status: "failed", exitCode: 1, output: assertion } });
+      await pause();
+      throw Error(assertion);
     } else if (prompt.endsWith(unfinishedTool)) {
       emit({
         type: "tool",
@@ -1036,54 +1047,134 @@ try {
   await failedRead.click();
   await running.locator(".chat-step pre").filter({ hasText: assertion }).waitFor();
 
+  // Match the W Code fixture's four tool starts, then complete them out of order.
+  await page.setViewportSize({ width: 1550, height: 1080 });
   await page.keyboard.press("Control+n");
-  await withholdSnapshotsAfterDraft(parallelTools);
+  await withholdSnapshotsAfterDraft(firstPrompt);
+  await input.press("Enter");
+  await chat.locator(".chat-agent .chat-meta").waitFor();
+  await input.fill(parallelTools);
   await input.press("Enter");
   const operations = running.locator(".chat-step > summary");
-  const searchRead = operations.filter({ hasText: "src/search.ts" });
-  const projectRead = operations.filter({ hasText: "src/project.ts" });
-  const gitRunning = operations.getByText("Running git", { exact: true });
-  await projectRead.getByText("Using", { exact: true }).waitFor();
-  await searchRead.getByText("Using", { exact: true }).waitFor();
-  await liveCommand.waitFor();
-  await gitRunning.waitFor();
-  assert.equal(await thinking.count(), 0);
-  await capture("parallel-running");
+  const group = running.locator(".chat-tool-group");
+  const heading = group.locator(":scope > summary");
+  const statuses = () =>
+    group
+      .locator(".chat-step")
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-status")));
+  async function checkLiveGroup(labels: string[], states: string[]) {
+    await heading.getByText(labels.at(-1)!, { exact: true }).waitFor();
+    assert.deepEqual(await heading.locator("span").allTextContents(), labels);
+    assert.deepEqual(await statuses(), states);
+    assert.equal(await thinking.count(), 0);
+    assert.equal(await timer.count(), 1);
+  }
+  const allDone = Array(4).fill("completed");
+  const projectLabel = ["Using", "Read src/project.ts"];
+  await checkLiveGroup(projectLabel, Array(4).fill("running"));
+  assert.equal(await operations.first().isVisible(), false);
+  await capture("running");
+  await heading.click();
+  await operations.last().waitFor();
+  async function checkDetails() {
+    assert.deepEqual(
+      await operations.evaluateAll((rows) =>
+        rows.map((row) => Array.from(row.querySelectorAll("span"), (span) => span.textContent)),
+      ),
+      [["bun test"], ["git status"], ["Used", "Read src/search.ts"], ["Used", "Read src/project.ts"]],
+    );
+    const box = (await heading.boundingBox())!;
+    const first = (await operations.first().boundingBox())!;
+    assert.equal(first.x - box.x, 23);
+    assert.equal(first.y - box.y, 30);
+    assert.equal(first.height, 26);
+  }
+  await checkDetails();
+  await capture("expanded");
   finish();
-  await operations.getByText("bun test", { exact: true }).waitFor();
-  await searchRead.getByText("Using", { exact: true }).waitFor({ state: "detached" });
-  assert(await searchRead.isVisible());
-  assert(await projectRead.getByText("Using", { exact: true }).isVisible());
-  assert(await gitRunning.isVisible());
-  assert.equal(await liveCommand.count(), 0);
-  assert.equal(await thinking.count(), 0);
-  await capture("parallel-partial");
+  await checkLiveGroup(
+    ["Using", "Read src/search.ts"],
+    ["completed", "running", "running", "completed"],
+  );
+  await checkDetails();
+  await capture("first-pair");
   finish();
-  async function checkFinishedTools() {
+  await checkLiveGroup(["Running git"], ["completed", "running", "completed", "completed"]);
+  await capture("second-read");
+  finish();
+  await checkLiveGroup(projectLabel, allDone);
+  await capture("last");
+  finish();
+  async function checkFinishedTools(replayed = false) {
     await running.getByText("Both checks and both reads finished.").waitFor();
+    await running.locator(".chat-meta").waitFor();
+    if (!replayed) await capture("answer");
     await running.locator(".chat-work > summary").click();
-    await operations.getByText("bun test", { exact: true }).waitFor();
-    await operations.getByText("git status", { exact: true }).waitFor();
-    assert(await searchRead.isVisible());
-    assert(await projectRead.isVisible());
+    await heading.getByText("Ran 2 commands and used 2 tools", { exact: true }).waitFor();
+    assert.equal(await operations.first().isVisible(), !replayed);
+    if (replayed) await heading.click();
+    await checkDetails();
+    assert.deepEqual(await statuses(), allDone);
     assert.equal(await operations.locator(".spin").count(), 0);
     assert.equal(await operations.getByText(/^Running |^Using$/).count(), 0);
     assert.equal(await timer.count(), 0);
     assert.equal(await thinking.count(), 0);
   }
   await checkFinishedTools();
+  await capture("finished");
+  await operations.first().click();
+  const commandDetails = group.locator("pre").filter({ hasText: "bun test" });
+  await commandDetails.waitFor();
+  assert.equal((await commandDetails.boundingBox())!.height, 41.125);
+  await capture("output");
+  await heading.click();
+  assert.equal(await operations.first().isVisible(), false);
+  await capture("closed");
   const parallelCalls = calls.length;
   const parallelReplay = assistantReplies(await restart());
-  await checkFinishedTools();
+  await checkFinishedTools(true);
   assert.equal(calls.length, parallelCalls);
   assert.deepEqual(
-    parallelReplay[0].steps
-      ?.filter((s) => s.name !== "Preparing workspace")
-      .map((s) => [s.id, s.status]),
+    parallelReplay[1].steps?.map((s) => [s.id, s.status]),
     ["test", "status", "search", "project"].map((id) => [id, "completed"]),
   );
   await capture("parallel-replay");
 
+  await withholdSnapshotsAfterDraft(parallelFailure);
+  await input.press("Enter");
+  await txt("Approval required · Command").waitFor();
+  await heading.getByText("Used 1 tool and ran 1 command", { exact: true }).waitFor();
+  assert.equal(await thinking.count(), 0);
+  assert.deepEqual(await statuses(), ["running", "running"]);
+  await capture("pending");
+  await txt("Allow once").click();
+  await heading.getByText("Thinking", { exact: true }).waitFor();
+  assert.equal(await thinking.count(), 1);
+  await heading.click();
+  const failedOperation = operations.filter({ hasText: "Exit 1" });
+  await failedOperation.waitFor();
+  assert.deepEqual(await statuses(), ["completed", "failed"]);
+  await capture("failed-wait");
+  finish();
+  async function checkGroupFailure() {
+    await chat.locator(".chat-error.failed").getByText(assertion, { exact: true }).waitFor();
+    assert.equal(await group.count(), 0);
+    assert.equal(await operations.count(), 2);
+    assert.deepEqual(await failedOperation.locator("span").allTextContents(), ["Exit 1", "bun test"]);
+    assert.equal(await thinking.count(), 0);
+    await failedOperation.click();
+    await running.locator(".chat-step pre").filter({ hasText: assertion }).waitFor();
+  }
+  await checkGroupFailure();
+  await capture("failed");
+  const beforeFailedRestart = calls.length;
+  const failedReplay = assistantReplies(await restart());
+  await checkGroupFailure();
+  assert.equal(calls.length, beforeFailedRestart);
+  assert.equal(failedReplay.at(-1)?.steps?.at(-1)?.exitCode, 1);
+  await capture("failed-replay");
+
+  await page.setViewportSize({ width: 1550, height: 824 });
   commandScenario = "read";
   await page.keyboard.press("Control+n");
   await withholdSnapshotsAfterDraft(firstPrompt);

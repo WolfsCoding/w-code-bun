@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { Message, Thread } from "../../../packages/protocol";
 import type { ToolStep } from "../../../packages/agents";
+import { groupSteps, summarizeTools, toolKind } from "./toolGroups";
 import {
   commandFailure,
   commandText,
@@ -107,6 +108,9 @@ function WorkingTimer({ started }: { started?: number }) {
 
 // wc-threads uses 16px activity icons and a smaller arrow on fold headings.
 const workIcons = {
+  mixed: "M14 4l6 6-3 3-6-6-3 1 1-4zM13 10 4 21l-2-2L12 9",
+  edit: "m15 5 4 4M4 20l5-1L21 7l-4-4L5 15z",
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6",
   bottom: "M12 4v16m7-7-7 7-7-7",
   command: "m4 6 6 6-6 6m9 0h7",
   failed: "M12 8v5m0 3v.1M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0",
@@ -114,32 +118,46 @@ const workIcons = {
   thinking:
     "M12 5a4 4 0 0 0-7 3 5 5 0 0 0-1 8 4 4 0 0 0 8 3V5a4 4 0 0 1 7 3 5 5 0 0 1 1 8 4 4 0 0 1-8 3M5 8l2 1m12-1-2 1M9 14l3-3 3 3",
 };
-function WorkIcon({ name }: { name: keyof typeof workIcons }) {
+function WorkIcon({ name, failed }: { name: keyof typeof workIcons; failed?: boolean }) {
   return (
-    <svg className="chat-work-icon" viewBox="0 0 24 24" aria-hidden="true">
+    <svg
+      className={failed ? "chat-work-icon failed" : "chat-work-icon"}
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+    >
       <path d={workIcons[name]} />
     </svg>
   );
 }
 
-function Step({ step, live }: { step: ToolStep; live: boolean }) {
-  const details = stepDetails(step);
-  const command = ["Command", "Bash", "PowerShell"].includes(step.name) && !isPreparation(step);
+type StepProps = { step: ToolStep; live?: boolean; grouped?: boolean };
+function StepLabel({ step, live, grouped }: StepProps) {
+  const kind = isPreparation(step) ? "tool" : toolKind(step);
   const failed = step.status === "failed";
-  const display = command ? commandText(step.detail ?? "") : "";
-  const label = command ? (
-    <>
-      <WorkIcon name={failed ? "failed" : "command"} />
-      {failed && <span className="chat-command-status">{commandFailure(step.exitCode)}</span>}
-      <span className="clip fill">{live ? runningCommand(display) : display || step.name}</span>
-    </>
-  ) : failed || (live && !isPreparation(step)) ? (
-    <>
-      <WorkIcon name={failed ? "failed" : "tool"} />
-      <span>{failed ? "Failed" : "Using"}</span>
-      <span className="clip fill">{[step.name, step.detail].filter(Boolean).join(" ")}</span>
-    </>
-  ) : (
+  if (kind === "command") {
+    const display = commandText(step.detail ?? "");
+    return (
+      <>
+        <WorkIcon name={failed ? "failed" : "command"} />
+        {failed && <span className="chat-command-status">{commandFailure(step.exitCode)}</span>}
+        <span className="clip fill">{live ? runningCommand(display) : display || step.name}</span>
+      </>
+    );
+  }
+  if (failed || grouped || (live && !isPreparation(step))) {
+    const icon = kind === "web" ? "search" : kind;
+    const verbs = live
+      ? { edit: "Editing", tool: "Using", search: "Searched" }
+      : { edit: "Edited", tool: "Used", search: "Searched" };
+    return (
+      <>
+        <WorkIcon name={failed ? "failed" : icon} />
+        <span>{failed ? "Failed" : verbs[icon]}</span>
+        <span className="clip fill">{[step.name, step.detail].filter(Boolean).join(" ")}</span>
+      </>
+    );
+  }
+  return (
     <>
       {live ? (
         <LoaderCircle className="spin" />
@@ -153,21 +171,83 @@ function Step({ step, live }: { step: ToolStep; live: boolean }) {
       {step.status === "interrupted" && "Interrupted"}
     </>
   );
+}
+
+function Step(props: StepProps) {
+  const { step, grouped } = props;
+  const details = stepDetails(step);
+  const label = <StepLabel {...props} />;
+  const failed = step.status === "failed";
   const rowClass = failed ? "chat-activity failed" : "chat-activity";
-  const title = step.status === "interrupted" ? "Interrupted" : undefined;
+  const title = step.status === "interrupted" ? "Interrupted" : grouped ? step.status : undefined;
   if (!details)
     return (
-      <div className={"chat-step " + rowClass} title={title ?? step.output}>
+      <div className={"chat-step " + rowClass} data-status={step.status} title={title ?? step.output}>
         {label}
       </div>
     );
   return (
-    <details className="chat-step">
+    <details className="chat-step" data-status={step.status}>
       <summary className={rowClass} title={title}>
         {label}
-        <ChevronRight />
+        {!grouped && <ChevronRight />}
       </summary>
       <pre>{details}</pre>
+    </details>
+  );
+}
+
+function GroupLabel({ steps, current }: { steps: ToolStep[]; current?: ToolStep }) {
+  if (current?.status === "failed")
+    return (
+      <>
+        <WorkIcon name="thinking" />
+        Thinking
+      </>
+    );
+  if (current) return <StepLabel step={current} live />;
+  const { icon, text } = summarizeTools(steps);
+  const failed = steps.at(-1)?.status === "failed";
+  return (
+    <>
+      <WorkIcon name={icon} failed={failed} />
+      <span className="clip" aria-label={failed ? "Failed. " + text : undefined}>
+        {text}
+      </span>
+    </>
+  );
+}
+
+function ToolGroup({
+  steps,
+  liveIds,
+  expanded,
+}: {
+  steps: ToolStep[];
+  liveIds: ReadonlySet<string>;
+  expanded: Set<string>;
+}) {
+  const id = steps[0].id;
+  const current = steps.findLast((step) => liveIds.has(step.id));
+  return (
+    <details
+      className="chat-tool-group"
+      open={expanded.has(id)}
+      onToggle={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.currentTarget.open) expanded.add(id);
+        else expanded.delete(id);
+      }}
+    >
+      <summary className="chat-activity" data-live={!!current}>
+        <GroupLabel steps={steps} current={current} />
+        <ChevronRight />
+      </summary>
+      <div className="chat-operations">
+        {steps.map((step) => (
+          <Step key={step.id} step={step} grouped />
+        ))}
+      </div>
     </details>
   );
 }
@@ -187,12 +267,18 @@ function Work({
 }) {
   // Provider markers belong to turn history. A user stop is itself a work item.
   const { steps } = message;
+  // Keep the user's choice when a live batch moves under the completed work fold.
+  const expanded = useRef(new Set<string>());
   const list =
     steps?.length || stop ? (
       <div className="chat-work-list">
-        {steps?.map((step) => (
-          <Step key={step.id} step={step} live={liveIds.has(step.id)} />
-        ))}
+        {groupSteps(steps ?? [], !busy && !fold).map((batch) =>
+          batch.length === 1 ? (
+            <Step key={batch[0].id} step={batch[0]} live={liveIds.has(batch[0].id)} />
+          ) : (
+            <ToolGroup key={batch[0].id} steps={batch} liveIds={liveIds} expanded={expanded.current} />
+          ),
+        )}
         {stop}
       </div>
     ) : null;

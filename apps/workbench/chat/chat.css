@@ -302,8 +302,22 @@
   width: 16px;
   height: 16px;
 }
-.chat-log .chat-step > summary:not(:hover, :focus-visible) > svg:last-child {
+.chat-log :is(.chat-step, .chat-tool-group) > summary:not(:hover, :focus-visible) > svg:last-child {
   opacity: 0;
+}
+.chat-log .chat-tool-group > summary > svg.lucide,
+.chat-log .chat-tool-group > summary[data-live="false"] > .chat-work-icon {
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.8;
+}
+.chat-tool-group > summary .clip {
+  flex: 0 1 auto;
+}
+.chat-operations {
+  border-left: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+  margin: 4px 0 8px 10px;
+  padding-left: 12px;
 }
 .chat-thinking {
   padding: 2px 4px;
@@ -317,6 +331,10 @@
   50% {
     color: var(--fg);
   }
+}
+.chat-log .chat-step pre {
+  font: inherit;
+  font-family: Consolas, "Courier New", monospace;
 }
 .chat-step pre,
 .chat-request pre {

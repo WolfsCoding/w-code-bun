@@ -38,8 +38,16 @@ export function liveActivity(steps: ToolStep[] | undefined, busy?: string) {
     if (step.status === "running") liveIds.add(step.id);
   }
   const last = steps?.at(-1);
-  if (!liveIds.size && busy === "Working…" && last?.status === "completed" && !isPreparation(last))
-    liveIds.add(last.id);
+  if (!liveIds.size && busy === "Working…" && last && !isPreparation(last)) {
+    // A group ending in a failure shows Thinking in its heading while waiting.
+    // Single failures keep their own error row and separate thinking indicator.
+    const previous = steps?.at(-2);
+    if (
+      last.status === "completed" ||
+      (last.status === "failed" && previous && !isPreparation(previous))
+    )
+      liveIds.add(last.id);
+  }
   return { liveIds, thinking: !liveIds.size && busy !== "Streaming…" };
 }
 
