@@ -24,6 +24,7 @@ import { initialSearch, useMatches, type Search } from "./search";
 import { replaceMatches } from "./replacement";
 import { selectionScope, useFindScope } from "./findScope";
 import { FindSpace } from "./findSpace";
+import { buffers } from "./bufferEdits";
 import { Source } from "./source";
 import { useLanguage, LanguageHint, projectChanged } from "./language/useLanguage";
 import "./editor.css";
@@ -48,7 +49,6 @@ type Controller = {
   reveal: (line: number, column?: number, length?: number) => void;
   action: (id: string) => void;
 };
-const buffers = new Map<string, TextBuffer>();
 let mounted: Controller | undefined;
 /** Before the first editor mount the host only has the file's opening text. */
 export function getEditorIndentation(path: string, initialValue: string) {

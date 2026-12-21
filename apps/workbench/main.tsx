@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { EditorGroups } from "./editorGroups";
 import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/groups";
+import { editDirtyBuffers, type BufferEdit } from "../../packages/editor/bufferEdits";
 import { runEditorAction, closeFile, revealLine, getEditorIndentation } from "../../packages/editor";
 import { available, type Extension } from "../../packages/extensions";
 import type { Info, Thread, State, Repo } from "../../packages/protocol";
@@ -75,6 +76,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [review, setReview] = useState<Review | null>(null);
   const [revision, rev] = useState(0);
   const [buffers, update] = useState<Record<string, BufferState>>(info.state?.recovery ?? {});
+  const latestBuffers = useRef(buffers);
+  latestBuffers.current = buffers;
   const [errors, readError] = useState<Record<string, string>>({});
   const [position, cursor] = useState("1:1");
   const [dialog, show] = useState<WorkbenchDialog | null>(null);
@@ -375,6 +378,14 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   function edit(text: string, path = active) {
     if (t.preview === path) patch({ preview: undefined });
     update((b) => ({ ...b, [path]: { ...b[path], text } }));
+  }
+  function applySearchEdits(edits: BufferEdit[]) {
+    editDirtyBuffers(edits, latestBuffers.current);
+    update((prior) => {
+      const next = { ...prior };
+      for (const { path, after } of edits) next[path] = { ...prior[path], text: after };
+      return next;
+    });
   }
   async function saveBuffer(path: string, group?: string) {
     const buffer = buffers[path];
