@@ -136,6 +136,15 @@ try {
   const title = (name: string) => page.getByTitle(name, { exact: true });
   const text = (name: string) => page.getByText(name, { exact: true });
   const click = (name: string) => title(name).click();
+  const sidebar = page.locator(".sidebar-host");
+  const pulls = page.locator(".pulls");
+  const search = pulls.getByRole("searchbox", { name: "Search pull requests" });
+  const detailTitle = pulls.locator(".pr-detail h2");
+  const closePulls = () => pulls.getByTitle("Close pull requests").filter({ visible: true }).click();
+  async function openLinkedPull(thread: string) {
+    await sidebar.getByRole("button", { name: thread, exact: true }).click({ button: "right" });
+    await sidebar.getByText("Open Pull Request #284", { exact: true }).click();
+  }
   async function shot(name: string) {
     if (process.env.WCB_PULL_SHOTS) {
       await page.evaluate(() => document.fonts.ready);
@@ -172,7 +181,8 @@ try {
   });
   let detailFailure = false;
   await page.route("**/api/pull", async (route) => {
-    const [{ number }] = route.request().postDataJSON();
+    const [{ number, repository: requestedRepo }] = route.request().postDataJSON();
+    assert.equal(requestedRepo, repository);
     if (detailFailure)
       return route.fulfill({
         status: 400,
@@ -203,11 +213,15 @@ try {
   );
   await page.goto(host.url);
   await page.locator(".we-input").first().waitFor();
+  const first = pulls.locator(".pr-row").first();
+  await sidebar.getByRole("button", { name: "Pull Requests", exact: true }).click();
+  await first.waitFor();
+  assert.equal(await pulls.locator(".pr-detail").count(), 0);
+  await shot("list");
+  await closePulls();
   await page.keyboard.press("Control+p");
   await text("Show GitHub Pull Requests").click();
-  const first = page.locator(".pr-row").first();
   await first.waitFor();
-  await shot("list");
   await text("Load More").click();
   await text("Retry").click();
   await page.locator(".pr-row").nth(10).waitFor();
@@ -215,7 +229,7 @@ try {
   await first.click();
   await page.locator(".pr-run").first().waitFor();
   await page.waitForTimeout(380);
-  assert.equal(await page.locator(".pr-detail h2").innerText(), rows[0].title);
+  assert.equal(await detailTitle.innerText(), rows[0].title);
   await shot("detail");
   await text("Timeline").click();
   await page.locator(".pr-comment").first().waitFor();
@@ -231,14 +245,16 @@ try {
   await shot("threads");
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 720, height: 760 });
-  await page.locator(".sidebar-host").waitFor({ state: "detached" });
+  await sidebar.waitFor({ state: "hidden" });
   await shot("narrow");
   await click("Back to List");
   await page.setViewportSize({ width: 1550, height: 824 });
   await page.keyboard.press("Control+b");
-  await page.getByRole("searchbox").fill("#284");
-  await page.getByRole("searchbox").press("Enter");
+  await sidebar.waitFor({ state: "visible" });
+  await search.fill("#282");
+  await search.press("Enter");
   await page.locator(".pr-run").first().waitFor();
+  assert.equal(await detailTitle.innerText(), rows[2].title);
   await click("Back to List");
   await click("Clear search");
   await click("Filter pull requests");
@@ -251,10 +267,13 @@ try {
   await text("Save View").click();
   await page.locator(".pr-status button").click();
   await first.waitFor();
-  await page.getByRole("searchbox").fill("auth");
+  await search.fill("auth");
   await page.locator(".pulls").getByRole("alert").waitFor();
   await shot("auth");
   await page.reload();
+  await openLinkedPull("Improve project search");
+  assert.equal(await detailTitle.innerText(), rows[0].title);
+  await closePulls();
   await click("Thread actions");
   await page.getByText("#284 Make project search", { exact: false }).click();
   await page.locator(".pr-run").first().waitFor();
@@ -270,16 +289,14 @@ try {
   await text("Review this PR").click();
   assert((await page.getByLabel("Message agent").inputValue()).includes(rows[0].url));
   detailFailure = true;
-  await page.evaluate((detail) => window.dispatchEvent(new CustomEvent("wcb:open-pulls", { detail })), {
-    repository,
-    number: 284,
-  });
+  await openLinkedPull("#284 " + rows[0].title);
   await page.locator(".pr-detail").getByRole("alert").waitFor();
   await first.waitFor();
   await shot("error");
   detailFailure = false;
   await text("Retry").click();
   await page.locator(".pr-run").first().waitFor();
+  assert.equal(await detailTitle.innerText(), rows[0].title);
   await page.keyboard.press("Escape");
   await page.locator(".pr-detail").waitFor({ state: "detached" });
   await page.keyboard.press("Escape");
@@ -287,7 +304,7 @@ try {
   assert((await page.getByLabel("Message agent").inputValue()).includes(rows[0].url));
   assert.deepEqual(errors, []);
   console.log(
-    "Verified PR browsing, pagination retry, stale responses, tabs, responsive layout, link and view persistence, empty/auth states and review draft.",
+    "Verified sidebar and palette launch, linked PR and number targeting, pagination retry, stale responses, tabs, responsive layout, persistence, empty/auth states and review draft.",
   );
 } finally {
   await browser.close();
