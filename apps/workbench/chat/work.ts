@@ -34,10 +34,31 @@ export function canFoldWork(message: Message, latestEnd?: Message) {
   // Legacy answers with completed tools can fold under "Worked" without a duration.
   if (!Number.isFinite(message.finishedAt) && !message.steps?.every((s) => s.status === "completed"))
     return false;
-  if (!latestEnd) return true;
-  if (latestEnd.role === "error" && (!message.turnId || message.turnId === latestEnd.turnId))
-    return false;
-  return !message.steps?.some((step) => step.status === "running" || step.status === "interrupted");
+  // A successful turn can finish without a provider sending each tool's final event.
+  return latestEnd?.role !== "error" || (!!message.turnId && message.turnId !== latestEnd.turnId);
+}
+
+export function isUserStop(message: Message) {
+  // Older snapshots only recorded the terminal text.
+  return message.stoppedByUser ?? message.text === "Stopped";
+}
+
+// Keep original indices for fork and restore. Only move a terminal row when its
+// own answer moves outside the work group, after the next user send.
+export function transcriptRows(messages: Message[], start: number) {
+  const lastPrompt = messages.findLastIndex((m) => m.role === "user");
+  const rows = [];
+  for (let index = start; index < messages.length; index++) {
+    const m = messages[index];
+    const latest = index > lastPrompt;
+    const fold = m.role === "assistant" && canFoldWork(m, latest ? messages.at(-1) : undefined);
+    const next = messages[index + 1];
+    const terminal =
+      !latest && fold && next?.role === "error" && next.turnId === m.turnId ? next : undefined;
+    rows.push({ m, index, fold, terminal });
+    if (terminal) index++;
+  }
+  return rows;
 }
 
 export function stepDetails(step: ToolStep) {

@@ -1,7 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import {
-  ArrowDown,
   Check,
   ChevronRight,
   Clipboard,
@@ -15,13 +14,14 @@ import {
 import type { Message, Thread } from "../../../packages/protocol";
 import type { ToolStep } from "../../../packages/agents";
 import {
-  canFoldWork,
   commandFailure,
   commandText,
   isPreparation,
+  isUserStop,
   liveDuration,
   runningCommand,
   stepDetails,
+  transcriptRows,
   workDuration,
 } from "./work";
 
@@ -106,6 +106,7 @@ function WorkingTimer({ started }: { started?: number }) {
 
 // wc-threads uses 16px activity icons and a smaller arrow on fold headings.
 const workIcons = {
+  bottom: "M12 4v16m7-7-7 7-7-7",
   command: "m4 6 6 6-6 6m9 0h7",
   failed: "M12 8v5m0 3v.1M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0",
   tool: "M14 6a5 5 0 0 0-5 7l-6 6 2 2 6-6a5 5 0 0 0 7-5l-3 3-4-4z",
@@ -167,16 +168,28 @@ function Step({ step, live }: { step: ToolStep; live: boolean }) {
   );
 }
 
-function Work({ message, live, latestEnd }: { message: Message; live: boolean; latestEnd?: Message }) {
-  // Provider markers belong to turn history. Only real steps create transcript work.
+function Work({
+  message,
+  live,
+  fold,
+  stop,
+}: {
+  message: Message;
+  live: boolean;
+  fold: boolean;
+  stop?: ReactNode;
+}) {
+  // Provider markers belong to turn history. A user stop is itself a work item.
   const { steps } = message;
-  const list = steps?.length ? (
-    <div className="chat-work-list">
-      {steps.map((step) => (
-        <Step key={step.id} step={step} live={live} />
-      ))}
-    </div>
-  ) : null;
+  const list =
+    steps?.length || stop ? (
+      <div className="chat-work-list">
+        {steps?.map((step) => (
+          <Step key={step.id} step={step} live={live} />
+        ))}
+        {stop}
+      </div>
+    ) : null;
   if (live)
     return (
       <>
@@ -186,7 +199,7 @@ function Work({ message, live, latestEnd }: { message: Message; live: boolean; l
         {list}
       </>
     );
-  if (!list || !canFoldWork(message, latestEnd)) return list;
+  if (!list || !fold) return list;
   const duration = workDuration(message);
   return (
     <details className="chat-work">
@@ -202,14 +215,16 @@ const Row = memo(function Row({
   m,
   index,
   busy,
-  latestEnd,
+  fold,
+  terminal,
   actions,
   reuse,
 }: {
   m: Message;
   index: number;
   busy?: string;
-  latestEnd?: Message;
+  fold: boolean;
+  terminal?: Message;
   actions: Actions;
   reuse: (text: string, before?: number) => void;
 }) {
@@ -222,26 +237,29 @@ const Row = memo(function Row({
       .map((c) => [c.path, c.kind]),
   );
   const review = m.turnId && m.finishedAt && onReviewTurn ? () => onReviewTurn(m.turnId!) : undefined;
-  if (m.role === "error") {
-    // Older snapshots only recorded the terminal text.
-    const stopped = m.stoppedByUser ?? m.text === "Stopped";
+  function errorRow(message: Message, at: number) {
+    const stopped = isUserStop(message);
     return (
       <div className={"chat-error chat-activity " + (stopped ? "chat-stopped" : "failed")}>
         <WorkIcon name={stopped ? "tool" : "failed"} />
         <span>{stopped ? "Stopped" : "Failed"}</span>
-        <span className="fill">{stopped ? "Stopped by user" : m.text}</span>
-        <button onClick={() => reuse("", index)} title="Restore prompt">
+        <span className="fill">{stopped ? "Stopped by user" : message.text}</span>
+        <button onClick={() => reuse("", at)} title="Restore prompt">
           <RotateCcw />
         </button>
       </div>
     );
   }
+  if (m.role === "error") return errorRow(m, index);
+  const stopped = terminal && isUserStop(terminal);
+  const notice = terminal && errorRow(terminal, index + 1);
   const user = m.role === "user";
   const stepsOnly = !busy && !m.text && m.steps?.length && !changes.size;
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (
     <article className={user ? "chat-user" : stepsOnly ? "chat-agent chat-steps-only" : "chat-agent"}>
-      {!user && <Work message={m} live={!!busy} latestEnd={latestEnd} />}
+      {!user && <Work message={m} live={!!busy} fold={fold} stop={stopped && notice} />}
+      {!stopped && notice}
       {user ? (
         <div className="chat-bubble">
           {m.plan && <small>Plan</small>}
@@ -375,12 +393,15 @@ export function Timeline({
   atEnd: boolean;
 }) {
   const log = useRef<HTMLDivElement>(null);
-  const pinned = useRef(atEnd);
-  const [away, setAway] = useState(!atEnd);
+  const pinned = useRef(atEnd || !thread.messages.length);
+  const [away, setAway] = useState(!pinned.current);
   const [count, show] = useState(atEnd ? 80 : Infinity);
   const start = Math.max(0, thread.messages.length - count);
-  const visible = thread.messages.slice(start);
-  const lastPrompt = visible.findLastIndex((m) => m.role === "user");
+  const visible = transcriptRows(thread.messages, start);
+  function updatePosition(el: HTMLDivElement) {
+    pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 36;
+    setAway(!pinned.current);
+  }
   function bottom() {
     const el = log.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -393,11 +414,17 @@ export function Timeline({
   useEffect(() => {
     const el = log.current!;
     const observer = new ResizeObserver(() => {
-      if (pinned.current) bottom();
-      else if (el.scrollHeight <= el.clientHeight) setAway(false);
+      // A transcript that fits is already at the bottom. Follow when the next
+      // answer or error row first makes the conversation taller than the panel.
+      if (pinned.current || el.scrollHeight - el.clientHeight < 36) bottom();
     });
     observer.observe(el);
-    return () => observer.disconnect();
+    const toggled = () => updatePosition(el);
+    el.addEventListener("toggle", toggled, true);
+    return () => {
+      observer.disconnect();
+      el.removeEventListener("toggle", toggled, true);
+    };
   }, []);
   return (
     <div className="chat-stream fill">
@@ -406,11 +433,7 @@ export function Timeline({
         ref={log}
         role="log"
         aria-label="Conversation"
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 52;
-          setAway(!pinned.current);
-        }}
+        onScroll={(e) => updatePosition(e.currentTarget)}
       >
         {start > 0 && (
           <button
@@ -427,13 +450,11 @@ export function Timeline({
             Load earlier messages
           </button>
         )}
-        {visible.map((m, i) => (
+        {visible.map((row) => (
           <Row
-            key={start + i}
-            m={m}
-            index={start + i}
-            busy={start + i === thread.messages.length - 1 ? busy : undefined}
-            latestEnd={i > lastPrompt ? visible.at(-1) : undefined}
+            key={row.index}
+            {...row}
+            busy={row.index === thread.messages.length - 1 ? busy : undefined}
             actions={actions}
             reuse={reuse}
           />
@@ -447,7 +468,7 @@ export function Timeline({
       </div>
       {away && (
         <button className="chat-bottom" title="Scroll to bottom" onClick={bottom}>
-          <ArrowDown />
+          <WorkIcon name="bottom" />
         </button>
       )}
     </div>

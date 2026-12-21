@@ -4,9 +4,11 @@ import {
   commandFailure,
   commandText,
   completedText,
+  isUserStop,
   liveDuration,
   runningCommand,
   stepDetails,
+  transcriptRows,
   workDuration,
 } from "./work";
 
@@ -47,11 +49,29 @@ test("failures and stops keep only the latest partial answer unfolded", () => {
   expect(canFoldWork({ ...legacy, steps: [{ ...step, status: "running" }] })).toBe(false);
   expect(canFoldWork({ ...answer, text: "  " })).toBe(false);
   for (const status of ["running", "interrupted"] as const) {
-    const stopped = { ...answer, steps: [{ ...step, status }] };
-    expect(canFoldWork(stopped, stopped)).toBe(false);
-    expect(canFoldWork(stopped)).toBe(true);
-    expect(canFoldWork({ ...stopped, text: "" })).toBe(false);
+    const reply = { ...answer, steps: [{ ...step, status }] };
+    expect(canFoldWork(reply, reply)).toBe(true);
+    expect(canFoldWork(reply, error)).toBe(false);
+    expect(canFoldWork({ ...reply, finishedAt: undefined }, reply)).toBe(false);
+    expect(canFoldWork({ ...reply, text: "" })).toBe(false);
   }
+});
+
+test("only pair older partial replies with their own terminal event and retain action indices", () => {
+  const prompt = { role: "user", text: "Check" } as const;
+  const answer = { role: "assistant", turnId: "a", text: "Checking", finishedAt: 123 } as const;
+  const stop = { role: "error", turnId: "a", text: "Stopped", stoppedByUser: true } as const;
+  const latest = [prompt, answer, stop];
+  const older = [...latest, prompt];
+  expect(transcriptRows(latest, 0).map((r) => r.m)).toEqual(latest);
+  expect(transcriptRows(older, 0).map((r) => r.index)).toEqual([0, 1, 3]);
+  expect(transcriptRows(older, 1)[0]).toEqual({ m: answer, index: 1, fold: true, terminal: stop });
+  expect(transcriptRows(older, 2)[0].m).toBe(stop);
+  expect(transcriptRows([answer, { ...stop, turnId: "b" }, prompt], 0)).toHaveLength(3);
+  expect(transcriptRows([{ ...answer, text: "" }, stop, prompt], 0)).toHaveLength(3);
+  expect(isUserStop(stop)).toBe(true);
+  expect(isUserStop({ ...stop, stoppedByUser: false })).toBe(false);
+  expect(isUserStop({ ...stop, stoppedByUser: undefined })).toBe(true);
 });
 
 test("successful workspace checks stay compact without hiding failures or extra output", () => {

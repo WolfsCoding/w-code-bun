@@ -90,7 +90,7 @@
 }
 .agent-chat .chat-bottom {
   position: absolute;
-  bottom: 2px;
+  bottom: 0;
   left: 50%;
   transform: translateX(-50%);
   width: 32px;
@@ -98,6 +98,7 @@
   border-radius: 50%;
   background: var(--raised);
   border: 1px solid var(--edge);
+  box-shadow: 0 2px 6px #0006;
   z-index: 1;
 }
 .chat-log .earlier {
@@ -354,9 +355,24 @@
 .chat-steps-only:has(+ .chat-stopped) > .chat-work-list {
   padding-bottom: 0;
 }
+/* The activity list precedes the assistant's 2px text inset. A run failure
+   starts a separate work group, while a stop stays in the current group. */
+.chat-agent:has(+ .chat-error) > .chat-work-list:has(+ .answer) {
+  margin-top: -2px;
+  padding-bottom: 10px;
+}
+.chat-agent:has(> .answer) + .chat-error.failed {
+  margin-top: 8px;
+}
 .chat-log .chat-error {
   margin-bottom: 8px;
   white-space: pre-wrap;
+}
+.chat-agent > .chat-error {
+  margin: -2px -4px 10px;
+}
+.chat-work-list > .chat-error {
+  margin-bottom: 0;
 }
 @media (hover: hover) and (pointer: fine) {
   .chat-steps-only .chat-meta {

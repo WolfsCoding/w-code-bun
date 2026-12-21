@@ -31,6 +31,11 @@ const stopCommand = "Simulate stop during a command";
 const failCommand = "Simulate failure during a command";
 const assertion = "Fixture assertion failed";
 const stopLikeError = "Report a provider error that looks like a stop";
+const unfinishedTool = "Summarize without a final tool event";
+const queryPrompt = "What happens when the query is empty?";
+const queryReply =
+  "An empty query returns the first ten projects in their original order. You can change that with the `limit` option.";
+let partialCommands = false;
 const firstReply =
   "I updated `searchProjects` in `src/search.ts`. It trims the query and checks both project names and tags, ignoring case.\n\nFor example, searching for `MAPS` now finds Atlas through its `maps` tag.";
 let finish = () => {};
@@ -39,15 +44,19 @@ const options: HostOptions = {
   assets: resolve("dist"),
   run: async (input, emit) => {
     const { prompt, ask, signal } = input;
-    if (prompt.endsWith(stopLikeError)) throw Error("Stopped");
-    if (prompt.endsWith(firstPrompt)) {
-      emit({ type: "text", value: firstReply });
+    if (prompt.endsWith(stopLikeError)) {
+      emit({ type: "text", value: "Checking the provider." });
+      throw Error("Stopped");
+    }
+    if (prompt.endsWith(firstPrompt) || prompt.endsWith(queryPrompt)) {
+      emit({ type: "text", value: prompt.endsWith(queryPrompt) ? queryReply : firstReply });
       return;
     }
     if (prompt.endsWith(stopCommand) || prompt.endsWith(failCommand)) {
       const command = { type: "command_execution", id: "fixture-test", command: "bun test" };
       emit({ type: "tool", value: codexStep(command, false)! });
       if (prompt.endsWith(stopCommand)) {
+        if (partialCommands) emit({ type: "text", value: "Checking the search tests." });
         await new Promise<void>((done) =>
           signal.addEventListener("abort", () => done(), { once: true }),
         );
@@ -57,6 +66,7 @@ const options: HostOptions = {
         type: "tool",
         value: codexStep({ ...command, exit_code: 1, aggregated_output: assertion }, true)!,
       });
+      if (partialCommands) emit({ type: "text", value: "The search tests cover tags." });
       throw Error(assertion);
     }
     if (prompt.endsWith(emptyPrompt)) return;
@@ -78,7 +88,14 @@ const options: HostOptions = {
         finish = done;
         signal.addEventListener("abort", () => done(), { once: true });
       });
-    if (prompt.endsWith(reason)) {
+    if (prompt.endsWith(unfinishedTool)) {
+      emit({
+        type: "tool",
+        value: { id: "run", name: "Command", detail: "bun test", status: "running" },
+      });
+      emit({ type: "text", value: "No result was reported." });
+      await pause();
+    } else if (prompt.endsWith(reason)) {
       emit({ type: "status", value: "reasoning" });
       await pause();
       emit({ type: "text", value: explanation });
@@ -649,7 +666,18 @@ try {
   async function checkOlderFailure() {
     await checkToolsOnly();
     await checkOlderReply(partial);
-    await chat.locator(".chat-error").getByText("Provider connection lost").waitFor();
+    await partial
+      .locator(".chat-work + .chat-error.failed")
+      .getByText("Provider connection lost")
+      .waitFor();
+    await partial.locator(".chat-error + .answer").waitFor();
+  }
+  async function checkOlderStop() {
+    await checkOlderReply(stopped);
+    assert.equal(await chat.locator(".chat-stopped").count(), 1);
+    const notice = stopped.locator(".chat-work .chat-stopped");
+    assert.equal(await notice.count(), 1);
+    assert.equal(await notice.isVisible(), false);
   }
   await input.press("Enter");
   await toolReply.locator(".chat-meta").waitFor();
@@ -684,24 +712,25 @@ try {
   await checkStopped();
   await input.press("Enter");
   await thinking.waitFor();
-  await checkOlderReply(stopped);
+  await checkOlderStop();
   await timer.filter({ hasText: /^Working for [1-9]\d*s$/ }).waitFor();
   await capture("next-turn");
   finish();
   await reply.locator(".answer").waitFor();
   finish();
   await reply.locator(".chat-meta").waitFor();
-  await checkOlderReply(stopped);
+  await checkOlderStop();
   await restart();
   await reply.locator(".chat-meta").waitFor();
   await checkOlderFailure();
-  await checkOlderReply(stopped);
+  await checkOlderStop();
   assert.equal(await chat.locator(".chat-work").count(), 2);
   assert.equal(calls.length, beforeRestart + 1);
   await page.setViewportSize({ width: 1550, height: 1080 });
   await capture("older-interruptions");
   await stopped.locator(".chat-work > summary").click();
   await stopped.getByTitle("Interrupted").waitFor();
+  await stopped.getByText("Stopped by user").waitFor();
 
   // Match the W Code interrupted-command capture with the same Orbit transcript.
   await page.setViewportSize({ width: 1550, height: 824 });
@@ -776,6 +805,92 @@ try {
   await restart();
   await providerFailure.getByText("Stopped", { exact: true }).waitFor();
   assert.equal(await chat.locator(".chat-stopped").count(), 0);
+
+  // A successful final answer can arrive without a matching tool completion.
+  await page.setViewportSize({ width: 1550, height: 824 });
+  await withholdSnapshotsAfterDraft(unfinishedTool);
+  await input.press("Enter");
+  const unfinished = chat.locator(".chat-agent").filter({ hasText: "No result was reported." });
+  await unfinished.getByText("Running bun").waitFor();
+  await unfinished.getByRole("timer").waitFor();
+  assert.equal(await unfinished.locator(".chat-work").count(), 0);
+  await capture("unfinished-live");
+  finish();
+  async function checkFinalAnswer() {
+    await checkOlderReply(unfinished);
+    await chat.locator(".chat-error.failed + .answer").getByText("Checking the provider.").waitFor();
+    await providerFailure.getByText("Stopped", { exact: true }).waitFor();
+    assert.equal(await chat.locator(".chat-stopped").count(), 0);
+    assert.equal(await timer.count(), 0);
+  }
+  await checkFinalAnswer();
+  const finalReplay = await restart();
+  await checkFinalAnswer();
+  assert.equal(assistantReplies(finalReplay).at(-1)?.steps?.[0].status, "interrupted");
+  await capture("unfinished-final");
+
+  // Repeat the W Code command transcript with partial answers before stop and failure.
+  partialCommands = true;
+  await page.keyboard.press("Control+n");
+  await withholdSnapshotsAfterDraft(firstPrompt);
+  await input.press("Enter");
+  await chat.locator(".chat-agent .chat-meta").waitFor();
+  await input.fill(stopCommand);
+  await input.press("Enter");
+  await stopped.getByText("Running bun").waitFor();
+  assert.equal(await stopped.locator(".chat-work").count(), 0);
+  await title("Stop agent").click();
+  await checkStopped();
+  await chat.locator(".chat-agent:has(.answer) + .chat-stopped").waitFor();
+  await capture("partial-stopped");
+  await input.fill(failCommand);
+  await input.press("Enter");
+  await chat.locator(".chat-agent:has(.answer) + .chat-error.failed").getByText(assertion).waitFor();
+  await checkOlderStop();
+  await partial.getByText("Exit 1").waitFor();
+  assert.equal(await partial.locator(".chat-work").count(), 0);
+  assert(
+    await chat
+      .locator(".chat-log")
+      .evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop <= 1),
+  );
+  await capture("partial-failed");
+  await page.setViewportSize({ width: 1550, height: 1080 });
+  await input.fill(queryPrompt);
+  await input.press("Enter");
+  async function checkPartialHistory() {
+    await chat.getByText(/An empty query returns/).waitFor();
+    await checkOlderStop();
+    await checkOlderReply(partial);
+    await partial.locator(".chat-work + .chat-error.failed").getByText(assertion).waitFor();
+    await partial.locator(".chat-error + .answer").waitFor();
+    assert.equal(await chat.locator(".chat-error").count(), 2);
+  }
+  await checkPartialHistory();
+  await capture("partial-older");
+  const partialCalls = calls.length;
+  await restart();
+  await checkPartialHistory();
+  assert.equal(calls.length, partialCalls);
+  await capture("partial-replay");
+  await stopped.locator(".chat-work > summary").click();
+  await partial.locator(".chat-work > summary").click();
+  await stopped.locator(".chat-work .chat-stopped").getByText("Stopped by user").waitFor();
+  await partial.locator(".chat-work").getByText("Exit 1").waitFor();
+  await title("Scroll to bottom").waitFor();
+  await capture("partial-expanded");
+  // Also compare the expanded layout with W Code at the top of the transcript.
+  await chat.locator(".chat-log").hover();
+  await page.mouse.wheel(0, -500);
+  await page.waitForFunction(() => document.querySelector(".chat-log")?.scrollTop === 0);
+  await capture("partial-expanded-top");
+  await title("Scroll to bottom").click();
+  await title("Scroll to bottom").waitFor({ state: "hidden" });
+  await stopped.getByTitle("Restore prompt").click();
+  assert.equal(await input.inputValue(), stopCommand);
+  await input.fill("");
+  await partial.getByTitle("Restore prompt").click();
+  assert.equal(await input.inputValue(), failCommand);
   assert.deepEqual(errors, []);
   console.log(
     "Chat demo passed. Verified W Midnight styles, mentions, attachments, restore, plan, stream, queue, stop, model, approval, user input, changes, fork, command activity and journal replay.",
