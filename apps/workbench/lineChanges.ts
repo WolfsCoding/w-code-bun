@@ -45,7 +45,23 @@ export function lineChanges(left: string | null, right: string | null): [Span[],
       return [spans(a, removed), spans(b, added)];
     }
   }
-  return null;
+  // A contiguous rewrite can exceed the edit budget even for a small file.
+  // If the interiors share no line, their common edges are the full alignment.
+  let start = 0,
+    end = 0;
+  const overlap = Math.min(a.length, b.length);
+  while (start < overlap && a[start] === b[start]) start++;
+  while (start + end < overlap && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  const old = new Set(a.slice(start, a.length - end));
+  for (let i = start; i < b.length - end; i++) if (old.has(b[i])) return null;
+  function rewrite(lines: string[]) {
+    return [
+      { text: lines.slice(0, start).join(""), changed: false },
+      { text: lines.slice(start, lines.length - end).join(""), changed: true },
+      { text: lines.slice(lines.length - end).join(""), changed: false },
+    ].filter((span) => span.text.length);
+  }
+  return [rewrite(a), rewrite(b)];
 }
 function spans(lines: string[], edits: Set<number>) {
   const result: Span[] = [];
@@ -66,7 +82,10 @@ export type ComparisonBlock = {
   changed: boolean;
   hidden?: number;
 };
-export function alignChanges(changes: [Span[], Span[]], expanded = false) {
+export function alignChanges(
+  changes: [Span[], Span[]],
+  expanded: ReadonlySet<number> | "all" = new Set(),
+) {
   const sides = changes.map((spans) =>
     spans.map((span) => ({
       changed: span.changed,
@@ -101,7 +120,7 @@ export function alignChanges(changes: [Span[], Span[]], expanded = false) {
       });
       blocks.push({ sides, changed, height: collapse ? 1 : size, hidden: collapse ? size : undefined });
     }
-    if (!changed && !expanded && length > 8) {
+    if (!changed && length > 8 && expanded !== "all" && !expanded.has(position[0] + 3)) {
       take(3);
       take(length - 6, true);
       take(3);

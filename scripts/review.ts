@@ -10,11 +10,18 @@ if (shots) await mkdir(shots, { recursive: true });
 assert.equal(Bun.spawnSync(["git", "init", "-q"], { cwd: project.root }).exitCode, 0);
 const file = join(project.root, "src/search.ts");
 const before = await Bun.file(file).text();
+const large = join(project.root, "src/second.ts");
+const context = "// surrounding context\n".repeat(700);
+await Bun.write(large, context + "// before\n".repeat(600) + context);
 const host = startHost({
   ...project,
   assets: resolve("dist"),
   run: async (input, emit) => {
     assert.equal(input.access, "workspace-write");
+    await Bun.write(
+      large,
+      context + "// " + "x".repeat(140) + "\n" + "// after\n".repeat(599) + context,
+    );
     await Bun.write(
       file,
       before
@@ -80,6 +87,12 @@ try {
   );
   assert.deepEqual(numbers, ["12", "13"]);
   await capture("history");
+  const nav = page.locator(".review-navigation");
+  await nav.getByTitle("Next change").click();
+  await nav.getByText("1 of 2").waitFor();
+  await nav.getByTitle("Previous change").click();
+  await nav.getByText("2 of 2").waitFor();
+  assert.equal(await comparison.locator("[aria-current=true]").count(), 2);
   await comparison
     .first()
     .getByRole("button", { name: /unchanged lines/ })
@@ -94,6 +107,33 @@ try {
     return panes[0].scrollTop === 90 && panes[1].scrollTop === 90;
   });
   await capture("expanded");
+  const filePicker = page.getByLabel("Changed file");
+  await filePicker.selectOption("src/second.ts");
+  const folds = comparison.first().getByRole("button", { name: /unchanged lines/ });
+  assert.equal(await folds.count(), 2);
+  await folds.first().click();
+  assert.equal(await folds.count(), 1);
+  assert.equal(await comparison.last().locator(".review-expand").count(), 1);
+  assert.equal(
+    await comparison
+      .last()
+      .locator("mark")
+      .evaluate((node) => node.getBoundingClientRect().height),
+    12000,
+  );
+  await comparison.last().evaluate((p) => p.scrollTo(120, 13940));
+  await page.waitForFunction(() =>
+    Array.from(document.querySelectorAll(".review-comparison pre")).every(
+      (p) => p.scrollTop === 13940 && p.scrollLeft === 120,
+    ),
+  );
+  await capture("horizontal-sync");
+  await comparison.first().evaluate((p) => (p.scrollLeft = 0));
+  await page.waitForFunction(() =>
+    Array.from(document.querySelectorAll(".review-comparison pre")).every((p) => p.scrollLeft === 0),
+  );
+  await capture("large-rewrite");
+  await filePicker.selectOption("src/search.ts");
   assert.notEqual(await Bun.file(file).text(), before);
   await click("Restore file");
   await page.getByRole("alertdialog").getByRole("button", { name: "Restore file" }).click();

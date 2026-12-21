@@ -10,7 +10,7 @@ test("separates distant edits and preserves text including terminal line breaks"
   expect(next.filter((s) => s.changed).map((s) => s.text)).toEqual(["2\n", "added\n", "six"]);
   expect(lineChanges(null, "created")).toEqual([[], [{ text: "created", changed: true }]]);
   expect(lineChanges("removed", null)).toEqual([[{ text: "removed", changed: true }], []]);
-  expect(lineChanges("a\n".repeat(513), "b\n".repeat(513))).toBeNull();
+  expect(lineChanges("a\n".repeat(100_000), "b\n")).toBeNull();
 });
 test("duplicate lines and insertions leave identical context on each side", () => {
   const cases = ["", "\n", "x\n", "y\nx", "a\r\n\r\nb", "x\nx\n", "x\ny\nx\n", "y\nx\ny\n"];
@@ -23,7 +23,7 @@ test("duplicate lines and insertions leave identical context on each side", () =
           .map((s) => s.text)
           .join("");
       expect(common(before)).toEqual(common(after));
-      const rows = alignChanges([before, after], true);
+      const rows = alignChanges([before, after], "all");
       for (const [i, expected] of [a, b].entries())
         expect(rows.map((row) => row.sides[i].text).join("")).toBe(expected);
       for (const row of rows.filter((row) => !row.changed))
@@ -39,7 +39,7 @@ test("aligns insertions, deletions and context with independent source numbers",
   expect(blocks[3].hidden).toBe(6);
   expect(blocks[5].sides.map((side) => side.count)).toEqual([1, 0]);
   expect(blocks[6].sides.map((side) => side.start)).toEqual([15, 16]);
-  expect(alignChanges(changes, true)[2].height).toBe(12);
+  expect(alignChanges(changes, "all")[2].height).toBe(12);
 });
 test("whole file additions and deletions bypass the edit-distance limit", () => {
   const file = "hello\r\n".repeat(2000);
@@ -49,4 +49,19 @@ test("whole file additions and deletions bypass the edit-distance limit", () => 
     expect(rows[0].height).toBe(2000);
     expect(rows[0].changed).toBe(true);
   }
+});
+test("a 600-line replacement keeps the surrounding 1400 lines independently expandable", () => {
+  const edges = "same\n".repeat(700);
+  const old = edges + "before\n".repeat(600) + edges;
+  const next = edges + "after\n".repeat(600) + edges;
+  const changes = lineChanges(old, next)!;
+  const blocks = alignChanges(changes);
+  const hidden = blocks.filter((b) => b.hidden);
+  expect(hidden.map((b) => b.sides[0].start)).toEqual([4, 1304]);
+  const opened = alignChanges(changes, new Set([1304]));
+  expect(opened.filter((b) => b.hidden).map((b) => b.sides[0].start)).toEqual([4]);
+  expect(opened.find((b) => b.changed)?.height).toBe(600);
+  expect(opened.at(-1)?.height).toBe(700);
+  for (const [i, text] of [old, next].entries())
+    expect(changes[i].map((span) => span.text).join("")).toBe(text);
 });

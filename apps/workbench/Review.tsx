@@ -1,6 +1,6 @@
 import { alignChanges, lineChanges } from "./lineChanges";
-import { useMemo, useEffect, useRef, useState } from "react";
-import { History, RotateCcw, X } from "lucide-react";
+import { useMemo, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChevronDown, ChevronUp, History, RotateCcw, X } from "lucide-react";
 import type { TurnSummary, TurnChange, TurnEvent } from "../../packages/protocol";
 import { Modal, ConfirmDialog, type Confirmation } from "./dialogs";
 import { call } from "./api";
@@ -16,9 +16,34 @@ function Comparison({
   labels?: string[];
 }) {
   const changes = useMemo(() => lineChanges(left, right), [left, right]);
-  const [expanded, expand] = useState(false);
+  const [expanded, expand] = useState(() => new Set<number>());
   const blocks = useMemo(() => changes && alignChanges(changes, expanded), [changes, expanded]);
   const panes = useRef<(HTMLPreElement | null)[]>([]);
+  const [selected, select] = useState<number>();
+  const edits = blocks?.filter((block) => block.changed) ?? [];
+  function navigate(delta: number) {
+    const index = ((selected ?? (delta > 0 ? -1 : 0)) + delta + edits.length) % edits.length;
+    select(index);
+    for (const pane of panes.current) {
+      if (!pane) continue;
+      const target = pane.querySelectorAll<HTMLElement>("[data-change]")[index];
+      pane.scrollTop += target.getBoundingClientRect().top - pane.getBoundingClientRect().top - 68;
+    }
+  }
+  useLayoutEffect(() => {
+    if (!blocks) return;
+    const columns = panes.current.filter((pane): pane is HTMLPreElement => !!pane);
+    // Both panes need the same horizontal range even if only one has a long line.
+    const measure = () => {
+      for (const pane of columns) pane.style.removeProperty("--review-width");
+      const width = Math.max(...columns.map((pane) => pane.scrollWidth));
+      for (const pane of columns) pane.style.setProperty("--review-width", width + "px");
+    };
+    const observer = new ResizeObserver(measure);
+    for (const pane of columns) observer.observe(pane);
+    measure();
+    return () => observer.disconnect();
+  }, [blocks]);
   return (
     <>
       {!blocks && <p>Large change. Showing both versions without line highlights.</p>}
@@ -28,6 +53,21 @@ function Comparison({
             <strong>
               {labels[i]}
               {text === null && <i> · File absent</i>}
+              {i === 1 && edits.length > 1 && (
+                <span className="review-navigation">
+                  <span aria-live="polite">
+                    {selected === undefined
+                      ? edits.length + " changes"
+                      : selected + 1 + " of " + edits.length}
+                  </span>
+                  <button title="Previous change" onClick={() => navigate(-1)}>
+                    <ChevronUp />
+                  </button>
+                  <button title="Next change" onClick={() => navigate(1)}>
+                    <ChevronDown />
+                  </button>
+                </span>
+              )}
             </strong>
             <pre
               tabIndex={0}
@@ -37,22 +77,34 @@ function Comparison({
               }}
               onScroll={(event) => {
                 const other = panes.current[1 - i];
-                if (blocks && other && other.scrollTop !== event.currentTarget.scrollTop)
-                  other.scrollTop = event.currentTarget.scrollTop;
+                if (!blocks || !other) return;
+                const { scrollTop, scrollLeft } = event.currentTarget;
+                if (other.scrollTop !== scrollTop) other.scrollTop = scrollTop;
+                if (other.scrollLeft !== scrollLeft) other.scrollLeft = scrollLeft;
               }}
             >
               {blocks
                 ? blocks.map((block, index) => {
                     if (block.hidden)
                       return (
-                        <button className="review-expand" key={index} onClick={() => expand(true)}>
+                        <button
+                          className="review-expand"
+                          key={index}
+                          onClick={() => expand((prev) => new Set(prev).add(block.sides[0].start))}
+                        >
                           Show {block.hidden} unchanged lines
                         </button>
                       );
                     const { text, count, start } = block.sides[i];
                     const value = text.replace(/\r?\n$/, "");
                     return (
-                      <span key={index} className="review-block" style={{ height: block.height * 20 }}>
+                      <span
+                        key={index}
+                        className="review-block"
+                        data-change={block.changed || undefined}
+                        aria-current={(selected !== undefined && edits[selected] === block) || undefined}
+                        style={{ height: block.height * 20 }}
+                      >
                         <span className="review-lines" aria-hidden="true">
                           {Array.from({ length: count }, (_, n) => start + n).join("\n")}
                         </span>
@@ -60,6 +112,13 @@ function Comparison({
                           <mark style={{ height: count * 20 }}>{value}</mark>
                         ) : (
                           <span>{value}</span>
+                        )}
+                        {block.height > count && (
+                          <span
+                            aria-hidden="true"
+                            className="review-filler"
+                            style={{ height: (block.height - count) * 20 }}
+                          />
                         )}
                       </span>
                     );
@@ -113,7 +172,7 @@ export function SaveConflict({
         </button>
       </div>
       <p role="status">{notice || "This file changed on disk. Review both versions before saving."}</p>
-      <Comparison left={disk.text} right={local} labels={["On disk", "Your edits"]} />
+      <Comparison key={disk.version} left={disk.text} right={local} labels={["On disk", "Your edits"]} />
       <div className="row review-actions">
         <button onClick={() => resolve(false)}>Use disk version</button>
         <button onClick={() => resolve(true)}>Overwrite disk version</button>
