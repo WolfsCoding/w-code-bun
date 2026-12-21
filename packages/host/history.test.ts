@@ -178,6 +178,27 @@ test("recreation retains ordinary file permissions through restore, undo and res
   expect(await Bun.file(file).text()).toBe(script);
   if (process.platform !== "win32") expect((await Bun.file(file).stat()).mode & 0o7777).toBe(0o700);
 });
+test("finishing a partial batch ignores later edits to files already restored", async () => {
+  const log = history(db, project.root, workspace);
+  const paths = ["src/project.ts", "src/search.ts"];
+  const files = await Promise.all(
+    paths.map(async (path) => {
+      const { text, version } = await workspace.read(path);
+      return { path, before: "original", after: text, version };
+    }),
+  );
+  const turn = log.start({ ...job, access: "workspace-write" });
+  turn.finish({ type: "end", value: "" }, "completed", "Recorded files", files);
+  log.restoreCheckpoint(job.id, "turn-1", paths[0], "before");
+  await Bun.write(join(project.root, paths[0]), "later edit");
+  const remaining = log.previewCheckpoint(job.id, "turn-1", null, "before");
+  expect(remaining).toEqual([paths[1]]);
+  log.restoreCheckpoint(job.id, "turn-1", null, "before", remaining);
+  expect((await workspace.read(paths[0])).text).toBe("later edit");
+  expect((await workspace.read(paths[1])).text).toBe("original");
+  expect(() => log.restoreCheckpoint(job.id, "turn-1", null, "after")).toThrow("Conflict");
+  expect((await workspace.read(paths[1])).text).toBe("original");
+});
 test("Undo all leaves independently reverted, recreated and removed files alone", async () => {
   const log = history(db, project.root, workspace);
   const edited = await workspace.read("src/search.ts");
@@ -232,7 +253,9 @@ test("retries a partially written checkpoint and undo after reopening without re
   const reopened = history(db, project.root, workspace);
   const apply = (target: "before" | "after") =>
     reopened.restoreCheckpoint(job.id, "turn-1", null, target);
+  expect(reopened.turnChanges(job.id, "turn-1").every((row) => row.pendingRestore)).toBeTrue();
   expect(apply("before")).toBeTrue();
+  expect(reopened.turnChanges(job.id, "turn-1").some((row) => row.pendingRestore)).toBeFalse();
   expect((await Bun.file(file).stat()).ino).toBe(modified.ino);
   expect((await Bun.file(file).stat()).mtimeMs).toBe(modified.mtimeMs);
   expect(await Bun.file(pending).exists()).toBeFalse();

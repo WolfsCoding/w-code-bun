@@ -224,13 +224,18 @@ export function TurnReview({
   const [id, select] = useState(selected);
   const [files, changes] = useState<TurnChange[]>();
   const [events, log] = useState<TurnEvent[]>([]);
-  const [restored, setRestored] = useState(() => new Set<string>());
+  const [matched, setMatched] = useState<TurnChange>();
   const [path, pick] = useState("");
   const [confirm, ask] = useState<Confirmation>();
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const current = turns?.find((t) => t.id === id);
   const file = files?.find((f) => f.path === path);
+  const remaining = files?.filter((f) => !f.restored) ?? [];
+  const restored = files?.filter((f) => f.restored) ?? [];
+  const batchLabel = restored.length ? "Restore remaining files" : "Restore all files";
+  const alreadyMatches = !!file && matched === file;
+  const canRestoreBatch = remaining.length > 1 || (remaining.length === 1 && !alreadyMatches);
   const thoughts = events.filter(
     ({ event }) => event.type === "status" && event.value === "reasoning",
   ).length;
@@ -253,14 +258,12 @@ export function TurnReview({
     let live = true;
     changes(undefined);
     log([]);
-    setRestored(new Set());
     setNotice("");
     setError("");
     async function read() {
       const rows = await call("turnChanges", thread, id);
       if (!live) return;
       changes(rows);
-      setRestored(new Set(rows.filter((row) => row.restored).map((row) => row.path)));
       pick(rows[0]?.path ?? "");
       let cursor = 0;
       const activity: TurnEvent[] = [];
@@ -282,18 +285,35 @@ export function TurnReview({
     };
   }, [id, thread]);
   const previewRequest = useRef(0);
+  // Inspect only the selected path. An unfinished restore still needs the
+  // history update even when the file is already at its intended version.
+  useEffect(() => {
+    setMatched(undefined);
+    if (!file || file.restored || file.pendingRestore) return;
+    let active = true;
+    call("previewCheckpoint", thread, id, file.path, "before")
+      .then((writes) => {
+        if (active && !writes.length) setMatched(file);
+      })
+      .catch(() => {
+        // A conflict or active turn is reported on explicit preview.
+      });
+    return () => {
+      active = false;
+    };
+  }, [thread, id, file]);
   useEffect(
     () => () => {
       previewRequest.current++;
     },
     [thread, id, path],
   );
-  async function restore(all: boolean) {
+  async function restore(all: boolean, undo: boolean) {
     if (!files || !file) return;
-    const undo = all ? restored.size > 0 : restored.has(path);
-    const selected = (all ? files : [file]).filter((f) => !undo || restored.has(f.path));
+    const selected = all ? (undo ? restored : remaining) : [file];
     const target = undo ? "after" : "before";
     const request = ++previewRequest.current;
+    if (!all) setMatched(undefined);
     setError("");
     setNotice("");
     let writes: string[];
@@ -304,6 +324,11 @@ export function TurnReview({
       return;
     }
     if (request !== previewRequest.current) return;
+    if (!undo && !writes.length && !selected.some((f) => f.pendingRestore)) {
+      if (!file.restored) setMatched(file);
+      if (all) setNotice("All remaining files already match their versions before this turn.");
+      return;
+    }
     const pending = new Set(writes);
     if (selected.filter((f) => pending.has(f.path)).length !== writes.length) {
       setError("The restore history changed. Reopen Turn history to review it again.");
@@ -315,7 +340,7 @@ export function TurnReview({
         ? "Undo all restores"
         : "Undo restore"
       : all
-        ? "Restore all files"
+        ? batchLabel
         : "Restore file";
     const subject = all ? writes.length + " recorded file" + (writes.length === 1 ? "" : "s") : path;
     const list = selected
@@ -347,7 +372,7 @@ export function TurnReview({
         if (conflict) throw Error("Save or discard unsaved changes in " + conflict.path + " first.");
         await call("restoreCheckpoint", thread, id, all ? null : path, target, writes);
         const rows = await call("turnChanges", thread, id);
-        setRestored(new Set(rows.filter((row) => row.restored).map((row) => row.path)));
+        changes(rows);
         setNotice(
           writes.length ? (undo ? "Undid restore for " : "Restored ") + subject : "No files changed.",
         );
@@ -403,27 +428,35 @@ export function TurnReview({
                     <option key={f.path}>{f.path}</option>
                   ))}
                 </select>
-                <button disabled={dirty(path)} onClick={() => restore(false)}>
+                <button disabled={dirty(path)} onClick={() => restore(false, !!file.restored)}>
                   <RotateCcw />
-                  {restored.has(path) ? "Undo restore" : "Restore file"}
+                  {file.restored ? "Undo restore" : alreadyMatches ? "Check again" : "Restore file"}
                 </button>
-                {files && files.length > 1 && (
+                {files && files.length > 1 && canRestoreBatch && (
                   <button
-                    disabled={files.some(
-                      (f) => (!restored.size || restored.has(f.path)) && dirty(f.path),
-                    )}
-                    onClick={() => restore(true)}
+                    disabled={remaining.some((f) => dirty(f.path))}
+                    onClick={() => restore(true, false)}
                   >
-                    {restored.size ? "Undo all restores" : "Restore all files"}
+                    {batchLabel}
+                  </button>
+                )}
+                {files && files.length > 1 && restored.length > 0 && (
+                  <button
+                    disabled={restored.some((f) => dirty(f.path))}
+                    onClick={() => restore(true, true)}
+                  >
+                    Undo all restores
                   </button>
                 )}
               </div>
-              {(dirty(path) || (file.before === null && !restored.has(path)) || notice) && (
+              {(dirty(path) || alreadyMatches || (file.before === null && !file.restored) || notice) && (
                 <p role="status">
                   {notice ||
                     (dirty(path)
                       ? "Unsaved editor changes block restore."
-                      : "Created in this turn. Restoring removes this file from the workspace.")}
+                      : alreadyMatches
+                        ? "This file already matches its version before this turn."
+                        : "Created in this turn. Restoring removes this file from the workspace.")}
                 </p>
               )}
               <Comparison key={path} left={file.before} right={file.after} />

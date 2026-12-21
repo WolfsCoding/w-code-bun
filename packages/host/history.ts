@@ -63,7 +63,14 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       throw Error("Invalid restore request");
     const selected = turnChanges(thread, id).filter((row) => path === null || path === row.path);
     if (!selected.length) throw Error("No matching checkpoint");
-    const rows = target === "after" ? selected.filter((row) => row.restored) : selected;
+    // Completing a partial batch must never reapply a previous restore. Its
+    // files may have been edited since, and still belong to the separate Undo.
+    const rows =
+      target === "after"
+        ? selected.filter((row) => row.restored)
+        : path === null
+          ? selected.filter((row) => !row.restored)
+          : selected;
     if (!rows.length) throw Error("No matching restore");
     return { rows, ...workspace.planCheckpoint(rows, target) };
   }
@@ -81,7 +88,11 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         "SELECT path,before,after,version,createMode FROM turnChanges LEFT JOIN checkpointModes USING(scope,thread,id,path) WHERE scope=? AND thread=? AND id=? ORDER BY path",
       )
       .all(scope, thread, id);
-    for (const row of rows) if (restored.has(row.path)) row.restored = true;
+    const pending = new Set(intents.all(scope, thread, id).map((row) => row.path));
+    for (const row of rows) {
+      if (restored.has(row.path)) row.restored = true;
+      else if (pending.has(row.path)) row.pendingRestore = true;
+    }
     return rows;
   }
   const events = db.query<RecordRow, [string, string, string, number]>(

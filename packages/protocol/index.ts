@@ -194,6 +194,8 @@ export type TurnChange = {
   /** Ordinary POSIX permission bits for a file absent on one side of the change. */
   createMode?: number | null;
   restored?: boolean;
+  /** A restore was started but its final ownership mark is still outstanding. */
+  pendingRestore?: boolean;
   before: string | null;
   after: string | null;
   version: string | null;
