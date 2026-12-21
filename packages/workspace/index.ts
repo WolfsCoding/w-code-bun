@@ -160,6 +160,7 @@ export class Workspace {
     if (this.changingGit) throw Error("A Git action is already running.");
     this.changingGit = true;
     try {
+      if (action.kind === "stageHunk" || action.kind === "unstageHunk") await this.read(action.path);
       return await applyGitAction(this.target("", "directory"), action, (path) => this.target(path));
     } finally {
       this.changingGit = false;

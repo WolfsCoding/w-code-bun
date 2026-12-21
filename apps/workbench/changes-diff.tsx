@@ -1,10 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, ChevronRight, Columns2, FileDiff, FileSymlink, Rows2, X } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Columns2,
+  FileDiff,
+  FileSymlink,
+  Minus,
+  Plus,
+  Rows2,
+  X,
+} from "lucide-react";
 import type { GitEntry, GitScope, Repo } from "../../packages/protocol";
+import { hunkId, textHunks } from "../../packages/workspace/git-hunks";
 import { call } from "./api";
 import { parsePatch, type Line } from "./changes-patch";
 
-export type Review = { scope: GitScope; path?: string };
+export type Review = {
+  scope: GitScope;
+  path?: string;
+  refresh: () => Promise<void>;
+  error: (error: unknown) => void;
+};
+type HunkControl = {
+  pending: boolean;
+  apply?: (path: string, header: string, body: string, index: number) => void;
+};
 type Props = {
   review: Review;
   repo: Repo;
@@ -32,7 +52,9 @@ function FilePatch({
   split,
   open,
   dirty,
-}: Pick<Props, "open" | "dirty"> & { entry: GitEntry; scope: GitScope; split: boolean }) {
+  pending,
+  apply,
+}: Pick<Props, "open" | "dirty"> & HunkControl & { entry: GitEntry; scope: GitScope; split: boolean }) {
   const [collapsed, collapse] = useState(false);
   const [patch, setPatch] = useState("");
   const [message, setMessage] = useState(entry.unavailable || "Loading changes…");
@@ -65,6 +87,9 @@ function FilePatch({
     };
   }, [path, scope, from, unavailable]);
   const { rows, added, removed, metadata } = useMemo(() => parsePatch(patch, split), [patch, split]);
+  const parts = useMemo(() => textHunks(entry, patch), [entry, patch]);
+  const staged = scope === "staged";
+  const action = staged ? "Unstage Hunk" : "Stage Hunk";
   const first = rows.find((row) => row.left?.sign === "+" || row.right?.sign === "+");
   return (
     <article ref={root} className="patch-file">
@@ -95,10 +120,20 @@ function FilePatch({
             <p className="muted">{metadata.join(" · ") || message}</p>
           ) : (
             <pre className={"patch-code" + (split ? " split" : "")}>
-              {rows.slice(0, limit).map(({ left, right, hunk }, i) =>
+              {rows.slice(0, limit).map(({ left, right, hunk, hunkIndex }, i) =>
                 hunk ? (
-                  <div className="patch-hunk" key={i}>
-                    {hunk}
+                  <div className="patch-hunk row" key={i}>
+                    <span className="fill">{hunk}</span>
+                    {apply && parts && hunkIndex !== undefined && parts.hunks[hunkIndex] && (
+                      <button
+                        disabled={pending || dirty(path)}
+                        title={dirty(path) ? "Save edits before changing this hunk." : action}
+                        onClick={() => apply(path, parts.header, parts.hunks[hunkIndex], hunkIndex)}
+                      >
+                        {staged ? <Minus /> : <Plus />}
+                        {action}
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="patch-row" key={i}>
@@ -120,7 +155,27 @@ function FilePatch({
 
 export function ChangesDiff({ review, repo, revision, open, dirty, close }: Props) {
   const [split, setSplit] = useState(false);
+  const [pending, setPending] = useState(false);
   const { scope, path } = review;
+  const checkout = repo.checkout;
+  async function apply(path: string, header: string, body: string, hunk: number) {
+    if (pending || dirty(path) || !checkout || checkout.readOnly) return;
+    setPending(true);
+    try {
+      await call("gitAction", {
+        kind: scope === "staged" ? "unstageHunk" : "stageHunk",
+        path,
+        hunk,
+        revision: checkout.revision,
+        hunkId: await hunkId(scope, header, body),
+      });
+    } catch (error) {
+      review.error(error);
+    } finally {
+      await review.refresh();
+      setPending(false);
+    }
+  }
   const files = repo.checkout?.[scope].filter((f) => !path || f.path === path) ?? [];
   const title = scope === "staged" ? "Staged Changes" : "Working Tree";
   return (
@@ -150,7 +205,8 @@ export function ChangesDiff({ review, repo, revision, open, dirty, close }: Prop
         {files.map((entry) => (
           <FilePatch
             key={JSON.stringify([revision, repo.checkout?.revision, entry.path])}
-            {...{ entry, scope, split, open, dirty }}
+            {...{ entry, scope, split, open, dirty, pending }}
+            apply={checkout?.readOnly ? undefined : apply}
           />
         ))}
       </div>

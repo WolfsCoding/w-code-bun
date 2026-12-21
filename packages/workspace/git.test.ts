@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Workspace } from "./index";
+import { hunkId, textHunks } from "./git-hunks";
 
 let root: string, ws: Workspace;
 function git(...args: string[]) {
@@ -30,6 +31,82 @@ beforeEach(() => {
     git("config", key, value);
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+async function selectHunk(path: string, scope: "staged" | "unstaged", hunk: number) {
+  const state = await checkout();
+  const entry = state[scope].find((item) => item.path === path)!;
+  const { header, hunks } = textHunks(entry, await ws.diff(path, scope))!;
+  return {
+    kind: scope === "unstaged" ? ("stageHunk" as const) : ("unstageHunk" as const),
+    revision: state.revision,
+    path,
+    hunk,
+    hunkId: await hunkId(scope, header, hunks[hunk]),
+  };
+}
+
+test("stages and reverses only the selected hunk with shifted lines, CRLF and no final newline", async () => {
+  const path = "-[a] file.txt";
+  const gap = Array.from({ length: 16 }, (_, i) => "line " + i).join("\r\n");
+  const base = "start\r\n" + gap + "\r\nend";
+  const first = base.replace("start", "first\r\ninserted");
+  const last = base.replace("end", "last");
+  const both = first.replace("end", "last");
+  write(path, base);
+  git("add", ".");
+  git("commit", "-m", "base");
+  git("config", "diff.noprefix", "true");
+  git("config", "diff.context", "0");
+  write(path, both);
+  const index = () => git("show", ":" + path);
+  await ws.gitAction(await selectHunk(path, "unstaged", 1));
+  expect(index()).toBe(last);
+  expect(await ws.diff(path, "unstaged")).not.toContain("+last");
+  expect(await ws.diff(path, "staged")).not.toContain("+inserted");
+  expect((await ws.read(path)).text).toBe(both);
+  await ws.gitAction(await selectHunk(path, "unstaged", 0));
+  expect(index()).toBe(both);
+  await ws.gitAction(await selectHunk(path, "staged", 1));
+  expect(index()).toBe(first);
+  expect((await ws.read(path)).text).toBe(both);
+  await ws.gitAction(await selectHunk(path, "staged", 0));
+  expect(index()).toBe(base);
+  expect((await ws.read(path)).text).toBe(both);
+  expect(git("diff", "--cached")).toBe("");
+});
+
+test("rejects stale checkout, changed hunk, wrong ordinal, other path and unsupported inputs", async () => {
+  const base = "before\n" + "middle\n".repeat(12) + "after\n";
+  for (const path of ["a", "b", "binary", "gone"]) write(path, base);
+  git("add", ".");
+  git("commit", "-m", "base");
+  write("a", "old\n" + base + "added\n");
+  write("b", "old\n" + base + "added\n");
+  write("binary", "hello\0world");
+  write("untracked", "new\n");
+  unlinkSync(join(root, "gone"));
+  const action = await selectHunk("a", "unstaged", 0);
+  for (const patch of [
+    { hunk: 1 },
+    { hunk: -1 },
+    { hunk: 0.5 },
+    { hunkId: "invented" },
+    { path: "b" },
+    { path: "../outside" },
+    { path: "untracked" },
+    { path: "binary" },
+    { path: "gone" },
+    { kind: "unstageHunk" as const },
+  ])
+    await expect(ws.gitAction({ ...action, ...patch })).rejects.toThrow();
+  write("a", "newer\n" + base + "added\n");
+  await expect(ws.gitAction(action)).rejects.toThrow(/Git status changed/);
+  await expect(ws.gitAction({ ...action, revision: (await checkout()).revision })).rejects.toThrow(
+    /Hunk changed/,
+  );
+  expect(git("diff", "--cached")).toBe("");
+  expect((await ws.read("a")).text).toBe("newer\n" + base + "added\n");
+});
 
 test("stages literal paths and separates HEAD, index and disk even on an unborn branch", async () => {
   const path = "-[a] file.txt";

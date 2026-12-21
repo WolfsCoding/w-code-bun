@@ -141,7 +141,7 @@ export function Changes({
   function preview(scope: GitScope, path?: string) {
     show(null);
     maximize(false);
-    setReview({ scope, path });
+    setReview({ scope, path, refresh, error });
   }
   function renderGroup(scope: GitScope, files: GitEntry[]) {
     if (!files.length) return null;

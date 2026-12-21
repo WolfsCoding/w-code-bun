@@ -1,5 +1,5 @@
 export type Line = { old?: number; next?: number; sign: string; text: string };
-export type Row = { left?: Line; right?: Line; hunk?: string };
+export type Row = { left?: Line; right?: Line; hunk?: string; hunkIndex?: number };
 
 // Only parse +/- inside a hunk. Headers, pure renames and mode-only changes have no numbered lines.
 export function parsePatch(patch: string, split: boolean) {
@@ -8,6 +8,7 @@ export function parsePatch(patch: string, split: boolean) {
     next = 0,
     added = 0,
     removed = 0,
+    hunkIndex = 0,
     inHunk = false;
   const before: Line[] = [],
     after: Line[] = [],
@@ -25,7 +26,7 @@ export function parsePatch(patch: string, split: boolean) {
       inHunk = true;
       old = Number(header[1]);
       next = Number(header[2]);
-      rows.push({ hunk: raw });
+      rows.push({ hunk: raw, hunkIndex: hunkIndex++ });
       continue;
     }
     if (raw.startsWith("diff ")) inHunk = false;

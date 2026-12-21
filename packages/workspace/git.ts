@@ -1,6 +1,7 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { GitAction, GitEntry, GitScope, Repo } from "../protocol";
+import { hunkId, isolatedHunk, textHunks } from "./git-hunks";
 
 async function git(root: string, args: string[], input?: string, allowDifferences = false) {
   // A host launched by Git must never inherit a different index or working tree.
@@ -66,6 +67,8 @@ const statusArgs = [
 ];
 const fieldsBeforePath: Record<string, number> = { "?": 1, "1": 8, "2": 9, u: 10 };
 const diffArgs = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative"];
+// Keep previews applicable even if the user's Git defaults omit path prefixes or context.
+const patchArgs = [...diffArgs, "--src-prefix=a/", "--dst-prefix=b/", "--unified=3"];
 type Validate = (path: string) => string;
 
 export async function gitStatus(root: string, validate: Validate): Promise<Repo> {
@@ -139,14 +142,14 @@ export async function gitStatus(root: string, validate: Validate): Promise<Repo>
 
 export async function gitDiff(root: string, path: string, scope?: GitScope, from?: string) {
   if (scope === "staged")
-    return git(root, [...diffArgs, "--cached", "--", ...(from ? [from] : []), path]);
+    return git(root, [...patchArgs, "--cached", "--", ...(from ? [from] : []), path]);
   const status = await git(root, [...statusArgs, path]);
   if (!status.split("\0").some((row) => row && !row.startsWith("#"))) return "";
   if (status.includes("\0? ") || (!scope && status.startsWith("# branch.oid (initial)"))) {
     if (!existsSync(join(root, path))) return "";
     return git(root, [...diffArgs, "--no-index", "--", "/dev/null", path], undefined, true);
   }
-  return git(root, [...diffArgs, ...(scope ? [] : ["HEAD"]), "--", path]);
+  return git(root, [...(scope ? patchArgs : [...diffArgs, "HEAD"]), "--", path]);
 }
 
 const pending = [
@@ -174,6 +177,29 @@ export async function applyGitAction(root: string, action: GitAction, validate: 
     return checkout;
   };
   const checkout = await verify();
+  if (action.kind === "stageHunk" || action.kind === "unstageHunk") {
+    const reverse = action.kind === "unstageHunk";
+    const scope = reverse ? "staged" : "unstaged";
+    const entry = checkout[scope].find((file) => file.path === action.path);
+    if (!entry || entry.unavailable || entry.deleted || entry.status !== "M" || entry.from)
+      throw Error("Select a modified text file.");
+    const patch = textHunks(entry, await gitDiff(root, entry.path, scope));
+    const hunk = patch?.hunks[action.hunk];
+    if (
+      !Number.isSafeInteger(action.hunk) ||
+      !patch ||
+      !hunk ||
+      (await hunkId(scope, patch.header, hunk)) !== action.hunkId
+    )
+      throw Error("Hunk changed or unavailable. Review the file and try again.");
+    await verify();
+    await git(
+      root,
+      ["apply", "--cached", "--whitespace=nowarn", ...(reverse ? ["--reverse"] : []), "-"],
+      patch.header + isolatedHunk(hunk, reverse),
+    );
+    return true;
+  }
   if (action.kind === "commit") {
     if (!checkout.staged.length) throw Error("Stage changes before committing.");
     if (typeof action.message !== "string" || !action.message.trim() || action.message.includes("\0"))
@@ -198,7 +224,7 @@ export async function applyGitAction(root: string, action: GitAction, validate: 
     return true;
   }
   if (
-    !["stage", "unstage"].includes(action.kind) ||
+    (action.kind !== "stage" && action.kind !== "unstage") ||
     !Array.isArray(action.paths) ||
     !action.paths.length
   )
