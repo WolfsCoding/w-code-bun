@@ -286,6 +286,51 @@ try {
   assert.equal(searchRequests.length, requestsBeforeTyping);
   await results.locator(".result").click();
   await expectSelection("DraftMarker");
+
+  // Give two dirty files identical hits. Dismissing one must survive edits in the other.
+  const savedTags = await read("src/tags.ts");
+  await search.fill("function tags");
+  await status.getByText("1 result in 1 file").waitFor();
+  await search.press("Enter");
+  await expectSelection("function tags");
+  const editor = page.locator(".we-input");
+  await editor.press("Control+Home");
+  await page.keyboard.insertText("// unsaved\n");
+  await search.fill("unsaved");
+  await status.getByText("2 results in 2 files").waitFor();
+  const scans = searchRequests.length;
+  const firstRow = results.locator('.search-line:has([title^="src/search.ts:1 "])');
+  await firstRow.hover();
+  await firstRow.getByTitle("Dismiss result").click();
+  await status.getByText("1 result in 1 file").waitFor();
+  await editor.press("Control+End");
+  await page.keyboard.type("// local edit");
+  await page.waitForTimeout(300);
+  assert.equal(searchRequests.length, scans);
+  assert.equal(await firstRow.count(), 0, "dismissed dirty hit returned after an unrelated edit");
+  await results.locator('[title^="src/tags.ts:1 "]').waitFor();
+  await shot("dismissed");
+  await all.click();
+  await confirm.getByText(/Replace 1 occurrence across 1 file/).waitFor();
+  await confirm.getByRole("button", { name: "Replace", exact: true }).click();
+  await status.getByText(/Unsaved changes in src\/tags.ts/).waitFor();
+  // The host refresh after a blocked replacement resets the dismissal.
+  await status.getByText("2 results in 2 files").waitFor();
+  await firstRow.waitFor();
+  const refreshed = searchRequests.length;
+  const tagsFile = results.locator('.search-group:has([title="src/tags.ts"])');
+  await tagsFile.getByTitle("src/tags.ts", { exact: true }).hover();
+  await tagsFile.getByTitle("Dismiss file").click();
+  await status.getByText("1 result in 1 file").waitFor();
+  await editor.press("Control+End");
+  await page.keyboard.type(" here");
+  assert.equal(await tagsFile.count(), 0);
+  await editor.press("Control+Home");
+  await editor.press("End");
+  await page.keyboard.type(" unsaved");
+  await status.getByText("3 results in 2 files").waitFor();
+  assert.equal(searchRequests.length, refreshed);
+  assert.equal(await read("src/tags.ts"), savedTags);
   assert(searchRequests.some((body) => body.includes('"bufferPaths"')));
   assert(
     searchRequests.every(
@@ -300,7 +345,7 @@ try {
   assert(savedSearch.includes("Workspace"));
   assert.deepEqual(errors, []);
   console.log(
-    "Search integration passed: grouped results, wrap, filters, keyboard and clicked match selection, regex errors, replace preview, cancel, cross-thread unsaved search, local live edits, dirty match reveal, disk conflict, all, single, refresh, focus and responsive layout.",
+    "Search integration passed: grouped results, wrap, filters, keyboard and clicked match selection, regex errors, replace preview, cancel, cross-thread unsaved search, local live edits, stable row and file dismissal, dirty match reveal, disk conflict, all, single, refresh, focus and responsive layout.",
   );
 } finally {
   await browser.close();

@@ -60,6 +60,16 @@ type Props = {
 
 const defaults = { include: "", exclude: "", openOnly: false, changedOnly: false, useIgnore: true };
 
+// Buffer scans rebuild rows. Use line-relative ranges so edits above a hit don't
+// change its identity, and include match text even beyond the clipped preview.
+function rowKey(row: SearchLine, source?: string) {
+  return JSON.stringify([
+    row.line,
+    row.text,
+    row.occurrences.map(({ column, length, start, end }) => [column, length, source?.slice(start, end)]),
+  ]);
+}
+
 function Toggle({
   title,
   active,
@@ -264,7 +274,7 @@ export function SearchView({
   const [maximized, maximize] = useState(false);
   const [collapsed, fold] = useState<string[]>([]);
   const [answer, setAnswer] = useState<{ key: string; result?: SearchResults; error?: string }>();
-  const [dismissed, hide] = useState<Set<SearchLine>>(new Set());
+  const [dismissed, hide] = useState(new Map<string, Set<string>>());
   const [attempt, retry] = useState(0);
   const [busy, saving] = useState(false);
   const [message, notify] = useState("");
@@ -304,9 +314,12 @@ export function SearchView({
   }, [disk, key, buffers]);
   const results = local.result;
   const groups = (results?.groups ?? [])
-    .map((group) =>
-      dismissed.size ? { ...group, lines: group.lines.filter((line) => !dismissed.has(line)) } : group,
-    )
+    .map((group) => {
+      const hidden = dismissed.get(group.path);
+      if (!hidden) return group;
+      const source = group.version === null ? buffers[group.path].text : undefined;
+      return { ...group, lines: group.lines.filter((line) => !hidden.has(rowKey(line, source))) };
+    })
     .filter((group) => group.lines.length);
   const matches = groups.flatMap((group) =>
     collapsed.includes(group.path)
@@ -356,7 +369,7 @@ export function SearchView({
         .then((result) => {
           if (active) {
             setAnswer({ key, result });
-            hide(new Set());
+            hide(new Map());
             fold([]);
           }
         })
@@ -411,7 +424,10 @@ export function SearchView({
     select(null);
   }
   function dismiss(group: SearchGroup, row?: SearchLine) {
-    hide(new Set([...dismissed, ...(row ? [row] : group.lines)]));
+    const source = group.version === null ? buffers[group.path].text : undefined;
+    const hidden = new Set(dismissed.get(group.path));
+    for (const line of row ? [row] : group.lines) hidden.add(rowKey(line, source));
+    hide(new Map(dismissed).set(group.path, hidden));
     select(null);
   }
   async function apply(files: SearchGroup[]) {
