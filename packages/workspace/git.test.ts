@@ -38,11 +38,11 @@ test("staged indentation uses a literal index entry independently of disk", asyn
   write("-sample1.ts", "\tcall();\n");
   git("add", ".");
   write(file, "if (ok) {\n    other();\n}\n");
-  expect(await ws.indexIndentation(file)).toBe("2 spaces");
-  expect(await ws.indexIndentation("-sample1.ts")).toBe("Tab Size: 4");
+  expect(await ws.indexIndentation(file)).toEqual({ label: "2 spaces", tabSize: 2 });
+  expect(await ws.indexIndentation("-sample1.ts")).toEqual({ label: "Tab Size: 4", tabSize: 4 });
   git("--literal-pathspecs", "add", "--", file);
   unlinkSync(join(root, file));
-  expect(await ws.indexIndentation(file)).toBe("4 spaces");
+  expect(await ws.indexIndentation(file)).toEqual({ label: "4 spaces", tabSize: 4 });
   expect(await ws.indexIndentation("missing")).toBeNull();
   await expect(ws.indexIndentation("../secret")).rejects.toThrow("Invalid workspace path");
   await expect(ws.indexIndentation(".git/config")).rejects.toThrow("Invalid workspace path");

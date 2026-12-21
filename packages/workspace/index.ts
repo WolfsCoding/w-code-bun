@@ -301,7 +301,8 @@ export class Workspace {
     const bytes = await indexBytes(this.root, path, MAX_BYTES);
     if (!bytes) return null;
     try {
-      return detectIndentation(decode(bytes), path).label;
+      const { label, tabSize } = detectIndentation(decode(bytes), path);
+      return { label, tabSize };
     } catch {
       return null;
     }

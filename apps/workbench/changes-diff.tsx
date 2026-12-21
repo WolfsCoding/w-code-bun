@@ -266,7 +266,7 @@ function FilePatch({
               // The index can differ from both disk and the open editor buffer.
               void call("indexIndentation", path)
                 .then((indentation) => {
-                  if (active && indentation) onMetadataChange?.({ indentation });
+                  if (active && indentation) onMetadataChange?.({ indentation: indentation.label });
                 })
                 .catch(() => {}); // Missing metadata must not hide an otherwise valid patch.
             }
