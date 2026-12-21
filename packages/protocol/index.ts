@@ -1,4 +1,5 @@
 import type { Access, Provider, AgentEvent } from "../agents";
+import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
 export type { Access, Provider, AgentEvent };
 export type Message = { role: "user" | "assistant" | "error"; text: string };
 export type Thread = {
@@ -33,6 +34,7 @@ export type Entry = { name: string; path: string; directory: boolean };
 export type Repo = { branch: string; changes: { path: string; status: string }[] };
 export type Match = { path: string; line: number; text: string };
 export type Info = {
+  preferences?: StoredPreferences;
   root: string;
   name: string;
   providers: Record<Provider, boolean>;
@@ -45,6 +47,7 @@ export type Job = Pick<Thread, "id" | "provider" | "model" | "effort" | "access"
 };
 export type WireEvent = AgentEvent | { type: "error" | "end"; value: string };
 export type Methods = {
+  preferences: (...args: [] | [scope: Scope, patch: PreferencePatch]) => StoredPreferences;
   init: () => Info;
   persist: (state: State) => boolean;
   list: (path: string) => Entry[];

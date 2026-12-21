@@ -1,0 +1,138 @@
+import { strict as assert } from "node:assert";
+import { join, resolve } from "node:path";
+import { rm } from "node:fs/promises";
+import { chromium } from "playwright";
+import { startHost } from "../packages/host";
+import { fixture } from "./fixture";
+
+// Run after build:web. No personal workspace, provider invocations or native dialogs.
+const project = await fixture();
+const opened: string[] = [];
+const host = startHost({
+  ...project,
+  assets: resolve("dist"),
+  open: async (target) => {
+    opened.push(target);
+    return true;
+  },
+});
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ viewport: { width: 1550, height: 824 }, colorScheme: "dark" });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.setDefaultTimeout(4000);
+  await page.goto(host.url);
+  await page.locator(".view-line").first().waitFor();
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+  const press = (key: string) => page.keyboard.press(key);
+  const label = (name: string) => dialog.getByLabel(name, { exact: true });
+  const shot = async (name: string) => {
+    if (!process.env.WCB_SETTINGS_SHOTS) return;
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({
+      path: join(process.env.WCB_SETTINGS_SHOTS, name + ".png"),
+      animations: "disabled",
+    });
+  };
+  await page.getByTitle("Settings", { exact: true }).click();
+  await dialog.waitFor();
+  await shot("settings");
+  await button("General").focus();
+  await press("ArrowDown");
+  assert(await button("Appearance").evaluate((el) => el === document.activeElement));
+  assert.equal(await button("General").getAttribute("aria-current"), "page");
+  await button("Navigation entries").click();
+  await label("Issues").uncheck();
+  await press("Escape");
+  assert.equal(await button("Navigation entries").innerText(), "2 of 3 on");
+  await page.mouse.click(10, 300);
+  await dialog.waitFor({ state: "hidden" });
+  await press("Control+,");
+  assert.equal(await button("Navigation entries").innerText(), "2 of 3 on");
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/api/open")),
+    button("Open custom frontend…").click(),
+  ]);
+  assert.deepEqual(opened, ["frontend"]);
+  await button("Appearance").click();
+  await shot("appearance");
+  await button("Light").click();
+  await page.locator('[data-theme="light"]').waitFor();
+  await button("System").click();
+  await page.locator('[data-theme="midnight"]').waitFor();
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.locator('[data-theme="light"]').waitFor();
+  await button("Dark").click();
+  await label("Word wrap").click();
+  await label("Editor font size").press("ArrowRight");
+  await dialog.locator(".pref-scroll").evaluate((el) => (el.scrollTop = 0));
+  await press("Control+f");
+  const search = dialog.getByRole("combobox", { name: "Search settings" });
+  await search.fill("model");
+  await press("ArrowDown");
+  await shot("search");
+  await search.fill("codex");
+  await press("Enter");
+  await label("Codex default model").waitFor();
+  await press("Escape");
+  await label("Project scope").selectOption("project");
+  await label("Codex default model").fill("--invalid");
+  await label("Codex default model").press("Enter");
+  await dialog.getByRole("alert").waitFor();
+  await label("Codex default model").fill("demo-model");
+  await label("Codex default model").press("Enter");
+  await shot("providers");
+  await label("Project scope").selectOption("device");
+  assert.equal(await label("Codex default model").inputValue(), "");
+  await label("Project scope").selectOption("project");
+  assert.equal(await label("Codex default model").inputValue(), "demo-model");
+  await button("Hotkeys").click();
+  await button("Edit shortcut for New thread").click();
+  await press("Control+b");
+  await dialog.getByRole("alert").waitFor();
+  await press("Control+Shift+j");
+  await dialog.getByText("Ctrl + Shift + J", { exact: true }).waitFor();
+  await shot("keybindings");
+  await press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  await press("Control+Shift+j");
+  await page.getByText("demo-model", { exact: true }).first().waitFor();
+  await press("Control+,");
+  await button("Appearance").click();
+  assert.equal(await label("Word wrap").getAttribute("aria-checked"), "true");
+  await page.reload();
+  await page.locator(".view-line").first().waitFor();
+  await press("Control+,");
+  await button("Appearance").click();
+  assert.equal(await label("Editor font size").inputValue(), "16");
+  await button("General").click();
+  await button("Restore device defaults").click();
+  await button("Restore defaults").click();
+  assert.equal(await button("Navigation entries").innerText(), "3 of 3 on");
+  await button("Providers").click();
+  await label("Project scope").selectOption("project");
+  assert.equal(await label("Codex default model").inputValue(), "demo-model");
+  await button("Reset Codex").click();
+  assert.equal(await label("Codex default model").inputValue(), "");
+  await button("Appearance").click();
+  assert.equal(await label("Editor font size").inputValue(), "15");
+  await page.setViewportSize({ width: 390, height: 750 });
+  await shot("compact");
+  await press("/");
+  await search.fill("word wrap");
+  await press("Enter");
+  assert.equal(await label("Word wrap").getAttribute("aria-checked"), "false");
+  assert(await dialog.locator(".pref-scroll").evaluate((el) => el.scrollWidth === el.clientWidth));
+  await press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(errors, []);
+  console.log(
+    "Settings, search, custom frontend callback, appearance, scopes, keybindings, new threads, persistence, restore and compact layout passed.",
+  );
+} finally {
+  await browser.close();
+  host.close();
+  await rm(project.profile, { recursive: true, force: true });
+}

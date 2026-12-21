@@ -1,4 +1,5 @@
 import type { Info, Thread, State, Provider } from "../../packages/protocol";
+import { freshThreadDefaults, resolvePreferences } from "../../packages/preferences";
 
 export function createThread(provider: Provider, parent?: Thread): Thread {
   return {
@@ -29,6 +30,8 @@ export function initial(info: Info): State {
     };
   }
   const thread = createThread(info.providers.codex ? "codex" : "claude");
+  if (info.preferences)
+    Object.assign(thread, freshThreadDefaults(thread, resolvePreferences(info.preferences)));
   return {
     threads: [thread],
     current: thread.id,

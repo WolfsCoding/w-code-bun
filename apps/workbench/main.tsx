@@ -30,6 +30,15 @@ import { initial, createThread, titleSeed, promptFor, language, nameOf, type Pan
 import { Chat, Sidebar } from "./chat";
 import { Panels, FileIcon } from "./panels";
 import { call, run } from "./api";
+import { Settings as SettingsDialog } from "./settings/Settings";
+import { chord, useSettings } from "./settings/preferences";
+import { threadAlert } from "./settings/notifications";
+import {
+  binding,
+  commands as bindings,
+  freshThreadDefaults,
+  type Command as CommandId,
+} from "../../packages/preferences";
 
 type BufferState = { text: string; saved: string; version: string };
 type Action = [label: string, action: () => void, hint?: string];
@@ -102,7 +111,9 @@ const rail = [
   ["Settings", Settings],
 ] as const;
 
-function Workbench({ info }: { info: Info }) {
+function Workbench({ info: initialInfo }: { info: Info }) {
+  const [providers, detected] = useState(initialInfo.providers);
+  const info = providers === initialInfo.providers ? initialInfo : { ...initialInfo, providers };
   const [state, set] = useState(() => initial(info));
   const [visited, remember] = useState<Panel[]>([]);
   const [panel, switchPanel] = useState<Panel>("Threads");
@@ -114,7 +125,10 @@ function Workbench({ info }: { info: Info }) {
   const [position, cursor] = useState("1:1");
   const [dialog, show] = useState<Dialog | null>(null);
   const [notice, notify] = useState("");
-  const [left, sidebar] = useState(innerWidth >= 980);
+  const [left, sidebar] = useState(() => {
+    const startup = info.preferences?.device.startSidebar ?? "auto";
+    return startup === "auto" ? innerWidth >= 980 : startup === "open";
+  });
   const [right, rightPane] = useState(true);
   const [widths, resize] = useState([
     Math.min(322, innerWidth * 0.208),
@@ -128,6 +142,15 @@ function Workbench({ info }: { info: Info }) {
   const requestedLine = useRef<{ path: string; line: number } | null>(null);
   const report = (e: unknown) => notify(e instanceof Error ? e.message : String(e));
   const change = (patch: Partial<State>) => set((s) => ({ ...s, ...patch }));
+  const settings = useSettings(info, state, change, report);
+  const { preferences } = settings;
+  const activeThread = useRef({ id: t.id, preferences });
+  activeThread.current = { id: t.id, preferences };
+  const hint = (id: CommandId) => binding(preferences, id);
+  function panelChange(patch: Partial<State>) {
+    if (patch.theme) settings.applyTheme(patch.theme);
+    change(patch);
+  }
   function patch(p: Partial<Thread> | ((thread: Thread) => Partial<Thread>), id = t.id) {
     set((s) => ({
       ...s,
@@ -137,6 +160,11 @@ function Workbench({ info }: { info: Info }) {
     }));
   }
   function view(name: Panel) {
+    if (name === "Settings") {
+      show(null);
+      settings.setOpen(true);
+      return;
+    }
     if (name !== "Threads") remember((old) => (old.includes(name) ? old : [...old, name]));
     switchPanel(name);
     rightPane(true);
@@ -148,10 +176,7 @@ function Workbench({ info }: { info: Info }) {
   function create(fork = false) {
     const next = createThread(t.provider, fork ? t : undefined);
     if (!fork) {
-      next.model = t.model;
-      next.effort = t.effort;
-      next.tabs = t.tabs;
-      next.active = t.active;
+      Object.assign(next, freshThreadDefaults(t, preferences));
     }
     set((s) => ({ ...s, threads: [next, ...s.threads], current: next.id }));
     view("Threads");
@@ -293,7 +318,7 @@ function Workbench({ info }: { info: Info }) {
   }
   function activate(ext: Extension) {
     if (ext.kind === "Theme") {
-      change({ theme: ext.theme });
+      settings.applyTheme(ext.theme);
       return;
     }
     if (!file) {
@@ -338,6 +363,7 @@ function Workbench({ info }: { info: Info }) {
       id,
     );
     let response = "";
+    let failed = false;
     try {
       await run(
         {
@@ -371,6 +397,7 @@ function Workbench({ info }: { info: Info }) {
           id,
         );
     } catch (e) {
+      failed = true;
       patch(
         (x) => ({
           messages: [
@@ -384,6 +411,17 @@ function Workbench({ info }: { info: Info }) {
       pending.current.delete(id);
       working(id, "");
       refresh();
+      const message = title + (failed ? " failed" : " finished");
+      const current = activeThread.current;
+      if (document.hasFocus()) {
+        if (current.preferences.notifications && current.id !== id) notify(message);
+      } else {
+        try {
+          threadAlert(current.preferences, message, id, () => select(id));
+        } catch (error) {
+          report(error);
+        }
+      }
     }
   }
   function send(compare: boolean, attach: boolean) {
@@ -409,6 +447,17 @@ function Workbench({ info }: { info: Info }) {
     } else void launch(t, prompt);
     void launch(other, prompt);
   }
+  function confirmAction(ask: boolean, title: string, action: () => void) {
+    if (ask)
+      show({
+        title: title + "?",
+        items: [
+          ["Cancel", () => {}],
+          [title, action],
+        ],
+      });
+    else action();
+  }
   function threadMenu() {
     show({
       title: "Thread actions",
@@ -424,19 +473,26 @@ function Workbench({ info }: { info: Info }) {
               submit: (title) => patch({ title }),
             }),
         ],
-        [t.pinned ? "Unpin thread" : "Pin thread", () => patch({ pinned: !t.pinned })],
+        [
+          t.pinned ? "Unpin thread" : "Pin thread",
+          () =>
+            confirmAction(t.pinned && preferences.confirmUnpin, "Unpin thread", () =>
+              patch({ pinned: !t.pinned }),
+            ),
+        ],
         ...(status[t.id]
           ? []
           : [
               [
                 t.settled ? "Restore thread" : "Settle thread",
-                () => {
-                  patch({ settled: !t.settled });
-                  if (!t.settled) {
-                    const other = state.threads.find((x) => x.id !== t.id && !x.settled);
-                    other ? select(other.id) : create();
-                  }
-                },
+                () =>
+                  confirmAction(!t.settled && preferences.confirmArchive, "Settle thread", () => {
+                    patch({ settled: !t.settled });
+                    if (!t.settled) {
+                      const other = state.threads.find((x) => x.id !== t.id && !x.settled);
+                      other ? select(other.id) : create();
+                    }
+                  }),
               ] as Action,
             ]),
         ...(t.parent && !status[t.id] && t.messages.at(-1)?.role === "assistant"
@@ -474,16 +530,18 @@ function Workbench({ info }: { info: Info }) {
     });
   function commands() {
     const items: Action[] = [
-      ["New thread", () => create(), "Ctrl+N"],
+      ["New thread", () => create(), hint("newThread")],
       ["New file", newFile],
       ["Open project", chooseProject],
-      ["Toggle thread sidebar", () => sidebar(!left), "Ctrl+B"],
+      ["Toggle thread sidebar", () => sidebar(!left), hint("sidebar")],
       ["Thread actions", threadMenu],
-      ...rail.map(([p]) => [p, () => view(p)] as Action),
+      ...rail.map(
+        ([p]) => [p, () => view(p), p === "Settings" ? hint("settings") : undefined] as Action,
+      ),
     ];
     if (file)
       items.push(
-        ["Save file", save, "Ctrl+S"],
+        ["Save file", save, hint("save")],
         ["Find in file", () => runEditorAction("actions.find"), "Ctrl+F"],
         ["Go to line", () => runEditorAction("editor.action.gotoLine"), "Ctrl+G"],
         ["Reload from disk" + (dirty(active) ? " and discard edits" : ""), reload],
@@ -495,25 +553,30 @@ function Workbench({ info }: { info: Info }) {
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
+      if (settings.open || e.isComposing || e.defaultPrevented) return;
       if (e.key === "Escape") {
         show(null);
         return;
       }
-      if (!e.ctrlKey && !e.metaKey) return;
-      const key = e.key.toLowerCase();
-      const shortcuts: Record<string, () => void> = {
-        p: commands,
-        b: () => sidebar(!left),
-        n: () => create(),
-        s: save,
-        ...(e.shiftKey
-          ? { f: () => view("Search"), e: () => view("Explorer"), x: () => view("Extensions") }
-          : {}),
+      const key = chord(e);
+      if (!key) return;
+      const shortcuts: Record<CommandId, () => void> = {
+        palette: commands,
+        sidebar: () => sidebar(!left),
+        newThread: () => create(),
+        save,
+        search: () => view("Search"),
+        explorer: () => view("Explorer"),
+        extensions: () => view("Extensions"),
+        settings: () => view("Settings"),
+        changes: () => view("Source Control"),
+        panel: () => rightPane(!right),
       };
-      if (shortcuts[key]) {
+      const id = (Object.keys(bindings) as CommandId[]).find((id) => hint(id) === key);
+      if (id) {
         e.preventDefault();
         e.stopPropagation();
-        shortcuts[key]();
+        shortcuts[id]();
       }
     }
     window.addEventListener("keydown", keys, true);
@@ -537,7 +600,14 @@ function Workbench({ info }: { info: Info }) {
     );
   }
   return (
-    <div className="workbench" data-theme={state.theme}>
+    <div
+      className="workbench"
+      data-theme={settings.theme}
+      data-reduced-motion={preferences.reducedMotion}
+      data-diff-colors={preferences.diffColors}
+      data-wrap-diff={preferences.wrapDiff}
+      style={{ "--chat-font-size": preferences.chatFontSize + "px" } as React.CSSProperties}
+    >
       <header className="wc-titlebar row">
         <img className="brand" src="/mark.svg" alt="W Code" />
         <button title="Menu" onClick={commands}>
@@ -578,7 +648,7 @@ function Workbench({ info }: { info: Info }) {
           <>
             <div className="sidebar-host" style={{ width: widths[0] }}>
               <Sidebar
-                {...{ info, status, state, thread: t, select }}
+                {...{ info, status, state, thread: t, select, preferences }}
                 create={() => create()}
                 menu={commands}
                 explore={() => view("Explorer")}
@@ -640,7 +710,7 @@ function Workbench({ info }: { info: Info }) {
                 <strong>{info.name}</strong>
                 <button onClick={() => view("Explorer")}>
                   <Files />
-                  Browse files<kbd>Ctrl Shift E</kbd>
+                  Browse files<kbd>{hint("explorer")}</kbd>
                 </button>
                 <button onClick={newFile}>
                   <FilePlus2 />
@@ -648,7 +718,7 @@ function Workbench({ info }: { info: Info }) {
                 </button>
                 <button onClick={commands}>
                   <Command />
-                  Commands<kbd>Ctrl P</kbd>
+                  Commands<kbd>{hint("palette")}</kbd>
                 </button>
                 <button onClick={() => view("Threads")}>
                   <SquarePen />
@@ -665,7 +735,7 @@ function Workbench({ info }: { info: Info }) {
               {panel === "Threads" ? (
                 <Chat
                   key={t.id}
-                  {...{ info, thread: t, status, patch, send }}
+                  {...{ info, thread: t, status, patch, send, preferences }}
                   fileReady={!!file}
                   menu={threadMenu}
                   cancel={() => call("cancel", t.id).catch(report)}
@@ -677,7 +747,7 @@ function Workbench({ info }: { info: Info }) {
                 <div className="panel-view" key={name} hidden={panel !== name}>
                   <Panels
                     panel={name}
-                    {...{ info, state, change, open, repo, refresh, revision, activate }}
+                    {...{ info, state, change: panelChange, open, repo, refresh, revision, activate }}
                     create={newFile}
                     error={report}
                   />
@@ -725,6 +795,13 @@ function Workbench({ info }: { info: Info }) {
         )}
       </footer>
       {dialog && <Palette key={dialog.title} dialog={dialog} close={() => show(null)} />}
+      {settings.open && (
+        <SettingsDialog
+          controller={settings}
+          {...{ info, state, detected }}
+          restore={(id) => patch({ settled: false }, id)}
+        />
+      )}
       {notice && (
         <button className="popup notice" onClick={() => notify("")}>
           {notice}

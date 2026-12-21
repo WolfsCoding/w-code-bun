@@ -15,8 +15,6 @@ import {
   ScanEye,
   Eraser,
   ArrowLeft,
-  PanelTop,
-  FolderInput,
 } from "lucide-react";
 import { available, parseExtension, type Extension } from "../../packages/extensions";
 import type { Info, State, Repo, Entry, Match } from "../../packages/protocol";
@@ -316,68 +314,6 @@ function Store({ state, change, activate, error }: Props) {
     </>
   );
 }
-function Settings({ info, state, change, error }: Props) {
-  return (
-    <div className="settings">
-      <h4>Appearance</h4>
-      <label>
-        Color theme
-        <select
-          value={state.theme}
-          onChange={(e) => change({ theme: e.target.value as State["theme"] })}
-        >
-          <option value="midnight">W Midnight</option>
-          <option value="light">W Code Light</option>
-          {state.installed.includes("dark-2026") && <option value="dark">Dark 2026</option>}
-        </select>
-      </label>
-      <label>
-        Editor font size{" "}
-        <input
-          type="range"
-          min="11"
-          max="22"
-          value={state.fontSize}
-          onChange={(e) => change({ fontSize: +e.target.value })}
-        />
-        {state.fontSize}px
-      </label>
-      <label>
-        Word wrap
-        <input
-          type="checkbox"
-          checked={state.wordWrap}
-          onChange={(e) => change({ wordWrap: e.target.checked })}
-        />
-      </label>
-      <h4>Local agents</h4>
-      {Object.entries(info.providers).map(([name, ok]) => (
-        <label key={name}>
-          {name === "codex" ? "Codex" : "Claude Code"}
-          <small>{ok ? "CLI detected" : "CLI not found"}</small>
-        </label>
-      ))}
-      <p>Agents use your local CLI sign-ins. Select access in each thread.</p>
-      {info.desktop && (
-        <>
-          <h4>Desktop</h4>
-          <button className="item" onClick={() => call("open", "workspace").catch(error)}>
-            <FolderInput />
-            Open project in new window
-          </button>
-          <button className="item" onClick={() => call("open", "frontend").catch(error)}>
-            <PanelTop />
-            Open custom frontend…
-          </button>
-          <p>
-            Select a trusted folder containing a built index.html. It will have access to this project
-            and your agents.
-          </p>
-        </>
-      )}
-    </div>
-  );
-}
 export function Panels(props: Props) {
   const { panel, info, refresh, create } = props;
   return (
@@ -411,9 +347,7 @@ export function Panels(props: Props) {
           <SearchView {...props} />
         ) : panel === "Extensions" ? (
           <Store {...props} />
-        ) : (
-          <Settings {...props} />
-        )}
+        ) : null}
       </div>
     </>
   );

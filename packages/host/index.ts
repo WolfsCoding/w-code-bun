@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { realpathSync, statSync } from "node:fs";
 import { basename, join, relative, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
+import { preferenceStore } from "./preferences";
 import { availableProviders, runAgent } from "../agents";
 import type { Job, Methods, State, WireEvent } from "../protocol";
 
@@ -30,6 +31,7 @@ export function startHost(options: Options) {
   assetPath(assets, "index.html");
   const workspace = new Workspace(root);
   const db = new Database(options.database, { create: true });
+  const preferences = preferenceStore(db, root, stateKey);
   db.run("CREATE TABLE IF NOT EXISTS projects(root TEXT PRIMARY KEY, data TEXT NOT NULL)");
   const load = db.query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?");
   const save = db.query("INSERT OR REPLACE INTO projects VALUES (?,?)");
@@ -38,8 +40,12 @@ export function startHost(options: Options) {
   const methods: {
     [M in keyof Methods]: (...args: Parameters<Methods[M]>) => Promise<ReturnType<Methods[M]>>;
   } = {
+    async preferences(...args) {
+      return args.length ? preferences.update(...args) : preferences.read();
+    },
     async init() {
       return {
+        preferences: preferences.read(),
         root,
         name: basename(root) || root,
         providers: await availableProviders(),

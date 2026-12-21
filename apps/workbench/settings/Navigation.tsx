@@ -1,0 +1,200 @@
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { Search, X } from "lucide-react";
+import { groups, searchSettings, sections, type Page, type Result } from "./catalog";
+
+type Props = { page: Page; desktop: boolean; go: (page: Page, id?: string) => void };
+export function Navigation({ page, desktop, go }: Props) {
+  const input = useRef<HTMLInputElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const [query, setQuery] = useState("");
+  const [compact, expand] = useState(false);
+  const [index, highlight] = useState(0);
+  const searching = !!query.trim();
+  const results = searching ? searchSettings(query, desktop) : [];
+  function search(text: string) {
+    setQuery(text);
+    highlight(0);
+    const nav = input.current?.closest("nav");
+    if (nav) nav.scrollTop = 0;
+  }
+  function focusSearch() {
+    if (matchMedia("(width < 768px)").matches) expand(true);
+    input.current?.focus();
+    input.current?.select();
+  }
+  useEffect(() => {
+    const narrow = matchMedia("(width < 768px)");
+    function resized() {
+      if (narrow.matches) search("");
+      expand(false);
+    }
+    narrow.addEventListener("change", resized);
+    function handle(e: globalThis.KeyboardEvent) {
+      if (
+        e.defaultPrevented ||
+        e.isComposing ||
+        e.altKey ||
+        !(e.target instanceof HTMLElement) ||
+        e.target.closest("[data-recording], [role=alertdialog]")
+      )
+        return;
+      const find = (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "f";
+      const slash =
+        e.key === "/" &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.target.matches("input,textarea,[contenteditable]");
+      if (find || slash) {
+        e.preventDefault();
+        focusSearch();
+      }
+    }
+    window.addEventListener("keydown", handle);
+    return () => {
+      narrow.removeEventListener("change", resized);
+      window.removeEventListener("keydown", handle);
+    };
+  }, []);
+  useEffect(() => {
+    if (compact) input.current?.focus();
+  }, [compact]);
+  function choose({ page, id }: Result) {
+    go(page, id);
+    if (compact) {
+      expand(false);
+      search("");
+    }
+  }
+  function keys(e: KeyboardEvent<HTMLElement>) {
+    if (e.nativeEvent.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === "Escape" && (query || compact)) {
+      e.preventDefault();
+      e.stopPropagation();
+      if (query) {
+        search("");
+        input.current?.focus();
+      } else {
+        expand(false);
+        requestAnimationFrame(() => opener.current?.focus());
+      }
+      return;
+    }
+    if (e.target === input.current && results.length) {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        choose(results[index]);
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        const next = (index + (e.key === "ArrowDown" ? 1 : -1) + results.length) % results.length;
+        highlight(next);
+        document.getElementById("match-" + results[next].id)?.scrollIntoView({ block: "nearest" });
+      }
+    } else if (e.target instanceof HTMLElement && e.target.hasAttribute("data-section")) {
+      const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>("[data-section]")];
+      const i = buttons.indexOf(e.target as HTMLButtonElement);
+      const next = (
+        { ArrowUp: i - 1, ArrowDown: i + 1, Home: 0, End: buttons.length - 1 } as Record<string, number>
+      )[e.key];
+      if (next !== undefined) {
+        e.preventDefault();
+        buttons[Math.max(0, Math.min(next, buttons.length - 1))]?.focus();
+      }
+    }
+  }
+  return (
+    <nav
+      className={"pref-nav scroll" + (compact ? " expanded" : "")}
+      aria-label="Settings sections"
+      onKeyDown={keys}
+    >
+      <button className="pref-find" ref={opener} aria-label="Search settings" onClick={focusSearch}>
+        <Search />
+      </button>
+      <div className="pref-search">
+        <Search />
+        <input
+          role="combobox"
+          aria-label="Search settings"
+          placeholder="Search"
+          autoComplete="off"
+          ref={input}
+          aria-expanded={!!results.length}
+          aria-controls={results.length ? "pref-results" : undefined}
+          aria-activedescendant={results[index] ? "match-" + results[index].id : undefined}
+          value={query}
+          onChange={(e) => search(e.target.value)}
+        />
+        {query || compact ? (
+          <button
+            aria-label="Clear settings search"
+            onClick={() => {
+              if (!query) expand(false);
+              search("");
+              input.current?.focus();
+            }}
+          >
+            <X />
+          </button>
+        ) : (
+          <kbd>/</kbd>
+        )}
+      </div>
+      {searching ? (
+        results.length ? (
+          <div id="pref-results" role="listbox" aria-label="Settings search results">
+            {results.map((item, i) => {
+              const Icon = sections[item.page];
+              return (
+                <button
+                  key={item.id}
+                  id={"match-" + item.id}
+                  role="option"
+                  aria-selected={index === i}
+                  tabIndex={-1}
+                  onMouseMove={() => highlight(i)}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => choose(item)}
+                >
+                  <Icon />
+                  <span className="clip">
+                    {item.title}
+                    <small>{item.page}</small>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <p role="status">No settings found</p>
+        )
+      ) : (
+        groups.map(([group, pages]) => (
+          <div key={group} role="group" aria-label={group}>
+            {group !== "More" && <h3>{group}</h3>}
+            {pages.map((section) => {
+              const Icon = sections[section];
+              const label = section === "Keybindings" ? "Hotkeys" : section;
+              return (
+                <button
+                  key={section}
+                  aria-label={label}
+                  data-section=""
+                  title={section}
+                  aria-current={page === section ? "page" : undefined}
+                  onClick={() => {
+                    go(section);
+                    expand(false);
+                  }}
+                >
+                  <Icon />
+                  <span className="clip">{label}</span>
+                </button>
+              );
+            })}
+          </div>
+        ))
+      )}
+    </nav>
+  );
+}
