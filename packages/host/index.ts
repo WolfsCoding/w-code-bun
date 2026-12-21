@@ -4,6 +4,8 @@ import { basename, join, relative, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
 import { availableProviders, runAgent } from "../agents";
 import type { Job, Methods, State, WireEvent } from "../protocol";
+import { history } from "./history";
+import { changes, snapshot } from "./checkpoints";
 
 type Options = {
   root: string;
@@ -33,6 +35,7 @@ export function startHost(options: Options) {
   db.run("CREATE TABLE IF NOT EXISTS projects(root TEXT PRIMARY KEY, data TEXT NOT NULL)");
   const load = db.query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?");
   const save = db.query("INSERT OR REPLACE INTO projects VALUES (?,?)");
+  const journal = history(db, stateKey, workspace);
   const jobs = new Map<string, AbortController>();
   const token = crypto.randomUUID();
   const methods: {
@@ -45,13 +48,26 @@ export function startHost(options: Options) {
         providers: await availableProviders(),
         desktop: !!options.open,
         windows: !!options.windows,
-        state: JSON.parse(load.get(stateKey)?.data ?? "null"),
+        state: journal.recover(JSON.parse(load.get(stateKey)?.data ?? "null")),
       };
     },
     async persist(state: State) {
-      save.run(stateKey, JSON.stringify(state));
+      db.transaction(() => {
+        save.run(stateKey, JSON.stringify(state));
+        journal.acknowledge(state);
+      })();
       return true;
     },
+    async turns(thread) {
+      return journal.turns(thread);
+    },
+    async turnEvents(thread, turn, after) {
+      return journal.turnEvents(thread, turn, after);
+    },
+    async turnChanges(thread, turn) {
+      return journal.turnChanges(thread, turn);
+    },
+    restoreFile: journal.restoreFile,
     list: (path) => workspace.list(path),
     read: (path) => workspace.read(path),
     save: (path, text, version) => workspace.save(path, text, version),
@@ -78,6 +94,7 @@ export function startHost(options: Options) {
     )
       throw Error("Invalid job");
     if (jobs.has(id)) throw Error("This thread is already working");
+    const turn = journal.start(body);
     const job = new AbortController();
     jobs.set(id, job);
     let closed = false;
@@ -86,23 +103,53 @@ export function startHost(options: Options) {
         const send = (event: WireEvent) => {
           if (!closed) controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
         };
-        void (options.run ?? runAgent)(
-          {
-            cwd: root,
-            provider,
-            prompt,
-            access,
-            effort,
-            model: model || undefined,
-            sessionId,
-            signal: job.signal,
-          },
-          send,
-        )
-          .then(() => send({ type: "end", value: "" }))
-          .catch((e) =>
-            send({ type: "error", value: job.signal.aborted ? "Stopped" : String(e.message || e) }),
-          )
+        const capture = () => snapshot(root, workspace, job.signal).catch(() => null);
+        async function execute() {
+          const before = access === "workspace-write" ? await capture() : null;
+          let result: WireEvent = { type: "end", value: "" };
+          try {
+            job.signal.throwIfAborted();
+            await (options.run ?? runAgent)(
+              {
+                cwd: root,
+                provider,
+                prompt,
+                access,
+                effort,
+                model: model || undefined,
+                sessionId,
+                signal: job.signal,
+              },
+              (event) => {
+                turn.append(event);
+                send(event);
+              },
+            );
+          } catch (e) {
+            result = { type: "error", value: e instanceof Error ? e.message : String(e) };
+          }
+          const after = before && !job.signal.aborted ? await capture() : null;
+          const review =
+            before && after
+              ? changes(before, after)
+              : {
+                  coverage:
+                    access === "read-only"
+                      ? "Read-only turn."
+                      : "Checkpoint unavailable or interrupted. Only Git workspaces are supported.",
+                  files: [],
+                };
+          if (job.signal.aborted) result = { type: "error", value: "Stopped" };
+          turn.finish(
+            result,
+            job.signal.aborted ? "interrupted" : result.type === "end" ? "completed" : "failed",
+            review.coverage,
+            review.files,
+          );
+          send(result);
+        }
+        void execute()
+          .catch((e) => send({ type: "error", value: String(e) }))
           .finally(() => {
             jobs.delete(id);
             if (!closed) controller.close();
@@ -171,6 +218,7 @@ export function startHost(options: Options) {
     url: origin + "/#" + token,
     close() {
       for (const job of jobs.values()) job.abort();
+      journal.close();
       server.stop(true);
       db.close();
     },

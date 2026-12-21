@@ -1,6 +1,6 @@
 import type { Access, Provider, AgentEvent } from "../agents";
 export type { Access, Provider, AgentEvent };
-export type Message = { role: "user" | "assistant" | "error"; text: string };
+export type Message = { role: "user" | "assistant" | "error"; text: string; turnId?: string };
 export type Thread = {
   id: string;
   title: string;
@@ -42,9 +42,31 @@ export type Info = {
 };
 export type Job = Pick<Thread, "id" | "provider" | "model" | "effort" | "access" | "sessionId"> & {
   prompt: string;
+  turnId?: string;
+  userText?: string;
 };
 export type WireEvent = AgentEvent | { type: "error" | "end"; value: string };
+export type TurnSummary = {
+  id: string;
+  started: number;
+  provider: Provider;
+  access: Access;
+  userText: string;
+  status: "running" | "completed" | "interrupted" | "failed";
+  coverage: string;
+};
+export type TurnEvent = { sequence: number; time: number; event: WireEvent };
+export type TurnChange = {
+  path: string;
+  before: string | null;
+  after: string | null;
+  version: string | null;
+};
 export type Methods = {
+  turns: (thread: string) => TurnSummary[];
+  turnEvents: (thread: string, turn: string, afterSequence?: number) => TurnEvent[];
+  turnChanges: (thread: string, turn: string) => TurnChange[];
+  restoreFile: (thread: string, turn: string, path: string) => { version: string };
   init: () => Info;
   persist: (state: State) => boolean;
   list: (path: string) => Entry[];

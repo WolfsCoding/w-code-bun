@@ -1,0 +1,105 @@
+import { test, expect, beforeEach, afterEach } from "bun:test";
+import { Database } from "bun:sqlite";
+import { join } from "node:path";
+import { rm } from "node:fs/promises";
+import { fixture } from "../../scripts/fixture";
+import { Workspace } from "../workspace";
+import { history } from "./history";
+import { snapshot, changes } from "./checkpoints";
+import type { State, Job } from "../protocol";
+
+let project: Awaited<ReturnType<typeof fixture>>,
+  db: Database,
+  workspace: Workspace,
+  state: State,
+  job: Job;
+beforeEach(async () => {
+  project = await fixture();
+  db = new Database(project.database);
+  workspace = new Workspace(project.root);
+  const row = db.query<{ data: string }, []>("SELECT data FROM projects").get()!;
+  state = JSON.parse(row.data);
+  job = {
+    id: state.current,
+    turnId: "turn-1",
+    userText: "Explain",
+    provider: "codex",
+    model: "",
+    access: "read-only",
+    prompt: "Explain with private attachment",
+  };
+});
+afterEach(async () => {
+  db.close();
+  await rm(project.profile, { recursive: true, force: true });
+});
+
+test("replays interrupted turns after a database restart and preserves a later session reset", () => {
+  const log = history(db, project.root, workspace);
+  const turn = log.start(job);
+  turn.append({ type: "session", value: "resume-1" });
+  turn.append({ type: "text", value: "Partial response" });
+  db.close();
+  db = new Database(project.database);
+  const next = history(db, project.root, workspace);
+  const restored = next.recover(state)!.threads[0];
+  expect(restored.messages.slice(-3).map((m) => m.role)).toEqual(["user", "assistant", "error"]);
+  expect(restored.messages.at(-2)?.text).toBe("Partial response");
+  expect(restored.sessionId).toBe("resume-1");
+  expect(next.turns(job.id)[0].status).toBe("interrupted");
+  expect(JSON.stringify(next.turns(job.id))).not.toContain("private attachment");
+  next.acknowledge(state);
+  restored.sessionId = undefined;
+  expect(next.recover(state)?.threads[0].sessionId).toBeUndefined();
+  expect(next.turnEvents(job.id, "turn-1", 1).map((e) => e.event.type)).toEqual(["text", "error"]);
+  expect(next.turnEvents("wrong", "turn-1")).toHaveLength(0);
+  expect(history(db, "custom", workspace).turns(job.id)).toHaveLength(0);
+});
+test("recovers partial client writes exactly once and pages long streams", () => {
+  const log = history(db, project.root, workspace);
+  const turn = log.start(job);
+  state.threads[0].messages.push(
+    { role: "user", turnId: job.turnId, text: "Explain" },
+    { role: "assistant", turnId: job.turnId, text: "partial" },
+  );
+  db.transaction(() => {
+    for (let i = 0; i < 501; i++) turn.append({ type: "text", value: "x" });
+  })();
+  turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
+  expect(log.turnEvents(job.id, "turn-1")).toHaveLength(500);
+  const thread = log.recover(log.recover(state))!.threads[0];
+  expect(thread.messages.filter((m) => m.turnId === job.turnId)).toHaveLength(2);
+  expect(thread.messages.at(-1)?.text).toBe("x".repeat(501));
+});
+test("checkpoints respect ignore rules, retain dirty baselines and reject stale restores", async () => {
+  const cwd = project.root;
+  expect(Bun.spawnSync(["git", "init", "-q"], { cwd }).exitCode).toBe(0);
+  await Bun.write(join(cwd, ".gitignore"), "ignored.txt\n");
+  const signal = new AbortController().signal;
+  const baseline = await snapshot(cwd, workspace, signal);
+  const path = "src/project.ts";
+  const old = (await workspace.read(path)).text;
+  await Bun.write(join(cwd, path), "changed");
+  await Bun.write(join(cwd, "ignored.txt"), "ignored");
+  await Bun.write(join(cwd, ".env.local"), "ignored");
+  await Bun.write(join(cwd, "new.ts"), "new");
+  await rm(join(cwd, "src/search.ts"));
+  const after = await snapshot(cwd, workspace, signal);
+  const review = changes(baseline!, after!);
+  expect(review.files.map((f) => f.path).sort()).toEqual(["new.ts", "src/project.ts", "src/search.ts"]);
+  const log = history(db, project.root, workspace);
+  const turn = log.start({ ...job, access: "workspace-write" });
+  turn.finish({ type: "end", value: "" }, "completed", review.coverage, review.files);
+  expect(log.turnChanges(job.id, "turn-1")).toHaveLength(3);
+  await expect(log.restoreFile(job.id, "turn-1", "new.ts")).rejects.toThrow("No earlier");
+  await expect(history(db, "other", workspace).restoreFile(job.id, "turn-1", path)).rejects.toThrow(
+    "No earlier",
+  );
+  await log.restoreFile(job.id, "turn-1", "src/search.ts");
+  expect((await workspace.read("src/search.ts")).text).toContain("searchProjects");
+  await log.restoreFile(job.id, "turn-1", path);
+  expect((await workspace.read(path)).text).toBe(old);
+  await Bun.write(join(cwd, path), "newer changes");
+  await expect(log.restoreFile(job.id, "turn-1", path)).rejects.toThrow("Conflict");
+  expect((await workspace.read(path)).text).toBe("newer changes");
+});

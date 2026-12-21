@@ -320,6 +320,7 @@ function Workbench({ info }: { info: Info }) {
   }
   async function launch(thread: Thread, prompt: string) {
     const id = thread.id;
+    const turnId = crypto.randomUUID();
     if (pending.current.has(id)) return;
     pending.current.add(id);
     working(id, "Starting…");
@@ -331,8 +332,8 @@ function Workbench({ info }: { info: Info }) {
         title,
         messages: [
           ...thread.messages,
-          { role: "user", text: thread.draft },
-          { role: "assistant", text: "" },
+          { role: "user", text: thread.draft, turnId },
+          { role: "assistant", turnId, text: "" },
         ],
       },
       id,
@@ -343,6 +344,8 @@ function Workbench({ info }: { info: Info }) {
         {
           id,
           provider: thread.provider,
+          turnId,
+          userText: thread.draft,
           model: thread.model,
           effort: thread.effort,
           access: thread.access,
@@ -356,7 +359,10 @@ function Workbench({ info }: { info: Info }) {
           if (event.type === "text") {
             response += event.value;
             const text = response;
-            patch((x) => ({ messages: [...x.messages.slice(0, -1), { role: "assistant", text }] }), id);
+            patch(
+              (x) => ({ messages: [...x.messages.slice(0, -1), { role: "assistant", turnId, text }] }),
+              id,
+            );
           }
         },
       );
@@ -365,7 +371,7 @@ function Workbench({ info }: { info: Info }) {
           (x) => ({
             messages: [
               ...x.messages.slice(0, -1),
-              { role: "assistant", text: "Completed without a text response." },
+              { role: "assistant", turnId, text: "Completed without a text response." },
             ],
           }),
           id,
@@ -375,7 +381,7 @@ function Workbench({ info }: { info: Info }) {
         (x) => ({
           messages: [
             ...(response ? x.messages : x.messages.slice(0, -1)),
-            { role: "error", text: e instanceof Error ? e.message : String(e) },
+            { role: "error", turnId, text: e instanceof Error ? e.message : String(e) },
           ],
         }),
         id,
