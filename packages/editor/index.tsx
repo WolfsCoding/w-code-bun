@@ -61,6 +61,7 @@ export type EditorProps = {
     hint: (value: string) => string;
     preview: (value: string) => (() => void) | undefined;
     submit: (value: string) => void;
+    cancel: () => void;
   }) => void;
   initialView?: ViewState;
   onViewChange?: (view: ViewState) => void;
@@ -188,6 +189,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
         )
       : index;
   const [pending, setPending] = useState<"center" | "nearest" | null>(null);
+  const [linePreview, setLinePreview] = useState<Selection>();
 
   function measure(delta = 0) {
     setViewport(findSpace.measure(input.current!, lineHeight, delta));
@@ -304,17 +306,18 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   }, [selection, starts, active, text, tabSize, buffer]);
   useLayoutEffect(() => {
     // A view restored without Find must never inherit the temporary gap.
+    if (linePreview) return;
     const view = { ...selection, top: Math.max(0, viewport.top), left: viewport.left };
     buffer.views.set(viewId, view);
     callback.current.onViewChange?.(view);
-  }, [selection, viewport.top, viewport.left]);
+  }, [selection, viewport.top, viewport.left, linePreview]);
 
   // Native input handles scrolling while typing. Programmatic jumps also need to work
   // with a wrapped line, where a logical row can occupy several screen rows.
   useLayoutEffect(() => {
     if (!pending) return;
     const node = input.current!;
-    const pos = head(selection);
+    const pos = head(linePreview ?? selection);
     const rect = positionBounds(node, starts, pos);
     if (!rect) {
       const row = lineAt(starts, pos);
@@ -333,7 +336,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     if (!wordWrap && (x < 0 || x > node.clientWidth - 4)) node.scrollLeft += x - node.clientWidth / 2;
     setPending(null);
     measure();
-  }, [pending, viewport, selection, starts]);
+  }, [pending, viewport, selection, starts, linePreview]);
 
   function open(mode: Search["mode"]) {
     if (mode === "goto" && props.onGoToLine) {
@@ -344,25 +347,41 @@ function EditorView(props: EditorProps & { session: FindSession }) {
       const resolve = (value: string) => resolveGoTo(value, source, tabSize);
       const original = read(node);
       const { scrollTop, scrollLeft } = node;
-      const jump = (value: string) => {
+      const destination = (value: string) => {
         const target = resolve(value).target;
-        if (!target || input.current !== node || buffer.text !== text) return false;
-        select(location(text, starts, target.line, target.column), "center");
-        return true;
+        if (!target || input.current !== node || buffer.text !== text) return;
+        return location(text, starts, target.line, target.column);
       };
+      function cancel() {
+        if (input.current !== node || buffer.text !== text) return;
+        focus();
+        select(original, null);
+        node.scrollTo(scrollLeft, scrollTop);
+        measure();
+      }
       props.onGoToLine({
+        cancel,
         hint: (value) => resolve(value).hint,
         preview(value) {
-          if (!jump(value)) return;
+          const next = destination(value);
+          if (!next) return;
+          // A modal can restore the textarea's selection when focus returns.
+          // Preview in the rendered layer only, leaving the input untouched.
+          setLinePreview(next);
+          setPending("center");
           return () => {
+            setLinePreview(undefined);
+            setPending(null);
             if (input.current !== node || buffer.text !== text) return;
-            select(original, null);
             node.scrollTo(scrollLeft, scrollTop);
             measure();
           };
         },
         submit(value) {
-          if (jump(value)) focus();
+          const next = destination(value);
+          if (!next) return cancel();
+          focus();
+          select(next, "center");
         },
       });
       return;
@@ -693,7 +712,8 @@ function EditorView(props: EditorProps & { session: FindSession }) {
       }
     >
       <Source
-        {...{ text, path, starts, selection, ...viewport, lineHeight, tabSize, scope }}
+        {...{ text, path, starts, ...viewport, lineHeight, tabSize, scope }}
+        selection={linePreview ?? selection}
         index={preview ? preview.findIndex(isSelected) : index}
         matches={preview ?? matches}
         problems={problems}

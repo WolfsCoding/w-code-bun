@@ -13,6 +13,7 @@ export type Dialog = {
   submit?: (text: string) => void;
   hint?: (text: string) => string | undefined;
   preview?: (text: string) => (() => void) | undefined;
+  cancel?: () => void;
   value?: string;
   anchor?: HTMLElement;
   keyboard?: boolean;
@@ -206,7 +207,14 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
     action();
   }
   return (
-    <Modal className={d.preview ? "wc-palette wc-location" : "wc-palette"} label={d.title} close={close}>
+    <Modal
+      className={d.preview ? "wc-palette wc-location" : "wc-palette"}
+      label={d.title}
+      close={() => {
+        flushSync(close);
+        d.cancel?.();
+      }}
+    >
       <div className="wc-command-input">
         <Search />
         {d.preview && <span aria-hidden="true">{query.startsWith("::") ? "" : ":"}</span>}
