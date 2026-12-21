@@ -71,7 +71,10 @@ function gallery(row: Row) {
   const pairs = scenes
     .filter((scene) => scene.referenceIndex >= 0)
     .map((scene) => [scene.index, scene.referenceIndex]);
-  const initial = pairs.at(-1)?.[0] ?? 0;
+  const initial =
+    scenes.find((s) => s.log === "partial-expanded" && s.referenceIndex >= 0)?.index ??
+    pairs.at(-1)?.[0] ??
+    0;
   const options = row.captions
     .map(
       (label, i) =>
@@ -89,6 +92,7 @@ function gallery(row: Row) {
     <header><h3>${escape(batch)}</h3><small>${row.captions.filter((c) => c.startsWith(batch)).length} replica · ${row.captions.filter((c) => c.startsWith("Live W Code")).length} live W Code</small></header>
     <div class="controls"><button aria-label="Previous capture" id="prev">←</button><select id="index" aria-label="Select capture">${options}</select><button aria-label="Next capture" id="next">→</button></div>
     <div id="slides">${slides}</div>
+    <small id="caption"></small>
     <div class="controls"><button id="compare">Show live W Code</button><small id="position" aria-live="polite"></small></div>
   </section>
   <script>
@@ -101,6 +105,7 @@ function gallery(row: Row) {
     current=(n+slides.length)%slides.length;
     slides.forEach((img,i)=>img.hidden=i!==current);
     picker.selectedIndex=current;
+    document.getElementById("caption").textContent=picker.selectedOptions[0].textContent;
     const live=slides[current].alt.startsWith("Live W Code");
     if(!live) replica=current;
     const match = pairs.find(([index,ref])=>index===replica && (!live || ref===current));
@@ -127,66 +132,89 @@ function logText(root: string, file: string) {
   const data = readFileSync(path);
   return data.toString(data[0] === 0xff && data[1] === 0xfe ? "utf16le" : "utf8");
 }
-function measurement(log: string, region: "viewport" | "activity" | "conversation") {
+function measurement(log: string, region: string) {
   const cells = log
     .split("\n")
     .map((line) => line.split("│").map((cell) => cell.trim()))
     .find((cells) => cells[2] === region);
   if (!cells || !/^\d+$/.test(cells[3]) || !/^\d+(?:\.\d+)?$/.test(cells[4]) || Number(cells[4]) > 100)
     throw Error("Invalid comparison for " + region);
-  return { count: Number(cells[3]), percent: cells[4] };
+  return { count: Number(cells[3]), percent: cells[4] + "%" };
 }
 function orbitComparison(row: Row, root: string) {
   const scenes = selectedScenes(row).filter((scene) => scene.referenceIndex >= 0);
   const measures = scenes.flatMap((scene) => {
     const log = logText(root, scene.log + ".log");
     if (!log) return [];
-    const command = scene.log.startsWith("command-")
-      ? { activity: measurement(log, "activity").count, panel: measurement(log, "conversation").percent }
-      : null;
-    return [{ ...scene, ...measurement(log, "viewport"), command }];
+    return [{ ...scene, data: log, viewport: measurement(log, "viewport") }];
   });
   if (!measures.length) return "";
-  const max = Math.max(1, ...measures.map((scene) => Math.ceil(Number(scene.percent))));
-  const buttons = measures
-    .filter((scene) => !scene.command)
+  const workbench = measures.filter((scene) => !scene.region);
+  const max = Math.max(1, ...workbench.map(({ viewport }) => Math.ceil(parseFloat(viewport.percent))));
+  const buttons = workbench
     .map(
-      (scene) =>
-        `<button data-slide="${scene.index}" aria-pressed="${scene.index === scenes.at(-1)?.index}" title="${scene.count.toLocaleString("en-US")} differing pixels"><span>${escape(scene.title)}</span><span class="track"><i style="width:${(100 * Number(scene.percent)) / max}%"></i></span><b>${scene.percent}%</b></button>`,
+      ({ index, title, viewport }) =>
+        `<button data-slide="${index}" title="${viewport.count.toLocaleString("en-US")} differing pixels"><span>${escape(title)}</span><span class="track"><i style="width:${(100 * parseFloat(viewport.percent)) / max}%"></i></span><b>${viewport.percent}</b></button>`,
     )
     .join("");
-  const commandRows = measures
-    .map(({ command, title, index, percent }) =>
-      command
-        ? `<button data-slide="${index}"><span>${escape(title)}</span><strong>${command.activity} px</strong><span>${command.panel}%</span><b>${percent}%</b></button>`
-        : "",
-    )
-    .join("");
-  const replay = row.screenshots.findIndex((url) => url.endsWith("/chat-demo/command-replay.png"));
-  const replayLog = logText(root, "command-replay.log");
-  const replayNote =
-    replay >= 0 && replayLog
-      ? `<p><button class="jump" data-slide="${replay}">Replica replay</button> vs. failed replica · ${measurement(replayLog, "viewport").count} differing pixels across the viewport.</p>`
+  function table(
+    region: "activity" | "editor" | "transcript",
+    heading: string,
+    metric: string,
+    secondary: string,
+  ) {
+    const rows = measures
+      .filter((scene) => scene.region === region)
+      .map((scene) => {
+        const area = measurement(scene.data, region);
+        const primary = region === "activity" ? area.count + " px" : area.percent;
+        const column =
+          region !== "editor"
+            ? "conversation"
+            : ["find", "replace"].includes(scene.log)
+              ? scene.log
+              : "";
+        const extra = column ? measurement(scene.data, column).percent : "—";
+        return `<button data-slide="${scene.index}"><span>${escape(scene.title)}</span><strong>${primary}</strong><span>${extra}</span><b>${scene.viewport.percent}</b></button>`;
+      })
+      .join("");
+    return rows
+      ? `<div class="comparison readings"><h4>${heading}</h4>
+      <div><span>Scene</span><span>${metric}</span><span>${secondary}</span><span>Viewport</span></div>${rows}</div>`
       : "";
-  const commands = commandRows
-    ? `<div class="comparison commands">
-    <div><span>Command</span><span>Activity · 482 × 211</span><span>Chat panel</span><span>Viewport</span></div>
-    ${commandRows}</div><p>Simulated command events compared with W Code running a synthetic ACP agent.</p>${replayNote}`
-    : "";
+  }
+  const replays = [
+    ["command", "Failed command"],
+    ["partial", "Older turns"],
+  ]
+    .map(([name, label]) => {
+      const index = row.screenshots.findIndex((url) =>
+        url.endsWith("/chat-demo/" + name + "-replay.png"),
+      );
+      const log = logText(root, name + "-replay.log");
+      return index >= 0 && log
+        ? `<button class="jump" data-slide="${index}">${label}</button> · ${measurement(log, "viewport").count} px`
+        : "";
+    })
+    .filter(Boolean);
   const note = row.evidence.find((line) => /RGB channel/i.test(line)) || "";
-  const dimensions = note.match(/\d+\s*×\s*\d+/)?.[0];
   const threshold = note.match(/>\s*(\d+)\s*max RGB/i)?.[1];
-  const aligned = logText(root, "aligned.log");
   const fixture =
-    aligned.includes("CLI resume with fixture session") &&
+    logText(root, "aligned.log").includes("CLI resume with fixture session") &&
     row.evidence.some((line) => /synthetic CLI/i.test(line) && /no model requests/i.test(line))
-      ? "<p>The aligned scenes used a synthetic local CLI. The app discovered it and resumed the session without calling a live model.</p>"
+      ? "<p>The aligned scenes used a synthetic local CLI with session resume. No live model calls.</p>"
       : "";
-  return `<section><h3>Pixels differing from live W Code${dimensions ? " · " + dimensions : ""}</h3>
-    ${fixture}
-    <p>Select a row to inspect the scene.${threshold ? " Pixels count when any RGB channel differs by more than " + threshold + "." : ""}</p>
-    ${commands}
-    <div class="comparison">${buttons}</div></section>`;
+  return `<section><h3>Pixels differing from live W Code</h3>
+    <p>Select a row to compare captures.${threshold ? " A pixel counts when any RGB channel differs by more than " + threshold + "." : ""}</p>
+    <div class="grid measures">
+    ${table("transcript", "Older turns · 482 × 680 transcript", "Region", "Panel")}
+    ${table("editor", "Editor · 663 × 710", "Editor", "Widget")}
+    ${table("activity", "Simulated activity · 482 × 211 at (1010, 408)", "Activity", "Panel")}
+    ${buttons ? `<div class="comparison"><h4>Workbench · 1550 × 824 viewport</h4>${buttons}</div>` : ""}
+    </div>
+    ${measures.some((scene) => scene.log === "partial-expanded-top") ? "<p>Expanded uses the original scroll position. Scroll-aligned shows the replica at the top of the transcript. A click retry can scroll the reference during expansion.</p>" : ""}
+    ${replays.length ? `<p>Replica replays · viewport differences against the original replica<br>${replays.join(" &nbsp; · &nbsp; ")}</p>` : ""}
+    ${fixture}</section>`;
 }
 function checks(root: string) {
   const log = logText(root, "verify.log");
@@ -205,7 +233,7 @@ function checks(root: string) {
     "Page errors []",
   ].every((text) => native.includes(text));
   const nativeNote = clean
-    ? "WebView2 recorded no page errors during startup, reload or interaction."
+    ? "WebView2 recorded no page errors in the restore, Find and Git checks."
     : native && /Native exception|Startup errors before interaction \[[^\]]+/.test(native)
       ? "The WebView2 log reports an exception."
       : "";
@@ -255,11 +283,23 @@ function combinedReview(row: Row) {
   const timing = shortcut
     ? `${missed ? `<p>Earlier trace · ${escape(missed.split(". ")[0])}.</p>` : ""}<p>This build · Once the page rendered, Ctrl+P opened the palette without a click on each of ${escape(shortcut[1])} reloads.</p>`
     : "";
-  const git = row.screenshots.findIndex((url) => url.endsWith("/reference/git/open-diff.png"));
+  const search = logText(root, "native-search.log");
+  const replay = logText(root, "native-search-replay.log");
+  const searchNote =
+    search.includes("JSON Parse error") &&
+    replay.includes("Fixture init replay 200") &&
+    replay.includes("Search integration passed") &&
+    row.evidence.some((line) => line.includes("local origin"))
+      ? "<p>Native Search · The first fixture replay failed without the local origin. The rerun supplied it and passed the full flow, including Undo and recovery after reload.</p>"
+      : "";
+  const gitPaired = selectedScenes(row).some(
+    (scene) => scene.reference === "git/open-diff.png" && scene.referenceIndex >= 0,
+  );
   const gaps = row.gaps.filter((gap) => !/\b(judges|verdicts|reviews of)\b/i.test(gap));
   return `<section><header><h3>${title(row)} · ${escape(row.commit.slice(0, 7))}</h3><span class="done">${tests}</span></header>
     <p>${escape(summary)}</p>
     ${nativeNote ? `<p>${escape(nativeNote)}</p>` : ""}
+    ${searchNote}
     ${timing}
     <div class="grid judges">${judges}</div></section>
     ${gallery(row)}
@@ -267,7 +307,7 @@ function combinedReview(row: Row) {
     ${orbitComparison(row, root)}
     ${
       gaps.length
-        ? `<section>${git >= 0 ? `<p><button class="jump" data-slide="${git}">W Code Git diff</button> · Reference for the missing editor tab in ${escape(row.commit)}. No paired capture.</p>` : ""}
+        ? `<section>${gitPaired ? "<p>Git diff · Both engines show a bottom toolbar where W Code opens an editor tab.</p>" : ""}
           <details><summary>Open integration gaps (${gaps.length})</summary>${gaps
             .map((gap) => `<p>${escape(gap)}</p>`)
             .join("")}</details></section>`
@@ -304,19 +344,20 @@ i{height:6px;flex:1;background:currentColor;border-radius:4px}
 .controls select{flex:1;min-width:0}.controls button:hover{border-color:var(--ring)}
 .comparison{margin-top:8px}.comparison button{display:grid;align-items:center;gap:12px;grid-template-columns:125px 1fr 48px;text-align:left;background:none;color:inherit;width:100%;height:28px;padding:0 6px;border:none;border-radius:var(--radius);cursor:pointer;font:inherit}
 .comparison button:hover,.comparison button[aria-pressed=true]{background:var(--secondary)}.comparison b{text-align:right;font-variant-numeric:tabular-nums}.track{background:var(--border);border-radius:4px}.track i{display:block;color:var(--info)}
-.commands button,.commands>div{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;padding:0 6px;text-align:right;font-variant-numeric:tabular-nums}
-.commands span:first-child{text-align:left;color:inherit}.commands strong{font-size:13px;letter-spacing:normal}
+.measures{row-gap:8px}.comparison h4{margin:0 0 6px;font-weight:600}
+.readings button,.readings>div{display:grid;grid-template-columns:minmax(0,1.8fr) repeat(3,minmax(0,1fr));gap:4px;padding:0 4px;text-align:right;font-variant-numeric:tabular-nums}
+.readings button{height:auto;min-height:28px}.readings span:first-child{text-align:left;color:inherit}.readings strong{font-size:13px;letter-spacing:normal}
 .jump,summary{cursor:pointer;color:var(--info);padding:0;background:none;border:none;font:inherit}summary{margin-top:8px}
 details p{display:block;overflow:visible}
-#slides{aspect-ratio:1550/824}#slides img{height:100%;object-fit:contain}#slides [hidden]{display:none}
+#slides{aspect-ratio:1550/824}#slides img{height:100%;object-fit:contain}#slides [hidden],#caption{display:none}
 figure{margin:10px 0 0}img{display:block;width:100%;border-radius:var(--radius)}figcaption{margin-top:5px;font-size:12px}
 .line,section{border-top:1px solid var(--border);padding:8px 0}
 .line{font-weight:500}
 .line span{margin-left:auto;font-weight:400;text-align:right}
 section{margin-top:8px}
-p{margin:6px 0 0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+p{margin:6px 0 0}
 b{font-weight:550}
-@media(max-width:600px){.grid{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:660px){.grid{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}#caption{display:block;margin-top:6px}}
 </style></head><body>
 <header><h3>Feature progress</h3><small>${time} · Berlin</small></header>
 <div class="metrics">

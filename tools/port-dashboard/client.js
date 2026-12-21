@@ -193,6 +193,13 @@ function showDetail() {
   heading.append(node("h3", "", row.title), state(row));
   if (row.time) meta.append(node("time", "", new Date(row.time).toLocaleString()));
   if (row.link) meta.append(workstream(row, "Open thread ↗"));
+  if (row.milestone) {
+    const link = node("a", "milestone", "Compare captures ↗");
+    link.href = row.milestone;
+    link.target = "_blank";
+    link.rel = "noopener";
+    meta.append(link);
+  }
   pane.append(heading, meta);
   if (row.branch || row.commit)
     pane.append(

@@ -224,6 +224,10 @@ try {
       assert.equal(await page.innerText("#detail h3"), report.title);
       assert.equal(await page.innerText("#detail p"), report.summary);
       assert((await page.innerText("#detail .branch")).includes(report.commit));
+      assert.equal(
+        await page.locator("#detail a.milestone").getAttribute("href"),
+        "milestone-" + report.commit.slice(0, 7) + ".html",
+      );
       const expected = report.screenshots.map((file: string) => pathToFileURL(file).href);
       assert.deepEqual(
         links.map((l) => l.url),
@@ -303,7 +307,8 @@ try {
       if (url?.endsWith("/docs/composer.png")) assert.match(label!, /^Replica .* · Conversation draft$/);
     }
   }
-  for (const width of [1360, 1101, 768, 390, 320]) {
+  const widths = [1360, 1101, 768, 728, 390, 320];
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
     assert(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
@@ -363,9 +368,17 @@ try {
     const values = region("viewport");
     const bar = page.locator(`.comparison [data-slide="${i}"]`);
     assert.equal(await bar.locator("b").innerText(), values[3] + "%");
-    if (scene.file.startsWith("chat-demo/command-")) {
-      assert.equal(await bar.locator("strong").innerText(), region("activity")[2] + " px");
-      assert.equal(await bar.locator("span").last().innerText(), region("conversation")[3] + "%");
+    if (scene.region) {
+      const expected =
+        scene.region === "activity" ? region("activity")[2] + " px" : region(scene.region)[3] + "%";
+      assert.equal(await bar.locator("strong").innerText(), expected);
+      const extra =
+        scene.region !== "editor"
+          ? "conversation"
+          : ["find", "replace"].includes(scene.log)
+            ? scene.log
+            : "";
+      assert.equal(await bar.locator("span").last().innerText(), extra ? region(extra)[3] + "%" : "—");
     }
     const pixels = await active.evaluate(
       (img) => (img as HTMLImageElement).naturalWidth * (img as HTMLImageElement).naturalHeight,
@@ -379,13 +392,27 @@ try {
   assert.equal(await page.locator(".comparison button").count(), measured);
   for (const suffix of [
     "/chat-demo/command-replay.png",
-    "/reference/git/open-diff.png",
+    "/chat-demo/partial-replay.png",
     "/reference/git/changes.png",
   ]) {
     const i = captures.findIndex((url) => url.endsWith(suffix));
     if (i < 0) continue;
     if (suffix.endsWith("/changes.png")) await page.selectOption("#index", String(i));
-    else await page.locator(`.jump[data-slide="${i}"]`).click();
+    else {
+      const jump = page.locator(`.jump[data-slide="${i}"]`);
+      await jump.click();
+      const name = suffix.split("/").pop()!.replace(".png", ".log");
+      const bytes = readFileSync(join(port, "shots", "manager", manager.commit, name));
+      const expected = bytes
+        .toString(bytes[0] === 255 ? "utf16le" : "utf8")
+        .match(/viewport\s*│\s*(\d+)/);
+      assert(expected);
+      assert(
+        (await jump.evaluate((button) => button.nextSibling?.textContent))?.includes(
+          "· " + expected[1] + " px",
+        ),
+      );
+    }
     assert.equal(await active.getAttribute("src"), captures[i]);
     assert(await page.locator("#compare").isHidden(), suffix);
   }
@@ -394,11 +421,20 @@ try {
   assert.equal(await page.inputValue("#index"), String(captures.length - 1));
   await page.click("#next");
   assert.equal(await page.inputValue("#index"), "0");
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 900 });
+    assert(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      `Snapshot overflow at ${width}px`,
+    );
+  }
   console.log(
     `Verified ${captures.length} gallery entries, ${paired} paired scenes, ${measured} measurements and wrapping.`,
   );
   assert.deepEqual(errors, []);
-  console.log("Passed live watcher, 14 feature rows, local image loading and 5 viewport checks.");
+  console.log(
+    `Passed live watcher, 14 feature rows, local image loading and ${widths.length} viewport checks on both pages.`,
+  );
 } finally {
   await browser.close();
 }

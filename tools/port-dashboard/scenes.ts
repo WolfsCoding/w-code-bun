@@ -1,5 +1,14 @@
 // File names are relative to the revision folder or to .port/shots/reference.
-export const comparisons = [
+type Comparison = {
+  title: string;
+  file: string;
+  label: string;
+  log: string;
+  reference: string;
+  referenceLabel: string;
+  region?: "activity" | "transcript" | "editor";
+};
+export const comparisons: Comparison[] = [
   {
     title: "Standard",
     file: "workbench.png",
@@ -33,12 +42,59 @@ export const comparisons = [
     referenceLabel: "Preparing workspace",
   },
   ...["running", "stopped", "failed"].map((state) => ({
+    region: "activity" as const,
     title: state[0].toUpperCase() + state.slice(1),
     file: `chat-demo/command-${state}.png`,
     label: `Command ${state} (simulated)`,
     log: `command-${state}`,
     reference: `interrupted/${state}.png`,
     referenceLabel: `Command ${state} (synthetic ACP)`,
+  })),
+  ...["completed", "failed"].map((state) => ({
+    region: "activity" as const,
+    title: state === "completed" ? "After exit 0" : "Failed read",
+    file: `chat-demo/tool-${state}.png`,
+    label: state === "completed" ? "Running bun after exit 0 (simulated)" : "Failed read (simulated)",
+    log: `tool-${state}`,
+    reference: `tool-completion/${state}.png`,
+    referenceLabel:
+      state === "completed" ? "Running bun after exit 0 (synthetic ACP)" : "Failed read (synthetic ACP)",
+  })),
+  ...["find", "replace"].map((name) => {
+    const title = name === "find" ? "Find" : "Replace";
+    return {
+      region: "editor" as const,
+      title,
+      file: `native-hunks/${name}-top.png`,
+      label: `First line visible below ${title}`,
+      log: name,
+      reference: `find/${name}.png`,
+      referenceLabel: title + " above the first line",
+    };
+  }),
+  ...["native-hunks", "changes-hunks"].map((folder) => ({
+    region: "editor" as const,
+    title: folder === "native-hunks" ? "Git · WebView2" : "Git · Chromium",
+    file: `${folder}/open-diff.png`,
+    label: "Git diff with a bottom toolbar",
+    log: folder + "-compare",
+    reference: "git/open-diff.png",
+    referenceLabel: "Git diff in an editor tab",
+  })),
+  ...[
+    ["stopped", "Stopped reply"],
+    ["failed", "Failed reply"],
+    ["older", "Older turns"],
+    ["expanded", "Expanded · raw"],
+    ["expanded-top", "Scroll-aligned"],
+  ].map(([state, title]) => ({
+    region: "transcript" as const,
+    title,
+    file: `chat-demo/partial-${state}.png`,
+    label: "Earlier activity · " + title,
+    log: "partial-" + state,
+    reference: "older/" + state.replace("-top", "") + ".png",
+    referenceLabel: state.startsWith("expanded") ? "Earlier activity expanded" : title,
   })),
 ];
 
@@ -106,8 +162,14 @@ const labels: Record<string, string> = {
   "search/dismissed.png": "Dismiss a match in an unsaved file",
   "chat-demo/older-interruptions.png": "Interrupted work in earlier turns",
   "chat-demo/command-replay.png": "Failed command replay (replica self-check)",
-  "native-hunks/find-top.png": "First line visible below Find",
-  "native-hunks/replace-top.png": "First line visible below Replace",
+  "native-hunks/scattered.png": "Scattered edits in Turn history",
+  "native-hunks/find-scroll-gap.png": "Space above the first line after scrolling",
+  "review/undo-owned-only.png": "Undo only files changed by restore",
+  "chat-demo/partial-replay.png": "Older conversation replay (replica self-check)",
+  "search/stale-preview.png": "Search · Stale replacement preview",
+  "search/dirty-replace.png": "Search · Replace in an unsaved file",
+  "search/dirty-batch.png": "Search · Batch replacement with unsaved edits",
+  "search/recovered-batch.png": "Search · Recover replacements after reload",
 };
 
 // Native captures are either top-level desktop views or collected under native-*.
@@ -115,7 +177,7 @@ export function sceneLabel(file: string) {
   const native = /^(?:desktop|composer|extensions|explorer)\.png$|^native(?:-[^/]+)?\//.test(file);
   const title =
     comparisons.find((scene) => scene.file === file)?.label ||
-    labels[file] ||
+    labels[file.replace(/^native-search\//, "search/")] ||
     file
       .replace(/\.png$/i, "")
       .split("/")
