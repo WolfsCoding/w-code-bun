@@ -22,6 +22,113 @@ function log(file: string) {
   const bytes = readFileSync(file);
   return bytes.toString(bytes[0] === 255 ? "utf16le" : "utf8").replace(/^\uFEFF/, "");
 }
+function verifyNavigation(root: string) {
+  const json = (path: string) => JSON.parse(log(join(root, path)));
+  const moves = json("editor-moves/comparison.json");
+  const keys = json("comparison.json");
+  const reference = json("editor-moves/reference/measurements.json");
+  assert.deepEqual(
+    reference,
+    JSON.parse(log(join(port, "shots/editor/reload-moves/reference/measurements.json"))),
+  );
+  assert.equal(reference.length, 18);
+  assert.equal(moves.length, 36);
+  const refs = {
+    working: "reference-working-stacked-1797861727231",
+    split: "reference-split-split-1797861727230",
+    staged: "reference-staged-stacked-1797861727241",
+    truncated: "reference-truncated-stacked-1797861727240",
+  };
+  type Entry = { name: string; engine: string; kind: string; key: string };
+  let tested = 0;
+  for (const engine of ["chromium", "native"]) {
+    const observed = json("editor-moves/" + engine + "/measurements.json");
+    for (const w of reference) {
+      const current = observed.find((r: Entry) => r.name === w.name);
+      const record = moves.find((r: Entry) => r.name === w.name && r.key === engine);
+      assert(w.observed && w.undoRestored);
+      for (const phase of ["initial", "result", "undo", "reloadUndo", "reloadRedo"])
+        for (const field of ["anchor", "active", "start", "end", "selected", "line", "length"])
+          assert.deepEqual(
+            current[phase][field],
+            w[phase][field],
+            engine + " " + w.name + " " + phase + " " + field,
+          );
+      assert.deepEqual([current.typed, current.redo], [w.typed, w.redo]);
+      assert.deepEqual(
+        [record.range, record.selected, record.typed],
+        [[w.result.start, w.result.end], w.result.selected, w.typed],
+      );
+    }
+    assert(
+      log(join(root, "editor-moves", engine + ".log")).includes(
+        "Save conflict preserved newer disk text and draft",
+      ),
+    );
+    for (const [kind, folder] of Object.entries(refs)) {
+      const upstream = json(folder + "/measurements.json");
+      const local = json(engine + "-check-" + kind + "/measurements.json");
+      const misses = [];
+      assert.equal(upstream.length, kind === "working" ? 29 : 19);
+      assert(
+        log(join(root, engine + "-check-" + kind + ".log")).includes(
+          "Integrated shortcut, footer, palette and omitted row passed " + kind,
+        ),
+      );
+      for (const w of upstream) {
+        const got = local.find((r: Entry) => r.name === w.name);
+        const saved = keys.find(
+          (r: Entry) => r.engine === engine && r.kind === kind && r.name === w.name,
+        );
+        const expected = w.footer.find((s: string) => /^\d+:\d+$/.test(s));
+        const actual = got.footer.match(/\b\d+:\d+\b/)?.[0];
+        assert(expected && actual && got.focused && w.focused && saved.wFocus && saved.focus);
+        assert.deepEqual([saved.expected, saved.actual], [expected, actual]);
+        if (expected !== actual) misses.push(w.name);
+        tested++;
+      }
+      assert.deepEqual(misses, ["working", "split"].includes(kind) ? [] : ["scroll", "bottom", "top"]);
+    }
+  }
+  assert.equal(keys.length, tested);
+  assert.match(
+    log(join(root, "initial-chromium-check-truncated.log")),
+    /Timeout 5000ms exceeded[\s\S]*Source Control/,
+  );
+  assert(log(join(root, "native-crash.log")).includes("four-byte partial staging file was reclaimed"));
+  const probe = JSON.parse(log(join(port, "shots/changes/settle-9360561/comparison.json")));
+  type Marker = { run: string; name: string; expected: number; actual: number };
+  const check = (name: string, rows: Marker[], matched: number, total: number) => {
+    assert.equal(rows.length, total);
+    assert.equal(rows.filter((r) => r.expected === r.actual).length, matched);
+    assert.deepEqual(probe.summary[name], { matched, total });
+  };
+  const stages: Marker[] = probe.stages;
+  check("archived", probe.prior, 52, 60);
+  check(
+    "freshReproduction",
+    stages.filter(
+      (s) => s.run === "full" && !["idle", "git-refresh", "wc-refresh", "settled"].includes(s.name),
+    ),
+    64,
+    80,
+  );
+  check(
+    "syncedAtStage",
+    stages.filter((s) => s.run === "direct" && ["wc-stage", "settled-stage"].includes(s.name)),
+    24,
+    24,
+  );
+  check(
+    "syncedAfterInsert",
+    stages.filter((s) => s.run === "full" && ["wc-refresh", "settled"].includes(s.name)),
+    24,
+    24,
+  );
+  console.log(
+    `Matched ${moves.length} selection cases and checked ${tested} keyboard positions. Verified historical and refreshed markers separately.`,
+  );
+}
 function verifyPositions(root: string) {
   const recorded = log(join(root, "verify-positions.log"));
   let positions = 0,
@@ -370,9 +477,7 @@ try {
         const file = resolve(report.screenshots[i]);
         if (
           file.startsWith(resolve(port, "shots", "reference") + sep) ||
-          comparisons.some(
-            (s) => s.region === "position" && file === resolve(port, "shots", referencePath(s)),
-          )
+          comparisons.some((s) => file === resolve(port, "shots", referencePath(s)))
         ) {
           assert.equal(l.group, "Live W Code");
           references++;
@@ -381,7 +486,11 @@ try {
         assert(indexed.has(file), file);
         assert.equal(l.group, "Integrated replica " + report.commit.slice(0, 7));
         const relative = file.slice(root.length + 1).replaceAll("\\", "/");
-        if (/^(?:desktop|composer|explorer|extensions)\.png$|^native(?:-[^/]+)?\//.test(relative)) {
+        if (
+          /^(?:desktop|composer|explorer|extensions)\.png$|^native(?:-[^/]+)?\/|^editor-moves\/native\//.test(
+            relative,
+          )
+        ) {
           assert.match(l.state!, /^Native WebView2 · /);
           native++;
         } else {
@@ -393,7 +502,7 @@ try {
       assert.equal(native + chromium + references, expected.length);
       const split = [...report.evidence, ...report.completed]
         .join(" ")
-        .match(/(\d+) (?:native|WebView2), (\d+) Chromium and (\d+) reference(?:s| images)/);
+        .match(/(\d+) (?:native|WebView2), (\d+) Chromium and (\d+) (?:W Code )?reference(?:s| images)/);
       if (split) assert.deepEqual([native, chromium, references], split.slice(1).map(Number));
       console.log(
         `Matched ${indexed.size} PNGs, checksums and timestamps. ${expected.length} selections include ${native} native, ${chromium} Chromium and ${references} references.`,
@@ -477,6 +586,50 @@ try {
     ? JSON.parse(readFileSync(manifest, "utf8").replace(/^\uFEFF/, ""))
     : [];
   assert(!pairs.some((p) => /^late-replay(-open)?\.log$/.test(p.log)));
+  if (existsSync(join(root, "editor-moves/comparison.json"))) {
+    verifyNavigation(root);
+    const excluded = JSON.parse(log(join(root, "excluded.json")));
+    assert.equal(excluded.length, 2);
+    for (const e of excluded) {
+      assert(!pairs.some((pair) => pair.log === e.log || pair.file === e.file));
+      const index = captures.indexOf(pathToFileURL(join(root, e.file)).href);
+      if (index < 0) continue;
+      await page.selectOption("#index", String(index));
+      assert(await page.locator("#compare").isHidden());
+      assert.equal(
+        await page.locator(`.comparison [data-slide="${index}"],.jump[data-slide="${index}"]`).count(),
+        0,
+      );
+    }
+    const tables = await page
+      .locator(".scores tbody tr")
+      .evaluateAll((rows) => rows.map((r) => Array.from(r.children, (c) => c.textContent)));
+    assert.deepEqual(tables.slice(0, 5), [
+      ["Working", "29/29", "29/29"],
+      ["Split", "19/19", "19/19"],
+      ["Full file", "48/48", "48/48"],
+      ["Staged", "16/19", "16/19"],
+      ["Truncated", "16/19", "16/19"],
+    ]);
+    assert.equal(tables.length, 5 + 6 + 9);
+    assert.deepEqual(
+      tables.slice(5, 11).map((row) => row.slice(1)),
+      [
+        ["85:5", "123:28", "123:28"],
+        ["181:1", "123:28", "123:28"],
+        ["1:1", "42:1", "42:1"],
+        ["85:5", "178:5", "178:5"],
+        ["2231:1", "2127:14", "2127:14"],
+        ["1:1", "42:1", "42:1"],
+      ],
+    );
+    const notes = await page.locator("body").textContent();
+    assert(
+      notes?.includes("52/60") &&
+        notes.includes("24/24 matched before insertion and 24/24 after insertion"),
+    );
+    assert.equal(await page.locator("[data-view]").filter({ hasText: "Git scores" }).count(), 0);
+  }
   const gitFile = join(root, "scores-final.json");
   const scores: { name: string; surface: string; candidate: string; editor: { percent: number } }[] =
     existsSync(gitFile) ? JSON.parse(readFileSync(gitFile, "utf8")) : [];
@@ -588,7 +741,10 @@ try {
   let visuals = 0,
     coordinates = 0;
   for (const scene of comparisons) {
-    const mapping = pairs.find((p) => p.file === scene.file && p.kind === "reference");
+    const mapping = pairs.find(
+      (p) => p.file === scene.file && p.kind === "reference" && p.log === scene.log + ".log",
+    );
+    if (pairs.length && scene.log && !mapping) continue;
     const i = captures.findIndex((url) => url.endsWith("/" + manager.commit + "/" + scene.file));
     const j = captures.findIndex((url) => url.endsWith("/shots/" + referencePath(scene)));
     if (mapping) {
@@ -598,6 +754,16 @@ try {
     if (i < 0 || j < 0) continue;
     if (mapping) assert.deepEqual(dimensions[i], dimensions[j], scene.file);
     await page.selectOption("#index", String(i));
+    const selector =
+      `.comparison [data-slide="${i}"]` +
+      (["badge", "command", "question"].includes(scene.region ?? "") ? `[data-ref="${j}"]` : "");
+    if (pairs.filter((p) => p.file === scene.file).length > 1) {
+      const owner = await page
+        .locator(selector)
+        .evaluate((b) => b.closest("[data-panel]")?.getAttribute("data-panel"));
+      await page.click(`[data-view="${owner}"]`);
+      await page.click(selector);
+    }
     assert.equal(await active.getAttribute("src"), captures[i]);
     await page.click("#compare");
     assert.equal(await active.getAttribute("src"), captures[j]);
@@ -605,6 +771,12 @@ try {
     await page.click("#compare");
     assert.equal(await active.getAttribute("src"), captures[i]);
     paired++;
+    if (scene.region === "selection") {
+      assert(!mapping);
+      assert.equal(await page.locator(selector).count(), 0);
+      assert.equal(await page.locator(`.examples [data-slide="${i}"]`).count(), 1);
+      continue;
+    }
     if (scene.region === "position") {
       assert(!mapping);
       assert.deepEqual(dimensions[i], [1550, 824]);
@@ -650,7 +822,7 @@ try {
       assert(values && values.length >= 4, name);
       return values;
     };
-    const bar = page.locator(`.comparison [data-slide="${i}"]`);
+    const bar = page.locator(selector);
     const panel = await bar.evaluate((button) =>
       button.closest("[data-panel]")?.getAttribute("data-panel"),
     );
@@ -667,7 +839,10 @@ try {
       continue;
     }
     const values = region("viewport");
-    assert.equal(await bar.locator("b").innerText(), values[3] + "%");
+    assert.equal(
+      await bar.locator("b").innerText(),
+      (scene.region === "badge" ? region("row") : values)[3] + "%",
+    );
     if (scene.file.startsWith("native-find/")) {
       const entry = findRows.find((s) => s.startsWith(scene.log + " "));
       assert(entry, scene.log);
@@ -676,7 +851,14 @@ try {
       assert(manager.captions[i].endsWith("y" + y) && manager.captions[j].endsWith("y" + y));
       assert.equal(scene.widget, h === 62 ? "replace" : "find");
     }
-    if (scene.region === "question") {
+    if (scene.region === "badge" || scene.region === "command") {
+      const badge = scene.region === "badge";
+      assert.equal(await bar.locator("strong").innerText(), region(badge ? "badge" : "row")[2] + " px");
+      assert.equal(
+        await bar.locator("span").last().innerText(),
+        badge ? region("badgeText")[2] + " px" : region("row")[3] + "%",
+      );
+    } else if (scene.region === "question") {
       assert.equal(await bar.locator("strong").innerText(), region("questionCard")[2] + " px");
       assert.equal(await bar.locator("span").last().innerText(), region("questionCard")[3] + "%");
     } else if (scene.log === "single-pending" && lines.some((cells) => cells[1] === "approvalCard")) {
@@ -802,7 +984,7 @@ try {
     }
   }
   console.log(
-    `Verified ${captures.length} gallery entries, ${paired} paired scenes, ${measured} pixel measurements, ${replays.length} replays, ${coordinates} coordinate-only views and ${visuals} responsive pairs.`,
+    `Verified ${captures.length} gallery entries, ${paired} paired scenes, ${measured} pixel measurements, ${replays.length} replica replay(s), ${coordinates} coordinate-only views and ${visuals} responsive pairs.`,
   );
   assert.deepEqual(errors, []);
   console.log(

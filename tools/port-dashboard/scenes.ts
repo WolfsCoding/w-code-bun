@@ -6,12 +6,34 @@ type Comparison = {
   log: string;
   reference: string;
   referenceLabel: string;
-  region?: "activity" | "transcript" | "editor" | "group" | "single" | "hover" | "question" | "position";
+  region?:
+    | "activity"
+    | "transcript"
+    | "editor"
+    | "group"
+    | "single"
+    | "hover"
+    | "question"
+    | "position"
+    | "badge"
+    | "command"
+    | "selection";
+  source?: string;
   widget?: "find" | "replace";
 };
 export function referencePath(scene: Comparison) {
-  return (scene.region === "position" ? "changes/" : "reference/") + scene.reference;
+  return (scene.source ?? (scene.region === "position" ? "changes/" : "reference/")) + scene.reference;
 }
+
+const questionSource = "chat/question-8cff3f4/";
+const selectionCaptures = [
+  ["mounted-insert-forward", "Visible · insert forward"],
+  ["mounted-insert-backward", "Visible · insert backward"],
+  ["mounted-delete-forward", "Visible · delete forward"],
+  ["mounted-touch-backward", "Visible · edit backward"],
+  ["dormant-insert-forward", "Hidden · insert forward"],
+  ["diff-touch-backward", "Diff · edit backward"],
+];
 
 const positionScenes = [
   ["fresh", "First change"],
@@ -23,6 +45,70 @@ const positionScenes = [
   ["close", "Return to source"],
 ];
 export const comparisons: Comparison[] = [
+  ...["chat-demo", "native-question"].flatMap((folder) =>
+    [
+      ["question", "At rest"],
+      ["question-radio-focus", "Radio focus"],
+      ["question-hover", "Option hover"],
+      ["question-action-hover", "Action hover"],
+      ["question-action-focus", "Action focus"],
+      ["question-pointer", "Pointer"],
+    ].map(([name, title]): Comparison => ({
+      region: "question",
+      title,
+      log: folder + "-" + name,
+      file: folder + "/" + name + ".png",
+      label: "Question · " + title + " (simulated)",
+      source: questionSource,
+      reference: "radio/" + name + ".png",
+      referenceLabel: "Radio question · " + title,
+    })),
+  ),
+  ...[
+    ["threadbar/question", "Chromium"],
+    ["threadbar/question-reload", "After reload"],
+    ["native-question/question", "WebView2"],
+  ].map(([name, title]): Comparison => ({
+    region: "badge",
+    title,
+    log: name.replace("/", "-") + "-badge",
+    file: name + ".png",
+    label: "Input badge · " + title,
+    reference: "8cff3f4/question.png",
+    referenceLabel: "Question at rest",
+  })),
+  ...[
+    ["success-detail", "Success"],
+    ["success-detail-hover", "Success hover"],
+    ["failed-detail", "Failure"],
+    ["failed-detail-hover", "Failure hover"],
+    ["failed-detail-replay", "Failure replay"],
+  ].map(([log, title]): Comparison => {
+    const success = log.startsWith("success");
+    const reference = log.replace("-replay", "");
+    return {
+      region: "command",
+      title,
+      log,
+      file: "chat-demo/" + (success ? "" : "single-") + log + ".png",
+      label: "Command detail · " + title,
+      source: questionSource,
+      reference: (success ? "success/" : "failure/") + reference + ".png",
+      referenceLabel: "Command detail · " + title.replace(" replay", ""),
+    };
+  }),
+  ...["native", "chromium"].flatMap((engine) =>
+    selectionCaptures.map(([name, title]): Comparison => ({
+      region: "selection",
+      title,
+      log: "",
+      file: "editor-moves/" + engine + "/" + name + ".png",
+      label: "Selection · " + title,
+      source: "editor/reload-moves/reference/",
+      reference: name + ".png",
+      referenceLabel: "Selection · " + title,
+    })),
+  ),
   ...["stacked", "split"].flatMap((mode) =>
     ["native", "chromium"].flatMap((engine) =>
       positionScenes.map(([name, title]): Comparison => {
@@ -328,7 +414,14 @@ const labels: Record<string, string> = {
   "chat-demo/late-replay-output.png": "Two turns · lint output reopened after restart",
   "chat-demo/between-reload.png": "Intervening message after reload",
   "chat-demo/between-resumed.png": "Intervening message after resume",
-  "chat-demo/single-failed-output-replay.png": "Failed command detail after reload",
+  "chat-demo/single-failed-output-replay.png": "Failed command output after reload · replica replay",
+  "chat-demo/single-failed-output.png": "Failed command output · before reload",
+  "chat-demo/success-output-replay.png":
+    "Successful output after reload · unscored, different turn count",
+  "chat-demo/success-output.png": "Successful command output",
+  "chat-demo/success-output-focus.png": "Successful command output · focus",
+  "threadbar/approval-reload.png": "Approval badge after reload",
+  "threadbar/question-stopped.png": "Question badge after Stop",
   "native-question/answered.png": "Submitted question after reload (simulated Claude)",
   "chat-demo/late-replay.png": "Two turns · lint output closed after restart",
   "chat-demo/late-zero.png": "Two turns · lint output expanded before restart",
@@ -446,11 +539,30 @@ const labels: Record<string, string> = {
 
 // Native captures are either top-level desktop views or collected under native-*.
 export function sceneLabel(file: string) {
-  const native = /^(?:desktop|composer|extensions|explorer)\.png$|^native(?:-[^/]+)?\//.test(file);
+  const native =
+    /^(?:desktop|composer|extensions|explorer)\.png$|^native(?:-[^/]+)?\/|^editor-moves\/native\//.test(
+      file,
+    );
+  const keys = file.match(/^(?:native|chromium)-check-([a-z]+)\/([\w-]+)\.png$/);
+  const actions: Record<string, string> = {
+    fresh: "First change",
+    scroll: "After scrolling",
+    "shell-ctrl-g": "Ctrl+G",
+    "shell-unavailable": "Unavailable line",
+    close: "Return to source",
+    "shell-prompt": "Go to Line prompt",
+    "shell-palette": "Command palette",
+    emoji: "Emoji navigation",
+    wrap: "Wrapped line",
+  };
   const backward = file.match(/^(?:chromium|native)-backward\/(close|conflict|remount|restore)\.png$/);
   const source = file.match(/^(?:chromium|native)-(split|stacked)\/no-source\.png$/);
   const title =
     comparisons.find((scene) => scene.file === file)?.label ||
+    (keys && "Git · " + keys[1] + " · " + (actions[keys[2]] ?? keys[2])) ||
+    (file.startsWith("editor-moves/") &&
+      file.endsWith("/conflict.png") &&
+      "Selection after save conflict") ||
     (backward && "Backward selection · " + backward[1]) ||
     (source && "Git · " + source[1] + " · no source tab") ||
     labels[file.replace(/^native-search\//, "search/")] ||

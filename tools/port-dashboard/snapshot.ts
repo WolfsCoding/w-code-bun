@@ -63,26 +63,36 @@ function readPairs(row: Row) {
   const manifest = logText(root, "pairs.json").replace(/^\uFEFF/, "");
   if (!manifest) return [];
   const pairs: Pair[] = JSON.parse(manifest);
+  const excluded: Pair[] = JSON.parse(logText(root, "excluded.json") || "[]");
   const seen = new Set<string>();
   return pairs.map((pair) => {
-    if (/^late-replay(-open)?\.log$/.test(pair.log)) throw Error("Different turn counts: " + pair.log);
+    if (
+      /^late-replay(-open)?\.log$/.test(pair.log) ||
+      excluded.some((e) => e.file === pair.file || e.log === pair.log)
+    )
+      throw Error("Different turn counts: " + pair.log);
     const index = row.screenshots.indexOf(pathToFileURL(join(root, pair.file)).href);
     const other = pair.kind === "replay" ? join(root, pair.other) : pair.other;
     const target = row.screenshots.indexOf(pathToFileURL(other).href);
     if (
       index < 0 ||
       target < 0 ||
-      seen.has(pair.file) ||
+      seen.has(pair.log) ||
       !["reference", "replay"].includes(pair.kind) ||
       !row.screenshots[index].includes("/manager/" + row.commit + "/") ||
-      !row.screenshots[target].includes(
-        pair.kind === "reference" ? "/shots/reference/" : "/manager/" + row.commit + "/",
-      ) ||
+      (pair.kind === "reference"
+        ? !comparisons.some(
+            (scene) =>
+              scene.file === pair.file &&
+              scene.log + ".log" === pair.log &&
+              row.screenshots[target].endsWith("/shots/" + referencePath(scene)),
+          )
+        : !row.screenshots[target].includes("/manager/" + row.commit + "/")) ||
       !/^[\w.-]+\.log$/.test(pair.log) ||
       !existsSync(join(root, pair.log))
     )
       throw Error("Invalid or missing comparison for " + pair.file);
-    seen.add(pair.file);
+    seen.add(pair.log);
     return { ...pair, index, target, log: pair.log.slice(0, -4) };
   });
 }
@@ -135,6 +145,16 @@ const dragExamples = [
 ].map((name) => "native-hunks/" + name + ".png");
 function threadSelection(row: Row) {
   const all = readPairs(row);
+  if (all.some((pair) => pair.log === "threadbar-question-badge")) {
+    const keep = row.screenshots
+      .map((url, i) => ({ url, i }))
+      .filter(
+        ({ url }) =>
+          !/\/(?:native|chromium)-check-/.test(url) ||
+          /\/(?:scroll|shell-ctrl-g|shell-unavailable|shell-palette|wrap)\.png$/.test(url),
+      );
+    return { ...row, screenshots: keep.map((s) => s.url), captions: keep.map((s) => row.captions[s.i]) };
+  }
   const large = all.length > 50;
   const questions = all.some((pair) => pair.log === "native-question");
   const keep = new Set(
@@ -202,7 +222,10 @@ const mapped =
 const replays = mapped.filter((pair) => pair.kind === "replay");
 function selectedScenes(row: Row) {
   return comparisons.flatMap((scene) => {
-    const pair = mapped.find((p) => p.kind === "reference" && p.file === scene.file);
+    const pair = mapped.find(
+      (p) => p.kind === "reference" && p.file === scene.file && p.log === scene.log,
+    );
+    if (mapped.length && scene.log && !pair) return [];
     const index =
       pair?.index ??
       row.screenshots.findIndex((url) => url.endsWith("/" + row.commit + "/" + scene.file));
@@ -218,6 +241,8 @@ function gallery(row: Row) {
     .filter((scene) => scene.referenceIndex >= 0)
     .map((scene) => [scene.index, scene.referenceIndex]);
   const initial =
+    scenes.find((s) => s.region === "selection" && s.referenceIndex >= 0)?.index ??
+    scenes.find((s) => s.log === "chat-demo-question-radio-focus")?.index ??
     scenes.find((s) => s.log === "native-question" && s.referenceIndex >= 0)?.index ??
     (scenes.some((s) => s.region === "hover")
       ? scenes.find((s) => s.log === "single-pending")?.index
@@ -258,14 +283,14 @@ function gallery(row: Row) {
     document.querySelectorAll("[data-panel]").forEach(p=>p.hidden=p.dataset.panel!==name);
     document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.view===name)));
   }
-  function show(n){
+  function show(n, reference=-1){
     current=(n+slides.length)%slides.length;
     slides.forEach((img,i)=>img.hidden=i!==current);
     picker.selectedIndex=current;
     document.getElementById("caption").textContent=picker.selectedOptions[0].textContent;
     const live=slides[current].alt.startsWith("Live W Code");
     if(!live) replica=current;
-    const match = pairs.find(([index,ref])=>index===replica && (!live || ref===current));
+    const match = pairs.find(([index,ref])=>index===replica && (live ? ref===current : reference<0 || reference===ref));
     target=live ? (match || pairs.findLast(([,ref])=>ref===current))?.[0] : match?.[1];
     compare.hidden=target===undefined;
     compare.textContent=live?"Back to replica":"Show live W Code";
@@ -277,7 +302,8 @@ function gallery(row: Row) {
     }
     returning=-1;
     document.querySelectorAll("[data-slide]").forEach(b=>{
-      const active=Number(b.dataset.slide)===(live?target:current);
+      const active=Number(b.dataset.slide)===(live?target:current) &&
+        (!b.hasAttribute("data-ref") || Number(b.dataset.ref)===(live?current:target));
       b.setAttribute("aria-pressed",String(active));
       const owner=b.closest("[data-panel]");
       if(active && owner) panel(owner.dataset.panel);
@@ -289,13 +315,13 @@ function gallery(row: Row) {
   document.getElementById("next").onclick=()=>show(current+1);
   compare.onclick=()=>{
     if(replays.some(([index])=>index===current)) returning=current;
-    show(target);
+    show(target,slides[current].alt.startsWith("Live W Code")?current:-1);
   };
   document.addEventListener("click",event=>{
     const view=event.target.closest("[data-view]");
     if(view) panel(view.dataset.view);
     const button=event.target.closest("[data-slide]");
-    if(button) show(Number(button.dataset.slide));
+    if(button) show(Number(button.dataset.slide),Number(button.dataset.ref ?? -1));
   });
   document.addEventListener("DOMContentLoaded",()=>show(${initial}));
   </script>`;
@@ -335,11 +361,113 @@ function gitScores(root: string) {
     )
     .join("");
 }
+function navigationViews(root: string, row: Row, links: (files: string[]) => string) {
+  const rawMoves = logText(root, "editor-moves/comparison.json");
+  if (!rawMoves) return [];
+  type Move = { key: string; name: string; range: number[][] };
+  type Key = { engine: string; kind: string; name: string; expected: string; actual: string };
+  const moves: Move[] = JSON.parse(rawMoves);
+  const keys: Key[] = JSON.parse(logText(root, "comparison.json"));
+  const engines = ["chromium", "native"];
+  const table = (headers: string[], rows: string[][]) =>
+    `<table class="scores"><thead><tr>${headers.map((h) => `<th>${escape(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((cells) => `<tr>${cells.map((c) => `<td>${escape(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  const score = (kind: string, engine: string) => {
+    const sample = keys.filter(
+      (k) =>
+        k.engine === engine &&
+        (kind === "full" ? ["working", "split"].includes(k.kind) : k.kind === kind),
+    );
+    return sample.filter((k) => k.actual === k.expected).length + "/" + sample.length;
+  };
+  const keyboard = table(
+    ["Preview", "Chromium", "WebView2"],
+    [
+      ["working", "Working"],
+      ["split", "Split"],
+      ["full", "Full file"],
+      ["staged", "Staged"],
+      ["truncated", "Truncated"],
+    ].map(([kind, label]) => [label, ...engines.map((engine) => score(kind, engine))]),
+  );
+  const actions: Record<string, string> = { scroll: "Scroll", bottom: "Ctrl+End", top: "Ctrl+Home" };
+  const gaps = table(
+    ["Miss", "W Code", "Chromium", "WebView2"],
+    keys
+      .filter((k) => k.engine === "chromium" && k.actual !== k.expected)
+      .map((k) => [
+        k.kind + " · " + (actions[k.name] ?? k.name),
+        k.expected,
+        k.actual,
+        keys.find((v) => v.name === k.name && v.kind === k.kind && v.engine === "native")!.actual,
+      ]),
+  );
+  const examples = (pattern: RegExp) =>
+    engines
+      .map((engine) => {
+        const files = row.screenshots
+          .map((url) => url.split("/manager/" + row.commit + "/")[1])
+          .filter((file) => file && file.includes(engine) && pattern.test(file));
+        return `<div class="examples"><h4>${engine === "native" ? "WebView2" : "Chromium"}</h4>${links(files)}</div>`;
+      })
+      .join("");
+  const range = (name: string) =>
+    moves
+      .find((m) => m.key === "chromium" && m.name === name)!
+      .range.map((x) => x.join(":"))
+      .join(" → ");
+  const summary = table(
+    ["After reload", "Forward", "Backward"],
+    moves
+      .filter((m) => m.key === "chromium" && m.name.endsWith("-forward"))
+      .map((m) => {
+        const stem = m.name.slice(0, -8);
+        return [
+          stem
+            .replace("mounted", "Visible")
+            .replace("dormant", "Hidden")
+            .replace("diff", "Diff")
+            .replace("touch", "edit")
+            .replace("-", " · "),
+          range(m.name),
+          range(stem + "-backward"),
+        ];
+      }),
+  );
+  const counts = engines.map((engine) => moves.filter((m) => m.key === engine).length);
+  const probe = JSON.parse(
+    logText(join(port, "shots", "changes", "settle-9360561"), "comparison.json"),
+  ).summary;
+  const count = (sample: { matched: number; total: number }) => sample.matched + "/" + sample.total;
+  return [
+    {
+      name: "Git keyboard",
+      content: keyboard + gaps,
+      note: "The full-file total combines Working and Split. Staged and truncated previews stop at the available hunk context. The first Chromium truncated run timed out at Source Control after five seconds. An unchanged rerun passed.",
+    },
+    {
+      name: "Go to Line",
+      content: examples(/-check-/),
+      note: "Ctrl+G, the palette and the status bar target the modified file. Both engines rejected unavailable lines and restored source focus and selection.",
+    },
+    {
+      name: "Selections",
+      content:
+        `<div class="ranges">${summary}</div><div><h4>${moves.length} matching cases</h4><p>Chromium · ${counts[0]} &nbsp; WebView2 · ${counts[1]}</p><p>Ranges run from anchor to active end. Visible selections moved with a changed block. Hidden sources returned to saved line coordinates.</p><p>Both engines matched typing, Undo, Redo and reload. The save conflict retained the newer disk text and the unsaved draft.</p></div>` +
+        examples(/^editor-moves\//),
+      note: "The paired screenshots illustrate the recorded selection ranges. No pixel score is assigned.",
+    },
+    {
+      name: "Git marker history",
+      content: `<div><h4>8cff3f4 · corrected archive</h4><p>${count(probe.archived)} modified-side markers matched. The initial comparison counted deleted rows in stacked view. Eight post-stage positions differed.</p></div><div><h4>Separate W Code refresh check</h4><p>With the stale original included, ${count(probe.freshReproduction)} markers matched. After wc.refreshTools refreshed the index document, ${count(probe.syncedAtStage)} matched before insertion and ${count(probe.syncedAfterInsert)} after insertion.</p></div>`,
+      note: "Each refresh set compares two W Code samples against one replica state. The sets are separate from this build’s keyboard results and the historical marker score.",
+    },
+  ];
+}
 function orbitComparison(row: Row, root: string) {
   const scenes = selectedScenes(row).filter((scene) => scene.referenceIndex >= 0);
   const hoverRows: string[] = [];
   const measures = scenes.flatMap((scene) => {
-    if (mapped.length && !mapped.some((pair) => pair.index === scene.index)) return [];
+    if (!scene.log || (mapped.length && !mapped.some((pair) => pair.log === scene.log))) return [];
     const log = logText(root, scene.log + ".log");
     if (!log) return [];
     // Earlier turns differ in these captures. Only the two button crops are comparable.
@@ -401,6 +529,7 @@ function orbitComparison(row: Row, root: string) {
     "partial-expanded-replay": "Expanded",
     "late-two-turn-replay": "Open vs closed",
     "late-reopened": "Both open",
+    "single-failed-output-replay": "Failed output",
   };
   const replayLinks = (
     mapped.length
@@ -420,13 +549,14 @@ function orbitComparison(row: Row, root: string) {
   const threshold = [...row.evidence, ...row.completed]
     .join(" ")
     .match(/(?:RGB tolerance\s+|RGB difference over\s+|>\s*)(\d+)/i)?.[1];
-  function links(files: string[]) {
+  function links(files: string[], grouped = false) {
     return files
       .map((file) => {
         const index = row.screenshots.findIndex((url) => url.endsWith("/" + file));
-        return index < 0
-          ? ""
-          : `<button data-slide="${index}">${escape(row.captions[index].replace(batch + " · ", ""))}</button>`;
+        if (index < 0) return "";
+        let label = row.captions[index].replace(batch + " · ", "");
+        if (grouped) label = label.replace(/^(Native WebView2|Chromium) · (Selection · |Git · )?/, "");
+        return `<button data-slide="${index}">${escape(label)}</button>`;
       })
       .join("");
   }
@@ -508,7 +638,7 @@ function orbitComparison(row: Row, root: string) {
         .filter((s) => s.file.startsWith("native-") === (engine === "WebView2"))
         .map((s) => {
           const card = measurement(s.data, "questionCard");
-          return `<button data-slide="${s.index}"><span>${escape(s.title)}</span><strong>${card.count} px</strong><span>${card.percent}</span><b>${s.viewport.percent}</b></button>`;
+          return `<button data-slide="${s.index}" data-ref="${s.referenceIndex}"><span>${escape(s.title)}</span><strong>${card.count} px</strong><span>${card.percent}</span><b>${s.viewport.percent}</b></button>`;
         })
         .join("");
       return buttons
@@ -577,19 +707,48 @@ function orbitComparison(row: Row, root: string) {
     "WebView2 verified simulated Claude control input",
   );
   const selections = links(selectionExamples);
+  function detailRows(region: "badge" | "command") {
+    const badge = region === "badge";
+    const rows = measures
+      .filter((s) => s.region === region)
+      .map((s) => {
+        const area = measurement(s.data, badge ? "badge" : "row");
+        const extra = badge ? measurement(s.data, "badgeText").count + " px" : area.percent;
+        const last = badge ? measurement(s.data, "row").percent : s.viewport.percent;
+        return `<button data-slide="${s.index}" data-ref="${s.referenceIndex}"><span>${escape(s.title)}</span><strong>${area.count} px</strong><span>${extra}</span><b>${last}</b></button>`;
+      })
+      .join("");
+    return rows
+      ? `<div class="comparison readings"><h4>${badge ? "Input badge · 47 × 18" : "Command detail · 482 × 73"}</h4><div><span>Scene</span><span>${badge ? "Badge" : "Pixels"}</span><span>${badge ? "Text" : "Row"}</span><span>${badge ? "Row" : "Viewport"}</span></div>${rows}</div>`
+      : "";
+  }
+  const badges = detailRows("badge");
+  const outputReplay = replays.find((p) => p.log === "single-failed-output-replay");
+  const excluded: Pair[] = JSON.parse(logText(root, "excluded.json") || "[]");
   const views = [
     {
       name: "Questions",
       content: questionTables
         ? questionTables +
           between +
-          `<div class="examples"><h4>Reload and submission · simulated</h4>${links(questionExamples)}</div>`
+          (badges
+            ? ""
+            : `<div class="examples"><h4>Reload and submission · simulated</h4>${links(questionExamples)}</div>`)
         : "",
-      note:
-        "The replica uses keyboard focus after reload. The W Code reference uses pointer selection, so this comparison includes a focus-state difference." +
-        (rerun
-          ? " The initial WebView2 comparison is in native-question.log. The rerun in webview-input.log matched all three original card crops and confirmed a single submission in a read-only simulated Claude session."
-          : ""),
+      note: badges
+        ? "Each card is compared with the same interaction in W Code. The Input badge uses a separate reference for the same WebView2 capture."
+        : "The replica uses keyboard focus after reload. The W Code reference uses pointer selection, so this comparison includes a focus-state difference." +
+          (rerun
+            ? " The initial WebView2 comparison is in native-question.log. The rerun in webview-input.log matched all three original card crops and confirmed a single submission in a read-only simulated Claude session."
+            : ""),
+    },
+    ...navigationViews(root, row, (files) => links(files, true)),
+    {
+      name: "Badge & commands",
+      content: badges + detailRows("command"),
+      note: outputReplay
+        ? `The badge text matched. The WebView2 icon differed by ${measurement(logText(root, "native-question-question-badge.log"), "icon").count} pixels. Whole rows include different metadata. Failed output replay differed by ${measurement(logText(root, outputReplay.log + ".log"), "row").count} pixels in the row. Excluded ${excluded.length} successful-command replay comparisons because another turn shifted the row.`
+        : "",
     },
     {
       name: "Git positions",
@@ -641,13 +800,16 @@ function orbitComparison(row: Row, root: string) {
           ? `<div class="examples"><h4>${recovered ? "Resume from history · WebView2" : "Find and interrupted restore · replica"}</h4>${restore}</div>`
           : ""),
       note:
-        recovered && logText(root, "native-crash.log").includes("All four files undone after reload")
-          ? "Recovery wrote the two remaining files and added the first two to Undo without rewriting them. Undo reverted all four after reload."
-          : logText(root, "native-pending.log").includes("Confirmed 1 disk write, 2 additions")
-            ? "A stale sibling updates only the changed Find flag. Reload keeps workspace flags and clears the query. Restore lists one disk write and two additions to Undo. Forget excludes the independent revert."
-            : logText(root, "native-pending.log").includes("Explicit Forget")
-              ? "Forget excluded the independent revert. Resume and Undo after reload affected only README.md."
-              : "",
+        recovered &&
+        logText(root, "native-crash.log").includes("four-byte partial staging file was reclaimed")
+          ? "Recovery reclaimed the four-byte temporary file after interruption during the third write, retained the first two replacements and completed the last two. Undo restored all four files after reload."
+          : recovered && logText(root, "native-crash.log").includes("All four files undone after reload")
+            ? "Recovery wrote the two remaining files and added the first two to Undo without rewriting them. Undo reverted all four after reload."
+            : logText(root, "native-pending.log").includes("Confirmed 1 disk write, 2 additions")
+              ? "A stale sibling updates only the changed Find flag. Reload keeps workspace flags and clears the query. Restore lists one disk write and two additions to Undo. Forget excludes the independent revert."
+              : logText(root, "native-pending.log").includes("Explicit Forget")
+                ? "Forget excluded the independent revert. Resume and Undo after reload affected only README.md."
+                : "",
     },
     {
       name: "Git diffs",
@@ -692,7 +854,7 @@ function orbitComparison(row: Row, root: string) {
     ${views.map((view, i) => `<div data-panel="${i}" ${i ? "hidden" : ""}><div class="grid measures">${view.content}</div>${view.note ? `<p>${escape(view.note)}</p>` : ""}</div>`).join("")}
     ${replayLinks.length ? `<p>Replica replays · viewport differences &nbsp; ${replayLinks.join(" &nbsp; · &nbsp; ")}</p>` : ""}
     ${reopened ? lateNote : ""}
-    ${[...row.evidence, ...row.gaps].some((line) => /no model requests|no live model calls/i.test(line)) ? "<p>Provider activity was simulated. No live model calls.</p>" : ""}</section>`;
+    ${[...row.evidence, ...row.gaps].some((line) => /no (live )?model (requests|calls)/i.test(line)) ? "<p>Provider activity was simulated. No live model calls.</p>" : ""}</section>`;
 }
 function checks(root: string) {
   const log = logText(root, "verify.log");
@@ -721,7 +883,12 @@ function checks(root: string) {
           entry.isDirectory() &&
           (existsSync(join(root, entry.name, "run.log")) ||
             existsSync(
-              join(root, entry.name === "native-question" ? "webview-input.log" : entry.name + ".log"),
+              join(
+                root,
+                entry.name === "native-question" && existsSync(join(root, "webview-input.log"))
+                  ? "webview-input.log"
+                  : entry.name + ".log",
+              ),
             )),
       ).length
     : 0;
@@ -800,6 +967,9 @@ function combinedReview(row: Row) {
     groupFind.includes("Split searches independent") &&
     row.evidence.some((line) => line.includes("61265f4") && line.includes("Ctrl+F"));
   const gaps = row.gaps.filter((gap) => !/\b(judges|verdicts|reviews of)\b/i.test(gap));
+  const followup = manager?.gaps.find(
+    (gap) => gap.includes("scroll reset in compact Git previews") && !row.gaps.includes(gap),
+  );
   return `<section><header><h3>${title(row)} · ${escape(row.commit.slice(0, 7))}</h3><span class="done">${tests}</span></header>
     <p>${escape(summary)}</p>
     ${reopenNote}
@@ -819,6 +989,7 @@ function combinedReview(row: Row) {
     ${gallery(row)}
     <small>${threadCopy ? "Full selection · " : ""}${counts}${scenarioCount ? " · " + scenarioCount + " scenario logs" : ""}</small>
     ${orbitComparison(row, root)}
+    ${followup ? `<details><summary>Separate follow-up · compact Git previews</summary><p>${escape(followup)}</p></details>` : ""}
     ${
       gaps.length
         ? `<section>${gitPaired ? "<p>Git diff · Both engines show a bottom toolbar where W Code opens an editor tab.</p>" : ""}
@@ -859,6 +1030,7 @@ i{height:6px;flex:1;background:currentColor;border-radius:4px}
 .comparison{margin-top:8px}.comparison button{display:grid;align-items:center;gap:12px;grid-template-columns:125px 1fr 48px;text-align:left;background:none;color:inherit;width:100%;height:28px;padding:0 6px;border:none;border-radius:var(--radius);cursor:pointer;font:inherit}
 .comparison button:hover,.comparison button[aria-pressed=true]{background:var(--secondary)}.comparison b{text-align:right;font-variant-numeric:tabular-nums}.track{background:var(--border);border-radius:4px}.track i{display:block;color:var(--info)}
 .measures{row-gap:8px}.comparison h4{margin:0 0 6px;font-weight:600}
+.ranges table{width:100%}.ranges td+td{padding-left:8px}
 .readings.hovers button,.readings.hovers>div{grid-template-columns:minmax(0,2.4fr) repeat(2,minmax(0,1fr))}
 .scores{border-collapse:collapse;font:12px/1.5 var(--font-sans);font-variant-numeric:tabular-nums}.scores :is(th,td){text-align:right;padding:2px;border-bottom:1px solid var(--border)}.scores :is(td,th):first-child{text-align:left}
 .views{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0 4px}
