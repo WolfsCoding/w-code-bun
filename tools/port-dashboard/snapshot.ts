@@ -248,6 +248,7 @@ function gallery(row: Row) {
     .filter((scene) => scene.referenceIndex >= 0)
     .map((scene) => [scene.index, scene.referenceIndex]);
   const initial =
+    scenes.find((s) => s.region === "scored")?.index ??
     scenes.find((s) => s.region === "status")?.index ??
     scenes.find((s) => s.region === "selection" && s.referenceIndex >= 0)?.index ??
     scenes.find((s) => s.log === "chat-demo-question-radio-focus")?.index ??
@@ -310,6 +311,7 @@ function gallery(row: Row) {
       compare.textContent=replay?(replay[2]?"Show replay":"Show original replica"):(back[2]?"Back to original":"Back to replay");
     }
     returning=-1;
+    document.querySelectorAll("[data-score]").forEach(s=>s.hidden=Number(s.dataset.score)!==(live?target:current));
     document.querySelectorAll("[data-slide]").forEach(b=>{
       const active=Number(b.dataset.slide)===(live?target:current) &&
         (!b.hasAttribute("data-ref") || Number(b.dataset.ref)===(live?current:target));
@@ -328,7 +330,12 @@ function gallery(row: Row) {
   };
   document.addEventListener("click",event=>{
     const view=event.target.closest("[data-view]");
-    if(view) panel(view.dataset.view);
+    if(view){
+      panel(view.dataset.view);
+      const activeScore=document.querySelector("[data-score]:not([hidden])");
+      const next=activeScore && document.querySelector('[data-panel]:not([hidden]) [data-engine="'+activeScore.dataset.engine+'"]');
+      if(next && !next.querySelector('[aria-pressed="true"]')) show(Number(next.querySelector("[data-slide]").dataset.slide));
+    }
     const button=event.target.closest("[data-slide]");
     if(button) show(Number(button.dataset.slide),Number(button.dataset.ref ?? -1));
   });
@@ -744,8 +751,116 @@ function reloadViews(
     },
   ];
 }
+type View = { name: string; content: string; note: string };
+function viewTabs(views: View[]) {
+  return `<div class="views">${views.map((view, i) => `<button data-view="${i}" aria-pressed="${i === 0}">${escape(view.name)}</button>`).join("")}</div>
+    ${views.map((view, i) => `<div data-panel="${i}" ${i ? "hidden" : ""}><div class="grid measures">${view.content}</div>${view.note ? `<p>${escape(view.note)}</p>` : ""}</div>`).join("")}`;
+}
+
+// These score logs end in machine-readable JSON. The shared viewport excludes
+// the last column of wider captures and never scales the reference.
+function scoredViews(root: string, scenes: ReturnType<typeof selectedScenes>) {
+  type Score = { name: string; changed: number; percent: string };
+  const json = (file: string) => JSON.parse(logText(root, file));
+  const rows = scenes.map((scene) => {
+    const raw = logText(root, scene.log + ".log")
+      .trim()
+      .split("\n")
+      .at(-1)!;
+    const scores: Score[] = JSON.parse(raw);
+    const score = (name: string) => {
+      const s = scores.find((s) => s.name === name);
+      if (
+        !s ||
+        !Number.isInteger(s.changed) ||
+        s.changed < 0 ||
+        !/^\d+\.\d\d$/.test(s.percent) ||
+        Number(s.percent) > 100
+      )
+        throw Error("Invalid " + name + " score in " + scene.log);
+      return s;
+    };
+    return { ...scene, score };
+  });
+  if (rows.length !== mapped.length) throw Error("Missing regional scores");
+  const regions = {
+    editor: "Editor",
+    code: "Code",
+    footer: "Footer",
+    promptArea: "Prompt",
+    viewport: "Viewport",
+  };
+  const inspector = rows
+    .map((r) => {
+      const cells = Object.entries(regions)
+        .map(([key, title]) => {
+          const s = r.score(key);
+          const value =
+            key === "promptArea" && !r.promptOpen
+              ? "<b>—</b><small>Closed</small>"
+              : `<b>${s.percent}%</b><small>${s.changed.toLocaleString("en-US")} px</small>`;
+          return `<div data-region="${key}">${title}${value}</div>`;
+        })
+        .join("");
+      const engine = r.engine === "native" ? "WebView2" : "Chromium";
+      return `<div class="regions" data-engine="${r.engine}" data-score="${r.index}" hidden><small>${engine} · ${escape(r.label)}</small>${cells}</div>`;
+    })
+    .join("");
+  const span = (subset: typeof rows, region = "editor") => {
+    const rates = subset.map((s) => Number(s.score(region).percent));
+    return Math.min(...rates).toFixed(2) + "–" + Math.max(...rates).toFixed(2) + "%";
+  };
+  const inputs = ["input", "input/lines"].map(
+    (path) => json(path + "/comparison.json") as { failed: string[]; baselineMismatch: string[] }[],
+  );
+  const edits = inputs.flat();
+  const summary = json("summary.json").engines;
+  const git = json("comparison.json");
+  const notes: Record<string, string> = {
+    "Split edits": `${edits.filter((r) => !r.failed.length).length}/${edits.length} edit cases matched through Undo and Redo. The baseline differed in ${edits.filter((r) => r.baselineMismatch.length).length} cases. Paste used simulated input in the replica.`,
+    Source: `The selection kept seven characters across four states per engine. Line 120 stayed at y 432 after Enter. Its marker was ${summary.chromium.source[0][2]} px wide in Chromium, ${summary.native.source[0][2]} in WebView2 and ${summary.native.source[0][3]} in W Code.`,
+    "Git hints": `${summary.chromium.matchedHints + summary.native.matchedHints} hint and focus cases matched. Invalid input kept the prompt open. Character offsets use model positions and hints show visible columns.`,
+    "Git stacked":
+      "The prompt is open in the first three frames. The last shows the accepted destination.",
+    "Git split":
+      "Escape restored both scroll axes in the separate unwrapped split check. The accepted 45#5 frame shows the destination after Enter.",
+  };
+  const views: View[] = Array.from(new Set(rows.map((r) => r.group!)), (name) => {
+    const group = rows.filter((r) => r.group === name);
+    const middle = group.some((r) => r.promptOpen) ? "promptArea" : "code";
+    const content = ["chromium", "native"]
+      .map((engine) => {
+        const buttons = group
+          .filter((r) => r.engine === engine)
+          .map((r) => {
+            const extra = middle === "promptArea" && !r.promptOpen ? "—" : r.score(middle).percent + "%";
+            return `<button data-slide="${r.index}"><span>${escape(r.title)}</span><strong>${r.score("editor").percent}%</strong><span>${extra}</span><b>${r.score("viewport").percent}%</b></button>`;
+          })
+          .join("");
+        return `<div data-engine="${engine}"><h4>${engine === "native" ? "WebView2" : "Chromium"}</h4><div class="comparison readings"><div><span>Scene</span><span>Editor</span><span>${regions[middle]}</span><span>Viewport</span></div>${buttons}</div></div>`;
+      })
+      .join("");
+    return { name, content, note: `Editor differences · ${span(group)}. ${notes[name]}` };
+  });
+  const prompts = rows.filter((r) => r.promptOpen);
+  const gitRows = rows.filter((r) => r.group?.startsWith("Git"));
+  views.push({
+    name: "Checks",
+    content: `<div><h4>Split editor</h4><p>${inputs[0].length} input and indentation cases · ${inputs[1].length} line commands</p><p>Both directions, text, endpoints, Undo and Redo</p></div>
+    <div><h4>Git navigation</h4><p>${git.results.length} matching positions · ${git.colors.length} matching color samples · 24 stable Enter transitions</p><p>${gitRows.length} Git pairs · ${span(gitRows)} editor differences</p><p>${prompts.length} open prompts across Git and source · ${span(prompts, "promptArea")} differing pixels</p></div>`,
+    note: "Earlier build 5c174c2 only · 236/260 working-file caret Y coordinates matched. The gutter checks on fcce947 also predate this batch.",
+  });
+  return `<section><h3>Differences from live W Code</h3>${inspector}
+    <p>${rows.length} pairs · 1549 × 824 common viewport · RGB channel difference over 12. Prompt scores cover open prompts only.</p>
+    ${viewTabs(views)}<details><summary>Measured regions</summary><p>Top-left origin in pixels · Editor 660 × 709 at (331, 86) · Code 585 × 510 at (396, 180) · Footer 1549 × 29 at (0, 795) · Prompt 602 × 130 at (474, 44). The viewport starts at (0, 0). Wider images are cropped on the right.</p></details></section>`;
+}
 function orbitComparison(row: Row, root: string) {
   const scenes = selectedScenes(row).filter((scene) => scene.referenceIndex >= 0);
+  if (scenes.some((s) => s.region === "scored"))
+    return scoredViews(
+      root,
+      scenes.filter((s) => s.region === "scored"),
+    );
   const hoverRows: string[] = [];
   const measures = scenes.flatMap((scene) => {
     if (!scene.log || (mapped.length && !mapped.some((pair) => pair.log === scene.log))) return [];
@@ -1139,8 +1254,7 @@ function orbitComparison(row: Row, root: string) {
   ].filter((view) => view.content);
   return `<section><h3>Comparisons with live W Code</h3>
     <p>Choose a scene to inspect the captures.${threshold ? " A pixel counts when any RGB channel differs by more than " + threshold + "." : ""}</p>
-    <div class="views">${views.map((view, i) => `<button data-view="${i}" aria-pressed="${i === 0}">${escape(view.name)}</button>`).join("")}</div>
-    ${views.map((view, i) => `<div data-panel="${i}" ${i ? "hidden" : ""}><div class="grid measures">${view.content}</div>${view.note ? `<p>${escape(view.note)}</p>` : ""}</div>`).join("")}
+    ${viewTabs(views)}
     ${replayLinks.length ? `<p>Replica replays · ${replays.some((p) => p.log.startsWith("chat-demo-success-")) ? "same transcript" : "viewport differences"} &nbsp; ${replayLinks.join(" &nbsp; · &nbsp; ")}</p>` : ""}
     ${replays.some((p) => p.log === "chat-demo-success-output") ? `<div class="examples">${links(["chat-demo/success-output-focus.png"], true)}<p>After the journal restarted, the keyboard reopened the recorded output before the next turn.</p></div>` : ""}
     ${reopened ? lateNote : ""}
@@ -1321,6 +1435,10 @@ i{height:6px;flex:1;background:currentColor;border-radius:4px}
 .comparison{margin-top:8px}.comparison button{display:grid;align-items:center;gap:12px;grid-template-columns:125px 1fr 48px;text-align:left;background:none;color:inherit;width:100%;height:28px;padding:0 6px;border:none;border-radius:var(--radius);cursor:pointer;font:inherit}
 .comparison button:hover,.comparison button[aria-pressed=true]{background:var(--secondary)}.comparison b{text-align:right;font-variant-numeric:tabular-nums}.track{background:var(--border);border-radius:4px}.track i{display:block;color:var(--info)}
 .measures{row-gap:8px}.comparison h4{margin:0 0 6px;font-weight:600}
+.regions:not([hidden]){display:grid;grid-template-columns:repeat(5,minmax(0,1fr));font-size:12px;margin:8px 0;font-variant-numeric:tabular-nums}
+.regions>small{grid-column:1/-1;margin-bottom:6px}
+.regions b,.regions small{display:block}.regions b{font-size:16px}.regions small{font-size:11px}
+@media(max-width:400px){.regions:not([hidden]){grid-template-columns:repeat(3,minmax(0,1fr));row-gap:6px}}
 .ranges table{width:100%}.ranges td+td{padding-left:8px}
 .readings.hovers button,.readings.hovers>div{grid-template-columns:minmax(0,2.4fr) repeat(2,minmax(0,1fr))}
 .scores{border-collapse:collapse;font:12px/1.5 var(--font-sans);font-variant-numeric:tabular-nums}.scores :is(th,td){text-align:right;padding:2px;border-bottom:1px solid var(--border)}.scores :is(td,th):first-child{text-align:left}

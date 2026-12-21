@@ -9,7 +9,16 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
-import { comparisons, gotoSource, gotoContext, referencePath, sceneLabel } from "./scenes";
+import {
+  comparisons,
+  gotoSource,
+  gotoContext,
+  referencePath,
+  sceneLabel,
+  hintSource,
+  sourcePreview,
+  gitPreview,
+} from "./scenes";
 import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
@@ -21,6 +30,155 @@ const draft = Bun.argv.includes("--draft");
 function log(file: string) {
   const bytes = readFileSync(file);
   return bytes.toString(bytes[0] === 255 ? "utf16le" : "utf8").replace(/^\uFEFF/, "");
+}
+function verifyInputAndNavigation(root: string) {
+  const json = (path: string) => JSON.parse(log(join(root, path + ".json")));
+  const reference = (path: string) => JSON.parse(log(join(port, "shots", path + ".json")));
+  const engines = ["chromium", "native"];
+  let baseline = 0,
+    transitions = 0;
+  for (const suite of ["input", "input/lines"]) {
+    const records = json(suite + "/comparison");
+    const source = "editor/split-" + suite + "/";
+    const ref = reference(source + "reference/measurements");
+    assert.equal(records.length, suite === "input" ? 48 : 30);
+    assert.equal(ref.length * 2, records.length);
+    for (const engine of engines) {
+      const current = json(suite + "/" + engine + "/measurements");
+      const old = reference(
+        source + (engine === "native" ? "before-native" : "before") + "/measurements",
+      );
+      assert.equal(current.length, ref.length);
+      for (const expected of ref) {
+        const named = (row: { name: string }) => row.name === expected.name;
+        const actual = current.find(named),
+          before = old.find(named);
+        const record = records.find(
+          (r: { platform: string; name: string }) => r.platform === engine && named(r),
+        );
+        const mismatches = ["initial", "changed", "undo", "redo"].filter(
+          (phase) => JSON.stringify(before[phase]) !== JSON.stringify(expected[phase]),
+        );
+        assert.deepEqual(actual, expected);
+        assert.deepEqual(record.failed, []);
+        assert.deepEqual(record.baselineMismatch, mismatches);
+        assert.deepEqual(
+          [record.actual, record.expected, record.old],
+          [actual.changed, expected.changed, before.changed],
+        );
+        if (mismatches.length) baseline++;
+      }
+    }
+  }
+  assert.equal(baseline, 74);
+  const summary = json("summary").engines;
+  const hints = reference(hintSource + "answers");
+  const { results, colors } = json("comparison");
+  const ink = json("ink");
+  assert.equal(results.length, 56);
+  assert.equal(colors.length, 140);
+  for (const engine of engines) {
+    const entries = json("replica-" + engine + "/results");
+    assert.equal(entries.length, 8);
+    assert.equal(summary[engine].matchedHints, entries.length);
+    for (const entry of entries) {
+      const ref = hints.find((h: { name: string }) => h.name === entry.name);
+      assert.deepEqual(
+        [entry.value, entry.text, entry.retained],
+        [ref.value, ref.label.split("\n")[1], ref.retained],
+      );
+      const { line, column } = ref.caret;
+      assert(entry.status.split("\n").includes(line + ":" + (column === 2 ? 5 : column)));
+    }
+    const states = json("source-final-" + engine + "/source");
+    assert.equal(states.length, 4);
+    for (const [i, state] of states.entries()) {
+      assert.deepEqual(state.selection.slice(0, 2), [158, 165]);
+      if (state.name === "empty") {
+        assert.equal(state.rect, null);
+        assert.deepEqual(summary[engine].source[i], ["empty", null, null, null]);
+        continue;
+      }
+      const ref = reference(sourcePreview + (state.name === "accepted" ? "line" : state.name)).find(
+        (r: { cls: string }) => r.cls.includes("rangeHighlight"),
+      );
+      assert.deepEqual(
+        [state.rect.x, state.rect.y, state.rect.height, state.bg],
+        [ref.x, ref.y, ref.h, ref.background],
+      );
+      assert.deepEqual(summary[engine].source[i], [state.name, state.rect.y, state.rect.width, ref.w]);
+    }
+    for (const [layout, path] of Object.entries(gitPreview)) {
+      const key = engine + "-" + layout,
+        folder = "verified-" + key;
+      const observed = json(folder + "/measurements");
+      const answers = reference(path + "answers");
+      assert.equal(answers.length, 14);
+      for (const ref of answers) {
+        const named = (r: { name: string }) => r.name === ref.name;
+        const a = observed.find(named);
+        const pair = results.find((r: { key: string; name: string }) => r.key === key && named(r));
+        const prompt = ref.name.endsWith("-prompt");
+        const y =
+          ref.highlights.find((r: { cls: string }) => r.cls.includes("rangeHighlight"))?.rect.y ??
+          ref.caret.y;
+        assert.deepEqual(
+          [a.scroll, prompt ? a.y : a.caret, a.selected, a.focused],
+          [ref.scroll, y, prompt, !prompt],
+        );
+        assert.deepEqual(
+          [pair.scroll, pair.expected, pair.y, pair.expectedY],
+          [ref.scroll, ref.scroll, y, y],
+        );
+        if (!prompt && ref.name !== "cancel") {
+          const frames = json(folder + "/" + ref.name + "-frames");
+          assert.equal(observed.find((r: { name: string }) => r.name === ref.name + "-prompt").y, a.y);
+          assert(frames.length > 1);
+          for (const frame of frames) assert.deepEqual(frame, [a.y, a.scroll]);
+          transitions++;
+        }
+      }
+      const samples = ink.filter((s: { run: string }) => s.run === path.split("/").at(-2));
+      assert.equal(samples.length, 7);
+      for (const sample of samples) {
+        const actual = ink.find(
+          (s: { run: string; name: string }) => s.run === folder && s.name === sample.name,
+        );
+        for (const field of ["bg", "top", "gutter", "word", "original"]) {
+          const c = colors.find(
+            (v: { key: string; name: string; field: string }) =>
+              v.key === key && v.name === sample.name && v.field === field,
+          );
+          assert.deepEqual(
+            [c.expected, c.actual, actual[field]],
+            [sample[field], sample[field], sample[field]],
+          );
+        }
+      }
+    }
+    const pan = json("final-pan-" + engine + "-split/measurements");
+    const state = (name: string) => pan.find((r: { name: string }) => r.name === name);
+    assert(state("cancel-prompt").pan > 0);
+    assert.deepEqual(
+      [state("cancel").pan, state("cancel").scroll],
+      [state("fresh").pan, state("fresh").scroll],
+    );
+  }
+  assert.equal(transitions, 24);
+  const earlier: { after: number; expectedY: number; visible: boolean }[] = reference(
+    "manager/031c9c8-follow-up/location/vertical",
+  );
+  assert.deepEqual(
+    [
+      earlier.length,
+      earlier.filter((r) => r.after === r.expectedY).length,
+      earlier.filter((r) => r.visible).length,
+    ],
+    [260, 236, 260],
+  );
+  console.log(
+    "Matched 78 edits, 16 hints, 8 source states, 56 Git positions, 140 colors and 24 stable Enter transitions.",
+  );
 }
 function verifySelections(root: string, suite: string, expectedCount: number) {
   const json = (path: string) => JSON.parse(log(join(root, path)));
@@ -721,6 +879,9 @@ try {
         assert.equal(l.group, "Integrated replica " + report.commit.slice(0, 7));
         const relative = file.slice(root.length + 1).replaceAll("\\", "/");
         if (
+          /^(?:source-final|replica|verified)-native(?:-|\/)|^input\/(?:lines\/)?native\//.test(
+            relative,
+          ) ||
           /^(?:desktop|composer|explorer|extensions)\.png$|^native(?:-[^/]+)?\/|^(?:editor-moves|reload-reopen|reload-moves|edits(?:\/edges)?)\/native\/|^(?:gutter|fixed)-native-|^scroll-(?:staged|large)-native\//.test(
             relative,
           )
@@ -738,6 +899,8 @@ try {
         .join(" ")
         .match(/(\d+) (?:native|WebView2), (\d+) Chromium and (\d+) (?:W Code )?reference(?:s| images)/);
       if (split) assert.deepEqual([native, chromium, references], split.slice(1).map(Number));
+      if (report.commit === "e9868db")
+        assert.deepEqual([indexed.size, native, chromium, references], [200, 21, 21, 21]);
       console.log(
         `Matched ${indexed.size} PNGs, checksums and timestamps. ${expected.length} selections include ${native} native, ${chromium} Chromium and ${references} references.`,
       );
@@ -812,6 +975,30 @@ try {
   let paired = 0,
     measured = 0;
   const root = join(port, "shots", "manager", manager.commit);
+  if (existsSync(join(root, "input/lines/comparison.json"))) {
+    verifyInputAndNavigation(root);
+    const text = await page.locator("body").textContent();
+    for (const phrase of [
+      "289 tests passed",
+      "2,727 assertions",
+      "0.74–3.61%",
+      "7.90–9.38%",
+      "24 Git pairs · 1.52–3.01%",
+      "24 open prompts across Git and source · 5.99–7.60%",
+      "Earlier build 5c174c2 only · 236/260",
+      "031c9c8 · pass with gaps · 7 gaps",
+      "031c9c8 · pass with gaps · 13 gaps",
+    ])
+      assert(text?.toLowerCase().includes(phrase.toLowerCase()), phrase);
+    assert.equal(await page.locator("[data-score]").count(), 42);
+    await page.selectOption("#index", "1");
+    for (const view of ["Source", "Git split", "Git stacked", "Git hints", "Split edits"]) {
+      await page.getByRole("button", { name: view, exact: true }).click();
+      const current = page.locator("[data-score]:visible");
+      assert.equal(await current.getAttribute("data-engine"), "native");
+      assert((await current.innerText()).includes("WebView2 · " + view));
+    }
+  }
   const destinations: Destination[] = existsSync(join(root, "goto.json"))
     ? JSON.parse(log(join(root, "goto.json")))
     : [];
@@ -1038,7 +1225,13 @@ try {
       assert.equal(mapping.log, scene.log + ".log");
     }
     if (i < 0 || j < 0) continue;
-    if (mapping) assert.deepEqual(dimensions[i], dimensions[j], scene.file);
+    if (scene.region === "scored") {
+      assert.deepEqual(dimensions[i], [1550, 824]);
+      assert.deepEqual(dimensions[j], [
+        scene.group === "Source" || scene.group === "Split edits" ? 1550 : 1549,
+        824,
+      ]);
+    } else if (mapping) assert.deepEqual(dimensions[i], dimensions[j], scene.file);
     await page.selectOption("#index", String(i));
     const selector =
       `.comparison [data-slide="${i}"]` +
@@ -1054,6 +1247,8 @@ try {
     await page.click("#compare");
     assert.equal(await active.getAttribute("src"), captures[j]);
     assert.equal(await active.getAttribute("alt"), "Live W Code · " + scene.referenceLabel);
+    if (scene.region === "scored")
+      assert.equal(await page.locator("[data-score]:visible").getAttribute("data-score"), String(i));
     await page.click("#compare");
     assert.equal(await active.getAttribute("src"), captures[i]);
     paired++;
@@ -1136,6 +1331,81 @@ try {
     await bar.click();
     assert.equal(await active.getAttribute("src"), captures[i]);
     assert.equal(await bar.locator("span").first().innerText(), scene.title);
+    if (scene.region === "scored") {
+      assert(mapping);
+      const scores = JSON.parse(log(logFile).trim().split("\n").at(-1)!);
+      // Recount from the unscaled PNGs, independent of the console table and JSON.
+      const pixels = await page.evaluate(
+        async (urls) => {
+          const [left, right] = await Promise.all(
+            urls.map(async (src) => {
+              const img = new Image();
+              img.src = src;
+              await img.decode();
+              const ctx = new OffscreenCanvas(1549, 824).getContext("2d")!;
+              ctx.drawImage(img, 0, 0);
+              return ctx.getImageData(0, 0, 1549, 824).data;
+            }),
+          );
+          const bounds: Record<string, number[]> = {
+            viewport: [0, 0, 1549, 824],
+            editor: [331, 86, 660, 709],
+            footer: [0, 795, 1549, 29],
+            promptArea: [474, 44, 602, 130],
+            code: [396, 180, 585, 510],
+          };
+          return Object.entries(bounds).map(([name, [x, y, w, h]]) => {
+            let changed = 0;
+            for (let row = y; row < y + h; row++)
+              for (let col = x; col < x + w; col++) {
+                const p = (row * 1549 + col) * 4;
+                if (
+                  Math.max(
+                    Math.abs(left[p] - right[p]),
+                    Math.abs(left[p + 1] - right[p + 1]),
+                    Math.abs(left[p + 2] - right[p + 2]),
+                  ) > 12
+                )
+                  changed++;
+              }
+            return { name, changed, percent: ((100 * changed) / (w * h)).toFixed(2) };
+          });
+        },
+        [join(root, scene.file), mapping.other].map(
+          (path) => "data:image/png;base64," + readFileSync(path).toString("base64"),
+        ),
+      );
+      assert.deepEqual(scores, pixels, scene.file);
+      const panel = page.locator(`[data-score="${i}"]:visible`);
+      assert.equal(await panel.getAttribute("data-engine"), scene.engine!);
+      const open = /^(source-final-|replica-)|-prompt\.png$/.test(scene.file);
+      assert.equal(scene.promptOpen, open);
+      const values = await panel
+        .locator("[data-region]")
+        .evaluateAll((nodes) =>
+          Object.fromEntries(
+            nodes.map((el) => [
+              el.getAttribute("data-region"),
+              [el.querySelector("b")?.textContent, el.querySelector("small")?.textContent],
+            ]),
+          ),
+        );
+      for (const s of pixels)
+        assert.deepEqual(
+          values[s.name],
+          s.name === "promptArea" && !open
+            ? ["—", "Closed"]
+            : [s.percent + "%", s.changed.toLocaleString("en-US") + " px"],
+        );
+      assert.equal(await bar.locator("strong").innerText(), values.editor[0]);
+      assert.equal(
+        await bar.locator("span").last().innerText(),
+        values[scene.group === "Split edits" ? "code" : "promptArea"][0],
+      );
+      assert.equal(await bar.locator("b").innerText(), values.viewport[0]);
+      measured++;
+      continue;
+    }
     if (scene.region === "hover") {
       assert.equal(await bar.locator("strong").innerText(), region("approve")[2] + " px");
       assert.equal(await bar.locator("b").innerText(), region("decline")[2] + " px");
@@ -1239,6 +1509,10 @@ try {
   const replays = pairs.filter((p) => p.kind === "replay");
   if (pairs.length) {
     assert.equal(measured + replays.length, pairs.length);
+    if (await page.locator("[data-score]").count())
+      console.log(
+        `Recomputed ${measured * 5} regional scores from the PNGs at the 1549 × 824 common viewport.`,
+      );
     assert.equal(await page.locator("p button.jump").count(), replays.length);
   }
   for (const suffix of [

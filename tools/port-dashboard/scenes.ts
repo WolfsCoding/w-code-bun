@@ -7,6 +7,7 @@ type Comparison = {
   reference: string;
   referenceLabel: string;
   region?:
+    | "scored"
     | "activity"
     | "transcript"
     | "editor"
@@ -22,6 +23,9 @@ type Comparison = {
     | "prompt"
     | "selection";
   source?: string;
+  group?: string;
+  engine?: string;
+  promptOpen?: boolean;
   widget?: "find" | "replace";
 };
 export function referencePath(scene: Comparison) {
@@ -53,7 +57,79 @@ const positionScenes = [
   ["new", "Switch file"],
   ["close", "Return to source"],
 ];
+const locationSource = "manager/031c9c8-follow-up/location/";
+export const hintSource = locationSource + "reference-working-stacked-1797866324002/";
+export const sourcePreview = locationSource + "source-working-stacked-1797866624808/";
+export const gitPreview = {
+  stacked: "changes/goto-preview-a0e4005/reference-stacked-stacked-1797866518658/",
+  split: "changes/goto-preview-a0e4005/reference-split-split-1797866518655/",
+};
+function scored(
+  group: string,
+  folder: string,
+  source: string,
+  titles: Record<string, string>,
+  prompt = false,
+) {
+  return Object.entries(titles).flatMap(([name, title]) =>
+    ["chromium", "native"].map((engine): Comparison => {
+      const stem = folder.replace("{engine}", engine) + "/" + name;
+      const label = group + " · " + title;
+      return {
+        region: "scored",
+        group,
+        engine,
+        title,
+        label,
+        referenceLabel: label,
+        source,
+        reference: name + ".png",
+        file: stem + ".png",
+        log: stem.replaceAll("/", "-"),
+        promptOpen: prompt || name.endsWith("-prompt"),
+      };
+    }),
+  );
+}
 export const comparisons: Comparison[] = [
+  ...scored("Split edits", "input/{engine}", "editor/split-input/reference/", {
+    "enter-forward": "Enter forward",
+    "enter-backward": "Enter backward",
+    "backspace-caret": "Backspace · caret",
+    "paste-forward": "Paste forward",
+    "indent-backward": "Indent backward",
+  }),
+  ...scored("Split edits", "input/lines/{engine}", "editor/split-input/lines/reference/", {
+    "move-down-forward": "Move down forward",
+    "delete-line-backward": "Delete line backward",
+  }),
+  ...scored(
+    "Source",
+    "source-final-{engine}",
+    sourcePreview,
+    { line: "Preview 120#3", origin: "Preview 7#5" },
+    true,
+  ),
+  ...scored(
+    "Git hints",
+    "replica-{engine}",
+    hintSource,
+    {
+      invalid: "Invalid · abc",
+      range: "Range · 45:",
+      inside: "Inside tab · 45#3",
+      offset: "Offset · :1181",
+    },
+    true,
+  ),
+  ...Object.entries(gitPreview).flatMap(([mode, source]) =>
+    scored(mode === "split" ? "Git split" : "Git stacked", "verified-{engine}-" + mode, source, {
+      "visible-prompt": "Visible · 45#5",
+      "near-prompt": "Nearby · 52:4",
+      "wrap-prompt": "Wrapped · 49:100",
+      hash: "Accepted · 45#5",
+    }),
+  ),
   ...["chromium", "native"].flatMap((engine) =>
     [
       ["thread-forward", "Thread switch"],
@@ -627,7 +703,9 @@ const commandReplay: Record<string, string> = {
   "chat-demo/success-output-focus.png": "Command output · keyboard focus",
 };
 export function sceneLabel(file: string, revision?: string) {
+  const scene = comparisons.find((s) => s.file === file);
   const native =
+    scene?.engine === "native" ||
     /^(?:desktop|composer|extensions|explorer)\.png$|^native(?:-[^/]+)?\/|^(?:editor-moves|reload-\w+|edits(?:\/edges)?)\/native\/|^(?:gutter|fixed)-native-|^scroll-\w+-native\//.test(
       file,
     );
@@ -661,7 +739,7 @@ export function sceneLabel(file: string, revision?: string) {
   const split = file.match(/^(?:native|chromium)-split-(3|4)\/line-(\d+)\.png$/);
   const title =
     (revision === "031c9c8" && commandReplay[file]) ||
-    comparisons.find((scene) => scene.file === file)?.label ||
+    scene?.label ||
     (git &&
       gotoLabels[git[2]] &&
       "Git · " + (git[2] === "dirty" ? git[1].toUpperCase() + " · " : "") + gotoLabels[git[2]]) ||
