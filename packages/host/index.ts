@@ -1,3 +1,5 @@
+import { discoverModels } from "../agents/catalog";
+import { createReplies } from "./agentReplies";
 import { Database } from "bun:sqlite";
 import { createConnect, type WindowDirectory } from "../connect";
 import { realpathSync, statSync } from "node:fs";
@@ -52,6 +54,7 @@ export function startHost(options: HostOptions) {
   const load = db.query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?");
   const save = db.query("INSERT OR REPLACE INTO projects VALUES (?,?)");
   const journal = history(db, stateKey, workspace);
+  const replies = new Map<string, ReturnType<typeof createReplies>>();
   const jobs = new Map<string, AbortController>();
   const connections =
     options.connect &&
@@ -60,6 +63,7 @@ export function startHost(options: HostOptions) {
       activity: () => jobs.size,
     });
   const token = crypto.randomUUID();
+  const catalog = new Map<string, ReturnType<typeof discoverModels>>();
   const terminals = terminalServer(root, token);
   const methods: {
     [M in keyof Methods]: (...args: Parameters<Methods[M]>) => Promise<ReturnType<Methods[M]>>;
@@ -71,6 +75,15 @@ export function startHost(options: HostOptions) {
     },
     async preferences(...args) {
       return args.length ? preferences.update(...args) : preferences.read();
+    },
+    async models(provider) {
+      if (options.run || !["codex", "claude"].includes(provider)) return [];
+      if (!catalog.has(provider))
+        catalog.set(
+          provider,
+          discoverModels(provider).catch(() => []),
+        );
+      return catalog.get(provider)!;
     },
     async init() {
       return {
@@ -130,6 +143,9 @@ export function startHost(options: HostOptions) {
     },
     diff: (p, scope, from) => workspace.diff(p, scope, from),
     gitAction: (action) => workspace.gitAction(action),
+    async respond(id, requestId, reply) {
+      return replies.get(id)?.respond(requestId, reply) ?? false;
+    },
     async cancel(id) {
       const job = jobs.get(id);
       job?.abort();
@@ -159,6 +175,9 @@ export function startHost(options: HostOptions) {
         const send = (event: WireEvent) => {
           if (!closed) controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
         };
+        const emit = (event: WireEvent) => { turn.append(event);send(event); };
+        const channel=createReplies(job.signal,emit);
+        replies.set(id,channel);
         const capture = () => snapshot(root, workspace, job.signal).catch(() => null);
         async function execute() {
           const before = access === "workspace-write" ? await capture() : null;
@@ -167,7 +186,7 @@ export function startHost(options: HostOptions) {
             job.signal.throwIfAborted();
             await (options.run ?? runAgent)(
               {
-                cwd: root,
+                cwd: root, ask: channel.ask, images:body.images,
                 provider,
                 prompt,
                 access,
@@ -176,15 +195,13 @@ export function startHost(options: HostOptions) {
                 sessionId,
                 signal: job.signal,
               },
-              (event) => {
-                turn.append(event);
-                send(event);
-              },
+              emit,
             );
           } catch (e) {
             result = { type: "error", value: e instanceof Error ? e.message : String(e) };
           }
-          const after = before && !job.signal.aborted ? await capture() : null;
+          channel.close();
+          const after = before ? await snapshot(root, workspace, AbortSignal.timeout(4500)).catch(()=>null) : null;
           const review =
             before && after
               ? changes(before, after)
@@ -207,6 +224,8 @@ export function startHost(options: HostOptions) {
         void execute()
           .catch((e) => send({ type: "error", value: String(e) }))
           .finally(() => {
+            channel.close();
+            replies.delete(id);
             jobs.delete(id);
             if (!closed) controller.close();
           });

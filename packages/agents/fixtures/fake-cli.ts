@@ -1,8 +1,53 @@
 // Fake codex/claude: echoes argv + stdin as provider-shaped JSONL. Mode is the second argv.
 const [provider, mode, ...args] = process.argv.slice(2);
-const prompt = await new Response(Bun.stdin.stream()).text();
+const interactive = args.includes("--input-format");
+const lines = console[Symbol.asyncIterator]();
+const prompt = interactive
+  ? JSON.parse((await lines.next()).value).message.content.at(-1).text
+  : await new Response(Bun.stdin.stream()).text();
 const out = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`);
 
+if (mode === "requests") {
+  const input = { file_path: "src/search.ts", old_string: "left", new_string: "right" };
+  out({
+    type: "assistant",
+    message: { content: [{ type: "tool_use", id: "edit", name: "Edit", input }] },
+  });
+  out({
+    type: "control_request",
+    request_id: "edit-1",
+    request: { subtype: "can_use_tool", tool_name: "Edit", input },
+  });
+  const response = JSON.parse((await lines.next()).value).response;
+  if (response.request_id !== "edit-1") throw Error("Wrong request id");
+  const denied = response.response.behavior !== "allow";
+  out({
+    type: "user",
+    message: {
+      content: [
+        {
+          type: "tool_result",
+          tool_use_id: "edit",
+          is_error: denied,
+          content: denied ? "Denied" : "Updated",
+        },
+      ],
+    },
+  });
+  for (const text of ["First", " second"])
+    out({
+      type: "stream_event",
+      event: { type: "content_block_delta", delta: { type: "text_delta", text } },
+    });
+  out({ type: "assistant", message: { content: [{ type: "text", text: "First second" }] } });
+  out({
+    type: "result",
+    subtype: "success",
+    result: "First second",
+    usage: { input_tokens: 16, output_tokens: 22 },
+  });
+  process.exit(0);
+}
 if (mode === "hang") {
   out(
     provider === "codex"

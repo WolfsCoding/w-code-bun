@@ -29,15 +29,16 @@ import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/
 import { runEditorAction, closeFile, revealLine } from "../../packages/editor";
 import { available, type Extension } from "../../packages/extensions";
 import type { Info, Thread, State, Repo } from "../../packages/protocol";
-import { initial, createThread, titleSeed, promptFor, language, nameOf, type Panel } from "./state";
-import { Chat } from "./chat";
+import { initial, createThread, language, nameOf, type Panel } from "./state";
+import { Chat } from "./chat/Chat";
+import { useChatRuns } from "./chat/useChatRuns";
 import { Sidebar } from "./threadbar/Sidebar";
 import { placement } from "./threadbar/model";
 import { Panels } from "./panels";
 import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
 import { ChangesDiff, type Review } from "./changes-diff";
 import { useExplorerActions } from "./explorer/useExplorerActions";
-import { call, run } from "./api";
+import { call } from "./api";
 import { Worktrees } from "./Worktrees";
 import { IssuesPage } from "./issues/IssuesPage";
 import type { IssueRef } from "../../packages/issues/types";
@@ -73,7 +74,6 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [repo, setRepo] = useState<Repo>({ branch: "", changes: [] });
   const [review, setReview] = useState<Review | null>(null);
   const [revision, rev] = useState(0);
-  const [status, activity] = useState<Record<string, string>>({});
   const [buffers, update] = useState<Record<string, BufferState>>(info.state?.recovery ?? {});
   const [errors, readError] = useState<Record<string, string>>({});
   const [position, cursor] = useState("1:1");
@@ -95,7 +95,6 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const active = t.active;
   const file = Object.hasOwn(buffers, active) ? buffers[active] : undefined;
   const dirty = (path: string) => buffers[path]?.text !== buffers[path]?.saved;
-  const pending = useRef(new Set<string>());
   const requestedLine = useRef<{ path: string; line: number; column?: number; length?: number } | null>(
     null,
   );
@@ -161,8 +160,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     change({ current: id });
     view("Threads");
   }
-  function create(fork = false, source = t) {
+  function create(fork = false, source = t, through?:number) {
     const next = createThread(source.provider, fork ? source : undefined);
+    if (fork && through !== undefined) next.messages = next.messages.slice(0, through + 1);
     if (!fork) {
       Object.assign(next, freshThreadDefaults(t, preferences));
     }
@@ -381,129 +381,15 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       report(e);
     }
   }
-  function working(id: string, text: string) {
-    activity((value) => ({ ...value, [id]: text }));
-  }
-  async function launch(thread: Thread, prompt: string) {
-    const id = thread.id;
-    const turnId = crypto.randomUUID();
-    if (pending.current.has(id)) return;
-    pending.current.add(id);
-    working(id, "Starting…");
-    const title = thread.title === "New thread" ? titleSeed(thread.draft) : thread.title;
-    patch(
-      {
-        draft: "",
-        updated: Date.now(),
-        snoozedUntil: undefined,
-        unread: false,
-        ...(!thread.pinned ? { order: undefined } : {}),
-        title,
-        messages: [
-          ...thread.messages,
-          { role: "user", text: thread.draft, turnId },
-          { role: "assistant", turnId, text: "" },
-        ],
-      },
-      id,
-    );
-    let response = "";
-    let failed = false;
-    try {
-      await run(
-        {
-          id,
-          provider: thread.provider,
-          turnId,
-          userText: thread.draft,
-          model: thread.model,
-          effort: thread.effort,
-          access: thread.access,
-          sessionId: thread.sessionId,
-          prompt: promptFor(thread, prompt),
-        },
-        (event) => {
-          if (event.type === "session") patch({ sessionId: event.value }, id);
-          if (event.type === "status")
-            working(id, event.value === "running" ? "Working…" : event.value.replaceAll("_", " "));
-          if (event.type === "text") {
-            response += event.value;
-            const text = response;
-            patch(
-              (x) => ({ messages: [...x.messages.slice(0, -1), { role: "assistant", turnId, text }] }),
-              id,
-            );
-          }
-        },
-      );
-      if (!response)
-        patch(
-          (x) => ({
-            messages: [
-              ...x.messages.slice(0, -1),
-              { role: "assistant", turnId, text: "Completed without a text response." },
-            ],
-          }),
-          id,
-        );
-    } catch (e) {
-      failed = true;
-      patch(
-        (x) => ({
-          messages: [
-            ...(response ? x.messages : x.messages.slice(0, -1)),
-            { role: "error", turnId, text: e instanceof Error ? e.message : String(e) },
-          ],
-        }),
-        id,
-      );
-    } finally {
-      pending.current.delete(id);
-      const completed = Date.now();
-      set((s) => ({
-        ...s,
-        threads: s.threads.map((item) =>
-          item.id === id ? { ...item, updated: completed, unread: s.current !== id } : item,
-        ),
-      }));
-      working(id, "");
-      refresh();
-      const message = title + (failed ? " failed" : " finished");
-      const current = activeThread.current;
-      if (document.hasFocus()) {
-        if (current.preferences.notifications && current.id !== id) notify(message);
-      } else {
-        try {
-          threadAlert(current.preferences, message, id, () => select(id));
-        } catch (error) {
-          report(error);
+  const { status, requests, send, respond } = useChatRuns(state, set, patch, refresh, report, (id,title,failed) => {
+        const message = title + (failed ? " failed" : " finished");
+        const current = activeThread.current;
+        if (document.hasFocus()) {
+          if (current.preferences.notifications && current.id !== id) notify(message);
+        } else {
+          try { threadAlert(current.preferences,message,id,()=>select(id)) } catch(error){report(error)}
         }
-      }
-    }
-  }
-  function send(compare: boolean, attach: boolean) {
-    const prompt =
-      t.draft + (attach && file ? "\n\nAttached editor buffer " + active + ":\n" + file.text : "");
-    if (!compare) {
-      void launch(t, prompt);
-      return;
-    }
-    const other = createThread(t.provider === "codex" ? "claude" : "codex", t);
-    other.model = "";
-    other.draft = t.draft;
-    other.title = "Compare · " + titleSeed(t.draft);
-    set((s) => ({ ...s, threads: [other, ...s.threads] }));
-    if (t.access === "workspace-write") {
-      const safe = {
-        ...createThread(t.provider, t),
-        draft: t.draft,
-        title: "Compare · " + titleSeed(t.draft),
-      };
-      set((s) => ({ ...s, threads: [safe, ...s.threads], current: safe.id }));
-      void launch(safe, prompt);
-    } else void launch(t, prompt);
-    void launch(other, prompt);
-  }
+      });
   function confirmAction(ask: boolean, title: string, action: () => void) {
     if (ask)
       show({
@@ -584,7 +470,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               ] as Action,
             ]
           : []),
-        ["Start fresh provider session", () => patch({ sessionId: undefined })],
+        ...(!status[t.id]
+          ? [["Start fresh provider session", () => patch({ sessionId: undefined })] as Action]
+          : []),
       ],
     });
   }
@@ -807,12 +695,16 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               {panel === "Threads" ? (
                 <Chat
                   key={t.id}
-                  {...{ info, thread: t, status, patch, send, preferences }}
-                  fileReady={!!file}
+                  {...{ info, thread: t, status, patch, open, preferences }}
+                  requests={requests[t.id] ?? []}
+                  respond={(id, answer) => respond(t.id, id, answer)}
+                  send={(compare, queued) => send(t, compare, queued)}
+                  editorText={file?.text}
+                  branch={repo.branch}
                   menu={threadMenu}
                   menuOpen={menuOpen}
                   cancel={() => call("cancel", t.id).catch(report)}
-                  fork={() => create(true)}
+                  fork={(through) => create(true,t,through)}
                   openParent={() => select(t.parent!)}
                 />
               ) : null}
