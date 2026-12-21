@@ -20,7 +20,14 @@ import {
 } from "./model";
 import { editKey, home, replace, type Change } from "./commands";
 import { FindBar, findKeys, type FindOption } from "./find";
-import { FindSession, findSeed, initialSearch, useMatches, type Search } from "./search";
+import {
+  FindSession,
+  findSeed,
+  initialSearch,
+  useMatches,
+  type FindOptions,
+  type Search,
+} from "./search";
 import { replaceMatches } from "./replacement";
 import { selectionScope, useFindScope } from "./findScope";
 import { FindSpace } from "./findSpace";
@@ -29,7 +36,7 @@ import { positionBounds, Source } from "./source";
 import { useLanguage, LanguageHint, projectChanged } from "./language/useLanguage";
 import "./editor.css";
 
-export type { ViewState };
+export type { FindOptions, ViewState };
 export { detectIndentation, FindSession };
 export type EditorProps = {
   path: string;
@@ -43,6 +50,10 @@ export type EditorProps = {
   viewId?: string;
   /** Supply a group-owned session if the editor unmounts while a file loads. */
   findSession?: FindSession;
+  /** Read on file/group mount. Existing sibling groups keep their current options. */
+  findOptions?: Partial<FindOptions>;
+  /** Merge this single flag into workspace state without saving search text. */
+  onFindOptionChange?: (key: keyof FindOptions, enabled: boolean) => void;
   initialView?: ViewState;
   onViewChange?: (view: ViewState) => void;
   active?: boolean;
@@ -106,8 +117,12 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     height: 0,
     inset: 0,
   });
-  const [search, setSearch] = useState<Search | null>(() => (session.visible ? session.last : null));
+  const [fileSearch] = useState(() => session.forFile(props.findOptions));
+  const [search, setSearch] = useState<Search | null>(() => (session.visible ? fileSearch : null));
   const [focusOnOpen, setFocusOnOpen] = useState(false);
+  useLayoutEffect(() => {
+    session.last = fileSearch;
+  }, [session, fileSearch]);
   useLayoutEffect(() => {
     session.visible = !!search && search.mode !== "goto";
     if (search && search.mode !== "goto") session.last = search;
@@ -280,13 +295,16 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     setFocusOnOpen(true);
     if (mode === "goto") setScope();
     const query =
-      mode === "goto" ? "" : findSeed(text, read(input.current!), mode === "find") || session.last.query;
+      mode === "goto"
+        ? ""
+        : findSeed(text, read(input.current!), mode === "find", session.last.regex) ||
+          session.last.query;
     setReplacementError(undefined);
     requestedStart.current = null;
     setSearch(
       search && mode !== "goto" && search.mode !== "goto"
         ? { ...search, mode }
-        : { ...initialSearch, mode, query },
+        : { ...(mode === "goto" ? initialSearch : session.last), mode, query },
     );
     if (search)
       input.current?.parentElement?.querySelector<HTMLInputElement>('[role="dialog"] input')?.select();
@@ -328,7 +346,9 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   function toggleFind(option: FindOption) {
     if (!search || search.mode === "goto") return;
     if (option !== "scope") {
-      updateSearch({ ...search, [option]: !search[option] });
+      const enabled = !search[option];
+      updateSearch({ ...search, [option]: enabled });
+      props.onFindOptionChange?.(option, enabled);
       return;
     }
     const range = scope ? undefined : selectionScope(text, read(input.current!));
@@ -355,7 +375,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
       if (search) move(step);
       else {
         const range = read(input.current!);
-        const query = session.last.query || findSeed(text, range, true);
+        const query = session.last.query || findSeed(text, range, true, session.last.regex);
         setFocusOnOpen(false);
         setReplacementError(undefined);
         // Wait for this file's matches, including asynchronous regex results.

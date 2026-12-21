@@ -591,6 +591,103 @@ test("closed Find restores regex flags and waits for fresh worker matches", asyn
   await count("1 of 2");
 });
 
+test("workspace flags initialize new groups and files, while queries, replacements and scope stay local", async () => {
+  await page.goto(server.url.href + "?options");
+  const a = page.locator("#a"),
+    b = page.locator("#b");
+  const flags = async (group: typeof a) =>
+    group
+      .locator(".we-find [aria-pressed]")
+      .evaluateAll((nodes) =>
+        nodes
+          .filter((n) => n.getAttribute("aria-label") !== "Find in Selection")
+          .map((n) => n.getAttribute("aria-pressed") === "true"),
+      );
+  const open = async (group: typeof a) => {
+    await group.locator(".we-input").focus();
+    await press("Control+Home");
+    await press("Control+h");
+    await group.getByLabel("Replace", { exact: true }).waitFor();
+  };
+  const changes = async () => JSON.parse((await page.locator("#changes").textContent())!);
+  const all = [true, true, true, true];
+  await open(a);
+  expect(await flags(a)).toEqual([false, false, false, false]);
+  await find().fill("ProbeAlpha");
+  await replacement().fill("LocalReplacement");
+  for (const key of ["c", "w", "r", "p"]) await press("Alt+" + key);
+  expect(await flags(a)).toEqual(all);
+  await press("Escape");
+  await press("Control+a");
+  await press("Control+h");
+  expect(await flags(a)).toEqual(all);
+  await press("Alt+l");
+  expect(await inSelection().getAttribute("aria-pressed")).toBe("true");
+  await page.click("#file");
+  expect(await inSelection().getAttribute("aria-pressed")).toBe("false");
+  expect(await find().inputValue()).toBe("ProbeAlpha");
+  expect(await flags(a)).toEqual(all);
+  await page.click("#file");
+  await page.click("#split");
+  expect(await b.locator(".we-find").count()).toBe(0);
+  await open(b);
+  expect(await flags(b)).toEqual(all);
+  expect(await b.getByLabel("Find", { exact: true }).inputValue()).toBe("");
+  expect(await b.getByLabel("Replace", { exact: true }).inputValue()).toBe("");
+  expect(await b.getByLabel("Find in Selection").getAttribute("aria-pressed")).toBe("false");
+  await b.getByLabel("Find", { exact: true }).fill("ProbeBeta");
+  await b.getByLabel("Match case", { exact: true }).click();
+  await b.getByLabel("Preserve Case").click();
+  expect(await flags(b)).toEqual([false, true, true, false]);
+  expect(await flags(a)).toEqual(all);
+  await a.locator(".we-input").focus();
+  await press("Escape");
+  await open(a);
+  expect(await flags(a)).toEqual(all);
+  expect(await a.getByLabel("Find", { exact: true }).inputValue()).toBe("ProbeAlpha");
+  await press("Alt+w");
+  expect(await flags(a)).toEqual([true, false, true, true]);
+  await page.click("#file");
+  expect(await flags(a)).toEqual([false, false, true, false]);
+  expect(await flags(b)).toEqual([false, true, true, false]);
+  expect(await b.getByLabel("Find", { exact: true }).inputValue()).toBe("ProbeBeta");
+  await page.click("#remount");
+  expect(await find().count()).toBe(0);
+  await open(a);
+  expect(await flags(a)).toEqual([false, false, true, false]);
+  expect(await find().inputValue()).toBe("");
+  expect(await replacement().inputValue()).toBe("");
+  expect(await changes()).toEqual([
+    ["matchCase", true],
+    ["whole", true],
+    ["regex", true],
+    ["preserveCase", true],
+    ["matchCase", false],
+    ["preserveCase", false],
+    ["whole", false],
+  ]);
+});
+
+test("a closed Find reads flags on file change and escapes a regex selection seed", async () => {
+  await page.goto(server.url.href + "?options");
+  await page.click("#split");
+  await page.locator("#b .we-input").focus();
+  await press("Control+f");
+  await press("Alt+r");
+  await press("Escape");
+  await page.click("#file");
+  await page.click("#file");
+  await page.locator("#a .we-input").evaluate((n: HTMLTextAreaElement) => {
+    const at = n.value.indexOf("./project");
+    n.setSelectionRange(at, at + 9);
+  });
+  await press("F3");
+  expect(await regex().getAttribute("aria-pressed")).toBe("true");
+  expect(await find().inputValue()).toBe("\\./project");
+  await count("1 of 1");
+  expect(await page.locator("#changes").textContent()).toBe('[["regex",true]]');
+});
+
 test("group sessions retain closed Find through remounts without crossing into other groups", async () => {
   await page.goto(server.url.href + "#group");
   await page.reload();
@@ -1118,7 +1215,7 @@ test("preserve case uses the spelling of each literal match, including segmented
   expect(await content()).toBe(original);
   await openReplace("FOO-Bar foo-BAR FOO_bar Foo_BAR");
   await regex().click();
-  await preserveCase().click();
+  expect(await preserveCase().getAttribute("aria-pressed")).toBe("true");
   await find().fill("foo-bar");
   await count("1 of 2");
   await replacement().fill("type-name");
@@ -1145,6 +1242,9 @@ test("capture case directives chain, reset per capture, and stay literal outside
   await press("Control+z");
   expect(await content()).toBe(original);
   await press("Control+h");
+  expect(await regex().getAttribute("aria-pressed")).toBe("true");
+  await regex().click();
+  await preserveCase().click();
   await find().fill(original);
   await replacement().fill("\\U$1");
   await press("Control+Enter");

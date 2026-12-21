@@ -2,14 +2,16 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { unchangedEdges, type Selection } from "./model";
 import workerSource from "./regex.worker.js" with { type: "text" };
 
-export type Search = {
-  mode: "find" | "replace" | "goto";
-  query: string;
-  replacement: string;
+export type FindOptions = {
   matchCase: boolean;
   whole: boolean;
   regex: boolean;
   preserveCase: boolean;
+};
+export type Search = FindOptions & {
+  mode: "find" | "replace" | "goto";
+  query: string;
+  replacement: string;
 };
 export const initialSearch: Search = {
   mode: "find",
@@ -27,6 +29,18 @@ export class FindSession {
   opened = false;
   visible = false;
   last = initialSearch;
+
+  // Only booleans cross the workspace boundary. Keep this group's query
+  // and replacement even if the caller passes a structurally wider object.
+  forFile(options: Partial<FindOptions> = this.last): Search {
+    return {
+      ...this.last,
+      matchCase: options.matchCase === true,
+      whole: options.whole === true,
+      regex: options.regex === true,
+      preserveCase: options.preserveCase === true,
+    };
+  }
 }
 
 type Range = [number, number] | undefined;
@@ -34,17 +48,23 @@ export type Match = Selection & { captures?: Range[]; groups?: Record<string, Ra
 type Result = { matches: Match[]; error?: string; busy?: boolean; preview?: Selection[] };
 const empty: Result = { matches: [] };
 
-export function findSeed(text: string, { start, end }: Selection, useWord: boolean) {
+function escapePattern(text: string) {
+  return text.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\$&");
+}
+
+export function findSeed(text: string, { start, end }: Selection, useWord: boolean, regex: boolean) {
   if (start !== end) {
     if (end - start > 524288) return "";
     const selected = text.slice(start, end);
-    return selected.includes("\n") ? "" : selected;
+    if (selected.includes("\n")) return "";
+    return regex ? escapePattern(selected) : selected;
   }
   if (!useWord) return "";
   // Bound the look-around on long generated lines. Don't seed partial words.
   const left = text.slice(Math.max(0, start - 1001), start).match(/[\p{L}\p{M}\p{N}_$]+$/u)?.[0] ?? "";
   const right = text.slice(start, start + 1001).match(/^[\p{L}\p{M}\p{N}_$]+/u)?.[0] ?? "";
-  return left.length + right.length <= 1000 ? left + right : "";
+  const word = left.length + right.length <= 1000 ? left + right : "";
+  return regex ? escapePattern(word) : word;
 }
 
 // Only paint the unchanged runs while a new regex result is in flight. Drop
@@ -77,7 +97,7 @@ export function useMatches(text: string, search: Search | null, scope?: Selectio
   const [response, setResponse] = useState<{ request: NonNullable<typeof request>; result: Result }>();
   const literal = useMemo(() => {
     if (!query || regex) return empty;
-    const pattern = query.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\$&");
+    const pattern = escapePattern(query);
     const word = "[\\p{L}\\p{M}\\p{N}_]";
     const re = new RegExp(
       whole ? "(?<!" + word + ")" + pattern + "(?!" + word + ")" : pattern,

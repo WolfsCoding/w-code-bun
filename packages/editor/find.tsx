@@ -14,9 +14,9 @@ import {
   X,
 } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
-import type { Search } from "./search";
+import type { FindOptions, Search } from "./search";
 
-export type FindOption = "matchCase" | "whole" | "regex" | "scope" | "preserveCase";
+export type FindOption = keyof FindOptions | "scope";
 export const findKeys: Record<string, FindOption> = {
   c: "matchCase",
   w: "whole",

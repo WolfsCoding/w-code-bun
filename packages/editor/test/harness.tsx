@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import {
   Editor,
   FindSession,
+  type FindOptions,
   closeFile,
   getEditorIndentation,
   revealLine,
@@ -94,4 +95,57 @@ function App() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(<App />);
+// Simulate the workspace owning just the four booleans. Editor instances
+// remain mounted while a sibling changes the workspace defaults.
+function OptionsFixture() {
+  const [options, setOptions] = useState<Partial<FindOptions>>({});
+  const [changes, setChanges] = useState<[keyof FindOptions, boolean][]>([]);
+  const [split, setSplit] = useState(false);
+  const [project, setProject] = useState(false);
+  const [generation, setGeneration] = useState(0);
+  return (
+    <>
+      <button id="split" onClick={() => setSplit(true)}>
+        Split
+      </button>
+      <button id="file" onClick={() => setProject(!project)}>
+        Change file
+      </button>
+      <button id="remount" onClick={() => setGeneration(generation + 1)}>
+        Remount
+      </button>
+      <output hidden id="changes">
+        {JSON.stringify(changes)}
+      </output>
+      <div key={generation} style={{ display: "flex" }}>
+        {(split ? ["a", "b"] : ["a"]).map((id) => {
+          const path = id === "a" && project ? "/src/project.ts" : "/src/search.ts";
+          return (
+            <div key={id} id={id} style={{ width: 600, height: 350 }}>
+              <Editor
+                path={path}
+                viewId={id}
+                value={initial[path]!}
+                active={id === "a"}
+                theme="midnight"
+                fontSize={13}
+                wordWrap={false}
+                findOptions={options}
+                onFindOptionChange={(...change) => {
+                  setChanges((previous) => [...previous, change]);
+                  setOptions((previous) => ({ ...previous, [change[0]]: change[1] }));
+                }}
+                onChange={() => {}}
+                onSave={() => {}}
+                onCursor={() => {}}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+createRoot(document.getElementById("root")!).render(
+  location.search === "?options" ? <OptionsFixture /> : <App />,
+);
