@@ -179,10 +179,6 @@ export function startHost(options: HostOptions) {
     async turnChanges(thread, turn) {
       return journal.turnChanges(thread, turn);
     },
-    async restoreFile(...args) {
-      validateCheckout();
-      return journal.restoreFile(...args);
-    },
     async restoreCheckpoint(...args) {
       validateCheckout();
       return journal.restoreCheckpoint(...args);

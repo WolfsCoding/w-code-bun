@@ -17,12 +17,17 @@ test("a failed checkpoint write rolls back earlier replacements and removals", a
   const original = "\uFEFFnew value\r\n";
   await ws.save("added.ts", original, null);
   await ws.save("changed.ts", original, null);
+  await ws.save("already-restored.ts", "previous", null);
   const rows = [
+    { path: "already-restored.ts", before: "previous", after: original, version: null },
+    { path: "already-removed.ts", before: null, after: original, version: null },
     { path: "added.ts", before: null, after: original, version: null },
     { path: "changed.ts", before: "previous", after: original, version: null },
     { path: "invalid.ts", before: "bad\0text", after: null, version: null },
   ];
   expect(() => ws.restoreCheckpoint(rows, "before")).toThrow("Expected text");
+  expect((await ws.read("already-restored.ts")).text).toBe("previous");
+  expect(await Bun.file(join(root, "already-removed.ts")).exists()).toBeFalse();
   expect((await ws.read("added.ts")).text).toBe(original);
   expect((await ws.read("changed.ts")).text).toBe(original);
   expect(() => ws.restoreCheckpoint([{ ...rows[0], path: "../outside" }], "before")).toThrow(

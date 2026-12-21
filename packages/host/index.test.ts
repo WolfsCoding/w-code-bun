@@ -224,8 +224,13 @@ test("a detached browser does not stop a turn, explicit stop captures its writes
   const [change] = await (await api("turnChanges", ["detach", "write"])).json();
   expect(change.before).toBe(original);
   expect(change.after).toBe("Stopped change");
-  expect((await api("restoreFile", ["detach", "write", path])).ok).toBeTrue();
+  expect((await api("restoreFile", ["detach", "write", path])).status).toBe(400);
+  expect(await Bun.file(resolve(cwd, path)).text()).toBe("Stopped change");
+  expect((await api("restoreCheckpoint", ["detach", "write", path, "before"])).ok).toBeTrue();
   expect(await Bun.file(resolve(cwd, path)).text()).toBe(original);
+  expect((await (await api("turnChanges", ["detach", "write"])).json())[0].restored).toBeTrue();
+  expect((await api("restoreCheckpoint", ["detach", "write", path, "after"])).ok).toBeTrue();
+  expect(await Bun.file(resolve(cwd, path)).text()).toBe("Stopped change");
 });
 test("first-turn preparation checks the actual checkout and prevents provider launch after replacement", async () => {
   const job = {

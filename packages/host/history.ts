@@ -410,15 +410,5 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       })();
       return true;
     },
-    async restoreFile(thread: string, id: string, path: string) {
-      if (active.size) throw Error("Wait for active turns to finish before restoring a file.");
-      const row = db
-        .query<TurnChange, [string, string, string, string]>(
-          "SELECT * FROM turnChanges WHERE scope=? AND thread=? AND id=? AND path=?",
-        )
-        .get(scope, thread, id, path);
-      if (row?.before == null) throw Error("No earlier text available.");
-      return workspace.save(path, row.before, row.version);
-    },
   };
 }

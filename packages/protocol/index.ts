@@ -192,7 +192,6 @@ export type Methods = IssueMethods & {
   turns: (thread: string) => TurnSummary[];
   turnEvents: (thread: string, turn: string, afterSequence?: number) => TurnEvent[];
   turnChanges: (thread: string, turn: string) => TurnChange[];
-  restoreFile: (thread: string, turn: string, path: string) => { version: string };
   restoreCheckpoint: (
     thread: string,
     turn: string,

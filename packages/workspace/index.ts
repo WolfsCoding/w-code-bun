@@ -142,29 +142,36 @@ export class Workspace {
 
   restoreCheckpoint(rows: TurnChange[], target: "before" | "after") {
     const source = target === "before" ? "after" : "before";
-    const verify = (path: string, expected: string | null) => {
+    const inspect = (path: string) => {
       const file = this.target(path);
       const stat = lstatSync(file, { throwIfNoEntry: false });
-      if (expected === null ? !!stat : !stat || !readFileSync(file).equals(Buffer.from(expected)))
-        throw Error("Conflict: " + path + " changed on disk");
-      return file;
+      return { file, text: stat ? decode(readFileSync(file)) : null };
     };
     const publish = (row: TurnChange, side: "before" | "after") => {
       const previous = side === "after" ? row.before : row.after;
       const text = row[side];
       if (text === null) {
         if (previous === null) throw Error("Missing checkpoint contents");
-        unlinkSync(verify(row.path, previous));
+        const { file, text } = inspect(row.path);
+        if (text !== previous) throw Error("Conflict: " + row.path + " changed on disk");
+        unlinkSync(file);
       } else {
         this.saveNow(row.path, text, previous === null ? null : versionOf(Buffer.from(previous)));
       }
     };
     // No await between preflight and publication. Recheck each path at publication in
     // case an external writer intervened, including during any best-effort rollback.
-    for (const row of rows) verify(row.path, row[source]);
+    // A previous attempt can reach disk before its SQLite marks commit. Adopt
+    // exact target matches without rewriting them or including them in rollback.
+    const pending = rows.filter((row) => {
+      const { text } = inspect(row.path);
+      if (text === row[target]) return false;
+      if (text !== row[source]) throw Error("Conflict: " + row.path + " changed on disk");
+      return true;
+    });
     const applied: TurnChange[] = [];
     try {
-      for (const row of rows) {
+      for (const row of pending) {
         publish(row, target);
         applied.push(row);
       }

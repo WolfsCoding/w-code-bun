@@ -138,17 +138,57 @@ test("checkpoints respect ignore rules, retain dirty baselines and reject stale 
   expect((await workspace.read("new.ts")).text).toBe("new");
   expect(await Bun.file(join(cwd, "src/search.ts")).exists()).toBeFalse();
   expect((await workspace.read(path)).text).toBe("changed");
-  await expect(log.restoreFile(job.id, "turn-1", "new.ts")).rejects.toThrow("No earlier");
-  await expect(history(db, "other", workspace).restoreFile(job.id, "turn-1", path)).rejects.toThrow(
-    "No earlier",
-  );
-  await log.restoreFile(job.id, "turn-1", "src/search.ts");
+  const restoreOne = (path: string) => log.restoreCheckpoint(job.id, "turn-1", path, "before");
+  expect(() => restoreOne("not-recorded.ts")).toThrow("No matching checkpoint");
+  expect(() =>
+    history(db, "other", workspace).restoreCheckpoint(job.id, "turn-1", path, "before"),
+  ).toThrow("No matching checkpoint");
+  restoreOne("src/search.ts");
   expect((await workspace.read("src/search.ts")).text).toContain("searchProjects");
-  await log.restoreFile(job.id, "turn-1", path);
+  restoreOne(path);
   expect((await workspace.read(path)).text).toBe(old);
   await Bun.write(join(cwd, path), "newer changes");
-  await expect(log.restoreFile(job.id, "turn-1", path)).rejects.toThrow("Conflict");
+  expect(() => restoreOne(path)).toThrow("Conflict");
   expect((await workspace.read(path)).text).toBe("newer changes");
+});
+test("retries a partially written checkpoint and undo after reopening without rewriting completed files", async () => {
+  const file = join(project.root, "src/project.ts");
+  const pending = join(project.root, "src/search.ts");
+  const first = await workspace.read("src/project.ts");
+  const second = await workspace.read("src/search.ts");
+  const log = history(db, project.root, workspace);
+  const turn = log.start({ ...job, access: "workspace-write" });
+  turn.finish({ type: "end", value: "" }, "completed", "Recorded files", [
+    { path: "src/project.ts", before: "previous", after: first.text, version: first.version },
+    { path: "src/search.ts", before: null, after: second.text, version: second.version },
+    { path: "deleted.ts", before: "recovered", after: null, version: null },
+  ]);
+  // The files reached disk just before the process lost the SQLite transaction.
+  await Bun.write(file, "previous");
+  await Bun.write(join(project.root, "deleted.ts"), "recovered");
+  const modified = await Bun.file(file).stat();
+  db.close();
+  db = new Database(project.database);
+  const reopened = history(db, project.root, workspace);
+  const apply = (target: "before" | "after") =>
+    reopened.restoreCheckpoint(job.id, "turn-1", null, target);
+  expect(apply("before")).toBeTrue();
+  expect((await Bun.file(file).stat()).ino).toBe(modified.ino);
+  expect((await Bun.file(file).stat()).mtimeMs).toBe(modified.mtimeMs);
+  expect(await Bun.file(pending).exists()).toBeFalse();
+  expect(reopened.turnChanges(job.id, "turn-1").every((row) => row.restored)).toBeTrue();
+  // An interrupted undo may already have recreated one file. Another file may have drifted.
+  await Bun.write(pending, second.text);
+  await Bun.write(file, "unrelated edit");
+  expect(() => apply("after")).toThrow("Conflict");
+  expect(await Bun.file(file).text()).toBe("unrelated edit");
+  expect(reopened.turnChanges(job.id, "turn-1").every((row) => row.restored)).toBeTrue();
+  await Bun.write(file, "previous");
+  expect(apply("after")).toBeTrue();
+  expect(await workspace.read("src/project.ts")).toEqual(first);
+  expect(await workspace.read("src/search.ts")).toEqual(second);
+  expect(await Bun.file(join(project.root, "deleted.ts")).exists()).toBeFalse();
+  expect(reopened.turnChanges(job.id, "turn-1").some((row) => row.restored)).toBeFalse();
 });
 test("recovers a first turn before the first state write, including tool status without granting access", () => {
   const log = history(db, project.root, workspace);

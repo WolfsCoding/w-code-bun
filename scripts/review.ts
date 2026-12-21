@@ -170,6 +170,9 @@ try {
   await nav.getByTitle("Next change").click();
   await nav.getByText("1 of 150").waitFor();
   await capture("repeated-context");
+  // Simulate a previous attempt that wrote one file before its Undo mark committed.
+  await Bun.write(shared, rewrite("oldValue"));
+  const existing = await Bun.file(shared).stat();
   await filePicker.selectOption("src/utility.ts");
   await click("Restore all files");
   const confirm = page.getByRole("alertdialog");
@@ -179,6 +182,8 @@ try {
   await page.getByText("Restored 4 recorded files").waitFor();
   assert.equal(await Bun.file(created).exists(), false);
   assert.equal(await Bun.file(shared).text(), rewrite("oldValue"));
+  assert.equal((await Bun.file(shared).stat()).ino, existing.ino);
+  assert.equal((await Bun.file(shared).stat()).mtimeMs, existing.mtimeMs);
   assert.equal(await Bun.file(file).text(), before);
   await capture("restored-checkpoint");
   await title("Close history").click();
@@ -236,7 +241,9 @@ try {
   await page.getByRole("alert").filter({ hasText: "Conflict" }).waitFor();
   assert.equal(await Bun.file(file).text(), "// Local edit\n" + before);
   assert.deepEqual(errors, []);
-  console.log("Turn review, restore, conflict comparison, guarded overwrite and stale restore passed.");
+  console.log(
+    "Turn review, partial restore retry, undo after reload, guarded overwrite and stale undo passed.",
+  );
 } finally {
   await browser.close();
   host.close();
