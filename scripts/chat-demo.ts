@@ -596,9 +596,12 @@ try {
   await input.fill("Keep this draft");
   await capture("queue");
   finish();
-  await running.locator("pre").filter({ hasText: "8 passed, 0 failed" }).waitFor({ state: "attached" });
+  await running.locator('details.chat-step[data-status="completed"]').waitFor({ state: "attached" });
   // The result updates the existing operation above the message.
-  await running.getByText("bun test src/search.test.ts", { exact: true }).waitFor();
+  await running
+    .locator(".chat-step > summary")
+    .getByText("bun test src/search.test.ts", { exact: true })
+    .waitFor();
   assert.equal(await running.locator(".chat-tool-group").count(), 0);
   await thinking.waitFor();
   finish();
@@ -612,8 +615,8 @@ try {
   await command.locator(".chat-work > summary").click();
   await checkTranscript();
   await command.locator(".chat-step > summary").click();
+  await command.getByRole("button", { name: "Show command output" }).click();
   await command.locator("pre").filter({ hasText: "8 passed, 0 failed" }).waitFor();
-  assert.equal(await command.getByRole("button", { name: "Show command output" }).count(), 0);
   await command.locator(".chat-work > summary").click();
   await input.fill("Stop here");
   await input.press("Enter");
@@ -1018,6 +1021,7 @@ try {
   await input.press("Enter");
   await toolReply.locator(".chat-meta").waitFor();
   await toolReply.locator(".chat-step > summary").click();
+  await toolReply.getByRole("button", { name: "Show command output" }).click();
   await toolReply.getByText(/8 passed, 0 failed/).waitFor();
   await toolReply.locator(".chat-step > summary").click();
   await input.fill(failAfterText);
@@ -1277,8 +1281,7 @@ try {
   await input.press("Enter");
   const liveCommand = running.getByText("Running bun", { exact: true });
   await liveCommand.waitFor();
-  const toolResult = running.locator(".chat-step pre").filter({ hasText: "Fixture complete" });
-  await toolResult.waitFor({ state: "attached" });
+  await running.locator('details.chat-step[data-status="completed"]').waitFor({ state: "attached" });
   await liveCommand.waitFor();
   assert.equal(await thinking.count(), 0);
   await timer.filter({ hasText: /^Working for 4s$/ }).waitFor();
@@ -1287,11 +1290,21 @@ try {
   assert.equal(await running.locator(".answer").count(), 0);
   await capture("tool-completed");
   await running.getByText("All checks passed.").waitFor({ timeout: 8000 });
-  await running.getByText("bun test", { exact: true }).waitFor();
+  await running.locator(".chat-step > summary").getByText("bun test", { exact: true }).waitFor();
   assert.equal(await liveCommand.count(), 0);
   assert.equal(await thinking.count(), 0);
   finish();
   await checkOlderReply(running);
+  const successful = chat.locator(".chat-agent").filter({ hasText: "All checks passed." });
+  async function checkSuccessfulCommand(replayed = false) {
+    const work = successful.locator(".chat-work > summary");
+    await work.click();
+    const step = successful.locator('details.chat-step[data-status="completed"]');
+    await checkCommandOutput(step, "success", "Fixture complete", replayed);
+    await step.locator("summary").click();
+    await work.click();
+  }
+  await checkSuccessfulCommand();
   await input.fill(failCommand);
   await input.press("Enter");
   const failedRead = running.locator(".chat-step > summary.failed");
@@ -1313,6 +1326,9 @@ try {
   assert.equal(calls.length, toolCalls);
   assert.equal(toolReplay[1].steps?.[0].status, "completed");
   assert.equal(toolReplay[1].steps?.[0].exitCode, 0);
+  assert.equal(toolReplay[1].steps?.[0].output, "Fixture complete");
+  await checkSuccessfulCommand(true);
+  assert.equal(calls.length, toolCalls);
   assert.equal(toolReplay[2].steps?.[0].status, "failed");
   assert.equal(toolReplay[2].steps?.[0].exitCode, undefined);
   await failedRead.click();
@@ -1532,36 +1548,52 @@ try {
     assert.deepEqual(await failedOperation.locator("span").allTextContents(), ["Exit 1", "bun test"]);
     assert.equal(await thinking.count(), 0);
     await singleShot(replayed ? "failed-replay" : "failed");
-    await failedOperation.click();
-    const step = running.locator('.chat-step[data-status="failed"]');
+    await checkCommandOutput(
+      running.locator('.chat-step[data-status="failed"]'),
+      "single-failed",
+      assertion,
+      replayed,
+    );
+  }
+  async function checkCommandOutput(
+    step: typeof running,
+    name: string,
+    output: string,
+    replayed: boolean,
+  ) {
+    const operation = step.locator("summary");
+    await operation.click();
     const details = step.locator("pre");
     const toggle = step.getByRole("button", { name: /command output/ });
     assert.deepEqual(await details.allInnerTexts(), ["bun test"]);
     assert.equal((await details.boundingBox())!.height, 41.125);
-    await singleShot(replayed ? "failed-detail-replay" : "failed-detail");
+    assert.equal((await step.boundingBox())!.height, 71.125);
+    await capture(name + (replayed ? "-detail-replay" : "-detail"));
     assert.equal(await toggle.getAttribute("aria-expanded"), "false");
     if (replayed) {
-      await failedOperation.focus();
+      await operation.focus();
       await page.keyboard.press("Tab");
       assert(await toggle.evaluate((el) => el === document.activeElement));
       assert.equal(await toggle.evaluate((el) => getComputedStyle(el).opacity), "1");
+      await capture(name + "-output-focus");
       await page.keyboard.press("Enter");
     } else {
-      await failedOperation.hover();
+      await operation.hover();
       assert.equal(await toggle.evaluate((el) => getComputedStyle(el).opacity), "1");
+      await capture(name + "-detail-hover", true);
       await toggle.click();
     }
     await step.getByRole("button", { name: "Hide command output", expanded: true }).waitFor();
-    assert.deepEqual(await details.allInnerTexts(), ["bun test", assertion]);
-    await singleShot(replayed ? "failed-output-replay" : "failed-output");
+    assert.deepEqual(await details.allInnerTexts(), ["bun test", output]);
+    await capture(name + (replayed ? "-output-replay" : "-output"));
     if (replayed) {
       await page.keyboard.press("Escape");
       assert.deepEqual(await details.allInnerTexts(), ["bun test"]);
       await page.keyboard.press("Space");
-      await details.filter({ hasText: assertion }).waitFor();
+      await details.filter({ hasText: output }).waitFor();
     }
-    await failedOperation.click();
-    await failedOperation.click();
+    await operation.click();
+    await operation.click();
     assert.deepEqual(await details.allInnerTexts(), ["bun test"]);
   }
   await checkGroupFailure();
@@ -1585,7 +1617,10 @@ try {
   const liveRead = heading.filter({ hasText: "Read test.ts" });
   await liveRead.getByText("Using", { exact: true }).waitFor();
   await capture("read-running");
-  await toolResult.waitFor({ state: "attached" });
+  await running
+    .locator(".chat-step pre")
+    .filter({ hasText: "Fixture complete" })
+    .waitFor({ state: "attached" });
   await timer.filter({ hasText: /^Working for 4s$/ }).waitFor();
   assert.deepEqual(await liveRead.locator("span").allTextContents(), ["Using", "Read test.ts"]);
   assert.equal(await thinking.count(), 0);

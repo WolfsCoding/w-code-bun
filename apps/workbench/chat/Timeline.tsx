@@ -178,7 +178,8 @@ function Step(props: StepProps) {
   const [showOutput, setShowOutput] = useState(false);
   const failed = step.status === "failed";
   const command = !isPreparation(step) && toolKind(step) === "command";
-  const output = failed && command && step.detail ? step.output : undefined;
+  const output =
+    command && step.detail && (failed || step.status === "completed") ? step.output : undefined;
   // The path or query is already in the label. Only offer a disclosure for
   // additional data, retaining the original shell input for commands.
   const details = output
