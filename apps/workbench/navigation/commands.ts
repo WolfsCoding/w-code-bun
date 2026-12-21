@@ -65,6 +65,7 @@ type Options = {
   toggleRight: () => void;
   history: ReturnType<typeof useThreadHistory>;
   newFile: () => void;
+  goToLine?: () => void;
   editor?: { save: () => void; close: () => void; run: (command: string) => void };
   commands: () => void;
   shortcuts: () => void;
@@ -141,7 +142,8 @@ export function navigationMenus(o: Options): Menu[] {
   if (history.back) go.push(["Back", history.back, "Ctrl+["]);
   if (history.forward) go.push(["Forward", history.forward, "Ctrl+]"]);
   go.push(["Switch Thread…", o.switchThread], ["Thread Actions…", o.threadMenu]);
-  if (editor) go.push(["Go to Line…", () => editor.run("editor.action.gotoLine"), "Ctrl+G"]);
+  const goToLine = o.goToLine ?? (editor && (() => editor.run("editor.action.gotoLine")));
+  if (goToLine) go.push(["Go to Line…", goToLine, "Ctrl+G"]);
   menus.push({ label: "Go", groups: [go] });
   if (tools.terminal)
     menus.push({

@@ -973,6 +973,27 @@ try {
     await refresh();
     await oldCode!.waitForElementState("hidden");
     await checkPosition("refresh", 54);
+    const goTo = page.getByRole("textbox", { name: "Go to Line/Column…" });
+    const jump = async (target: string, expected: string) => {
+      await goTo.fill(target);
+      await goTo.press("Enter");
+      assert.equal(await footerPosition(), expected);
+      assert(await modified.evaluate((el) => el === document.activeElement));
+    };
+    await page.keyboard.press("Control+g");
+    await jump("120:11", "120:11");
+    await page.getByTitle("Go to Line/Column (Ctrl+G)").click();
+    await jump("45", "45:1");
+    await page.keyboard.press("Control+p");
+    const palette = page.getByRole("combobox", { name: "Type a command" });
+    await palette.fill("Go to Line");
+    await palette.press("Enter");
+    await jump("82,3", "82:3");
+    await page.keyboard.press("Control+g");
+    await goTo.fill("9999");
+    await goTo.press("Enter");
+    await page.getByText("Line unavailable in this preview", { exact: true }).click();
+    assert.equal(await footerPosition(), "82:3");
     await closeDiff();
     assert.equal(await footerPosition(), sourcePosition);
     await choose("Changes", otherFile);

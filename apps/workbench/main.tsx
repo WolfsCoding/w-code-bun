@@ -26,6 +26,7 @@ import { placement } from "./threadbar/model";
 import { Panels } from "./panels";
 import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
 import { ChangesDiff, type Review } from "./changes-diff";
+import type { GoToDiff } from "./changes-keys";
 import type { DiffPosition } from "./changes-layout";
 import { useExplorerActions } from "./explorer/useExplorerActions";
 import { reconcileThread } from "./explorer/tabs";
@@ -82,6 +83,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [errors, readError] = useState<Record<string, string>>({});
   const [position, cursor] = useState("1:1");
   const [reviewPosition, setReviewPosition] = useState<DiffPosition | null>(null);
+  const goToDiff = useRef<GoToDiff | null>(null);
   const [dialog, show] = useState<WorkbenchDialog | null>(null);
   const [notice, notify] = useState("");
   const [historyId, reviewTurn] = useState<string>();
@@ -610,6 +612,25 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           thread.id === t.id ? "Current" : info.name,
         ]),
     });
+  function goToReviewLine() {
+    show({
+      title: "Go to Line/Column…",
+      items: [],
+      submit: (value) => {
+        const match = /^(\d+)(?:[:,](\d+))?$/.exec(value);
+        const line = Number(match?.[1]);
+        const column = Number(match?.[2] ?? 1);
+        if (![line, column].every((n) => Number.isSafeInteger(n) && n > 0)) {
+          notify("Enter a line or line and column, such as 12:3");
+          return;
+        }
+        if (!goToDiff.current?.(line, column)) {
+          notify("Line unavailable in this preview");
+        }
+      },
+    });
+  }
+  const reviewLine = review && reviewPosition ? goToReviewLine : undefined;
   const menus = navigationMenus({
     projects,
     tools,
@@ -622,9 +643,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     toggleLeft,
     toggleRight,
     create: () => create(),
-    editor: file
-      ? { save, close: () => closeTab(active, t.activeGroup ?? "main"), run: runEditorAction }
-      : undefined,
+    goToLine: reviewLine,
+    editor:
+      file && !review
+        ? { save, close: () => closeTab(active, t.activeGroup ?? "main"), run: runEditorAction }
+        : undefined,
     shortcuts: () =>
       show({ title: "Keyboard shortcuts", items: menuActions.filter((action) => action[2]) }),
   });
@@ -663,7 +686,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       ]);
     for (const thread of state.threads)
       if (!thread.settled) items.push([thread.title, () => select(thread.id), "Thread"]);
-    if (file) items.push(["Reload from disk" + (dirty(active) ? " and discard edits" : ""), reload]);
+    if (file && !review)
+      items.push(["Reload from disk" + (dirty(active) ? " and discard edits" : ""), reload]);
     show({ title: "Type a command", items });
   }
   useEffect(() => {
@@ -726,6 +750,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           : (
               {
                 k: commands,
+                g:
+                  e.target instanceof Element &&
+                  e.target.closest("input, textarea, select, [contenteditable=true]")
+                    ? undefined
+                    : reviewLine,
                 o: chooseProject,
                 "[": history.back,
                 "]": history.forward,
@@ -806,6 +835,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 <ChangesDiff
                   {...{ review, repo, revision, open, dirty }}
                   onPositionChange={setReviewPosition}
+                  goToRef={goToDiff}
                   close={() => setReview(null)}
                 />
               )
@@ -904,9 +934,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         <span className="fill" />
         {review
           ? reviewPosition && (
-              <span>
+              <button onClick={goToReviewLine} title="Go to Line/Column (Ctrl+G)">
                 {reviewPosition.line}:{reviewPosition.column}
-              </span>
+              </button>
             )
           : file && (
               <button onClick={() => runEditorAction("editor.action.gotoLine")}>{position}</button>
