@@ -103,6 +103,9 @@ export function startHost(options: HostOptions) {
   const recovered = journal.recoverCheckpoints(root);
   const replies = new Map<string, ReturnType<typeof createReplies>>();
   let stopping: Promise<void> | undefined;
+  function requireOpen() {
+    if (stopping) throw Error("Workspace closed");
+  }
   const writers = new Set<(event: WireEvent) => void>();
   const jobs = new Map<string, AbortController>();
   const connections =
@@ -141,6 +144,7 @@ export function startHost(options: HostOptions) {
       newThread = false;
       await recovered;
       const providers = await availableProviders();
+      requireOpen();
       const state = journal.recover(JSON.parse(load.get(stateKey)?.data ?? "null"));
       return {
         preferences: preferences.read(),
@@ -197,6 +201,7 @@ export function startHost(options: HostOptions) {
     async worktrees(thread) {
       if (!openWorktree) throw Error("Worktrees require the built-in workbench.");
       const catalog = await worktrees(root);
+      requireOpen();
       const source = worktreeOrigin.get(root)?.source;
       const linked = new Set(linkedCheckouts.all(root, thread ?? "").map((row) => row.root));
       for (const tree of catalog.trees) {
@@ -212,6 +217,7 @@ export function startHost(options: HostOptions) {
       if (context !== undefined && (!reviewed || reviewed.text !== context.text))
         throw Error("The request changed or is unavailable. Refresh and review the context again.");
       const target = await resolveWorktree(root, request);
+      requireOpen();
       if (reviewed && !load.get(target)) {
         db.run("INSERT INTO worktreeLinks(root,source,thread,draft) VALUES(?,?,?,?)", [
           target,
@@ -442,7 +448,7 @@ export function startHost(options: HostOptions) {
         const method = url.pathname.slice(5);
         if (!url.pathname.startsWith("/api/")) throw Error("Unknown request");
         const args = await req.json();
-        if (stopping) throw Error("Workspace closed");
+        requireOpen();
         if (method === "run") return run(args);
         if (method === "follow") return streamResponse(journal.follow(args.id, args.turnId));
         if (!Object.hasOwn(methods, method) || !Array.isArray(args)) throw Error("Unknown method");

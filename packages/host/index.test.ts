@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, test, expect, spyOn } from "bun:test";
 import { Workspace } from "../workspace";
+import * as agents from "../agents";
 import { mkdir, realpath, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fixture } from "../../scripts/fixture";
@@ -137,6 +138,28 @@ test("runs separate threads, blocks duplicate turns and cancels one stream", asy
   );
   expect(await (await api("cancel", ["a"])).json()).toBeTrue();
   expect(await a.text()).toContain("Stopped");
+});
+test("initialization suspended across shutdown stops before reading the closed database", async () => {
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const lookup = spyOn(agents, "availableProviders").mockImplementation(async () => {
+    started.resolve();
+    await resume.promise;
+    return { codex: false, claude: false };
+  });
+  try {
+    const request = api("init");
+    await started.promise;
+    const stopped = host.close();
+    resume.resolve();
+    const response = await request;
+    expect(response.status).toBe(400);
+    expect(await response.text()).toBe("Workspace closed");
+    await stopped;
+  } finally {
+    resume.resolve();
+    lookup.mockRestore();
+  }
 });
 test("closing the workspace delivers the recorded interruption to a reconnected client", async () => {
   const ids = { id: "shutdown", turnId: "active" };
