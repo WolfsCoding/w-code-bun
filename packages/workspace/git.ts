@@ -1,7 +1,7 @@
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { GitAction, GitEntry, GitScope, Repo } from "../protocol";
-import { hunkId, isolatedHunk, selectedHunk, textHunks } from "./git-hunks";
+import { hunkId, isolatedHunk, selectedPatch, textHunks } from "./git-hunks";
 
 async function git(root: string, args: string[], input?: string, allowDifferences = false) {
   // A host launched by Git must never inherit a different index or working tree.
@@ -189,23 +189,33 @@ export async function applyGitAction(root: string, action: GitAction, validate: 
     if (!entry || entry.unavailable || entry.deleted || entry.status !== "M" || entry.from)
       throw Error("Select a modified text file.");
     const patch = textHunks(entry, await gitDiff(root, entry.path, scope));
-    const hunk = patch?.hunks[action.hunk];
-    if (
-      !Number.isSafeInteger(action.hunk) ||
-      !patch ||
-      !hunk ||
-      (await hunkId(scope, patch.header, hunk)) !== action.hunkId
-    )
-      throw Error("Hunk changed or unavailable. Review the file and try again.");
-    const body =
-      action.kind === "stageLines" || action.kind === "unstageLines"
-        ? selectedHunk(hunk, reverse, action.lines)
-        : isolatedHunk(hunk, reverse);
+    if (!patch) throw Error("Hunk changed or unavailable. Review the file and try again.");
+    let verified: string;
+    if ("hunks" in action) {
+      if (
+        (action.kind !== "stageLines" && action.kind !== "unstageLines") ||
+        Object.keys(action).some((key) => !["kind", "path", "revision", "hunks"].includes(key))
+      )
+        throw Error("Invalid hunk selection.");
+      verified = await selectedPatch(patch, scope, action.hunks);
+    } else if (action.kind === "stageLines" || action.kind === "unstageLines") {
+      const { hunk, hunkId, lines } = action;
+      verified = await selectedPatch(patch, scope, [{ hunk, hunkId, lines }]);
+    } else {
+      const hunk = patch.hunks[action.hunk];
+      if (
+        !Number.isSafeInteger(action.hunk) ||
+        !hunk ||
+        (await hunkId(scope, patch.header, hunk)) !== action.hunkId
+      )
+        throw Error("Hunk changed or unavailable. Review the file and try again.");
+      verified = patch.header + isolatedHunk(hunk, reverse);
+    }
     await verify();
     await git(
       root,
       ["apply", "--cached", "--whitespace=nowarn", ...(reverse ? ["--reverse"] : []), "-"],
-      patch.header + body,
+      verified,
     );
     return true;
   }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ChevronDown,
   ChevronRight,
@@ -23,9 +23,13 @@ export type Review = {
 };
 type HunkControl = {
   pending: boolean;
-  apply?: (path: string, header: string, body: string, index: number, lines?: number[]) => void;
+  apply?: (
+    path: string,
+    patch: NonNullable<ReturnType<typeof textHunks>>,
+    target: number | Selection,
+  ) => void;
 };
-type Selection = { hunk: number; anchor: number; lines: Set<number> };
+type Selection = { anchor: ChangePosition; hunks: Map<number, Set<number>>; count: number };
 type LineControl = {
   selection?: Selection;
   disabled: boolean;
@@ -43,8 +47,7 @@ type Props = {
 function Cell({ line, side, control }: { line?: Line; side?: "left" | "right"; control?: LineControl }) {
   if (!line) return <div className="patch-empty" />;
   const { change } = line;
-  const selected =
-    change && control?.selection?.hunk === change.hunk && control.selection.lines.has(change.index);
+  const selected = change && control?.selection?.hunks.get(change.hunk)?.has(change.index);
   const label = line.sign === "+" ? "Select added line " + line.next : "Select removed line " + line.old;
   return (
     <div className="patch-line" data-sign={line.sign} data-selected={selected}>
@@ -54,7 +57,7 @@ function Cell({ line, side, control }: { line?: Line; side?: "left" | "right"; c
             <input
               type="checkbox"
               aria-label={label}
-              title={label + " · Shift-click to select a range in this hunk"}
+              title={label + " · Shift-click to select a range in this file"}
               checked={!!selected}
               disabled={control.disabled}
               onChange={(event) => control.toggle(change, (event.nativeEvent as MouseEvent).shiftKey)}
@@ -65,7 +68,9 @@ function Cell({ line, side, control }: { line?: Line; side?: "left" | "right"; c
       {side !== "right" && <span data-number={line.old} />}
       {side !== "left" && <span data-number={line.next} />}
       <span className="patch-sign" data-number={line.sign} />
-      <span>{line.text || " "}</span>
+      <span className="patch-text">
+        <span>{line.text || " "}</span>
+      </span>
     </div>
   );
 }
@@ -85,6 +90,7 @@ function FilePatch({
   const [limit, setLimit] = useState(2000);
   const [selection, select] = useState<Selection>();
   const root = useRef<HTMLElement>(null);
+  const code = useRef<HTMLPreElement>(null);
   const { path, from, unavailable, deleted } = entry;
   useEffect(() => {
     if (unavailable) return;
@@ -113,18 +119,46 @@ function FilePatch({
   }, [path, scope, from, unavailable]);
   const { rows, added, removed, metadata } = useMemo(() => parsePatch(patch, split), [patch, split]);
   const parts = useMemo(() => textHunks(entry, patch), [entry, patch]);
+  // One native scrollbar pans both text columns. Gutters and hunk actions
+  // stay put, even if only one side of the comparison contains a long line.
+  useLayoutEffect(() => {
+    const pane = code.current;
+    if (!pane || !split) return;
+    const sync = () => pane.style.setProperty("--patch-offset", -pane.scrollLeft + "px");
+    const measure = () => {
+      let extra = 0;
+      for (const text of pane.querySelectorAll<HTMLElement>(".patch-text")) {
+        extra = Math.max(extra, text.firstElementChild!.scrollWidth - text.clientWidth);
+      }
+      pane.style.setProperty("--patch-extra", extra + "px");
+      sync();
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
+    pane.addEventListener("scroll", sync);
+    measure();
+    return () => {
+      observer.disconnect();
+      pane.removeEventListener("scroll", sync);
+    };
+  }, [split, rows, collapsed, limit, !!parts]);
   const staged = scope === "staged";
   const action = staged ? "Unstage Hunk" : "Stage Hunk";
   const disabled = pending || dirty(path);
-  function toggle({ hunk, index }: ChangePosition, shift: boolean) {
+  function toggle(point: ChangePosition, shift: boolean) {
     if (disabled) return;
-    const previous = selection?.hunk === hunk ? selection : undefined;
-    const lines = new Set(previous?.lines);
-    if (previous && shift) {
-      for (const n of rangeChanges(rows, hunk, previous.anchor, index)) lines.add(n);
-    } else if (lines.has(index)) lines.delete(index);
-    else lines.add(index);
-    select(lines.size ? { hunk, anchor: index, lines } : undefined);
+    const hunks = new Map<number, Set<number>>();
+    selection?.hunks.forEach((lines, hunk) => hunks.set(hunk, new Set(lines)));
+    const range = shift && selection ? rangeChanges(rows, selection.anchor, point) : [point];
+    for (const { hunk, index } of range) {
+      const lines = hunks.get(hunk) ?? new Set<number>();
+      if (!shift && lines.has(index)) lines.delete(index);
+      else lines.add(index);
+      if (lines.size) hunks.set(hunk, lines);
+      else hunks.delete(hunk);
+    }
+    const count = [...hunks.values()].reduce((total, lines) => total + lines.size, 0);
+    select(count ? { anchor: point, hunks, count } : undefined);
   }
   const control = apply && parts ? { selection, disabled, toggle } : undefined;
   const first = rows.find((row) => row.left?.sign === "+" || row.right?.sign === "+");
@@ -151,19 +185,11 @@ function FilePatch({
         )}
         {apply && parts && selection && !collapsed && (
           <div className="patch-selection row">
-            <span aria-live="polite">{selection.lines.size} selected</span>
-            <button
-              disabled={disabled}
-              onClick={() =>
-                apply(
-                  path,
-                  parts.header,
-                  parts.hunks[selection.hunk],
-                  selection.hunk,
-                  [...selection.lines].sort((a, b) => a - b),
-                )
-              }
-            >
+            <span aria-live="polite">
+              {selection.count} selected
+              {selection.hunks.size > 1 && " · " + selection.hunks.size + " hunks"}
+            </span>
+            <button disabled={disabled} onClick={() => apply(path, parts, selection)}>
               {staged ? <Minus /> : <Plus />}
               {staged ? "Unstage Selected Lines" : "Stage Selected Lines"}
             </button>
@@ -179,7 +205,11 @@ function FilePatch({
           {!rows.length ? (
             <p className="muted">{metadata.join(" · ") || message}</p>
           ) : (
-            <pre className={"patch-code" + (split ? " split" : "") + (control ? " selectable" : "")}>
+            <pre
+              ref={code}
+              tabIndex={split ? 0 : undefined}
+              className={"patch-code" + (split ? " split" : "") + (control ? " selectable" : "")}
+            >
               {rows.slice(0, limit).map(({ left, right, hunk, hunkIndex }, i) =>
                 hunk ? (
                   <div className="patch-hunk row" key={i}>
@@ -194,7 +224,7 @@ function FilePatch({
                               ? "Clear the selection to change a whole hunk."
                               : action
                         }
-                        onClick={() => apply(path, parts.header, parts.hunks[hunkIndex], hunkIndex)}
+                        onClick={() => apply(path, parts, hunkIndex)}
                       >
                         {staged ? <Minus /> : <Plus />}
                         {action}
@@ -224,29 +254,42 @@ export function ChangesDiff({ review, repo, revision, open, dirty, close }: Prop
   const [pending, setPending] = useState(false);
   const { scope, path } = review;
   const checkout = repo.checkout;
-  async function apply(path: string, header: string, body: string, hunk: number, lines?: number[]) {
+  const apply: NonNullable<HunkControl["apply"]> = async (path, patch, target) => {
     if (pending || dirty(path) || !checkout || checkout.readOnly) return;
     setPending(true);
     try {
-      const target = {
-        path,
-        hunk,
-        revision: checkout.revision,
-        hunkId: await hunkId(scope, header, body),
-      };
-      await call(
-        "gitAction",
-        lines
-          ? { ...target, kind: scope === "staged" ? "unstageLines" : "stageLines", lines }
-          : { ...target, kind: scope === "staged" ? "unstageHunk" : "stageHunk" },
-      );
+      const base = { path, revision: checkout.revision };
+      const identify = (n: number) => hunkId(scope, patch.header, patch.hunks[n]);
+      if (typeof target === "number") {
+        await call("gitAction", {
+          ...base,
+          kind: scope === "staged" ? "unstageHunk" : "stageHunk",
+          hunk: target,
+          hunkId: await identify(target),
+        });
+      } else {
+        const hunks = await Promise.all(
+          [...target.hunks]
+            .sort(([a], [b]) => a - b)
+            .map(async ([hunk, lines]) => ({
+              hunk,
+              hunkId: await identify(hunk),
+              lines: [...lines].sort((a, b) => a - b),
+            })),
+        );
+        const kind = scope === "staged" ? "unstageLines" : "stageLines";
+        await call(
+          "gitAction",
+          hunks.length === 1 ? { ...base, kind, ...hunks[0] } : { ...base, kind, hunks },
+        );
+      }
     } catch (error) {
       review.error(error);
     } finally {
       await review.refresh();
       setPending(false);
     }
-  }
+  };
   const files = repo.checkout?.[scope].filter((f) => !path || f.path === path) ?? [];
   const title = scope === "staged" ? "Staged Changes" : "Working Tree";
   return (

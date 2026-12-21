@@ -355,6 +355,32 @@
 .patch-line[data-sign="-"] .patch-sign {
   color: var(--negative);
 }
+.patch-code.split {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--input-edge) transparent;
+}
+.patch-code.split::after {
+  content: "";
+  display: block;
+  width: calc(100% + var(--patch-extra, 0px));
+  height: 1px;
+}
+.patch-code.split > * {
+  position: sticky;
+  left: 0;
+}
+.split .patch-text {
+  min-width: 0;
+  overflow: clip;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+.split .patch-text > span {
+  display: block;
+  width: max-content;
+  transform: translateX(var(--patch-offset, 0px));
+}
 .split .patch-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

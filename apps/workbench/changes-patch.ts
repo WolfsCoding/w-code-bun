@@ -4,17 +4,19 @@ export type Row = { left?: Line; right?: Line; hunk?: string; hunkIndex?: number
 
 // Range selection follows the displayed rows. In split mode, a range in one
 // column stays in that column; crossing the divider includes both sides.
-export function rangeChanges(rows: Row[], hunk: number, anchor: number, index: number) {
-  const cells: { row: number; side: "left" | "right"; index: number }[] = [];
+export function rangeChanges(rows: Row[], anchor: ChangePosition, target: ChangePosition) {
+  const cells: { row: number; side: "left" | "right"; position: ChangePosition }[] = [];
   for (const [row, value] of rows.entries()) {
     for (const side of ["left", "right"] as const) {
       const position = value[side]?.change;
-      if (position?.hunk === hunk) cells.push({ row, side, index: position.index });
+      if (position) cells.push({ row, side, position });
     }
   }
-  const a = cells.find((cell) => cell.index === anchor);
-  const b = cells.find((cell) => cell.index === index);
-  if (!a || !b) return [index];
+  const find = (point: ChangePosition) =>
+    cells.find(({ position }) => position.hunk === point.hunk && position.index === point.index);
+  const a = find(anchor);
+  const b = find(target);
+  if (!a || !b) return [target];
   return cells
     .filter(
       (cell) =>
@@ -22,7 +24,7 @@ export function rangeChanges(rows: Row[], hunk: number, anchor: number, index: n
         cell.row <= Math.max(a.row, b.row) &&
         (a.side !== b.side || cell.side === a.side),
     )
-    .map((cell) => cell.index);
+    .map((cell) => cell.position);
 }
 
 // Only parse +/- inside a hunk. Headers, pure renames and mode-only changes have no numbered lines.

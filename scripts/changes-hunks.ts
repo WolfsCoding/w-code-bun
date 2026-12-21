@@ -185,6 +185,105 @@ try {
       "path",
       "revision",
     ]);
+
+  // Keep the staged limit edit and pick one of two replacements in each hunk.
+  const picked = adjacent.replace("tag.toLowerCase()", "tag.trim().toLowerCase()");
+  const multi = picked
+    .replace("if (!term)", "if (!term.length)")
+    .replace("project.name.toLowerCase()", "project.name.trim().toLowerCase()");
+  await Bun.write(disk, multi);
+  await page.locator(".changes").getByTitle("Refresh", { exact: true }).click();
+  await preview.getByText("!term.length", { exact: false }).waitFor();
+  await preview.getByTitle("Stacked diff view").click();
+  await line("removed", 13).check();
+  await line("added", 26).click({ modifiers: ["Shift"] });
+  assert.equal(await preview.getByRole("checkbox", { checked: true }).count(), 8);
+  await preview.getByTitle("Clear selection").click();
+  const selectPair = async (n: number) => {
+    await line("removed", n).check();
+    await line("added", n).check();
+  };
+  await selectPair(26);
+  await selectPair(13);
+  await preview.getByText("4 selected · 2 hunks").waitFor();
+  await capture("stage-across-hunks");
+  await stageLines.click();
+  await line("removed", 13).waitFor({ state: "detached" });
+  await line("added", 25).waitFor();
+  assert.equal(index(), picked);
+  assert.equal(await disk.text(), multi);
+  assert.equal(requests.length, 10);
+  await capture("partial-across-hunks");
+  await choose("Staged Changes");
+  await selectPair(13);
+  await preview.getByTitle("Split diff view").click();
+  await selectPair(26);
+  await preview.getByText("4 selected · 2 hunks").waitFor();
+  await capture("unstage-across-hunks");
+  const pane = preview.locator(".patch-code.split");
+  const measure = () =>
+    pane.evaluate((node) => {
+      const cells = Array.from(node.querySelectorAll<HTMLElement>(".patch-text"));
+      const pair = Array.from(node.querySelectorAll<HTMLElement>(".patch-row")).find((row) =>
+        row.textContent?.includes("tag.trim()"),
+      )!;
+      return {
+        range: node.scrollWidth - node.clientWidth,
+        heights: [...new Set(cells.map((cell) => cell.clientHeight))],
+        fixed: pair.querySelector("input")!.getBoundingClientRect().left,
+        columns: Array.from(
+          pair.querySelectorAll(".patch-text > span"),
+          (text) => text.getBoundingClientRect().left,
+        ),
+      };
+    });
+  const before = await measure();
+  assert(before.range > 30);
+  assert.equal(before.heights.length, 1);
+  assert(before.heights[0] < 25);
+  await pane.evaluate((node) => {
+    node.scrollLeft = 30;
+  });
+  await page.waitForFunction(
+    () =>
+      document
+        .querySelector<HTMLElement>(".patch-code.split")
+        ?.style.getPropertyValue("--patch-offset") === "-30px",
+  );
+  const after = await measure();
+  assert.equal(after.fixed, before.fixed);
+  assert.deepEqual(
+    after.columns,
+    before.columns.map((x) => x - 30),
+  );
+  assert.equal(after.columns.length, 2);
+  await capture("split-horizontal");
+  await unstageLines.click();
+  await line("removed", 13).waitFor({ state: "detached" });
+  await line("added", 12).waitFor();
+  assert.equal(index(), first);
+  assert.equal(await disk.text(), multi);
+  assert.equal(requests.length, 11);
+  for (const request of requests.slice(9)) {
+    assert.deepEqual(Object.keys(request).sort(), ["hunks", "kind", "path", "revision"]);
+    assert.equal(request.path, file);
+    const hunks = request.hunks as { hunk: number; lines: number[] }[];
+    assert.deepEqual(
+      hunks.map((h) => h.hunk),
+      [0, 1],
+    );
+    for (const hunk of hunks) assert.deepEqual(Object.keys(hunk).sort(), ["hunk", "hunkId", "lines"]);
+  }
+  await choose("Changes");
+  await selectPair(13);
+  await selectPair(26);
+  const external = multi + "// changed after selecting two hunks\n";
+  await Bun.write(disk, external);
+  await stageLines.click();
+  await page.getByText("Git status changed.", { exact: false }).click();
+  await preview.getByText("// changed after selecting", { exact: false }).waitFor();
+  assert.equal(index(), first);
+  assert.equal(await disk.text(), external);
   await preview.getByTitle("Close diff").click();
   await page.locator(".we-input").first().click();
   await page.keyboard.press("Control+Home");
@@ -198,10 +297,10 @@ try {
   await line("removed", 12).waitFor();
   assert(await line("removed", 12).isDisabled());
   assert.equal(index(), first);
-  assert.equal(await disk.text(), adjacent + "// another external edit\n");
+  assert.equal(await disk.text(), external);
   assert.deepEqual(errors, []);
   console.log(
-    "Hunk and line UI passed: two independent hunks, adjacent replacements, stacked and split, partial index, reverse apply, stale and dirty guards, no patch payload.",
+    "Hunk and line UI passed: multi-hunk stage/unstage, horizontal split scrolling, partial index, stale and dirty guards, no patch payload.",
   );
 } finally {
   await browser.close();

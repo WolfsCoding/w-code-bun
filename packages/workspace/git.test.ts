@@ -53,6 +53,111 @@ async function selectLines(path: string, scope: "staged" | "unstaged", lines: nu
   };
 }
 
+async function selectSet(path: string, scope: "staged" | "unstaged", picks: [number, number[]][]) {
+  const state = await checkout();
+  const entry = state[scope].find((item) => item.path === path)!;
+  const patch = textHunks(entry, await ws.diff(path, scope))!;
+  const hunks = await Promise.all(
+    picks.map(async ([hunk, lines]) => ({
+      hunk,
+      lines,
+      hunkId: await hunkId(scope, patch.header, patch.hunks[hunk]),
+    })),
+  );
+  return {
+    kind: scope === "unstaged" ? ("stageLines" as const) : ("unstageLines" as const),
+    path,
+    revision: state.revision,
+    hunks,
+  };
+}
+
+test("one patch accounts for selected line offsets across hunks while skipping an intervening edit", async () => {
+  const path = "multi [1].txt";
+  const gap = Array.from({ length: 14 }, (_, i) => "context " + i + "\r\n").join("");
+  const base = gap + "middle\r\n" + gap + "old A\r\nold B";
+  const disk =
+    "one\r\ntwo\r\n" +
+    base.replace("middle", "unselected").replace("old A", "new A").replace("old B", "new B");
+  write(path, base);
+  git("add", ".");
+  git("commit", "-m", "base");
+  write(path, disk);
+  const index = () => git("show", ":" + path);
+  await ws.gitAction(
+    await selectSet(path, "unstaged", [
+      [0, [1]],
+      [2, [0, 2]],
+    ]),
+  );
+  expect(index()).toBe("two\r\n" + base.replace("old A", "new A"));
+  expect((await ws.read(path)).text).toBe(disk);
+  expect(await ws.diff(path, "unstaged")).toContain("+unselected");
+  await ws.gitAction(
+    await selectSet(path, "staged", [
+      [0, [0]],
+      [1, [0, 1]],
+    ]),
+  );
+  expect(index()).toBe(base);
+  expect(git("diff", "--cached")).toBe("");
+  expect((await ws.read(path)).text).toBe(disk);
+
+  // Reverse a subset from two hunks of the full staged file. The middle edit stays staged.
+  git("add", ".");
+  await ws.gitAction(
+    await selectSet(path, "staged", [
+      [0, [0]],
+      [2, [1, 3]],
+    ]),
+  );
+  expect(index()).toBe("two\r\n" + base.replace("middle", "unselected").replace("old A", "new A"));
+  expect((await ws.read(path)).text).toBe(disk);
+  expect(git("show", "HEAD:" + path)).toBe(base);
+});
+
+test("invalid or stale multi-hunk requests fail as a unit in either direction", async () => {
+  const path = "pairs";
+  const base = "start\n" + "middle\n".repeat(12) + "end\n";
+  const disk = base.replace("start", "first").replace("end", "last");
+  write(path, base);
+  git("add", ".");
+  git("commit", "-m", "base");
+  write(path, disk);
+  for (const scope of ["unstaged", "staged"] as const) {
+    if (scope === "staged") git("add", ".");
+    const action = await selectSet(path, scope, [
+      [0, [0, 1]],
+      [1, [0, 1]],
+    ]);
+    const [a, b] = action.hunks;
+    for (const hunks of [
+      null,
+      [],
+      [a, null],
+      [a, a],
+      [b, a],
+      [a, { ...b, hunk: 2 }],
+      [a, { ...b, hunk: -1 }],
+      [a, { ...b, hunkId: a.hunkId }],
+      [a, { ...b, lines: [] }],
+      [a, { ...b, lines: [1, 1] }],
+      [a, { ...b, lines: [12] }],
+      [a, { ...b, path: "other" }],
+      [a, { ...b, patch: "invalid" }],
+    ])
+      await expect(ws.gitAction({ ...action, hunks: hunks as typeof action.hunks })).rejects.toThrow();
+    for (const extra of [a, { patch: "invalid" }, { paths: ["other"] }]) {
+      const mixed = { ...action, ...extra };
+      await expect(ws.gitAction(mixed)).rejects.toThrow(/Invalid hunk selection/);
+    }
+    const stale = { ...action, revision: "stale" };
+    await expect(ws.gitAction(stale)).rejects.toThrow(/Git status changed/);
+    expect(git("show", ":" + path)).toBe(scope === "staged" ? disk : base);
+    expect((await ws.read(path)).text).toBe(disk);
+  }
+});
+
 test("stages and unstages adjacent replacements and separate edits within one hunk", async () => {
   const path = "src [1].txt";
   const base = "old A\r\nold B\r\nkeep\r\nold C\r\n";

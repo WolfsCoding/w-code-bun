@@ -46,11 +46,18 @@ test("split patches align unequal runs and preserve rename metadata", () => {
   ]);
 });
 
-test("ranges use displayed rows and stop at hunk boundaries", () => {
+test("ranges use displayed rows across hunks without confusing equal ordinals", () => {
   const changes = "@@ -1,2 +1,2 @@\n-a\n-b\n+A\n+B\n@@ -12 +12 @@\n-old\n+new\n";
   const { rows } = parsePatch(changes, true);
-  expect(rangeChanges(rows, 0, 1, 3)).toEqual([1, 3]);
-  expect(rangeChanges(rows, 0, 3, 2)).toEqual([2, 3]);
-  expect(rangeChanges(rows, 1, 0, 1)).toEqual([0, 1]);
-  expect(rangeChanges(parsePatch(changes, false).rows, 0, 3, 0)).toEqual([0, 1, 2, 3]);
+  const p = (hunk: number, index: number) => ({ hunk, index });
+  expect(rangeChanges(rows, p(0, 1), p(0, 3))).toEqual([p(0, 1), p(0, 3)]);
+  expect(rangeChanges(rows, p(0, 3), p(0, 2))).toEqual([p(0, 2), p(0, 3)]);
+  expect(rangeChanges(rows, p(1, 0), p(1, 1))).toEqual([p(1, 0), p(1, 1)]);
+  expect(rangeChanges(rows, p(0, 3), p(1, 1))).toEqual([p(0, 3), p(1, 1)]);
+  expect(rangeChanges(rows, p(1, 1), p(0, 1))).toEqual([p(0, 1), p(0, 3), p(1, 0), p(1, 1)]);
+  expect(rangeChanges(parsePatch(changes, false).rows, p(1, 0), p(0, 2))).toEqual([
+    p(0, 2),
+    p(0, 3),
+    p(1, 0),
+  ]);
 });

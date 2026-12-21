@@ -41,7 +41,7 @@ export function isolatedHunk(hunk: string, reverse: boolean) {
 
 // Ordinals count only +/- lines in the verified, unified hunk. The client never
 // supplies context or replacement text, even when the preview is side by side.
-export function selectedHunk(hunk: string, reverse: boolean, lines: number[]) {
+function selectedHunk(hunk: string, reverse: boolean, lines: number[], offset: number) {
   const invalid = "Select changed lines from the current hunk.";
   if (!Array.isArray(lines) || !lines.length || lines.length > hunk.length) throw Error(invalid);
   const selected = new Set(lines);
@@ -103,6 +103,40 @@ export function selectedHunk(hunk: string, reverse: boolean, lines: number[]) {
   }
   flush();
   if (selected.size) throw Error(invalid);
-  const span = (count: number) => `${count ? start : 0},${count}`;
-  return `@@ -${span(before)} +${span(after)} @@\n${result.join("\n")}\n`;
+  // The input is always the index. Only the output position includes the
+  // accumulated length changes of earlier *selected* lines, including in reverse.
+  const left = before ? start + (reverse ? offset : 0) : 0;
+  const right = after ? start + (reverse ? 0 : offset) : 0;
+  return {
+    body: `@@ -${left},${before} +${right},${after} @@\n${result.join("\n")}\n`,
+    delta: reverse ? before - after : after - before,
+  };
+}
+
+export async function selectedPatch(
+  patch: { header: string; hunks: string[] },
+  scope: GitScope,
+  selections: { hunk: number; hunkId: string; lines: number[] }[],
+) {
+  const invalid = "Select each changed hunk once, in file order.";
+  if (!Array.isArray(selections) || !selections.length || selections.length > patch.hunks.length)
+    throw Error(invalid);
+  const result = [patch.header];
+  let previous = -1,
+    offset = 0;
+  for (const selection of selections) {
+    if (!selection || Object.keys(selection).some((key) => !["hunk", "hunkId", "lines"].includes(key)))
+      throw Error(invalid);
+    const { hunk, hunkId: expected, lines } = selection;
+    if (!Number.isSafeInteger(hunk) || hunk <= previous || hunk >= patch.hunks.length)
+      throw Error(invalid);
+    const original = patch.hunks[hunk];
+    if ((await hunkId(scope, patch.header, original)) !== expected)
+      throw Error("Hunk changed or unavailable. Review the file and try again.");
+    const { body, delta } = selectedHunk(original, scope === "staged", lines, offset);
+    result.push(body);
+    previous = hunk;
+    offset += delta;
+  }
+  return result.join("");
 }
