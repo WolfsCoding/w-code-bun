@@ -4,6 +4,30 @@ export const caret = (start: number): Selection => ({ start, end: start });
 export const head = (s: Selection) => (s.backward ? s.start : s.end);
 export const normalize = (text: string) => text.replace(/\r\n?/g, "\n");
 
+/** Use the same bounded sample for typing, indentation guides and the status bar. */
+export function detectIndentation(text: string) {
+  let tabs = 0,
+    spaces = 0,
+    previous = 0;
+  const votes = Array<number>(9).fill(0);
+  for (const [prefix] of text.slice(0, 65536).matchAll(/^[ \t]*(?=\S)/gm)) {
+    if (prefix.includes("\t")) {
+      tabs++;
+      previous = 0;
+      continue;
+    }
+    if (prefix.length > 1) spaces++;
+    const delta = Math.abs(prefix.length - previous);
+    if (delta <= 8) votes[delta]++;
+    previous = prefix.length;
+  }
+  if (tabs > spaces) return { unit: "\t", tabSize: 2, label: "Tabs" };
+  let tabSize = 2;
+  for (const size of [4, 6, 8, 3, 5, 7]) if (votes[size] > votes[tabSize]) tabSize = size;
+  if (tabSize === 4 && votes[2] * 3 >= votes[4] * 2) tabSize = 2;
+  return { unit: " ".repeat(tabSize), tabSize, label: tabSize + " spaces" };
+}
+
 function baseline(raw: string) {
   return { raw, text: normalize(raw), eol: raw.match(/\r\n?|\n/)?.[0] ?? "\n" };
 }

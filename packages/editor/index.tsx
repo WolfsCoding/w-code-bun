@@ -8,6 +8,7 @@ import {
 } from "react";
 import {
   caret,
+  detectIndentation,
   head,
   lineAt,
   lineStarts,
@@ -18,12 +19,14 @@ import {
   type ViewState,
 } from "./model";
 import { editKey, home, replace, type Change } from "./commands";
-import { FindBar, findMatches, initialSearch, type Search } from "./find";
+import { FindBar } from "./find";
+import { replaceMatches, initialSearch, useMatches, type Search } from "./search";
 import { Source } from "./source";
 import { useLanguage, LanguageHint, projectChanged } from "./language/useLanguage";
 import "./editor.css";
 
 export type { ViewState };
+export { detectIndentation };
 export type EditorProps = {
   path: string;
   value: string;
@@ -97,13 +100,14 @@ function EditorView(props: EditorProps) {
     suggest(null);
   }
   const [tabFocus, setTabFocus] = useState(false);
-  const [unit] = useState(() => buffer.text.match(/^(?:\t| {2,8})(?=\S)/m)?.[0] ?? "  ");
-  const tabSize = unit === "\t" ? 2 : unit.length;
+  const { unit, tabSize } = useMemo(() => detectIndentation(text), [text]);
   const before = useRef<Selection>(initial);
   const callback = useRef(props);
   const lineHeight = Math.round(fontSize * 1.35);
   const starts = useMemo(() => lineStarts(text), [text]);
-  const matches = useMemo(() => findMatches(text, search), [text, search]);
+  const { matches, error, busy } = useMatches(text, search);
+  const [replacementError, setReplacementError] = useState<string>();
+  const requestedStart = useRef<number | null>(null);
   const index = matches.findIndex((m) => m.start === selection.start && m.end === selection.end);
   const [pending, setPending] = useState<"center" | "nearest" | null>(null);
 
@@ -247,11 +251,18 @@ function EditorView(props: EditorProps) {
     const s = read(input.current!);
     const seed = text.slice(s.start, s.end);
     const query = mode === "goto" ? "" : seed && !seed.includes("\n") ? seed : (search?.query ?? "");
-    setSearch({ ...initialSearch, mode, query });
+    setReplacementError(undefined);
+    requestedStart.current = null;
+    setSearch(
+      search && mode !== "goto" && search.mode !== "goto"
+        ? { ...search, mode }
+        : { ...initialSearch, mode, query },
+    );
     if (search)
       input.current?.parentElement?.querySelector<HTMLInputElement>('[role="dialog"] input')?.select();
   }
   function dismiss() {
+    requestedStart.current = null;
     setSearch(null);
     focus();
   }
@@ -271,43 +282,44 @@ function EditorView(props: EditorProps) {
     }
   }
   function updateSearch(next: Search) {
+    setReplacementError(undefined);
     setSearch(next);
     if (
       next.mode === "goto" ||
       (next.query === search?.query &&
+        next.regex === search.regex &&
         next.whole === search.whole &&
         next.matchCase === search.matchCase)
     )
       return;
-    const list = findMatches(text, next);
-    const result = list.find((m) => m.start >= selection.start) ?? list[0];
-    if (result) select(result, "center");
+    requestedStart.current = selection.start;
   }
+  useLayoutEffect(() => {
+    if (busy || requestedStart.current === null) return;
+    const start = requestedStart.current;
+    requestedStart.current = null;
+    const result = matches.find((m) => m.start >= start) ?? matches[0];
+    if (result) select(result, "center");
+  }, [matches, busy, search]);
   function substitute(all: boolean) {
     if (!search || !matches.length) return;
     if (!all && index < 0) {
       move(1);
       return;
     }
-    const insert = search.replacement;
-    if (!all) {
-      const change = replace(text, matches[index], insert);
-      const list = findMatches(change.text, search);
-      change.selection =
-        list.find((m) => m.start >= change.selection.end) ?? list[0] ?? change.selection;
-      apply(change);
-    } else {
-      let end = 0;
-      const parts = matches.map((m) => {
-        const part = text.slice(end, m.start);
-        end = m.end;
-        return part;
-      });
-      apply({
-        text: [...parts, text.slice(end)].join(insert),
-        selection: caret(matches[0].start + insert.length),
-      });
+    const change = replaceMatches(text, all ? matches : [matches[index]], search.replacement);
+    if (!change) {
+      setReplacementError("Replacement too large. Narrow the search.");
+      return;
     }
+    setReplacementError(undefined);
+    if (!all) {
+      const match = matches[index];
+      if (change.text === text) return move(1);
+      // Skip the original boundary if a lookahead still matches after the insertion.
+      requestedStart.current = change.selection.end + Number(match.start === match.end);
+    }
+    apply(change);
   }
   function action(id: string) {
     if (id === "actions.find") open("find");
@@ -543,7 +555,8 @@ function EditorView(props: EditorProps) {
       )}
       {search && (
         <FindBar
-          {...{ search, move, index }}
+          {...{ search, move, index, busy }}
+          error={error ?? replacementError}
           lineCount={starts.length}
           update={updateSearch}
           close={dismiss}

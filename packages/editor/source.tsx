@@ -21,15 +21,24 @@ function runs(
     high = matches.length;
   while (mi < high) {
     const mid = (mi + high) >>> 1;
-    if (matches[mid].end <= start) mi = mid + 1;
+    const m = matches[mid];
+    if (m.end < start || (m.end === start && m.start < start)) mi = mid + 1;
     else high = mid;
   }
   let di = 0;
-  for (let at = start; at < end;) {
+  for (let at = start; at <= end;) {
+    const match = matches[mi];
+    if (match?.start === at && match.end === at) {
+      nodes.push(
+        <span key={"empty-" + at} className={mi === current ? "we-zero we-current" : "we-zero"} />,
+      );
+      mi++;
+      continue;
+    }
+    if (at === end) break;
     while (di < problems.length && problems[di].end <= at) di++;
     const problem = problems[di];
-    const token = tokens[ti],
-      match = matches[mi];
+    const token = tokens[ti];
     const stop = Math.min(
       end,
       problem ? (problem.start > at ? problem.start : problem.end) : end,
@@ -52,7 +61,7 @@ function runs(
       ),
     );
     if (stop === token?.end) ti++;
-    if (stop === match?.end) mi++;
+    if (stop === match?.end && match.start !== match.end) mi++;
     at = stop;
   }
   return nodes;

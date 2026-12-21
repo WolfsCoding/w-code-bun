@@ -4,41 +4,14 @@ import {
   CaseSensitive,
   ChevronDown,
   ChevronRight,
+  Regex,
   Replace,
   ReplaceAll,
   WholeWord,
   X,
 } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
-import { type Selection } from "./model";
-
-export type Search = {
-  mode: "find" | "replace" | "goto";
-  query: string;
-  replacement: string;
-  matchCase: boolean;
-  whole: boolean;
-};
-export const initialSearch: Search = {
-  mode: "find",
-  query: "",
-  replacement: "",
-  matchCase: false,
-  whole: false,
-};
-
-export function findMatches(text: string, search: Search | null) {
-  const found: Selection[] = [];
-  if (!search?.query || search.mode === "goto") return found;
-  const pattern = search.query.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\$&");
-  const re = new RegExp(
-    search.whole ? "(?<![\\p{L}\\p{N}_])" + pattern + "(?![\\p{L}\\p{N}_])" : pattern,
-    search.matchCase ? "gu" : "giu",
-  );
-  for (const match of text.matchAll(re))
-    found.push({ start: match.index, end: match.index + match[0].length });
-  return found;
-}
+import { useId, useLayoutEffect, useRef } from "react";
+import type { Search } from "./search";
 
 export function FindBar({
   search,
@@ -48,6 +21,8 @@ export function FindBar({
   replace,
   index,
   count,
+  error,
+  busy,
   lineCount,
 }: {
   search: Search;
@@ -57,9 +32,13 @@ export function FindBar({
   replace: (all: boolean) => void;
   index: number;
   count: number;
+  error?: string;
+  busy?: boolean;
   lineCount: number;
 }) {
   const field = useRef<HTMLInputElement>(null);
+  const errorId = useId();
+  const toggleRegex = () => update({ ...search, regex: !search.regex });
   const go = search.mode === "goto",
     expanded = search.mode === "replace";
   useLayoutEffect(() => {
@@ -77,6 +56,10 @@ export function FindBar({
       aria-label={go ? "Line navigation" : "Find in file"}
       className={go ? "we-goto" : "we-find"}
       onKeyDown={(e) => {
+        if (!go && e.altKey && e.key.toLowerCase() === "r") {
+          e.preventDefault();
+          toggleRegex();
+        }
         if (e.key === "Escape") {
           e.preventDefault();
           close();
@@ -120,6 +103,8 @@ export function FindBar({
               <input
                 ref={field}
                 aria-label="Find"
+                aria-invalid={!!error}
+                aria-describedby={error ? errorId : undefined}
                 placeholder="Find"
                 value={search.query}
                 onChange={(e) => update({ ...search, query: e.target.value })}
@@ -138,9 +123,26 @@ export function FindBar({
               >
                 <WholeWord />
               </button>
+              <button
+                title="Use Regular Expression (Alt+R)"
+                aria-label="Use Regular Expression"
+                aria-keyshortcuts="Alt+R"
+                aria-pressed={search.regex}
+                onClick={toggleRegex}
+              >
+                <Regex />
+              </button>
             </div>
-            <span role="status">
-              {count ? (index < 0 ? "?" : index + 1) + " of " + count : search.query ? "No results" : ""}
+            <span role="status" aria-busy={!!busy}>
+              {busy
+                ? "…"
+                : error
+                  ? ""
+                  : count
+                    ? (index < 0 ? "?" : index + 1) + " of " + count
+                    : search.query
+                      ? "No results"
+                      : ""}
             </span>
             <button title="Previous match (Shift+Enter)" disabled={!count} onClick={() => move(-1)}>
               <ArrowUp />
@@ -152,6 +154,11 @@ export function FindBar({
               <X />
             </button>
           </div>
+          {error && (
+            <div className="we-find-error" id={errorId} role="alert">
+              {error}
+            </div>
+          )}
           {expanded && (
             <div className="we-strip we-replace">
               <div className="we-field">
