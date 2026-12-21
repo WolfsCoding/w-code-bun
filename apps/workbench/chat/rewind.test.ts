@@ -108,8 +108,11 @@ test("the confirmation names the turns, the draft and the files it would restore
   expect(last.title).toBe("Rewind “Search” by one turn?");
   expect(last.description.split("\n\n").slice(2)).toEqual([
     "The message returns to your draft without sending it.",
-    "Files will stay as they are. The selected turns recorded no file changes to restore.",
+    "Files will stay as they are. The selected turn recorded no file changes to restore.",
   ]);
+  expect(rewindCopy(thread, target, false, 0, "orbit").description).toEndWith(
+    "The selected turns recorded no file changes to restore.",
+  );
   expect(rewindCopy(thread, target, false, 1, "orbit").description).toContain(
     "returns one recorded file in orbit to the contents from before these turns",
   );

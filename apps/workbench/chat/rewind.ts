@@ -71,7 +71,7 @@ export function rewindCopy(
           : "The message returns to your draft without sending it."),
       files
         ? `Restoring files returns ${files === 1 ? "one recorded file" : files + " recorded files"} in ${project} to the contents from before ${turns === 1 ? "this turn" : "these turns"}. If one was edited since, nothing is restored or rewound.`
-        : "Files will stay as they are. The selected turns recorded no file changes to restore.",
+        : `Files will stay as they are. The selected ${turns === 1 ? "turn" : "turns"} recorded no file changes to restore.`,
     ]
       .filter(Boolean)
       .join("\n\n"),

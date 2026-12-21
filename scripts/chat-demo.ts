@@ -2308,7 +2308,7 @@ try {
     assert.deepEqual(await rewindCopy(), [
       nextRelease,
       removes,
-      "Files will stay as they are. The selected turns recorded no file changes to restore.",
+      "Files will stay as they are. The selected turn recorded no file changes to restore.",
     ]);
     await capture("rewind-keep-only");
     await keepFiles.click();

@@ -518,7 +518,7 @@ const Row = memo(function Row({
         <div className="chat-meta">
           {m.createdAt && (
             <time>
-              {new Date(m.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+              {new Date(m.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
             </time>
           )}
           {m.usage && (
