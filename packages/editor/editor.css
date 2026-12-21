@@ -289,15 +289,34 @@
   background: #3994bc55;
   outline: 1px solid #838485;
 }
-.we-word {
-  background: #3872be50;
+/* Images layer find matches and occurrences over a painted selection and each other. */
+.we-code span {
+  background-image:
+    var(--we-find-layer, none), var(--we-word-layer, none), var(--we-occurrence-layer, none);
 }
-/* Images layer find matches over a painted selection. */
+.we-hit,
+.we-word,
+.we-word-strong,
+.we-occurrence {
+  padding-block: var(--we-sel-top, 0) var(--we-sel-bottom, 0);
+}
+.we-word {
+  --we-word-layer: linear-gradient(rgb(56 114 190 / 0.31) 0 0);
+}
+.we-word-strong {
+  --we-word-layer: linear-gradient(rgb(56 114 190 / 0.5) 0 0);
+}
+.we-occurrence {
+  --we-occurrence-layer: linear-gradient(rgb(56 114 190 / 0.19) 0 0);
+}
+.we-editor:has(> .we-input:focus) .we-occurrence {
+  --we-occurrence-layer: linear-gradient(rgb(56 114 190 / 0.38) 0 0);
+}
 .we-hit {
-  background-image: linear-gradient(#3872be80 0 0);
+  --we-find-layer: linear-gradient(#3872be80 0 0);
 }
 .we-current {
-  background-image: linear-gradient(#3872be90 0 0);
+  --we-find-layer: linear-gradient(#3872be90 0 0);
   outline: 1px solid var(--we-accent);
 }
 .we-zero {

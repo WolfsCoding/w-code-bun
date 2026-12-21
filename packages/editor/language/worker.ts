@@ -74,6 +74,17 @@ function answer({ id, kind, path, position, changes }: Request): Reply {
       .map((e) => e.name);
     return { id, items };
   }
+  if (kind === "highlight") {
+    const spans = service.getDocumentHighlights(path, position, [path])?.[0]?.highlightSpans ?? [];
+    return {
+      id,
+      highlights: spans.map(({ textSpan, kind }) => ({
+        start: textSpan.start,
+        end: textSpan.start + textSpan.length,
+        write: kind === ts.HighlightSpanKind.writtenReference,
+      })),
+    };
+  }
   if (kind === "hover") {
     const info = service.getQuickInfoAtPosition(path, position);
     if (!info) return { id };

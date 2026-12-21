@@ -380,6 +380,51 @@ test("painted selection fills full rows under text, drops the line band and dims
   await press("Control+z");
 });
 
+test("word occurrences follow caret moves and clear on edits and blur, selection occurrences stay", async () => {
+  const marks = (kind: string) =>
+    page.locator(".we-source ." + kind).evaluateAll((nodes) => nodes.map((n) => n.textContent));
+  const shown = (kind: string, texts: string[]) =>
+    page.waitForFunction(
+      ([kind, texts]) =>
+        JSON.stringify(
+          Array.from(document.querySelectorAll(".we-source ." + kind), (n) => n.textContent),
+        ) === texts,
+      [kind, JSON.stringify(texts)] as const,
+      { timeout: 8000 },
+    );
+  const at = (start: number, end = start) =>
+    input().evaluate((n: HTMLTextAreaElement, [a, b]) => n.setSelectionRange(a, b), [start, end]);
+  const text = await content();
+  await input().focus();
+  // The caret in query.trim() highlights the parameter as a write and the use as a read.
+  await at(text.indexOf("query.trim") + 2);
+  await shown("we-word-strong", ["query"]);
+  await shown("we-word", ["query"]);
+  await type("x");
+  await shown("we-word", []);
+  await press("Backspace");
+  await press("ArrowLeft");
+  await shown("we-word", ["query"]);
+  await input().blur();
+  await shown("we-word", []);
+  await input().focus();
+  const projects = text.indexOf("projects");
+  await at(projects, projects + "projects".length);
+  // Like W Code, other matches ignore case and word boundaries unless Find says otherwise.
+  await shown("we-occurrence", ["Projects", "projects"]);
+  await shown("we-word-strong", ["projects"]);
+  await input().blur();
+  await shown("we-word-strong", []);
+  expect(await marks("we-occurrence")).toEqual(["Projects", "projects"]);
+  // W Code halves the selection highlight alpha without text focus.
+  expect(
+    await page
+      .locator(".we-source .we-occurrence")
+      .first()
+      .evaluate((n) => getComputedStyle(n).backgroundImage),
+  ).toContain("rgba(56, 114, 190, 0.19)");
+});
+
 test("a split keeps its selection between replacements and grows at either typing edge", async () => {
   for (const dir of ["forward", "backward"] as const) {
     await page.goto(server.url.href + "?options");

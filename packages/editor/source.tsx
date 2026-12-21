@@ -2,6 +2,7 @@ import { memo, useMemo, type CSSProperties } from "react";
 import { head, lineAt, type Selection } from "./model";
 import type { Problem } from "./language/protocol";
 import { syntax, type Token } from "./syntax";
+import type { Mark } from "./occurrences";
 
 // Measure a caret against the painted tokens, including wrapped segments.
 // A virtualized row may need to be scrolled into the rendered range first.
@@ -35,7 +36,7 @@ function runs(
   pair: number[],
   problems: Problem[],
   selection: Selection,
-  word?: Token,
+  marks: Mark[],
 ) {
   const nodes = [];
   let ti = 0,
@@ -61,7 +62,7 @@ function runs(
     while (di < problems.length && problems[di].end <= at) di++;
     const problem = problems[di];
     const token = tokens[ti];
-    const stop = Math.min(
+    let stop = Math.min(
       end,
       problem ? (problem.start > at ? problem.start : problem.end) : end,
       token ? (token.start > at ? token.start : token.end) : end,
@@ -71,7 +72,13 @@ function runs(
     let kind = token && token.start <= at ? "we-" + token.kind : "";
     if (selection.start <= at && at < selection.end) kind += " we-sel";
     if (match && match.start <= at) kind += mi === current ? " we-hit we-current" : " we-hit";
-    if (word && token?.start === word.start && at >= word.start) kind += " we-word";
+    for (const mark of marks) {
+      if (mark.start > at) stop = Math.min(stop, mark.start);
+      else if (mark.end > at) {
+        stop = Math.min(stop, mark.end);
+        kind += " " + mark.kind;
+      }
+    }
     if (problem && problem.start <= at) kind += " we-problem";
     if (pair.includes(at)) kind += " we-pair";
     const content = text.slice(at, stop);
@@ -109,6 +116,7 @@ export const Source = memo(function Source({
   matches,
   index,
   problems,
+  marks,
   selectLine,
 }: {
   text: string;
@@ -128,6 +136,7 @@ export const Source = memo(function Source({
   matches: Selection[];
   index: number;
   problems: Problem[];
+  marks: Mark[];
   selectLine: (line: number, extend: boolean) => void;
 }) {
   const { rows, pairs } = useMemo(() => syntax(text, path, starts), [text, path, starts]);
@@ -135,15 +144,10 @@ export const Source = memo(function Source({
   const active = lineAt(starts, pos);
   const empty = selection.start === selection.end;
   const bracket = pairs.has(pos) ? pos : pos - 1;
-  const word = rows[active]?.find(
-    (t) =>
-      t.start <= pos &&
-      pos <= t.end &&
-      ["flow", "identifier", "variable", "function", "named", "keyword", "type"].includes(t.kind),
-  );
   const pair = empty && pairs.has(bracket) ? [bracket, pairs.get(bracket)!] : [];
   const from = wrap ? 0 : Math.max(0, Math.floor(top / lineHeight) - 4);
   const to = wrap ? starts.length : Math.min(starts.length, Math.ceil((top + height) / lineHeight) + 4);
+  const shown = marks.filter((m) => m.end > starts[from] && m.start < (starts[to] ?? text.length));
   const lines = [];
   for (let i = from; i < to; i++) {
     const start = starts[i],
@@ -193,7 +197,7 @@ export const Source = memo(function Source({
             pair,
             problems,
             empty ? none : selection,
-            empty ? word : undefined,
+            shown.filter((m) => m.end > start && m.start < end),
           )}
           {!empty && selection.start <= end && end < selection.end && <span className="we-eol" />}
         </div>

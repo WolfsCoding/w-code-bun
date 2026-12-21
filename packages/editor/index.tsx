@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -37,6 +38,8 @@ import { FindSpace } from "./findSpace";
 import { buffers } from "./bufferEdits";
 import { positionBounds, Source } from "./source";
 import { useLanguage, LanguageHint, projectChanged } from "./language/useLanguage";
+import { query } from "./language/client";
+import { selectionOccurrences, textOccurrences, wordAt, type Mark } from "./occurrences";
 import "./editor.css";
 
 export type { FindOptions, ViewState };
@@ -193,6 +196,52 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   type Reveal = "center" | "nearest" | "location" | null;
   const [pending, setPending] = useState<Reveal>(null);
   const [linePreview, setLinePreview] = useState<Selection>();
+  const [focusedPart, setFocusedPart] = useState<"text" | "widget" | null>(null);
+  const [words, setWords] = useState<Mark[]>([]);
+  const shownWords = useRef(words);
+  const edited = useRef(text);
+  const within = search?.mode === "goto" ? null : focusedPart;
+  // Like W Code: a word's occurrences show 50 ms after an explicit caret move, edits and
+  // blur clear them, and a caret inside a highlighted occurrence keeps them.
+  useEffect(() => {
+    const typed = edited.current !== text;
+    edited.current = text;
+    const show = (marks: Mark[]) => setWords((shownWords.current = marks));
+    if (typed || !within) return show([]);
+    if (within === "widget") return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      const pos = head(selection);
+      const word = wordAt(text, selection.start, language.enabled);
+      if (!word || word.start > selection.start || word.end < selection.end) return show([]);
+      if (shownWords.current.some((m) => m.start <= pos && pos <= m.end)) return;
+      show([]);
+      if (!language.enabled) return show(textOccurrences(text, word));
+      const reply = await query({ path, kind: "highlight", position: pos }, buffers, controller.signal);
+      if (controller.signal.aborted || !reply?.highlights) return;
+      show(
+        reply.highlights.map(({ start, end, write }) => ({
+          start,
+          end,
+          kind: write ? "we-word-strong" : "we-word",
+        })),
+      );
+    }, 50);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [selection, text, within]);
+  const find = search && search.mode !== "goto" ? search : session.last;
+  const marks = useMemo(
+    () => [
+      ...words,
+      ...(selection.start === selection.end
+        ? []
+        : selectionOccurrences(text, selection, { ...find, visible: find === search })),
+    ],
+    [words, text, selection, find, search],
+  );
 
   function measure(delta = 0) {
     setViewport(findSpace.measure(input.current!, lineHeight, delta));
@@ -723,6 +772,10 @@ function EditorView(props: EditorProps & { session: FindSession }) {
       onPointerDownCapture={() => {
         restoring.current = false;
       }}
+      onFocus={(e) => setFocusedPart(input.current?.contains(e.target) ? "text" : "widget")}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget)) setFocusedPart(null);
+      }}
       data-theme={theme}
       data-wrap={wordWrap}
       style={
@@ -747,6 +800,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
         index={preview ? preview.findIndex(isSelected) : index}
         matches={preview ?? matches}
         problems={problems}
+        marks={marks}
         wrap={wordWrap}
         selectLine={(line, extend) => {
           focus();
