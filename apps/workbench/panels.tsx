@@ -28,7 +28,7 @@ type Props = {
   info: Info;
   state: State;
   change: (patch: Partial<State>) => void;
-  open: (path: string, line?: number) => void;
+  open: (path: string, line?: number, column?: number, length?: number) => void;
   explorer: ExplorerActions;
   repo: Repo;
   refresh: () => Promise<void>;

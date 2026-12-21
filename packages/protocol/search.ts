@@ -11,8 +11,15 @@ export type SearchOptions = {
   preserveCase?: boolean;
 };
 
-// Offsets are UTF-16 indices in the versioned source, independent of preview clipping.
-export type SearchOccurrence = { start: number; end: number; replacement?: string };
+export type SearchOccurrence = {
+  // Replacement offsets refer to the unmodified source, even for clipped previews.
+  start: number;
+  end: number;
+  // Editor coordinates use a 1-based column and UTF-16 length with LF line endings.
+  column: number;
+  length: number;
+  replacement?: string;
+};
 export type SearchLine = {
   line: number;
   text: string;

@@ -1,0 +1,255 @@
+import type { GitHub } from "../github";
+import type { PullDetail, PullFile, PullFilters, PullPage, PullRef, PullRow } from "./model";
+
+// W Code desktop github.ts listing fields, plus T3's per-context checks on the head commit.
+const fields = `
+  repository { nameWithOwner }
+  number title state isDraft updatedAt author { login }
+  additions deletions mergeable reviewDecision labels(first: 20) { nodes { name color } }
+`;
+const listing = `query WorkspacePulls($q: String!, $after: String) {
+  search(query: $q, type: ISSUE, first: 30, after: $after) {
+    issueCount pageInfo { endCursor hasNextPage }
+    nodes { ... on PullRequest {
+      ${fields}
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    } }
+  }
+}`;
+const detail = `query WorkspacePull($owner: String!, $name: String!, $number: Int!) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      ${fields}
+      body headRefName baseRefName headRefOid changedFiles
+      assignees(first: 20) { nodes { login } }
+      reviewRequests(first: 30) { nodes { requestedReviewer {
+        ... on User { login } ... on Team { slug }
+      } } }
+      reviews(last: 50) { totalCount nodes { author { login } createdAt body state } }
+      comments(last: 50) { totalCount nodes { author { login } createdAt body } }
+      reviewThreads(last: 30) { totalCount nodes {
+        path line isResolved comments(last: 10) { totalCount nodes { author { login } createdAt body } }
+      } }
+      commits(last: 1) { nodes { commit { statusCheckRollup {
+        state contexts(first: 100) {
+          totalCount nodes {
+            ... on CheckRun { name status conclusion detailsUrl }
+            ... on StatusContext { context state targetUrl }
+          }
+        }
+      } } } }
+    }
+  }
+}`;
+
+type Nodes<T> = { nodes: T[] };
+type Page<T> = Nodes<T> & { totalCount: number };
+type Actor = { login: string };
+type Context =
+  | { name: string; status: string; conclusion: string | null; detailsUrl: string | null }
+  | { context: string; state: string; targetUrl: string | null };
+type Rollup = { state: string };
+type Row<T = Rollup> = {
+  repository: { nameWithOwner: string };
+  number: number;
+  title: string;
+  state: "OPEN" | "MERGED" | "CLOSED";
+  isDraft: boolean;
+  author: Actor | null;
+  updatedAt: string;
+  additions: number;
+  deletions: number;
+  reviewDecision: string | null;
+  mergeable: string;
+  labels: Nodes<PullRow["labels"][number]>;
+  commits: Nodes<{ commit: { statusCheckRollup: T | null } }>;
+};
+type Activity = {
+  author: Actor | null;
+  createdAt: string;
+  body: string;
+  state?: string;
+  location?: string;
+  resolved?: boolean;
+};
+type Detail = Row<Rollup & { contexts: Page<Context> }> & {
+  body: string;
+  headRefName: string;
+  baseRefName: string;
+  headRefOid: string;
+  changedFiles: number;
+  assignees: Nodes<Actor>;
+  reviewRequests: Nodes<{ requestedReviewer: { login?: string; slug?: string } | null }>;
+  reviews: Page<Activity>;
+  comments: Page<Activity>;
+  reviewThreads: Page<{
+    path: string;
+    line: number | null;
+    isResolved: boolean;
+    comments: Page<Activity>;
+  }>;
+};
+
+function row(item: Row): PullRow {
+  const repository = item.repository.nameWithOwner;
+  return {
+    repository,
+    number: item.number,
+    title: item.title,
+    url: "https://github.com/" + repository + "/pull/" + item.number,
+    state: item.state === "MERGED" ? "merged" : item.state === "CLOSED" ? "closed" : "open",
+    draft: item.isDraft && item.state === "OPEN",
+    author: item.author?.login ?? "Deleted user",
+    updatedAt: item.updatedAt,
+    labels: item.labels.nodes,
+    additions: item.additions,
+    deletions: item.deletions,
+    review: item.reviewDecision,
+    conflicts: item.mergeable === "CONFLICTING",
+    checks: item.commits.nodes[0]?.commit.statusCheckRollup?.state ?? null,
+  };
+}
+const states = { open: "is:open", closed: "is:closed is:unmerged", merged: "is:merged", all: "" };
+const involvement = { all: "", authored: "author:@me", reviewing: "review-requested:@me" };
+const sort = {
+  updated: "updated-desc",
+  newest: "created-desc",
+  oldest: "created-asc",
+  comments: "comments-desc",
+};
+
+export async function pulls(
+  client: GitHub,
+  filters: PullFilters,
+  after: string | null,
+): Promise<PullPage> {
+  if (
+    !filters ||
+    typeof filters.search !== "string" ||
+    filters.search.length > 256 ||
+    !Object.hasOwn(states, filters.state) ||
+    !Object.hasOwn(involvement, filters.involvement) ||
+    !Object.hasOwn(sort, filters.sort) ||
+    (after !== null && (typeof after !== "string" || after.length > 1024))
+  )
+    throw Error("Invalid pull request filters.");
+  const search = filters.search.trim().replace(/^#(?=\d+$)/, "");
+  if (
+    /(?:^|[\s(])(?:-?(?:repo|org|user|type|sort):|is:issue\b)/i.test(search) ||
+    /(?:^|[\s(])OR\b/.test(search)
+  )
+    throw Error("Search within the current repository. Use Filters and Sort to change the scope.");
+  const q = [
+    "repo:" + client.repository,
+    "is:pr",
+    states[filters.state],
+    involvement[filters.involvement],
+    "sort:" + sort[filters.sort],
+    search,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const { search: page } = await client.query<{
+    search: Nodes<Row | null> & {
+      issueCount: number;
+      pageInfo: { endCursor: string | null; hasNextPage: boolean };
+    };
+  }>(listing, { q, after });
+  return {
+    repository: client.repository,
+    total: page.issueCount,
+    rows: page.nodes.flatMap((item) =>
+      item?.repository?.nameWithOwner.toLowerCase() === client.repository.toLowerCase()
+        ? [row(item)]
+        : [],
+    ),
+    next: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null,
+  };
+}
+
+function validate(client: GitHub, ref: PullRef) {
+  if (
+    typeof ref?.repository !== "string" ||
+    ref.repository.toLowerCase() !== client.repository.toLowerCase()
+  )
+    throw Error("This pull request belongs to a different repository.");
+  if (!Number.isSafeInteger(ref.number) || ref.number < 1 || ref.number > 2147483647)
+    throw Error("Invalid pull request number.");
+}
+
+export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
+  validate(client, ref);
+  const [owner, name] = client.repository.split("/");
+  const result = await client.query<{ repository: { pullRequest: Detail | null } | null }>(detail, {
+    owner,
+    name,
+    number: ref.number,
+  });
+  const item = result.repository?.pullRequest;
+  if (
+    !item ||
+    item.number !== ref.number ||
+    item.repository.nameWithOwner.toLowerCase() !== client.repository.toLowerCase()
+  )
+    throw Error("Pull request unavailable. Check the number and repository access.");
+  const contexts = item.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
+  const threads = item.reviewThreads;
+  const inline = threads.nodes.flatMap((thread) =>
+    thread.comments.nodes.map((comment) => ({
+      ...comment,
+      location: thread.path + (thread.line ? ":" + thread.line : ""),
+      resolved: thread.isResolved,
+    })),
+  );
+  const events = [...item.reviews.nodes, ...item.comments.nodes, ...inline]
+    .map((event: Activity) => ({
+      author: event.author?.login ?? "Deleted user",
+      date: event.createdAt,
+      body: event.body,
+      state: event.state,
+      location: event.location,
+      resolved: event.resolved,
+    }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  return {
+    ...row(item),
+    body: item.body,
+    base: item.baseRefName,
+    head: item.headRefName,
+    sha: item.headRefOid,
+    changedFiles: item.changedFiles,
+    assignees: item.assignees.nodes.map((person) => person.login),
+    requested: item.reviewRequests.nodes.flatMap(
+      ({ requestedReviewer: r }) => r?.login || r?.slug || [],
+    ),
+    events,
+    partial:
+      item.reviews.totalCount + item.comments.totalCount + inline.length > events.length ||
+      threads.totalCount > threads.nodes.length ||
+      threads.nodes.some((t) => t.comments.totalCount > t.comments.nodes.length),
+    partialChecks: !!contexts && contexts.totalCount > contexts.nodes.length,
+    runs: (contexts?.nodes ?? []).map((run) => {
+      const url = "name" in run ? run.detailsUrl : run.targetUrl;
+      return {
+        name: "name" in run ? run.name : run.context,
+        state: "name" in run ? (run.conclusion ?? run.status) : run.state,
+        url: url?.startsWith("https://") ? url : undefined,
+      };
+    }),
+  };
+}
+
+export async function pullFiles(client: GitHub, ref: PullRef, page: number): Promise<PullFile[]> {
+  validate(client, ref);
+  if (!Number.isInteger(page) || page < 1 || page > 100) throw Error("Invalid file page.");
+  const files = await client.get<PullFile[]>("pulls/" + ref.number + "/files", {
+    per_page: "30",
+    page: String(page),
+  });
+  return files.map(({ filename, additions, deletions, patch }) => ({
+    filename,
+    additions,
+    deletions,
+    patch,
+  }));
+}

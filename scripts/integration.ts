@@ -76,7 +76,7 @@ try {
     [".rail .selected", "background-color", "rgb(71, 73, 77)"],
     [".rail .selected", "color", "rgb(223, 225, 229)"],
     ["footer", "color", "rgb(168, 173, 189)"],
-    [".log", "font-size", "13px"],
+    [".chat-log", "font-size", "13px"],
     [".composer textarea", "font-size", "14px"],
     [".composer", "border-radius", "15px"],
     [".tab.active", "background-color", "rgb(37, 54, 83)"],
@@ -88,10 +88,10 @@ try {
   await checkMixedColor(".composer", "background-color", [43, 45, 48, 204]);
   await checkMixedColor(".thread .meta", "color", [140, 142, 145, 255]);
   await checkMixedColor(".tab.active", "border-top-color", [117, 170, 255, 97]);
-  await checkStyle(".log .user", "background-color", "rgb(43, 45, 48)");
-  await checkStyle(".log .user", "border-radius", "14px");
-  await checkStyle(".log .user", "padding", "8px 10px");
-  await checkStyle(".log .user", "max-width", "80%");
+  await checkStyle(".chat-bubble", "background-color", "rgb(43, 45, 48)");
+  await checkStyle(".chat-bubble", "border-radius", "14px");
+  await checkStyle(".chat-bubble", "padding", "8px 10px");
+  await checkStyle(".chat-bubble", "max-width", "80%");
   await checkStyle(".subject", "font-weight", "500");
   await page.locator(".thread:not(.current)").first().hover();
   await checkStyle(".thread:not(.current):hover", "background-color", "rgba(255, 255, 255, 0.08)");
@@ -117,7 +117,7 @@ try {
   await page.keyboard.press("Control+s");
   await page.locator(".dot").waitFor({ state: "detached" });
   assert((await Bun.file(join(project.root, "src/search.ts")).text()).startsWith("// unsaved"));
-  await title("Extensions").click();
+  await page.keyboard.press("Control+Shift+x");
   await page.locator('input[type="file"]').setInputFiles(resolve("examples/explain.json"));
   await page.getByText("Explain a file", { exact: true }).waitFor();
   await page.getByText("Run", { exact: true }).click();
@@ -149,7 +149,7 @@ try {
   await page.waitForTimeout(350);
   await page.reload();
   await page.locator(".we-source").getByText("interface", { exact: true }).waitFor();
-  await title("Extensions").click();
+  await page.keyboard.press("Control+Shift+x");
   await page.getByText("Explain a file", { exact: true }).waitFor();
   await Bun.write(join(project.root, "src/project.ts"), "// Agent changed this file\n");
   await title("Explorer").click();
@@ -159,7 +159,7 @@ try {
     .getByText("Agent changed this file", { exact: false })
     .first()
     .waitFor();
-  await page.getByRole("button", { name: "New Thread", exact: true }).last().click();
+  await page.keyboard.press("Control+n");
   await page
     .locator(".we-source")
     .getByText("Agent changed this file", { exact: false })

@@ -1,0 +1,213 @@
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import type { AgentRequest, AgentReply } from "../../../packages/agents";
+import type { Thread, State, FollowUp, Message } from "../../../packages/protocol";
+import { call, run } from "../api";
+import { promptFor, titleSeed, createThread } from "../state";
+
+type Patch = (changes: Partial<Thread> | ((t: Thread) => Partial<Thread>), id?: string) => void;
+
+export function composePrompt(thread: Thread, draft: FollowUp) {
+  const files = (draft.attachments ?? [])
+    .filter((file) => file.text !== undefined)
+    .map((file) => "Attached file " + JSON.stringify(file.name) + ":\n" + file.text);
+  const prompt = [
+    draft.plan ? "Plan only. Do not edit files. Propose steps and verification." : "",
+    draft.text,
+    ...files,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
+  return promptFor(thread, prompt);
+}
+
+export function useChatRuns(
+  state: State,
+  set: Dispatch<SetStateAction<State>>,
+  patch: Patch,
+  refresh: () => void,
+  report: (error: unknown) => void,
+  onFinish: (id:string,title:string,failed:boolean)=>void,
+) {
+  const [status, activity] = useState<Record<string, string>>({});
+  const [requests, updateRequests] = useState<Record<string, AgentRequest[]>>({});
+  const active = useRef(new Set<string>());
+  // Promotion is intentionally in memory. Persisted queues require explicit resume on reload.
+  const advance = useRef(new Set<string>());
+  function working(id: string, text: string) {
+    activity((prev) => ({ ...prev, [id]: text }));
+  }
+  async function launch(thread: Thread, draft: FollowUp, queued = false) {
+    const { id, provider, model, effort } = thread;
+    if (active.current.has(id) || thread.settled) return;
+    const turnId = crypto.randomUUID();
+    const access = draft.plan ? "read-only" : thread.access;
+    const sessionId = access === thread.access ? thread.sessionId : undefined;
+    const now = Date.now();
+    const user: Message = {
+      role: "user",
+      text: draft.text,
+      files: draft.attachments?.map((a) => a.name),
+      plan: draft.plan,
+      turnId,
+      createdAt: now,
+    };
+    const assistant: Message = { role: "assistant", text: "", turnId, createdAt: now };
+    active.current.add(id);
+    working(id, "Starting…");
+    patch(
+      (t) => ({
+        ...(queued
+          ? { queueHeld: false, queue: t.queue?.filter((item) => item.id !== draft.id) }
+          : { draft: "", attachments: [] }),
+        title: t.title === "New thread" ? titleSeed(user.text) : t.title,
+        updated: now, unread:false, snoozedUntil:undefined,
+        messages: [...t.messages, user, assistant],
+        sessionId,
+      }),
+      id,
+    );
+    function reply(update: (message: Message) => Message) {
+      patch(
+        (t) => ({
+          messages: t.messages.map((m) =>
+            m.turnId === turnId && m.role === "assistant" ? update(m) : m,
+          ),
+        }),
+        id,
+      );
+    }
+    let failure = "";
+    try {
+      await run(
+        {
+          id,
+          turnId,
+          provider,
+          model,
+          effort,
+          access,
+          sessionId,
+          prompt: composePrompt({ ...thread, sessionId }, draft),
+          userText: draft.text,
+          images: draft.attachments?.flatMap((a) => (a.image ? [a.image] : [])),
+        },
+        (event) => {
+          if (event.type === "session" && access === thread.access)
+            patch({ sessionId: event.value }, id);
+          if (event.type === "status" && event.value !== "done")
+            working(
+              id,
+              event.value === "running"
+                ? "Working…"
+                : event.value.replace(/^tool:/, "").replaceAll("_", " "),
+            );
+          if (event.type === "text") reply((m) => ({ ...m, text: m.text + event.value }));
+          if (event.type === "usage") reply((m) => ({ ...m, usage: event.value }));
+          if (event.type === "tool") {
+            const step = event.value;
+            reply((m) => {
+              const steps = m.steps ?? [];
+              const exists = steps.some((item) => item.id === step.id);
+              return {
+                ...m,
+                steps: exists
+                  ? steps.map((item) => (item.id === step.id ? step : item))
+                  : [...steps, step],
+              };
+            });
+          }
+          if (event.type === "approval" || event.type === "input") {
+            working(id, event.type === "approval" ? "Needs approval" : "Waiting for input");
+            updateRequests((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), event.value] }));
+          }
+          if (event.type === "resolved") {
+            updateRequests((prev) => ({
+              ...prev,
+              [id]: prev[id]?.filter((item) => item.id !== event.value) ?? [],
+            }));
+            working(id, "Working…");
+          }
+        },
+      );
+      if (access === "read-only" && thread.access === "read-only") advance.current.add(id);
+    } catch (e) {
+      failure = e instanceof Error ? e.message : String(e);
+    } finally {
+      const finishedAt = Date.now();
+      patch(
+        (t) => ({
+          updated: finishedAt,
+          messages: t.messages.flatMap<Message>((m) => {
+            if (m.turnId !== turnId || m.role !== "assistant") return [m];
+            const steps = m.steps?.map((step) =>
+              step.status === "running" ? { ...step, status: "interrupted" as const } : step,
+            );
+            const done = { ...m, steps, finishedAt };
+            if (!failure)
+              return [
+                { ...done, text: m.text || (steps?.length ? "" : "Completed without a text response.") },
+              ];
+            return [
+              ...(m.text || steps?.length ? [done] : []),
+              { role: "error", text: failure, turnId, createdAt: finishedAt },
+            ];
+          }),
+        }),
+        id,
+      );
+      active.current.delete(id);
+      updateRequests((prev) => ({ ...prev, [id]: [] }));
+      set(s=>({...s,threads:s.threads.map(t=>t.id===id?{...t,unread:s.current!==id}:t)}));
+      onFinish(id,thread.title,!!failure);
+      working(id, "");
+      refresh();
+    }
+  }
+  useEffect(() => {
+    for (const t of state.threads) {
+      if (status[t.id] || !advance.current.delete(t.id)) continue;
+      if (!t.queueHeld && t.queue?.length && t.access === "read-only") void launch(t, t.queue[0], true);
+    }
+  }, [state.threads, status]);
+
+  function send(t: Thread, compare = false, queued = false) {
+    const current: FollowUp = {
+      id: crypto.randomUUID(),
+      text: t.draft,
+      attachments: t.attachments,
+      plan: t.plan,
+    };
+    const draft = queued ? t.queue?.[0] : current;
+    if (!draft?.text.trim() || t.settled) return;
+    if (active.current.has(t.id) || (!queued && t.queue?.length)) {
+      if (!compare && !queued)
+        patch((prev) => ({ queue: [...(prev.queue ?? []), draft], draft: "", attachments: [] }), t.id);
+      return;
+    }
+    if (!compare) {
+      void launch(t, draft, queued);
+      return;
+    }
+    const other = createThread(t.provider === "codex" ? "claude" : "codex", t);
+    other.model = "";
+    other.title = "Compare · " + titleSeed(draft.text);
+    const safe =
+      t.access === "workspace-write" ? { ...createThread(t.provider, t), title: other.title } : t;
+    set((s) => ({
+      ...s,
+      threads: [...(safe === t ? [] : [safe]), other, ...s.threads],
+      current: safe.id,
+    }));
+    void launch(safe, draft);
+    void launch(other, draft);
+  }
+  async function respond(id: string, requestId: string, answer: AgentReply) {
+    try {
+      if (!(await call("respond", id, requestId, answer)))
+        throw Error("This request is no longer active.");
+    } catch (error) {
+      report(error);
+    }
+  }
+  return { status, requests, send, respond };
+}

@@ -16,12 +16,14 @@ const views = new Map<string, BrowserWindow>();
 const directory = new WindowDirectory();
 
 // A separate loopback origin and fresh capability for each window.
-function openWindow(folder: string, assets = bundled) {
+function openWindow(folder: string, assets = bundled, newThread = false) {
   const root = realpathSync(folder);
   const key = JSON.stringify([root, assets]);
   const existing = views.get(key);
   if (existing) {
     existing.activate();
+    if (newThread)
+      existing.webview.executeJavascript('window.dispatchEvent(new Event("wc:new-thread"))');
     return;
   }
   const chrome = !!windows && assets === bundled;
@@ -33,6 +35,8 @@ function openWindow(folder: string, assets = bundled) {
     terminal: assets === bundled,
     windows: chrome,
     revealEntry: showItemInFolder,
+    newThread,
+    openRecent: assets === bundled ? (folder, create) => openWindow(folder, bundled, create) : undefined,
     database: join(profile, "state.sqlite"),
     openWorktree:
       assets === bundled

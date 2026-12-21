@@ -90,9 +90,11 @@ test("preview and replace use the same captures and preserve CRLF, case, BOM and
     preserveCase: true,
   });
   expect(groups[0].lines[0].text).toContain("Orbit-2");
+  expect(groups[0].lines[0].occurrences[0]).toMatchObject({ column: 602, length: 7 });
   await replaceMatches(groups, () => false, request);
   expect((await ws.read("a")).text).toBe("\ufeff" + " ".repeat(600) + "Atlas-2 ATLAS-3\r\natlas-4\r\n");
   const multiline = await ws.searchContents({ query: "ATLAS-3\natlas-4", replace: "" });
+  expect(multiline.groups[0].lines[0].occurrences[0]).toMatchObject({ column: 610, length: 15 });
   await replaceMatches(multiline.groups, () => false, request);
   expect((await ws.read("a")).text.endsWith("Atlas-2 \r\n")).toBeTrue();
 });

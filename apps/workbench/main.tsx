@@ -2,26 +2,14 @@ import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
 import { TerminalButton, TerminalPanel, useTerminal } from "./terminal";
 import { createRoot } from "react-dom/client";
 import {
-  Menu,
-  Layers,
-  ChevronDown,
-  MessagesSquare,
   Search,
-  Folder,
   GitBranch,
   GitFork,
-  Blocks,
-  Cloud,
-  Settings,
-  Minus,
-  Square,
-  Copy,
   X,
   FolderOpen,
   Command,
   FilePlus2,
   Files,
-  PanelLeft,
   SquarePen,
 } from "lucide-react";
 import { EditorGroups } from "./editorGroups";
@@ -29,15 +17,16 @@ import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/
 import { runEditorAction, closeFile, revealLine } from "../../packages/editor";
 import { available, type Extension } from "../../packages/extensions";
 import type { Info, Thread, State, Repo } from "../../packages/protocol";
-import { initial, createThread, titleSeed, promptFor, language, nameOf, type Panel } from "./state";
-import { Chat } from "./chat";
+import { initial, createThread, language, nameOf, type Panel } from "./state";
+import { Chat } from "./chat/Chat";
+import { useChatRuns } from "./chat/useChatRuns";
 import { Sidebar } from "./threadbar/Sidebar";
 import { placement } from "./threadbar/model";
 import { Panels } from "./panels";
 import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
 import { ChangesDiff, type Review } from "./changes-diff";
 import { useExplorerActions } from "./explorer/useExplorerActions";
-import { call, run } from "./api";
+import { call } from "./api";
 import { Worktrees } from "./Worktrees";
 import { IssuesPage } from "./issues/IssuesPage";
 import type { IssueRef } from "../../packages/issues/types";
@@ -51,16 +40,19 @@ import {
   type Command as CommandId,
 } from "../../packages/preferences";
 
+import { ActivityRail, Titlebar } from "./navigation";
+import {
+  navigationMenus,
+  projectUsage,
+  useThreadHistory,
+  type NavigationTools,
+} from "./navigation/commands";
+import { useProjects } from "./navigation/projects";
+import { PullRequests } from "./pulls";
+import type { PullLink, PullRef } from "../../packages/pulls/model";
+
 type BufferState = { text: string; saved: string; version: string };
-const rail = [
-  ["Threads", MessagesSquare],
-  ["Explorer", Folder],
-  ["Search", Search],
-  ["Source Control", GitBranch],
-  ["Extensions", Blocks],
-  ["W Connect", Cloud],
-  ["Settings", Settings],
-] as const;
+
 
 function Workbench({ info: initialInfo }: { info: Info }) {
   const [providers, detected] = useState(initialInfo.providers);
@@ -70,10 +62,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [panel, switchPanel] = useState<Panel>("Threads");
   const [searchRequest, focusSearch] = useState({ replace: false });
   const [issue, selectIssue] = useState<IssueRef>();
+  const [pullTarget, setPullTarget] = useState<PullRef | null>(null);
   const [repo, setRepo] = useState<Repo>({ branch: "", changes: [] });
   const [review, setReview] = useState<Review | null>(null);
   const [revision, rev] = useState(0);
-  const [status, activity] = useState<Record<string, string>>({});
   const [buffers, update] = useState<Record<string, BufferState>>(info.state?.recovery ?? {});
   const [errors, readError] = useState<Record<string, string>>({});
   const [position, cursor] = useState("1:1");
@@ -85,6 +77,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     const startup = info.preferences?.device.startSidebar ?? "auto";
     return startup === "auto" ? innerWidth >= 980 : startup === "open";
   });
+  const pullsOpen = panel === "Pull Requests";
   const [right, rightPane] = useState(true);
   const [widths, resize] = useState([
     Math.min(322, innerWidth * 0.208),
@@ -95,7 +88,6 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const active = t.active;
   const file = Object.hasOwn(buffers, active) ? buffers[active] : undefined;
   const dirty = (path: string) => buffers[path]?.text !== buffers[path]?.saved;
-  const pending = useRef(new Set<string>());
   const requestedLine = useRef<{ path: string; line: number; column?: number; length?: number } | null>(
     null,
   );
@@ -121,7 +113,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   function view(name: Panel, replace = false) {
     if (name === "Search") focusSearch({ replace });
     if (name !== "Source Control") setReview(null);
-    if (name === "Issues") {
+    if (name === "Issues" || name === "Pull Requests") {
       switchPanel(name);
       return;
     }
@@ -138,6 +130,16 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     const showIssues = () => view("Issues");
     window.addEventListener("wcb:open-issues", showIssues);
     return () => window.removeEventListener("wcb:open-issues", showIssues);
+  }, []);
+  function showPulls(target: PullRef | null | undefined) {
+    if (target === undefined) return view("Threads");
+    setPullTarget(target);
+    view("Pull Requests");
+  }
+  useEffect(() => {
+    const show = (event: Event) => showPulls((event as CustomEvent<PullRef>).detail ?? null);
+    window.addEventListener("wcb:open-pulls", show);
+    return () => window.removeEventListener("wcb:open-pulls", show);
   }, []);
   function select(id: string) {
     const target = state.threads.find((item) => item.id === id);
@@ -161,8 +163,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     change({ current: id });
     view("Threads");
   }
-  function create(fork = false, source = t) {
+  function create(fork = false, source = t, through?:number) {
     const next = createThread(source.provider, fork ? source : undefined);
+    if (fork && through !== undefined) next.messages = next.messages.slice(0, through + 1);
     if (!fork) {
       Object.assign(next, freshThreadDefaults(t, preferences));
     }
@@ -170,6 +173,20 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       next.editorGroups = source.editorGroups;
       next.activeGroup = source.activeGroup;
     }
+    set((s) => ({ ...s, threads: [next, ...s.threads], current: next.id }));
+    view("Threads");
+  }
+  function pullDraft(link: PullLink, draft: string) {
+    const next = {
+      ...createThread(t.provider),
+      model: t.model,
+      effort: t.effort,
+      tabs: t.tabs,
+      active: t.active,
+      title: "#" + link.number + " " + link.title,
+      pullRequests: [link],
+      draft,
+    };
     set((s) => ({ ...s, threads: [next, ...s.threads], current: next.id }));
     view("Threads");
   }
@@ -381,129 +398,15 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       report(e);
     }
   }
-  function working(id: string, text: string) {
-    activity((value) => ({ ...value, [id]: text }));
-  }
-  async function launch(thread: Thread, prompt: string) {
-    const id = thread.id;
-    const turnId = crypto.randomUUID();
-    if (pending.current.has(id)) return;
-    pending.current.add(id);
-    working(id, "Starting…");
-    const title = thread.title === "New thread" ? titleSeed(thread.draft) : thread.title;
-    patch(
-      {
-        draft: "",
-        updated: Date.now(),
-        snoozedUntil: undefined,
-        unread: false,
-        ...(!thread.pinned ? { order: undefined } : {}),
-        title,
-        messages: [
-          ...thread.messages,
-          { role: "user", text: thread.draft, turnId },
-          { role: "assistant", turnId, text: "" },
-        ],
-      },
-      id,
-    );
-    let response = "";
-    let failed = false;
-    try {
-      await run(
-        {
-          id,
-          provider: thread.provider,
-          turnId,
-          userText: thread.draft,
-          model: thread.model,
-          effort: thread.effort,
-          access: thread.access,
-          sessionId: thread.sessionId,
-          prompt: promptFor(thread, prompt),
-        },
-        (event) => {
-          if (event.type === "session") patch({ sessionId: event.value }, id);
-          if (event.type === "status")
-            working(id, event.value === "running" ? "Working…" : event.value.replaceAll("_", " "));
-          if (event.type === "text") {
-            response += event.value;
-            const text = response;
-            patch(
-              (x) => ({ messages: [...x.messages.slice(0, -1), { role: "assistant", turnId, text }] }),
-              id,
-            );
-          }
-        },
-      );
-      if (!response)
-        patch(
-          (x) => ({
-            messages: [
-              ...x.messages.slice(0, -1),
-              { role: "assistant", turnId, text: "Completed without a text response." },
-            ],
-          }),
-          id,
-        );
-    } catch (e) {
-      failed = true;
-      patch(
-        (x) => ({
-          messages: [
-            ...(response ? x.messages : x.messages.slice(0, -1)),
-            { role: "error", turnId, text: e instanceof Error ? e.message : String(e) },
-          ],
-        }),
-        id,
-      );
-    } finally {
-      pending.current.delete(id);
-      const completed = Date.now();
-      set((s) => ({
-        ...s,
-        threads: s.threads.map((item) =>
-          item.id === id ? { ...item, updated: completed, unread: s.current !== id } : item,
-        ),
-      }));
-      working(id, "");
-      refresh();
-      const message = title + (failed ? " failed" : " finished");
-      const current = activeThread.current;
-      if (document.hasFocus()) {
-        if (current.preferences.notifications && current.id !== id) notify(message);
-      } else {
-        try {
-          threadAlert(current.preferences, message, id, () => select(id));
-        } catch (error) {
-          report(error);
+  const { status, requests, send, respond } = useChatRuns(state, set, patch, refresh, report, (id,title,failed) => {
+        const message = title + (failed ? " failed" : " finished");
+        const current = activeThread.current;
+        if (document.hasFocus()) {
+          if (current.preferences.notifications && current.id !== id) notify(message);
+        } else {
+          try { threadAlert(current.preferences,message,id,()=>select(id)) } catch(error){report(error)}
         }
-      }
-    }
-  }
-  function send(compare: boolean, attach: boolean) {
-    const prompt =
-      t.draft + (attach && file ? "\n\nAttached editor buffer " + active + ":\n" + file.text : "");
-    if (!compare) {
-      void launch(t, prompt);
-      return;
-    }
-    const other = createThread(t.provider === "codex" ? "claude" : "codex", t);
-    other.model = "";
-    other.draft = t.draft;
-    other.title = "Compare · " + titleSeed(t.draft);
-    set((s) => ({ ...s, threads: [other, ...s.threads] }));
-    if (t.access === "workspace-write") {
-      const safe = {
-        ...createThread(t.provider, t),
-        draft: t.draft,
-        title: "Compare · " + titleSeed(t.draft),
-      };
-      set((s) => ({ ...s, threads: [safe, ...s.threads], current: safe.id }));
-      void launch(safe, prompt);
-    } else void launch(t, prompt);
-    void launch(other, prompt);
-  }
+      });
   function confirmAction(ask: boolean, title: string, action: () => void) {
     if (ask)
       show({
@@ -531,6 +434,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           },
         ]),
         ["Fork thread with context", () => create(true)],
+        ["Link pull request…", () => showPulls(null)],
+        ...(t.pullRequests ?? []).map(
+          (link) => ["#" + link.number + " " + link.title, () => showPulls(link), "Linked"] as Action,
+        ),
         [
           "Rename thread",
           () =>
@@ -584,23 +491,69 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               ] as Action,
             ]
           : []),
-        ["Start fresh provider session", () => patch({ sessionId: undefined })],
-      ],
-    });
-  }
-  const chooseProject = () =>
-    show({
-      title: "Projects",
-      items: [
-        [info.root, () => view("Explorer"), "Current"],
-        ...(info.desktop
-          ? [["Open folder…", () => call("open", "workspace").catch(report), "New window"] as Action]
+        ...(!status[t.id]
+          ? [["Start fresh provider session", () => patch({ sessionId: undefined })] as Action]
           : []),
       ],
     });
+  }
+  const fullChat = right && panel === "Threads" && !t.tabs.length;
+  const projects = useProjects({
+    info,
+    threads: state.threads,
+    create: () => create(),
+    explore: () => view("Explorer"),
+    show,
+    report,
+  });
+  const { chooseProject } = projects;
+  const history = useThreadHistory(state.threads, t.id, select);
+  const tools: NavigationTools = {
+    terminal: terminal.profiles.length ? {run:terminal.toggle, active:terminal.drawer.open} : undefined,
+    connect: () => view("W Connect"),
+    usage: {
+      run: () =>
+        show({ title: "Provider usage in " + info.name, items: projectUsage(state.threads, select) }),
+    },
+  };
+  const toggleLeft = () => sidebar(!left);
+  const toggleRight = () => rightPane(!right);
+  useEffect(() => {
+    if (info.newThread && info.state) create();
+  }, []);
+  const switchThread = () =>
+    show({
+      title: "Switch thread",
+      items: state.threads
+        .filter((thread) => !thread.settled)
+        .map((thread) => [
+          thread.title,
+          () => select(thread.id),
+          thread.id === t.id ? "Current" : info.name,
+        ]),
+    });
+  const menus = navigationMenus({
+    projects,
+    tools,
+    view,
+    history,
+    newFile,
+    commands,
+    threadMenu,
+    switchThread,
+    toggleLeft,
+    toggleRight,
+    create: () => create(),
+    editor: file ? { save, close: () => closeTab(active,t.activeGroup ?? "main"), run: runEditorAction } : undefined,
+    shortcuts: () =>
+      show({ title: "Keyboard shortcuts", items: menuActions.filter((action) => action[2]) }),
+  });
+  const menuActions = menus.flatMap((menu) => menu.groups.flat());
   function commands() {
-    const items: Action[] = [
-      ["New thread", () => create(), hint("newThread")],
+    const items: Action[] = menuActions
+      .filter(([, run]) => run !== commands)
+      .map(([label, run, hint]) => [label === "New Thread" ? "New thread" : label, run, hint]);
+    items.push(
       [
         "Find Thread",
         () => {
@@ -610,28 +563,23 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           );
         },
       ],
-      ["New file", newFile],
-      ["Open project", chooseProject],
-      ["Toggle thread sidebar", () => sidebar(!left), hint("sidebar")],
-      ["Thread actions", threadMenu],
       ["Replace in files", () => view("Search", true), "Ctrl+Shift+H"],
+      ["Show GitHub Pull Requests", () => showPulls(null)],
       ["Issues", () => view("Issues")],
-      ...(terminal.profiles.length ? [["Terminal", terminal.toggle, "Ctrl+J"] as Action] : []),
-      ...rail.map(
-        ([p]) => [p, () => view(p), p === "Settings" ? hint("settings") : undefined] as Action,
-      ),
-    ];
+    );
     if (hasWorktrees) items.push(["Manage Worktrees", () => showWorktrees(true), "Ctrl+Shift+L"]);
-    if (file)
-      items.push(
-        ["Save file", save, hint("save")],
-        ["Find in file", () => runEditorAction("actions.find"), "Ctrl+F"],
-        ["Go to line", () => runEditorAction("editor.action.gotoLine"), "Ctrl+G"],
-        ["Reload from disk" + (dirty(active) ? " and discard edits" : ""), reload],
-      );
     for (const ext of available(state))
       if (state.installed.includes(ext.id))
         items.push(["command" in ext ? ext.command : ext.name, () => activate(ext), "Extension"]);
+    for (const project of projects.scoped ? [projects.current] : projects.projects)
+      items.push([
+        project.name,
+        () => projects.open(project),
+        project.root === info.root ? "Current project" : "Project",
+      ]);
+    for (const thread of state.threads)
+      if (!thread.settled) items.push([thread.title, () => select(thread.id), "Thread"]);
+    if (file) items.push(["Reload from disk" + (dirty(active) ? " and discard edits" : ""), reload]);
     show({ title: "Type a command", items });
   }
   useEffect(() => {
@@ -679,6 +627,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         e.preventDefault();
         e.stopPropagation();
         shortcuts[id]();
+      } else if (!e.altKey) {
+        const run = e.shiftKey ? ({p:commands,o:()=>create()} as Record<string,()=>void>)[rawKey] :
+          ({k:commands,o:chooseProject, "[":history.back, "]":history.forward, u:tools.usage?.run} as Record<string,(()=>void)|undefined>)[rawKey];
+        if (run) { e.preventDefault(); e.stopPropagation();run(); }
       }
     }
     window.addEventListener("keydown", keys, true);
@@ -710,45 +662,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       data-wrap-diff={preferences.wrapDiff}
       style={{ "--chat-font-size": preferences.chatFontSize + "px" } as React.CSSProperties}
     >
-      <header className="wc-titlebar row">
-        <img className="brand" src="/mark.svg" alt="W Code" />
-        <button title="Menu" onClick={commands}>
-          <Menu />
-        </button>
-        <button onClick={chooseProject} title={info.root}>
-          <Layers />
-          <span className="clip project-name">{info.name}</span>
-          <ChevronDown />
-        </button>
-        <span className="fill" />
-        <button onClick={() => create()}>
-          <MessagesSquare />
-          New Thread
-        </button>
-        <button title="Search project" onClick={() => view("Search")}>
-          <Search />
-        </button>
-        {info.windows && (
-          <div className="wc-window-controls row">
-            <button data-window-action="minimize" title="Minimize">
-              <Minus />
-            </button>
-            <button data-window-action="maximize" title="Maximize">
-              <Square />
-            </button>
-            <button data-window-action="restore" title="Restore">
-              <Copy />
-            </button>
-            <button data-window-action="close" title="Close">
-              <X />
-            </button>
-          </div>
-        )}
-      </header>
+      <Titlebar windows={info.windows} {...{ menus, projects }} sidebarWidth={widths[0]} />
       <main className={terminal.drawer.open ? "fill term-layout" : "fill"}>
         <div className="sidebar-host" hidden={!left} style={{ width: widths[0] }}>
           <Sidebar
-            {...{ info, status, state, select }}
+            {...{ info, status, state, select, preferences }}
             update={set}
             create={() => create()}
             fork={(source) => create(true, source)}
@@ -763,7 +681,15 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         {panel === "Issues" && (
           <IssuesPage {...{ state, change, select, issue, selectIssue }} close={() => view("Threads")} />
         )}
-        {panel !== "Issues" && (
+        {pullsOpen && (
+          <PullRequests
+            target={pullTarget}
+            choose={showPulls}
+            {...{ state, change, select, patch, thread: t, sidebar }}
+            draft={pullDraft}
+          />
+        )}
+        {!fullChat && !pullsOpen && panel !== "Issues" && (
           <EditorGroups
             review={
               review && (
@@ -800,19 +726,23 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             </div>
           </EditorGroups>
         )}
-        {right && panel !== "Issues" && (
+        {right && !pullsOpen && panel !== "Issues" && (
           <>
-            {divider(1)}
-            <aside className="pane right" style={{ width: widths[1] }}>
+            {!fullChat && divider(1)}
+            <aside className="pane right" style={fullChat ? {flex:1} : { width: widths[1] }}>
               {panel === "Threads" ? (
                 <Chat
                   key={t.id}
-                  {...{ info, thread: t, status, patch, send, preferences }}
-                  fileReady={!!file}
+                  {...{ info, thread: t, status, patch, open, preferences }}
+                  requests={requests[t.id] ?? []}
+                  respond={(id, answer) => respond(t.id, id, answer)}
+                  send={(compare, queued) => send(t, compare, queued)}
+                  editorText={file?.text}
+                  branch={repo.branch}
                   menu={threadMenu}
                   menuOpen={menuOpen}
                   cancel={() => call("cancel", t.id).catch(report)}
-                  fork={() => create(true)}
+                  fork={(through) => create(true,t,through)}
                   openParent={() => select(t.parent!)}
                 />
               ) : null}
@@ -833,23 +763,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           </>
         )}
         <TerminalPanel terminal={terminal} theme={state.theme} />
-        <div className="rail">
-          {rail.map(([name, Icon]) => (
-            <Fragment key={name}>
-              {name === "Settings" && <TerminalButton terminal={terminal} />}
-              <button
-                title={name}
-                className={right && panel === name ? "selected" : ""}
-                onClick={() => (panel === name && right ? rightPane(false) : view(name))}
-              >
-                <Icon />
-              </button>
-            </Fragment>
-          ))}
-          <button title="Toggle thread sidebar" onClick={() => sidebar(!left)}>
-            <PanelLeft />
-          </button>
-        </div>
+        <ActivityRail
+          panel={right ? panel : null}
+          tools={tools}
+          toggle={(name) => (panel === name && right ? rightPane(false) : view(name))}
+        />
       </main>
       <footer className="row">
         <button title={info.root} onClick={() => view("Explorer")}>

@@ -1,11 +1,25 @@
-import type { Access, Provider, AgentEvent } from "../agents";
 import type { SearchOptions, SearchResults } from "./search";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
+import type { Access, Provider, AgentEvent, AgentReply, ToolStep } from "../agents";
+import type { PullDetail, PullFile, PullFilters, PullLink, PullPage, PullRef } from "../pulls/model";
 export type { Access, Provider, AgentEvent };
-export type Message = { role: "user" | "assistant" | "error"; text: string; turnId?: string };
+export type Attachment = { name: string; text?: string; image?: string };
+export type FollowUp = { id: string; text: string; attachments?: Attachment[]; plan?: boolean };
+export type Message = {
+  role: "user" | "assistant" | "error";
+  text: string;
+  turnId?: string;
+  createdAt?: number;
+  finishedAt?: number;
+  steps?: ToolStep[];
+  files?: string[];
+  plan?: boolean;
+  usage?: { input: number; output: number };
+};
 export type Thread = {
   issues?: IssueLink[];
+  pullRequests?: PullLink[];
   id: string;
   title: string;
   provider: Provider;
@@ -30,6 +44,10 @@ export type Thread = {
   activeGroup?: string;
   active: string;
   draft: string;
+  attachments?: Attachment[];
+  queue?: FollowUp[];
+  queueHeld?: boolean;
+  plan?: boolean;
 };
 export type Theme = "dark" | "light" | "midnight";
 export type State = {
@@ -39,6 +57,7 @@ export type State = {
     sort?: "updated_at" | "created_at";
     expanded?: Record<string, boolean>;
   };
+  pullViews?: { name: string; filters: PullFilters }[];
   local?: import("../extensions").LocalExtension[];
   recovery?: Record<string, { text: string; saved: string; version: string }>;
   threads: Thread[];
@@ -86,6 +105,7 @@ export type ExplorerOperation =
   | { kind: "rename"; path: string; to: string; directory: boolean }
   | { kind: "delete"; path: string; directory: boolean };
 export type Match = { path: string; line: number; text: string };
+export type RecentProject = { root: string; name: string; count: number };
 export type Worktree = {
   path: string;
   branch: string;
@@ -104,6 +124,7 @@ export type Info = {
   worktrees?: boolean;
   terminalProfiles?: import("./terminal").TerminalProfile[];
   preferences?: StoredPreferences;
+  newThread?: boolean;
   root: string;
   name: string;
   providers: Record<Provider, boolean>;
@@ -113,8 +134,9 @@ export type Info = {
 };
 export type Job = Pick<Thread, "id" | "provider" | "model" | "effort" | "access" | "sessionId"> & {
   prompt: string;
-  turnId?: string;
   userText?: string;
+  turnId?: string;
+  images?: string[];
 };
 export type WireEvent = AgentEvent | { type: "error" | "end"; value: string };
 export type TurnSummary = {
@@ -142,7 +164,10 @@ export type Methods = IssueMethods & {
     action: import("../connect/types").ConnectAction,
   ) => import("../connect/types").ConnectSnapshot;
   preferences: (...args: [] | [scope: Scope, patch: PreferencePatch]) => StoredPreferences;
+  recentProjects: () => RecentProject[];
+  openRecent: (root: string, newThread: boolean) => boolean;
   init: () => Info;
+  models: (provider: Provider) => import("../agents/catalog").Model[];
   persist: (state: State) => boolean;
   list: (path: string) => Entry[];
   explore: (path: string) => ExplorerEntry[];
@@ -158,6 +183,10 @@ export type Methods = IssueMethods & {
   openWorktree: (request: WorktreeRequest) => { url?: string };
   diff: (path: string, scope?: GitScope, from?: string | null) => string;
   gitAction: (action: GitAction) => boolean;
+  pulls: (filters: PullFilters, after: string | null) => PullPage;
+  pull: (ref: PullRef) => PullDetail;
+  pullFiles: (ref: PullRef, page: number) => PullFile[];
   open: (target: "workspace" | "frontend" | "builtin") => boolean;
+  respond: (id: string, requestId: string, reply: AgentReply) => boolean;
   cancel: (id: string) => boolean;
 };

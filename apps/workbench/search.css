@@ -164,6 +164,13 @@
 .search-status [role="alert"] {
   color: var(--negative);
 }
+.search-status [role="alert"] button {
+  color: var(--blue);
+  overflow-wrap: anywhere;
+  text-align: left;
+  padding-inline: 0;
+  text-decoration: underline;
+}
 .search-results {
   padding: 0 4px 8px;
 }

@@ -31,7 +31,7 @@ test("working, pinned, settled, archived and snoozed placement and wake times", 
   );
 });
 test("attention returns a sleeping thread to Active and linked PRs are searchable", () => {
-  const threads = [{ ...thread(1), snoozedUntil: 500, pullRequests: [{ number: 42 }] }];
+  const threads = [{ ...thread(1), snoozedUntil: 500, pullRequests: [{ number: 42, repository:"test/repo", title:"Test", url:"https://github.com/test/repo/pull/42", state:"open" as const, draft:false }] }];
   for (const [status, label] of [
     ["Pending approval", "Approval"],
     ["Awaiting input", "Input"],

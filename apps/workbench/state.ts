@@ -96,4 +96,4 @@ export function language(path: string) {
   );
 }
 export type Panel =
-  "Threads" | "Explorer" | "Search" | "Source Control" | "Extensions" | "Settings" | "Issues" | "W Connect";
+  "Threads" | "Explorer" | "Search" | "Source Control" | "Extensions" | "Settings" | "Issues" | "W Connect" | "Pull Requests";
