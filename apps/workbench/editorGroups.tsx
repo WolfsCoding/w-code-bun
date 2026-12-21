@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Columns2, Ellipsis, Pin, PinOff, Save, X } from "lucide-react";
 import { Editor, FindSession, type FindOptions } from "../../packages/editor";
 import { groupsOf, type GroupAction, type EditorGroup } from "../../packages/editor/groups";
@@ -8,6 +8,7 @@ import { nameOf } from "./state";
 import "./editorGroups.css";
 
 type Props = {
+  covered: boolean;
   thread: Thread;
   state: State;
   onFindOptionChange: (key: keyof FindOptions, enabled: boolean) => void;
@@ -24,7 +25,23 @@ type Props = {
   review?: ReactNode;
 };
 
-function Group({
+type GroupProps = Props & { group: EditorGroup; focused: boolean };
+
+function Group(props: GroupProps) {
+  // The keyed group outlives both cold file loads and a temporary GitHub page.
+  // W Code opens that page as a tab in just the focused group. Its siblings
+  // resume the same model, including their local options and selection scope.
+  const [findSession] = useState(() => new FindSession());
+  const { covered, focused } = props;
+  useLayoutEffect(() => {
+    if (covered) findSession.paused = !focused;
+  }, [covered, focused, findSession]);
+  if (covered) return null;
+  return <GroupView {...props} findSession={findSession} />;
+}
+
+function GroupView({
+  findSession,
   group,
   focused,
   thread,
@@ -41,10 +58,8 @@ function Group({
   togglePanel,
   children,
   review,
-}: Props & { group: EditorGroup; focused: boolean }) {
+}: GroupProps & { findSession: FindSession }) {
   const { id, active, tabs, pinned } = group;
-  // Loading an uncached tab temporarily unmounts Editor, but Find belongs to the group.
-  const findSession = useMemo(() => new FindSession(), [thread.id, id]);
   const input = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const wasFocused = useRef(focused);
@@ -235,8 +250,9 @@ export function EditorGroups(props: Props) {
   return (
     <section
       className="pane editor-pane fill"
+      style={props.covered ? { display: "none" } : undefined}
       onKeyDown={(e) => {
-        if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+        if (props.covered || !(e.ctrlKey || e.metaKey) || e.altKey) return;
         const { id, tabs, active } = selected;
         if (e.key === "\\" && active) dispatch({ type: "split", id, newId: crypto.randomUUID() });
         else if (e.key === "Tab" && tabs.length)
@@ -256,7 +272,7 @@ export function EditorGroups(props: Props) {
     >
       {groups.map((group, i) => (
         <Fragment key={thread.id + "/" + group.id}>
-          {i > 0 && (
+          {!props.covered && i > 0 && (
             <div
               className="divider"
               role="separator"
@@ -296,7 +312,12 @@ export function EditorGroups(props: Props) {
               }}
             />
           )}
-          <Group {...props} group={group} focused={group.id === selected.id} />
+          <Group
+            key={group.tabs.length ? "files" : "empty"}
+            {...props}
+            group={group}
+            focused={group.id === selected.id}
+          />
         </Fragment>
       ))}
     </section>

@@ -117,12 +117,15 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     height: 0,
     inset: 0,
   });
-  const [fileSearch] = useState(() => session.forFile(props.findOptions));
+  const [resume] = useState(() => session.paused && session.path === path && value === buffer.value);
+  const [fileSearch] = useState(() => session.forFile(resume ? undefined : props.findOptions));
   const [search, setSearch] = useState<Search | null>(() => (session.visible ? fileSearch : null));
   const [focusOnOpen, setFocusOnOpen] = useState(false);
   useLayoutEffect(() => {
+    session.path = path;
+    session.paused = false;
     session.last = fileSearch;
-  }, [session, fileSearch]);
+  }, [session, path, fileSearch]);
   useLayoutEffect(() => {
     session.visible = !!search && search.mode !== "goto";
     if (search && search.mode !== "goto") session.last = search;
@@ -141,7 +144,10 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   const callback = useRef(props);
   const lineHeight = Math.round(fontSize * 1.35);
   const starts = useMemo(() => lineStarts(text), [text]);
-  const { scope, setScope } = useFindScope(text);
+  const { scope, setScope } = useFindScope(text, resume && search ? session.scope : undefined);
+  useLayoutEffect(() => {
+    session.scope = scope;
+  }, [scope, session]);
   const { matches, preview, error, busy } = useMatches(text, search, scope);
   const [replacementError, setReplacementError] = useState<string>();
   const requestedStart = useRef<
@@ -207,6 +213,9 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     const node = input.current!;
     if (active) focus();
     select(initial, null);
+    // Install trailing scroll space before restoring offsets. On a short file
+    // its vertical scrollbar changes the maximum horizontal scroll as well.
+    if (initial.top || initial.left) findSpace.measure(node, lineHeight);
     node.scrollTop = initial.top;
     node.scrollLeft = initial.left;
     measure();

@@ -792,8 +792,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             draft={pullDraft}
           />
         )}
-        {!fullChat && !pullsOpen && panel !== "Issues" && (
+        {!fullChat && (
           <EditorGroups
+            covered={pullsOpen || panel === "Issues"}
             onFindOptionChange={(key, enabled) =>
               set((s) => ({ ...s, findOptions: { ...s.findOptions, [key]: enabled } }))
             }

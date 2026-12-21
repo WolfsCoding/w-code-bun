@@ -271,6 +271,57 @@ try {
   });
   assert(!JSON.stringify(snapshot).includes("group-only-"));
   await capture("find-options");
+
+  // GitHub pages occupy the focused group in W Code. Its Find stays open and
+  // rebinds the model on return. A sibling keeps its own flags and scope.
+  const scoped = async (i: number) => {
+    const node = inputs.nth(i);
+    await groupFind(i).press("Escape");
+    await node.press("Control+a");
+    await node.press("Control+h");
+    await groupFind(i).fill("group-only-" + i);
+    await groupFind(i).press("Alt+l");
+    assert.equal((await flags(i))["Find in Selection"], true);
+    await node.press("Control+Home");
+    await node.press("Shift+End");
+  };
+  const workspace = { ...enabled, "Match whole word": false, "Use Regular Expression": false };
+  const visit = async (panel: "Issues" | "Pull Requests", index: number) => {
+    const sibling = 1 - index;
+    await groupFind(index).focus();
+    const previous = await flags(sibling);
+    const views = [await view(0), await view(1)];
+    await page.locator(".tb-nav").getByRole("button", { name: panel, exact: true }).click();
+    const back = title(panel === "Issues" ? "Back to workspace" : "Close pull requests");
+    await back.waitFor();
+    assert.equal(await page.locator(".we-input, .we-find, .we-actions").count(), 0);
+    await press("F3");
+    await press("Alt+w");
+    await back.click();
+    await second.waitFor();
+    assert.equal(await groupFind(0).inputValue(), "group-only-0");
+    assert.equal(await groupFind(1).inputValue(), "group-only-1");
+    assert.deepEqual(await flags(index), workspace);
+    assert.deepEqual(await flags(sibling), previous);
+    assert.equal(await groups.nth(index).locator(".we-scope").count(), 0);
+    assert((await groups.nth(sibling).locator(".we-scope").count()) > 0);
+    assert.deepEqual([await view(0), await view(1)], views);
+    await capture(panel === "Issues" ? "find-after-issues" : "find-after-pulls");
+  };
+  await scoped(0);
+  await scoped(1);
+  await capture("find-before-issues");
+  await visit("Issues", 1);
+  await scoped(1);
+  await visit("Pull Requests", 0);
+  // Dismissing Find is independent of hiding the group.
+  await groupFind(1).press("Escape");
+  await page.locator(".tb-nav").getByRole("button", { name: "Issues", exact: true }).click();
+  await title("Back to workspace").click();
+  await second.waitFor();
+  assert.equal(await groupFind(1).count(), 0);
+  await second.press("F3");
+  assert.equal(await groupFind(1).inputValue(), "group-only-1");
   await page.reload();
   await second.waitFor();
   assert.equal(await find.count(), 0);
@@ -284,9 +335,23 @@ try {
   assert.equal(await groupFind(0).inputValue(), "");
   assert.equal(await replace.inputValue(), "");
   await capture("find-options-reloaded");
+  await second.press("Control+Home");
+  await second.press("Control+h");
+  assert.equal(await groupFind(1).inputValue(), "");
+  assert.deepEqual(await flags(1), workspace);
+  // Closing a split destroys its session, even when the file stays open.
+  await groupFind(1).fill("group-only-closed");
+  await second.press("Control+w");
+  assert.equal(await inputs.count(), 1);
+  await title("Split Editor Right").click();
+  await second.waitFor();
+  assert.equal(await groupFind(1).count(), 0);
+  await second.press("Control+Home");
+  await second.press("Control+h");
+  assert.equal(await groupFind(1).inputValue(), "");
   assert.deepEqual(failures, []);
   console.log(
-    "Editor groups passed: pins, shared text, undo, independent views, split resize, reload, focus, join, cold tab Find, F3, Shift+F3, fork isolation, workspace flags and stale sibling toggles.",
+    "Editor groups passed: pins, shared text, undo, independent views, split resize, reload, focus, join, cold tab Find, F3, Shift+F3, fork isolation, workspace flags, stale siblings and Find restoration after Issues and Pull Requests.",
   );
 } finally {
   await browser.close();

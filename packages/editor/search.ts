@@ -29,6 +29,10 @@ export class FindSession {
   opened = false;
   visible = false;
   last = initialSearch;
+  // In-memory only. A covered sibling can resume its current file once.
+  paused = false;
+  path?: string;
+  scope?: Selection;
 
   // Only booleans cross the workspace boundary. Keep this group's query
   // and replacement even if the caller passes a structurally wider object.

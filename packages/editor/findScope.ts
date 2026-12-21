@@ -33,8 +33,8 @@ function trackScope(before: string, after: string, range: Selection): Selection 
   return { start: Math.min(start, at), end: Math.max(end, removedEnd) + shift };
 }
 
-export function useFindScope(text: string) {
-  const [anchor, setAnchor] = useState<{ text: string; range: Selection }>();
+export function useFindScope(text: string, initial?: Selection) {
+  const [anchor, setAnchor] = useState(() => initial && { text, range: initial });
   const scope = useMemo(() => {
     if (!anchor || anchor.text === text) return anchor?.range;
     return trackScope(anchor.text, text, anchor.range);
