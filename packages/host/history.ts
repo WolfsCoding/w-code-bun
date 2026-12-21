@@ -431,11 +431,16 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         // A session event only says the provider started. Its session ends at the rewind
         // point once this later turn recorded a message of its own. Until then the saved
         // cursor must be sent again, or a plain resume could load the removed turns.
-        const kept =
-          thread.resumeSessionAt && ownCursor.get(scope, turn.thread, turn.id)
-            ? cursorTurn.get(scope, thread.id, thread.resumeSessionAt)
-            : null;
-        if (kept && kept.started < turn.started) thread.resumeSessionAt = undefined;
+        // A later turn in another session has left the cursor's session behind.
+        const kept = thread.resumeSessionAt
+          ? cursorTurn.get(scope, thread.id, thread.resumeSessionAt)
+          : null;
+        if (
+          kept &&
+          kept.started < turn.started &&
+          (kept.session !== turn.session || ownCursor.get(scope, turn.thread, turn.id))
+        )
+          thread.resumeSessionAt = undefined;
       }
     }
     // A rewind can finish before the client saves its shorter transcript.
@@ -450,8 +455,8 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     return state;
   }
   const ownCursor = db.query("SELECT 1 FROM turnCursors WHERE scope=? AND thread=? AND id=?");
-  const cursorTurn = db.query<{ started: number }, [string, string, string]>(
-    `SELECT t.started FROM turnCursors c JOIN turns t USING(scope,thread,id)
+  const cursorTurn = db.query<{ started: number; session: string | null }, [string, string, string]>(
+    `SELECT t.started,t.session FROM turnCursors c JOIN turns t USING(scope,thread,id)
       WHERE c.scope=? AND c.thread=? AND c.cursor=?`,
   );
   const rolledBack = db.query<{ thread: string; id: string }, [string]>(

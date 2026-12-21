@@ -663,6 +663,17 @@ test("rewinding restores later turns newest first, pins the session head and sur
   expect(reopened.resumeSessionAt).toBeUndefined();
   expect(reopened.messages.at(-1)).toMatchObject({ turnId: "turn-6", text: "Reply 6" });
   resumed.finish({ type: "end", value: "" }, "completed", "", []);
+
+  // A later rewind saved the cursor of that turn. Then a fresh session started and
+  // exited before it wrote a message. The cursor belongs to the session it left behind.
+  own(saved).resumeSessionAt = "head-6";
+  expect(own(next.recover(structuredClone(saved))).resumeSessionAt).toBe("head-6");
+  const fresh = next.start({ ...sent, sessionId: undefined, turnId: "turn-7" });
+  fresh.append({ type: "session", value: "fresh" });
+  fresh.finish({ type: "error", value: "Provider exited with code 1" }, "failed", "", []);
+  const restarted = own(next.recover(structuredClone(saved)));
+  expect(restarted.sessionId).toBe("fresh");
+  expect(restarted.resumeSessionAt).toBeUndefined();
 });
 test("a conflicting edit refuses the file restore before any write and keeping files still rewinds", async () => {
   const log = history(db, project.root, workspace);
