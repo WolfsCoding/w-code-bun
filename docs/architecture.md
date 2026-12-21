@@ -34,6 +34,8 @@ Call `previewCheckpoint(thread, turn, path, target)` for the ordered list of pat
 
 The workbench holds the current state in memory and serializes a snapshot per root. Clean files are checked on tab activation and agent completion. Dirty files retain local edits, and stale saves are rejected. Simultaneous editors in separate processes should use separate profiles to avoid competing state writes.
 
+Search matches unsaved files locally. A replacement preview captures the exact text of affected dirty buffers. The workbench checks those snapshots and all affected disk versions before starting writes. In a mixed batch it saves clean files first, then applies the buffer changes together with one undo entry per file, including recovered files without a mounted editor. Dirty buffers stay in memory until the user saves them. If a mixed batch fails, the workbench attempts to reverse earlier disk writes in reverse order, skipping files with newer edits. Disk-only batches can leave partial results after a late failure.
+
 ## Boundaries for future work
 
 A remote web service would need authenticated users, workspace authorization, durable background jobs, event replay and conflict handling for concurrent clients. The local token is for one trusted browser or webview. Keep the host bound to loopback. A remote extension registry would also need distribution, signing and update policies. Local command manifests currently accept data only.

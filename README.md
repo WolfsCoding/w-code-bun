@@ -37,7 +37,9 @@ History, checkpoints, settings, extensions and unsaved recovery buffers are stor
 
 Search includes unsaved text from open files across threads when the file is readable, within the project and under the 1 MiB limit. Unsaved matches are computed in the workbench. Use the arrow keys to select a result and Enter to reveal the match. Filters accept comma-separated globs, such as `src/**/*.{ts,tsx}, docs`. By default Search honors `.gitignore` and `.ignore` and skips common dependency and build folders. Results are limited to 500 matching lines, 100 per file and 10,000 occurrences. Narrow a truncated search before replacing all.
 
-Replace previews edits and supports regular expression captures such as `$1`. Click a highlight or use the arrow keys to select a match, then choose **Replace occurrence**. On lines with multiple matches, the counter cycles through them. File and project actions ask for confirmation. Save or discard unsaved changes in affected files first. Each file is version-checked before writing. If a later save fails, earlier saves remain on disk.
+Replace previews edits and supports regular expression captures such as `$1`. Click a highlight or use the arrow keys to select a match, then choose **Replace occurrence**. On lines with multiple matches, the counter cycles through them. File and project actions ask for confirmation.
+
+For files with unsaved edits, Replace updates the editor buffer. Use Undo in each affected file to reverse the replacement, or save to write it to disk. If the text changes while you review a preview, check the new matches and try again. For clean files, Replace checks the disk version and writes directly. A late save failure can leave earlier writes on disk. A mixed replacement tries to roll those writes back if their versions still match.
 
 | Shortcut | Action |
 | --- | --- |
