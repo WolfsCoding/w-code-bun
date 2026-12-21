@@ -77,7 +77,7 @@ export async function fixture() {
     threads,
     current: t.id,
     installed: [],
-    theme: "dark",
+    theme: "midnight",
     fontSize: 15,
     wordWrap: false,
   };

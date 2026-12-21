@@ -19,13 +19,21 @@ export function createThread(provider: Provider, parent?: Thread): Thread {
   };
 }
 export function initial(info: Info): State {
-  if (info.state) return info.state;
+  if (info.state) {
+    // Older builds stored "dark" even when the user had never chosen a theme.
+    const { installed, theme } = info.state;
+    return {
+      ...info.state,
+      installed: installed.filter((id) => id !== "midnight"),
+      theme: theme === "dark" && !installed.includes("dark-2026") ? "midnight" : theme,
+    };
+  }
   const thread = createThread(info.providers.codex ? "codex" : "claude");
   return {
     threads: [thread],
     current: thread.id,
     installed: [],
-    theme: "dark",
+    theme: "midnight",
     fontSize: 15,
     wordWrap: false,
   };

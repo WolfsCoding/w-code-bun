@@ -7,7 +7,10 @@ import { createServer } from "node:net";
 
 const { profile, root, database } = await fixture();
 const native = process.argv.includes("--native");
-const bin = resolve("build/dev-win-x64/WCodeBun-dev/bin");
+const bin = resolve(
+  process.env.WCB_VERIFY_BUILD === "1" ? "build/verify" : "build",
+  "dev-win-x64/WCodeBun-dev/bin",
+);
 let app: ReturnType<typeof Bun.spawn> | undefined;
 let browser: Browser | undefined;
 let host: ReturnType<typeof startHost> | undefined;

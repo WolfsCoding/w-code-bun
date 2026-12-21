@@ -1,5 +1,7 @@
 # W Code Bun
 
+W Midnight is the default theme. The extension store offers Dark 2026 as an alternative.
+
 A local coding workbench built with Bun, Electrobun, React and Monaco. Each project opens in its own window. Each conversation keeps its open tabs, draft and provider session.
 
 ![W Code Bun in the native Windows WebView2 window](docs/desktop.png)

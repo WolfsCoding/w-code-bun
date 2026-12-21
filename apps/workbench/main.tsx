@@ -292,8 +292,8 @@ function Workbench({ info }: { info: Info }) {
     });
   }
   function activate(ext: Extension) {
-    if (ext.id === "midnight") {
-      change({ theme: "midnight" });
+    if (ext.kind === "Theme") {
+      change({ theme: ext.theme });
       return;
     }
     if (!file) {

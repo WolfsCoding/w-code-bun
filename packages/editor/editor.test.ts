@@ -58,20 +58,20 @@ afterAll(async () => {
 const lines = () => page.locator(".monaco-editor .view-lines");
 const text = async () => (await lines().innerText()).replaceAll("\u00a0", " ");
 
-test("highlights syntax with the W dark theme", async () => {
+test("highlights syntax with the W Midnight theme", async () => {
   await page.waitForFunction(() =>
     [...document.querySelectorAll(".view-line span span")].some(
-      (span) => getComputedStyle(span).color === "rgb(86, 156, 214)",
+      (span) => getComputedStyle(span).color === "rgb(255, 123, 114)",
     ),
   );
   const colors = await page
     .locator(".view-line span span")
     .evaluateAll((spans) => [...new Set(spans.map((span) => getComputedStyle(span).color))]);
-  expect(colors).toContain("rgb(86, 156, 214)");
+  expect(colors).toContain("rgb(255, 123, 114)");
   expect(colors.length).toBeGreaterThan(2);
   expect(
     await page.locator(".monaco-editor").evaluate((node) => getComputedStyle(node).backgroundColor),
-  ).toBe("rgb(31, 31, 31)");
+  ).toBe("rgb(25, 26, 28)");
 });
 
 test("switching files keeps unsaved edits and undo history", async () => {

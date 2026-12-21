@@ -10,8 +10,8 @@
     "check": "bun node_modules/electrobun/bin/electrobun.cjs prepare && bun --bun tsc --noEmit",
     "test": "bun test",
     "web": "bun run build:web && bun scripts/web.ts",
-    "verify": "bun run check && bun test && bun run build && bun scripts/integration.ts",
-    "screenshots": "bun run build && bun scripts/screenshots.ts && bun scripts/screenshots.ts --native",
+    "verify": "bun run check && bun test && WCB_VERIFY_BUILD=1 bun run build && bun scripts/integration.ts",
+    "screenshots": "WCB_VERIFY_BUILD=1 bun run build && bun scripts/screenshots.ts && WCB_VERIFY_BUILD=1 bun scripts/screenshots.ts --native",
     "format": "bun --bun prettier --write apps packages examples scripts electrobun.config.ts tsconfig.json package.json"
   },
   "dependencies": {

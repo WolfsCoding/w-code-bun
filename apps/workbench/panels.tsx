@@ -235,8 +235,8 @@ function Store({ state, change, activate, error }: Props) {
     change({
       installed,
       local: remove ? state.local?.filter((e) => e.id !== ext.id) : state.local,
-      ...(ext.id === "midnight" && (!remove || state.theme === "midnight")
-        ? { theme: remove ? "dark" : "midnight" }
+      ...(ext.kind === "Theme" && (!remove || state.theme === ext.theme)
+        ? { theme: remove ? "midnight" : ext.theme }
         : {}),
     });
   }
@@ -276,7 +276,7 @@ function Store({ state, change, activate, error }: Props) {
       {extensions.map((ext) => {
         const installed = state.installed.includes(ext.id);
         const icons: Record<string, typeof ScanEye> = {
-          midnight: Paintbrush,
+          "dark-2026": Paintbrush,
           json: Braces,
           review: ScanEye,
           tests: FlaskConical,
@@ -326,9 +326,9 @@ function Settings({ info, state, change, error }: Props) {
           value={state.theme}
           onChange={(e) => change({ theme: e.target.value as State["theme"] })}
         >
-          <option value="dark">W Code Dark</option>
+          <option value="midnight">W Midnight</option>
           <option value="light">W Code Light</option>
-          {state.installed.includes("midnight") && <option value="midnight">Midnight</option>}
+          {state.installed.includes("dark-2026") && <option value="dark">Dark 2026</option>}
         </select>
       </label>
       <label>

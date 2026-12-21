@@ -36,7 +36,7 @@ function App() {
           onChange={(text) => setLog((current) => ({ ...current, text }))}
           onSave={() => setLog((current) => ({ ...current, saves: current.saves + 1 }))}
           onCursor={(line, column) => setLog((current) => ({ ...current, cursor: `${line}:${column}` }))}
-          theme="dark"
+          theme="midnight"
           fontSize={14}
           wordWrap={false}
         />

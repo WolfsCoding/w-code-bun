@@ -58,7 +58,7 @@ test("custom frontend state is isolated on the same workspace", async () => {
     expect(info.state?.threads.length).toBe(5);
     expect(((await (await api("init", [], other)).json()) as Info).state).toBeNull();
     await api("persist", [{ ...info.state, theme: "light" }], other);
-    expect(((await (await api("init")).json()) as Info).state?.theme).toBe("dark");
+    expect(((await (await api("init")).json()) as Info).state?.theme).toBe("midnight");
   } finally {
     other.close();
   }

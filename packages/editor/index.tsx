@@ -38,10 +38,10 @@ for (const defaults of [typescript.typescriptDefaults, typescript.javascriptDefa
 
 const dark = {
   comment: "8b949e",
-  keyword: "569cd6",
-  type: "4ec9b0",
-  string: "ce9178",
-  number: "b5cea8",
+  keyword: "ff7b72",
+  type: "79c0ff",
+  string: "a5d6ff",
+  number: "79c0ff",
   regexp: "7ee787",
   tag: "7ee787",
 };
@@ -49,9 +49,9 @@ const palettes = {
   dark: {
     base: "vs-dark",
     ...dark,
-    bg: "#1f1f1f",
-    fg: "#d4d4d4",
-    line: "#292929",
+    bg: "#121314",
+    fg: "#BBBEBF",
+    line: "#242526",
     selection: "#276782dd",
     cursor: "#BBBEBF",
     lineNumber: "#858889",
@@ -105,12 +105,7 @@ for (const [name, p] of Object.entries(palettes)) {
     inherit: true,
     rules: [
       { token: "", foreground: p.fg.slice(1) },
-      ...(name === "dark"
-        ? [
-            { token: "identifier", foreground: "9cdcfe" },
-            { token: "type.identifier", foreground: "4ec9b0" },
-          ]
-        : []),
+      { token: "type.identifier", foreground: p.type },
       { token: "comment", foreground: p.comment },
       { token: "keyword", foreground: p.keyword },
       { token: "type", foreground: p.type },
@@ -124,7 +119,7 @@ for (const [name, p] of Object.entries(palettes)) {
     colors: {
       "editor.background": p.bg,
       "editor.foreground": p.fg,
-      "editor.lineHighlightBackground": "#00000000",
+      "editor.lineHighlightBackground": name === "midnight" ? p.line : "#00000000",
       "editor.lineHighlightBorder": p.line,
       "editor.selectionBackground": p.selection,
       "editorCursor.foreground": p.cursor,
