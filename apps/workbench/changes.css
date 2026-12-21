@@ -414,6 +414,7 @@
 }
 .patch-line .patch-sign {
   text-align: center;
+  white-space: pre;
 }
 .patch-line[data-sign="+"] {
   background: color-mix(in srgb, var(--positive) 14%, transparent);
@@ -480,14 +481,16 @@
   background: repeating-linear-gradient(-45deg, var(--patch-diagonal) 0 12.5%, transparent 12.5% 50%) 0
     0 / 8px 8px;
 }
-.split .patch-sign {
-  white-space: pre;
-}
 .split .patch-gutter {
   display: grid;
   place-items: center;
   padding: 0;
-  box-shadow: inset -1px 0 var(--edge);
+}
+/* W Code's split editor border is outside the measured content width. */
+.split .patch-row > :last-child {
+  box-sizing: content-box;
+  width: 100%;
+  border-left: 1px solid var(--edge);
 }
 .split .patch-line[data-sign] {
   background: none;
@@ -542,7 +545,7 @@
 .patch-code .patch-line[data-sign="-"] .patch-text {
   background: var(--patch-remove);
 }
-.patch-code:not(.split) .patch-line[data-sign=" "] .patch-text {
+.patch-code .patch-line[data-sign=" "]:last-child .patch-text {
   background: var(--patch-active-line, transparent);
 }
 .patch-code:not(.split) .patch-row:focus {

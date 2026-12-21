@@ -144,7 +144,7 @@ function Cell({
       {side !== "left" && <span data-number={line.next} />}
       <span
         className="patch-sign"
-        data-number={side && change ? sign + ("\n" + sign).repeat(breaks.length) : sign}
+        data-number={change ? sign + ("\n" + sign).repeat(breaks.length) : sign}
       />
       <span
         className={

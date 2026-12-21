@@ -50,6 +50,24 @@ try {
     await mkdir(process.argv[2], { recursive: true });
     if (!held) await page.mouse.move(925, 50);
     await page.evaluate(() => document.fonts.ready);
+    const geometry = await preview.evaluate((el) => {
+      const code = el.querySelector(".patch-code")!;
+      return {
+        viewport: [innerWidth, innerHeight],
+        editor: [
+          el.getBoundingClientRect().x,
+          code.getBoundingClientRect().y,
+          el.clientWidth,
+          el.clientHeight,
+        ],
+        split: code.classList.contains("split"),
+        panes: Array.from(
+          code.querySelectorAll(".patch-row:first-of-type .patch-line"),
+          (line) => line.clientWidth,
+        ),
+      };
+    });
+    console.log(JSON.stringify({ capture: name, ...geometry }));
     await page.screenshot({ path: join(process.argv[2], name + ".png") });
   };
   const preview = page.getByRole("region", { name: "Changes preview" });
@@ -175,6 +193,18 @@ try {
     );
     if (split) {
       assert.deepEqual(widths, [Math.floor(target / 2) - 50, Math.ceil(target / 2) - 15], shot);
+      assert.deepEqual(
+        await long.evaluateAll((lines) =>
+          lines.map((line) => {
+            const pane = line.closest(".patch-code")!;
+            return (
+              line.previousElementSibling!.getBoundingClientRect().x - pane.getBoundingClientRect().x
+            );
+          }),
+        ),
+        [39, Math.floor(target / 2) + 25],
+        shot,
+      );
       assert.deepEqual(
         await long.evaluateAll((lines) => lines.map((line) => line.clientHeight)),
         offsets.map((breaks) => (1 + breaks.length) * 18),
@@ -384,12 +414,36 @@ try {
     "  const selectedProject = workspace.currentProject.searchResults[selectedProjectIndex];",
     "  // " + "abcdefghijklmnopqrstuvwxyz".repeat(5),
   ];
-  await Bun.write(disk, original.replace("  const term", samples.join("\n") + "\n  const term"));
+  const withSamples = original.replace("  const term", samples.join("\n") + "\n  const term");
+  const assertSigns = async (sign: string, count: number) => {
+    const lines = preview.locator(".patch-line").filter({ has: page.locator("input") });
+    const rows = await lines.evaluateAll((nodes) =>
+      nodes.map((line) => {
+        const marker = line.querySelector<HTMLElement>(".patch-sign")!;
+        const text = line.querySelector<HTMLElement>(".patch-text")!;
+        return {
+          signs: marker.dataset.number!.split("\n"),
+          whitespace: getComputedStyle(marker).whiteSpace,
+          height: text.clientHeight,
+        };
+      }),
+    );
+    assert.equal(rows.length, samples.length);
+    assert.equal(await lines.locator("input").count(), samples.length);
+    for (const row of rows) {
+      assert.equal(row.whitespace, "pre");
+      assert.deepEqual(row.signs, Array(row.height / 18).fill(sign));
+    }
+    assert.equal(rows.flatMap((row) => row.signs).length, count);
+    console.log(JSON.stringify({ sign, count, lines: rows.length }));
+  };
+  await Bun.write(disk, withSamples);
   await refresh();
   await addedLines.nth(3).waitFor();
   assert.deepEqual(await addedLines.allTextContents(), samples);
   assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
   assert.deepEqual(await fills(), ["rgb(60, 94, 65)", wholeAdded, wholeAdded, wholeAdded]);
+  await assertSigns("+", 9);
   await capture("wrap-punctuation");
   // Headless Chromium overlays scrollbars. Reserve the width that WebView2
   // takes from the scroll container when the same diff overflows vertically.
@@ -406,6 +460,35 @@ try {
   await page.setViewportSize({ width: 1550, height: 824 });
   await addedLines.first().locator(".patch-break").waitFor({ state: "attached" });
   assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
+  await chooseMode("Split");
+  await assertSigns("+", 17);
+  await capture("wrap-insert-split");
+  // Reverse the samples in the disposable index to exercise wrapped deletions.
+  await chooseMode("Stacked");
+  await closeDiff();
+  git("add", file);
+  await Bun.write(disk, original);
+  await refresh();
+  await choose("Changes");
+  await stacked
+    .locator('.patch-line[data-sign="-"] .patch-break')
+    .first()
+    .waitFor({ state: "attached" });
+  await assertSigns("−", 9);
+  await capture("wrap-delete");
+  await chooseMode("Split");
+  await assertSigns("−", 4);
+  await closeDiff();
+  await choose("Changes");
+  await preview
+    .locator('.patch-line[data-sign="-"] .patch-break')
+    .first()
+    .waitFor({ state: "attached" });
+  await assertSigns("−", 19);
+  await capture("wrap-delete-split-reopen");
+  await chooseMode("Stacked");
+  await closeDiff();
+  git("add", file);
   // The stacked view uses inline ranges on removed text. Split diff colors
   // the entire deleted row. Empty lines have no token spans to carry a fill.
   const oneSided = original
@@ -413,6 +496,7 @@ try {
     .replace("  return project.name", "  // Match names and tags.\n\n  return project.name");
   await Bun.write(disk, oneSided);
   await refresh();
+  await choose("Changes");
   await preview.getByText("// Match names and tags.").waitFor();
   assert.deepEqual(await fills(), [...Array(4).fill(removed), wholeAdded, wholeAdded]);
   const active = stacked.locator("[data-first-edit] .patch-text");
@@ -432,9 +516,17 @@ try {
   );
   assert.deepEqual(await addedLines.allTextContents(), ["  // Match names and tags.", " "]);
   await capture("whole-lines");
+  await closeDiff();
+  await choose("Changes");
+  await stacked.getByText("// Match names and tags.").waitFor();
+  await capture("whole-lines-stacked-reopen");
   await preview.getByTitle("Split diff view").click();
   assert.deepEqual(await fills(), [...Array(4).fill("rgb(107, 53, 50)"), wholeAdded, wholeAdded]);
   await capture("whole-lines-split");
+  await closeDiff();
+  await choose("Changes");
+  await preview.locator(".patch-code.split").getByText("// Match names and tags.").waitFor();
+  await capture("whole-lines-split-reopen");
   await preview.getByTitle("Stacked diff view").click();
   assert.equal(await disk.text(), oneSided);
   assert.equal(index(), original);
