@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { caret, unchangedEdges, type Selection } from "./model";
-import type { Change } from "./commands";
+import { unchangedEdges, type Selection } from "./model";
 import workerSource from "./regex.worker.js" with { type: "text" };
 
 export type Search = {
@@ -10,6 +9,7 @@ export type Search = {
   matchCase: boolean;
   whole: boolean;
   regex: boolean;
+  preserveCase: boolean;
 };
 export const initialSearch: Search = {
   mode: "find",
@@ -18,10 +18,11 @@ export const initialSearch: Search = {
   matchCase: false,
   whole: false,
   regex: false,
+  preserveCase: false,
 };
 
 type Range = [number, number] | undefined;
-type Match = Selection & { captures?: Range[]; groups?: Record<string, Range> };
+export type Match = Selection & { captures?: Range[]; groups?: Record<string, Range> };
 type Result = { matches: Match[]; error?: string; busy?: boolean; preview?: Selection[] };
 const empty: Result = { matches: [] };
 
@@ -43,12 +44,14 @@ function previewRanges(matches: Selection[], before: string, after: string) {
   return preview;
 }
 
-export function useMatches(text: string, search: Search | null): Result {
+export function useMatches(text: string, search: Search | null, scope?: Selection): Result {
+  const start = scope?.start ?? 0;
+  const end = scope?.end ?? text.length;
   const { query, regex, whole, matchCase } =
     search?.mode === "goto" ? initialSearch : (search ?? initialSearch);
   const request = useMemo(
-    () => (query && regex ? { text, query, whole, matchCase } : null),
-    [text, query, regex, whole, matchCase],
+    () => (query && regex ? { text, query, whole, matchCase, start, end } : null),
+    [text, query, regex, whole, matchCase, start, end],
   );
   const [response, setResponse] = useState<{ request: NonNullable<typeof request>; result: Result }>();
   const literal = useMemo(() => {
@@ -60,10 +63,10 @@ export function useMatches(text: string, search: Search | null): Result {
       matchCase ? "gu" : "giu",
     );
     const matches: Match[] = [];
-    for (const match of text.matchAll(re))
-      matches.push({ start: match.index, end: match.index + match[0].length });
+    for (const match of text.slice(start, end).matchAll(re))
+      matches.push({ start: start + match.index, end: start + match.index + match[0].length });
     return { matches };
-  }, [text, query, regex, whole, matchCase]);
+  }, [text, query, regex, whole, matchCase, start, end]);
 
   useEffect(() => {
     if (!request) {
@@ -93,7 +96,7 @@ export function useMatches(text: string, search: Search | null): Result {
       worker = new Worker(url, { name: "W Code Find" });
       worker.onmessage = (e) => finish(e.data);
       worker.onerror = failed;
-      worker.postMessage(request);
+      worker.postMessage({ ...request, text: request.text.slice(request.start, request.end) });
     } catch {
       failed();
     }
@@ -107,66 +110,14 @@ export function useMatches(text: string, search: Search | null): Result {
     if (response?.request === request) return response.result;
     const previous = painted.current;
     const preview = previous ? previewRanges(previous.ranges, previous.text, request.text) : undefined;
-    return { matches: empty.matches, preview, busy: true };
+    return {
+      matches: empty.matches,
+      preview: preview?.filter((m) => m.start >= request.start && m.end <= request.end),
+      busy: true,
+    };
   }, [request, response, literal]);
   useLayoutEffect(() => {
     painted.current = request && { text: request.text, ranges: result.preview ?? result.matches };
   }, [request, result]);
   return result;
-}
-
-function expandToken(text: string, match: Match, token: string) {
-  const captures = match.captures!;
-  const read = (range: Range) => (range ? text.slice(...range) : "");
-  switch (token) {
-    case "\\n":
-      return "\n";
-    case "\\t":
-      return "\t";
-    case "\\\\":
-      return "\\";
-    case "$$":
-      return "$";
-    case "$&":
-      return read(captures[0]);
-  }
-  if (token.startsWith("$<")) {
-    const name = token.slice(2, -1);
-    return match.groups && Object.hasOwn(match.groups, name) ? read(match.groups[name]) : "";
-  }
-  const index = Number(token.slice(1));
-  if (index < captures.length) return read(captures[index]);
-  // $12 falls back to $1 followed by "2" when there is no twelfth capture.
-  if (token.length === 3 && Number(token[1]) < captures.length)
-    return read(captures[Number(token[1])]) + token[2];
-  return token;
-}
-
-// Build a single history entry from original offsets. Check the size before
-// joining: repeated lookahead captures can expand a short file quadratically.
-export function replaceMatches(text: string, matches: Match[], replacement: string): Change | undefined {
-  const parts: string[] = [];
-  let end = 0,
-    remaining = 16_000_000;
-  let first = 0;
-  for (const match of matches) {
-    let insert = replacement;
-    if (match.captures) {
-      let budget = remaining;
-      insert = replacement.replace(/\\[nt\\]|\$(?:\d{1,2}|[$&]|<[^>]+>)/g, (token) => {
-        if (budget < 0) return "";
-        const value = expandToken(text, match, token);
-        budget -= value.length;
-        return budget < 0 ? "" : value;
-      });
-      if (budget < 0) return;
-    }
-    remaining -= insert.length;
-    if (remaining < 0) return;
-    if (!parts.length) first = match.start + insert.length;
-    parts.push(text.slice(end, match.start), insert);
-    end = match.end;
-  }
-  parts.push(text.slice(end));
-  return { text: parts.join(""), selection: caret(first) };
 }

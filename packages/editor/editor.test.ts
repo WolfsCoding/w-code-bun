@@ -377,16 +377,161 @@ test("W Midnight operator, numeric and guide geometry follow the Orbit fixture",
 const find = () => page.getByRole("textbox", { name: "Find", exact: true });
 const replacement = () => page.getByRole("textbox", { name: "Replace", exact: true });
 const regex = () => page.getByRole("button", { name: "Use Regular Expression" });
+const inSelection = () => page.getByRole("button", { name: "Find in Selection" });
+const preserveCase = () => page.getByRole("button", { name: "Preserve Case" });
+const scopeText = async () => (await page.locator(".we-scope").allTextContents()).join("");
 const count = (label: string) =>
   page.locator(".we-strip [role=status]").getByText(label, { exact: true }).waitFor();
-async function openReplace(text: string) {
+async function openReplace(text: string, start = 0, end = start) {
   await page.click("#notes");
+  await input().focus();
   await press("Control+a");
   await page.keyboard.insertText(text);
   await press("Control+Home");
+  if (end > start)
+    await input().evaluate(
+      (node: HTMLTextAreaElement, range) => node.setSelectionRange(range[0], range[1]),
+      [start, end],
+    );
   await press("Control+h");
   await find().waitFor();
 }
+
+test("selection columns constrain literal search, navigation, growing edits, undo and clearing scope", async () => {
+  const original = "cat cat cat cat";
+  await openReplace(original, 4, 11);
+  await press("Alt+l");
+  expect(await inSelection().getAttribute("aria-pressed")).toBe("true");
+  await find().fill("cat");
+  await count("1 of 2");
+  expect(await cursor()).toBe("1:8");
+  await press("Shift+Enter");
+  expect(await cursor()).toBe("1:12");
+  await press("Enter");
+  expect(await cursor()).toBe("1:8");
+  await replacement().fill("kitten");
+  await press("Control+Enter");
+  expect(await content()).toBe("cat kitten kitten cat");
+  expect(await scopeText()).toBe("kitten kitten");
+  await count("No results");
+  await input().focus();
+  await press("Control+z");
+  expect(await content()).toBe(original);
+  expect(await scopeText()).toBe("cat cat");
+  await inSelection().click();
+  expect(await page.locator(".we-hit").count()).toBe(4);
+  await press("Escape");
+  await press("Control+f");
+  expect(await inSelection().getAttribute("aria-pressed")).toBe("false");
+});
+
+test("multiline scope includes touched lines, excludes a column-one end and keeps capture offsets", async () => {
+  const original = "row0\nrow1\nrow2\nrow3";
+  await openReplace(original, 7, 15);
+  await inSelection().click();
+  expect(await scopeText()).toBe("row1row2");
+  await regex().click();
+  await find().fill("^row(?<id>\\d)$");
+  await count("1 of 2");
+  await replacement().fill("item-$<id>");
+  await press("Control+Enter");
+  expect(await content()).toBe("row0\nitem-1\nitem-2\nrow3");
+  await press("Escape");
+  await press("Control+z");
+  expect(await content()).toBe(original);
+});
+
+test("selection clips anchors, lookaround and greedy matches, even after deleting every selected character", async () => {
+  await openReplace("abcabcabc", 3, 6);
+  await inSelection().click();
+  await regex().click();
+  await find().fill("(?<=c)abc");
+  await count("No results");
+  await find().fill("^(.+)$");
+  await count("1 of 1");
+  expect(await selection()).toBe("abc");
+  await replacement().press("Control+Enter");
+  await count("No results");
+  expect(await content()).toBe("abcabc");
+  expect(await inSelection().getAttribute("aria-pressed")).toBe("true");
+  await find().fill("^$");
+  await count("1 of 1");
+  await replacement().fill("!");
+  await press("Control+Enter");
+  expect(await content()).toBe("abc!abc");
+  await press("Escape");
+  await press("Control+z");
+  await press("Control+z");
+  expect(await content()).toBe("abcabcabc");
+});
+
+test("preserve case uses the spelling of each literal match, including segmented names", async () => {
+  const original = "FOO Foo foo fOo";
+  await openReplace(original);
+  expect(await inSelection().isDisabled()).toBe(true);
+  await find().fill("foo");
+  await replacement().fill("newName");
+  await press("Alt+p");
+  expect(await preserveCase().getAttribute("aria-pressed")).toBe("true");
+  await press("Control+Enter");
+  expect(await content()).toBe("NEWNAME NewName newname newName");
+  await press("Escape");
+  await press("Control+z");
+  expect(await content()).toBe(original);
+  await openReplace("FOO-Bar foo-BAR FOO_bar Foo_BAR");
+  await regex().click();
+  await preserveCase().click();
+  await find().fill("foo-bar");
+  await count("1 of 2");
+  await replacement().fill("type-name");
+  await press("Control+Enter");
+  await count("No results");
+  await find().fill("foo_bar");
+  await count("1 of 2");
+  await replacement().fill("type_name");
+  await press("Control+Enter");
+  expect(await content()).toBe("TYPE-Name type-NAME TYPE_name Type_NAME");
+});
+
+test("capture case directives chain, reset per capture, and stay literal outside regex mode", async () => {
+  const original = "hELLo-WORLD";
+  await openReplace(original);
+  await regex().click();
+  await find().fill("(?<word>\\w+)-(\\w+)");
+  await count("1 of 1");
+  await replacement().fill("\\u\\L$1 \\l$2 \\U$<word> \\L$0 $1 \\\\u$2 \\u\\u$1");
+  await press("Alt+p");
+  await press("Enter");
+  expect(await content()).toBe("Hello wORLD HELLO hello-world hELLo \\uWORLD HELLo");
+  await press("Escape");
+  await press("Control+z");
+  expect(await content()).toBe(original);
+  await press("Control+h");
+  await find().fill(original);
+  await replacement().fill("\\U$1");
+  await press("Control+Enter");
+  expect(await content()).toBe("\\U$1");
+});
+
+test("ordinary regex stays on each line and explicit newline or non-word searches cross lines", async () => {
+  await openReplace("ab c;\nd e;\nf");
+  await regex().click();
+  await find().fill("\\s+");
+  await count("1 of 2");
+  expect(await selection()).toBe(" ");
+  await find().fill("[^;]+");
+  await count("2 of 3");
+  expect(await selection()).toBe("d e");
+  await find().fill("(c;)\\n(d)");
+  await count("1 of 1");
+  expect(await selection()).toBe("c;\nd");
+  await find().fill("(c;)\\W(d)");
+  await page.locator('.we-strip [aria-busy="false"]').waitFor();
+  expect(await selection()).toBe("c;\nd");
+  await replacement().fill("$1\\n\\U$2");
+  await press("Control+Enter");
+  expect(await content()).toBe("ab c;\nD e;\nf");
+});
 
 test("literal default, invalid expression disables edits, then literal replacement and undo", async () => {
   const original = "(x) (y)";
@@ -571,6 +716,33 @@ test("rapid regex Enter presses wait for fresh captures, each with independent u
     await press("Control+z");
     expect(await content()).toBe(expected);
   }
+});
+
+test("rapid scoped replacements grow the range without touching adjacent hits", async () => {
+  await openReplace("a1 a2 a3 a4", 3, 8);
+  await inSelection().click();
+  await regex().click();
+  await find().fill("a(\\d)");
+  await count("1 of 2");
+  await replacement().fill("value-$1");
+  await holdRegex();
+  await press("Enter");
+  await press("Enter");
+  await press("Enter");
+  expect(await content()).toBe("a1 value-2 a3 a4");
+  await releaseRegex();
+  await count("No results");
+  expect(await content()).toBe("a1 value-2 value-3 a4");
+  expect(await scopeText()).toBe("value-2 value-3");
+  await input().focus();
+  await press("Control+Home");
+  await type("before ");
+  expect(await scopeText()).toBe("value-2 value-3");
+  await press("Control+z");
+  await press("Control+z");
+  await press("Control+z");
+  expect(await content()).toBe("a1 a2 a3 a4");
+  expect(await scopeText()).toBe("a2 a3");
 });
 
 test("rapid replacement respects changed lookbehind, then drops queued commands on query changes", async () => {

@@ -13,6 +13,7 @@ function runs(
   current: number,
   pair: number[],
   problems: Problem[],
+  scope?: Selection,
   word?: Token,
 ) {
   const nodes = [];
@@ -44,8 +45,10 @@ function runs(
       problem ? (problem.start > at ? problem.start : problem.end) : end,
       token ? (token.start > at ? token.start : token.end) : end,
       match ? (match.start > at ? match.start : match.end) : end,
+      scope && at < scope.end ? (at < scope.start ? scope.start : scope.end) : end,
     );
     let kind = token && token.start <= at ? "we-" + token.kind : "";
+    if (scope && scope.start <= at && at < scope.end) kind += " we-scope";
     if (match && match.start <= at) kind += mi === current ? " we-hit we-current" : " we-hit";
     if (word && token?.start === word.start && at >= word.start) kind += " we-word";
     if (problem && problem.start <= at) kind += " we-problem";
@@ -72,6 +75,7 @@ export const Source = memo(function Source({
   path,
   starts,
   selection,
+  scope,
   top,
   left,
   height,
@@ -88,6 +92,7 @@ export const Source = memo(function Source({
   path: string;
   starts: number[];
   selection: Selection;
+  scope?: Selection;
   top: number;
   left: number;
   height: number;
@@ -150,6 +155,7 @@ export const Source = memo(function Source({
             index,
             pair,
             problems,
+            scope,
             selection.start === selection.end ? word : undefined,
           )}
         </div>
