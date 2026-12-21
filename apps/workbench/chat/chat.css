@@ -347,6 +347,30 @@
   font: inherit;
   font-family: Consolas, "Courier New", monospace;
 }
+.chat-step[open]:has(> .chat-command-output) {
+  position: relative;
+}
+.chat-step[open]:has(> .chat-command-output) > summary {
+  padding-right: 32px;
+}
+.chat-command-output {
+  position: absolute;
+  top: 1px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  padding: 4px;
+  color: var(--muted);
+}
+.chat-command-output:is(:hover, :focus-visible, [aria-expanded="true"]) {
+  background: var(--chat-widget);
+  color: var(--fg);
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-step:not(:hover, :has(:focus-visible)) > .chat-command-output[aria-expanded="false"] {
+    opacity: 0;
+  }
+}
 .chat-step pre,
 .chat-request pre {
   margin: 4px;

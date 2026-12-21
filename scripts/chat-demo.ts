@@ -544,6 +544,7 @@ try {
   await checkTranscript();
   await command.locator(".chat-step > summary").click();
   await command.locator("pre").filter({ hasText: "8 passed, 0 failed" }).waitFor();
+  assert.equal(await command.getByRole("button", { name: "Show command output" }).count(), 0);
   await command.locator(".chat-work > summary").click();
   await input.fill("Stop here");
   await input.press("Enter");
@@ -988,6 +989,7 @@ try {
   await failedReply.getByTitle("Fork from here").click({ trial: true });
   await failedReply.getByTitle("Review turn").click({ trial: true });
   await commandRows.nth(2).click();
+  await failedReply.getByRole("button", { name: "Show command output" }).click();
   await chat.locator(".chat-step pre").filter({ hasText: assertion }).waitFor();
   await commandRows.nth(2).click();
   await commandRows.last().hover();
@@ -1393,16 +1395,45 @@ try {
     assert.equal(await thinking.count(), 0);
     await singleShot(replayed ? "failed-replay" : "failed");
     await failedOperation.click();
-    await running.locator(".chat-step pre").filter({ hasText: assertion }).waitFor();
+    const step = running.locator('.chat-step[data-status="failed"]');
+    const details = step.locator("pre");
+    const toggle = step.getByRole("button", { name: /command output/ });
+    assert.deepEqual(await details.allInnerTexts(), ["bun test"]);
+    assert.equal((await details.boundingBox())!.height, 41.125);
+    await singleShot(replayed ? "failed-detail-replay" : "failed-detail");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    if (replayed) {
+      await failedOperation.focus();
+      await page.keyboard.press("Tab");
+      assert(await toggle.evaluate((el) => el === document.activeElement));
+      assert.equal(await toggle.evaluate((el) => getComputedStyle(el).opacity), "1");
+      await page.keyboard.press("Enter");
+    } else {
+      await failedOperation.hover();
+      assert.equal(await toggle.evaluate((el) => getComputedStyle(el).opacity), "1");
+      await toggle.click();
+    }
+    await step.getByRole("button", { name: "Hide command output", expanded: true }).waitFor();
+    assert.deepEqual(await details.allInnerTexts(), ["bun test", assertion]);
+    await singleShot(replayed ? "failed-output-replay" : "failed-output");
+    if (replayed) {
+      await page.keyboard.press("Escape");
+      assert.deepEqual(await details.allInnerTexts(), ["bun test"]);
+      await page.keyboard.press("Space");
+      await details.filter({ hasText: assertion }).waitFor();
+    }
+    await failedOperation.click();
+    await failedOperation.click();
+    assert.deepEqual(await details.allInnerTexts(), ["bun test"]);
   }
   await checkGroupFailure();
-  await singleShot("failed-detail");
   await capture("failed");
   const beforeFailedRestart = calls.length;
   const failedReplay = assistantReplies(await restart());
   await checkGroupFailure(true);
   assert.equal(calls.length, beforeFailedRestart);
   assert.equal(failedReplay.at(-1)?.steps?.at(-1)?.exitCode, 1);
+  assert.equal(failedReplay.at(-1)?.steps?.at(-1)?.output, assertion);
   await capture("failed-replay");
 
   await page.setViewportSize({ width: 1550, height: 824 });
@@ -1494,6 +1525,7 @@ try {
   await fold.click();
   await running.getByText("Exit 1", { exact: true }).waitFor();
   await running.getByText("Exit 2", { exact: true }).click();
+  await running.getByRole("button", { name: "Show command output" }).click();
   await running.locator("pre").filter({ hasText: "Lint failed" }).waitFor();
   await capture("late-failure-open");
   await fold.click();

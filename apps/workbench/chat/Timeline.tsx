@@ -175,11 +175,18 @@ function StepLabel({ step, live }: StepProps) {
 
 function Step(props: StepProps) {
   const { step, grouped } = props;
+  const [showOutput, setShowOutput] = useState(false);
+  const failed = step.status === "failed";
+  const command = !isPreparation(step) && toolKind(step) === "command";
+  const output = failed && command && step.detail ? step.output : undefined;
   // The path or query is already in the label. Only offer a disclosure for
   // additional data, retaining the original shell input for commands.
-  const details = isPreparation(step) || toolKind(step) === "command" ? stepDetails(step) : step.output;
+  const details = output
+    ? step.detail
+    : isPreparation(step) || command
+      ? stepDetails(step)
+      : step.output;
   const label = <StepLabel {...props} />;
-  const failed = step.status === "failed";
   const rowClass = failed ? "chat-activity failed" : "chat-activity";
   const title = step.status === "interrupted" ? "Interrupted" : grouped ? step.status : undefined;
   if (!details)
@@ -188,12 +195,38 @@ function Step(props: StepProps) {
         {label}
       </div>
     );
+  const outputLabel = showOutput ? "Hide command output" : "Show command output";
   return (
-    <details className="chat-step" data-status={step.status}>
+    <details
+      className="chat-step"
+      data-status={step.status}
+      onToggle={(event) => {
+        if (!event.currentTarget.open) setShowOutput(false);
+      }}
+    >
       <summary className={rowClass} title={title}>
         {label}
       </summary>
       <pre>{details}</pre>
+      {output && (
+        <button
+          type="button"
+          className="chat-command-output"
+          title={outputLabel}
+          aria-label={outputLabel}
+          aria-expanded={showOutput}
+          onClick={() => setShowOutput(!showOutput)}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && showOutput) {
+              event.stopPropagation();
+              setShowOutput(false);
+            }
+          }}
+        >
+          <WorkIcon name="command" />
+        </button>
+      )}
+      {output && showOutput && <pre>{output}</pre>}
     </details>
   );
 }
