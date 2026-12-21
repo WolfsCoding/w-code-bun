@@ -135,40 +135,40 @@
 .chat-agent {
   padding: 2px 4px 8px;
 }
-.chat-agent .answer {
+.chat-agent .chat-markdown {
   /* The article owns the inset for both Markdown and message actions. */
   padding: 0;
   margin: 0;
   color: color-mix(in srgb, var(--fg) 90%, transparent);
 }
-.chat-agent .answer p,
-.chat-agent .answer :is(ul, ol, blockquote) {
+.chat-agent .chat-markdown p,
+.chat-agent .chat-markdown :is(ul, ol, blockquote) {
   margin: 10.4px 0;
 }
-.chat-agent .answer :is(h1, h2, h3, h4) {
+.chat-agent .chat-markdown :is(h1, h2, h3, h4) {
   line-height: 1.3;
   margin: 20px 0 8px;
   font-weight: 600;
 }
-.chat-agent .answer h1 {
+.chat-agent .chat-markdown h1 {
   font-size: 1.54em;
 }
-.chat-agent .answer h2 {
+.chat-agent .chat-markdown h2 {
   font-size: 1.38em;
 }
-.chat-agent .answer h3 {
+.chat-agent .chat-markdown h3 {
   font-size: 1.23em;
 }
-.chat-agent .answer > :first-child {
+.chat-agent .chat-markdown > :first-child {
   margin-top: 0;
 }
-.chat-agent .answer > :last-child {
+.chat-agent .chat-markdown > :last-child {
   margin-bottom: 0;
 }
-.chat-agent .answer strong {
+.chat-agent .chat-markdown strong {
   font-weight: 600;
 }
-.chat-agent .answer :not(pre) > code {
+.chat-agent .chat-markdown :not(pre) > code {
   font-family: Consolas, "Courier New", monospace;
   padding: 0.1em 0.35em;
   font-size: 0.85em;
@@ -177,8 +177,8 @@
   border: 1px solid transparent;
   border-radius: 4px;
 }
-.chat-agent .answer a,
-.chat-agent .answer .chat-link {
+.chat-agent .chat-markdown a,
+.chat-agent .chat-markdown .chat-link {
   display: inline;
   padding: 0;
   min-height: 0;
@@ -186,7 +186,7 @@
   text-decoration: none;
   font: inherit;
 }
-.chat-agent .answer :is(a, .chat-link):hover {
+.chat-agent .chat-markdown :is(a, .chat-link):hover {
   text-decoration: underline;
 }
 .chat-agent .chat-code,
@@ -203,7 +203,7 @@
   padding: 4px 8px;
   color: var(--muted);
 }
-.chat-agent .answer .chat-code pre {
+.chat-agent .chat-markdown .chat-code pre {
   overflow: auto;
   margin: 0;
   padding: 10px 12px;
@@ -239,6 +239,7 @@
 .chat-log .chat-work {
   margin: -2px -4px 8px;
 }
+.chat-log .chat-work:has(+ .chat-work-list),
 .chat-log .chat-working {
   margin: -2px -4px 6px;
 }
@@ -280,6 +281,12 @@
 }
 .chat-log summary:hover {
   color: var(--fg);
+}
+.chat-work-message {
+  padding: 2px 4px 10px;
+}
+.chat-work-message:not(:first-child) {
+  margin-top: 8px;
 }
 .chat-work-list {
   padding-bottom: 8px;
@@ -379,8 +386,10 @@
 }
 /* The activity list precedes the assistant's 2px text inset. A run failure
    starts a separate work group, while a stop stays in the current group. */
-.chat-agent:has(+ .chat-error) > .chat-work-list:has(+ .answer) {
+.chat-agent > .chat-work-list:first-child:has(+ .answer) {
   margin-top: -2px;
+}
+.chat-agent > .chat-work-list:has(+ .answer, + .chat-work) {
   padding-bottom: 10px;
 }
 .chat-agent:has(> .answer) + .chat-error.failed {

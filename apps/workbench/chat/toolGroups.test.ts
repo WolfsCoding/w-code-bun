@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import type { ToolStep } from "../../../packages/agents";
-import { completedSections, groupSteps, needsToolGroup, summarizeTools, toolLabel } from "./toolGroups";
+import {
+  completedSections,
+  groupSteps,
+  orderedWork,
+  needsToolGroup,
+  summarizeTools,
+  toolLabel,
+} from "./toolGroups";
 import { liveActivity } from "./work";
 
 const command: ToolStep = { id: "cmd", name: "Command", detail: "bun test", status: "completed" };
@@ -17,19 +24,54 @@ test("folds split around failures first seen after an answer, including a zero c
   const late = { ...failure, id: "late" };
   const steps = [prep, early, failure, read, late, command];
   expect(completedSections(steps, 2)).toEqual([
-    { fold: true, steps: [prep, early] },
-    { fold: false, steps: [failure] },
-    { fold: true, steps: [read] },
-    { fold: false, steps: [late] },
-    { fold: true, steps: [command] },
+    { fold: true, items: [prep, early] },
+    { fold: false, items: [failure] },
+    { fold: true, items: [read] },
+    { fold: false, items: [late] },
+    { fold: true, items: [command] },
   ]);
   expect(completedSections([failure, late], 0)).toEqual([
-    { fold: false, steps: [failure] },
-    { fold: false, steps: [late] },
+    { fold: false, items: [failure] },
+    { fold: false, items: [late] },
   ]);
   expect(completedSections([], 0)).toEqual([]);
   for (const cutoff of [undefined, -1, NaN, steps.length])
-    expect(completedSections(steps, cutoff)).toEqual([{ fold: true, steps }]);
+    expect(completedSections(steps, cutoff)).toEqual([{ fold: true, items: steps }]);
+});
+
+test("work messages split batches without shifting failure boundaries or the live answer", () => {
+  const progress = { stepIndex: 1, text: "Reading", commentary: true } as const;
+  const earlier = { stepIndex: 1, text: "First result" };
+  const answer = { stepIndex: 1, text: "Answer" };
+  const m = {
+    role: "assistant",
+    text: answer.text,
+    steps: [read, command, failure],
+    workMessages: [earlier, progress],
+    answerStepIndex: 1,
+    answerWorkIndex: 1,
+  } as const;
+  const message = { ...m, steps: [...m.steps], workMessages: [...m.workMessages] };
+  expect(groupSteps(orderedWork(message, true), false)).toEqual([
+    [read],
+    earlier,
+    answer,
+    progress,
+    [command, failure],
+  ]);
+  expect(orderedWork({ ...message, answerWorkIndex: 0 }, true)).toEqual([
+    read,
+    answer,
+    earlier,
+    progress,
+    command,
+    failure,
+  ]);
+  expect(completedSections(orderedWork(message, false), 2)).toEqual([
+    { fold: true, items: [read, earlier, progress, command] },
+    { fold: false, items: [failure] },
+  ]);
+  expect(message.workMessages).toEqual([earlier, progress]);
 });
 
 test("lone live operations expand, completed reads flatten, and edits keep their file summary", () => {
@@ -65,7 +107,10 @@ test("preparation stays separate and terminal failures break unfolded groups", (
 });
 
 test("failed final tool moves Thinking into its group only while waiting for the provider", () => {
-  expect(liveActivity([prep, failure], "Working…").thinking).toBe(true);
+  expect(liveActivity([prep, failure], "Working…")).toEqual({
+    liveIds: new Set(["failure"]),
+    thinking: false,
+  });
   expect(liveActivity([read, failure], "Working…")).toEqual({
     liveIds: new Set(["failure"]),
     thinking: false,

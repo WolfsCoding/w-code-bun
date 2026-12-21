@@ -201,7 +201,7 @@ export function useChatRuns(
             if (statuses.length) done.providerStatuses = statuses;
             if (!failure) return [{ ...done, text: completedText(done) }];
             return [
-              ...(m.text || steps?.length ? [done] : []),
+              ...(m.text || steps?.length || m.workMessages?.length ? [done] : []),
               {
                 role: "error",
                 text: failure,

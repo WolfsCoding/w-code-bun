@@ -37,7 +37,10 @@ test("the last completed command stays live only during the tool wait", () => {
   const working = "Working…";
   expect(liveActivity([command], working)).toEqual({ liveIds: new Set(["c"]), thinking: false });
   expect(liveActivity([pending, command], working).liveIds).toEqual(new Set(["r"]));
-  expect(liveActivity([{ ...command, status: "failed", exitCode: 1 }], working)).toEqual(idle);
+  expect(liveActivity([{ ...command, status: "failed", exitCode: 1 }], working)).toEqual({
+    liveIds: new Set(["c"]),
+    thinking: false,
+  });
   expect(liveActivity([{ ...command, id: "workspace-preparation:1" }], working)).toEqual(idle);
   expect(liveActivity([command], "Thinking")).toEqual(idle);
   expect(liveActivity([command], "Streaming…")).toEqual(quiet);

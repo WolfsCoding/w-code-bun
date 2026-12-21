@@ -1,31 +1,58 @@
 import type { ToolStep } from "../../../packages/agents";
+import type { Message } from "../../../packages/protocol";
 import { isPreparation } from "./work";
+
+type WorkMessage = NonNullable<Message["workMessages"]>[number];
+export type WorkItem = ToolStep | WorkMessage;
+
+// Each message is anchored before the next distinct tool, independent of how
+// many status updates arrive for earlier tools. Equal positions retain order.
+export function orderedWork(message: Message, inlineAnswer: boolean): WorkItem[] {
+  const { steps = [], workMessages = [], answerStepIndex, answerWorkIndex, text } = message;
+  if (!workMessages.length && !inlineAnswer) return steps;
+  const messages = workMessages.slice();
+  if (inlineAnswer && answerStepIndex !== undefined)
+    messages.splice(answerWorkIndex ?? messages.length, 0, { stepIndex: answerStepIndex, text });
+  const items: WorkItem[] = [];
+  let next = 0;
+  for (const entry of messages) {
+    while (next < entry.stepIndex && next < steps.length) items.push(steps[next++]);
+    items.push(entry);
+  }
+  while (next < steps.length) items.push(steps[next++]);
+  return items;
+}
 
 // wc-threads keeps failures first seen after the answer outside the work fold.
 // The final answer itself renders after all sections. An earlier tool's result
 // keeps its original index, even if the failure event came after the answer.
-export function completedSections(steps: ToolStep[], answerStepIndex?: number) {
-  const sections: { steps: ToolStep[]; fold: boolean }[] = [];
+export function completedSections(items: WorkItem[], answerStepIndex?: number) {
+  const sections: { items: WorkItem[]; fold: boolean }[] = [];
   let start = 0;
   if (answerStepIndex !== undefined && Number.isInteger(answerStepIndex) && answerStepIndex >= 0) {
-    for (let i = answerStepIndex; i < steps.length; i++) {
-      if (steps[i].status !== "failed") continue;
-      if (i > start) sections.push({ steps: steps.slice(start, i), fold: true });
-      sections.push({ steps: [steps[i]], fold: false });
+    let toolIndex = 0;
+    for (const [i, item] of items.entries()) {
+      if ("stepIndex" in item) continue;
+      if (toolIndex++ < answerStepIndex || item.status !== "failed") continue;
+      if (i > start) sections.push({ items: items.slice(start, i), fold: true });
+      sections.push({ items: [item], fold: false });
       start = i + 1;
     }
   }
-  if (start < steps.length) sections.push({ steps: start ? steps.slice(start) : steps, fold: true });
+  if (start < items.length) sections.push({ items: start ? items.slice(start) : items, fold: true });
   return sections;
 }
 
 // Host preparation is a separate activity. A failed operation stays visible
 // on an unfolded terminal turn, even when surrounded by successful tools.
-export function groupSteps(steps: ToolStep[], separateFailures: boolean) {
-  const groups: ToolStep[][] = [];
+export function groupSteps(steps: WorkItem[], separateFailures: boolean) {
+  const groups: (ToolStep[] | WorkMessage)[] = [];
   let batch: ToolStep[] | undefined;
   for (const step of steps) {
-    if (isPreparation(step) || (separateFailures && step.status === "failed")) {
+    if ("stepIndex" in step) {
+      groups.push(step);
+      batch = undefined;
+    } else if (isPreparation(step) || (separateFailures && step.status === "failed")) {
       groups.push([step]);
       batch = undefined;
     } else {

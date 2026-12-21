@@ -17,6 +17,8 @@ import {
   completedSections,
   groupSteps,
   needsToolGroup,
+  orderedWork,
+  type WorkItem,
   summarizeTools,
   toolKind,
   toolLabel,
@@ -251,13 +253,60 @@ function ToolGroup({
   );
 }
 
+function MessageBody({ text, actions, work }: { text: string; actions: Actions; work?: boolean }) {
+  const { root, open } = actions;
+  return (
+    <div className={work ? "chat-markdown" : "answer chat-markdown"}>
+      <Markdown
+        skipHtml
+        components={{
+          pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+          img: ({ alt }) => <span>{alt}</span>,
+          a: ({ children, href }) => {
+            if (href && /^https?:\/\//i.test(href))
+              return (
+                <a target="_blank" rel="noopener noreferrer" href={href}>
+                  {children}
+                </a>
+              );
+            let raw = href ?? "";
+            try {
+              raw = decodeURIComponent(raw);
+            } catch {
+              return <span>{children}</span>;
+            }
+            const suffix = raw.match(/:(\d+)(?::\d+)?$/);
+            const path = projectPath(suffix ? raw.slice(0, -suffix[0].length) : raw, root);
+            return path ? (
+              <button
+                className="chat-link"
+                onClick={() => open(path, suffix ? Number(suffix[1]) : undefined)}
+              >
+                {children}
+              </button>
+            ) : (
+              <span>{children}</span>
+            );
+          },
+        }}
+      >
+        {text}
+      </Markdown>
+    </div>
+  );
+}
+
 function Work({
+  actions,
+  items,
   message,
   busy,
   liveIds,
   fold,
   stop,
 }: {
+  actions: Actions;
+  items: WorkItem[];
   message: Message;
   busy?: string;
   liveIds: ReadonlySet<string>;
@@ -265,14 +314,18 @@ function Work({
   stop?: ReactNode;
 }) {
   // Provider markers belong to turn history. A user stop is itself a work item.
-  const { steps = [], answerStepIndex } = message;
+  const { answerStepIndex } = message;
   // Keep the user's choice when a live batch moves under the completed work fold.
   const expanded = useRef(new Set<string>());
-  function workList(items: ToolStep[], notice?: ReactNode, key?: string) {
+  function workList(items: WorkItem[], notice?: ReactNode, key?: string) {
     return items.length || notice ? (
       <div key={key} className="chat-work-list">
-        {groupSteps(items, !busy && !fold).map((batch) =>
-          needsToolGroup(batch, liveIds) ? (
+        {groupSteps(items, !busy && !fold).map((batch, i) =>
+          !Array.isArray(batch) ? (
+            <div className="chat-work-message" data-commentary={batch.commentary} key={"message-" + i}>
+              <MessageBody actions={actions} text={batch.text} work />
+            </div>
+          ) : needsToolGroup(batch, liveIds) ? (
             <ToolGroup key={batch[0].id} steps={batch} liveIds={liveIds} expanded={expanded.current} />
           ) : (
             <Step key={batch[0].id} step={batch[0]} live={liveIds.has(batch[0].id)} />
@@ -282,30 +335,30 @@ function Work({
       </div>
     ) : null;
   }
-  if (busy === "Needs approval" || busy === "Waiting for input") return workList(steps);
+  if (busy === "Needs approval" || busy === "Waiting for input") return workList(items);
   if (busy)
     return (
       <>
         <div className="chat-working">
           <WorkingTimer key={message.createdAt} started={message.createdAt} />
         </div>
-        {workList(steps)}
+        {workList(items)}
       </>
     );
-  if (!fold) return workList(steps, stop);
-  const sections = completedSections(steps, answerStepIndex);
-  if (stop && !sections.at(-1)?.fold) sections.push({ steps: [], fold: true });
+  if (!fold) return workList(items, stop);
+  const sections = completedSections(items, answerStepIndex);
+  if (stop && !sections.at(-1)?.fold) sections.push({ items: [], fold: true });
   const duration = workDuration(message);
   return sections.map((section, i) => {
-    const key = section.steps[0]?.id ?? "stop";
-    if (!section.fold) return workList(section.steps, undefined, key);
+    const key = "section-" + i;
+    if (!section.fold) return workList(section.items, undefined, key);
     return (
       <details key={key} className="chat-work">
         <summary>
           {duration ? "Worked for " + duration : "Worked"}
           <ChevronRight />
         </summary>
-        {workList(section.steps, i === sections.length - 1 ? stop : null)}
+        {workList(section.items, i === sections.length - 1 ? stop : null)}
       </details>
     );
   });
@@ -355,11 +408,27 @@ const Row = memo(function Row({
   const user = m.role === "user";
   const { liveIds, thinking } = liveActivity(m.steps, busy);
   const pending = busy === "Needs approval" || busy === "Waiting for input";
-  const stepsOnly = (!busy || pending) && !m.text && m.steps?.length && !changes.size;
+  const inlineAnswer =
+    !!m.text &&
+    (!!busy || !fold) &&
+    m.answerStepIndex !== undefined &&
+    (m.answerStepIndex < (m.steps?.length ?? 0) || m.answerWorkIndex !== undefined);
+  const items = orderedWork(m, inlineAnswer);
+  const stepsOnly = (!busy || pending) && !m.text && items.length && !changes.size;
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (
     <article className={user ? "chat-user" : stepsOnly ? "chat-agent chat-steps-only" : "chat-agent"}>
-      {!user && <Work message={m} busy={busy} liveIds={liveIds} fold={fold} stop={stopped && notice} />}
+      {!user && (
+        <Work
+          actions={actions}
+          items={items}
+          message={m}
+          busy={busy}
+          liveIds={liveIds}
+          fold={fold}
+          stop={stopped && notice}
+        />
+      )}
       {!stopped && notice}
       {user ? (
         <div className="chat-bubble">
@@ -376,45 +445,7 @@ const Row = memo(function Row({
           )}
         </div>
       ) : (
-        m.text && (
-          <div className="answer">
-            <Markdown
-              skipHtml
-              components={{
-                pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-                img: ({ alt }) => <span>{alt}</span>,
-                a: ({ children, href }) => {
-                  if (href && /^https?:\/\//i.test(href))
-                    return (
-                      <a target="_blank" rel="noopener noreferrer" href={href}>
-                        {children}
-                      </a>
-                    );
-                  let raw = href ?? "";
-                  try {
-                    raw = decodeURIComponent(raw);
-                  } catch {
-                    return <span>{children}</span>;
-                  }
-                  const suffix = raw.match(/:(\d+)(?::\d+)?$/);
-                  const path = projectPath(suffix ? raw.slice(0, -suffix[0].length) : raw, root);
-                  return path ? (
-                    <button
-                      className="chat-link"
-                      onClick={() => open(path, suffix ? Number(suffix[1]) : undefined)}
-                    >
-                      {children}
-                    </button>
-                  ) : (
-                    <span>{children}</span>
-                  );
-                },
-              }}
-            >
-              {m.text}
-            </Markdown>
-          </div>
-        )
+        m.text && !inlineAnswer && <MessageBody actions={actions} text={m.text} />
       )}
       {changes.size > 0 && (
         <details className="chat-changes" open>
@@ -455,7 +486,7 @@ const Row = memo(function Row({
               {(m.usage.input + m.usage.output).toLocaleString()} tokens
             </span>
           )}
-          <Copy text={m.text} />
+          {m.text && <Copy text={m.text} />}
           {user ? (
             <button title="Use in draft" onClick={() => reuse(m.text)}>
               <RotateCcw />

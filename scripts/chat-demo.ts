@@ -36,7 +36,13 @@ const parallelTools = "Check the project and read both search files in parallel"
 const parallelFailure = "Read notes and ask before running tests";
 const lateFailure = "Report two checks around the answer";
 const onlyLateFailure = "Report a check after replying";
-const firstReport = "Checking search.\n\nThe search list is ready.";
+const firstReport = "The search list is ready.";
+const loneFailure = "Run a single check";
+const reportBeforeLint = "Report before lint";
+const progressPrompt = "Check both search files in order";
+const commentaryOnly = "Report progress without a final answer";
+const commentaryError = "Fail during progress";
+const commentaryStop = "Stop during progress";
 const secondReport = "The search list is unchanged.";
 const inspectPath = "Inspect src/search.ts";
 const editPath = "Edit src/search.ts";
@@ -210,6 +216,47 @@ const options: HostOptions = {
       // The final token is a delta. It must not move the answer past the failure.
       emit({ type: "text", value: "." });
       await pause();
+    } else if (prompt.endsWith(loneFailure) || prompt.endsWith(reportBeforeLint)) {
+      const lone = prompt.endsWith(loneFailure);
+      if (!lone) {
+        emit({
+          type: "tool",
+          value: { id: "read", name: "Read", detail: "notes.md", status: "completed" },
+        });
+        emit({ type: "text", value: firstReport, startsMessage: true });
+        await pause();
+      }
+      emit({
+        type: "tool",
+        value: {
+          id: "lint",
+          name: "Command",
+          detail: lone ? "bun test" : "bun run lint",
+          status: "failed",
+          exitCode: lone ? 1 : 2,
+        },
+      });
+      await pause();
+      if (lone) throw Error(assertion);
+    } else if (prompt.endsWith(progressPrompt)) {
+      emit({
+        type: "tool",
+        value: { id: "a", name: "Read", detail: "src/search.ts", status: "completed" },
+      });
+      emit({ type: "text", startsMessage: true, commentary: true, value: "Checking **tags**." });
+      emit({ type: "text", startsMessage: true, value: "\n\nSearch is ready." });
+      emit({ type: "text", startsMessage: true, commentary: true, value: "\n\nChecking names." });
+      emit({
+        type: "tool",
+        value: { id: "b", name: "Read", detail: "src/project.ts", status: "completed" },
+      });
+      await pause();
+      emit({ type: "text", startsMessage: true, value: "\n\nBoth fields match." });
+    } else if ([commentaryOnly, commentaryError, commentaryStop].some((p) => prompt.endsWith(p))) {
+      emit({ type: "text", startsMessage: true, commentary: true, value: "Inspecting " });
+      emit({ type: "text", commentary: true, value: "the project." });
+      await pause();
+      if (prompt.endsWith(commentaryError)) throw Error(assertion);
     } else if (prompt.endsWith(unfinishedTool)) {
       emit({
         type: "tool",
@@ -1356,29 +1403,41 @@ try {
     assert.equal(await row.locator(".chat-work").count(), withEarlier ? 1 : 0);
     if (withEarlier) {
       assert.equal(await row.locator(".chat-work + .chat-work-list").count(), 1);
+      assert.equal(await row.locator(":scope > .answer").innerText(), firstReport);
+      assert.equal(await row.locator(".chat-work .chat-work-message").textContent(), "Checking search.");
+      assert.equal(await row.getByText("Checking search.", { exact: true }).isVisible(), false);
       assert.equal(await row.locator(".chat-work .chat-step").count(), 2);
       assert.equal(await row.getByText("Exit 1", { exact: true }).isVisible(), false);
     }
     assert.equal(await timer.count(), 0);
   }
+  async function checkLiveOrder() {
+    await running.getByText(firstReport, { exact: true }).waitFor();
+    await timer.waitFor();
+    assert.equal(await fold.count(), 0);
+    assert.equal(await group.count(), 0);
+    assert.deepEqual(
+      await running
+        .locator(".chat-work-list > *")
+        .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-status") ?? row.textContent)),
+      ["completed", "Checking search.", "failed", firstReport, "failed"],
+    );
+  }
   await input.press("Enter");
-  await running.getByText("The search list is ready.", { exact: true }).waitFor();
-  await timer.waitFor();
-  assert.equal(await fold.count(), 0);
-  assert.deepEqual(await statuses(), ["failed", "failed"]);
+  await checkLiveOrder();
   await capture("late-live");
   const activeLateCalls = calls.length;
   await page.reload();
-  await timer.waitFor();
-  await running.getByText("The search list is ready.", { exact: true }).waitFor();
-  assert.equal(await fold.count(), 0);
-  assert.deepEqual(await statuses(), ["failed", "failed"]);
+  await checkLiveOrder();
   assert.equal(calls.length, activeLateCalls);
   const firstSave = waitForSnapshot(firstReport);
   finish();
   await checkLate(firstTurn, true);
   const firstSnapshot = await firstSave;
   assert.equal(firstSnapshot.answerStepIndex, 2);
+  assert.deepEqual(firstSnapshot.workMessages, [
+    { stepIndex: 1, text: "Checking search.", commentary: true },
+  ]);
   assert.deepEqual(
     firstSnapshot.steps?.map((step) => step.name),
     ["Preparing workspace", "Command", "Command"],
@@ -1406,12 +1465,106 @@ try {
     [2, 0],
   );
   assert.deepEqual(recoveredLate[0].steps, firstSnapshot.steps);
+  assert.deepEqual(recoveredLate[0].workMessages, firstSnapshot.workMessages);
   await checkLate(firstTurn, true);
   await checkLate(running, false);
   await capture("late-replay");
   await firstTurn.locator(".chat-work > summary").click();
   await firstTurn.getByText("Exit 1", { exact: true }).waitFor();
   await capture("late-replay-open");
+
+  // Match the W Code ACP fixture, including its lone failed tool and late lint error.
+  await page.setViewportSize({ width: 1550, height: 1440 });
+  await page.keyboard.press("Control+n");
+  await withholdSnapshotsAfterDraft(firstPrompt);
+  await input.press("Enter");
+  await running.locator(".chat-meta").waitFor();
+  await input.fill(loneFailure);
+  await input.press("Enter");
+  await heading.getByText("Thinking", { exact: true }).waitFor();
+  assert.equal(await thinking.count(), 1);
+  assert.deepEqual(await statuses(), ["failed"]);
+  await capture("lone-wait");
+  await heading.click();
+  await operations.getByText("Exit 1", { exact: true }).waitFor();
+  await capture("lone-open");
+  finish();
+  await chat.locator(".chat-error").getByText(assertion, { exact: true }).waitFor();
+  assert.equal(await group.count(), 0);
+  await operations.getByText("Exit 1", { exact: true }).waitFor();
+  await capture("lone-failed");
+  await input.fill(reportBeforeLint);
+  await input.press("Enter");
+  await running.locator(":scope > .answer").getByText(firstReport, { exact: true }).waitFor();
+  await capture("late-answer");
+  finish();
+  await heading.getByText("Thinking", { exact: true }).waitFor();
+  await running.locator(".chat-step + .chat-work-message + .chat-tool-group").waitFor();
+  await capture("late-wait");
+  finish();
+  await fold.waitFor();
+  await running
+    .locator(".chat-work + .chat-work-list + .answer")
+    .getByText(firstReport, { exact: true })
+    .waitFor();
+  await running.getByText("Exit 2", { exact: true }).waitFor();
+  await capture("late-finished");
+  await fold.click();
+  await running.getByText("Read notes.md", { exact: true }).waitFor();
+  await capture("late-open");
+  await fold.click();
+
+  await input.fill(progressPrompt);
+  await input.press("Enter");
+  const prose = running.locator(".chat-work-message");
+  await prose.getByText("Checking names.", { exact: true }).waitFor();
+  const workTexts = ["Checking tags.", "Search is ready.", "Checking names."];
+  assert.deepEqual(await prose.allTextContents(), workTexts);
+  assert.equal(await prose.locator("strong").innerText(), "tags");
+  await capture("messages-live");
+  finish();
+  await fold.waitFor();
+  await running.locator(":scope > .answer").getByText("Both fields match.", { exact: true }).waitFor();
+  assert.equal(await prose.first().isVisible(), false);
+  await fold.click();
+  assert.deepEqual(await prose.allTextContents(), workTexts);
+  assert.equal(await group.count(), 0);
+  assert.equal(await operations.count(), 2);
+  await capture("messages-folded-open");
+  await fold.click();
+  for (const prompt of [commentaryOnly, commentaryError, commentaryStop]) {
+    await input.fill(prompt);
+    await input.press("Enter");
+    await prose.getByText("Inspecting the project.", { exact: true }).waitFor();
+    assert.equal(await running.locator(".answer,.chat-work").count(), 0);
+    if (prompt === commentaryStop) await title("Stop agent").click();
+    else finish();
+    await running.locator(".chat-meta").waitFor();
+    await prose.getByText("Inspecting the project.", { exact: true }).waitFor();
+    assert.equal(await running.locator(".answer,.chat-work").count(), 0);
+    if (prompt === commentaryError)
+      await chat.locator(".chat-error.failed").last().getByText(assertion, { exact: true }).waitFor();
+    if (prompt === commentaryStop) await chat.getByText("Stopped by user", { exact: true }).waitFor();
+  }
+  await capture("messages-only");
+  const messageCalls = calls.length;
+  const replayMessages = assistantReplies(await restart());
+  assert.equal(calls.length, messageCalls);
+  assert.deepEqual(
+    replayMessages.slice(-3).map((m) => [m.text, m.workMessages]),
+    Array(3).fill(["", [{ stepIndex: 0, text: "Inspecting the project.", commentary: true }]]),
+  );
+  assert.equal(
+    await chat
+      .locator(".chat-work-message")
+      .getByText("Inspecting the project.", { exact: true })
+      .count(),
+    3,
+  );
+  const earlierReply = chat.locator(".chat-agent").filter({ hasText: "Both fields match." });
+  await earlierReply.locator(".chat-work > summary").click();
+  assert.deepEqual(await earlierReply.locator(".chat-work-message").allTextContents(), workTexts);
+  await capture("messages-replay");
   assert.deepEqual(errors, []);
   console.log(
     "Chat demo passed. Verified W Midnight styles, mentions, attachments, restore, plan, stream, queue, stop, model, approval, user input, changes, fork, command activity and journal replay.",
