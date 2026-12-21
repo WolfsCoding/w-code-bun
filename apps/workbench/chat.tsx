@@ -124,6 +124,7 @@ const Message = memo(function Message({ role, text }: { role: string; text: stri
   );
 });
 type ChatProps = Common & {
+  menuOpen?: boolean;
   patch: (p: Partial<Thread>) => void;
   send: (compare: boolean, attachment: boolean) => void;
   cancel: () => void;
@@ -139,6 +140,7 @@ export function Chat({
   send,
   cancel,
   menu,
+  menuOpen = false,
   fork,
   openParent,
   fileReady,
@@ -181,7 +183,7 @@ export function Chat({
         <span className="clip project">{info.name}</span>
         <span className="slash">/</span>
         <strong className="clip fill">{t.title}</strong>
-        <button title="Thread actions" onClick={menu}>
+        <button title="Thread actions" aria-haspopup="menu" aria-expanded={menuOpen} onClick={menu}>
           <Ellipsis />
         </button>
         <button title="Fork thread with context" onClick={fork}>

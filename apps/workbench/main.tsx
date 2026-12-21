@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { createRoot } from "react-dom/client";
 import {
   Menu,
@@ -29,70 +29,10 @@ import type { Info, Thread, State, Repo } from "../../packages/protocol";
 import { initial, createThread, titleSeed, promptFor, language, nameOf, type Panel } from "./state";
 import { Chat, Sidebar } from "./chat";
 import { Panels, FileIcon } from "./panels";
+import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
 import { call, run } from "./api";
 
 type BufferState = { text: string; saved: string; version: string };
-type Action = [label: string, action: () => void, hint?: string];
-type Dialog = { title: string; items: Action[]; submit?: (text: string) => void; value?: string };
-function Palette({ dialog: d, close }: { dialog: Dialog; close: () => void }) {
-  const [q, set] = useState(d.value || "");
-  const [index, focus] = useState(0);
-  const list = d.items.filter(([label]) => label.toLowerCase().includes(q.toLowerCase()));
-  function select(fn: () => void) {
-    close();
-    fn();
-  }
-  return (
-    <div className="overlay" onMouseDown={close}>
-      <div className="popup palette" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="field">
-          <Search />
-          <input
-            autoFocus
-            aria-label={d.title}
-            placeholder={d.title}
-            value={q}
-            onChange={(e) => {
-              set(e.target.value);
-              focus(0);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                if (d.submit && q.trim()) select(() => d.submit!(q.trim()));
-                else if (list[index]) select(list[index][1]);
-              }
-              if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-                e.preventDefault();
-                const next = Math.max(
-                  0,
-                  Math.min(list.length - 1, index + (e.key === "ArrowDown" ? 1 : -1)),
-                );
-                focus(next);
-                e.currentTarget
-                  .closest(".palette")
-                  ?.querySelectorAll(".item")
-                  [next]?.scrollIntoView({ block: "nearest" });
-              }
-            }}
-          />
-        </div>
-        <div className="scroll">
-          {list.map(([name, fn, hint], i) => (
-            <button
-              key={name + i}
-              className={"item " + (index === i ? "selected" : "")}
-              onMouseMove={() => focus(i)}
-              onClick={() => select(fn)}
-            >
-              {name}
-              <small>{hint}</small>
-            </button>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
 const rail = [
   ["Threads", MessagesSquare],
   ["Explorer", Folder],
@@ -112,7 +52,7 @@ function Workbench({ info }: { info: Info }) {
   const [buffers, update] = useState<Record<string, BufferState>>(info.state?.recovery ?? {});
   const [failed, readError] = useState("");
   const [position, cursor] = useState("1:1");
-  const [dialog, show] = useState<Dialog | null>(null);
+  const [dialog, show] = useState<WorkbenchDialog | null>(null);
   const [notice, notify] = useState("");
   const [left, sidebar] = useState(innerWidth >= 980);
   const [right, rightPane] = useState(true);
@@ -228,23 +168,20 @@ function Workbench({ info }: { info: Info }) {
     const shared = state.threads.some((x) => x.id !== t.id && x.tabs.includes(path));
     if (dirty(path) && !force && !shared) {
       show({
-        title: "Unsaved changes",
-        items: [
-          ["Keep editing", () => {}],
-          [
-            "Save and close",
-            async () => {
-              const b = buffers[path];
-              try {
-                await call("save", path, b.text, b.version);
-                closeTab(path, true);
-                refresh();
-              } catch (e) {
-                report(e);
-              }
-            },
-          ],
-          ["Discard edits to " + path, () => closeTab(path, true)],
+        title: "Save changes to " + nameOf(path) + "?",
+        description: "If you discard your changes, your edits to " + path + " will be lost.",
+        cancelLabel: "Keep editing",
+        confirmLabel: "Discard edits",
+        destructive: true,
+        onConfirm: () => closeTab(path, true),
+        secondary: [
+          "Save and close",
+          async () => {
+            const b = buffers[path];
+            await call("save", path, b.text, b.version);
+            closeTab(path, true);
+            refresh();
+          },
         ],
       });
       return;
@@ -273,10 +210,22 @@ function Workbench({ info }: { info: Info }) {
       report(e);
     }
   }
-  function reload() {
-    call("read", active)
-      .then((data) => update((b) => ({ ...b, [active]: { ...data, saved: data.text } })))
-      .catch(report);
+  function reload(force = false) {
+    if (!force && dirty(active)) {
+      show({
+        title: "Discard changes to " + nameOf(active) + "?",
+        description: "Reloading " + active + " from disk will replace your unsaved edits.",
+        destructive: true,
+        confirmLabel: "Discard and reload",
+        onConfirm: () => reload(true),
+      });
+      return;
+    }
+    const read = call("read", active).then((data) =>
+      update((b) => ({ ...b, [active]: { ...data, saved: data.text } })),
+    );
+    if (force) return read;
+    void read.catch(report);
   }
   function newFile() {
     show({
@@ -409,8 +358,12 @@ function Workbench({ info }: { info: Info }) {
     } else void launch(t, prompt);
     void launch(other, prompt);
   }
-  function threadMenu() {
+  const menuOpen = !!(dialog && "anchor" in dialog && dialog.anchor);
+  function threadMenu(event?: MouseEvent<HTMLButtonElement>) {
+    if (event && menuOpen) return show(null);
     show({
+      anchor: event?.currentTarget,
+      keyboard: event?.detail === 0,
       title: "Thread actions",
       items: [
         ["Fork thread with context", () => create(true)],
@@ -495,11 +448,7 @@ function Workbench({ info }: { info: Info }) {
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        show(null);
-        return;
-      }
-      if (!e.ctrlKey && !e.metaKey) return;
+      if (e.isComposing || (!e.ctrlKey && !e.metaKey)) return;
       const key = e.key.toLowerCase();
       const shortcuts: Record<string, () => void> = {
         p: commands,
@@ -513,7 +462,7 @@ function Workbench({ info }: { info: Info }) {
       if (shortcuts[key]) {
         e.preventDefault();
         e.stopPropagation();
-        shortcuts[key]();
+        if (!document.querySelector("dialog:modal")) shortcuts[key]();
       }
     }
     window.addEventListener("keydown", keys, true);
@@ -668,6 +617,7 @@ function Workbench({ info }: { info: Info }) {
                   {...{ info, thread: t, status, patch, send }}
                   fileReady={!!file}
                   menu={threadMenu}
+                  menuOpen={menuOpen}
                   cancel={() => call("cancel", t.id).catch(report)}
                   fork={() => create(true)}
                   openParent={() => select(t.parent!)}
@@ -724,7 +674,13 @@ function Workbench({ info }: { info: Info }) {
           </>
         )}
       </footer>
-      {dialog && <Palette key={dialog.title} dialog={dialog} close={() => show(null)} />}
+      {dialog && (
+        <Palette
+          key={dialog.title}
+          dialog={dialog}
+          close={() => show((current) => (current === dialog ? null : current))}
+        />
+      )}
       {notice && (
         <button className="popup notice" onClick={() => notify("")}>
           {notice}
