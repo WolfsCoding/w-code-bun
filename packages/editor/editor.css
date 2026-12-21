@@ -10,6 +10,7 @@
   --we-find-range: #ffffff13;
   /* Translucent, so guides show through a selection like W Code's. */
   --we-guide: rgb(131 132 133 / 0.3);
+  --we-whitespace: rgb(168 173 189 / 0.3);
   --we-panel: #2b2d30;
   --we-edge: #393b40;
   --we-control: #43454a;
@@ -45,6 +46,7 @@
   --we-line: #242526;
   --we-number: #858889;
   --we-cursor: #bbbebf;
+  --we-whitespace: rgb(140 140 140 / 0.3);
   --we-select: #276782dd;
   --we-panel: #202122;
   --we-edge: #2a2b2c;
@@ -57,6 +59,7 @@
   --we-line: #eaeaea;
   --we-number: #606060;
   --we-cursor: #202020;
+  --we-whitespace: rgb(96 96 96 / 0.25);
   --we-select: #0069cc40;
   --we-muted: #0069cc20;
   --we-find-range: #00000015;
@@ -168,6 +171,14 @@
 .we-sel {
   background-color: var(--we-sel-bg);
   padding-block: var(--we-sel-top, 0) var(--we-sel-bottom, 0);
+}
+.we-code .we-ws {
+  --we-dot-layer: radial-gradient(circle, var(--we-whitespace) 0.4px, transparent 1.4px);
+  background-size:
+    1ch 100%,
+    auto,
+    auto,
+    auto;
 }
 .we-eol {
   display: inline-block;
@@ -290,7 +301,8 @@
 /* Images layer find matches and occurrences over a painted selection and each other. */
 .we-code span {
   background-image:
-    var(--we-find-layer, none), var(--we-word-layer, none), var(--we-occurrence-layer, none);
+    var(--we-dot-layer, none), var(--we-find-layer, none), var(--we-word-layer, none),
+    var(--we-occurrence-layer, none);
 }
 .we-hit,
 .we-word,

@@ -1283,6 +1283,43 @@ test("Find offsets wrapped text, pointer hits and the following gutter together 
   expect((await input().boundingBox())!.height).toBe(230);
 });
 
+test("selecting wrapped text keeps every painted character in place", async () => {
+  await page.click("#notes");
+  await press("Control+a");
+  await page.keyboard.insertText("word ".repeat(65) + "\n" + "next    row ".repeat(30));
+  await page.click("#wrap");
+  await input().focus();
+  await press("Control+Home");
+  const painted = () =>
+    page.locator(".we-code").evaluateAll((codes) =>
+      codes.map((code) => {
+        const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        const lefts: number[] = [],
+          tops: number[] = [];
+        for (let n = walker.nextNode(); n; n = walker.nextNode())
+          for (let i = 0; i < n.textContent!.length; i++) {
+            range.setStart(n, i);
+            range.setEnd(n, i + 1);
+            const box = range.getBoundingClientRect();
+            lefts.push(box.left);
+            tops.push(Math.round(box.top));
+          }
+        return { text: code.textContent, lefts, tops };
+      }),
+    );
+  await page.locator(".we-sel").waitFor({ state: "detached" });
+  const before = await painted();
+  expect(new Set(before[0].tops).size).toBeGreaterThan(1);
+  await press("Control+a");
+  await page.locator(".we-ws").first().waitFor();
+  const after = await painted();
+  expect(after.map((r) => [r.text, r.tops])).toEqual(before.map((r) => [r.text, r.tops]));
+  // Span edges snap to 1/64px, so columns may differ by a fraction.
+  const shift = after.flatMap((r, i) => r.lefts.map((x, j) => Math.abs(x - before[i].lefts[j])));
+  expect(Math.max(...shift)).toBeLessThan(0.5);
+});
+
 test("Find preserves scrolled text, horizontal offset and saved views across open, resize and close", async () => {
   await page.click("#long");
   await page.click("#reveal");

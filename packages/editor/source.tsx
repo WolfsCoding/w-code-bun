@@ -82,15 +82,28 @@ function runs(
     if (problem && problem.start <= at) kind += " we-problem";
     if (pair.includes(at)) kind += " we-pair";
     const content = text.slice(at, stop);
-    nodes.push(
-      kind ? (
-        <span key={at} className={kind} data-we-at={at}>
-          {content}
-        </span>
-      ) : (
-        content
-      ),
-    );
+    // Spaces inside a selection show dots like W Code. The text stays spaces, or wrapping changes.
+    if (kind.includes(" we-sel") && content.includes(" "))
+      for (const part of content.matchAll(/ +|[^ ]+/g))
+        nodes.push(
+          <span
+            key={at + part.index}
+            className={part[0][0] === " " ? kind + " we-ws" : kind}
+            data-we-at={at + part.index}
+          >
+            {part[0]}
+          </span>,
+        );
+    else
+      nodes.push(
+        kind ? (
+          <span key={at} className={kind} data-we-at={at}>
+            {content}
+          </span>
+        ) : (
+          content
+        ),
+      );
     if (stop === token?.end) ti++;
     if (stop === match?.end && match.start !== match.end) mi++;
     at = stop;
