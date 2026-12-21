@@ -1,6 +1,18 @@
-import type { Access, Provider, AgentEvent } from "../agents";
+import type { Access, Provider, AgentEvent, AgentReply, ToolStep } from "../agents";
 export type { Access, Provider, AgentEvent };
-export type Message = { role: "user" | "assistant" | "error"; text: string };
+export type Attachment = { name: string; text?: string; image?: string };
+export type FollowUp = { id: string; text: string; attachments?: Attachment[]; plan?: boolean };
+export type Message = {
+  role: "user" | "assistant" | "error";
+  text: string;
+  turnId?: string;
+  createdAt?: number;
+  finishedAt?: number;
+  steps?: ToolStep[];
+  files?: string[];
+  plan?: boolean;
+  usage?: { input: number; output: number };
+};
 export type Thread = {
   id: string;
   title: string;
@@ -17,6 +29,10 @@ export type Thread = {
   tabs: string[];
   active: string;
   draft: string;
+  attachments?: Attachment[];
+  queue?: FollowUp[];
+  queueHeld?: boolean;
+  plan?: boolean;
 };
 export type Theme = "dark" | "light" | "midnight";
 export type State = {
@@ -42,10 +58,14 @@ export type Info = {
 };
 export type Job = Pick<Thread, "id" | "provider" | "model" | "effort" | "access" | "sessionId"> & {
   prompt: string;
+  userText?: string;
+  turnId?: string;
+  images?: string[];
 };
 export type WireEvent = AgentEvent | { type: "error" | "end"; value: string };
 export type Methods = {
   init: () => Info;
+  models: (provider: Provider) => import("../agents/catalog").Model[];
   persist: (state: State) => boolean;
   list: (path: string) => Entry[];
   read: (path: string) => { text: string; version: string };
@@ -54,5 +74,6 @@ export type Methods = {
   git: () => Repo;
   diff: (path: string) => string;
   open: (target: "workspace" | "frontend" | "builtin") => boolean;
+  respond: (id: string, requestId: string, reply: AgentReply) => boolean;
   cancel: (id: string) => boolean;
 };

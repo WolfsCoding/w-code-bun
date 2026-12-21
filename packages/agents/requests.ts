@@ -1,0 +1,90 @@
+import { lstatSync } from "node:fs";
+import { resolve, relative, isAbsolute, sep, join } from "node:path";
+import type { RunInput } from "./index";
+
+export type AgentQuestion = {
+  question: string;
+  options?: { label: string; description?: string }[];
+  multiSelect?: boolean;
+};
+export type AgentRequest = { id: string; name: string; detail: string; questions?: AgentQuestion[] };
+export type AgentReply = { allow: boolean; answers?: Record<string, string> };
+export type ControlRequest = {
+  request_id: string;
+  request: { subtype: string; tool_name: string; input: Record<string, unknown>; tool_use_id?: string };
+};
+
+// Restricted Claude also checks its working directories. Reject outside and linked
+// targets here before presenting an edit as a workspace-only operation.
+function inWorkspace(root: string, file: unknown) {
+  if (typeof file !== "string" || !file || file.includes("\0")) return false;
+  const path = relative(root, resolve(root, file));
+  if (!path || isAbsolute(path)) return false;
+  let current = root;
+  for (const part of path.split(sep)) {
+    if (part === ".." || part.toLowerCase() === ".git" || part.includes(":")) return false;
+    current = join(current, part);
+    if (lstatSync(current, { throwIfNoEntry: false })?.isSymbolicLink()) return false;
+  }
+  return true;
+}
+
+// Replies carry the decision only. Never accept replacement tool arguments from the renderer.
+export async function permission(frame: ControlRequest, input: RunInput) {
+  const { request, request_id } = frame;
+  const name = request.tool_name;
+  const args = request.input;
+  const deny = { behavior: "deny", message: "Permission denied." };
+  if (!input.ask || typeof request_id !== "string" || !args || request.subtype !== "can_use_tool")
+    return deny;
+  const questions = name === "AskUserQuestion" ? (args.questions as AgentQuestion[]) : undefined;
+  if (name === "AskUserQuestion") {
+    if (
+      !Array.isArray(questions) ||
+      !questions.length ||
+      questions.some(
+        (q) =>
+          !q ||
+          typeof q.question !== "string" ||
+          !q.question.trim() ||
+          (q.options !== undefined &&
+            (!Array.isArray(q.options) ||
+              q.options.some(
+                (o) =>
+                  typeof o?.label !== "string" ||
+                  (o.description !== undefined && typeof o.description !== "string"),
+              ))),
+      )
+    )
+      return deny;
+  } else if (
+    input.access !== "workspace-write" ||
+    !["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(name)
+  )
+    return deny;
+  const target = name === "NotebookEdit" ? args.notebook_path : args.file_path;
+  if (!questions && !inWorkspace(input.cwd, target)) return deny;
+  const detail = questions ? "" : JSON.stringify(args, null, 2);
+  if (detail.length > 64000)
+    return { ...deny, message: "Change is too large to review. Send smaller edits." };
+  const reply = await input.ask({ id: request_id, name, detail, questions });
+  if (!reply.allow || input.signal.aborted || (!questions && !inWorkspace(input.cwd, target)))
+    return deny;
+  if (
+    questions &&
+    questions.some(
+      (q) => typeof reply.answers?.[q.question] !== "string" || !reply.answers[q.question].trim(),
+    )
+  )
+    return deny;
+  return {
+    behavior: "allow",
+    updatedInput: questions
+      ? {
+          questions,
+          answers: Object.fromEntries(questions.map((q) => [q.question, reply.answers![q.question]])),
+        }
+      : args,
+    toolUseID: request.tool_use_id,
+  };
+}

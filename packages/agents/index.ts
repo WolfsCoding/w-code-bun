@@ -1,6 +1,14 @@
+import { codexStep, claudeStep, type ToolStep } from "./activity";
+import { permission, type AgentRequest, type AgentReply, type ControlRequest } from "./requests";
+import { prepareInput } from "./media";
+export type { AgentRequest, AgentReply, ToolStep };
 export type Provider = "codex" | "claude";
 export type Access = "read-only" | "workspace-write";
-export type AgentEvent = { type: "text" | "status" | "session"; value: string };
+export type AgentEvent =
+  | { type: "text" | "status" | "session" | "resolved"; value: string }
+  | { type: "tool"; value: ToolStep }
+  | { type: "approval" | "input"; value: AgentRequest }
+  | { type: "usage"; value: { input: number; output: number } };
 export type RunInput = {
   provider: Provider;
   cwd: string;
@@ -9,6 +17,8 @@ export type RunInput = {
   effort?: "low" | "medium" | "high";
   sessionId?: string;
   signal: AbortSignal;
+  images?: string[];
+  ask?: (request: AgentRequest) => Promise<AgentReply>;
   access: Access;
 };
 type Emit = (event: AgentEvent) => void;
@@ -53,28 +63,34 @@ export function buildArgs(input: RunInput): string[] {
     "--strict-mcp-config",
     "--disable-slash-commands",
     "--tools",
-    tools.join(","),
-    // dontAsk denies any tool not listed instead of prompting; never bypassPermissions.
+    (input.ask ? [...tools, "AskUserQuestion"] : tools).join(","),
     "--permission-mode",
-    "dontAsk",
+    input.ask ? "manual" : "dontAsk",
+    ...(input.ask ? ["--permission-prompts", "host", "--permission-prompt-tool", "stdio"] : []),
     "--allowedTools",
-    tools.join(","),
+    (input.ask ? CLAUDE_READ_TOOLS : tools).join(","),
     ...(input.effort ? ["--effort", input.effort] : []),
     ...model,
     ...(input.sessionId ? ["--resume", input.sessionId] : []),
   ];
 }
 
-type Parser = (line: unknown, emit: Emit, state: { error?: string; text?: boolean }) => void;
+type StreamState = { error?: string; text?: boolean; tools: Map<string, ToolStep>; partial?: boolean };
+type Parser = (line: unknown, emit: Emit, state: StreamState) => void;
 
 const parseCodex: Parser = (raw, emit, state) => {
   const event = raw as {
     type?: string;
     thread_id?: string;
-    item?: { type?: string; text?: string };
+    item?: Parameters<typeof codexStep>[0];
+    usage?: { input_tokens?: number; output_tokens?: number };
     message?: string;
     error?: { message?: string };
   };
+  if (event.item && ["item.started", "item.updated", "item.completed"].includes(event.type ?? "")) {
+    const step = codexStep(event.item, event.type === "item.completed");
+    if (step) emit({ type: "tool", value: step });
+  }
   switch (event.type) {
     case "thread.started":
       if (event.thread_id) emit({ type: "session", value: event.thread_id });
@@ -88,9 +104,14 @@ const parseCodex: Parser = (raw, emit, state) => {
       return;
     case "item.completed":
       if (event.item?.type === "agent_message" && event.item.text)
-        emit({ type: "text", value: event.item.text });
+        emit({ type: "text", value: (state.text ? "\n\n" : "") + event.item.text });
       return;
     case "turn.completed":
+      if (typeof event.usage?.input_tokens === "number" && typeof event.usage.output_tokens === "number")
+        emit({
+          type: "usage",
+          value: { input: event.usage.input_tokens, output: event.usage.output_tokens },
+        });
       emit({ type: "status", value: "done" });
       return;
     case "turn.failed":
@@ -109,6 +130,8 @@ const parseClaude: Parser = (raw, emit, state) => {
     session_id?: string;
     is_error?: boolean;
     result?: string;
+    usage?: { input_tokens?: number; output_tokens?: number };
+    message?: { content?: (Parameters<typeof claudeStep>[0] & { text?: string })[] };
     event?: {
       type?: string;
       delta?: { type?: string; text?: string };
@@ -118,6 +141,17 @@ const parseClaude: Parser = (raw, emit, state) => {
   if (event.type === "system" && event.subtype === "init" && event.session_id) {
     emit({ type: "session", value: event.session_id });
     emit({ type: "status", value: "running" });
+  } else if (
+    (event.type === "assistant" || event.type === "user") &&
+    Array.isArray(event.message?.content)
+  ) {
+    for (const block of event.message.content) {
+      const step = claudeStep(block, state.tools);
+      if (step) emit({ type: "tool", value: step });
+      if (!state.partial && event.type === "assistant" && block.type === "text" && block.text)
+        emit({ type: "text", value: (state.text ? "\n\n" : "") + block.text });
+    }
+    if (event.type === "assistant") state.partial = false;
   } else if (event.type === "stream_event") {
     const inner = event.event;
     if (
@@ -125,7 +159,8 @@ const parseClaude: Parser = (raw, emit, state) => {
       inner.delta?.type === "text_delta" &&
       inner.delta.text
     ) {
-      emit({ type: "text", value: inner.delta.text });
+      emit({ type: "text", value: (state.text && !state.partial ? "\n\n" : "") + inner.delta.text });
+      state.partial = true;
     } else if (inner?.type === "content_block_start" && inner.content_block?.type === "tool_use") {
       emit({ type: "status", value: `tool:${inner.content_block.name ?? "unknown"}` });
     }
@@ -133,6 +168,11 @@ const parseClaude: Parser = (raw, emit, state) => {
     if (event.is_error || event.subtype !== "success")
       state.error = event.result || `Claude ${event.subtype ?? "error"}`;
     else {
+      if (typeof event.usage?.input_tokens === "number" && typeof event.usage.output_tokens === "number")
+        emit({
+          type: "usage",
+          value: { input: event.usage.input_tokens, output: event.usage.output_tokens },
+        });
       if (!state.text && event.result) emit({ type: "text", value: event.result });
       emit({ type: "status", value: "done" });
     }
@@ -150,71 +190,102 @@ export async function runAgentWith(input: RunInput, emit: Emit, executable: stri
   if (input.signal.aborted) throw new Error("Aborted");
   const [binary, ...prefix] = executable;
   if (!binary) throw new Error(`${input.provider} CLI not found`);
-  const child = Bun.spawn(commandFor(binary, [...prefix, ...buildArgs(input)]), {
-    cwd: input.cwd,
-    stdin: new TextEncoder().encode(input.prompt),
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const onAbort = () => {
-    if (child.exitCode !== null) return;
-    if (process.platform === "win32") {
-      const stop = Bun.spawnSync(["taskkill.exe", "/PID", String(child.pid), "/T", "/F"], {
-        stdout: "ignore",
-        stderr: "ignore",
-        timeout: 2000,
-      });
-      if (!stop.exitCode) return;
-    }
-    child.kill();
-  };
-  input.signal.addEventListener("abort", onAbort, { once: true });
-  const stderr = new Response(child.stderr).text();
-  const parse = input.provider === "codex" ? parseCodex : parseClaude;
-  const state: { error?: string; text?: boolean } = {};
+  const args = buildArgs(input);
+  const { prompt, clean } = await prepareInput(input, binary, args);
   try {
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let completed = false;
-    const handle = (line: string) => {
-      if (!line.trim()) return;
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(line);
-      } catch {
-        return; // CLIs print occasional non-JSON noise on stdout.
+    input.signal.throwIfAborted();
+    const child = Bun.spawn(commandFor(binary, [...prefix, ...args]), {
+      cwd: input.cwd,
+      stdin: "pipe",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const onAbort = () => {
+      if (child.exitCode !== null) return;
+      if (process.platform === "win32") {
+        const stop = Bun.spawnSync(["taskkill.exe", "/PID", String(child.pid), "/T", "/F"], {
+          stdout: "ignore",
+          stderr: "ignore",
+          timeout: 2000,
+        });
+        if (!stop.exitCode) return;
       }
-      if (!parsed || typeof parsed !== "object") return;
-      parse(
-        parsed,
-        (event) => {
-          if (event.type === "status" && event.value === "done") completed = true;
-          if (event.type === "text") state.text = true;
-          emit(event);
-        },
-        state,
-      );
+      child.kill();
     };
-    for await (const chunk of child.stdout) {
-      buffer += decoder.decode(chunk, { stream: true });
-      let newline: number;
-      while ((newline = buffer.indexOf("\n")) >= 0) {
-        handle(buffer.slice(0, newline));
-        buffer = buffer.slice(newline + 1);
+    input.signal.addEventListener("abort", onAbort, { once: true });
+    const stderr = new Response(child.stderr).text();
+    const parse = input.provider === "codex" ? parseCodex : parseClaude;
+    const state: StreamState = { tools: new Map() };
+    const interactive = input.provider === "claude" && !!input.ask;
+    try {
+      child.stdin.write(prompt);
+      if (interactive) await child.stdin.flush();
+      else await child.stdin.end();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let completed = false;
+      const handle = (line: string) => {
+        if (!line.trim()) return;
+        let parsed: unknown;
+        try {
+          parsed = JSON.parse(line);
+        } catch {
+          return; // CLIs print occasional non-JSON noise on stdout.
+        }
+        if (!parsed || typeof parsed !== "object") return;
+        const frame = parsed as ControlRequest & { type?: string };
+        if (interactive && frame.type === "control_request") {
+          void permission(frame, input)
+            .then(async (response) => {
+              if (child.exitCode !== null || input.signal.aborted || completed) return;
+              child.stdin.write(
+                JSON.stringify({
+                  type: "control_response",
+                  response: { subtype: "success", request_id: frame.request_id, response },
+                }) + "\n",
+              );
+              await child.stdin.flush();
+            })
+            .catch(() => {
+              state.error = "Unable to reply to Claude";
+              onAbort();
+            });
+          return;
+        }
+        if (interactive && frame.type === "result") void child.stdin.end();
+        parse(
+          parsed,
+          (event) => {
+            if (event.type === "status" && event.value === "done") completed = true;
+            if (event.type === "text") state.text = true;
+            emit(event);
+          },
+          state,
+        );
+      };
+      for await (const chunk of child.stdout) {
+        buffer += decoder.decode(chunk, { stream: true });
+        let newline: number;
+        while ((newline = buffer.indexOf("\n")) >= 0) {
+          handle(buffer.slice(0, newline));
+          buffer = buffer.slice(newline + 1);
+        }
       }
+      handle(buffer + decoder.decode());
+      const exitCode = await child.exited;
+      if (input.signal.aborted) throw new Error("Aborted");
+      if (state.error) throw new Error(state.error);
+      if (exitCode !== 0) {
+        const detail = (await stderr).trim().split("\n").slice(-5).join("\n");
+        throw new Error(`${input.provider} exited with code ${exitCode}${detail ? `: ${detail}` : ""}`);
+      }
+      if (!completed) throw Error("Agent exited without a completion event. Check CLI compatibility.");
+    } finally {
+      input.signal.removeEventListener("abort", onAbort);
+      if (child.exitCode === null) child.kill();
     }
-    handle(buffer + decoder.decode());
-    const exitCode = await child.exited;
-    if (input.signal.aborted) throw new Error("Aborted");
-    if (state.error) throw new Error(state.error);
-    if (exitCode !== 0) {
-      const detail = (await stderr).trim().split("\n").slice(-5).join("\n");
-      throw new Error(`${input.provider} exited with code ${exitCode}${detail ? `: ${detail}` : ""}`);
-    }
-    if (!completed) throw Error("Agent exited without a completion event. Check CLI compatibility.");
   } finally {
-    input.signal.removeEventListener("abort", onAbort);
-    if (child.exitCode === null) child.kill();
+    await clean?.();
   }
 }
 

@@ -26,10 +26,11 @@ import {
 import { Editor, runEditorAction, closeFile, revealLine } from "../../packages/editor";
 import { available, type Extension } from "../../packages/extensions";
 import type { Info, Thread, State, Repo } from "../../packages/protocol";
-import { initial, createThread, titleSeed, promptFor, language, nameOf, type Panel } from "./state";
+import { initial, createThread, language, nameOf, type Panel } from "./state";
 import { Chat, Sidebar } from "./chat";
 import { Panels, FileIcon } from "./panels";
-import { call, run } from "./api";
+import { call } from "./api";
+import { useChatRuns } from "./chat/useChatRuns";
 
 type BufferState = { text: string; saved: string; version: string };
 type Action = [label: string, action: () => void, hint?: string];
@@ -108,7 +109,6 @@ function Workbench({ info }: { info: Info }) {
   const [panel, switchPanel] = useState<Panel>("Threads");
   const [repo, setRepo] = useState<Repo>({ branch: "", changes: [] });
   const [revision, rev] = useState(0);
-  const [status, activity] = useState<Record<string, string>>({});
   const [buffers, update] = useState<Record<string, BufferState>>(info.state?.recovery ?? {});
   const [failed, readError] = useState("");
   const [position, cursor] = useState("1:1");
@@ -124,7 +124,6 @@ function Workbench({ info }: { info: Info }) {
   const active = t.active;
   const file = Object.hasOwn(buffers, active) ? buffers[active] : undefined;
   const dirty = (path: string) => buffers[path]?.text !== buffers[path]?.saved;
-  const pending = useRef(new Set<string>());
   const requestedLine = useRef<{ path: string; line: number } | null>(null);
   const report = (e: unknown) => notify(e instanceof Error ? e.message : String(e));
   const change = (patch: Partial<State>) => set((s) => ({ ...s, ...patch }));
@@ -145,8 +144,9 @@ function Workbench({ info }: { info: Info }) {
     change({ current: id });
     view("Threads");
   }
-  function create(fork = false) {
+  function create(fork = false, through?: number) {
     const next = createThread(t.provider, fork ? t : undefined);
+    if (fork && through !== undefined) next.messages = next.messages.slice(0, through + 1);
     if (!fork) {
       next.model = t.model;
       next.effort = t.effort;
@@ -315,100 +315,7 @@ function Workbench({ info }: { info: Info }) {
       report(e);
     }
   }
-  function working(id: string, text: string) {
-    activity((value) => ({ ...value, [id]: text }));
-  }
-  async function launch(thread: Thread, prompt: string) {
-    const id = thread.id;
-    if (pending.current.has(id)) return;
-    pending.current.add(id);
-    working(id, "Starting…");
-    const title = thread.title === "New thread" ? titleSeed(thread.draft) : thread.title;
-    patch(
-      {
-        draft: "",
-        updated: Date.now(),
-        title,
-        messages: [
-          ...thread.messages,
-          { role: "user", text: thread.draft },
-          { role: "assistant", text: "" },
-        ],
-      },
-      id,
-    );
-    let response = "";
-    try {
-      await run(
-        {
-          id,
-          provider: thread.provider,
-          model: thread.model,
-          effort: thread.effort,
-          access: thread.access,
-          sessionId: thread.sessionId,
-          prompt: promptFor(thread, prompt),
-        },
-        (event) => {
-          if (event.type === "session") patch({ sessionId: event.value }, id);
-          if (event.type === "status")
-            working(id, event.value === "running" ? "Working…" : event.value.replaceAll("_", " "));
-          if (event.type === "text") {
-            response += event.value;
-            const text = response;
-            patch((x) => ({ messages: [...x.messages.slice(0, -1), { role: "assistant", text }] }), id);
-          }
-        },
-      );
-      if (!response)
-        patch(
-          (x) => ({
-            messages: [
-              ...x.messages.slice(0, -1),
-              { role: "assistant", text: "Completed without a text response." },
-            ],
-          }),
-          id,
-        );
-    } catch (e) {
-      patch(
-        (x) => ({
-          messages: [
-            ...(response ? x.messages : x.messages.slice(0, -1)),
-            { role: "error", text: e instanceof Error ? e.message : String(e) },
-          ],
-        }),
-        id,
-      );
-    } finally {
-      pending.current.delete(id);
-      working(id, "");
-      refresh();
-    }
-  }
-  function send(compare: boolean, attach: boolean) {
-    const prompt =
-      t.draft + (attach && file ? "\n\nAttached editor buffer " + active + ":\n" + file.text : "");
-    if (!compare) {
-      void launch(t, prompt);
-      return;
-    }
-    const other = createThread(t.provider === "codex" ? "claude" : "codex", t);
-    other.model = "";
-    other.draft = t.draft;
-    other.title = "Compare · " + titleSeed(t.draft);
-    set((s) => ({ ...s, threads: [other, ...s.threads] }));
-    if (t.access === "workspace-write") {
-      const safe = {
-        ...createThread(t.provider, t),
-        draft: t.draft,
-        title: "Compare · " + titleSeed(t.draft),
-      };
-      set((s) => ({ ...s, threads: [safe, ...s.threads], current: safe.id }));
-      void launch(safe, prompt);
-    } else void launch(t, prompt);
-    void launch(other, prompt);
-  }
+  const { status, requests, send, respond } = useChatRuns(state, set, patch, refresh, report);
   function threadMenu() {
     show({
       title: "Thread actions",
@@ -458,7 +365,9 @@ function Workbench({ info }: { info: Info }) {
               ] as Action,
             ]
           : []),
-        ["Start fresh provider session", () => patch({ sessionId: undefined })],
+        ...(!status[t.id]
+          ? [["Start fresh provider session", () => patch({ sessionId: undefined })] as Action]
+          : []),
       ],
     });
   }
@@ -665,11 +574,15 @@ function Workbench({ info }: { info: Info }) {
               {panel === "Threads" ? (
                 <Chat
                   key={t.id}
-                  {...{ info, thread: t, status, patch, send }}
-                  fileReady={!!file}
+                  {...{ info, thread: t, status, patch, open }}
+                  requests={requests[t.id] ?? []}
+                  respond={(id, answer) => respond(t.id, id, answer)}
+                  send={(compare, queued) => send(t, compare, queued)}
+                  editorText={file?.text}
+                  branch={repo.branch}
                   menu={threadMenu}
                   cancel={() => call("cancel", t.id).catch(report)}
-                  fork={() => create(true)}
+                  fork={(through) => create(true, through)}
                   openParent={() => select(t.parent!)}
                 />
               ) : null}

@@ -1,3 +1,5 @@
+import { discoverModels } from "../agents/catalog";
+import { createReplies } from "./agentReplies";
 import { Database } from "bun:sqlite";
 import { realpathSync, statSync } from "node:fs";
 import { basename, join, relative, isAbsolute, sep } from "node:path";
@@ -33,11 +35,22 @@ export function startHost(options: Options) {
   db.run("CREATE TABLE IF NOT EXISTS projects(root TEXT PRIMARY KEY, data TEXT NOT NULL)");
   const load = db.query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?");
   const save = db.query("INSERT OR REPLACE INTO projects VALUES (?,?)");
+  const replies = new Map<string, ReturnType<typeof createReplies>>();
   const jobs = new Map<string, AbortController>();
   const token = crypto.randomUUID();
+  const catalog = new Map<string, ReturnType<typeof discoverModels>>();
   const methods: {
     [M in keyof Methods]: (...args: Parameters<Methods[M]>) => Promise<ReturnType<Methods[M]>>;
   } = {
+    async models(provider) {
+      if (options.run || !["codex", "claude"].includes(provider)) return [];
+      if (!catalog.has(provider))
+        catalog.set(
+          provider,
+          discoverModels(provider).catch(() => []),
+        );
+      return catalog.get(provider)!;
+    },
     async init() {
       return {
         root,
@@ -58,6 +71,9 @@ export function startHost(options: Options) {
     search: (q) => workspace.search(q),
     git: () => workspace.git(),
     diff: (p) => workspace.diff(p),
+    async respond(id, requestId, reply) {
+      return replies.get(id)?.respond(requestId, reply) ?? false;
+    },
     async cancel(id) {
       const job = jobs.get(id);
       job?.abort();
@@ -86,9 +102,13 @@ export function startHost(options: Options) {
         const send = (event: WireEvent) => {
           if (!closed) controller.enqueue(new TextEncoder().encode(JSON.stringify(event) + "\n"));
         };
+        const channel = createReplies(job.signal, send);
+        replies.set(id, channel);
         void (options.run ?? runAgent)(
           {
             cwd: root,
+            ask: channel.ask,
+            images: body.images,
             provider,
             prompt,
             access,
@@ -99,11 +119,15 @@ export function startHost(options: Options) {
           },
           send,
         )
-          .then(() => send({ type: "end", value: "" }))
+          .then(() =>
+            send(job.signal.aborted ? { type: "error", value: "Stopped" } : { type: "end", value: "" }),
+          )
           .catch((e) =>
             send({ type: "error", value: job.signal.aborted ? "Stopped" : String(e.message || e) }),
           )
           .finally(() => {
+            channel.close();
+            replies.delete(id);
             jobs.delete(id);
             if (!closed) controller.close();
           });
