@@ -1,6 +1,7 @@
 import { test, expect, beforeEach, afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
+import { lstatSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { fixture } from "../../scripts/fixture";
 import { Workspace } from "../workspace";
@@ -253,6 +254,62 @@ test("forgetting an interrupted restore excludes an independent revert from Undo
   expect(() => log.restoreCheckpoint(job.id, "turn-1", null, "after")).toThrow("No matching restore");
   expect((await workspace.read(path)).text).toBe("previous");
 });
+test("reclaims only recorded partial checkpoint writes after the writer exits", async () => {
+  const path = "src/project.ts";
+  const current = await workspace.read(path);
+  const log = history(db, project.root, workspace);
+  log
+    .start({ ...job, access: "workspace-write" })
+    .finish({ type: "end", value: "" }, "completed", "Recorded files", [
+      { path, before: "previous", after: current.text, version: current.version },
+    ]);
+  const child = Bun.spawn([process.execPath, "-e", "process.exit(0)"]);
+  await child.exited;
+  const stage = (
+    value: string,
+    options: { replacement?: boolean; live?: boolean; other?: boolean } = {},
+  ) => {
+    const name = "." + crypto.randomUUID() + ".tmp";
+    const file = join(project.root, "src", name);
+    writeFileSync(file, value, { flag: "wx" });
+    const st = lstatSync(options.replacement ? join(project.root, path) : file, { bigint: true });
+    db.run("INSERT INTO checkpointStages VALUES(?,?,?,?,?,?,?,?)", [
+      options.other ? "another scope" : project.root,
+      job.id,
+      "turn-1",
+      path,
+      name,
+      `${st.dev}:${st.ino}:${st.birthtimeNs}`,
+      "before",
+      options.live ? process.pid : child.pid,
+    ]);
+    return Bun.file(file);
+  };
+  const partial = stage("prev"),
+    complete = stage("previous"),
+    edited = stage("other");
+  const replacement = stage("prev", { replacement: true }),
+    live = stage("prev", { live: true }),
+    other = stage("prev", { other: true });
+  const unrelated = join(project.root, "src", "." + crypto.randomUUID() + ".tmp");
+  writeFileSync(unrelated, "prev", { flag: "wx" });
+  db.close();
+  db = new Database(project.database);
+  const next = history(db, project.root, workspace);
+  expect(await partial.exists()).toBeFalse();
+  expect(await complete.exists()).toBeFalse();
+  expect(await edited.text()).toBe("other");
+  for (const file of [live, other, replacement, Bun.file(unrelated)])
+    expect(await file.text()).toBe("prev");
+  expect(await workspace.read(path)).toEqual(current);
+  expect(db.query("SELECT name FROM checkpointStages").all()).toHaveLength(2);
+  next.restoreCheckpoint(job.id, "turn-1", path, "before");
+  expect((await workspace.read(path)).text).toBe("previous");
+  next.restoreCheckpoint(job.id, "turn-1", path, "after");
+  expect(await workspace.read(path)).toEqual(current);
+  expect(db.query("SELECT name FROM checkpointStages").all()).toHaveLength(2);
+});
+
 test("retries a partially written checkpoint and undo after reopening without rewriting completed files", async () => {
   const file = join(project.root, "src/project.ts");
   const pending = join(project.root, "src/search.ts");

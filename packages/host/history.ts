@@ -31,10 +31,40 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     CREATE TABLE IF NOT EXISTS restoreIntents(
       scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,path TEXT NOT NULL,
       PRIMARY KEY(scope,thread,id,path));
+    CREATE TABLE IF NOT EXISTS checkpointStages(
+      scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,path TEXT NOT NULL,
+      name TEXT NOT NULL,identity TEXT NOT NULL,side TEXT NOT NULL,pid INTEGER NOT NULL,
+      PRIMARY KEY(scope,name));
     CREATE TABLE IF NOT EXISTS checkpointModes(
       scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,path TEXT NOT NULL,createMode INTEGER NOT NULL,
       PRIMARY KEY(scope,thread,id,path));
   `);
+  const recordStage = db.query("INSERT INTO checkpointStages VALUES(?,?,?,?,?,?,?,?)");
+  const clearStage = db.query("DELETE FROM checkpointStages WHERE scope=? AND name=?");
+  // Recover before gathering another baseline. A concurrent host may be writing
+  // into the same checkout, so require positive evidence that its process exited.
+  const interruptedStages = db.query<
+    { path: string; name: string; identity: string; pid: number; contents: string | null },
+    [string]
+  >(`SELECT path,name,identity,pid,CASE side WHEN 'before' THEN before WHEN 'after' THEN after END AS contents
+      FROM checkpointStages LEFT JOIN turnChanges USING(scope,thread,id,path) WHERE scope=?`);
+  for (const stage of interruptedStages.all(scope)) {
+    if (!Number.isSafeInteger(stage.pid) || stage.pid <= 0) continue;
+    try {
+      process.kill(stage.pid, 0);
+      continue;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ESRCH") continue;
+    }
+    try {
+      if (stage.contents !== null)
+        workspace.cleanCheckpointStage(stage.path, stage.name, stage.identity, stage.contents);
+    } catch {
+      // Never block workspace startup on an inaccessible directory or changed path.
+      continue;
+    }
+    clearStage.run(scope, stage.name);
+  }
   const pending = db.query<Row, [string]>(
     "SELECT * FROM turns WHERE scope=? AND pending=1 ORDER BY started,rowid",
   );
@@ -477,17 +507,23 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         db.transaction(() => {
           for (const name of writes) intent.run(scope, thread, id, name);
         })();
+      const stages: string[] = [];
       try {
-        apply();
+        apply((file, name, identity, side) => {
+          recordStage.run(scope, thread, id, file, name, identity, side, process.pid);
+          stages.push(name);
+        });
       } catch (error) {
-        if (target === "before")
-          db.transaction(() => {
+        db.transaction(() => {
+          for (const name of stages) clearStage.run(scope, name);
+          if (target === "before")
             for (const name of writes)
               if (!remaining.has(name)) clearIntent.run(scope, thread, id, name);
-          })();
+        })();
         throw error;
       }
       db.transaction(() => {
+        for (const name of stages) clearStage.run(scope, name);
         const owned = new Set(intents.all(scope, thread, id).map((row) => row.path));
         for (const row of rows) {
           if (target === "after") unmark.run(scope, thread, id, row.path);

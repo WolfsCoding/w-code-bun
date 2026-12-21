@@ -1,6 +1,9 @@
 import {
+  closeSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
+  openSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -19,6 +22,11 @@ import type { ExplorerOperation } from "../protocol";
 const MAX_BYTES = 1024 * 1024;
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const versionOf = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+
+type Stage = (path: string, name: string, identity: string, side: "before" | "after") => void;
+function identity(stat: import("node:fs").BigIntStats) {
+  return `${stat.dev}:${stat.ino}:${stat.birthtimeNs}`;
+}
 
 function validName(name: string) {
   if (!name || name === "." || name === ".." || /[\\:\0]/.test(name) || /^\.git$/i.test(name))
@@ -119,7 +127,14 @@ export class Workspace {
     return this.saveNow(path, text, version);
   }
 
-  private saveNow(path: string, text: string, version: string | null, createMode?: number | null) {
+  private saveNow(
+    path: string,
+    text: string,
+    version: string | null,
+    createMode?: number | null,
+    stage?: Stage,
+    side?: "before" | "after",
+  ) {
     if (typeof text !== "string" || text.includes("\0")) throw new Error("Expected text");
     if (Buffer.byteLength(text) > MAX_BYTES) throw new Error("File too large (1 MiB maximum)");
     const bytes = Buffer.from(text);
@@ -132,19 +147,45 @@ export class Workspace {
       writeFileSync(file, bytes, { flag: "wx", mode });
     } else {
       if (!stat?.isFile() || stat.size > MAX_BYTES) throw new Error("Conflict: file missing or changed");
-      const temp = join(dirname(file), "." + crypto.randomUUID() + ".tmp");
-      writeFileSync(temp, bytes, { flag: "wx", mode: stat.mode });
+      const name = "." + crypto.randomUUID() + ".tmp";
+      const temp = join(dirname(file), name);
+      const fd = openSync(temp, "wx", stat.mode);
+      let stamp: string | undefined;
       try {
+        try {
+          stamp = identity(fstatSync(fd, { bigint: true }));
+          if (stage && side) stage(path, name, stamp, side);
+          writeFileSync(fd, bytes);
+        } finally {
+          closeSync(fd);
+        }
         const current = readFileSync(this.target(path));
         if (versionOf(current) !== version) throw new Error("Conflict: file changed on disk");
         decode(current);
+        if (identity(lstatSync(temp, { bigint: true })) !== stamp) throw Error("Temporary file changed");
         renameSync(temp, file);
       } catch (error) {
-        unlinkSync(temp);
+        const remaining = lstatSync(temp, { bigint: true, throwIfNoEntry: false });
+        if (remaining && identity(remaining) === stamp) unlinkSync(temp);
         throw error;
       }
     }
     return { version: versionOf(bytes) };
+  }
+
+  // Only an exact, privately journaled sibling may be a partial checkpoint write.
+  // A replaced file or content other than a prefix of our intended bytes is left alone.
+  cleanCheckpointStage(path: string, name: string, stamp: string, text: string) {
+    if (!/^\.[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\.tmp$/.test(name)) return;
+    const sibling = path.slice(0, path.lastIndexOf("/") + 1) + name;
+    if (path === sibling) return;
+    const temp = this.target(sibling);
+    const stat = lstatSync(temp, { bigint: true, throwIfNoEntry: false });
+    if (!stat?.isFile() || !stat.ino || identity(stat) !== stamp) return;
+    const bytes = readFileSync(temp);
+    if (!bytes.equals(Buffer.from(text).subarray(0, bytes.length))) return;
+    const current = lstatSync(this.target(sibling), { bigint: true });
+    if (identity(current) === stamp && current.ctimeNs === stat.ctimeNs) unlinkSync(temp);
   }
 
   restoreCheckpoint(rows: TurnChange[], target: "before" | "after") {
@@ -163,7 +204,7 @@ export class Workspace {
       }
       return { file, text: stat ? decode(readFileSync(file)) : null };
     };
-    const publish = (row: TurnChange, side: "before" | "after") => {
+    const publish = (row: TurnChange, side: "before" | "after", stage?: Stage) => {
       const previous = side === "after" ? row.before : row.after;
       const text = row[side];
       if (text === null) {
@@ -177,6 +218,8 @@ export class Workspace {
           text,
           previous === null ? null : versionOf(Buffer.from(previous)),
           row.createMode,
+          stage,
+          side,
         );
       }
     };
@@ -193,16 +236,16 @@ export class Workspace {
     return {
       writes: pending.map((row) => row.path),
       remaining,
-      apply() {
+      apply(stage?: Stage) {
         try {
           for (const row of pending) {
-            publish(row, target);
+            publish(row, target, stage);
             remaining.add(row.path);
           }
         } catch (error) {
           for (const row of pending.slice(0, remaining.size).reverse()) {
             try {
-              publish(row, source);
+              publish(row, source, stage);
               remaining.delete(row.path);
             } catch {
               // Keep the journal intent only for writes we could not reverse.
