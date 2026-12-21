@@ -1,0 +1,117 @@
+import { expect, test } from "bun:test";
+import { chromium } from "playwright";
+import { join } from "node:path";
+
+test("sidebar responds to device preferences, local overrides and modal shortcut ownership", async () => {
+  const build = await Bun.build({
+    entrypoints: [join(import.meta.dir, "test/preferences.tsx")],
+    target: "browser",
+    format: "iife",
+  });
+  if (!build.success) throw new AggregateError(build.logs);
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({
+      viewport: { width: 520, height: 730 },
+      reducedMotion: "reduce",
+    });
+    page.setDefaultTimeout(2500);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => errors.push(error.message));
+    await page.route("**/*", (route) =>
+      route.request().isNavigationRequest()
+        ? route.fulfill({ contentType: "text/html", body: '<!doctype html><div id="root"></div>' })
+        : route.abort(),
+    );
+    await page.goto("http://localhost/");
+    await page.addStyleTag({ path: join(import.meta.dir, "../style.css") });
+    for (const file of build.outputs) {
+      if (file.path.endsWith(".css")) await page.addStyleTag({ content: await file.text() });
+      if (file.path.endsWith(".js")) await page.addScriptTag({ content: await file.text() });
+    }
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const row = (name: string) => page.locator('[data-thread="' + name + '"]');
+    const active = () => page.locator('[data-section="Active"] .tb-title').allTextContents();
+    const menu = async (name: string) => {
+      await button("Pinned").click({ button: "right" });
+      await page.getByText(name, { exact: true }).click();
+    };
+    const pin = () => page.keyboard.press("Control+Alt+Shift+p");
+    const question = page.getByRole("alertdialog");
+    expect(errors).toEqual([]);
+    await button("Pull Requests").waitFor();
+    expect(await button("Issues").count()).toBe(0);
+    expect(await active()).toEqual(["Newest", "Busy", "Latest"]);
+    expect(await page.locator(".tb-group").count()).toBe(0);
+    await menu("Select Projects…");
+    expect(await page.locator("body").getAttribute("data-picker")).toBe(
+      JSON.stringify({ projectOrder: "created_at", projectGrouping: false }),
+    );
+    await menu("Sort by Last Activity");
+    expect(await active()).toEqual(["Latest", "Newest", "Busy"]);
+    await button("Change settings").click();
+    expect(await page.locator(".tb-nav, .tb-group").count()).toBe(0);
+    expect(await row("Busy").getAttribute("data-section")).toBe("Working");
+    expect(await active()).toEqual(["Latest", "Newest"]);
+    await menu("Select Projects…");
+    expect(await page.locator("body").getAttribute("data-picker")).toBe(
+      JSON.stringify({ projectOrder: "manual", projectGrouping: true }),
+    );
+    await menu("Use Project Order");
+    expect(await active()).toEqual(["Newest", "Latest"]);
+    await button("Pinned").click({ button: "right" });
+    expect(await page.getByText("Unpin", { exact: true }).getAttribute("aria-keyshortcuts")).toBe(
+      "Control+Alt+Shift+P",
+    );
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => {
+      window.addEventListener("keydown", (event) => {
+        if (
+          !event.defaultPrevented &&
+          event.ctrlKey &&
+          event.shiftKey &&
+          event.key.toLowerCase() === "p"
+        ) {
+          document.body.dataset.palette = "opened";
+        }
+      });
+    });
+    await page.keyboard.press("Control+Shift+p");
+    expect(await page.locator("body").getAttribute("data-palette")).toBe("opened");
+    expect(await question.count()).toBe(0);
+    await page.evaluate(() => {
+      delete document.body.dataset.palette;
+      document.querySelector("dialog")!.showModal();
+    });
+    await pin();
+    await page.keyboard.press("Control+Shift+s");
+    await page.keyboard.press("Control+2");
+    expect(await question.count()).toBe(0);
+    expect(await page.locator(".current").getAttribute("data-thread")).toBe("Pinned");
+    expect(await row("Pinned").getAttribute("data-section")).toBe("Pinned");
+    await page.evaluate(() => {
+      document.querySelector("dialog")!.close();
+      delete document.body.dataset.palette;
+    });
+    await pin();
+    await question.waitFor();
+    expect(await page.locator("body").getAttribute("data-palette")).toBeNull();
+    await page.keyboard.press("Escape");
+    expect(await row("Pinned").getAttribute("data-section")).toBe("Pinned");
+    await menu("Unpin");
+    await question.getByRole("button", { name: "Unpin" }).click();
+    expect(await row("Pinned").getAttribute("data-section")).toBe("Active");
+    await page.locator(".tb-toggle").filter({ hasText: "Settled" }).click();
+    await button("Past").hover();
+    await row("Past").getByTitle("Archive Thread").click();
+    await question.getByRole("button", { name: "Cancel" }).click();
+    expect(await row("Past").getAttribute("data-section")).toBe("Settled");
+    await button("Past").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Archive Thread" }).click();
+    await question.getByRole("button", { name: "Archive" }).click();
+    await page.locator(".tb-toggle").filter({ hasText: "Archived" }).waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 15000);

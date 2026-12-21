@@ -17,6 +17,7 @@ import {
   SquarePen,
 } from "lucide-react";
 import type { Info, State, Thread } from "../../../packages/protocol";
+import { ConfirmDialog } from "../dialogs";
 import { Menu, type MenuItem, type MenuState } from "./Menu";
 import {
   inverse,
@@ -30,6 +31,7 @@ import {
   type Preferences,
   type Row,
   type Section,
+  type SidebarPreferences,
 } from "./model";
 import { ProjectTile, ThreadRow } from "./ThreadRow";
 import "./sidebar.css";
@@ -37,22 +39,25 @@ import "./sidebar.css";
 type Props = {
   info: Info;
   state: State;
+  preferences?: SidebarPreferences;
   status: Record<string, string>;
   update: Dispatch<SetStateAction<State>>;
   select: (id: string) => void;
   create: () => void;
   fork: (thread: Thread) => void;
-  onProjects: () => void;
+  onProjects: (options: Required<Pick<SidebarPreferences, "projectOrder" | "projectGrouping">>) => void;
   openPullRequests: (link?: ReturnType<typeof linkedPull>) => void;
   openIssues: () => void;
 };
 type Shelf = "Pinned" | "Active" | "Settled" | "Archived";
 const verbs = { Pinned: "Pinned", Active: "Moved to active", Settled: "Settled", Archived: "Archived" };
 const initialLimit = 10;
+const pinShortcut = "Ctrl+Alt+Shift+P";
 
 export function Sidebar({
   info,
   state,
+  preferences = {},
   status,
   update,
   select,
@@ -62,11 +67,30 @@ export function Sidebar({
   openPullRequests,
   openIssues,
 }: Props) {
-  const { threads, current, threadbar: prefs = {} } = state;
+  const { threads, current, threadbar: local = {} } = state;
+  const {
+    projectOrder = "updated_at",
+    projectGrouping = true,
+    hiddenNavigationEntries = [],
+  } = preferences;
+  // Repository grouping belongs to the project picker. Project Folders is an independent view.
+  const prefs = {
+    ...local,
+    sort: local.sort ?? projectOrder,
+    workingSection: preferences.workingSection,
+  };
+  const pulls = !hiddenNavigationEntries.includes("pullRequests");
+  const issues = !hiddenNavigationEntries.includes("issues");
   const [query, filter] = useState("");
   const [searchOpen, setSearchOpen] = useState<Record<string, boolean>>({});
   const [limit, setLimit] = useState(initialLimit);
   const [menu, show] = useState<MenuState | null>(null);
+  const [pending, confirm] = useState<{
+    action: "Archive" | "Unpin" | "Settle and unpin";
+    edits: Map<string, Edit>;
+    label: string;
+    targets: string[];
+  }>();
   const [renaming, rename] = useState<string>();
   const [selection, mark] = useState<string[]>([]);
   const anchor = useRef<string>(undefined);
@@ -139,13 +163,32 @@ export function Sidebar({
     setLimit(initialLimit);
     if (list.current) list.current.scrollTop = 0;
   }
-  function apply(edits: Map<string, Edit>, label?: string) {
+  function commit(edits: Map<string, Edit>, label?: string) {
     update((s) => ({
       ...s,
       threads: s.threads.map((t) => (edits.has(t.id) ? { ...t, ...edits.get(t.id) } : t)),
     }));
     announce(label ? { label, previous: inverse(threads, edits) } : undefined);
     mark([]);
+  }
+  function apply(edits: Map<string, Edit>, label: string) {
+    // Capture exact targets before opening a dialog, including bulk and drag operations.
+    const archive: string[] = [];
+    const unpin: string[] = [];
+    for (const [id, patch] of edits) {
+      if (preferences.confirmArchive && patch.archivedAt) archive.push(id);
+      if (preferences.confirmUnpin && patch.pinned === false && byId.get(id)?.pinned) unpin.push(id);
+    }
+    if (archive.length) confirm({ action: "Archive", edits, label, targets: archive });
+    else if (unpin.length) {
+      const settling = edits.get(unpin[0])?.settled;
+      confirm({
+        action: settling ? "Settle and unpin" : "Unpin",
+        edits,
+        label,
+        targets: settling ? [...edits.keys()] : unpin,
+      });
+    } else commit(edits, label);
   }
   function edit(ids: string[], patch: Edit, label: string) {
     apply(new Map(ids.map((id) => [id, patch])), label);
@@ -206,6 +249,7 @@ export function Sidebar({
       else {
         items.push({
           label: t.pinned ? "Unpin" : "Pin",
+          shortcut: single && t.id === current ? pinShortcut : undefined,
           run: () => move(ids, t.pinned ? "Active" : "Pinned"),
         });
         if (!ids.some((id) => status[id])) {
@@ -249,7 +293,7 @@ export function Sidebar({
         divider: !!t,
         run: startThread,
       },
-      { label: "Select Projects…", run: onProjects },
+      { label: "Select Projects…", run: () => onProjects({ projectOrder, projectGrouping }) },
       {
         label: "Project Folders",
         checked: !!prefs.folders,
@@ -258,7 +302,7 @@ export function Sidebar({
       {
         label: "Sort by Last Activity",
         divider: true,
-        checked: prefs.sort !== "created_at",
+        checked: prefs.sort === "updated_at",
         run: () => sortBy("updated_at"),
       },
       {
@@ -267,6 +311,9 @@ export function Sidebar({
         run: () => sortBy("created_at"),
       },
     );
+    if (local.sort && preferences.projectOrder) {
+      items.push({ label: "Use Project Order", run: () => configure({ sort: undefined }) });
+    }
     show({ ...point, items });
   }
 
@@ -294,9 +341,9 @@ export function Sidebar({
         e.defaultPrevented ||
         e.isComposing ||
         menu ||
+        pending ||
         renaming ||
-        e.altKey ||
-        document.querySelector(".overlay, [aria-modal=true]")
+        document.querySelector(".overlay, dialog[open], [aria-modal=true], :popover-open")
       )
         return;
       const target = e.target as HTMLElement;
@@ -308,6 +355,14 @@ export function Sidebar({
       if (!(e.ctrlKey || e.metaKey) || target.closest?.(".xterm")) return;
       const key = e.key.toLowerCase();
       const t = byId.get(current)!;
+      // Both upstreams use Mod+Shift+P. Navigation owns that chord here.
+      if (e.altKey) {
+        if (!e.shiftKey || (key !== "p" && e.code !== "KeyP")) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) move([current], t.pinned ? "Active" : "Pinned");
+        return;
+      }
       const prev = e.shiftKey && (["[", "{"].includes(key) || e.code === "BracketLeft");
       const next = e.shiftKey && (["]", "}"].includes(key) || e.code === "BracketRight");
       if (prev || next || (info.desktop && key === "tab")) {
@@ -325,15 +380,14 @@ export function Sidebar({
       } else if (info.desktop && !e.shiftKey && /^[1-9]$/.test(key)) {
         const id = visible[Number(key) - 1];
         if (id) select(id);
-      } else if (e.shiftKey && key === "p") move([current], t.pinned ? "Active" : "Pinned");
-      else if (e.shiftKey && key === "s") move([current], t.settled ? "Active" : "Settled");
+      } else if (e.shiftKey && key === "s") move([current], t.settled ? "Active" : "Settled");
       else if (
         !e.shiftKey &&
         key === "z" &&
         notice &&
         !target.closest?.("input,textarea,[contenteditable=true],.monaco-editor")
       )
-        apply(notice.previous);
+        commit(notice.previous);
       else return;
       e.preventDefault();
       e.stopPropagation();
@@ -474,7 +528,7 @@ export function Sidebar({
       </div>
     );
   }
-  return (
+  const bar = (
     <aside
       className="sidebar pane threadbar"
       aria-label="Threads"
@@ -554,22 +608,47 @@ export function Sidebar({
         {notice && (
           <div className="tb-notice row" role="status">
             {notice.label}
-            <button onClick={() => apply(notice.previous)}>Undo</button>
+            <button onClick={() => commit(notice.previous)}>Undo</button>
           </div>
         )}
         {sections.slice(2).map(renderSection)}
       </div>
-      <nav className="tb-nav" aria-label="GitHub">
-        <button onClick={() => openPullRequests()}>
-          <GitPullRequest />
-          <span>Pull Requests</span>
-        </button>
-        <button onClick={openIssues}>
-          <CircleDot />
-          <span>Issues</span>
-        </button>
-      </nav>
+      {(pulls || issues) && (
+        <nav className="tb-nav" aria-label="GitHub">
+          {pulls && (
+            <button onClick={() => openPullRequests()}>
+              <GitPullRequest />
+              <span>Pull Requests</span>
+            </button>
+          )}
+          {issues && (
+            <button onClick={openIssues}>
+              <CircleDot />
+              <span>Issues</span>
+            </button>
+          )}
+        </nav>
+      )}
       {menu && <Menu menu={menu} close={() => show(null)} />}
     </aside>
+  );
+  if (!pending) return bar;
+  const target = byId.get(pending.targets[0]);
+  return (
+    <>
+      {bar}
+      <ConfirmDialog
+        close={() => confirm(undefined)}
+        dialog={{
+          title: pending.action + (pending.targets.length === 1 ? " thread?" : " selected threads?"),
+          description:
+            pending.targets.length === 1 && target
+              ? target.title
+              : pending.targets.length + " threads selected",
+          confirmLabel: pending.action,
+          onConfirm: () => commit(pending.edits, pending.label),
+        }}
+      />
+    </>
   );
 }

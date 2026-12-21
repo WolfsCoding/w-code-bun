@@ -433,6 +433,13 @@
 .tb-menu button > svg {
   margin-left: auto;
 }
+.tb-menu button[data-shortcut]::after {
+  content: attr(data-shortcut);
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--muted);
+  font-size: 11px;
+}
 @container (max-width:215px) {
   .tb-tools button span {
     display: none;
