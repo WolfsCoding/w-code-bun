@@ -78,8 +78,10 @@ export function syntax(text: string, path: string, starts: number[]) {
         } else kind = "keyword";
       } else if (flow.has(word) || (word === "type" && previous === "import")) kind = "flow";
       else if (/^(string|number|boolean|any|unknown|never|object|symbol)$/.test(word)) kind = "named";
-      else if (/^\d/.test(word) || types.has(word)) kind = "type";
-      else if (keywords.has(word) || /^[=!?&|+*%<>-]/.test(word)) kind = "keyword";
+      else if (/^\d/.test(word)) kind = "numeric";
+      else if (types.has(word)) kind = "type";
+      else if (keywords.has(word) || word === "=>") kind = "keyword";
+      else if (/^[=!?&|+*%<>:-]/.test(word)) kind = "operator";
       else if (markup && /<\/?$/.test(line.slice(0, start))) kind = "tag";
       else if (
         previous === "function" ||

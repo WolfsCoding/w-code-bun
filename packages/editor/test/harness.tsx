@@ -6,6 +6,8 @@ const initial: Record<string, string> = {
   "/src/search.ts":
     "import type { Project } from './project';\n\nexport function searchProjects(projects: Project[], query: string) {\n  const term = query.trim().toLowerCase();\n  return projects.filter(project => project.name.toLowerCase().includes(term));\n}\n",
   "/src/project.ts": "export interface Project {\n  name: string;\n  tags: string[];\n}\n",
+  "/src/notes.txt": "Plain text only",
+  "/src/check.js": "const sample = { total: 14 };\nsample.total.toUpperCase();\n",
   "/src/long.ts": Array.from(
     { length: 500 },
     (_, i) => "const sample" + i + " = '" + "a".repeat(116) + "';",
@@ -14,7 +16,7 @@ const initial: Record<string, string> = {
 
 // Keep the disk value unchanged while editing to exercise independent buffer lifetime.
 function App() {
-  const [path, setPath] = useState("/src/search.ts");
+  const [path, setPath] = useState(location.hash === "#plain" ? "/src/notes.txt" : "/src/search.ts");
   const [disk, setDisk] = useState(initial);
   const [log, setLog] = useState({ text: "", saves: 0, cursor: "" });
   const [wrap, setWrap] = useState(false);
@@ -22,7 +24,7 @@ function App() {
   return (
     <>
       {Object.keys(initial).map((file) => (
-        <button key={file} id={file.slice(5, -3)} onClick={() => setPath(file)}>
+        <button key={file} id={file.slice(5, file.lastIndexOf("."))} onClick={() => setPath(file)}>
           {file}
         </button>
       ))}

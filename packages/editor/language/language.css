@@ -1,0 +1,39 @@
+.we-editor .we-problem {
+  text-decoration: underline wavy #f38d92;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 2px;
+}
+.we-editor[data-theme="light"] .we-problem {
+  text-decoration-color: #ad3137;
+}
+.we-hover {
+  position: absolute;
+  z-index: 4;
+  width: max-content;
+  max-width: min(360px, 100%);
+  max-height: 48%;
+  overflow: auto;
+  border: 1px solid var(--we-edge);
+  border-radius: 5px;
+  color: var(--we-fg);
+  background: var(--we-panel);
+  box-shadow: 0 4px 12px #0005;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.we-hover > div {
+  padding: 6px 9px;
+}
+.we-hover > div + div {
+  border-top: 1px solid var(--we-edge);
+}
+.we-message {
+  font:
+    13px/1.45 Inter,
+    "Segoe UI",
+    sans-serif;
+}
+.we-message span {
+  color: var(--we-number);
+}

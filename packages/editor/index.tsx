@@ -20,7 +20,7 @@ import {
 import { editKey, home, replace, type Change } from "./commands";
 import { FindBar, findMatches, initialSearch, type Search } from "./find";
 import { Source } from "./source";
-import { suggestions } from "./completion";
+import { useLanguage, LanguageHint, projectChanged } from "./language/useLanguage";
 import "./editor.css";
 
 export type { ViewState };
@@ -45,7 +45,7 @@ type Controller = {
 const buffers = new Map<string, TextBuffer>();
 let mounted: Controller | undefined;
 export function closeFile(path: string) {
-  buffers.delete(path);
+  if (buffers.delete(path)) projectChanged();
 }
 /** Lines and columns are 1-based. Length is in UTF-16 code units. */
 export function revealLine(line: number, column = 1, length = 0) {
@@ -88,7 +88,10 @@ function EditorView(props: EditorProps) {
     height: 0,
   });
   const [search, setSearch] = useState<Search | null>(null);
-  const [list, suggest] = useState<ReturnType<typeof suggestions> | null>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const language = useLanguage(path, text, buffers, input);
+  const { list, suggest, problems, hint } = language;
+  const chord = useRef(false);
   function accept(word: string) {
     if (list) apply(replace(text, list, word));
     suggest(null);
@@ -96,7 +99,6 @@ function EditorView(props: EditorProps) {
   const [tabFocus, setTabFocus] = useState(false);
   const [unit] = useState(() => buffer.text.match(/^(?:\t| {2,8})(?=\S)/m)?.[0] ?? "  ");
   const tabSize = unit === "\t" ? 2 : unit.length;
-  const input = useRef<HTMLTextAreaElement>(null);
   const before = useRef<Selection>(initial);
   const callback = useRef(props);
   const lineHeight = Math.round(fontSize * 1.35);
@@ -336,9 +338,31 @@ function EditorView(props: EditorProps) {
     const ctrl = e.ctrlKey || e.metaKey;
     const k = ctrl ? e.key.toLowerCase() : e.key;
     const s = read(e.currentTarget);
+    if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
+    const inspect = chord.current && ctrl && k === "i";
+    chord.current = ctrl && !e.shiftKey && k === "k";
+    if (inspect || chord.current) {
+      e.preventDefault();
+      if (inspect) {
+        suggest(null);
+        language.keyboardHint(head(s));
+      }
+      return;
+    }
+    if (k === "F8" && problems.length) {
+      e.preventDefault();
+      const problem = e.shiftKey
+        ? (problems.findLast((p) => p.start < s.start) ?? problems.at(-1)!)
+        : (problems.find((p) => p.start >= s.end) ?? problems[0]);
+      suggest(null);
+      select(problem, "center");
+      language.keyboardHint(problem.start);
+      return;
+    }
+    language.hide();
     if (ctrl && k === " ") {
       e.preventDefault();
-      suggest(suggestions(buffers.values(), text, s.end));
+      language.complete(text, s.end);
       return;
     }
     if (list) {
@@ -428,6 +452,7 @@ function EditorView(props: EditorProps) {
     >
       <Source
         {...{ text, path, starts, selection, ...viewport, lineHeight, tabSize, matches, index }}
+        problems={problems}
         wrap={wordWrap}
         selectLine={(line, extend) => {
           focus();
@@ -447,7 +472,8 @@ function EditorView(props: EditorProps) {
         style={{ paddingBottom: Math.max(8, viewport.height - lineHeight) }}
         aria-label={"Code editor, " + path}
         aria-description="Use Ctrl+M to toggle Tab focus navigation."
-        aria-keyshortcuts="Control+S Control+F Control+G Control+M"
+        aria-keyshortcuts="Control+S Control+F Control+G Control+M Control+Space F8"
+        aria-invalid={problems.length > 0}
         spellCheck={false}
         autoCorrect="off"
         autoCapitalize="off"
@@ -456,10 +482,15 @@ function EditorView(props: EditorProps) {
         defaultValue={text}
         onBlur={() => {
           buffer.boundary();
-          suggest(null);
+          language.dismiss();
         }}
-        onPointerDown={() => suggest(null)}
-        onScroll={measure}
+        onPointerDown={language.dismiss}
+        onPointerMove={language.pointer}
+        onPointerLeave={language.hide}
+        onScroll={() => {
+          if (!language.keyboardActive.current) language.hide();
+          measure();
+        }}
         onSelect={sync}
         onKeyDown={keyboard}
         onInput={(e) => {
@@ -474,19 +505,21 @@ function EditorView(props: EditorProps) {
           setText(buffer.text);
           sync();
           if (
-            (e.nativeEvent as InputEvent).data === "." &&
-            /\b[\w$]+\.$/.test(buffer.text.slice(0, next.end))
+            (e.nativeEvent as InputEvent).inputType === "insertText" &&
+            (language.enabled || (e.nativeEvent as InputEvent).data === ".") &&
+            /[\w$\])]\.[\w$]*$/.test(buffer.text.slice(Math.max(0, next.end - 128), next.end))
           ) {
-            suggest(suggestions(buffers.values(), buffer.text, next.end));
+            language.complete(buffer.text, next.end);
           }
           props.onChange(buffer.value);
         }}
       />
+      {hint && !list && !search && <LanguageHint hint={hint} height={viewport.height} />}
       {list && list.items.length > 0 && (
         <div
           className="we-suggest"
           role="listbox"
-          aria-label="Word suggestions"
+          aria-label={list.semantic ? "TypeScript suggestions" : "Word suggestions"}
           style={{
             left:
               "clamp(0px, calc(var(--we-gutter) + " + x + "ch - " + viewport.left + "px), 100% - 230px)",
@@ -520,6 +553,14 @@ function EditorView(props: EditorProps) {
       )}
       <span className="we-status" role="status">
         {tabFocus ? "Tab moves focus" : "Tab indents"}
+        {problems.length
+          ? ". " +
+            problems.length +
+            (problems.length === 1 ? " problem" : " problems") +
+            ". F8 for next problem. "
+          : ""}
+        {hint?.info}
+        {hint?.problem?.message}
       </span>
     </div>
   );

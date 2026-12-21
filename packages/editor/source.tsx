@@ -1,5 +1,6 @@
 import { memo, useMemo } from "react";
 import { head, lineAt, type Selection } from "./model";
+import type { Problem } from "./language/protocol";
 import { syntax, type Token } from "./syntax";
 
 // Merge syntax runs and search ranges without splitting the text input or its selection.
@@ -11,6 +12,7 @@ function runs(
   matches: Selection[],
   current: number,
   pair: number[],
+  problems: Problem[],
   word?: Token,
 ) {
   const nodes = [];
@@ -22,22 +24,27 @@ function runs(
     if (matches[mid].end <= start) mi = mid + 1;
     else high = mid;
   }
+  let di = 0;
   for (let at = start; at < end;) {
+    while (di < problems.length && problems[di].end <= at) di++;
+    const problem = problems[di];
     const token = tokens[ti],
       match = matches[mi];
     const stop = Math.min(
       end,
+      problem ? (problem.start > at ? problem.start : problem.end) : end,
       token ? (token.start > at ? token.start : token.end) : end,
       match ? (match.start > at ? match.start : match.end) : end,
     );
     let kind = token && token.start <= at ? "we-" + token.kind : "";
     if (match && match.start <= at) kind += mi === current ? " we-hit we-current" : " we-hit";
     if (word && token?.start === word.start && at >= word.start) kind += " we-word";
+    if (problem && problem.start <= at) kind += " we-problem";
     if (pair.includes(at)) kind += " we-pair";
     const content = text.slice(at, stop);
     nodes.push(
       kind ? (
-        <span key={at} className={kind}>
+        <span key={at} className={kind} data-we-at={at}>
           {content}
         </span>
       ) : (
@@ -65,6 +72,7 @@ export const Source = memo(function Source({
   tabSize,
   matches,
   index,
+  problems,
   selectLine,
 }: {
   text: string;
@@ -80,6 +88,7 @@ export const Source = memo(function Source({
   tabSize: number;
   matches: Selection[];
   index: number;
+  problems: Problem[];
   selectLine: (line: number, extend: boolean) => void;
 }) {
   const { rows, pairs } = useMemo(() => syntax(text, path, starts), [text, path, starts]);
@@ -120,7 +129,7 @@ export const Source = memo(function Source({
           {indent >= tabSize && (
             <div
               className="we-guides"
-              style={{ width: Math.floor(indent / tabSize) * tabSize + "ch" }}
+              style={{ width: "calc(" + Math.floor(indent / tabSize) * tabSize + "ch - 1px)" }}
             />
           )}
           {runs(
@@ -131,6 +140,7 @@ export const Source = memo(function Source({
             matches,
             index,
             pair,
+            problems,
             selection.start === selection.end ? word : undefined,
           )}
         </div>
