@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { Workspace } from "./index";
+import { withBufferMatches } from "./searchText";
 import { replaceMatches } from "../../apps/workbench/searchReplace";
 import type { call } from "../../apps/workbench/api";
 
@@ -71,6 +72,67 @@ test("honors git info excludes; .ignore may explicitly reinclude them", async ()
   expect((await ws.searchContents({ query: "orbit" })).groups).toHaveLength(0);
   await write(".ignore", "!secret.txt\n");
   expect((await ws.searchContents({ query: "orbit" })).groups).toHaveLength(1);
+});
+
+test("only eligible workspace files can contribute unsaved hits; stale disk hits are suppressed", async () => {
+  await write(".gitignore", "ignored/\n");
+  await write("src/.ignore", "private.ts\n");
+  const paths = [
+    "src/open.ts",
+    "src/private.ts",
+    "ignored/file.ts",
+    "src/test.ts",
+    "src/note.txt",
+    "other.ts",
+  ];
+  for (const path of paths) await write(path, "old disk hit");
+  symlinkSync(root, join(root, "link"), process.platform === "win32" ? "junction" : "dir");
+  const bufferPaths = [...paths, "../outside.ts", "link/src/open.ts", ".git/config", "missing.ts"];
+  const buffers = Object.fromEntries(
+    bufferPaths.map((path) => [path, { text: "new\r\n🌙 Draft-42", saved: "old disk hit" }]),
+  );
+  const options = {
+    query: "draft-(\\d+)",
+    useRegex: true,
+    replace: "entry-$1",
+    include: "*.ts",
+    exclude: "test.ts",
+    paths: bufferPaths.filter((path) => path !== "other.ts"),
+    bufferPaths,
+  };
+  const disk = await ws.searchContents(options);
+  expect(disk.bufferPaths).toEqual(["src/open.ts"]);
+  expect(disk.groups).toHaveLength(0);
+  const { groups } = withBufferMatches(disk, options, buffers);
+  expect(groups).toHaveLength(1);
+  expect(groups[0].version).toBeNull();
+  expect(groups[0].lines[0].line).toBe(2);
+  expect(groups[0].lines[0].occurrences[0]).toMatchObject({
+    column: 4,
+    length: 8,
+    replacement: "entry-42",
+  });
+  const old = { ...options, query: "old disk hit" };
+  expect(withBufferMatches(await ws.searchContents(old), old, buffers).groups).toHaveLength(0);
+  expect((await ws.searchContents({ ...options, useIgnore: false })).bufferPaths?.sort()).toEqual([
+    "ignored/file.ts",
+    "src/open.ts",
+    "src/private.ts",
+  ]);
+  await expect(replaceMatches(groups, () => false, request)).rejects.toThrow("Unsaved");
+  expect((await ws.read("src/open.ts")).text).toBe("old disk hit");
+});
+
+test("overflowing disk search still resolves late dirty paths and enforces a combined cap", async () => {
+  for (let i = 0; i < 6; i++) await write(i + ".txt", "orbit\n".repeat(100));
+  await write("z.txt", "disk");
+  const options = { query: "orbit", bufferPaths: ["z.txt"] };
+  const disk = await ws.searchContents(options);
+  const merged = withBufferMatches(disk, options, { "z.txt": { text: "orbit", saved: "disk" } });
+  expect(merged.truncated).toBeTrue();
+  expect(merged.groups[0].path).toBe("z.txt");
+  expect(merged.groups.flatMap((g) => g.lines)).toHaveLength(500);
+  expect(disk.groups.flatMap((g) => g.lines)).toHaveLength(500);
 });
 
 test("limits to 100 lines per file and 500 total, indicates truncation and supports cancellation", async () => {

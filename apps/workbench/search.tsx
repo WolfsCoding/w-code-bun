@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ComponentType,
@@ -37,6 +38,7 @@ import type {
   SearchOptions,
   SearchResults,
 } from "../../packages/protocol/search";
+import { withBufferMatches, type SearchBuffers } from "../../packages/workspace/searchText";
 import { call } from "./api";
 import { ConfirmDialog } from "./dialogs";
 import { DirtyFileError, occurrenceCount, replaceMatches } from "./searchReplace";
@@ -47,6 +49,8 @@ type Props = {
   info: Info;
   repo: Repo;
   dirty: (path: string) => boolean;
+  buffers: SearchBuffers;
+  visible: boolean;
   revision: number;
   refresh: () => void;
   searchRequest: { replace: boolean };
@@ -236,6 +240,8 @@ export function SearchView({
   info,
   repo,
   dirty,
+  buffers,
+  visible,
   revision,
   refresh,
   searchRequest,
@@ -251,21 +257,27 @@ export function SearchView({
   const [filters, setFilters] = useState(defaults);
   const [replacing, toggleReplace] = useState(false);
   const [replacement, setReplacement] = useState("");
-  const [selection, select] = useState<{ path: string; version: string; start: number } | null>(null);
+  const [selection, select] = useState<{ path: string; version: string | null; start: number } | null>(
+    null,
+  );
   const [flat, list] = useState(false);
   const [maximized, maximize] = useState(false);
   const [collapsed, fold] = useState<string[]>([]);
   const [answer, setAnswer] = useState<{ key: string; result?: SearchResults; error?: string }>();
+  const [dismissed, hide] = useState<Set<SearchLine>>(new Set());
   const [attempt, retry] = useState(0);
   const [busy, saving] = useState(false);
   const [message, notify] = useState("");
   const [targets, review] = useState<SearchGroup[]>([]);
   const [error, warn] = useState<Error | null>(null);
-  const tabs = state.threads.find((t) => t.id === state.current)?.tabs ?? [];
+  const tabs = new Set(state.threads.flatMap((t) => t.tabs));
+  const bufferPaths = Object.keys(buffers).filter(
+    (path) => buffers[path].text !== buffers[path].saved && tabs.has(path),
+  );
   const paths = filters.changedOnly
-    ? repo.changes.map((c) => c.path).filter((path) => !filters.openOnly || tabs.includes(path))
+    ? repo.changes.map((c) => c.path).filter((path) => !filters.openOnly || tabs.has(path))
     : filters.openOnly
-      ? tabs
+      ? [...tabs]
       : undefined;
   const request: SearchOptions = {
     ...options,
@@ -273,13 +285,29 @@ export function SearchView({
     exclude: filters.exclude,
     useIgnore: filters.useIgnore,
     paths,
+    bufferPaths: bufferPaths.length ? bufferPaths : undefined,
     replace: replacing ? replacement : undefined,
   };
   const key = JSON.stringify([request, revision, attempt]);
   const hasQuery = !!options.query.trim();
   const pending = hasQuery && key !== answer?.key;
-  const results = hasQuery && !pending ? answer?.result : undefined;
-  const groups = results?.groups ?? [];
+  // The host only sees paths. While a file remains dirty, typing updates its hits
+  // locally without issuing another filesystem scan or serializing editor text.
+  const disk = visible && hasQuery && !pending ? answer?.result : undefined;
+  const local = useMemo(() => {
+    if (!disk) return {};
+    try {
+      return { result: withBufferMatches(disk, request, buffers) };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
+  }, [disk, key, buffers]);
+  const results = local.result;
+  const groups = (results?.groups ?? [])
+    .map((group) =>
+      dismissed.size ? { ...group, lines: group.lines.filter((line) => !dismissed.has(line)) } : group,
+    )
+    .filter((group) => group.lines.length);
   const matches = groups.flatMap((group) =>
     collapsed.includes(group.path)
       ? []
@@ -301,7 +329,7 @@ export function SearchView({
     : 0;
   const current = matches[position];
   const count = occurrenceCount(groups);
-  const invalid = hasQuery && !pending && answer?.error;
+  const invalid = hasQuery && !pending && (answer?.error ?? local.error);
   const truncated = results?.truncated;
   const blocked = busy || !groups.length || truncated;
   const allCollapsed = !!groups.length && matches.length === 0;
@@ -317,6 +345,7 @@ export function SearchView({
   }, [searchRequest]);
 
   useEffect(() => {
+    if (!visible) return;
     if (!hasQuery) {
       setAnswer(undefined);
       return;
@@ -327,6 +356,7 @@ export function SearchView({
         .then((result) => {
           if (active) {
             setAnswer({ key, result });
+            hide(new Set());
             fold([]);
           }
         })
@@ -338,7 +368,7 @@ export function SearchView({
       active = false;
       clearTimeout(timer);
     };
-  }, [key]);
+  }, [key, visible]);
 
   useEffect(() => {
     warn(null);
@@ -381,10 +411,7 @@ export function SearchView({
     select(null);
   }
   function dismiss(group: SearchGroup, row?: SearchLine) {
-    const next = groups
-      .map((g) => (g !== group ? g : { ...g, lines: g.lines.filter((l) => row && l !== row) }))
-      .filter((g) => g.lines.length);
-    setAnswer({ key, result: { groups: next, truncated: !!truncated } });
+    hide(new Set([...dismissed, ...(row ? [row] : group.lines)]));
     select(null);
   }
   async function apply(files: SearchGroup[]) {
@@ -596,9 +623,16 @@ export function SearchView({
             {error.message}
             {error instanceof DirtyFileError && (
               <button
+                disabled={pending}
                 onClick={() => {
-                  maximize(false);
-                  open(error.path);
+                  const group = groups.find((g) => g.path === error.path);
+                  if (group) {
+                    if (current?.group === group) reveal(group, current.row, current.index);
+                    else reveal(group, group.lines[0], 0);
+                  } else {
+                    maximize(false);
+                    open(error.path);
+                  }
                 }}
               >
                 Open {error.path}
@@ -641,6 +675,11 @@ export function SearchView({
                     {hidden ? <ChevronRight /> : <ChevronDown />}
                     <FileIcon path={path} />
                     <strong className="clip">{path.slice(split + 1)}</strong>
+                    {group.version === null && (
+                      <span title="Unsaved changes" aria-label="Unsaved changes">
+                        ●
+                      </span>
+                    )}
                     <span className="clip">{path.slice(0, Math.max(0, split))}</span>
                     <b>{occurrenceCount([group])}</b>
                   </button>

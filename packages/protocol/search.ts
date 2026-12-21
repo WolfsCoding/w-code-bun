@@ -7,6 +7,8 @@ export type SearchOptions = {
   exclude?: string;
   useIgnore?: boolean;
   paths?: string[];
+  // Only names cross the search RPC. The host checks scope before returning eligible paths.
+  bufferPaths?: string[];
   replace?: string;
   preserveCase?: boolean;
 };
@@ -27,5 +29,5 @@ export type SearchLine = {
   clipped: boolean;
   occurrences: SearchOccurrence[];
 };
-export type SearchGroup = { path: string; version: string; lines: SearchLine[] };
-export type SearchResults = { groups: SearchGroup[]; truncated: boolean };
+export type SearchGroup = { path: string; version: string | null; lines: SearchLine[] };
+export type SearchResults = { groups: SearchGroup[]; truncated: boolean; bufferPaths?: string[] };

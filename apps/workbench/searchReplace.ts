@@ -30,6 +30,8 @@ export async function replaceMatches(
   try {
     for (const { path } of groups) check(path);
     for (const { path, version, lines } of groups) {
+      // An in-memory preview is never a disk edit, even if saved while confirming.
+      if (version === null) throw new DirtyFileError(path);
       const file = await request("read", path);
       if (file.version !== version)
         throw Error(path + " changed on disk. Refresh the search and review the matches.");

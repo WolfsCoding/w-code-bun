@@ -13,6 +13,7 @@ import { available, parseExtension, type Extension } from "../../packages/extens
 import type { Info, State, Repo } from "../../packages/protocol";
 import { call } from "./api";
 import { SearchView } from "./search";
+import type { SearchBuffers } from "../../packages/workspace/searchText";
 import type { Panel } from "./state";
 import { Changes } from "./changes";
 import type { Review } from "./changes-diff";
@@ -34,6 +35,7 @@ type Props = {
   refresh: () => Promise<void>;
   visible: boolean;
   dirty: (path: string) => boolean;
+  buffers: SearchBuffers;
   review: Review | null;
   setReview: (review: Review | null) => void;
   revision: number;

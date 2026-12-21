@@ -204,14 +204,31 @@ try {
       JSON.stringify({ width, sizes }),
     );
   }
-  // The disk hit belongs to an inactive thread with a recovered, unsaved buffer.
+  // Inject recovery into an inactive thread without persisting the synthetic edits.
+  await page.route("**/api/persist", (route) => route.fulfill({ json: true }));
+  const searchRequests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/searchContents")) searchRequests.push(request.postData()!);
+  });
+  const prefix = '// unsaved\nconst draftMarker = "Workspace";\n';
   await page.route("**/api/init", async (route) => {
     const response = await route.fetch();
     const info = await response.json();
     const path = "src/search.ts";
     const saved = await read(path);
-    info.state.recovery = { [path]: { saved, text: "// unsaved\n" + saved, version: "recovered" } };
-    info.state.threads[1].tabs = [path];
+    info.state.recovery = {
+      [path]: {
+        saved,
+        text: prefix + saved.replaceAll("SearchOptions", "PendingOptions"),
+        version: "recovered",
+      },
+      "cache/index.ts": {
+        saved: "project",
+        text: "// ignored snapshot draftMarker",
+        version: "ignored",
+      },
+    };
+    info.state.threads[1].tabs = [path, "cache/index.ts"];
     info.state.threads[1].active = path;
     info.state.threads[0].tabs = ["src/tags.ts"];
     info.state.threads[0].active = "src/tags.ts";
@@ -225,6 +242,20 @@ try {
   });
   await page.reload();
   await byTitle("Search").click();
+  await search.fill("SearchOptions");
+  await status.getByText("No results found.").waitFor();
+  await search.fill("draftMarker");
+  await status.getByText("1 result in 1 file").waitFor();
+  await results.locator('[title^="src/search.ts:2 "]').waitFor();
+  await byTitle("Filters").click();
+  await byTitle("Search only in Open Editors").click();
+  await status.getByText("1 result in 1 file").waitFor();
+  await includes.fill("src/tags.ts");
+  await status.getByText("No results found.").waitFor();
+  await page.getByRole("button", { name: "Reset" }).click();
+  await page.keyboard.press("Escape");
+  await status.getByText("1 result in 1 file").waitFor();
+  await shot("unsaved");
   await search.fill("workspace");
   await byTitle("Toggle Replace").click();
   await field.fill("team");
@@ -236,15 +267,40 @@ try {
   await shot("conflict");
   const savedSearch = await read("src/search.ts");
   await status.getByRole("button", { name: "Open src/search.ts" }).click();
-  await page.waitForFunction(() =>
-    document.querySelector<HTMLTextAreaElement>(".we-input")?.value.startsWith("// unsaved\n"),
+  await expectSelection("Workspace");
+  assert.equal(
+    await page.locator(".we-input").evaluate((n: HTMLTextAreaElement) => n.selectionStart),
+    prefix.indexOf("Workspace"),
   );
   await shot("recovered");
+  await search.fill("draftMarker");
+  await status.getByText("1 result in 1 file").waitFor();
+  await search.press("Enter");
+  await expectSelection("draftMarker");
+  const requestsBeforeTyping = searchRequests.length;
+  await page.keyboard.type("revised");
+  await status.getByText("No results found.").waitFor();
+  await page.keyboard.insertText("DraftMarker");
+  await status.getByText("1 result in 1 file").waitFor();
+  await page.waitForTimeout(300); // Cover the search debounce window.
+  assert.equal(searchRequests.length, requestsBeforeTyping);
+  await results.locator(".result").click();
+  await expectSelection("DraftMarker");
+  assert(searchRequests.some((body) => body.includes('"bufferPaths"')));
+  assert(
+    searchRequests.every(
+      (body) =>
+        !body.includes("// unsaved") &&
+        !body.includes("ignored snapshot") &&
+        !body.includes("revisedDraftMarker"),
+    ),
+  );
   assert.equal(await read("src/search.ts"), savedSearch);
+  assert.equal(await read("cache/index.ts"), "project");
   assert(savedSearch.includes("Workspace"));
   assert.deepEqual(errors, []);
   console.log(
-    "Search integration passed: grouped results, wrap, filters, keyboard and clicked match selection, regex errors, replace preview, cancel, dirty file reveal, disk conflict, all, single, refresh, focus and responsive layout.",
+    "Search integration passed: grouped results, wrap, filters, keyboard and clicked match selection, regex errors, replace preview, cancel, cross-thread unsaved search, local live edits, dirty match reveal, disk conflict, all, single, refresh, focus and responsive layout.",
   );
 } finally {
   await browser.close();
