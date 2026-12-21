@@ -294,7 +294,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     return () => {
       alive = false;
     };
-  }, [visibleFiles, revision]);
+  }, [visibleFiles, revision, t.id]);
   useEffect(() => {
     const target = requestedLine.current;
     if (target && file && target.path === active) {
