@@ -6,6 +6,7 @@
   --chat-muted: color-mix(in srgb, var(--fg) 25%, #999);
   display: flex;
   flex-direction: column;
+  margin-inline-end: 1px;
   height: 100%;
   min-height: 0;
   font:
@@ -14,6 +15,13 @@
     sans-serif;
   letter-spacing: normal;
   container-type: inline-size;
+}
+/* Match the webview's whole-pixel width between the editor divider and the rail.
+   Full chat has no editor divider and keeps the centered 672px lane. */
+.right:not(.full-chat) .agent-chat {
+  margin-inline-start: auto;
+  width: calc(100% - 2px);
+  width: round(nearest, 100% - 2px, 1px);
 }
 [data-theme="light"] .agent-chat {
   --chat-muted: var(--muted);
@@ -127,6 +135,8 @@
   padding: 2px 4px 8px;
 }
 .chat-agent .answer {
+  /* The article owns the inset for both Markdown and message actions. */
+  padding: 0;
   margin: 0;
   color: color-mix(in srgb, var(--fg) 90%, transparent);
 }
@@ -158,6 +168,7 @@
   font-weight: 600;
 }
 .chat-agent .answer :not(pre) > code {
+  font-family: Consolas, "Courier New", monospace;
   padding: 0.1em 0.35em;
   font-size: 0.85em;
   background: color-mix(in srgb, currentColor 10%, transparent);
