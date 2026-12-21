@@ -8,7 +8,8 @@
   /* W Code serializes theme alpha to two decimals. */
   --we-muted: rgb(67 81 107 / 0.38);
   --we-find-range: #ffffff13;
-  --we-guide: #8384854d;
+  /* Translucent, so guides show through a selection like W Code's. */
+  --we-guide: rgb(131 132 133 / 0.3);
   --we-panel: #2b2d30;
   --we-edge: #393b40;
   --we-control: #43454a;
@@ -37,9 +38,6 @@
   font-variant-ligatures: none;
   letter-spacing: normal;
   user-select: text;
-}
-.we-editor[data-theme="midnight"] {
-  --we-guide: #393a3b;
 }
 .we-editor[data-theme="dark"] {
   --we-bg: #121314;
