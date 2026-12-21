@@ -370,8 +370,10 @@ function FilePatch({
               ? "Clear the selection to change a whole hunk."
               : action
         }
-        onClick={(event) => {
-          if (single && event.detail === 0) code.current?.focus({ preventScroll: true });
+        onClick={() => {
+          // The button is disabled while applying, then removed on refresh.
+          // Hand focus back before either step can drop it on the document.
+          if (single) code.current?.focus({ preventScroll: true });
           apply(path, parts, index, !staged && expanded ? afterStage(rows, split, index) : undefined);
         }}
       >
@@ -415,8 +417,16 @@ function FilePatch({
     ? (!wrapOriginal || !!columns[0]) && (!wrapModified || !!columns[1])
     : !!columns[0] && !columns[1];
   useLayoutEffect(() => {
-    if (!expanded || !position || !range || !measured || !code.current) return;
+    if (!position || !measured || !code.current) return;
     const scroller = root.current!.parentElement!;
+    if (!expanded || !range) {
+      // Compact patches omit unchanged lines. Preserve the viewport even
+      // when the entire hunk under it disappears on stage or unstage.
+      if (position.current) scroller.scrollTop = position.current.top;
+      return () => {
+        position.current = { top: scroller.scrollTop, offset: 0 };
+      };
+    }
     const lines = code.current.querySelectorAll<HTMLElement>(".patch-row");
     const active = lines[range.active];
     if (!active) return;

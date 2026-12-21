@@ -1016,6 +1016,47 @@ try {
     await assertReveal(45, initial, 337);
     assert.equal(await footerPosition(), "45:1");
   }
+  // Both comparisons show only patch rows. Removing the middle hunk
+  // should retain a valid manual offset, but reopening should start fresh.
+  await chooseMode("Stacked");
+  await closeDiff();
+  for (const staged of [true, false]) {
+    const source = staged ? base : base.repeat(21);
+    const outside = source
+      .split("\n")
+      .map((text, i) =>
+        (i >= 14 && i < 37) || (i >= 119 && i < 145) ? text.replace(";", " + 1;") : text,
+      )
+      .join("\n");
+    const middle = (text: string) => text.replace("083 = 83;", "083 = 83 + 1;");
+    await Bun.write(otherDisk, source);
+    git("add", otherFile);
+    if (staged) git("commit", "--only", "-m", "Compact preview fixture", "--", otherFile);
+    await Bun.write(otherDisk, middle(outside));
+    if (staged) git("add", otherFile);
+    await refresh();
+    const group = staged ? "Staged Changes" : "Changes";
+    const action = staged ? unstage : stage;
+    await choose(group, otherFile);
+    await action.nth(2).waitFor();
+    const code = preview.locator(".patch-code");
+    assert.equal(await code.getAttribute("data-expanded"), null);
+    const top = () => scroller.evaluate((el) => el.scrollTop);
+    await scroller.evaluate((el) => (el.scrollTop = 860));
+    assert.equal(await top(), 860);
+    await action.nth(1).click();
+    await action.nth(2).waitFor({ state: "detached" });
+    await action.nth(1).waitFor();
+    assert.equal(await top(), 860);
+    assert(await code.evaluate((el) => document.activeElement === el));
+    assert.equal(git("show", ":" + otherFile), staged ? outside : middle(source));
+    assert.equal(await otherDisk.text(), middle(outside));
+    await closeDiff();
+    await choose(group, otherFile);
+    await action.nth(1).waitFor();
+    assert.equal(await top(), 0);
+    await closeDiff();
+  }
   assert.equal(index(), first);
   assert.equal(await disk.text(), external);
   assert.deepEqual(errors, []);
