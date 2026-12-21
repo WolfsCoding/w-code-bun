@@ -59,8 +59,13 @@ function highlightSelection(pane: HTMLElement, caret: Caret) {
 
 // Measure through syntax tokens, including the empty spans that introduce
 // soft wraps. Do not disturb the DOM selection in the underlying editor.
-function markCaret(pane: HTMLElement, { column, wrapEnd }: Caret, reveal?: "move" | "center") {
-  const cell = pane.querySelector<HTMLElement>("[data-current-edit] .patch-line:last-child .patch-text");
+function positionCaret(
+  pane: HTMLElement,
+  row: Element | null,
+  { column, wrapEnd }: Caret,
+  reveal?: "move" | "center" | "preview",
+) {
+  const cell = row?.querySelector<HTMLElement>(".patch-line:last-child .patch-text");
   if (!cell) return;
   const content = cell.firstElementChild!;
   const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
@@ -76,13 +81,18 @@ function markCaret(pane: HTMLElement, { column, wrapEnd }: Caret, reveal?: "move
   range.collapse(true);
   const rect = range.getBoundingClientRect();
   const box = cell.getBoundingClientRect();
-  const x = rect.height ? rect.left - box.left : 0;
+  const pan = cell.classList.contains("pan");
+  // The pane's scroll event can still be pending after a preview is undone.
+  // Measure relative to the transformed text so the offset cancels out.
+  const x = rect.height ? rect.left - (pan ? content.getBoundingClientRect().left : box.left) : 0;
   const height = parseFloat(getComputedStyle(cell).lineHeight);
   // The text range starts inside the line box. Scroll to the same visual
   // line as the painted caret, including on soft-wrapped continuations.
   const y = rect.height ? Math.round((rect.top - box.top) / height) * height : 0;
-  cell.style.setProperty("--caret-x", x + (cell.classList.contains("pan") ? pane.scrollLeft : 0) + "px");
-  cell.style.setProperty("--caret-y", y + "px");
+  if (reveal !== "preview") {
+    cell.style.setProperty("--caret-x", x + "px");
+    cell.style.setProperty("--caret-y", y + "px");
+  }
   if (!reveal) return;
   const view = pane.closest<HTMLElement>(".scroll")!;
   const top = box.top + y - view.getBoundingClientRect().top;
@@ -92,12 +102,12 @@ function markCaret(pane: HTMLElement, { column, wrapEnd }: Caret, reveal?: "move
     height,
     view.clientHeight,
     toolbar.offsetHeight,
-    reveal === "center",
+    reveal !== "move",
   );
   if (delta) view.scrollTop += delta;
-  if (cell.classList.contains("pan")) {
-    if (x < 0) pane.scrollLeft += x;
-    else if (x > box.width - 3) pane.scrollLeft += x - box.width + 3;
+  if (pan) {
+    if (x < pane.scrollLeft) pane.scrollLeft = x;
+    else if (x > pane.scrollLeft + box.width - 3) pane.scrollLeft = x - box.width + 3;
   }
 }
 
@@ -164,34 +174,34 @@ export function useDiffNavigation({
   );
   useLayoutEffect(() => {
     if (!goToRef || !ready) return;
-    const go = (line: number, column = 1) => {
-      if (!Number.isSafeInteger(column) || column < 1) return false;
+    const destination = (line: number, column: number) => {
+      if (!Number.isSafeInteger(column) || column < 1) return;
       const target = lines.find((l) => l.line === line);
-      if (!target) return false;
-      return navigate({ line, column: modelOffset(target.text, column - 1) + 1 }, true);
+      if (target) return { line, column: modelOffset(target.text, column - 1) + 1 };
+    };
+    const go = (line: number, column = 1) => {
+      const point = destination(line, column);
+      return !!point && navigate(point, true);
     };
     const resolve = (value: string) => diffDestination(value, source, lines, tabSize);
     const preview = (value: string) => {
       const { target } = resolve(value);
-      if (!target || !code.current) return;
-      const row = code.current.querySelector<HTMLElement>(`[data-modified-line="${target.line}"]`);
-      const view = code.current.closest<HTMLElement>(".scroll");
+      const pane = code.current;
+      const point = target && destination(target.line, target.column);
+      if (!point || !pane) return;
+      const row = pane.querySelector<HTMLElement>(`[data-modified-line="${point.line}"]`);
+      const view = pane.closest<HTMLElement>(".scroll");
       if (!row || !view) return;
       const original = view.scrollTop;
-      const top = row.getBoundingClientRect().top - view.getBoundingClientRect().top;
-      const toolbar = code.current.parentElement!.querySelector<HTMLElement>(".patch-file-title")!;
-      if (top < 0 || top + row.offsetHeight > view.clientHeight - toolbar.offsetHeight)
-        view.scrollTop += caretScrollDelta(
-          top,
-          row.offsetHeight,
-          view.clientHeight,
-          toolbar.offsetHeight,
-          true,
-        );
+      const left = pane.scrollLeft;
+      positionCaret(pane, row, point, "preview");
       row.dataset.previewLine = "true";
       return () => {
         delete row.dataset.previewLine;
-        if (row.isConnected) view.scrollTop = original;
+        if (row.isConnected) {
+          view.scrollTop = original;
+          pane.scrollLeft = left;
+        }
       };
     };
     goToRef.current = Object.assign(go, { resolve, preview });
@@ -201,7 +211,12 @@ export function useDiffNavigation({
   }, [goToRef, ready, lines, navigate, source, tabSize]);
   useLayoutEffect(() => {
     if (!ready || !caret || !code.current) return;
-    markCaret(code.current, caret, reveal.current);
+    positionCaret(
+      code.current,
+      code.current.querySelector("[data-current-edit]"),
+      caret,
+      reveal.current,
+    );
     reveal.current = undefined;
     return highlightSelection(code.current, caret);
   }, [ready, code, caret, lines, columns, tabSize]);
