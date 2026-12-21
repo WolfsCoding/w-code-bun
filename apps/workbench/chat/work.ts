@@ -4,6 +4,16 @@ import type { ToolStep } from "../../../packages/agents";
 import { isPreparation } from "../../../packages/protocol/transcript";
 export { completedText, isPreparation } from "../../../packages/protocol/transcript";
 
+// A terminal timestamp is recorded even when the provider stops after partial text.
+export function canFoldWork(message: Message, failed: boolean) {
+  return (
+    !failed &&
+    Number.isFinite(message.finishedAt) &&
+    !!message.text.trim() &&
+    !message.steps?.some((step) => step.status === "running" || step.status === "interrupted")
+  );
+}
+
 export function stepDetails(step: ToolStep) {
   if (
     isPreparation(step) &&

@@ -23,6 +23,8 @@ const noActivity = "Return only the field count";
 const codexPrompt = "Check the field list";
 const codexFollowUp = "Which fields are searchable?";
 const emptyPrompt = "Return no content";
+const toolsOnly = "Run the search tests without a summary";
+const failAfterText = "Explain the search test results";
 let finish = () => {};
 const options: HostOptions = {
   ...project,
@@ -96,6 +98,21 @@ const options: HostOptions = {
           " to trim the query and match both names and tags.",
       });
       emit({ type: "usage", value: { input: 120, output: 46 } });
+    } else if (prompt.endsWith(toolsOnly) || prompt.endsWith(failAfterText)) {
+      emit({
+        type: "tool",
+        value: {
+          id: "tests",
+          name: "Command",
+          detail: "bun test src/search.test.ts",
+          status: "completed",
+          output: "8 passed, 0 failed",
+        },
+      });
+      if (prompt.endsWith(failAfterText)) {
+        emit({ type: "text", value: "The search tests cover" });
+        throw Error("Provider connection lost");
+      }
     } else if (prompt.endsWith("Check the search tests") || prompt.endsWith("Stop here")) {
       if (prompt.endsWith("Check the search tests")) emit({ type: "status", value: "reasoning" });
       emit({
@@ -152,6 +169,15 @@ try {
   async function checkTranscript() {
     // Include collapsed work contents, which innerText would omit.
     assert.doesNotMatch((await chat.locator(".chat-log").textContent()) ?? "", /\bThought\b|SENTINEL/);
+  }
+  async function checkStopped() {
+    const error = chat.locator(".chat-error").getByText("Stopped", { exact: true });
+    await error.waitFor();
+    await error.scrollIntoViewIfNeeded();
+    const stopped = chat.locator(".chat-agent").filter({ hasText: "Checking the search tests." }).last();
+    await stopped.locator(".chat-step > summary").filter({ hasText: "Interrupted" }).waitFor();
+    assert.equal(await stopped.locator(".chat-work,.spin").count(), 0);
+    assert.equal(await timer.count(), 0);
   }
   async function withholdSnapshotsAfterDraft(draft: string) {
     const saved = page.waitForResponse(
@@ -306,13 +332,21 @@ try {
   await title("Move up").click();
   assert.equal(await page.locator(".chat-queue .clip").first().innerText(), "Earlier follow-up");
   await title("Remove follow-up").first().click();
+  await running.locator(".chat-step .spin").waitFor();
+  await running.scrollIntoViewIfNeeded();
+  await capture("stop-running");
   await title("Stop agent").click();
   await txt("Stopped").waitFor();
   await txt("Resume").waitFor();
+  await checkStopped();
+  await capture("stopped");
   assert.equal(calls.length, 4);
   await page.waitForTimeout(300);
   await page.reload();
   await txt("Resume").waitFor();
+  await checkStopped();
+  await capture("stopped-reload");
+  assert.equal(await command.locator(".chat-work > summary").count(), 1);
   assert.equal(await command.locator(".chat-step").count(), 1);
   await checkTranscript();
   assert.equal(calls.length, 4);
@@ -565,6 +599,42 @@ try {
   assert.equal(await chat.locator(".chat-work").count(), 1);
   assert.equal(calls.length, codexCalls + 2);
   await capture("empty");
+
+  // Force journal recovery of a tool-only turn, a failed partial answer and a stopped command.
+  await page.keyboard.press("Control+n");
+  await withholdSnapshotsAfterDraft(toolsOnly);
+  const toolReply = chat.locator(".chat-agent").first();
+  const partial = chat.locator(".chat-agent").filter({ hasText: "The search tests cover" });
+  async function checkUnfolded() {
+    await toolReply.locator(".chat-step > summary").waitFor();
+    assert.equal(await toolReply.locator(".answer,.chat-work").count(), 0);
+    await partial.locator(".chat-step > summary").waitFor();
+    await chat.locator(".chat-error").getByText("Provider connection lost").waitFor();
+    assert.equal(await partial.locator(".chat-work").count(), 0);
+  }
+  await input.press("Enter");
+  await toolReply.locator(".chat-meta").waitFor();
+  await toolReply.locator(".chat-step > summary").click();
+  await toolReply.getByText(/8 passed, 0 failed/).waitFor();
+  await toolReply.locator(".chat-step > summary").click();
+  await input.fill(failAfterText);
+  await input.press("Enter");
+  await checkUnfolded();
+  await capture("unfolded");
+  await input.fill("Stop here");
+  await input.press("Enter");
+  await running.locator(".chat-step .spin").waitFor();
+  await running.locator(".answer").waitFor();
+  await title("Stop agent").click();
+  await checkStopped();
+  const beforeRestart = calls.length;
+  await restart();
+  await checkUnfolded();
+  await checkStopped();
+  assert.equal(await chat.locator(".chat-work").count(), 0);
+  assert.equal(calls.length, beforeRestart);
+  await page.setViewportSize({ width: 1550, height: 940 });
+  await capture("unfolded-replay");
   await page.setViewportSize({ width: 540, height: 650 });
   assert(await chat.evaluate((n) => n.scrollWidth === n.clientWidth));
   assert.deepEqual(errors, []);

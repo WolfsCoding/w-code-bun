@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import type { Message, Thread } from "../../../packages/protocol";
 import type { ToolStep } from "../../../packages/agents";
-import { isPreparation, liveDuration, stepDetails, workDuration } from "./work";
+import { canFoldWork, isPreparation, liveDuration, stepDetails, workDuration } from "./work";
 
 function Copy({ text, title = "Copy message" }: { text: string; title?: string }) {
   const [state, set] = useState("");
@@ -143,7 +143,7 @@ function Step({ step, live }: { step: ToolStep; live: boolean }) {
   );
 }
 
-function Work({ message, live }: { message: Message; live: boolean }) {
+function Work({ message, live, failed }: { message: Message; live: boolean; failed: boolean }) {
   // Provider markers belong to turn history. Only real steps create transcript work.
   const { steps } = message;
   const list = steps?.length ? (
@@ -162,7 +162,7 @@ function Work({ message, live }: { message: Message; live: boolean }) {
         {list}
       </>
     );
-  if (!list) return null;
+  if (!list || !canFoldWork(message, failed)) return list;
   const duration = workDuration(message);
   return (
     <details className="chat-work">
@@ -178,12 +178,14 @@ const Row = memo(function Row({
   m,
   index,
   busy,
+  failed,
   actions,
   reuse,
 }: {
   m: Message;
   index: number;
   busy?: string;
+  failed: boolean;
   actions: Actions;
   reuse: (text: string, before?: number) => void;
 }) {
@@ -209,7 +211,7 @@ const Row = memo(function Row({
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (
     <article className={user ? "chat-user" : "chat-agent"}>
-      {!user && <Work message={m} live={!!busy} />}
+      {!user && <Work message={m} live={!!busy} failed={failed} />}
       {user ? (
         <div className="chat-bubble">
           {m.plan && <small>Plan</small>}
@@ -347,6 +349,10 @@ export function Timeline({
   const [away, setAway] = useState(!atEnd);
   const [count, show] = useState(atEnd ? 80 : Infinity);
   const start = Math.max(0, thread.messages.length - count);
+  const visible = thread.messages.slice(start);
+  const failedTurns = new Set(
+    visible.filter((m) => m.role === "error" && m.turnId).map((m) => m.turnId),
+  );
   function bottom() {
     const el = log.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -393,12 +399,13 @@ export function Timeline({
             Load earlier messages
           </button>
         )}
-        {thread.messages.slice(start).map((m, i) => (
+        {visible.map((m, i) => (
           <Row
             key={start + i}
             m={m}
             index={start + i}
             busy={start + i === thread.messages.length - 1 ? busy : undefined}
+            failed={m.turnId ? failedTurns.has(m.turnId) : visible[i + 1]?.role === "error"}
             actions={actions}
             reuse={reuse}
           />

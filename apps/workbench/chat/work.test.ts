@@ -1,5 +1,17 @@
 import { expect, test } from "bun:test";
-import { completedText, liveDuration, stepDetails, workDuration } from "./work";
+import { canFoldWork, completedText, liveDuration, stepDetails, workDuration } from "./work";
+
+test("only uninterrupted work with a finished answer can fold", () => {
+  const step = { id: "run", name: "Command", status: "completed" } as const;
+  const answer = { role: "assistant" as const, text: "Done", finishedAt: 123, steps: [step] };
+  expect(canFoldWork(answer, false)).toBe(true);
+  expect(canFoldWork(answer, true)).toBe(false);
+  expect(canFoldWork({ ...answer, finishedAt: undefined }, false)).toBe(false);
+  expect(canFoldWork({ ...answer, text: "  " }, false)).toBe(false);
+  for (const status of ["running", "interrupted"] as const) {
+    expect(canFoldWork({ ...answer, steps: [{ ...step, status }] }, false)).toBe(false);
+  }
+});
 
 test("successful workspace checks stay compact without hiding failures or extra output", () => {
   const preparation = {
