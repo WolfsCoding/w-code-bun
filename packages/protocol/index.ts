@@ -1,8 +1,10 @@
 import type { Access, Provider, AgentEvent } from "../agents";
 import type { SearchOptions, SearchResults } from "./search";
+import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 export type { Access, Provider, AgentEvent };
 export type Message = { role: "user" | "assistant" | "error"; text: string; turnId?: string };
 export type Thread = {
+  issues?: IssueLink[];
   id: string;
   title: string;
   provider: Provider;
@@ -21,6 +23,7 @@ export type Thread = {
 };
 export type Theme = "dark" | "light" | "midnight";
 export type State = {
+  issuePreferences?: IssuePreferences;
   local?: import("../extensions").LocalExtension[];
   recovery?: Record<string, { text: string; saved: string; version: string }>;
   threads: Thread[];
@@ -108,7 +111,7 @@ export type TurnChange = {
   after: string | null;
   version: string | null;
 };
-export type Methods = {
+export type Methods = IssueMethods & {
   turns: (thread: string) => TurnSummary[];
   turnEvents: (thread: string, turn: string, afterSequence?: number) => TurnEvent[];
   turnChanges: (thread: string, turn: string) => TurnChange[];
