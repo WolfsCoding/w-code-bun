@@ -381,6 +381,8 @@
   --patch-remove: #331f1f;
   --patch-add-word: #2e5030;
   --patch-del-word: #6d3734;
+  --patch-add-mark: rgb(87 171 90 / 30%);
+  --patch-del-mark: rgb(244 112 103 / 30%);
   --patch-add-whole: #2c4e2f;
   --patch-del-whole: #6b3532;
   --patch-diagonal: #cccccc33;
@@ -404,6 +406,8 @@
   --patch-remove: #ffebeb;
   --patch-add-word: #c1e7b5;
   --patch-del-word: #ffc9c9;
+  --patch-add-mark: transparent;
+  --patch-del-mark: transparent;
   --patch-add-whole: var(--patch-add-word);
   --patch-del-whole: var(--patch-del-word);
   --patch-diagonal: #22222233;
@@ -680,11 +684,14 @@
   position: absolute;
   inset: 0 auto 0 0;
   width: 3px;
+  /* W Code draws the marker as a border in the word tint over the word fill. */
   background: var(--patch-add-word);
+  box-shadow: inset 0 0 0 3px var(--patch-add-mark);
 }
 .patch-line[data-sign="-"] [data-inline="empty"]::before {
   left: -1px;
   background: var(--patch-del-word);
+  box-shadow: inset 0 0 0 3px var(--patch-del-mark);
 }
 .patch-code .patch-line[data-selected="true"] .patch-text {
   --patch-selection-tint: color-mix(in srgb, var(--blue) 16%, transparent);
