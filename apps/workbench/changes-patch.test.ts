@@ -129,3 +129,19 @@ test("an insertion between hidden lines becomes a whole-line change", () => {
   const pure = parsePatch("@@ -1 +1,2 @@\n one\n+two\n", false).rows;
   expect(whitespacePreview(pure, false, false)).toBeUndefined();
 });
+
+test("a hunk that hides nothing keeps its Git rows and its hunk control, a hunk that hides an edit is named", () => {
+  const patch =
+    "@@ -1,3 +1,3 @@\n one\n-  two\n+\ttwo\n three\n@@ -20,3 +20,3 @@\n keep\n-old\n+new\n last\n";
+  for (const split of [false, true]) {
+    const { rows } = parsePatch(patch, split);
+    const view = whitespacePreview(rows, split, false)!;
+    expect([...view.hunks]).toEqual([0]);
+    const real = rows.filter((row) => (row.left?.change ?? row.right?.change)?.hunk === 1);
+    expect(view.rows.slice(-real.length - 1, -1)).toEqual(real);
+    expect(view.rows.filter((row) => row.left?.change || row.right?.change)).toEqual(real);
+    // The hidden pair keeps the place of its hunk control without a Git ordinal.
+    const hidden = view.rows.find((row) => row.left?.text.trim() === "two")!;
+    expect([hidden.left?.change, hidden.left?.sign]).toEqual([undefined, " "]);
+  }
+});

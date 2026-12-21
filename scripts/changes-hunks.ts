@@ -1095,8 +1095,9 @@ try {
   await choose("Changes", otherFile);
   await checkMetadata(false, "Tab Size: 4", "CRLF");
   await capture("metadata-working");
-  // W Code hides trim whitespace and line endings. Partial staging exists
-  // only on the raw Git patch, so it can never include a hidden edit.
+  // W Code hides trim whitespace and line endings. A hidden edit has no
+  // checkbox, and a hunk that hides one has no hunk button outside the raw
+  // Git patch, so no action can include an edit that is not shown.
   const texts = () =>
     preview
       .locator(".patch-line")
@@ -1113,8 +1114,11 @@ try {
   const showAll = preview.getByRole("button", { name: "Show Whitespace Differences", exact: true });
   const showRaw = preview.getByRole("button", { name: "Show Raw Changes", exact: true });
   const hideRaw = preview.getByRole("button", { name: "Hide Raw Changes", exact: true });
+  const hiddenHunk = preview.getByRole("button", { name: "Hidden changes in this hunk", exact: true });
   const plain = [" if (ok) {", " \trun();", " }", "  "];
   assert.deepEqual(await texts(), plain);
+  assert.equal(await preview.locator(".patch-added").innerText(), "+0");
+  assert.match((await hiddenHunk.getAttribute("title"))!, /^Whitespace changes in this hunk are hidden/);
   assert.equal(await footerPosition(), "1:1");
   assert.equal(await whitespace.getAttribute("aria-pressed"), "false");
   assert.deepEqual([await stage.count(), await boxes.count()], [0, 0]);
@@ -1124,41 +1128,75 @@ try {
   assert.deepEqual(await texts(), [" if (ok) {", "-  run();", "+\trun();", " }", "  "]);
   assert.equal(await whitespace.getAttribute("aria-pressed"), "true");
   assert(await preview.locator(".patch-code").evaluate((el) => document.activeElement === el));
-  assert.deepEqual([await stage.count(), await boxes.count()], [0, 0]);
+  // The two shown lines are Git lines. The line-ending pairs around them stay hidden.
+  assert.deepEqual([await stage.count(), await boxes.count(), await hiddenHunk.count()], [0, 2, 1]);
+  assert.match(
+    (await hiddenHunk.getAttribute("title"))!,
+    /^Line ending changes in this hunk are hidden/,
+  );
+  await whitespace.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
   await capture("whitespace-shown");
-  await showRaw.click();
-  await stage.waitFor();
-  assert.deepEqual(await texts(), [
-    "-if (ok) {",
-    "-  run();",
-    "-}",
-    "+if (ok) {",
-    "+\trun();",
-    "+}",
-    "  ",
-  ]);
-  assert.equal(await boxes.count(), 6);
-  assert(await whitespace.isDisabled());
-  await capture("whitespace-raw");
+  // Stage the two shown lines without leaving this view.
   await preview.getByLabel("Select removed line 2", { exact: true }).check();
   await preview.getByLabel("Select added line 2", { exact: true }).check();
   await preview.getByRole("button", { name: "Stage Selected Lines" }).click();
   await preview.getByLabel("Select removed line 2", { exact: true }).waitFor({ state: "detached" });
-  // The comparison stays on the Git patch through the refresh.
-  await hideRaw.waitFor();
-  assert.deepEqual(await texts(), ["-if (ok) {", "+if (ok) {", " \trun();", "-}", "+}", "  "]);
   assert.equal(git("show", ":" + otherFile), "if (ok) {\n\trun();\r\n}\n");
   const action = requests.at(-1)!;
   assert.equal(requests.length, sent + 1);
   assert.deepEqual([action.kind, action.lines], ["stageLines", [1, 4]]);
+  // Only line endings differ now. They stay hidden with the toggle on.
+  await hiddenHunk.waitFor();
+  assert.deepEqual(await texts(), plain);
+  assert.deepEqual([await stage.count(), await boxes.count(), await showAll.count()], [0, 0, 0]);
+  await showRaw.click();
+  await stage.waitFor();
+  assert.deepEqual(await texts(), ["-if (ok) {", "+if (ok) {", " \trun();", "-}", "+}", "  "]);
+  assert.equal(await boxes.count(), 4);
+  assert(await whitespace.isDisabled());
+  await capture("whitespace-raw");
   await hideRaw.click();
   await showRaw.waitFor();
   assert.deepEqual(await texts(), plain);
-  assert.deepEqual([await stage.count(), await boxes.count(), await showAll.count()], [0, 0, 0]);
   await whitespace.click();
   assert.equal(await whitespace.getAttribute("aria-pressed"), "false");
   assert.equal(await otherDisk.text(), "if (ok) {\r\n\trun();\r\n}\r\n");
   assert.equal(requests.length, sent + 1);
+  // One hunk only reindents a line, another is a real edit. The real hunk
+  // keeps its controls. The other says why it has none.
+  const lines = Array.from({ length: 14 }, (_, i) => "line" + (i + 1) + "();");
+  const version = (indent: string, last: string) =>
+    lines.map((line, i) => (i === 1 ? indent + line : i === 12 ? last : line)).join("\n") + "\n";
+  await Bun.write(otherDisk, version("  ", "line13();"));
+  git("add", otherFile);
+  await Bun.write(otherDisk, version("\t", "changed();"));
+  await refresh();
+  await preview.getByLabel("Select added line 13", { exact: true }).waitFor();
+  assert.deepEqual([await stage.count(), await boxes.count(), await hiddenHunk.count()], [1, 2, 1]);
+  assert.deepEqual(
+    (await texts()).filter((line) => !line.startsWith(" ")),
+    ["-line13();", "+changed();"],
+  );
+  await capture("whitespace-mixed");
+  await hiddenHunk.click();
+  await hideRaw.waitFor();
+  assert.deepEqual([await stage.count(), await boxes.count()], [2, 4]);
+  assert(await whitespace.isDisabled());
+  // Staging the reindent from the raw patch leaves nothing hidden. The
+  // whitespace toggle must work again without opening another file.
+  await stage.first().click();
+  await preview.getByLabel("Select added line 2", { exact: true }).waitFor({ state: "detached" });
+  await preview.getByLabel("Select added line 13", { exact: true }).waitFor();
+  assert.equal(git("show", ":" + otherFile), version("\t", "line13();"));
+  assert.deepEqual([await stage.count(), await boxes.count()], [1, 2]);
+  assert.deepEqual([await showRaw.count(), await hideRaw.count(), await hiddenHunk.count()], [0, 0, 0]);
+  assert(await whitespace.isEnabled());
+  await whitespace.click();
+  assert.equal(await whitespace.getAttribute("aria-pressed"), "true");
+  await whitespace.click();
+  assert.equal(await whitespace.getAttribute("aria-pressed"), "false");
+  assert.equal(await otherDisk.text(), version("\t", "changed();"));
+  assert.equal(requests.length, sent + 2);
   await closeDiff();
   assert.equal(index(), first);
   assert.equal(await disk.text(), external);

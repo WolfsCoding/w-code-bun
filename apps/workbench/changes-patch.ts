@@ -113,14 +113,16 @@ export function parsePatch(patch: string, split: boolean) {
 
 // W Code's diff editor aligns lines by their trimmed text and never sees a
 // line ending. Realign each replaced run of a full-context patch that way.
-// A hidden pair becomes context without a Git ordinal, so no action reaches
-// it. The caller keeps the unprojected rows available for staging.
+// A hidden pair becomes context without a Git ordinal, so no line action
+// reaches it. `hunks` names the Git hunks that hide an edit: staging one of
+// those whole would stage what is not shown. A run that hides nothing keeps
+// its Git rows.
 export function whitespacePreview(rows: Row[], split: boolean, show: boolean) {
   const result: Row[] = [];
   const edit = (row: Row) => row.left?.change || row.right?.change;
   const key = (lines: Line[]) => lines.map((line) => line.text.trim() + "\n").join("");
-  let hidden = false,
-    whitespace = false;
+  const hunks = new Set<number>();
+  let whitespace = false;
   for (let i = 0; i < rows.length;) {
     const start = i;
     const before: Line[] = [],
@@ -138,6 +140,8 @@ export function whitespacePreview(rows: Row[], split: boolean, show: boolean) {
     }
     const changes = lineChanges(key(before), key(after));
     if (!changes) return;
+    const at = result.length;
+    let hidden = false;
     const removed: Line[] = [],
       added: Line[] = [];
     function flush() {
@@ -167,6 +171,7 @@ export function whitespacePreview(rows: Row[], split: boolean, show: boolean) {
         }
         flush();
         hidden = true;
+        for (const line of [left, right]) if (line.change) hunks.add(line.change.hunk);
         whitespace ||= left.text !== right.text;
         const context = { sign: " ", old: left.old, next: right.next };
         result.push({
@@ -176,6 +181,10 @@ export function whitespacePreview(rows: Row[], split: boolean, show: boolean) {
       });
     }
     flush();
+    const git = rows.slice(start, i);
+    const index = git.find((row) => row.hunkIndex !== undefined)?.hunkIndex;
+    if (!hidden) result.splice(at, Infinity, ...git);
+    else if (index !== undefined) result[at] = { ...result[at], hunkIndex: index };
   }
-  if (hidden) return { rows: result, whitespace, plain: !result.some(edit) };
+  if (hunks.size) return { rows: result, whitespace, plain: !result.some(edit), hunks };
 }

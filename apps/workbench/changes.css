@@ -291,6 +291,9 @@
 .workbench .patch-file-title .patch-whitespace:hover {
   background: var(--button-hover);
 }
+.patch-code .patch-hidden {
+  color: var(--muted);
+}
 .patch-file-title .patch-raw {
   margin-left: auto;
   font-size: 12px;

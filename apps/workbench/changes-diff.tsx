@@ -74,8 +74,8 @@ type Selection = { anchor: ChangePosition; hunks: Map<number, Set<number>>; coun
 type ScrollPosition = { top: number; line?: number; offset: number };
 type ViewMode = "auto" | "stacked" | "split";
 // W Code hides leading and trailing whitespace differences by default. The
-// raw rows are the Git patch, the only view that offers partial staging
-// while the other one hides an edit.
+// raw rows are the Git patch, the only view that stages a whole hunk while
+// the other one hides an edit in it.
 type Whitespace = {
   show: boolean;
   raw: boolean;
@@ -343,22 +343,27 @@ function FilePatch({
     };
   }, [path, scope, from, unavailable, showContext, single, deleted, onMetadataChange]);
   const parts = useMemo(() => textHunks(entry, patch), [entry, patch]);
-  const show = !!whitespace?.show,
-    raw = !!whitespace?.raw;
-  const { rows, added, removed, metadata, expanded, trimmed } = useMemo(() => {
+  const show = !!whitespace?.show;
+  const { rows, added, removed, metadata, expanded, trimmed, raw } = useMemo(() => {
     const parsed = parsePatch(patch, split);
     const full = parts && context !== undefined ? withContext(parsed.rows, context, split) : undefined;
     const trimmed = full && whitespacePreview(full, split, show);
+    // The raw patch is only a choice while something is hidden.
+    const raw = !!trimmed && !!whitespace?.raw;
+    const rows = (raw ? undefined : trimmed?.rows) ?? full ?? parsed.rows;
+    const count = (sign: string) =>
+      rows.filter((row) => row.left?.sign === sign || row.right?.sign === sign).length;
     return {
       ...parsed,
-      rows: (raw ? undefined : trimmed?.rows) ?? full ?? parsed.rows,
+      ...(trimmed && !raw ? { added: count("+"), removed: count("-") } : undefined),
+      rows,
       expanded: !!full,
       trimmed,
+      raw,
     };
-  }, [patch, split, context, !!parts, show, raw]);
-  // Hidden edits have no row to select. Offer no partial action without them.
+  }, [patch, split, context, !!parts, show, whitespace?.raw]);
   const projected = !!trimmed && !raw;
-  const selection = projected ? undefined : selected;
+  const selection = selected;
   const visible = useMemo(() => rows.slice(0, limit), [rows, limit]);
   const digits = useMemo(
     () => gutterDigits(rows, split, added, removed, fileLines),
@@ -425,11 +430,28 @@ function FilePatch({
     select(count ? { anchor: point, hunks, count } : undefined);
   }
   const control = useMemo(
-    () => (apply && parts && !projected ? { selection, disabled, toggle } : undefined),
-    [!!apply, parts, projected, selection, disabled, rows],
+    () => (apply && parts ? { selection, disabled, toggle } : undefined),
+    [!!apply, parts, selection, disabled, rows],
   );
   function hunkButton(index?: number) {
-    if (!apply || !parts || projected || index === undefined || !parts.hunks[index]) return;
+    if (!apply || !parts || index === undefined || !parts.hunks[index]) return;
+    // Staging this hunk whole would stage an edit the view hides.
+    if (projected && trimmed.hunks.has(index))
+      return (
+        <button
+          className="patch-hidden"
+          aria-label="Hidden changes in this hunk"
+          title={
+            (trimmed.whitespace ? "Whitespace" : "Line ending") +
+            " changes in this hunk are hidden. Show the raw Git patch to " +
+            (staged ? "unstage" : "stage") +
+            " the hunk."
+          }
+          onClick={() => whitespace?.setRaw(true)}
+        >
+          <Pilcrow />
+        </button>
+      );
     return (
       <button
         aria-label={action}
