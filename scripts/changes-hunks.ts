@@ -56,7 +56,7 @@ try {
         viewport: [innerWidth, innerHeight],
         editor: [
           el.getBoundingClientRect().x,
-          code.getBoundingClientRect().y,
+          el.getBoundingClientRect().y,
           el.clientWidth,
           el.clientHeight,
         ],
@@ -448,6 +448,22 @@ try {
   // Headless Chromium overlays scrollbars. Reserve the width that WebView2
   // takes from the scroll container when the same diff overflows vertically.
   const scroller = preview.locator(":scope > .scroll");
+  const assertReveal = async (line: number, scroll: number, y: number) => {
+    const active = scroller.locator("[data-first-edit] .patch-line:last-child");
+    await active.waitFor();
+    const geometry = await active.evaluate((node) => {
+      const viewport = node.closest(".scroll")!;
+      return {
+        line: Number(
+          node.querySelector(".patch-sign")!.previousElementSibling!.getAttribute("data-number"),
+        ),
+        scroll: viewport.scrollTop,
+        y: node.getBoundingClientRect().top - viewport.getBoundingClientRect().top,
+      };
+    });
+    console.log(JSON.stringify({ reveal: geometry }));
+    assert.deepEqual(geometry, { line, scroll, y });
+  };
   const cellWidth = () => addedLines.first().evaluate((node) => node.getBoundingClientRect().width);
   const beforeGutter = await cellWidth();
   await scroller.evaluate((node) => (node.style.paddingRight = "10px"));
@@ -463,6 +479,10 @@ try {
   await chooseMode("Split");
   await assertSigns("+", 17);
   await capture("wrap-insert-split");
+  await closeDiff();
+  await choose("Changes");
+  await assertReveal(13, 77, 193);
+  await capture("wrap-insert-split-reopen");
   // Reverse the samples in the disposable index to exercise wrapped deletions.
   await chooseMode("Stacked");
   await closeDiff();
@@ -475,9 +495,12 @@ try {
     .first()
     .waitFor({ state: "attached" });
   await assertSigns("−", 9);
+  await assertReveal(13, 32, 346);
   await capture("wrap-delete");
   await chooseMode("Split");
   await assertSigns("−", 4);
+  await assertReveal(13, 50, 274);
+  await capture("wrap-delete-switch");
   await closeDiff();
   await choose("Changes");
   await preview
@@ -485,7 +508,28 @@ try {
     .first()
     .waitFor({ state: "attached" });
   await assertSigns("−", 19);
+  await assertReveal(13, 266, 346);
   await capture("wrap-delete-split-reopen");
+  // A real wheel scroll must survive selection, clearing and a refresh of
+  // the same diff. Only a new opening should center the first range again.
+  await page.mouse.move(825, 400);
+  await page.mouse.wheel(0, 50);
+  await page.waitForFunction(
+    () => document.querySelector(".changes-preview > .scroll")?.scrollTop === 316,
+  );
+  await assertReveal(13, 316, 296);
+  await capture("wrap-delete-manual");
+  const manual = preview.getByRole("checkbox", { name: "Select removed line 16", exact: true });
+  await manual.check();
+  assert(await manual.isChecked());
+  await assertReveal(13, 316, 296);
+  await preview.getByTitle("Clear selection").click();
+  await assertReveal(13, 316, 296);
+  await refresh();
+  await assertReveal(13, 316, 296);
+  await closeDiff();
+  await choose("Changes");
+  await assertReveal(13, 266, 346);
   await chooseMode("Stacked");
   await closeDiff();
   git("add", file);
@@ -515,6 +559,7 @@ try {
     ["if (!term) {", "    return projects.slice(0, limit);", "  }", ""],
   );
   assert.deepEqual(await addedLines.allTextContents(), ["  // Match names and tags.", " "]);
+  await assertReveal(14, 0, 306);
   await capture("whole-lines");
   await closeDiff();
   await choose("Changes");
@@ -522,11 +567,20 @@ try {
   await capture("whole-lines-stacked-reopen");
   await preview.getByTitle("Split diff view").click();
   assert.deepEqual(await fills(), [...Array(4).fill("rgb(107, 53, 50)"), wholeAdded, wholeAdded]);
+  await assertReveal(14, 0, 360);
   await capture("whole-lines-split");
   await closeDiff();
   await choose("Changes");
   await preview.locator(".patch-code.split").getByText("// Match names and tags.").waitFor();
+  await assertReveal(14, 50, 346);
   await capture("whole-lines-split-reopen");
+  await page.setViewportSize({ width: 1550, height: 724 });
+  await assertReveal(14, 50, 346);
+  await closeDiff();
+  await choose("Changes");
+  await assertReveal(14, 100, 296);
+  await capture("whole-lines-short-reopen");
+  await page.setViewportSize({ width: 1550, height: 824 });
   await preview.getByTitle("Stacked diff view").click();
   assert.equal(await disk.text(), oneSided);
   assert.equal(index(), original);

@@ -1,10 +1,12 @@
 import {
+  createRef,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
   type CSSProperties,
 } from "react";
 import {
@@ -23,7 +25,13 @@ import type { GitEntry, GitScope, Repo } from "../../packages/protocol";
 import { hunkId, textHunks } from "../../packages/workspace/git-hunks";
 import { call } from "./api";
 import { patchCode, withContext, type Run } from "./changes-code";
-import { automaticLayout, observeDiffWidth, type AutomaticLayout } from "./changes-layout";
+import {
+  automaticLayout,
+  firstChangeRange,
+  observeDiffWidth,
+  revealOffset,
+  type AutomaticLayout,
+} from "./changes-layout";
 import { parsePatch, rangeChanges, type ChangePosition, type Line } from "./changes-patch";
 import { wrapLine } from "./changes-wrap";
 
@@ -42,6 +50,7 @@ type HunkControl = {
   ) => void;
 };
 type Selection = { anchor: ChangePosition; hunks: Map<number, Set<number>>; count: number };
+type ScrollPosition = { patch: string; top: number; line?: number; offset: number };
 type ViewMode = "auto" | "stacked" | "split";
 const modeKey = "wc.changes.diffLayout";
 function savedMode(): ViewMode {
@@ -169,6 +178,7 @@ function FilePatch({
   pending,
   apply,
   toolbar,
+  position,
 }: Pick<Props, "open" | "dirty"> &
   HunkControl & {
     entry: GitEntry;
@@ -177,6 +187,7 @@ function FilePatch({
     wrapOriginal: boolean;
     wrapModified: boolean;
     toolbar?: ReactNode;
+    position?: RefObject<ScrollPosition | null>;
   }) {
   const [collapsed, collapse] = useState(false);
   const [patch, setPatch] = useState("");
@@ -220,11 +231,10 @@ function FilePatch({
     };
   }, [path, scope, from, unavailable, showContext]);
   const parts = useMemo(() => textHunks(entry, patch), [entry, patch]);
-  const { rows, added, removed, metadata } = useMemo(() => {
+  const { rows, added, removed, metadata, expanded } = useMemo(() => {
     const parsed = parsePatch(patch, split);
-    if (parts && context !== undefined)
-      parsed.rows = withContext(parsed.rows, context, split) ?? parsed.rows;
-    return parsed;
+    const full = parts && context !== undefined ? withContext(parsed.rows, context, split) : undefined;
+    return { ...parsed, rows: full ?? parsed.rows, expanded: !!full };
   }, [patch, split, context, !!parts]);
   const visible = useMemo(() => rows.slice(0, limit), [rows, limit]);
   const digits = useMemo(
@@ -246,8 +256,8 @@ function FilePatch({
     const measure = () => {
       const ch = unit.getBoundingClientRect().width;
       if (!ch) return;
-      const counts = cells.map((cell) => {
-        if (!cell || cell.classList.contains("pan")) return 0;
+      const counts = cells.map((cell, index) => {
+        if (!cell || (!split && index === 1) || cell.classList.contains("pan")) return 0;
         const width =
           cell.getBoundingClientRect().width - parseFloat(getComputedStyle(cell).paddingRight);
         return Math.max(1, Math.floor(width / ch));
@@ -311,13 +321,41 @@ function FilePatch({
     );
   }
   const first = rows.find((row) => row.left?.sign === "+" || row.right?.sign === "+");
-  // A leading deletion places the caret on the next surviving line, not on
-  // an unrelated addition farther down the file.
-  const start = rows.findIndex((row) => row.left?.change || row.right?.change);
-  const firstEdit =
-    start < 0
-      ? -1
-      : rows.findIndex((row, i) => i >= start && (split ? row.right : row.left)?.next !== undefined);
+  const range = useMemo(() => firstChangeRange(rows, split), [rows, split]);
+  // Wait for the wrapping pass before measuring. A layout switch or a
+  // selection rerender must not navigate away from the user's scroll position.
+  const measured = split
+    ? (!wrapOriginal || !!columns[0]) && (!wrapModified || !!columns[1])
+    : !!columns[0] && !columns[1];
+  useLayoutEffect(() => {
+    if (!expanded || !position || !range || !measured || !code.current) return;
+    const scroller = root.current!.parentElement!;
+    const lines = code.current.querySelectorAll<HTMLElement>(".patch-row");
+    const active = lines[range.active];
+    if (!active) return;
+    const origin = scroller.getBoundingClientRect().top - scroller.scrollTop;
+    const y = (line: HTMLElement) => line.getBoundingClientRect().top - origin;
+    const last = lines[range.end] ?? lines[lines.length - 1];
+    const lineHeight = parseFloat(getComputedStyle(code.current).lineHeight);
+    // Keep the first visible modified line in place across reflow. Inside
+    // a deleted block there is no modified line, so retain the pixel offset.
+    const anchors = visible.map((row, i) => ({
+      line: (split ? row.right : row.left)?.next,
+      top: y(lines[i]),
+    }));
+    const saved = position.current;
+    if (saved && saved.patch === patch) {
+      const anchor = saved.line && anchors.find((a) => a.line === saved.line);
+      scroller.scrollTop = anchor ? anchor.top + saved.offset : saved.top;
+    } else {
+      scroller.scrollTop = revealOffset(y(active), y(last), lineHeight, scroller.clientHeight);
+    }
+    return () => {
+      const top = scroller.scrollTop;
+      const anchor = anchors.findLast((a) => a.top <= top);
+      position.current = { patch, top, line: anchor?.line, offset: top - (anchor?.top ?? 0) };
+    };
+  }, [expanded, position, range, measured, collapsed, visible, split, patch, columns]);
   return (
     <article ref={root} className={"patch-file" + (single ? " patch-single" : "")}>
       <div className="row patch-file-title">
@@ -370,6 +408,7 @@ function FilePatch({
               }
               tabIndex={split ? 0 : undefined}
               className={split ? "patch-code split" : "patch-code"}
+              data-expanded={expanded || undefined}
             >
               <span className="patch-unit" aria-hidden />
               {visible.map(({ left, right, hunk, hunkIndex }, i) =>
@@ -383,7 +422,7 @@ function FilePatch({
                     className="patch-row"
                     key={i}
                     tabIndex={split ? undefined : -1}
-                    data-first-edit={firstEdit === i || undefined}
+                    data-first-edit={range?.active === i || undefined}
                   >
                     <Cell
                       line={left}
@@ -449,6 +488,9 @@ export function ChangesDiff({ review, repo, revision, open, dirty, close }: Prop
   }
   const [pending, setPending] = useState(false);
   const { scope, path } = review;
+  // A refresh replaces FilePatch, but closing or changing the comparison
+  // starts a new view with its own initial navigation.
+  const position = useMemo(() => (path ? createRef<ScrollPosition>() : undefined), [path, scope]);
   const checkout = repo.checkout;
   const apply: NonNullable<HunkControl["apply"]> = async (path, patch, target) => {
     if (pending || dirty(path) || !checkout || checkout.readOnly) return;
@@ -547,7 +589,7 @@ export function ChangesDiff({ review, repo, revision, open, dirty, close }: Prop
         {files.map((entry) => (
           <FilePatch
             key={JSON.stringify([revision, repo.checkout?.revision, entry.path])}
-            {...{ entry, scope, split, wrapOriginal, wrapModified, open, dirty, pending }}
+            {...{ entry, scope, split, wrapOriginal, wrapModified, open, dirty, pending, position }}
             toolbar={path ? toolbar : undefined}
             apply={checkout?.readOnly ? undefined : apply}
           />

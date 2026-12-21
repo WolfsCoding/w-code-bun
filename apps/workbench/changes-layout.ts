@@ -1,3 +1,5 @@
+import type { Row } from "./changes-patch";
+
 // W Code groups window resize events within 200ms. A held sash stays in the
 // same gesture even when the pointer pauses longer than that.
 export function observeDiffWidth(
@@ -71,4 +73,24 @@ export function automaticLayout(
   // choosing Auto again or returning to a narrow width clears it.
   if (previous === "temporary" || (smoothStart !== undefined && smoothStart <= 900)) return "temporary";
   return "wide";
+}
+// The modified range starts at the first replacement/addition, or the
+// surviving line after a deletion. Its end is column one of the next line.
+export function firstChangeRange(rows: Row[], split: boolean) {
+  const start = rows.findIndex((row) => row.left?.change || row.right?.change);
+  if (start < 0) return;
+  for (let i = start; i < rows.length; i++) {
+    const line = split ? rows[i].right : rows[i].left;
+    if (rows[i].hunk) return;
+    if (line?.next === undefined) continue;
+    let end = i;
+    while (end < rows.length && (rows[end].left?.change || rows[end].right?.change)) end++;
+    return { active: i, end };
+  }
+}
+
+export function revealOffset(firstTop: number, endTop: number, lineHeight: number, height: number) {
+  const bottom = endTop + lineHeight;
+  if (bottom - firstTop > height) return firstTop;
+  return Math.max(0, Math.floor((firstTop + bottom - height) / 2));
 }

@@ -214,7 +214,7 @@
   visibility: hidden;
 }
 .changes-preview {
-  container-type: inline-size;
+  container-type: size;
   display: flex;
   flex-direction: column;
   position: absolute;
@@ -250,6 +250,18 @@
   display: flex;
   flex-direction: column;
   min-height: 100%;
+  overflow-anchor: none;
+}
+/* Leave room to center a final change even in a short document. */
+.patch-single .patch-code[data-expanded] {
+  margin-bottom: 50cqh;
+}
+/* The extra scroll space can make even a short preview scrollable. Keep
+   the gutter reserved while the pointer and keyboard focus are elsewhere. */
+@media (hover: hover) and (forced-colors: none) {
+  .changes-preview > .scroll:has(.patch-code[data-expanded]):not(:hover, :has(:focus-visible)) {
+    scrollbar-color: transparent transparent;
+  }
 }
 .patch-single .patch-file-title {
   order: 1;
