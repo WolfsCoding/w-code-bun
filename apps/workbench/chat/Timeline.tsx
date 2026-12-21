@@ -2,6 +2,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } fr
 import Markdown from "react-markdown";
 import {
   ArrowDown,
+  Brain,
   Check,
   ChevronRight,
   Clipboard,
@@ -14,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import type { Message, Thread } from "../../../packages/protocol";
-import { workDuration } from "./work";
+import { liveDuration, workDuration } from "./work";
 
 function Copy({ text, title = "Copy message" }: { text: string; title?: string }) {
   const [state, set] = useState("");
@@ -84,28 +85,53 @@ type Actions = {
   root: string;
   onReviewTurn?: (turnId: string) => void;
 };
-function Work({ message, live }: { message: Message; live: boolean }) {
+function WorkingTimer({ started }: { started?: number }) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (!Number.isFinite(started)) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [started]);
+  const elapsed = liveDuration(started, now);
+  return <span role="timer">{elapsed ? "Working for " + elapsed : "Working"}</span>;
+}
+
+function Work({ message, busy }: { message: Message; busy?: string }) {
   const { steps, providerStatuses } = message;
-  const duration = live ? undefined : workDuration(message);
-  if (!steps?.length && (!providerStatuses?.length || !duration)) return null;
+  const live = !!busy;
+  const reasoning = live ? busy === "Thinking" : providerStatuses?.includes("reasoning");
+  const marker = reasoning && (
+    <div className={live ? "chat-status chat-thinking" : "chat-status"}>
+      <Brain />
+      {live ? "Thinking" : "Thought"}
+    </div>
+  );
+  const timer = live && <WorkingTimer key={message.createdAt} started={message.createdAt} />;
+  if (!steps?.length) {
+    if (live)
+      return (
+        <>
+          <div className="chat-working">{timer}</div>
+          {marker}
+        </>
+      );
+    if (!reasoning) return null;
+  }
+  const duration = workDuration(message);
   return (
     <details className="chat-work" key={live ? "active" : "done"} open={live}>
       <summary>
-        {live ? "Working" : duration ? "Worked for " + duration : "Worked"}
+        {live ? timer : duration ? "Worked for " + duration : "Worked"}
         <ChevronRight />
       </summary>
       <div>
-        {providerStatuses?.map((status, i) => (
-          <div className="chat-status" key={i}>
-            {status === "running" ? "Provider started" : "Provider finished"}
-          </div>
-        ))}
+        {!live && marker}
         {steps?.map((step) => (
           <details key={step.id} className="chat-step">
             <summary className={step.status === "failed" ? "failed" : ""}>
               {step.status === "running" && live ? (
                 <LoaderCircle className="spin" />
-              ) : step.name === "Command" ? (
+              ) : step.name === "Command" || step.id.startsWith("workspace-preparation:") ? (
                 <Terminal />
               ) : (
                 <FileCode />
@@ -118,6 +144,7 @@ function Work({ message, live }: { message: Message; live: boolean }) {
             <pre>{[step.detail, step.output].filter(Boolean).join("\n") || step.status}</pre>
           </details>
         ))}
+        {live && marker}
       </div>
     </details>
   );
@@ -125,13 +152,13 @@ function Work({ message, live }: { message: Message; live: boolean }) {
 const Row = memo(function Row({
   m,
   index,
-  live,
+  busy,
   actions,
   reuse,
 }: {
   m: Message;
   index: number;
-  live: boolean;
+  busy?: string;
   actions: Actions;
   reuse: (text: string, before?: number) => void;
 }) {
@@ -157,7 +184,7 @@ const Row = memo(function Row({
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (
     <article className={user ? "chat-user" : "chat-agent"}>
-      {!user && <Work message={m} live={live} />}
+      {!user && <Work message={m} busy={busy} />}
       {user ? (
         <div className="chat-bubble">
           {m.plan && <small>Plan</small>}
@@ -234,7 +261,7 @@ const Row = memo(function Row({
           })}
         </details>
       )}
-      {!live && (
+      {!busy && (
         <div className="chat-meta">
           {m.createdAt && (
             <time>
@@ -336,20 +363,17 @@ export function Timeline({
             key={start + i}
             m={m}
             index={start + i}
-            live={!!busy && start + i === thread.messages.length - 1}
+            busy={start + i === thread.messages.length - 1 ? busy : undefined}
             actions={actions}
             reuse={reuse}
           />
         ))}
-        {busy &&
-          (!thread.messages.at(-1)?.steps?.length ||
-            busy === "Needs approval" ||
-            busy === "Waiting for input") && (
-            <div className="row chat-working" role="status">
-              <LoaderCircle className="spin" />
-              {busy}
-            </div>
-          )}
+        {(busy === "Needs approval" || busy === "Waiting for input") && (
+          <div className="chat-status" role="status">
+            <LoaderCircle className="spin" />
+            {busy}
+          </div>
+        )}
       </div>
       {away && (
         <button className="chat-bottom" title="Scroll to bottom" onClick={bottom}>

@@ -55,7 +55,11 @@ try {
     ? (context.pages()[0] ?? (await context.waitForEvent("page", { timeout: 6000 })))
     : await context.newPage();
   page.setDefaultTimeout(7500);
-  page.on("pageerror", (e) => console.error(e.message));
+  const pageErrors: Error[] = [];
+  page.on("pageerror", (error) => {
+    console.error(error.message);
+    pageErrors.push(error);
+  });
   page.on("console", (m) => {
     if (m.type() === "error") console.error(m.text().split("#")[0]);
   });
@@ -120,6 +124,12 @@ try {
   await page.locator(".panel-body").getByText("project.ts").click();
   await page.locator(".we-source").getByText("interface", { exact: true }).first().waitFor();
   if (native) await screenshot("explorer");
+  if (native) {
+    // The initial WebView2 preload can run before CDP attaches. Observe a full startup too.
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.getByRole("textbox", { name: /Code editor/ }).first().waitFor();
+  }
+  if (pageErrors.length) throw new AggregateError(pageErrors, "Unhandled workbench errors");
   console.log(
     "Verified",
     native ? "Electrobun WebView2" : "Chromium",

@@ -130,3 +130,14 @@ describe("buildArgs", () => {
     ).toThrow("Unsafe");
   });
 });
+test("reasoning activity emits only fixed markers even for completed-only Codex items", async () => {
+  for (const provider of ["codex", "claude"] as const) {
+    const { events, promise } = run(provider, {}, "markers");
+    await promise;
+    expect(events.filter((e) => e.type === "status" && e.value === "reasoning")).toHaveLength(
+      provider === "codex" ? 2 : 1,
+    );
+    expect(JSON.stringify(events)).not.toContain("SENTINEL");
+    expect(events.filter((e) => e.type === "tool")).toHaveLength(0);
+  }
+});

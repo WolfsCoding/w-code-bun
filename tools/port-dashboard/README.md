@@ -29,7 +29,11 @@ Select **View report** on the main branch summary for integrated captures. The f
 
 The [a5675d9 gallery](C:/Users/Poyixq/code/w-code-bun/.port/dashboard/milestone-a5675d9.html) follows report order. Select either supplemental Chromium view and choose **Show live W Code** to switch to its matched reference. Both workbench comparisons use the same build with different fixture states. The full-width chat capture has no separate pixel score.
 
-The dashboard also reads the archived judge reports under `.port/reviews/a38c254/` when current verdicts move on. For sorting, timestamps more than one minute ahead of the report file's modification time fall back to that file time. The detail pane keeps the supplied timestamp.
+The [78e279b gallery](C:/Users/Poyixq/code/w-code-bun/.port/dashboard/milestone-78e279b.html) includes seven WebView2 views, twenty Chromium views and two live references. The aligned scenes use two simulated text-only turns with recorded start and finish events. Their measured durations produce a second work row that remains different from the reference. The native startup rejection is tracked separately from the interaction checks.
+
+The [ac7436b gallery](C:/Users/Poyixq/code/w-code-bun/.port/dashboard/milestone-ac7436b.html) includes eight WebView2 views, 23 Chromium views and three live references. It opens on the expanded **Preparing workspace** row. Select a comparison bar to inspect its scene, then use **Show live W Code** to switch to the corresponding reference. The four percentages measure separate fixtures. The native harness recorded no page errors during startup, reload or interaction.
+
+The dashboard reads archived judge reports under `.port/reviews/<commit>/`. A pending review of the current main revision appears alongside verdicts for older revisions. For sorting, timestamps more than one minute ahead of the report file's modification time fall back to that file time. The detail pane keeps the supplied timestamp.
 
 The local archive at `C:/Users/Poyixq/code/w-code-bun/.port/dashboard/baseline.json` preserves the Opus and Fable verdicts, dates and gap counts from the original reports for `0daeb6b`. Keep it alongside the generated files. When the judges review a later revision, each row shows the original verdict beneath the current one.
 
@@ -37,5 +41,5 @@ The watcher reads `C:/Users/Poyixq/code/w-code-bun/.port/threads.json` and `C:/U
 
 Counts are limited to the 14 feature areas. Reporting means a readable report with a status. Marked complete counts explicit completion statuses in `model.ts`. Reported gaps and evidence reflect supplied list entries. Evidence may include inspections or commits as well as tests. Theme, judges and coordination appear separately. Judge findings may overlap with each other and with feature reports.
 
-- Run `bun tools/port-dashboard/verify.ts` with the watcher active to check report parsing, live refresh, selection, links, screenshots and responsive layout in Playwright Chromium. Fixtures stay in `.port/dashboard/verify/`.
+- Run `bun tools/port-dashboard/verify.ts` with the watcher active and the milestone snapshot generated to check report parsing, live refresh, archived verdicts, capture checksums and timestamps, links, screenshots and responsive layout in Playwright Chromium. Fixtures stay in `.port/dashboard/verify/`.
 - Run `bun tools/port-dashboard/snapshot.ts` for a point-in-time thread view at `C:/Users/Poyixq/code/w-code-bun/.port/dashboard/snapshot.html`. Preview that file with `html_preview`, then use `html_render` with the measured height. This compact view samples the newest four reports per section and truncates long entries. The live page has the full text.

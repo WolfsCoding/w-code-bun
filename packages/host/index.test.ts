@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, test, expect } from "bun:test";
-import { mkdir, realpath, rm } from "node:fs/promises";
+import { mkdir, realpath, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fixture } from "../../scripts/fixture";
 import { startHost, assetPath } from "./index";
@@ -163,15 +163,55 @@ test("a detached browser does not stop a turn, explicit stop captures its writes
   await Bun.write(resolve(cwd, path), "Stopped change");
   const info: Info = await (await api("init")).json();
   expect(info.activeTurns?.map((t) => t.id)).toEqual(["write"]);
+  const follow = { id: "detach", turnId: "write" };
+  expect((await api("follow", follow, host, { authorization: "wrong" })).status).toBe(403);
+  expect((await api("follow", { ...follow, id: "wrong" })).status).toBe(400);
+  const first = await api("follow", follow);
+  const detached = first.body!.getReader();
+  expect(new TextDecoder().decode((await detached.read()).value)).toContain("working");
+  await detached.cancel();
+  const reconnected = await api("follow", follow);
   expect(await (await api("cancel", ["detach"])).json()).toBeTrue();
-  for (let i = 0; i < 100; i++) {
-    const [turn] = await (await api("turns", ["detach"])).json();
-    if (turn.status !== "running") break;
-    await Bun.sleep(20);
-  }
+  const received = await reconnected.text();
+  const events = received
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  expect(events.map((event) => event.type)).toEqual(["status", "error"]);
+  expect(events[1].value).toBe("Stopped");
+  expect(events[1].startedAt).toBe(info.activeTurns![0].started);
+  expect(events[1].finishedAt).toBeGreaterThanOrEqual(events[1].startedAt);
+  expect(await (await api("follow", follow)).text()).toBe(received);
   const [change] = await (await api("turnChanges", ["detach", "write"])).json();
   expect(change.before).toBe(original);
   expect(change.after).toBe("Stopped change");
   expect((await api("restoreFile", ["detach", "write", path])).ok).toBeTrue();
   expect(await Bun.file(resolve(cwd, path)).text()).toBe(original);
+});
+test("first-turn preparation checks the actual checkout and prevents provider launch after replacement", async () => {
+  const job = {
+    id: "fresh",
+    turnId: "a",
+    prepareWorkspace: true,
+    prompt: "answer",
+    provider: "codex",
+    access: "read-only",
+  };
+  const events = async (turnId: string, prepareWorkspace = true) =>
+    (await (await api("run", { ...job, turnId, prepareWorkspace })).text())
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+  const started = await events("first");
+  expect(started.slice(0, 2).map((event) => [event.value.name, event.value.status])).toEqual([
+    ["Preparing workspace", "running"],
+    ["Preparing workspace", "completed"],
+  ]);
+  expect((await events("second", false)).map((event) => event.type)).toEqual(["status", "text", "end"]);
+  await rename(project.root, resolve(project.profile, "previous-checkout"));
+  await mkdir(project.root);
+  const failed = await events("replacement");
+  expect(failed.map((event) => event.type)).toEqual(["tool", "tool", "error"]);
+  expect(failed[1].value.status).toBe("failed");
+  expect(failed[2].value).toContain("Workspace directory changed");
 });

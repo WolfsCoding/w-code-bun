@@ -6,7 +6,7 @@ import type { PullDetail, PullFile, PullFilters, PullLink, PullPage, PullRef } f
 export type { Access, Provider, AgentEvent };
 export type Attachment = { name: string; text?: string; image?: string };
 export type FollowUp = { id: string; text: string; attachments?: Attachment[]; plan?: boolean };
-export type ProviderStatus = "running" | "done";
+export type ProviderStatus = "running" | "done" | "reasoning";
 export type Message = {
   providerStatuses?: ProviderStatus[];
   role: "user" | "assistant" | "error";
@@ -159,10 +159,12 @@ export type Info = {
 export type Job = Pick<Thread, "id" | "provider" | "model" | "effort" | "access" | "sessionId"> & {
   prompt: string;
   userText?: string;
+  prepareWorkspace?: boolean;
   turnId?: string;
   images?: string[];
 };
-export type WireEvent = AgentEvent | { type: "error" | "end"; value: string };
+export type WireEvent =
+  AgentEvent | { type: "error" | "end"; value: string; startedAt?: number; finishedAt?: number };
 export type TurnSummary = {
   id: string;
   started: number;

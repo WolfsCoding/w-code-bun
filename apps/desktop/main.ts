@@ -88,6 +88,13 @@ function openWindow(folder: string, assets = bundled, newThread = false) {
     renderer: "native",
     frame: { width: 1500, height: 900 },
     sandbox: true,
+    // Electrobun 2.0.8 eagerly looks up internalBridge on WebView2. Sandboxed
+    // windows expose only eventBridge, so this specific proxy rejects with ERROR_NOT_FOUND.
+    preload: windows
+      ? `Promise.resolve(window.__electrobunInternalBridge).catch(error => {
+          if (!/0x80070490/i.test(error?.message)) throw error;
+        });`
+      : null,
     navigationRules: JSON.stringify(["^*", host.origin + "/*"]),
     url: host.url,
   });

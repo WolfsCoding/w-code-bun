@@ -130,15 +130,23 @@ function features() {
 function entry(row) {
   const line = node("div", "entry"),
     button = reportButton(row, "");
-  button.append(node("span", "title", row.title), state(row));
-  if (row.reported && ["opus", "fable"].includes(row.key)) {
+  const judge = ["opus", "fable"].includes(row.key);
+  const main = board.rows.find((r) => r.key === "manager");
+  const pending =
+    judge && main?.commit && main.tone === "review" && !row.commit.startsWith(main.commit.slice(0, 7));
+  button.append(
+    node("span", "title", row.title),
+    pending ? node("span", "state review", main.commit.slice(0, 7) + " · Pending") : state(row),
+  );
+  if (row.reported && judge) {
     const meta = [
       row.isBaseline ? "Baseline " + row.commit : row.commit,
+      pending ? row.status : "",
       row.gaps.length + (row.gaps.length === 1 ? " gap" : " gaps"),
     ];
     button.append(node("small", "judge", meta.filter(Boolean).join(" · ")));
   }
-  if (row.previousReview) button.append(node("small", "prior", row.previousReview));
+  for (const archived of row.reviewHistory) button.append(node("small", "prior", archived));
   if (row.prior) button.append(node("small", "prior", row.prior));
   if (row.screenshots.length && ["manager", "theme"].includes(row.key)) {
     const sources = [
@@ -149,7 +157,8 @@ function entry(row) {
         node("small", "source", sources.join(" / ") + " · " + row.screenshots.length + " captures"),
       );
   }
-  if (row.verdict || row.summary) button.append(node("small", "", row.verdict || row.summary));
+  if (!pending && (row.verdict || row.summary))
+    button.append(node("small", "", row.verdict || row.summary));
   line.append(button);
   if (row.link) line.append(workstream(row, "↗"));
   return line;
@@ -193,7 +202,7 @@ function showDetail() {
         [row.branch, row.isBaseline ? "Baseline " + row.commit : row.commit].filter(Boolean).join(" · "),
       ),
     );
-  if (row.previousReview) pane.append(node("p", "prior", row.previousReview));
+  for (const archived of row.reviewHistory) pane.append(node("p", "prior", archived));
   if (row.prior) pane.append(node("p", "prior", row.prior));
   if (!row.reported) pane.append(node("p", "muted", "No report received yet."));
   if (row.verdict) pane.append(node("p", "title", row.verdict));

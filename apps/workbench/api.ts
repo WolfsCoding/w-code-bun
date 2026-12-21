@@ -52,20 +52,9 @@ export async function call<M extends keyof Methods>(
 }
 export async function run(job: Job, emit: (event: WireEvent) => void, reconnect = false) {
   // A reload subscribes to an existing turn by sequence. Never submit the prompt twice.
-  if (reconnect && job.turnId) {
-    let cursor = 0;
-    for (;;) {
-      const events = await call("turnEvents", job.id, job.turnId, cursor);
-      for (const { event, sequence } of events) {
-        if (event.type === "end") return;
-        if (event.type === "error") throw Error(event.value);
-        emit(event);
-        cursor = sequence;
-      }
-      if (events.length < 500) await new Promise((resolve) => setTimeout(resolve, 300));
-    }
-  }
-  const response = await post("run", job);
+  const response = reconnect
+    ? await post("follow", { id: job.id, turnId: job.turnId })
+    : await post("run", job);
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   while (true) {
@@ -76,8 +65,7 @@ export async function run(job: Job, emit: (event: WireEvent) => void, reconnect 
     buffer = lines.pop()!;
     for (const line of lines) {
       const event = JSON.parse(line) as WireEvent;
-      if (event.type === "end") return;
-      if (event.type === "error") throw Error(event.value);
+      if (event.type === "end" || event.type === "error") return event;
       emit(event);
     }
   }

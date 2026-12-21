@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { output, readBoard, type Board } from "./model";
+import { output, port, readBoard, type Board } from "./model";
 
 type Row = Board["rows"][number];
 const escape = (text: string) =>
@@ -32,7 +32,7 @@ function verdict(row: Row) {
       : [row.isBaseline ? "Baseline " + row.commit : row.commit, row.gaps.length + " gaps"];
   const context = row.reported ? [...info, row.verdict || row.summary].filter(Boolean) : [];
   return `<p><b>${title(row)}</b> · <span class="${row.tone}">${escape(row.status)}</span>${context.length ? " · " + escape(context.join(" · ")) : ""}</p>${[
-    row.previousReview,
+    ...row.reviewHistory,
     row.prior,
   ]
     .filter(Boolean)
@@ -55,6 +55,13 @@ const batch = "Integrated replica " + revision;
 const integrated = manager?.captions.some((c) => c.startsWith(batch + " · "));
 function gallery(row: Row) {
   const indexOf = (suffix: string) => row.screenshots.findIndex((url) => url.endsWith(suffix));
+  const pairs = [
+    ["/aligned.png", "/reference/matched/workbench.png"],
+    ["/aligned-chat.png", "/reference/matched/chat.png"],
+    ["/aligned-expanded.png", "/reference/work/expanded.png"],
+  ]
+    .map(([replica, reference]) => [indexOf(replica), indexOf(reference)])
+    .filter((pair) => pair.every((i) => i >= 0));
   const options = row.captions
     .map(
       (label, i) =>
@@ -79,40 +86,94 @@ function gallery(row: Row) {
   if(location.protocol==="file:") for(const img of slides) img.src="file:///"+img.getAttribute("src");
   const picker=document.getElementById("index"), compare=document.getElementById("compare");
   const reference=slides.findIndex(img=>img.alt.startsWith("Live W Code"));
-  const workbench=${indexOf("/aligned.png")}, chat=${indexOf("/aligned-chat.png")};
-  const liveChat=${indexOf("/reference/matched/chat.png")}, liveEditor=${indexOf("/reference/matched/workbench.png")};
-  let current=0, replica=0, back=0;
+  const pairs=${JSON.stringify(pairs)};
+  let current=0, replica=0;
   function show(n){
     current=(n+slides.length)%slides.length;
     slides.forEach((img,i)=>img.hidden=i!==current);
     picker.selectedIndex=current;
     const live=slides[current].alt.startsWith("Live W Code");
     if(!live) replica=current;
-    back=live && current===liveChat && chat>=0 ? chat :
-      live && current===liveEditor && replica===chat && workbench>=0 ? workbench : replica;
     compare.hidden=reference<0;
     compare.textContent=live?"Back to replica":"Show live W Code";
+    document.querySelectorAll("[data-slide]").forEach(b=>b.setAttribute("aria-pressed",String(Number(b.dataset.slide)===current)));
     document.getElementById("position").textContent=(live?"Live W Code":"${escape(revision!)}")+" · "+(current+1)+" / "+slides.length;
   }
   picker.onchange=()=>show(picker.selectedIndex);
   document.getElementById("prev").onclick=()=>show(current-1);
   document.getElementById("next").onclick=()=>show(current+1);
-  compare.onclick=()=>show(slides[current].alt.startsWith("Live W Code") ? back :
-    current===chat && liveChat>=0 ? liveChat : reference);
-  show(workbench>=0 ? workbench : 0);
+  compare.onclick=()=>{
+    const live=slides[current].alt.startsWith("Live W Code");
+    const match=pairs.find(pair=>pair[live?1:0]===current);
+    if(live && current===reference && !pairs.some(pair=>pair[0]===replica)) show(replica);
+    else show(match ? match[live?0:1] : live ? replica : reference);
+  };
+  document.addEventListener("click",event=>{
+    const button=event.target.closest("[data-slide]");
+    if(button) show(Number(button.dataset.slide));
+  });
+  show(${indexOf("/aligned-expanded.png") >= 0 ? indexOf("/aligned-expanded.png") : indexOf("/aligned.png") >= 0 ? indexOf("/aligned.png") : 0});
   </script>`;
+}
+function orbitComparison(row: Row) {
+  const views = [
+    ["Standard", "compare", "workbench.png"],
+    ["Aligned split", "split", "aligned.png"],
+    ["Full-width chat", "wide", "aligned-chat.png"],
+    ["Expanded work log", "expanded", "aligned-expanded.png"],
+  ];
+  return views
+    .map(([title, log, file]) => {
+      const bytes = readFileSync(join(port, "shots", "manager", row.commit, log + ".log"));
+      const raw = bytes.toString(bytes[0] === 0xff && bytes[1] === 0xfe ? "utf16le" : "utf8");
+      const result = raw.match(/│\s*viewport\s*│\s*(\d+)\s*│\s*([\d.]+)/);
+      const index = row.screenshots.findIndex((url) => url.endsWith("/" + row.commit + "/" + file));
+      if (!result || index < 0) throw Error("Missing Orbit comparison for " + title);
+      const [, count, percent] = result;
+      return `<button data-slide="${index}" aria-pressed="${file === "aligned-expanded.png"}" title="${Number(count).toLocaleString("en-US")} differing pixels"><span>${title}</span><span class="track"><i style="width:${(Number(percent) / 8) * 100}%"></i></span><b>${percent}%</b></button>`;
+    })
+    .join("");
 }
 function combinedReview(row: Row) {
   const judges = review
     .filter((r) => r.key !== "theme")
     .map((r) => {
       const current = r.commit.startsWith(revision!);
-      const previous = r.commit.startsWith("a38c254")
-        ? `a38c254 · ${r.status} · ${r.gaps.length} gaps`
-        : r.previousReview;
-      return `<div><b>${title(r)}</b> · <span class="${current ? r.tone : "review"}">${current ? escape(r.status) + " · " + r.gaps.length + " gaps" : "Pending"}</span><br><small>${escape(previous)}</small><br><small>${escape(r.prior)}</small></div>`;
+      const history = [...r.reviewHistory, r.prior];
+      if (!current && r.reported) history.unshift(`${r.commit} · ${r.status} · ${r.gaps.length} gaps`);
+      return `<div><b>${title(r)}</b> · <span class="${current ? r.tone : "review"}">${current ? escape(r.status) + " · " + r.gaps.length + " gaps" : "Pending"}</span>${history
+        .filter(Boolean)
+        .map((label) => `<br><small>${escape(label)}</small>`)
+        .join("")}</div>`;
     })
     .join("");
+  if (revision === "ac7436b")
+    return `<section><header><h3>${title(row)} · ac7436b</h3><span class="done">142 tests passed · 1,202 assertions</span></header>
+    <p>The main integration and 16 Chromium scenarios passed. WebView2 recorded no page errors at startup, on reload or during interaction. Three rapid regex replacements and three independent undos restored the original bytes.</p>
+    <div class="grid judges">${judges}</div></section>
+    ${gallery(row)}
+    <section><h3>Pixels differing from live W Code · 1550 × 824</h3>
+    <p>Choose a scene to inspect it above. Each bar measures one fixture using a threshold of 12 levels in any RGB channel.</p>
+    <div class="comparison">${orbitComparison(row)}</div>
+    <p>The expanded views show <b>Preparing workspace</b> on the first turn. The aligned fixture uses two simulated text-only turns with real checkout validation and elapsed times. The standard fixture has five threads, two tabs and legacy messages.</p></section>
+    <section><h3>Open integration gaps</h3>${row.gaps
+      .slice(0, 4)
+      .map((gap) => `<p>${escape(gap)}</p>`)
+      .join("")}</section>`;
+  if (revision === "78e279b")
+    return `<section><header><h3>${title(row)} · 78e279b</h3><span class="done">131 tests passed · 974 assertions</span></header>
+    <p>The main integration and 16 Chromium scenarios passed. WebView2 passed regex replacement, undo and Git hunk checks.</p>
+    <p><b class="review">Open startup issue</b> · WebView2 rejected a promise before interaction (remoteObjectId 0, callId 2). The native checks introduced no further errors.</p>
+    <div class="grid judges">${judges}</div></section>
+    ${gallery(row)}
+    <section><h3>Aligned Orbit fixtures · 1550 × 824</h3>
+    <p>Two simulated text-only turns recorded running and done events with measured durations. The replica displays a second work row that is absent in live W Code.</p>
+    <div class="grid"><p><b>Split view</b> · 27,489 pixels differ (2.15%)</p><p><b>Full-width chat</b> · 19,220 pixels differ (1.50%)</p></div>
+    <p>These measurements cover individual screens. The standard fixture uses five threads and two tabs. GitHub uses fixtures and W Connect runs locally.</p></section>
+    <section><h3>Open integration gaps</h3>${row.gaps
+      .slice(0, 4)
+      .map((gap) => `<p>${escape(gap)}</p>`)
+      .join("")}</section>`;
   return `<section><header><h3>${title(row)} · ${escape(revision!)}</h3><span class="done">14 branches merged</span></header>
   <p>117 tests passed with 826 assertions. The Chromium workbench, 15 browser scenarios and isolated WebView2 save and undo checks passed. Providers were simulated, GitHub used fixtures and W Connect ran locally.</p>
   <div class="grid judges">${judges}</div></section>
@@ -126,7 +187,8 @@ function combinedReview(row: Row) {
     .join("")}</section>`;
 }
 function milestone() {
-  if (revision === "a5675d9") return combinedReview(manager!);
+  if (revision === "a5675d9" || revision === "78e279b" || revision === "ac7436b")
+    return combinedReview(manager!);
   if (revision !== "a38c254" && revision !== "dd27baa")
     return gallery(manager!) + review.map(verdict).join("");
   const captures = manager!.screenshots
@@ -142,7 +204,7 @@ function milestone() {
         : row.prior;
       const outcome = current
         ? row.status + " · " + row.gaps.length + " gaps"
-        : row.previousReview || "In review";
+        : row.reviewHistory.find((t) => t.startsWith("a38c254")) || "In review";
       return `<div><b>${title(row)}</b> · <span class="${current ? row.tone : "review"}">${escape(outcome)}</span><br><small>${escape(baseline)}</small></div>`;
     })
     .join("");
@@ -192,6 +254,8 @@ i{height:6px;flex:1;background:currentColor;border-radius:4px}
 .controls{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:10px 0}
 .controls button,.controls select{font:inherit;background:var(--secondary);border:1px solid var(--border);border-radius:var(--radius);color:var(--foreground);padding:6px 10px;cursor:pointer}
 .controls select{flex:1;min-width:0}.controls button:hover{border-color:var(--ring)}
+.comparison{margin-top:8px}.comparison button{display:grid;align-items:center;gap:12px;grid-template-columns:125px 1fr 48px;text-align:left;background:none;color:inherit;width:100%;height:28px;padding:0 6px;border:none;border-radius:var(--radius);cursor:pointer;font:inherit}
+.comparison button:hover,.comparison button[aria-pressed=true]{background:var(--secondary)}.comparison b{text-align:right;font-variant-numeric:tabular-nums}.track{background:var(--border);border-radius:4px}.track i{display:block;color:var(--info)}
 #slides{aspect-ratio:1550/824}#slides img{height:100%;object-fit:contain}#slides [hidden]{display:none}
 figure{margin:10px 0 0}img{display:block;width:100%;border-radius:var(--radius)}figcaption{margin-top:5px;font-size:12px}
 .line,section{border-top:1px solid var(--border);padding:8px 0}

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium } from "playwright";
 import { output, port, readBoard, serialize } from "./model";
@@ -30,12 +31,14 @@ write(
 );
 mkdirSync(join(fixture, "dashboard"), { recursive: true });
 const judges = ["opus", "fable"];
-mkdirSync(join(fixture, "reviews", "a38c254"), { recursive: true });
-for (const key of judges)
-  write(
-    `reviews/a38c254/${key}.json`,
-    JSON.stringify({ key, commit: "a38c254", status: "needs work", gaps: ["Test gap"] }),
-  );
+for (const commit of ["a38c254", "a5675d9"]) {
+  mkdirSync(join(fixture, "reviews", commit), { recursive: true });
+  for (const key of judges)
+    write(
+      `reviews/${commit}/${key}.json`,
+      JSON.stringify({ key, commit, status: "needs work", gaps: ["Test gap"] }),
+    );
+}
 write(
   "dashboard/baseline.json",
   JSON.stringify(
@@ -119,6 +122,10 @@ try {
     await page.locator("#reviews .prior").filter({ hasText: "a38c254 · needs work" }).count(),
     2,
   );
+  assert.equal(
+    await page.locator("#reviews .prior").filter({ hasText: "a5675d9 · needs work" }).count(),
+    2,
+  );
   write("reports/opus.json", JSON.stringify({ status: "approved", updatedAt: "2100-01-01T10:00:00Z" }));
   const future = readBoard(fixture).rows.find((row) => row.key === "opus")!;
   assert(future.sortTime < future.time && future.sortTime <= Date.now() + 1000);
@@ -139,8 +146,16 @@ try {
   for (const key of ["opus", "fable"]) {
     const judge = page.locator(`#reviews [data-key="${key}"]`);
     assert.match(await judge.innerText(), /Baseline 0daeb6b/);
-    assert.match(await judge.innerText(), /a38c254/);
-    assert.match(await judge.innerText(), /needs work/i);
+    for (const rev of ["0daeb6b", "a38c254", "a5675d9", "78e279b"]) {
+      const saved = JSON.parse(
+        readFileSync(join(port, "reviews", rev, key + ".json"), "utf8").replace(/^\uFEFF/, ""),
+      );
+      assert.equal(saved.commit, rev);
+      assert.equal(saved.key, key);
+      const line = (await judge.innerText()).split("\n").find((s) => s.includes(rev));
+      assert(line && line.toLowerCase().includes(saved.status.toLowerCase()), rev + " " + key);
+      assert(line.includes(saved.gaps.length + " gaps"));
+    }
   }
   for (const key of ["manager", "theme"]) {
     await page.click(`[data-key="${key}"]`);
@@ -167,6 +182,43 @@ try {
         expected,
       );
       assert.equal(new Set(links.map((l) => l.label)).size, links.length);
+      if (report.commit === "78e279b" || report.commit === "ac7436b") {
+        const [manifestCount, nativeCount, chromiumCount, referenceCount] =
+          report.commit === "ac7436b" ? [117, 8, 23, 3] : [111, 7, 20, 2];
+        const root = resolve(port, "shots", "manager", report.commit);
+        const files = JSON.parse(
+          readFileSync(join(root, "captures.json"), "utf8").replace(/^\uFEFF/, ""),
+        );
+        const indexed = new Set<string>();
+        for (const entry of files) {
+          const file = resolve(entry.path);
+          assert(file.startsWith(root + sep) && file.endsWith(".png"));
+          assert(!indexed.has(pathToFileURL(file).href));
+          assert.equal(
+            createHash("sha256").update(readFileSync(file)).digest("hex"),
+            entry.sha256.toLowerCase(),
+            file,
+          );
+          assert(Math.abs(statSync(file).mtimeMs - Date.parse(entry.utc)) < 1.01, file);
+          indexed.add(pathToFileURL(file).href);
+        }
+        assert.equal(indexed.size, manifestCount);
+        const selected = links.filter((l) => l.group === "Integrated replica " + report.commit);
+        assert.equal(selected.length, nativeCount + chromiumCount);
+        assert.equal(links.filter((l) => l.group === "Live W Code").length, referenceCount);
+        assert.equal(
+          selected.filter((l) => l.state?.startsWith("Native WebView2 · ")).length,
+          nativeCount,
+        );
+        for (const l of selected) {
+          assert(indexed.has(l.url!));
+          const native = /\/(native-hunks\/.*|desktop\.png|composer\.png)$/.test(l.url!);
+          assert.match(l.state!, native ? /^Native WebView2 · / : /^Chromium · /);
+        }
+        console.log(
+          `Matched ${manifestCount} checksums and timestamps, ${nativeCount} native views, ${chromiumCount} Chromium views and ${referenceCount} live references.`,
+        );
+      }
       if (report.commit === "a5675d9") {
         const selected = links.filter((l) => l.group === "Integrated replica a5675d9");
         assert.equal(selected.length, 23);
@@ -222,12 +274,42 @@ try {
         fullPage: true,
       });
   }
-  const milestone = join(output, "milestone-a5675d9.html");
-  if (existsSync(milestone)) {
+  for (const [revision, count] of [
+    ["a5675d9", 25],
+    ["78e279b", 29],
+    ["ac7436b", 34],
+  ] as const) {
+    const milestone = join(output, "milestone-" + revision + ".html");
+    if (revision !== "ac7436b" && !existsSync(milestone)) continue;
     await page.goto(pathToFileURL(milestone).href);
     await page.evaluate(async () => Promise.all([...document.images].map((img) => img.decode())));
-    assert.equal(await page.locator("#slides img").count(), 25);
+    assert.equal(await page.locator("#slides img").count(), count);
+    if (revision === "78e279b") {
+      assert.match(await page.innerText("body"), /remoteObjectId 0, callId 2/);
+      assert.doesNotMatch(await page.innerText("body"), /simulated Read event/);
+    }
     const active = page.locator("#slides img:visible");
+    if (revision === "ac7436b") {
+      const captures = await page
+        .locator("#slides img")
+        .evaluateAll((images) => images.map((img) => (img as HTMLImageElement).src));
+      const current = readBoard().rows.find((row) => row.key === "manager");
+      if (current?.commit === revision) assert.deepEqual(captures, current.screenshots);
+      assert.deepEqual(await page.locator(".comparison b").allTextContents(), [
+        "7.41%",
+        "1.45%",
+        "0.77%",
+        "2.59%",
+      ]);
+      assert.match((await active.getAttribute("alt"))!, /Preparing workspace/);
+      await page.click("#compare");
+      assert.equal(await active.getAttribute("alt"), "Live W Code · Preparing workspace");
+      await page.click("#compare");
+      assert.match((await active.getAttribute("src"))!, /aligned-expanded\.png$/);
+      await page.getByRole("button", { name: /Standard/ }).click();
+      assert.match((await active.getAttribute("src"))!, /ac7436b\/workbench\.png$/);
+      await page.getByRole("button", { name: /Aligned split/ }).click();
+    }
     for (const [view, reference] of [
       ["Aligned workbench", "Editor and conversation"],
       ["Aligned full-width chat", "Full-width conversation"],
@@ -239,12 +321,15 @@ try {
       assert((await active.getAttribute("alt"))?.includes(view));
       await page.click("#next");
     }
+    await page.selectOption("#index", "0");
     assert.match((await active.getAttribute("alt"))!, /Desktop/);
     await page.click("#prev");
-    assert.match((await active.getAttribute("alt"))!, /Aligned full-width chat/);
+    assert.equal(await page.inputValue("#index"), String(count - 1));
     await page.selectOption("#index", "1");
     assert.match((await active.getAttribute("alt"))!, /Chromium · Workbench/);
-    console.log("Passed 25-image milestone loading, both reference pairs, wrapping and selection.");
+    console.log(
+      "Passed " + count + "-image milestone loading, reference pairs, wrapping and selection.",
+    );
   }
   assert.deepEqual(errors, []);
   console.log("Passed live watcher, 14 feature rows, local image loading and 5 viewport checks.");

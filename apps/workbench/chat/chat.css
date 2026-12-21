@@ -237,6 +237,9 @@
 .chat-log .chat-work {
   margin: -2px -4px 8px;
 }
+.chat-log .chat-working {
+  margin: -2px -4px 6px;
+}
 .chat-log summary,
 .chat-log .chat-working {
   display: flex;
@@ -247,12 +250,13 @@
 }
 .chat-log .chat-work > summary,
 .chat-log .chat-working {
+  font-variant-numeric: tabular-nums;
   border-bottom: 1px solid var(--chat-rule);
   border-radius: 0;
   padding: 4px 4px 8px;
 }
 .chat-log summary svg.lucide,
-.chat-log .chat-working svg.lucide {
+.chat-log .chat-status svg.lucide {
   width: 14px;
   height: 14px;
 }
@@ -268,7 +272,23 @@
   margin: 6px 0 8px 10px;
 }
 .chat-status {
+  display: flex;
+  align-items: center;
   color: var(--muted);
+}
+.chat-working + .chat-thinking {
+  margin-inline: -4px;
+  padding: 2px 4px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .chat-thinking {
+    animation: chat-thinking 2s ease-in-out infinite;
+  }
+}
+@keyframes chat-thinking {
+  50% {
+    color: var(--fg);
+  }
 }
 .chat-step > summary,
 .chat-status {

@@ -19,7 +19,7 @@ const host = startHost({
       file,
       before
         .replace("limit = 10", "limit = 20")
-        .replace("query: string;", "query: string; // Normalized before matching"),
+        .replace("query: string;", "// Normalized before matching\n  query: string; // User input"),
     );
     emit({
       type: "tool",
@@ -69,7 +69,31 @@ try {
     assert.equal(highlights.length, 2);
     assert.ok(!highlights.join("").includes("function searchProjects"));
   }
+  const comparison = page.locator(".review-comparison pre");
+  assert.equal(await comparison.count(), 2);
+  const y = await comparison.evaluateAll((panels) =>
+    panels.map((p) => p.querySelectorAll("mark")[1].getBoundingClientRect().top),
+  );
+  assert.equal(y[0], y[1]);
+  const numbers = await comparison.evaluateAll((panels) =>
+    panels.map((p) => p.querySelectorAll("mark")[1].previousElementSibling!.textContent),
+  );
+  assert.deepEqual(numbers, ["12", "13"]);
   await capture("history");
+  await comparison
+    .first()
+    .getByRole("button", { name: /unchanged lines/ })
+    .click();
+  await comparison
+    .first()
+    .getByText(/function matches/)
+    .waitFor();
+  await comparison.first().evaluate((p) => (p.scrollTop = 90));
+  await page.waitForFunction(() => {
+    const panes = document.querySelectorAll(".review-comparison pre");
+    return panes[0].scrollTop === 90 && panes[1].scrollTop === 90;
+  });
+  await capture("expanded");
   assert.notEqual(await Bun.file(file).text(), before);
   await click("Restore file");
   await page.getByRole("alertdialog").getByRole("button", { name: "Restore file" }).click();

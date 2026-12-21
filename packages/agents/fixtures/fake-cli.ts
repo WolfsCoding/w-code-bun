@@ -65,12 +65,27 @@ const echo = `args=${args.join(" ")}|prompt=${prompt}`;
 if (provider === "codex") {
   out({ type: "thread.started", thread_id: "thread-1" });
   out({ type: "turn.started" });
+  if (mode === "markers") {
+    for (const type of ["item.started", "item.updated", "item.completed"])
+      out({ type, item: { id: "one", type: "reasoning", text: "SENTINEL" } });
+    out({ type: "item.completed", item: { id: "two", type: "reasoning", text: "SENTINEL" } });
+  }
   process.stdout.write("not json noise\n");
   out({ type: "item.completed", item: { type: "agent_message", text: echo } });
   if (mode === "fail") out({ type: "turn.failed", error: { message: "rate limited" } });
   else out({ type: "turn.completed", usage: {} });
 } else {
   out({ type: "system", subtype: "init", session_id: "sess-1" });
+  if (mode === "markers") {
+    out({
+      type: "stream_event",
+      event: { type: "content_block_start", content_block: { type: "thinking", thinking: "SENTINEL" } },
+    });
+    out({
+      type: "stream_event",
+      event: { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "SENTINEL" } },
+    });
+  }
   // Split one event across two writes to exercise line buffering.
   const line = JSON.stringify({
     type: "stream_event",
