@@ -19,11 +19,29 @@ const retryPrompt = "Run the checks again";
 const stopPrompt = "Keep checking until I stop";
 const maskedPrompt = "Report a provider error that looks like a stop";
 const assertion = "Fixture assertion failed";
+const questionPrompt = "Review the update";
+const question = "Which fields should match?";
+let questionRuns = 0;
 const host = startHost({
   ...project,
   assets: resolve("dist"),
-  run: async ({ prompt, signal }, emit) => {
+  run: async ({ prompt, signal, ask }, emit) => {
     emit({ type: "status", value: "running" });
+    if (prompt.endsWith(questionPrompt)) {
+      questionRuns++;
+      const answer = await ask!({
+        id: "fields",
+        name: "AskUserQuestion",
+        detail: "",
+        questions: [{ question, options: [{ label: "Names and tags" }, { label: "Names only" }] }],
+      });
+      if (signal.aborted) return;
+      assert.equal(answer.answers?.[question], "Names and tags");
+      const decision = await ask!({ id: "edit", name: "Edit", detail: "src/search.ts" });
+      assert(decision.allow);
+      emit({ type: "text", value: "Search options confirmed." });
+      return;
+    }
     const command = { id: "test", name: "Command", detail: "bun test" };
     if (prompt.endsWith(commandPrompt)) {
       emit({
@@ -441,9 +459,56 @@ try {
   await page.getByText("Stopped by user", { exact: true }).waitFor();
   await timestamp.waitFor();
   await shot("user-stopped");
+
+  scenario = "reference";
+  await page.setViewportSize({ width: 1550, height: 824 });
+  await restart();
+  scenario = "saved";
+  const active = bar.locator(".tb-row.current");
+  const originalRow = await active.boundingBox();
+  assert.deepEqual(originalRow, { x: 13, y: 86, width: 303, height: 66 });
+  const questions = page.getByRole("group", { name: "Agent questions" });
+  const approval = page.getByRole("group", { name: "Approval required" });
+  const checkAttention = async (label: "Input" | "Approval") => {
+    await badge(label).waitFor();
+    assert.equal(await active.getAttribute("data-section"), "Active");
+    assert.deepEqual(await active.boundingBox(), originalRow);
+    assert.equal(await bar.locator('[data-section="Working"]').count(), 0);
+    if (label === "Input") {
+      assert.equal(await style(".current .tb-time", "color"), "rgb(173, 128, 215)");
+      assert.equal(await style(".current .tb-time svg", "stroke-width"), "1.7px");
+    }
+  };
+  await send(questionPrompt);
+  await questions.waitFor();
+  await checkAttention("Input");
+  await shot("question");
+  await restart();
+  await questions.waitFor();
+  await checkAttention("Input");
+  await shot("question-reload");
+  await questions.getByRole("radio", { name: "Names and tags" }).click();
+  await questions.getByRole("button", { name: "Submit answers" }).click();
+  await approval.waitFor();
+  await checkAttention("Approval");
+  await restart();
+  await approval.waitFor();
+  await checkAttention("Approval");
+  assert.equal(questionRuns, 1);
+  await shot("approval-reload");
+  await approval.getByRole("button", { name: "Approve", exact: true }).click();
+  await badge("Done").waitFor();
+  await send(questionPrompt);
+  await questions.waitFor();
+  await checkAttention("Input");
+  await page.getByTitle("Stop agent", { exact: true }).click();
+  await page.getByText("Stopped by user", { exact: true }).waitFor();
+  await timestamp.waitFor();
+  assert.deepEqual(await active.boundingBox(), originalRow);
+  await shot("question-stopped");
   assert.deepEqual(errors, []);
   console.log(
-    "Threadbar passed: W Midnight, empty, search, focus, multi-select, undo, snooze, live status, rename, drag, persistence, project folders, shortcuts, navigation settings, narrow and desktop PR to Issues navigation, provider failure, retry and user stop.",
+    "Threadbar passed: W Midnight, empty, search, focus, multi-select, undo, snooze, live status, rename, drag, persistence, project folders, shortcuts, navigation settings, narrow and desktop PR to Issues navigation, provider failure, retry, user stop, questions and approval across reloads.",
   );
 } finally {
   finish.resolve();

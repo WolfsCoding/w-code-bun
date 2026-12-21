@@ -4,6 +4,7 @@
   --tb-secondary: var(--thread-secondary, color-mix(in srgb, var(--fg) 58%, var(--surface)));
   --tb-hover: var(--thread-hover, rgb(255 255 255 / 8%));
   --tb-warning: #f2bd6d;
+  --tb-input: #ad80d7;
   padding: 0 9px 0 8px;
   color: var(--fg);
   font:
@@ -18,6 +19,7 @@
   --tb-hover: rgb(0 0 0 / 8%);
   --tb-secondary: var(--muted);
   --tb-warning: #965700;
+  --tb-input: #652d90;
 }
 .threadbar button {
   color: var(--muted);
@@ -31,7 +33,7 @@
   color: var(--fg);
   background: transparent;
 }
-.threadbar svg.lucide {
+.threadbar .tb-time svg.lucide {
   stroke-width: 1.7;
 }
 .tb-header {
@@ -185,7 +187,7 @@
   color: var(--tb-warning);
 }
 .tb-time[data-status="Input"] {
-  color: #b89aee;
+  color: var(--tb-input);
 }
 .tb-time:is([data-status="Done"], [data-status="Plan Ready"]) {
   color: var(--positive);

@@ -5,8 +5,8 @@ import {
   Check,
   CircleAlert,
   CircleCheck,
-  CircleHelp,
   Clock,
+  createLucideIcon,
   GitFork,
   GitPullRequest,
   History,
@@ -19,12 +19,20 @@ import {
 import { age } from "../state";
 import { linkedPull, type Row } from "./model";
 
+// W Code's question glyph from wc-threads/src/navigation.ts. See licenses/code-oss.txt.
+const InputIcon = createLucideIcon("ThreadInput", [
+  [
+    "path",
+    { d: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM9 9a3 3 0 1 1 4 3l-1 2m0 3v.1", key: "input" },
+  ],
+]);
+
 const statuses = {
   "Setting up": LoaderCircle,
   Working: LoaderCircle,
   Waiting: Clock,
   Approval: ShieldAlert,
-  Input: CircleHelp,
+  Input: InputIcon,
   "Plan Ready": CircleCheck,
   Done: CircleCheck,
   Failed: CircleAlert,

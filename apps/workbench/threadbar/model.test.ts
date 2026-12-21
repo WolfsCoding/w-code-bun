@@ -56,6 +56,19 @@ test("attention returns a sleeping thread to Active and linked PRs are searchabl
     expect(active.map((r) => r.label)).toEqual([label]);
   }
 });
+test("questions and approvals stay in place while ordinary waits use Working", () => {
+  const rows = projectRows(
+    [thread(1), { ...thread(2), pinned: true }, thread(3), thread(4)],
+    "orbit",
+    { 1: "Waiting for input", 2: "Waiting for input", 3: "Waiting", 4: "Needs approval" },
+    {},
+    "",
+    200,
+  );
+  expect(rows.get("Active")!.map((row) => row.label)).toEqual(["Approval", "Input"]);
+  expect(rows.get("Pinned")!.map((row) => row.label)).toEqual(["Input"]);
+  expect(rows.get("Working")!.map((row) => row.label)).toEqual(["Waiting"]);
+});
 test("activity and creation order, manual reorder, clearing placement and non-destructive undo", () => {
   const threads = [thread(1), thread(2), thread(3)];
   const rows = projectRows(threads, "orbit", {}, {}, "", 200).get("Active")!;

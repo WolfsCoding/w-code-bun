@@ -43,7 +43,7 @@ export function finishRun(thread: Thread) {
 
 function activityLabel(thread: Thread, status: string) {
   if (/approval/i.test(status)) return "Approval";
-  if (/awaiting input|needs input|user input/i.test(status)) return "Input";
+  if (/waiting for input|awaiting input|needs input|user input/i.test(status)) return "Input";
   if (/plan ready/i.test(status)) return "Plan Ready";
   if (/starting|preparing|queued|connecting/i.test(status)) return "Setting up";
   if (/waiting/i.test(status)) return "Waiting";
