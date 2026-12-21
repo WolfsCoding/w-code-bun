@@ -17,6 +17,7 @@ import { output, port, readBoard, serialize } from "./model";
 
 // Exercise the generated page without ever writing into the shared report directory.
 const fixture = join(output, "verify");
+const draft = Bun.argv.includes("--draft");
 mkdirSync(join(fixture, "reports"), { recursive: true });
 const write = (name: string, content: string) => writeFileSync(join(fixture, name), content);
 const link = "t3-thread://v2/local/example";
@@ -224,10 +225,11 @@ try {
       assert.equal(await page.innerText("#detail h3"), report.title);
       assert.equal(await page.innerText("#detail p"), report.summary);
       assert((await page.innerText("#detail .branch")).includes(report.commit));
-      assert.equal(
-        await page.locator("#detail a.milestone").getAttribute("href"),
-        "milestone-" + report.commit.slice(0, 7) + ".html",
-      );
+      if (!draft)
+        assert.equal(
+          await page.locator("#detail a.milestone").getAttribute("href"),
+          "milestone-" + report.commit.slice(0, 7) + ".html",
+        );
       const expected = report.screenshots.map((file: string) => pathToFileURL(file).href);
       assert.deepEqual(
         links.map((l) => l.url),
@@ -322,7 +324,10 @@ try {
         fullPage: true,
       });
   }
-  const milestone = join(output, "milestone-" + manager.commit.slice(0, 7) + ".html");
+  const milestone = join(
+    output,
+    (draft ? "draft-" : "milestone-") + manager.commit.slice(0, 7) + ".html",
+  );
   await page.setViewportSize({ width: 728, height: 900 });
   await page.goto(pathToFileURL(milestone).href);
   await page.evaluate(async () => Promise.all([...document.images].map((img) => img.decode())));
@@ -343,11 +348,29 @@ try {
   const pairs: { file: string; other: string; kind: string; log: string }[] = existsSync(manifest)
     ? JSON.parse(readFileSync(manifest, "utf8").replace(/^\uFEFF/, ""))
     : [];
+  assert(!pairs.some((p) => /^late-replay(-open)?\.log$/.test(p.log)));
+  const gitFile = join(root, "scores-final.json");
+  const scores: { name: string; surface: string; candidate: string; editor: { percent: number } }[] =
+    existsSync(gitFile) ? JSON.parse(readFileSync(gitFile, "utf8")) : [];
+  if (scores.length) {
+    const table = await page
+      .locator(".scores tbody tr")
+      .evaluateAll((rows) => rows.map((row) => Array.from(row.children, (c) => c.textContent)));
+    assert.equal(table.length * 2, scores.length);
+    for (const score of scores) {
+      const row = table.find((entry) => entry[0] === score.name);
+      assert(row && existsSync(join(root, score.candidate)), score.name);
+      assert.equal(row[score.surface === "native" ? 2 : 1], score.editor.percent.toFixed(2) + "%");
+    }
+    console.log("Verified " + scores.length + " separate Git editor scores.");
+  }
   const findLog = join(root, "native-find.log");
   const findData = existsSync(findLog) ? readFileSync(findLog) : null;
   const findRows = findData?.toString(findData[0] === 255 ? "utf16le" : "utf8").split("\n") ?? [];
   const responsive = join(root, "responsive.jsonl");
-  const layouts: { shot: string; width: number; split: boolean }[] = existsSync(responsive)
+  const layouts: { shot: string; width: number; split: boolean; wraps: number[][] }[] = existsSync(
+    responsive,
+  )
     ? readFileSync(responsive, "utf8")
         .trim()
         .split(/\r?\n/)
@@ -356,14 +379,50 @@ try {
   if (layouts.length) {
     for (const engine of ["native-hunks", "changes-hunks"]) {
       const data = readFileSync(join(root, engine + ".log"));
-      const samples = data
+      const lines = data
         .toString(data[0] === 255 ? "utf16le" : "utf8")
         .trim()
-        .split(/\r?\n/)
+        .split(/\r?\n/);
+      const samples = lines
         .filter((line) => line.startsWith('{"shot"'))
-        .map((line) => JSON.parse(line));
+        .map((line) => JSON.parse(line))
+        .filter((sample) => layouts.some((row) => row.shot === sample.shot));
       assert.deepEqual(samples, layouts, engine + " responsive results");
-      assert(!pairs.some((p) => p.log === engine + "-whole-lines-split.log"));
+      if (scores.length) {
+        const surface = engine === "native-hunks" ? "native" : "chromium";
+        const verified = JSON.parse(readFileSync(join(root, "verified.json"), "utf8")).filter(
+          (r: { surface: string }) => r.surface === surface,
+        );
+        const signs = lines.filter((line) => line.startsWith('{"sign"')).map((line) => JSON.parse(line));
+        assert.equal(signs.length, 5);
+        assert.deepEqual(
+          signs,
+          verified
+            .filter((v: { sign?: string }) => v.sign)
+            .map((v: { sign: string; indicators: number; logicalLines: number }) => ({
+              sign: v.sign,
+              count: v.indicators,
+              lines: v.logicalLines,
+            })),
+        );
+        for (const sample of samples) {
+          const v = verified.find((r: { name: string }) => r.name === sample.shot);
+          assert.deepEqual(
+            [sample.width, sample.split, sample.wraps],
+            [v.editorWidth, v.split, v.breaks],
+          );
+        }
+        const drag = lines.filter((line) => line.startsWith('{"drag"')).map((line) => JSON.parse(line));
+        assert.deepEqual(
+          drag.filter((row) => row.drag === "grow").map((row) => [row.width, row.split]),
+          [
+            [900, false],
+            [901, false],
+            [1200, false],
+          ],
+        );
+        assert(lines.some((line) => line.startsWith('{"shot":"reopen-wide","width":1210,"split":true')));
+      }
     }
     assert.equal(new Set(layouts.map((row) => row.shot)).size, layouts.length);
     assert.equal(layouts.find((row) => row.shot === "auto-900")?.split, false);
@@ -436,7 +495,10 @@ try {
       assert(manager.captions[i].endsWith("y" + y) && manager.captions[j].endsWith("y" + y));
       assert.equal(scene.widget, h === 62 ? "replace" : "find");
     }
-    if (scene.region) {
+    if (scene.region === "single") {
+      assert.equal(await bar.locator("strong").innerText(), region("group")[2] + " px");
+      assert.equal(await bar.locator("span").last().innerText(), region("group")[3] + "%");
+    } else if (scene.region) {
       const expected =
         scene.region === "activity" || scene.region === "group"
           ? region(scene.region)[2] + " px"

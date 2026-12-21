@@ -6,10 +6,56 @@ type Comparison = {
   log: string;
   reference: string;
   referenceLabel: string;
-  region?: "activity" | "transcript" | "editor" | "group";
+  region?: "activity" | "transcript" | "editor" | "group" | "single";
   widget?: "find" | "replace";
 };
 export const comparisons: Comparison[] = [
+  ...[
+    ["read-running", "Read running"],
+    ["read-live-open", "Read live detail"],
+    ["read-done", "Read done"],
+    ["read-answer", "Read answer"],
+    ["read-finished", "Read finished"],
+    ["edit-running", "Edit running"],
+    ["edit-live-open", "Edit live detail"],
+    ["edit-done", "Edit done"],
+    ["edit-answer", "Edit answer"],
+    ["edit-finished", "Edit finished"],
+    ["edit-expanded", "Edit expanded"],
+    ["edit-detail", "Edit detail"],
+    ["edit-closed", "Edit closed"],
+    ["pending", "Pending"],
+    ["failed-wait", "Failure waiting"],
+    ["failed", "Failed"],
+    ["failed-open", "Failure open"],
+    ["failed-detail", "Failure output"],
+  ].map(([name, title]) => ({
+    region: "single" as const,
+    title,
+    file: `chat-demo/single-${name}.png`,
+    label: "Single tool · " + title + " (simulated)",
+    log: "single-" + name,
+    reference: `7b54dff/single-${name}.png`,
+    referenceLabel: "Single tool · " + title,
+  })),
+  ...[
+    ["whole-lines-split", "Split lines"],
+    ["whole-lines-split-reopen", "Split reopened"],
+    ["whole-lines-stacked-reopen", "Stacked reopened"],
+    ["wrap-delete-split-reopen", "Delete reopened"],
+    ["wrap-insert-split", "Wrapped insert"],
+    ["wrap-delete", "Wrapped delete"],
+  ].flatMap(([name, title]) =>
+    ["native-hunks", "changes-hunks"].map((folder) => ({
+      region: "editor" as const,
+      title,
+      file: folder + "/" + name + ".png",
+      log: folder + "-" + name,
+      label: "Git · " + title,
+      reference: "7b54dff/" + name + ".png",
+      referenceLabel: "Git · " + title,
+    })),
+  ),
   ...[
     ["running", "Running"],
     ["expanded", "Expanded"],
@@ -183,7 +229,21 @@ export const comparisons: Comparison[] = [
 ];
 
 const labels: Record<string, string> = {
-  "native-hunks/whole-lines-split.png": "Git · split whole-line changes at 1550 px (unscored)",
+  "native-options/find-options.png": "Workspace Find flags · stale sibling toggle",
+  "native-options/find-options-reloaded.png": "Workspace flags after reload · empty queries",
+  "editor-groups/find-options.png": "Workspace Find flags · stale sibling toggle",
+  "editor-groups/find-options-reloaded.png": "Workspace flags after reload · empty queries",
+  "native-hunks/grow-hold-901.png": "Drag 900 to 901 · stacked",
+  "native-hunks/reopen-wide.png": "Reopen at 1210 · split",
+  "native-hunks/stacked-reopen.png": "Reopen stacked at 1200",
+  "native-hunks/split-reopen.png": "Reopen split at 660",
+  "native-hunks/wide-roundtrip-hold-901.png": "Wide round trip · 901 split",
+  "chat-demo/late-replay.png": "Two turns · lint output closed after restart",
+  "chat-demo/late-zero.png": "Two turns · lint output expanded before restart",
+  "chat-demo/late-live.png": "Late command · live",
+  "chat-demo/late-failure.png": "Failure after answer",
+  "chat-demo/late-failure-open.png": "Failure after answer · expanded",
+  "chat-demo/late-replay-open.png": "Reopened lint output · unscored",
   "review/interrupted-restore.png": "Interrupted restore",
   "review/resume-history.png": "Resume restore from Turn history",
   "native-pending/interrupted-restore.png": "Interrupted restore",

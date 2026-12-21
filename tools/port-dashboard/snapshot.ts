@@ -65,6 +65,7 @@ function readPairs(row: Row) {
   const pairs: Pair[] = JSON.parse(manifest);
   const seen = new Set<string>();
   return pairs.map((pair) => {
+    if (/^late-replay(-open)?\.log$/.test(pair.log)) throw Error("Different turn counts: " + pair.log);
     const index = row.screenshots.indexOf(pathToFileURL(join(root, pair.file)).href);
     const other = pair.kind === "replay" ? join(root, pair.other) : pair.other;
     const target = row.screenshots.indexOf(pathToFileURL(other).href);
@@ -89,6 +90,10 @@ function readPairs(row: Row) {
 // the comparison pairs and supporting examples in the smaller thread copy.
 const threadCopy = Bun.argv.includes("--thread");
 const examples = [
+  "native-options/find-options.png",
+  "native-options/find-options-reloaded.png",
+  "editor-groups/find-options.png",
+  "editor-groups/find-options-reloaded.png",
   "native-group-find/cold-find.png",
   "native-group-find/closed-f3.png",
   "native-group-find/split-find.png",
@@ -99,17 +104,40 @@ const examples = [
   "native-pending/resume-history.png",
   "native-pending/undo-after-reload.png",
 ];
+const dragExamples = [
+  "grow-hold-901",
+  "reopen-wide",
+  "stacked-reopen",
+  "split-reopen",
+  "wide-roundtrip-hold-901",
+].map((name) => "native-hunks/" + name + ".png");
 function threadSelection(row: Row) {
-  const keep = new Set(readPairs(row).flatMap((pair) => [pair.index, pair.target]));
+  const all = readPairs(row);
+  const large = all.length > 50;
+  const keep = new Set(
+    all
+      .filter(
+        (pair) =>
+          !large ||
+          pair.kind === "replay" ||
+          /^(single-|native-hunks-|changes-hunks-|find$|replace$)/.test(pair.log),
+      )
+      .flatMap((pair) => [pair.index, pair.target]),
+  );
   const files = [
     ...examples,
+    ...dragExamples,
     "native-hunks/whole-lines-split.png",
     "reference/git/changes.png",
-    ...comparisons.flatMap((scene) => [scene.file, "reference/" + scene.reference]),
+    ...comparisons
+      .filter((scene) => !large || !scene.log)
+      .flatMap((scene) => [scene.file, "reference/" + scene.reference]),
   ];
   row.screenshots.forEach((url, i) => {
     if (files.some((file) => url.endsWith("/" + file))) keep.add(i);
   });
+  // An original replica used for a replay may itself have a W Code reference.
+  for (const pair of all) if (keep.has(pair.index)) keep.add(pair.target);
   return {
     ...row,
     screenshots: row.screenshots.filter((_, i) => keep.has(i)),
@@ -117,7 +145,14 @@ function threadSelection(row: Row) {
   };
 }
 const selection = integrated && threadCopy ? threadSelection(manager) : manager;
-const mapped = integrated && selection ? readPairs(selection) : [];
+const mapped =
+  integrated && selection
+    ? readPairs(manager).flatMap((pair) => {
+        const index = selection.screenshots.indexOf(manager.screenshots[pair.index]);
+        const target = selection.screenshots.indexOf(manager.screenshots[pair.target]);
+        return index < 0 || target < 0 ? [] : [{ ...pair, index, target }];
+      })
+    : [];
 const replays = mapped.filter((pair) => pair.kind === "replay");
 function selectedScenes(row: Row) {
   return comparisons.flatMap((scene) => {
@@ -137,6 +172,7 @@ function gallery(row: Row) {
     .filter((scene) => scene.referenceIndex >= 0)
     .map((scene) => [scene.index, scene.referenceIndex]);
   const initial =
+    scenes.find((s) => s.log === "single-failed-detail")?.index ??
     scenes.find((s) => s.log === "group-expanded" && s.referenceIndex >= 0)?.index ??
     scenes.find((s) => s.log === "partial-expanded" && s.referenceIndex >= 0)?.index ??
     pairs.at(-1)?.[0] ??
@@ -229,6 +265,26 @@ function measurement(log: string, region: string) {
     throw Error("Invalid comparison for " + region);
   return { count: Number(cells[3]), percent: cells[4] + "%" };
 }
+function gitScores(root: string) {
+  const raw = logText(root, "scores-final.json");
+  if (!raw) return "";
+  type Score = { surface: string; name: string; editor: { percent: number } };
+  const scores: Score[] = JSON.parse(raw);
+  const rows = scores
+    .filter((s) => s.surface === "native")
+    .map((s) => {
+      const chromium = scores.find((c) => c.name === s.name && c.surface === "chromium");
+      if (!chromium) throw Error("No matching Chromium score for " + s.name);
+      return `<tr><td>${escape(s.name)}</td><td>${chromium.editor.percent.toFixed(2)}%</td><td>${s.editor.percent.toFixed(2)}%</td></tr>`;
+    });
+  const half = Math.ceil(rows.length / 2);
+  return [rows.slice(0, half), rows.slice(half)]
+    .map(
+      (entries) =>
+        `<table class="scores"><thead><tr><th>Editor region</th><th>Chromium</th><th>WebView2</th></tr></thead><tbody>${entries.join("")}</tbody></table>`,
+    )
+    .join("");
+}
 function orbitComparison(row: Row, root: string) {
   const scenes = selectedScenes(row).filter((scene) => scene.referenceIndex >= 0);
   const measures = scenes.flatMap((scene) => {
@@ -249,22 +305,30 @@ function orbitComparison(row: Row, root: string) {
     )
     .join("");
   function table(
-    region: "activity" | "editor" | "transcript" | "group",
+    region: "activity" | "editor" | "transcript" | "group" | "single",
     heading: string,
     metric: string,
     secondary: string,
     widgets = false,
+    include: (file: string) => boolean = () => true,
   ) {
     const rows = measures
-      .filter((scene) => scene.region === region && Boolean(scene.widget) === widgets)
+      .filter(
+        (scene) => scene.region === region && Boolean(scene.widget) === widgets && include(scene.file),
+      )
       .map((scene) => {
-        const area = measurement(scene.data, region);
-        const primary = region === "activity" || region === "group" ? area.count + " px" : area.percent;
+        const area = measurement(scene.data, region === "single" ? "group" : region);
+        const primary =
+          region === "activity" || region === "group" || region === "single"
+            ? area.count.toString() + " px"
+            : area.percent;
         const extra =
-          region === "group"
-            ? measurement(scene.data, "transcript").count + " px"
-            : measurement(scene.data, region !== "editor" ? "conversation" : (scene.widget ?? "panel"))
-                .percent;
+          region === "single"
+            ? area.percent
+            : region === "group"
+              ? measurement(scene.data, "transcript").count + " px"
+              : measurement(scene.data, region !== "editor" ? "conversation" : (scene.widget ?? "panel"))
+                  .percent;
         return `<button data-slide="${scene.index}"><span>${escape(scene.title)}</span><strong>${primary}</strong><span>${extra}</span><b>${scene.viewport.percent}</b></button>`;
       })
       .join("");
@@ -277,6 +341,7 @@ function orbitComparison(row: Row, root: string) {
     "command-replay": "Failed command",
     "partial-replay": "Older turns",
     "partial-expanded-replay": "Expanded",
+    "late-two-turn-replay": "Two turns",
   };
   const replayLinks = (
     mapped.length
@@ -293,7 +358,9 @@ function orbitComparison(row: Row, root: string) {
         : "";
     })
     .filter(Boolean);
-  const threshold = row.evidence.join(" ").match(/(?:RGB tolerance\s+|>\s*)(\d+)/i)?.[1];
+  const threshold = row.evidence
+    .join(" ")
+    .match(/(?:RGB tolerance\s+|RGB difference over\s+|>\s*)(\d+)/i)?.[1];
   function links(files: string[]) {
     return files
       .map((file) => {
@@ -320,13 +387,45 @@ function orbitComparison(row: Row, root: string) {
   const group = table("group", "Grouped tools · 482 × 250 at (1010, 448)", "Group", "Text");
   const activity = table("activity", "Tool activity · 482 × 211 at (1010, 408)", "Activity", "Panel");
   const find = table("editor", "Find and Replace · line one position", "Editor", "Widget", true);
-  const git = table("editor", "Git diff · 663 × 710 editor", "Editor", "Panel");
+  const scores = gitScores(root);
+  const git = scores
+    ? [
+        ["native-hunks/", "WebView2"],
+        ["changes-hunks/", "Chromium"],
+      ]
+        .map(([folder, engine]) =>
+          table("editor", engine + " · 663 × 710 editor", "Editor", "Panel", false, (file) =>
+            file.startsWith(folder),
+          ),
+        )
+        .join("")
+    : table("editor", "Git diff · 663 × 710 editor", "Editor", "Panel");
   const chat = workbench
     .filter((scene) => ["split", "wide"].includes(scene.log))
     .map((scene) => scene.title + " " + measurement(scene.data, "chat").percent)
     .join(" · ");
   const restore = links(examples);
+  const singles = table(
+    "single",
+    "Read and Edit · 482 × 300 activity",
+    "Pixels",
+    "Activity",
+    false,
+    (file) => /single-(read|edit)/.test(file),
+  );
+  const failure = table("single", "Pending and failed tools", "Pixels", "Activity", false, (file) =>
+    /single-(pending|failed)/.test(file),
+  );
+  const late = replays.find((pair) => pair.log === "late-two-turn-replay");
+  const lateNote = late
+    ? `<p>After restart, lint output closes. The two-turn conversation differs by ${measurement(logText(root, late.log + ".log"), "conversation").percent}. Both captures are replicas.</p>`
+    : "";
   const views = [
+    {
+      name: "Single tools",
+      content: singles ? singles + `<div>${failure}${lateNote}</div>` : "",
+      note: "The replica retains failed command output. The Activity column measures the local tool region, while Viewport covers the full capture.",
+    },
     {
       name: "Tools",
       content: group + activity,
@@ -341,19 +440,35 @@ function orbitComparison(row: Row, root: string) {
         (restore
           ? `<div class="examples"><h4>Find and interrupted restore · replica</h4>${restore}</div>`
           : ""),
-      note: logText(root, "native-pending.log").includes("Explicit Forget")
-        ? "Forget excluded the independent revert. Resume and Undo after reload affected only README.md."
+      note: logText(root, "native-pending.log").includes("Confirmed 1 disk write, 2 additions")
+        ? "A stale sibling updates only the changed Find flag. Reload keeps workspace flags and clears the query. Restore lists one disk write and two additions to Undo. Forget excludes the independent revert."
+        : logText(root, "native-pending.log").includes("Explicit Forget")
+          ? "Forget excluded the independent revert. Resume and Undo after reload affected only README.md."
+          : "",
+    },
+    {
+      name: "Git diffs",
+      content: git,
+      note: scores
+        ? "Delete reopened is the wrapped deletion in split view. Split lines and Split reopened show whole-line changes. Those editor widths are 661 px in W Code and 660 px in the replica."
         : "",
     },
     {
-      name: "Git layouts",
+      name: "Git scores",
+      content: scores,
+      note: "48 editor comparisons across 24 fixtures. Some overlap with Git diffs. The responsive scores use matched viewports and editor widths.",
+    },
+    {
+      name: "Git resize",
       content:
-        git +
         (visual
           ? `<div class="examples visual"><h4>Matched editor widths · visual only</h4>${visual}</div>`
+          : "") +
+        (scores
+          ? `<div class="examples"><h4>Drag and reopen · WebView2</h4>${links(dragExamples)}</div>`
           : ""),
       note: visual
-        ? `Wrap measures whole-line additions in the punctuation fixture. Delete measures whole-line removals. All ${responsive.length} layout checks matched across both engines. W Code’s viewport was one pixel narrower for the six visual pairs. Both split deletion attempts were excluded (1550 vs. 2200 px).`
+        ? `All ${responsive.length} layouts matched in both engines. The six visual pairs use W Code viewports one pixel narrower.${scores ? " Dragging from 900 through 901 to 1200 keeps stacked mode. Reopening at 1210 restores split mode. Five sign counts matched in each engine." : ""}`
         : "",
     },
     {
@@ -465,6 +580,11 @@ function combinedReview(row: Row) {
   const gitPaired = selectedScenes(row).some(
     (scene) => scene.reference === "git/open-diff.png" && scene.referenceIndex >= 0,
   );
+  const nativeGit = (file: string) =>
+    measurement(logText(root, "native-hunks-" + file + ".log"), "editor").percent;
+  const reopenNote = existsSync(join(root, "scores-final.json"))
+    ? `<p>WebView2 editor differences · Whole-line split ${nativeGit("whole-lines-split")}, reopened ${nativeGit("whole-lines-split-reopen")}, wrapped deletion reopened ${nativeGit("wrap-delete-split-reopen")}.</p>`
+    : "";
   const groupFind = logText(root, "native-group-find.log");
   const findTiming =
     groupFind.includes("Keys delivered after paint") &&
@@ -473,6 +593,7 @@ function combinedReview(row: Row) {
   const gaps = row.gaps.filter((gap) => !/\b(judges|verdicts|reviews of)\b/i.test(gap));
   return `<section><header><h3>${title(row)} · ${escape(row.commit.slice(0, 7))}</h3><span class="done">${tests}</span></header>
     <p>${escape(summary)}</p>
+    ${reopenNote}
     ${findTiming ? `<p>Ctrl+F missed immediately after reload on 61265f4. After paint it passed on 61265f4 and the fresh ${escape(row.commit)} WebView2 build using CDP input.</p>` : ""}
     ${wrap ? "<p>At the same width, moving the WebView2 scrollbar into the right margin shifted the break from column 72 on 516ba40 to the expected 73.</p>" : ""}
     ${searchNote}
@@ -528,6 +649,7 @@ i{height:6px;flex:1;background:currentColor;border-radius:4px}
 .comparison{margin-top:8px}.comparison button{display:grid;align-items:center;gap:12px;grid-template-columns:125px 1fr 48px;text-align:left;background:none;color:inherit;width:100%;height:28px;padding:0 6px;border:none;border-radius:var(--radius);cursor:pointer;font:inherit}
 .comparison button:hover,.comparison button[aria-pressed=true]{background:var(--secondary)}.comparison b{text-align:right;font-variant-numeric:tabular-nums}.track{background:var(--border);border-radius:4px}.track i{display:block;color:var(--info)}
 .measures{row-gap:8px}.comparison h4{margin:0 0 6px;font-weight:600}
+.scores{border-collapse:collapse;font:12px/1.5 var(--font-sans);font-variant-numeric:tabular-nums}.scores :is(th,td){text-align:right;padding:2px;border-bottom:1px solid var(--border)}.scores :is(td,th):first-child{text-align:left}
 .views{display:flex;flex-wrap:wrap;gap:4px;margin:10px 0 4px}
 .views button,.examples button{cursor:pointer;color:inherit;background:transparent;border:0;border-radius:var(--radius);padding:5px 8px;font:inherit}
 .views button[aria-pressed=true]{color:var(--primary-foreground);background:var(--primary)}
@@ -571,7 +693,8 @@ ${details("Evidence", recent, "evidence")}`
 </body></html>`;
 mkdirSync(output, { recursive: true });
 if (threadCopy) writeFileSync(join(output, `thread-${revision}.html`), page);
+else if (Bun.argv.includes("--draft")) writeFileSync(join(output, `draft-${revision}.html`), page);
 else {
+  if (integrated) writeFileSync(join(output, `milestone-${revision}.html`), page, { flag: "wx" });
   writeFileSync(join(output, "snapshot.html"), page);
-  if (integrated) writeFileSync(join(output, `milestone-${revision}.html`), page);
 }
