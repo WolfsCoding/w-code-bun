@@ -154,9 +154,10 @@ try {
     return route.fulfill({ json: mode === "readOnly" ? { ...item, writable: false } : item });
   });
   await page.goto(host.url);
-  await page.locator(".workbench").waitFor();
-  await page.keyboard.press("Control+p");
-  await button("Issues").click();
+  await page
+    .getByRole("navigation", { name: "GitHub" })
+    .getByRole("button", { name: "Issues", exact: true })
+    .click();
   const first = page.locator(".is-row").first();
   await first.waitFor();
   assert.equal(await page.locator(".is-row").count(), 9);
@@ -251,7 +252,12 @@ try {
   await page.reload();
   await page.locator(".workbench").waitFor();
   mode = "auth";
-  await page.evaluate(() => window.dispatchEvent(new Event("wcb:open-issues")));
+  await page.keyboard.press("Control+p");
+  const command = page.getByRole("combobox", { name: "Type a command" });
+  await command.fill("Issues");
+  await page.getByRole("option", { name: "Issues", exact: true, selected: true }).waitFor();
+  await command.press("Enter");
+  await command.waitFor({ state: "hidden" });
   await page.getByText(/Sign in to GitHub/).waitFor();
   await shot("auth");
   mode = "demo";
