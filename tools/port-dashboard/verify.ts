@@ -18,15 +18,191 @@ import {
   hintSource,
   sourcePreview,
   gitPreview,
+  ownerComparisons,
+  ownerFolders,
+  ownerLabel,
 } from "./scenes";
 import { dirname, join, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
-import { chromium } from "playwright";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { chromium, type Page } from "playwright";
 import { output, port, readBoard, serialize } from "./model";
+import { pngSize } from "./png";
 
 // Exercise the generated page without ever writing into the shared report directory.
 const fixture = join(output, "verify");
 const draft = Bun.argv.includes("--draft");
+// `--revision <commit>` checks an earlier milestone, rebuilt from its frozen manager report.
+const revision = Bun.argv.includes("--revision")
+  ? Bun.argv[Bun.argv.indexOf("--revision") + 1]
+  : undefined;
+const shotPath = (file: string) => file.replaceAll("\\", "/").split("/.port/shots/")[1] ?? "";
+// Owner batches come without a capture manifest. Their milestone lists each PNG's SHA-256 and time.
+function ownerBatch(row: { commit: string; screenshots: string[] }) {
+  return (
+    !existsSync(join(port, "shots", "manager", row.commit, "captures.json")) &&
+    row.screenshots.length > 0 &&
+    row.screenshots.every((url) => ownerLabel(shotPath(fileURLToPath(url))))
+  );
+}
+function git(...args: string[]) {
+  const result = Bun.spawnSync(["git", ...args]);
+  assert.equal(result.exitCode, 0, "git " + args.join(" "));
+  return result.stdout.toString().trim();
+}
+async function verifyOwnerMilestone(
+  page: Page,
+  row: { commit: string; screenshots: string[]; captions: string[] },
+  widths: number[],
+) {
+  const active = page.locator("#slides img:visible");
+  const inventory = await page
+    .locator(".inventory p")
+    .evaluateAll((nodes) =>
+      nodes.map((p) => [
+        p.getAttribute("data-file"),
+        p.getAttribute("data-sha256"),
+        p.getAttribute("data-utc"),
+      ]),
+    );
+  assert.equal(inventory.length, row.screenshots.length);
+  for (const [i, [file, sha, utc]] of inventory.entries()) {
+    const path = fileURLToPath(row.screenshots[i]);
+    assert.equal(file, shotPath(path));
+    assert.equal(createHash("sha256").update(readFileSync(path)).digest("hex"), sha, file!);
+    assert.equal(new Date(statSync(path).mtimeMs).toISOString(), utc, file!);
+  }
+  const text = (await page.locator("body").textContent())!;
+  const tests = log(join(port, "shots", "manager", row.commit, "verify.log"));
+  const [count, calls] = [tests.match(/(\d+) pass\b/)![1], tests.match(/(\d+) expect\(\) calls/)![1]];
+  assert(/\b0 fail\b/.test(tests));
+  assert(text.includes(`${count} tests passed · ${Number(calls).toLocaleString("en-US")} assertions`));
+  for (const owner of ownerFolders.filter((o) => o.commit)) {
+    const base = git("merge-base", owner.commit, row.commit);
+    const files = git("diff", "--name-only", base, owner.commit).split("\n");
+    const drift = git("diff", "--numstat", owner.commit, row.commit, "--", ...files);
+    assert.equal(drift, owner.owner === "Chat" ? "2\t0\tREADME.md" : "", owner.commit);
+    const committed = Date.parse(git("log", "-1", "--format=%cI", owner.commit));
+    const leads = row.screenshots
+      .filter(
+        (url, i) =>
+          shotPath(fileURLToPath(url)).startsWith(owner.folder) &&
+          !row.captions[i].startsWith("Live W Code"),
+      )
+      .map((url) => Math.round((committed - statSync(fileURLToPath(url)).mtimeMs) / 1000));
+    assert(leads.length && leads.every((s) => s > 0 && s < 3600), owner.commit);
+    const flagged = readFileSync(join(port, "shots", owner.folder, "replica.ts"), "utf8").includes(
+      "--force-color-profile=srgb",
+    );
+    assert.equal(flagged, owner.owner !== "Chat", owner.folder);
+  }
+  assert(text.includes("chat/rewind-13b7c44 captured without --force-color-profile=srgb"));
+  const readme = readFileSync(join(port, "shots", "editor/selection-paint/README.md"), "utf8");
+  for (const sample of ["#273950", "#373d47", "#373d48", "#383d48"]) assert(readme.includes(sample));
+  const behaviour: { layout: string; engine: string; name: string; matched: boolean }[] = JSON.parse(
+    log(join(port, "shots", "changes/whitespace-a70c7e7/comparison.json")),
+  );
+  let scored = 0,
+    toggles = 0;
+  for (const scene of ownerComparisons)
+    for (const file of scene.replicas) {
+      const i = row.screenshots.indexOf(pathToFileURL(join(port, "shots", file)).href);
+      const j = row.screenshots.indexOf(pathToFileURL(join(port, "shots", scene.reference)).href);
+      assert(i >= 0 && j >= 0, file);
+      assert(row.captions[j].startsWith("Live W Code · "));
+      const button = page.locator(`[data-slide="${i}"][data-ref="${j}"]`);
+      await page.selectOption("#index", String(j));
+      await button.click();
+      assert.equal(await active.getAttribute("src"), row.screenshots[i]);
+      assert.equal(await page.innerText("#compare"), "Show live W Code");
+      await page.click("#compare");
+      assert.equal(await active.getAttribute("src"), row.screenshots[j]);
+      toggles++;
+      await page.click("#compare");
+      assert.equal(await active.getAttribute("src"), row.screenshots[i]);
+      const paths = [file, scene.reference].map((f) => join(port, "shots", f));
+      const sizes = paths.map((p) => pngSize(p).join("×"));
+      if (!scene.region || scene.replicas.length !== 2 || sizes[0] !== sizes[1]) {
+        assert.equal(await page.locator(`[data-score="${i}"]`).count(), 0);
+        const layout = file.match(/-(stacked|split)\/([\w-]+)\.png$/);
+        if (layout) {
+          const result = behaviour.find(
+            (r) => r.layout === layout[1] && r.name === layout[2] && file.includes("/" + r.engine + "-"),
+          )!;
+          assert(
+            (await button.innerText()).includes(
+              "compare.ts " + (result.matched ? "matched" : "differs"),
+            ),
+          );
+        }
+        continue;
+      }
+      // Recount in Chromium from the original PNGs, independent of the Bun decoder in snapshot.ts.
+      const region = scene.region;
+      const boxes = [[0, 0, 1550, 824], region.box];
+      const pixels = await page.evaluate(
+        async ({ urls, boxes }) => {
+          const [left, right] = await Promise.all(
+            urls.map(async (src) => {
+              // Stored values, ignoring the display profile some WebView2 PNGs embed.
+              const blob = await (await fetch(src)).blob();
+              const img = await createImageBitmap(blob, { colorSpaceConversion: "none" });
+              const ctx = new OffscreenCanvas(img.width, img.height).getContext("2d")!;
+              ctx.drawImage(img, 0, 0);
+              return ctx.getImageData(0, 0, img.width, img.height).data;
+            }),
+          );
+          return boxes.map(([x, y, w, h]) => {
+            let changed = 0;
+            for (let r = y; r < y + h; r++)
+              for (let c = x; c < x + w; c++) {
+                const p = (r * 1550 + c) * 4;
+                if (
+                  Math.max(
+                    Math.abs(left[p] - right[p]),
+                    Math.abs(left[p + 1] - right[p + 1]),
+                    Math.abs(left[p + 2] - right[p + 2]),
+                  ) > 12
+                )
+                  changed++;
+              }
+            return [
+              ((100 * changed) / (w * h)).toFixed(2) + "%",
+              changed.toLocaleString("en-US") + " px",
+            ];
+          });
+        },
+        { urls: paths.map((p) => "data:image/png;base64," + readFileSync(p).toString("base64")), boxes },
+      );
+      const panel = page.locator(`[data-score="${i}"]:visible`);
+      const shown = await panel
+        .locator("[data-region]")
+        .evaluateAll((nodes) =>
+          nodes.map((el) => [
+            el.querySelector("b")?.textContent,
+            el.querySelector("small")?.textContent,
+          ]),
+        );
+      assert.deepEqual(
+        shown,
+        pixels.map(([percent, px], k) => [percent, (k ? region.name : "Frame") + " · " + px]),
+        file,
+      );
+      assert.equal(await button.locator("b").innerText(), pixels[1][0]);
+      scored++;
+    }
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 900 });
+    assert(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      `Owner milestone overflow at ${width}px`,
+    );
+  }
+  await page.setViewportSize({ width: 728, height: 900 });
+  console.log(
+    `Owner batch · ${inventory.length} PNG hashes and times, ${toggles} W Code toggles, ${scored} recomputed triplet scores, owner commits identical on ${row.commit} apart from Chat's README.`,
+  );
+  return scored;
+}
 function log(file: string) {
   const bytes = readFileSync(file);
   return bytes.toString(bytes[0] === 255 ? "utf16le" : "utf8").replace(/^\uFEFF/, "");
@@ -771,7 +947,8 @@ try {
   assert.equal(await page.locator("#features button").count(), 14);
   const reviews = join(port, "reviews");
   const liveBoard = readBoard();
-  const manager = liveBoard.rows.find((row) => row.key === "manager")!;
+  let manager = liveBoard.rows.find((row) => row.key === "manager")!;
+  const owned = ownerBatch(manager);
   const blocked =
     /monthly spend(ing)? limit/i.test(manager.summary) &&
     /no verdict|before producing a verdict/i.test([manager.summary, ...manager.gaps].join(" "));
@@ -814,7 +991,7 @@ try {
         state: a.textContent,
       })),
     );
-    if (key === "manager") {
+    captures: if (key === "manager") {
       const report = JSON.parse(
         readFileSync(join(port, "reports", "manager.json"), "utf8").replace(/^\uFEFF/, ""),
       );
@@ -833,6 +1010,14 @@ try {
       );
       assert.equal(new Set(links.map((l) => l.label)).size, links.length);
       assert.match(report.commit, /^[a-f0-9]{7,40}$/);
+      if (owned) {
+        assert.deepEqual(
+          links.map((l) => l.label),
+          report.screenshots.map((file: string) => ownerLabel(shotPath(file))),
+        );
+        console.log(`Matched ${links.length} owner captures and labels on the live dashboard.`);
+        break captures;
+      }
       const root = resolve(port, "shots", "manager", report.commit);
       if (existsSync(join(root, "selections.json"))) {
         assert.deepEqual(report.screenshots, JSON.parse(log(join(root, "selections.json"))));
@@ -940,6 +1125,7 @@ try {
         fullPage: true,
       });
   }
+  if (revision) manager = readBoard(port, revision).rows.find((row) => row.key === "manager")!;
   const milestone = join(
     output,
     draft ? "draft-" + manager.commit.slice(0, 7) + ".html" : manager.milestone!,
@@ -974,6 +1160,24 @@ try {
   );
   let paired = 0,
     measured = 0;
+  if (ownerBatch(manager)) measured += await verifyOwnerMilestone(page, manager, widths);
+  // Frozen judge cards show the archived verdict for this revision, or Pending before it lands.
+  const cards = await page.locator(".judges > div").allInnerTexts();
+  for (const key of cards.length ? judges : []) {
+    const head = cards
+      .find((t) => t.toLowerCase().includes(key))!
+      .split("\n")[0]
+      .toLowerCase();
+    const file = join(port, "reviews", manager.commit.slice(0, 7), key + ".json");
+    const saved = existsSync(file) ? JSON.parse(log(file)) : undefined;
+    if (saved) assert(head.endsWith(` · ${saved.status} · ${saved.gaps.length} gaps`), key + " verdict");
+    else assert(head.endsWith(blocked ? "no verdict" : " · pending"), key + " pending");
+  }
+  const frozenText = (await page.locator("body").textContent())!;
+  assert.equal(
+    frozenText.includes("WebView2 colour"),
+    ownerBatch(manager) || manager.commit.startsWith("e9868db"),
+  );
   const root = join(port, "shots", "manager", manager.commit);
   if (existsSync(join(root, "input/lines/comparison.json"))) {
     verifyInputAndNavigation(root);

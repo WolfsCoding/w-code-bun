@@ -1,6 +1,15 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { comparisons, gotoContext, referencePath } from "./scenes";
+import {
+  comparisons,
+  gotoContext,
+  ownerComparisons,
+  ownerFolders,
+  ownerLabel,
+  referencePath,
+} from "./scenes";
+import { differing, hasColorProfile, pngSize, readPng } from "./png";
+import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { output, port, readBoard, type Board } from "./model";
 
@@ -22,7 +31,10 @@ function details(label: string, rows: Row[], field: "gaps" | "evidence" | "compl
     .map((row) => `<p><b>${title(row)}</b> · ${escape(row[field][0])}</p>`)
     .join("")}</section>`;
 }
-const { rows, warnings } = readBoard();
+const archived = Bun.argv.includes("--revision")
+  ? Bun.argv[Bun.argv.indexOf("--revision") + 1]
+  : undefined;
+const { rows, warnings } = readBoard(port, archived);
 const areas = rows.filter((r) => r.feature);
 const recent = [...areas].sort((a, b) => b.sortTime - a.sortTime);
 const review = rows.filter((r) => ["theme", "opus", "fable"].includes(r.key));
@@ -242,12 +254,16 @@ function selectedScenes(row: Row) {
     return [{ ...scene, index, referenceIndex, log: pair?.log ?? scene.log }];
   });
 }
-function gallery(row: Row) {
-  const scenes = selectedScenes(row);
-  const pairs = scenes
-    .filter((scene) => scene.referenceIndex >= 0)
-    .map((scene) => [scene.index, scene.referenceIndex]);
+function gallery(row: Row, owner?: { pairs: number[][]; initial: number }) {
+  const scenes = owner ? [] : selectedScenes(row);
+  const pairs =
+    owner?.pairs ??
+    scenes
+      .filter((scene) => scene.referenceIndex >= 0)
+      .map((scene) => [scene.index, scene.referenceIndex]);
+  const live = row.captions.filter((c) => c.startsWith("Live W Code")).length;
   const initial =
+    owner?.initial ??
     scenes.find((s) => s.region === "scored")?.index ??
     scenes.find((s) => s.region === "status")?.index ??
     scenes.find((s) => s.region === "selection" && s.referenceIndex >= 0)?.index ??
@@ -275,7 +291,7 @@ function gallery(row: Row) {
     })
     .join("");
   return `<section class="gallery">
-    <header><h3>${escape(batch)}${threadCopy ? " · highlights" : ""}</h3><small>${row.captions.filter((c) => c.startsWith(batch)).length} replica · ${row.captions.filter((c) => c.startsWith("Live W Code")).length} live W Code</small></header>
+    <header><h3>${owner ? "Owner captures in " + escape(revision!) : escape(batch)}${threadCopy ? " · highlights" : ""}</h3><small>${owner ? row.captions.length - live : row.captions.filter((c) => c.startsWith(batch)).length} replica · ${live} live W Code</small></header>
     <div class="controls"><button aria-label="Previous capture" id="prev">←</button><select id="index" aria-label="Select capture">${options}</select><button aria-label="Next capture" id="next">→</button></div>
     <div id="slides">${slides}</div>
     <small id="caption"></small>
@@ -319,7 +335,7 @@ function gallery(row: Row) {
       const owner=b.closest("[data-panel]");
       if(active && owner) panel(owner.dataset.panel);
     });
-    document.getElementById("position").textContent=(live?"Live W Code":"${escape(revision!)}")+" · "+(current+1)+" / "+slides.length;
+    document.getElementById("position").textContent=(live?"Live W Code":${owner ? 'slides[current].alt.split(" · ")[0]' : `"${escape(revision!)}"`})+" · "+(current+1)+" / "+slides.length;
   }
   picker.onchange=()=>show(picker.selectedIndex);
   document.getElementById("prev").onclick=()=>show(current-1);
@@ -1298,11 +1314,8 @@ function checks(root: string) {
     : 0;
   return { tests, nativeNote, scenarioCount };
 }
-function combinedReview(row: Row) {
-  const blocked =
-    /monthly spend(ing)? limit/i.test(row.summary) &&
-    /no verdict|before producing a verdict/i.test([row.summary, ...row.gaps].join(" "));
-  const judges = review
+function judgeCards(blocked: boolean) {
+  return review
     .filter((r) => r.key !== "theme")
     .map((r) => {
       const current = r.commit.startsWith(revision!);
@@ -1314,6 +1327,22 @@ function combinedReview(row: Row) {
         .join("")}</div>`;
     })
     .join("");
+}
+// WebView2 followed the display colour profile until the capture scripts forced sRGB at 18:40 UTC.
+const srgbSince = Date.UTC(2026, 11, 21, 18, 40);
+const profileNote =
+  "<p>WebView2 colour · Captured without --force-color-profile=srgb, so fills may follow this machine’s display profile (#253653 read as #2d3156). Scores are unchanged.</p>";
+function combinedReview(row: Row) {
+  const blocked =
+    /monthly spend(ing)? limit/i.test(row.summary) &&
+    /no verdict|before producing a verdict/i.test([row.summary, ...row.gaps].join(" "));
+  const judges = judgeCards(blocked);
+  const profile = selectedScenes(row).some(
+    (scene) =>
+      scene.engine === "native" &&
+      scene.region === "scored" &&
+      statSync(fileURLToPath(row.screenshots[scene.index])).mtimeMs < srgbSince,
+  );
   const root = join(port, "shots", "manager", row.commit);
   const { tests, nativeNote, scenarioCount } = checks(root);
   const counts = ["Native WebView2", "Chromium", "Live W Code"]
@@ -1378,6 +1407,7 @@ function combinedReview(row: Row) {
     <p>${escape(summary)}</p>
     ${row.completed.some((line) => line.includes("4ce61ed")) ? "<p>Application and isolated Windows build · 3b7bb35. Test-only follow-up 4ce61ed corrected the expected position after three inserted lines.</p>" : ""}
     ${reopenNote}
+    ${profile ? profileNote : ""}
     ${findTiming ? `<p>Ctrl+F missed immediately after reload on 61265f4. After paint it passed on 61265f4 and the fresh ${escape(row.commit)} WebView2 build using CDP input.</p>` : ""}
     ${wrap ? "<p>At the same width, moving the WebView2 scrollbar into the right margin shifted the break from column 72 on 516ba40 to the expected 73.</p>" : ""}
     ${searchNote}
@@ -1403,6 +1433,146 @@ function combinedReview(row: Row) {
             .join("")}</details></section>`
         : ""
     }`;
+}
+const shotsRoot = join(port, "shots");
+const shotPath = (url: string) =>
+  fileURLToPath(url).replaceAll("\\", "/").split("/.port/shots/")[1] ?? "";
+const owned =
+  !!manager &&
+  !integrated &&
+  /^[a-f0-9]{7,40}$/.test(manager.commit) &&
+  manager.screenshots.length > 0 &&
+  manager.screenshots.every((url) => ownerLabel(shotPath(url)));
+// Owner samples from editor/selection-paint/README.md for states without a paired W Code capture.
+const ownerSamples: Record<string, string> = {
+  "editor/selection-paint/chromium/focused-selection.png":
+    "Owner sample · W Code #273950 · Chromium #273950",
+  "editor/selection-paint/native/focused-selection.png":
+    "Owner sample · W Code #273950 · WebView2 #273950",
+  "editor/selection-paint/chromium/prompt-7-5.png": "Owner sample · W Code #373d47 · Chromium #373d48",
+  "editor/selection-paint/native/prompt-7-5.png": "Owner sample · W Code #373d47 · WebView2 #383d48",
+};
+function ownerReview(row: Row) {
+  const root = join(port, "shots", "manager", row.commit);
+  const { tests } = checks(root);
+  const index = (file: string) => row.screenshots.indexOf(pathToFileURL(join(shotsRoot, file)).href);
+  const behaviour: { layout: string; engine: string; name: string; matched: boolean }[] = JSON.parse(
+    logText(join(shotsRoot, "changes/whitespace-a70c7e7"), "comparison.json"),
+  );
+  const pairs: number[][] = [];
+  const unflagged = new Set<string>();
+  const blocks = ownerComparisons.map((scene) => {
+    const target = index(scene.reference);
+    const engines = scene.replicas.map((file) => ({ file, i: index(file) }));
+    if (target < 0 || engines.some((e) => e.i < 0)) throw Error("Missing capture for " + scene.title);
+    const files = [scene.reference, ...scene.replicas].map((file) => join(shotsRoot, file));
+    const sizes = files.map((file) => pngSize(file).join(" × "));
+    const region = scene.region;
+    const reference =
+      region && files.length === 3 && new Set(sizes).size === 1 ? readPng(files[0]) : undefined;
+    const rows = engines.map(({ file, i }) => {
+      pairs.push([i, target]);
+      const engine = ownerLabel(file)!.includes("Native WebView2") ? "WebView2" : "Chromium";
+      const folder = file.split("/").slice(0, 2).join("/");
+      if (
+        engine === "WebView2" &&
+        !logText(join(shotsRoot, folder), "replica.ts").includes("--force-color-profile=srgb")
+      ) {
+        if (!hasColorProfile(join(shotsRoot, file)))
+          throw Error("Expected a display profile in " + file);
+        unflagged.add(folder);
+      }
+      if (!reference || !region) {
+        const [, layout, name] = file.match(/-(stacked|split)\/([\w-]+)\.png$/) ?? [];
+        const result = behaviour.find(
+          (r) =>
+            r.layout === layout &&
+            r.name === name &&
+            r.engine === (engine === "WebView2" ? "native" : "chromium"),
+        );
+        const reason =
+          scene.note ??
+          (sizes[0] !== sizes[1]
+            ? `Visual only · W Code ${sizes[0]}, replica ${sizes[1]}`
+            : "Visual only");
+        return {
+          button: `<button data-slide="${i}" data-ref="${target}"><span class="engine">${engine}</span><span>${escape(reason)}${result ? " · compare.ts " + (result.matched ? "matched" : "differs") : ""}</span></button>`,
+          panel: "",
+        };
+      }
+      const image = readPng(join(shotsRoot, file));
+      const scores = [
+        { name: "Frame", box: [0, 0, image.width, image.height] },
+        { name: region.name, box: region.box },
+      ].map((r) => ({ ...r, ...differing(image, reference, r.box) }));
+      return {
+        button: `<button data-slide="${i}" data-ref="${target}"><span>${engine}</span><span class="track"><i style="width:${scores[1].percent}%"></i></span><b>${scores[1].percent}%</b></button>`,
+        panel: `<div class="regions pair" hidden data-score="${i}" data-engine="${engine}"><small>${escape(scene.title)} · ${engine} against W Code</small>${scores
+          .map(
+            (s) =>
+              `<div data-region="${s.name}"><b>${s.percent}%</b><small>${s.name} · ${s.changed.toLocaleString("en-US")} px</small><small>${s.box.join(", ")}</small></div>`,
+          )
+          .join("")}</div>`,
+      };
+    });
+    return `<div class="${reference ? "comparison" : "examples"}"><h4>${escape(scene.title)}</h4>${rows.map((r) => r.button).join("")}${rows.map((r) => r.panel).join("")}</div>`;
+  });
+  const paired = new Set(pairs.flat());
+  const alone = row.screenshots
+    .map((url, i) => ({ url, i }))
+    .filter(({ i }) => !paired.has(i))
+    .map(({ url, i }) => {
+      const note = ownerSamples[shotPath(url)];
+      return `<button data-slide="${i}"><span>${escape(row.captions[i])}</span>${note ? `<span>${escape(note)}</span>` : ""}</button>`;
+    });
+  const inventory = row.screenshots.map((url, i) => {
+    const path = fileURLToPath(url);
+    const sha = createHash("sha256").update(readFileSync(path)).digest("hex");
+    const utc = new Date(statSync(path).mtimeMs).toISOString();
+    return `<p data-file="${escape(shotPath(url))}" data-sha256="${sha}" data-utc="${utc}"><b>${i + 1}</b> · ${escape(shotPath(url))} · ${pngSize(path).join(" × ")} · ${utc}<br><small>${sha}</small></p>`;
+  });
+  const summary = row.summary
+    .split(/(?<=[.!?])\s+/)
+    .filter((sentence) => !/\b(Opus|Fable|judges|verdicts?|reviews)\b/i.test(sentence))
+    .join(" ");
+  const gaps = row.gaps.filter((gap) => !/\b(judges|verdicts|reviews of)\b/i.test(gap));
+  const later = manager!.gaps.filter((gap) => !row.gaps.includes(gap));
+  const seconds = (s: number) => (s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s");
+  const timing = ownerFolders
+    .filter((owner) => owner.commit)
+    .map((owner) => {
+      const committed = Date.parse(
+        Bun.spawnSync(["git", "log", "-1", "--format=%cI", owner.commit]).stdout.toString().trim(),
+      );
+      const leads = row.screenshots
+        .filter(
+          (url) =>
+            shotPath(url).startsWith(owner.folder) &&
+            !ownerLabel(shotPath(url))!.startsWith("Live W Code"),
+        )
+        .map((url) => Math.round((committed - statSync(fileURLToPath(url)).mtimeMs) / 1000));
+      if (!leads.length || leads.some((s) => !(s > 0)))
+        throw Error("Capture after commit " + owner.commit);
+      return `${owner.owner} ${owner.commit} ${seconds(Math.min(...leads))} to ${seconds(Math.max(...leads))}`;
+    });
+  return `<section><header><h3>${title(row)} · ${escape(row.commit.slice(0, 7))}</h3><span class="done">${tests}</span></header>
+    <p>${escape(summary)}</p>
+    <p>Owner captures, not a capture run on ${escape(row.commit)}. Each replica capture comes from the owner’s working tree shortly before its commit · ${escape(timing.join(" · "))} earlier. Source files each owner commit changed are identical on ${escape(row.commit)}, except two added README lines for Chat.</p>
+    <div class="grid judges">${judgeCards(false)}</div></section>
+    ${gallery(row, { pairs, initial: pairs[0][0] })}
+    <section><h3>Against live W Code</h3>
+    <p><small>Scores count pixels where any channel differs by more than 12, on same-size triplets only. Frames include different fixtures outside the region.</small></p>
+    <div class="grid measures">${blocks.join("")}</div>
+    ${
+      unflagged.size
+        ? `<p>WebView2 colour · ${[...unflagged].map(escape).join(", ")} captured without --force-color-profile=srgb. Those PNGs embed this machine’s display ICC profile, so fills may differ from sRGB. Scores compare stored pixel values without colour conversion. The Editor and Changes WebView2 captures used the flag.</p>`
+        : ""
+    }
+    <div class="examples"><h4>Replica-only states (${alone.length})</h4>${alone.join("")}</div></section>
+    <section><details><summary>Integrated work (${row.completed.length})</summary>${row.completed.map((line) => `<p>${escape(line)}</p>`).join("")}</details>
+    <details><summary>Open integration gaps (${gaps.length})</summary>${gaps.map((gap) => `<p>${escape(gap)}</p>`).join("")}</details>
+    ${later.length ? `<details><summary>Added to the live report after the freeze (${later.length})</summary>${later.map((gap) => `<p>${escape(gap)}</p>`).join("")}</details>` : ""}
+    <details class="inventory"><summary>Capture inventory · ${inventory.length} PNGs, SHA-256 and modified time</summary>${inventory.join("")}</details></section>`;
 }
 const shots = [
   capture(manager, "/reference/w-midnight/start.png"),
@@ -1447,6 +1617,8 @@ i{height:6px;flex:1;background:currentColor;border-radius:4px}
 .views button[aria-pressed=true]{color:var(--primary-foreground);background:var(--primary)}
 .views button:hover,.examples button:hover,.examples button[aria-pressed=true]{color:var(--foreground);background:var(--secondary)}
 .examples h4{margin:8px 0 6px}.examples button{width:100%;display:flex;justify-content:space-between;text-align:left;padding:3px 4px;font-size:12px}
+.examples button{gap:8px}.examples .engine{flex:none}.examples button span+span{text-align:right}
+.regions.pair:not([hidden]){grid-template-columns:repeat(2,minmax(0,1fr))}
 .readings button,.readings>div{display:grid;grid-template-columns:minmax(0,2.4fr) repeat(3,minmax(0,1fr));gap:4px;padding:0 4px;text-align:right;font-variant-numeric:tabular-nums}
 .readings button{height:auto;min-height:23px}.readings span:first-child{text-align:left;color:inherit}.readings strong{font-size:13px;letter-spacing:normal}
 .jump,summary{cursor:pointer;color:var(--info);padding:0;background:none;border:none;font:inherit}summary{margin-top:8px}
@@ -1474,7 +1646,9 @@ ${warnings.map((w) => `<p class="blocked">${escape(w)}</p>`).join("")}
 ${
   integrated && selection
     ? combinedReview(selection)
-    : `
+    : owned
+      ? ownerReview(capturedReport(manager))
+      : `
 ${manager ? `<section><h3>${title(manager)}</h3><p>${escape(manager.summary)}</p></section>` : ""}
 <section><h3>Theme &amp; judges</h3>${review.map(verdict).join("")}</section>
 ${shots ? `<section><h3>Visual references</h3><div class="grid">${shots}</div></section>` : ""}
@@ -1484,13 +1658,14 @@ ${details("Evidence", recent, "evidence")}`
 }
 </body></html>`;
 mkdirSync(output, { recursive: true });
-if (Bun.argv.includes("--correction") && integrated) {
+if (Bun.argv.includes("--correction") && (integrated || owned)) {
   const name = threadCopy ? "thread" : "milestone";
   if (!existsSync(join(output, `${name}-${revision}.html`))) throw Error("Missing original gallery");
   writeFileSync(join(output, `corrected-${name}-${revision}.html`), page, { flag: "wx" });
 } else if (threadCopy) writeFileSync(join(output, `thread-${revision}.html`), page);
 else if (Bun.argv.includes("--draft")) writeFileSync(join(output, `draft-${revision}.html`), page);
 else {
-  if (integrated) writeFileSync(join(output, `milestone-${revision}.html`), page, { flag: "wx" });
+  if (integrated || owned)
+    writeFileSync(join(output, `milestone-${revision}.html`), page, { flag: "wx" });
   writeFileSync(join(output, "snapshot.html"), page);
 }

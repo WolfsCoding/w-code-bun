@@ -6,6 +6,8 @@ The page follows the latest timestamped report. Select any area, judge or coordi
 
 ## Run from the project root
 
+Once the live manager report has moved on, add `--revision <commit>` to `snapshot.ts` and `verify.ts`. Both then rebuild that milestone from `.port/reviews/<commit>/manager.json`.
+
 For a measurement correction, keep the original gallery and captures in place. Check the revised measurements with `bun tools/port-dashboard/snapshot.ts --draft` and `bun tools/port-dashboard/verify.ts --draft --no-screenshots`. Then use `bun tools/port-dashboard/snapshot.ts --correction` to create a separate corrected gallery. Add `--thread` for the highlights copy. Each corrected file is write-once. Run `bun tools/port-dashboard/watch.ts refresh` to update the live link without restarting the watcher.
 
 Check the existing watcher before restarting it. A second start reports the existing PID and exits.
@@ -48,5 +50,7 @@ Counts are limited to the 14 feature areas. Reporting means a readable report wi
 1. Run `bun tools/port-dashboard/snapshot.ts`. It reads the manager's revision and ordered selections, test and interaction logs, comparison logs and available verdicts. It writes `.port/dashboard/snapshot.html` and the current revision's `milestone-<commit>.html`. Earlier revisions keep their own files.
 2. With the watcher active, run `bun tools/port-dashboard/verify.ts`. It checks the complete PNG inventory against `captures.json`, including hashes and timestamps. Playwright checks selection order, labels, archived verdicts, live updates, viewport sizes, reference switches and chart values. Isolated test data stays in `.port/dashboard/verify/`.
 3. Preview the snapshot with `html_preview`, then use `html_render` with the measured height.
+
+A batch whose screenshots all come from owner folders, without a `captures.json` in `.port/shots/manager/<commit>/`, is an owner batch. The `ownerFolders` and `ownerComparisons` lists in `scenes.ts` label each capture by owner and commit and define its W Code pairs. The milestone records each PNG's SHA-256 and modified time. It scores only triplets of the same size and compares stored pixel values without colour conversion. `verify.ts` recomputes the hashes and scores, and checks with Git that each owner commit's files are unchanged on the integrated commit.
 
 The scene catalog in [scenes.ts](C:/Users/Poyixq/code/w-code-bun/tools/port-dashboard/scenes.ts) defines comparison pairs and optional display labels. Unknown scenes use readable names from the relative path. Top-level desktop, composer, explorer and extensions captures and directories named `native` or starting with `native-` use WebView2. Other versioned captures use Chromium. Add an entry to `comparisons` for a new matched pair and its viewport log. Existing scenes need no revision-specific edits.

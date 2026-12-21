@@ -1,4 +1,4 @@
-import { comparisons, gotoContext, referencePath, sceneLabel } from "./scenes";
+import { comparisons, gotoContext, ownerLabel, referencePath, sceneLabel } from "./scenes";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -62,6 +62,8 @@ function caption(url: string, key: string, commit: string) {
   if (match) return "Live W Code · " + match.referenceLabel;
   const context = gotoContext.get(path.split("/.port/shots/")[1]);
   if (context) return "Live W Code · " + context;
+  const owned = ownerLabel(path.split("/.port/shots/")[1] ?? "");
+  if (owned) return owned;
   if (path.endsWith("/reference/git/changes.png")) return "Live W Code · Git changes";
   if (path.endsWith("/docs/w-code-current.png")) return "Live W Code · Editor and conversation";
   const name = path
@@ -103,7 +105,8 @@ function tone(status: string) {
   return "working";
 }
 
-export function readBoard(root = port) {
+// `revision` rebuilds an earlier milestone from the manager report frozen for its reviews.
+export function readBoard(root = port, revision?: string) {
   const warnings: string[] = [];
   const roster = new Map<string, Fields>();
   const reports = new Map<string, Fields>();
@@ -143,6 +146,11 @@ export function readBoard(root = port) {
     warnings.push("Cannot read the reports directory.");
   }
 
+  if (revision) {
+    const file = join(root, "reviews", revision, "manager.json");
+    reports.set("manager", JSON.parse(readFileSync(file, "utf8").replace(/^\uFEFF/, "")));
+    sortTimes.set("manager", statSync(file).mtimeMs);
+  }
   let baseline: Fields = {};
   const archive = join(root, "dashboard", "baseline.json");
   if (existsSync(archive)) {

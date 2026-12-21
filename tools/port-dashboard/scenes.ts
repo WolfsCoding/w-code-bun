@@ -763,3 +763,110 @@ export function sceneLabel(file: string, revision?: string) {
       .join(" · ");
   return (native ? "Native WebView2" : "Chromium") + " · " + title;
 }
+
+// Captures integrated from the owners' folders instead of a manager run, by the owner commit that took them.
+export const ownerFolders = [
+  { folder: "chat/rewind-13b7c44/", owner: "Chat", commit: "94e2abd", reference: "wc/" },
+  {
+    folder: "editor/selection-paint/",
+    owner: "Editor",
+    commit: "8a151a2",
+    reference: "wcode/reference/",
+  },
+  { folder: "changes/whitespace-a70c7e7/", owner: "Git Changes", commit: "44dccf5", reference: "" },
+  { folder: "changes/whitespace-e9868db/", owner: "Git Changes", commit: "", reference: "reference-" },
+];
+const ownerStates: Record<string, string> = {
+  "rewind-modal": "Rewind Conversation dialog",
+  "edit-modal": "Edit from Here dialog",
+  "actions-hover": "Message actions · hover",
+  actions: "Message actions",
+  "rewind-conflict": "Rewind · restore conflict",
+  "rewind-restored": "Rewind · files restored",
+  "rewind-turn-history": "Turn history after rewind",
+  "rewind-edit-draft": "Edit from Here · draft",
+  "enter-forward": "Passive split · Enter forward",
+  "indent-backward": "Passive split · Indent backward",
+  "focused-selection": "Focused selection · line 7",
+  "prompt-7-5": "Go to Line 7#5 · held selection",
+  "terms-default": "Terms · whitespace hidden",
+  "terms-show": "Terms · whitespace shown",
+  "control-default": "Control · whitespace hidden",
+  "spaces-show": "Spaces · whitespace shown",
+  "whitespace-shown": "Staging · whitespace shown",
+  "whitespace-raw": "Staging · raw changes",
+};
+// `file` is relative to .port/shots.
+export function ownerLabel(file: string) {
+  const source = ownerFolders.find((entry) => file.startsWith(entry.folder));
+  const state =
+    ownerStates[
+      file
+        .split("/")
+        .at(-1)!
+        .replace(/\.png$/, "")
+    ];
+  if (!source || !state) return undefined;
+  const rest = file.slice(source.folder.length);
+  const layout = rest.match(/(?:^|-)(stacked|split)\b/)?.[1];
+  const title = (layout ? layout[0].toUpperCase() + layout.slice(1) + " · " : "") + state;
+  if (source.reference && rest.startsWith(source.reference))
+    return "Live W Code · " + source.owner + " · " + title;
+  const engine = /^(?:webview2|native)\b/.test(rest)
+    ? "Native WebView2"
+    : rest.startsWith("replica-demo/")
+      ? "Chromium demo"
+      : "Chromium";
+  return source.owner + " " + source.commit + " · " + engine + " · " + title;
+}
+const chat = "chat/rewind-13b7c44/";
+const editor = "editor/selection-paint/";
+const changes = "changes/whitespace-a70c7e7/";
+const changesReference = "changes/whitespace-e9868db/reference-";
+type OwnerComparison = {
+  title: string;
+  replicas: string[];
+  reference: string;
+  region?: { name: string; box: number[] };
+  note?: string;
+};
+export const ownerComparisons: OwnerComparison[] = [
+  ...["rewind-modal", "edit-modal"].map((name) => ({
+    title: ownerStates[name],
+    replicas: [chat + "chromium/" + name + ".png", chat + "webview2/" + name + ".png"],
+    reference: chat + "wc/" + name + ".png",
+    // Dialog boxes from replica-chromium.log, replica-webview2.log and wc.log, rounded outward.
+    region: {
+      name: "Dialog",
+      box: name === "rewind-modal" ? [541, 250, 468, 324] : [541, 230, 468, 364],
+    },
+  })),
+  {
+    title: "Message actions",
+    replicas: [chat + "chromium/actions-hover.png"],
+    reference: chat + "wc/actions.png",
+    note: "Chromium hovered, W Code at rest",
+  },
+  ...["enter-forward", "indent-backward"].map((name) => ({
+    title: ownerStates[name],
+    replicas: [editor + "chromium/" + name + ".png", editor + "native/" + name + ".png"],
+    reference: editor + "wcode/reference/" + name + ".png",
+    region: { name: "Editor", box: [331, 86, 660, 709] },
+  })),
+  ...[
+    ["stacked", "terms-default"],
+    ["stacked", "terms-show"],
+    ["split", "control-default"],
+    ["stacked", "spaces-show"],
+  ].map(([layout, name]) => ({
+    title: layout[0].toUpperCase() + layout.slice(1) + " · " + ownerStates[name],
+    replicas: ["chromium", "native"].map(
+      (engine) => changes + engine + "-" + layout + "/" + name + ".png",
+    ),
+    reference:
+      changesReference +
+      (layout === "split" ? "split-split-1797867727024/" : "stacked-stacked-1797867727023/") +
+      name +
+      ".png",
+  })),
+];
