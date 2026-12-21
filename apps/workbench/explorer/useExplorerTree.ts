@@ -43,11 +43,11 @@ export function useExplorerTree(
   const [errors] = useState(() => new Map<string, string>());
   const [, redraw] = useState(0);
   const [query, updateQuery] = useState("");
-  const [cleared, clear] = useState(0);
+  const [revealRequest, requestReveal] = useState(0);
   function setQuery(value: string) {
     if (query.trim() && !value.trim()) {
       selected.current = "";
-      clear((id) => id + 1);
+      requestReveal((id) => id + 1);
     }
     updateQuery(value);
   }
@@ -202,6 +202,21 @@ export function useExplorerTree(
     };
   }, [revision]);
 
+  // The split editor dispatches tab clicks directly. Clicking the current tab leaves
+  // both the active path and the workbench open() counter unchanged.
+  useEffect(() => {
+    if (!visible || !active) return;
+    function reselect(event: MouseEvent) {
+      if (!(event.target instanceof Element)) return;
+      const tab = event.target.closest('.we-group .tab button[aria-current="page"]');
+      if (tab?.getAttribute("title") !== active) return;
+      selected.current = "";
+      requestReveal((id) => id + 1);
+    }
+    document.addEventListener("click", reselect, true);
+    return () => document.removeEventListener("click", reselect, true);
+  }, [visible, active]);
+
   useEffect(() => {
     if (!visible) return;
     if (selected.current === active && active) {
@@ -240,7 +255,7 @@ export function useExplorerTree(
     return () => {
       cancelled = true;
     };
-  }, [active, visible, revealId, cleared]);
+  }, [active, visible, revealId, revealRequest]);
 
   useEffect(() => {
     const value = query.trim();

@@ -24,7 +24,7 @@ async function populate() {
     write("src/components/ProjectList.tsx", "export const ProjectList = () => null;\n"),
     write("src/components/Tag.tsx"),
     write("src/components/Toolbar.tsx"),
-    write("src/app.css"),
+    write("src/app.css", ".project-list {\n  display: grid;\n  gap: 12px;\n  padding: 16px;\n}\n"),
     write("src/main.tsx", "export const version = 1;\n"),
     write("src/search.test.ts"),
     write("public/orbit.svg"),
@@ -73,6 +73,10 @@ const row = (path: string) => tree.locator('[data-item-path="' + path + '"]').fi
 const title = (name: string) => page.getByTitle(name, { exact: true });
 const menu = (name: string) => page.getByRole("menuitem", { name, exact: true });
 const search = tree.getByRole("searchbox");
+const groups = page.getByRole("region", { name: "Editor group" });
+const left = groups.first();
+const right = groups.nth(1);
+const input = (path: string) => page.getByRole("textbox", { name: "Code editor, " + path, exact: true });
 async function capture(name: string) {
   if (!shots) return;
   await page.evaluate(() => document.fonts.ready);
@@ -96,6 +100,7 @@ try {
   await title("Refresh").click();
   await row("README.md").waitFor();
   await title("src/search.ts").click();
+  await tree.locator('[data-item-path="src/"][aria-expanded="true"]').first().waitFor();
   await row("src/components/").click();
   await row("src/components/Tag.tsx").waitFor();
   await title("src/search.ts").click();
@@ -180,22 +185,62 @@ try {
   await field.fill("src/utils/token.ts");
   await field.press("Enter");
   await row("src/utils/token.ts").waitFor();
+  await input("src/utils/token.ts").waitFor();
+  const source = "export function tokenize(query: string) {\n  return query.trim().split(/\\s+/);\n}\n";
+  await input("src/utils/token.ts").fill(source);
+  await page.keyboard.press("Control+s");
+  await page.locator(".tab.active .dot").waitFor({ state: "detached" });
+  assert.equal(await Bun.file(join(project.root, "src/utils/token.ts")).text(), source);
+  await title("Split Editor Right").click();
+  await input("src/utils/token.ts").nth(1).waitFor();
   await page.keyboard.press("Control+n");
   await title("Explorer").click();
   await row("src/utils/token.ts").waitFor();
+  await input("src/utils/token.ts").nth(1).waitFor();
+  await left.getByTitle("src/utils/token.ts", { exact: true }).click({ button: "right" });
+  await page.getByRole("button", { name: "Pin tab", exact: true }).click();
+  await right.getByTitle("src/utils/token.ts", { exact: true }).click();
+  await row("src/main.tsx").click();
+  await right.locator(".tab[data-preview]").getByTitle("src/main.tsx", { exact: true }).waitFor();
+  await row("src/app.css").click();
+  await right.locator(".tab[data-preview]").getByTitle("src/app.css", { exact: true }).waitFor();
+  assert.equal(await right.locator(".tab").count(), 2);
+  assert.equal(await title("src/main.tsx").count(), 0);
+  await left
+    .locator('.tab.active[data-pinned="true"]')
+    .getByTitle("src/utils/token.ts", { exact: true })
+    .waitFor();
+  await capture("split-preview");
+  await right.getByTitle("src/utils/token.ts", { exact: true }).click();
   await row("src/utils/token.ts").focus();
   await page.keyboard.press("F2");
   await field.fill("src/utils/tokenize.ts");
   await capture("rename");
   await field.press("Enter");
-  await title("src/utils/tokenize.ts").waitFor();
-  await page.getByTitle("Improve project search", { exact: true }).click();
-  await title("src/utils/tokenize.ts").waitFor();
+  await input("src/utils/tokenize.ts").nth(1).waitFor();
+  assert.deepEqual(
+    await input("src/utils/tokenize.ts").evaluateAll((nodes) =>
+      nodes.map((node) => (node as HTMLTextAreaElement).value),
+    ),
+    [source, source],
+  );
+  await left
+    .locator('.tab.active[data-pinned="true"]')
+    .getByTitle("src/utils/tokenize.ts", { exact: true })
+    .waitFor();
+  await right.locator(".tab.active").getByTitle("src/utils/tokenize.ts", { exact: true }).waitFor();
+  assert.equal(await title("src/utils/token.ts").count(), 0);
+  await capture("split-renamed");
+  await page.getByRole("button", { name: "Improve project search", exact: true }).click();
+  await input("src/utils/tokenize.ts").nth(1).waitFor();
+  assert.equal(await title("src/utils/tokenize.ts").count(), 2);
   await title("Explorer").click();
   await row("src/utils/tokenize.ts").focus();
   await page.keyboard.press("Delete");
   await page.getByRole("button", { name: "Delete", exact: true }).click();
   await row("src/utils/tokenize.ts").waitFor({ state: "hidden" });
+  await right.waitFor({ state: "detached" });
+  assert.equal(await title("src/utils/tokenize.ts").count(), 0);
   assert.equal(await Bun.file(join(project.root, "src/utils/tokenize.ts")).exists(), false);
   await write("src/new.ts");
   await title("Refresh").click();
@@ -205,8 +250,7 @@ try {
   await row("src/moved.ts").waitFor();
   assert.equal(await row("src/new.ts").count(), 0);
   await row("src/moved.ts").click();
-  await page.locator(".we-input").first().waitFor({ state: "attached" });
-  await page.locator(".we-input").first().click();
+  await input("src/moved.ts").click();
   await page.keyboard.type("unsaved");
   await row("src/").click({ button: "right" });
   await page.getByRole("menuitem", { name: /Rename/ }).click();

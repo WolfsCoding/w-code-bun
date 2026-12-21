@@ -1,6 +1,65 @@
 import { test, expect } from "bun:test";
 import { createThread } from "../state";
 import { previewTab, reconcileThread, mention } from "./tabs";
+import { updateGroups } from "../../../packages/editor/groups";
+
+function splitThread() {
+  const path = "src/shared.ts";
+  const t = { ...createThread("codex"), tabs: ["other.ts", path], active: path };
+  return { ...t, ...updateGroups(t, { type: "split", id: "main", newId: "right" }) };
+}
+
+test("split previews replace only the focused group's clean preview, keeping shared buffers alive", () => {
+  const t = { ...splitThread(), preview: "src/shared.ts" };
+  const next = previewTab(t, "first.ts", () => false);
+  expect(next.editorGroups?.[0]).toEqual(t.editorGroups?.[0]);
+  expect(next.editorGroups?.[1].tabs).toEqual(["first.ts"]);
+  expect(next.tabs).toEqual(["other.ts", "src/shared.ts", "first.ts"]);
+  expect(next.activeGroup).toBe("right");
+  expect(next.active).toBe("first.ts");
+  const replace = previewTab({ ...t, ...next }, "second.ts", () => false);
+  expect(replace.preview).toBe("second.ts");
+  expect(replace.tabs).toEqual(["other.ts", "src/shared.ts", "second.ts"]);
+  const dirty = previewTab(t, "next.ts", () => true);
+  expect(dirty.editorGroups?.[1].tabs).toEqual(["src/shared.ts", "next.ts"]);
+  const pinned = updateGroups(t, { type: "pin", id: "right", path: t.preview });
+  expect(previewTab({ ...t, ...pinned }, "next.ts", () => false).editorGroups?.[1].tabs).toEqual([
+    "src/shared.ts",
+    "next.ts",
+  ]);
+});
+
+test("folder rename migrates both groups' selections, pins and preview, deletion removes the empty split", () => {
+  const t = splitThread();
+  const path = t.active;
+  const views = [
+    { start: 1, end: 3, top: 0, left: 0 },
+    { start: 12, end: 12, top: 32, left: 0 },
+  ];
+  const groups = t.editorGroups!.map((g, i) => ({
+    ...g,
+    pinned: i === 0 ? [path] : [],
+    views: { [path]: views[i] },
+  }));
+  const next = reconcileThread(
+    { ...t, editorGroups: groups, preview: path },
+    { kind: "rename", path: "src", to: "lib", directory: true },
+    false,
+  );
+  expect(next.activeGroup).toBe("right");
+  expect(next.tabs).toEqual(["other.ts", "lib/shared.ts"]);
+  expect(next.active).toBe("lib/shared.ts");
+  expect(next.preview).toBe(next.active);
+  expect(next.editorGroups!.map((g) => g.active)).toEqual([next.active, next.active]);
+  expect(next.editorGroups!.map((g) => g.pinned)).toEqual([[next.active], []]);
+  expect(next.editorGroups!.map((g) => g.views)).toEqual(views.map((view) => ({ [next.active]: view })));
+  const deleted = reconcileThread(next, { kind: "delete", path: next.active, directory: false }, false);
+  expect(deleted.editorGroups).toHaveLength(1);
+  expect(deleted.activeGroup).toBe("main");
+  expect(deleted.active).toBe("other.ts");
+  expect(deleted.preview).toBeUndefined();
+  expect(deleted.editorGroups![0].views).toEqual({});
+});
 
 test("previews reuse a clean slot, preserve pinned tabs and never replace dirty buffers", () => {
   const t = {
