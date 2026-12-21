@@ -29,6 +29,7 @@ Install and sign in to the Codex or Claude Code CLI, then launch the app with th
 - New threads begin read-only. Choose **Workspace write** to permit edits. Claude uses a restricted file-tool list. Codex uses its workspace sandbox. Use trusted projects and review diffs, since provider CLIs control enforcement and all threads share the working tree.
 - When a tool asks for permission, **Approve** allows that request once and **Decline** refuses it. Your unsent draft returns when the request clears. Use **Stop agent** in the header to cancel the turn. Codex runs in its sandbox without interactive approvals.
 - When Claude asks a question, choose an option or type an answer for each question, then select **Submit answers**. Use **Skip** to decline the request. The question replaces the composer while it is pending. Reloading the window reconnects to the question if the host is still running.
+- W Code hides the stop control during a question. Here **Stop agent** stays in the header, and **Skip** appears on hover or keyboard focus and on touchscreens. Claude receives a string per question, with multiple choices joined by a comma and space. This adapter requires each answer and offers custom text. It does not interpret W Code’s optional answers, preselection, minimum selection counts or custom-answer restrictions.
 - The two-arrow button asks both providers in parallel with read-only access. It requires both CLIs. From a write-enabled thread it creates two read-only children. Use the thread list to compare their responses.
 - Fork to branch the conversation. The new session receives up to 24,000 characters of earlier conversation. **Copy reply into parent draft** brings a child response back for review before you send it.
 - Stop cancels the running provider process. Pin, rename, settle or restore a thread from its actions menu.
@@ -70,7 +71,7 @@ Select text in the editor, open Find or Replace and press **Alt+L** to limit mat
 
 In **Source Control**, open a modified text file and check the added and removed lines you want to stage. Shift-click selects a range, including changes in separate hunks of the same file. For a replacement, select both the removed and added lines. **Stage Selected Lines** changes the Git index and leaves the working file untouched. Open **Staged Changes** to unstage lines. Save unsaved editor changes first.
 
-The status bar shows the line and column in a single-file diff. Click the modified text to change that position. Staging a hunk keeps the current viewport in place. Close the preview to see the source editor’s position again.
+The status bar shows the line and column in a single-file diff when the modified line is available. Click the modified text to change that position. Staging a hunk keeps the current viewport in place for full-context working tree previews. Staged previews omit the working file’s encoding, line endings and indentation because the index can differ from disk. Close the preview to see the source editor’s position again.
 
 Right-click a tab to pin it or use More Editor Actions to join split groups. Each thread remembers its groups, tabs, active file, selection and scroll position. Edits and undo history are shared across views of the same file. Undo history lasts until the last tab for the file closes or the app reloads.
 

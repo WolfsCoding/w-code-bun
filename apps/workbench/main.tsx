@@ -911,13 +911,15 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           : file && (
               <button onClick={() => runEditorAction("editor.action.gotoLine")}>{position}</button>
             )}
-        {file && statusPath === active && (
-          <>
-            <span>{file.text.includes("\r\n") ? "CRLF" : "LF"}</span>
-            <span>UTF-8</span>
-            <span>{indentation}</span>
-          </>
-        )}
+        {file &&
+          statusPath === active &&
+          (!review || (review.scope === "unstaged" && !dirty(active))) && (
+            <>
+              <span>{file.text.includes("\r\n") ? "CRLF" : "LF"}</span>
+              <span>UTF-8</span>
+              <span>{indentation}</span>
+            </>
+          )}
         {statusPath && <span>{"{} " + language(statusPath)}</span>}
       </footer>
       {historyId !== undefined && (
