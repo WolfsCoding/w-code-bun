@@ -18,6 +18,10 @@ export type Message = {
   steps?: ToolStep[];
   /** Distinct steps first seen before the last answer began, including preparation. */
   answerStepIndex?: number;
+  /** Progress messages and earlier answers, anchored before the next distinct tool. */
+  workMessages?: { stepIndex: number; text: string; commentary?: true }[];
+  /** Work messages preceding the answer when later commentary shares its step index. */
+  answerWorkIndex?: number;
   files?: string[];
   plan?: boolean;
   usage?: { input: number; output: number };

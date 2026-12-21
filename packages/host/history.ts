@@ -1,4 +1,4 @@
-import { appendReplyText, titleSeed, completedText } from "../protocol/transcript";
+import { appendReplyText, titleSeed, completedText, type ReplyText } from "../protocol/transcript";
 import { changes, snapshot, type Snapshot } from "./checkpoints";
 import type { Database } from "bun:sqlite";
 import type { Job, Message, State, TurnEvent, TurnChange, TurnSummary, WireEvent } from "../protocol";
@@ -321,7 +321,12 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       const statuses: NonNullable<Message["providerStatuses"]> = [];
       let usage: Message["usage"],
         finishedAt = turn.started;
-      let answer: Pick<Message, "text" | "answerStepIndex"> = { text: "", answerStepIndex: undefined };
+      let answer: ReplyText = {
+        text: "",
+        answerStepIndex: undefined,
+        workMessages: undefined,
+        answerWorkIndex: undefined,
+      };
       let error = "",
         stoppedByUser = false,
         cursor = 0;
@@ -378,7 +383,8 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       };
       if (turn.status === "completed") response.text = completedText(response);
       if (reply) Object.assign(reply, response);
-      else if (response.text || steps.size || turn.status === "running") messages.push(response);
+      else if (response.text || response.workMessages?.length || steps.size || turn.status === "running")
+        messages.push(response);
       if (error && !messages.some((m) => m.turnId === turn.id && m.role === "error"))
         messages.push({ role: "error", turnId: turn.id, text: error, stoppedByUser });
       if (turn.session && thread.provider === turn.provider && thread.access === turn.access)

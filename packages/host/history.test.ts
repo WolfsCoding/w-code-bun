@@ -369,10 +369,10 @@ test("rebuilds answer boundaries from distinct first-seen tools, including late 
   turn.append({ type: "text", value: "Checking", startsMessage: true, commentary: true });
   expect(log.recover(null)!.threads[0].messages.at(-1)?.answerStepIndex).toBeUndefined();
   step("workspace-preparation:one", "completed");
-  turn.append({ type: "text", value: " first", startsMessage: true });
+  turn.append({ type: "text", value: "\n\nfirst", startsMessage: true });
   step("early", "running");
   step("early", "running");
-  turn.append({ type: "text", value: " final", startsMessage: true });
+  turn.append({ type: "text", value: "\n\nfinal", startsMessage: true });
   step("late", "failed");
   step("early", "failed");
   turn.append({ type: "text", value: " part" });
@@ -380,10 +380,60 @@ test("rebuilds answer boundaries from distinct first-seen tools, including late 
   db.close();
   db = new Database(project.database);
   const reply = history(db, project.root, workspace).recover(null)!.threads[0].messages.at(-1)!;
-  expect(reply.text).toBe("Checking first final part");
+  expect(reply.text).toBe("final part");
+  expect(reply.workMessages).toEqual([
+    { stepIndex: 0, text: "Checking", commentary: true },
+    { stepIndex: 1, text: "first" },
+  ]);
   expect(reply.answerStepIndex).toBe(2);
   expect(reply.steps?.map((s) => s.id)).toEqual(["workspace-preparation:one", "early", "late"]);
   expect(reply.steps?.slice(reply.answerStepIndex).map((s) => s.id)).toEqual(["late"]);
+});
+test("keeps a superseded answer before later commentary at the same tool position", () => {
+  const log = history(db, project.root, workspace);
+  const turn = log.start(job);
+  turn.append({ type: "text", value: "First", startsMessage: true });
+  turn.append({ type: "text", value: "\n\nChecking", startsMessage: true, commentary: true });
+  turn.append({ type: "text", value: " again", commentary: true });
+  const active = log.recover(null)!;
+  const live = active.threads[0].messages.at(-1)!;
+  expect(live.text).toBe("First");
+  expect(live.answerWorkIndex).toBe(0);
+  expect(live.workMessages).toEqual([{ stepIndex: 0, text: "Checking again", commentary: true }]);
+  turn.append({ type: "tool", value: { id: "read", name: "Read", status: "completed" } });
+  turn.append({ type: "text", value: "\n\n    code", startsMessage: true });
+  turn.append({ type: "text", value: "\n\nNext paragraph." });
+  turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
+  const reply = log.recover(active)!.threads[0].messages.at(-1)!;
+  expect(reply.text).toBe("    code\n\nNext paragraph.");
+  expect(reply.answerStepIndex).toBe(1);
+  expect(reply.answerWorkIndex).toBeUndefined();
+  expect(reply.workMessages).toEqual([
+    { stepIndex: 0, text: "First" },
+    { stepIndex: 0, text: "Checking again", commentary: true },
+  ]);
+});
+test("retains commentary without inventing an answer on success or interruption", () => {
+  const log = history(db, project.root, workspace);
+  const complete = log.start(job);
+  const progress = {
+    type: "text",
+    value: "Looking up the file",
+    startsMessage: true,
+    commentary: true,
+  } as const;
+  complete.append(progress);
+  complete.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
+  log.start({ ...job, turnId: "second" }).append(progress);
+  db.close();
+  db = new Database(project.database);
+  const messages = history(db, project.root, workspace).recover(null)!.threads[0].messages;
+  expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant", "error"]);
+  for (const m of messages.filter((m) => m.role === "assistant")) {
+    expect(m.text).toBe("");
+    expect(m.answerStepIndex).toBeUndefined();
+    expect(m.workMessages).toEqual([{ stepIndex: 0, text: progress.value, commentary: true }]);
+  }
 });
 test("preserves a zero answer boundary across legacy text deltas and snapshot recovery", () => {
   const log = history(db, project.root, workspace);
@@ -398,11 +448,15 @@ test("preserves a zero answer boundary across legacy text deltas and snapshot re
     turnId: job.turnId,
     text: "stale",
     answerStepIndex: 1,
+    workMessages: [{ stepIndex: 0, text: "old" }],
+    answerWorkIndex: 0,
   });
   const reply = log
     .recover(state)!
     .threads[0].messages.find((m) => m.turnId === job.turnId && m.role === "assistant")!;
   expect(reply.answerStepIndex).toBe(0);
+  expect(reply.workMessages).toBeUndefined();
+  expect(reply.answerWorkIndex).toBeUndefined();
   expect(reply.text).toBe("start end");
 });
 test("rebuilds text-only work details from provider events without inventing steps", () => {

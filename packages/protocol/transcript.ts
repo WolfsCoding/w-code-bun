@@ -11,21 +11,52 @@ export function isPreparation(step: ToolStep) {
   return step.id.startsWith("workspace-preparation:");
 }
 
-// Keep the first-seen step positions stable across deltas and later tool updates.
-// Streams without message boundaries (including older journals) have one answer.
+export type ReplyText = Pick<Message, "text" | "answerStepIndex" | "workMessages" | "answerWorkIndex">;
+
+// wc-threads uses the last non-commentary message as the answer. Preserve the
+// original position of earlier messages even if tool updates arrive out of order.
 export function appendReplyText(
-  message: Pick<Message, "text" | "answerStepIndex" | "steps">,
+  message: ReplyText & Pick<Message, "steps">,
   event: Extract<AgentEvent, { type: "text" }>,
   stepCount = message.steps?.length ?? 0,
-) {
-  const startsAnswer =
-    event.value && !event.commentary && (event.startsMessage || message.answerStepIndex === undefined);
-  return {
-    text: message.text + event.value,
-    answerStepIndex: startsAnswer ? stepCount : message.answerStepIndex,
-  };
+): ReplyText {
+  let { text, answerStepIndex, workMessages, answerWorkIndex } = message;
+  if (!event.value) return { text, answerStepIndex, workMessages, answerWorkIndex };
+  // Both CLI adapters separate messages with two newlines for older consumers.
+  // Remove only that separator, never whitespace from a streamed delta.
+  const value =
+    event.startsMessage && (text || workMessages?.length) && event.value.startsWith("\n\n")
+      ? event.value.slice(2)
+      : event.value;
+  if (event.commentary) {
+    const items = workMessages?.slice() ?? [];
+    const last = items.at(-1);
+    const continuing = answerStepIndex === undefined || answerWorkIndex !== undefined;
+    if (!event.startsMessage && last?.commentary && continuing) {
+      items[items.length - 1] = { ...last, text: last.text + value };
+    } else {
+      if (answerStepIndex !== undefined) answerWorkIndex ??= items.length;
+      items.push({ stepIndex: stepCount, text: value, commentary: true });
+    }
+    workMessages = items;
+  } else if (event.startsMessage || answerStepIndex === undefined) {
+    if (text && answerStepIndex !== undefined) {
+      const items = workMessages?.slice() ?? [];
+      items.splice(answerWorkIndex ?? items.length, 0, { stepIndex: answerStepIndex, text });
+      workMessages = items;
+    }
+    answerWorkIndex = undefined;
+    answerStepIndex = stepCount;
+    text = value;
+  } else {
+    text += value;
+  }
+  return { text, answerStepIndex, workMessages, answerWorkIndex };
 }
 
-export function completedText({ text, steps }: Message) {
-  return text || (steps?.some((step) => !isPreparation(step)) ? "" : "(empty response)");
+export function completedText({ text, steps, workMessages }: Message) {
+  return (
+    text ||
+    (workMessages?.length || steps?.some((step) => !isPreparation(step)) ? "" : "(empty response)")
+  );
 }
