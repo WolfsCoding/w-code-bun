@@ -199,6 +199,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     ]);
     active.set(job.id, id);
     return {
+      id,
       startedAt,
       baseline(before: Snapshot) {
         if (active.get(job.id) !== id) return;
@@ -298,7 +299,11 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         turnId: turn.id,
         text:
           text ||
-          (error || steps.size || turn.status === "running" ? "" : "Completed without a text response."),
+          (error ||
+          turn.status === "running" ||
+          [...steps.keys()].some((id) => !id.startsWith("workspace-preparation:"))
+            ? ""
+            : "(empty response)"),
         steps: [...steps.values()].map((step) =>
           step.status === "running" && turn.status !== "running"
             ? { ...step, status: "interrupted" }

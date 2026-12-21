@@ -53,6 +53,16 @@ export function startHost(options: HostOptions) {
   const assets = realpathSync(options.assets);
   assetPath(assets, "index.html");
   const workspace = new Workspace(root);
+  function validateCheckout() {
+    const current = statSync(root, { bigint: true });
+    if (
+      !current.isDirectory() ||
+      current.dev !== identity.dev ||
+      current.ino !== identity.ino ||
+      realpathSync(root) !== root
+    )
+      throw Error("Workspace directory changed. Reopen the project.");
+  }
   let search: AbortController | undefined;
   const db = new Database(options.database, { create: true });
   const preferences = preferenceStore(db, root, stateKey);
@@ -276,38 +286,53 @@ export function startHost(options: HostOptions) {
         replies.set(id, channel);
         const capture = () => snapshot(root, workspace, job.signal).catch(() => null);
         async function execute() {
-          await recovered;
           let before = null;
           let result: WireEvent = { type: "end", value: "" };
           try {
-            job.signal.throwIfAborted();
-            // Validate the chosen checkout before reading a baseline or giving a provider its cwd.
-            const preparation = {
-              id: "workspace-preparation:" + body.turnId,
-              name: "Preparing workspace",
+            const report = (
+              status: "running" | "completed" | "failed" | "interrupted",
+              name: string,
+              detail?: string,
+            ) => {
+              if (body.prepareWorkspace !== true) return;
+              emit({
+                type: "tool",
+                value: {
+                  id: "workspace-preparation:" + turn.id,
+                  name,
+                  status,
+                  ...(detail ? { detail } : {}),
+                  ...(status === "completed" ? { output: "Workspace preparation completed." } : {}),
+                },
+              });
             };
-            const report = (status: "running" | "completed" | "failed") => {
-              if (body.prepareWorkspace === true)
-                emit({ type: "tool", value: { ...preparation, status } });
-            };
-            report("running");
+            const cancel = () => report("interrupted", "Workspace preparation cancelled");
+            report("running", "Preparing workspace");
+            job.signal.addEventListener("abort", cancel, { once: true });
             try {
-              const current = statSync(root, { bigint: true });
-              if (
-                !current.isDirectory() ||
-                current.dev !== identity.dev ||
-                current.ino !== identity.ino ||
-                realpathSync(root) !== root
-              )
-                throw Error("Workspace directory changed. Reopen the project.");
-              report("completed");
+              await recovered;
+              job.signal.throwIfAborted();
+              validateCheckout();
+              if (access === "workspace-write") {
+                const baseline = await capture();
+                job.signal.throwIfAborted();
+                // Directory identity may change while reading the baseline.
+                validateCheckout();
+                if (baseline) turn.baseline(baseline);
+                before = baseline;
+              }
+              report("completed", "Preparing workspace");
             } catch (error) {
-              report("failed");
+              if (!job.signal.aborted)
+                report(
+                  "failed",
+                  "Workspace preparation failed",
+                  error instanceof Error ? error.message : String(error),
+                );
               throw error;
+            } finally {
+              job.signal.removeEventListener("abort", cancel);
             }
-            before = access === "workspace-write" ? await capture() : null;
-            job.signal.throwIfAborted();
-            if (before) turn.baseline(before);
             await (options.run ?? runAgent)(
               {
                 cwd: root,

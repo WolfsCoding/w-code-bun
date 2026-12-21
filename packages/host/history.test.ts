@@ -159,6 +159,22 @@ test("rebuilds the review from a durable baseline after a workspace crash", asyn
   expect(reopened.turns(job.id)[0].coverage).toContain("next workspace open");
   expect(db.query("SELECT * FROM turnBaselines").all()).toHaveLength(0);
 });
+test("replay labels empty responses with or without a workspace check", () => {
+  const log = history(db, project.root, workspace);
+  for (const id of ["initial", "followup"]) {
+    const turn = log.start({ ...job, turnId: id });
+    if (id === "initial")
+      turn.append({
+        type: "tool",
+        value: { id: "workspace-preparation:initial", name: "Preparing workspace", status: "completed" },
+      });
+    turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
+  }
+  const replies = log
+    .recover(null)!
+    .threads[0].messages.filter((message) => message.role === "assistant");
+  expect(replies.map((message) => message.text)).toEqual(["(empty response)", "(empty response)"]);
+});
 test("rebuilds text-only work details from provider events without inventing steps", () => {
   const log = history(db, project.root, workspace);
   const turn = log.start(job);

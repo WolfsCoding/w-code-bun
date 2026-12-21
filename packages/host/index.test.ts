@@ -1,4 +1,5 @@
-import { afterEach, beforeEach, test, expect } from "bun:test";
+import { afterEach, beforeEach, test, expect, spyOn } from "bun:test";
+import { Workspace } from "../workspace";
 import { mkdir, realpath, rename, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fixture } from "../../scripts/fixture";
@@ -218,6 +219,7 @@ test("first-turn preparation checks the actual checkout and prevents provider la
       .split("\n")
       .map((line) => JSON.parse(line));
   const started = await events("first");
+  expect(started[1].value.output).toBe("Workspace preparation completed.");
   expect(started.slice(0, 2).map((event) => [event.value.name, event.value.status])).toEqual([
     ["Preparing workspace", "running"],
     ["Preparing workspace", "completed"],
@@ -228,5 +230,47 @@ test("first-turn preparation checks the actual checkout and prevents provider la
   const failed = await events("replacement");
   expect(failed.map((event) => event.type)).toEqual(["tool", "tool", "error"]);
   expect(failed[1].value.status).toBe("failed");
+  expect(failed[1].value.name).toBe("Workspace preparation failed");
+  expect(failed[1].value.detail).toBe(failed[2].value);
   expect(failed[2].value).toContain("Workspace directory changed");
+});
+test("cancelling while reading the initial checkpoint records cancellation without spawning the provider", async () => {
+  expect(Bun.spawnSync(["git", "init", "-q"], { cwd: project.root }).exitCode).toBe(0);
+  const started = Promise.withResolvers<void>();
+  const resume = Promise.withResolvers<void>();
+  const read = Workspace.prototype.read;
+  const blocked = spyOn(Workspace.prototype, "read").mockImplementation(async function (
+    this: Workspace,
+    path: string,
+  ) {
+    started.resolve();
+    await resume.promise;
+    return read.call(this, path);
+  });
+  try {
+    const request = api("run", {
+      id: "preflight",
+      turnId: "initial",
+      provider: "codex",
+      access: "workspace-write",
+      prepareWorkspace: true,
+      prompt: "answer",
+    });
+    await started.promise;
+    expect(await (await api("cancel", ["preflight"])).json()).toBeTrue();
+    resume.resolve();
+    const events = (await (await request).text())
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    expect(events.map((e) => e.type)).toEqual(["tool", "tool", "error"]);
+    expect(events[1].value).toMatchObject({
+      name: "Workspace preparation cancelled",
+      status: "interrupted",
+    });
+    expect(events[2].value).toBe("Stopped");
+  } finally {
+    resume.resolve();
+    blocked.mockRestore();
+  }
 });
