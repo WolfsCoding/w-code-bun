@@ -90,8 +90,9 @@ export function Keybindings({ controller, scope }: ControlProps) {
                       }
                       const value = chord(e);
                       if (!value || e.repeat || e.nativeEvent.isComposing) return;
-                      if (!e.ctrlKey && !e.metaKey && !e.altKey && !/^F([1-9]|1[0-2])$/.test(e.key)) {
-                        warn("Use Ctrl, Alt, Command or a function key.");
+                      // The integrated workbench only dispatches Ctrl or Command combinations.
+                      if (!e.ctrlKey && !e.metaKey) {
+                        warn("Include Ctrl or Command in the shortcut.");
                         return;
                       }
                       save(id, value);
