@@ -71,6 +71,7 @@ const nativeViews: Record<string, string> = {
   "explorer.png": "File Explorer",
   "extensions.png": "Extensions",
   "native-hunks/regex.png": "Regex capture replacement",
+  "native-hunks/regex-repeat.png": "Three rapid regex replacements",
   "native-hunks/regex-invalid.png": "Invalid regular expression",
   "native-hunks/stage-hunks.png": "Stage a Git hunk",
   "native-hunks/partial-index.png": "Partially staged file",
@@ -79,11 +80,15 @@ const nativeViews: Record<string, string> = {
 const browserViews: Record<string, string> = {
   ...secondBatch,
   "workbench.png": "Workbench",
+  "aligned-expanded.png": "Aligned work log · Preparing workspace (supplemental)",
   "chat-demo/approval.png": "Provider approval (simulated)",
+  "chat-demo/recovered.png": "Work log after reload",
+  "chat-demo/live-thinking.png": "Live timer and Thinking indicator",
   "chat-demo/changes.png": "Chat changes (simulated)",
   "chat-demo/text-only.png": "Text-only work log",
   "chat-demo/text-only-expanded.png": "Expanded text-only work log",
   "review/history.png": "Turn history",
+  "review/expanded.png": "Turn history with expanded diff context",
   "review/conflict.png": "Save conflict comparison",
   "editor-groups/quick-info.png": "TypeScript quick info",
   "editor-groups/split.png": "Split editors",
@@ -115,6 +120,7 @@ function caption(url: string, key: string, commit: string) {
   if (second && secondBatch[second])
     return "Integrated replica dd27baa · Chromium · " + secondBatch[second];
   if (path.endsWith("/docs/w-code-current.png")) return "Live W Code · Editor and conversation";
+  if (path.endsWith("/reference/work/expanded.png")) return "Live W Code · Preparing workspace";
   const name = path
     .split("/")
     .at(-1)!
