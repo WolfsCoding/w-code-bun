@@ -56,7 +56,7 @@ Replace previews edits and supports regular expression captures such as `$1`. Cl
 
 Select text in the editor, open Find or Replace and press **Alt+L** to limit matches to that selection. Press **Alt+P** in Replace to preserve case, or **Alt+R** to toggle regular expressions. Regex replacements accept numbered and named captures and the case directives `\u`, `\l`, `\U` and `\L`. The status bar shows the indentation detected when you opened the file. It stays fixed as you edit.
 
-In **Source Control**, open a modified text file and check the added and removed lines you want to stage. Shift-click selects a range within one hunk. For a replacement, select both the removed and added lines. **Stage Selected Lines** changes the Git index and leaves the working file untouched. Open **Staged Changes** to unstage lines. Save unsaved editor changes first.
+In **Source Control**, open a modified text file and check the added and removed lines you want to stage. Shift-click selects a range, including changes in separate hunks of the same file. For a replacement, select both the removed and added lines. **Stage Selected Lines** changes the Git index and leaves the working file untouched. Open **Staged Changes** to unstage lines. Save unsaved editor changes first.
 
 Right-click a tab to pin it or use More Editor Actions to join split groups. Each thread remembers its groups, tabs, active file, selection and scroll position. Edits and undo history are shared across views of the same file. Undo history lasts until the last tab for the file closes or the app reloads.
 
