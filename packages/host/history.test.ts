@@ -643,14 +643,26 @@ test("rewinding restores later turns newest first, pins the session head and sur
     sessionId: "session",
     resumeSessionAt: "head-1",
   });
-  const resumed = next.start({ ...sent, turnId: "turn-5", resumeSessionAt: "head-1" });
+  // The provider started and exited before it wrote a message. Its session still ends
+  // at the removed turns, so the cursor has to be sent again.
+  const died = next.start({ ...sent, turnId: "turn-5", resumeSessionAt: "head-1" });
+  died.append({ type: "session", value: "session" });
+  died.append({ type: "text", value: "Partial" });
+  died.finish({ type: "error", value: "Provider exited with code 1" }, "failed", "", []);
+  expect(own(next.recover(structuredClone(saved)))).toMatchObject({
+    sessionId: "session",
+    resumeSessionAt: "head-1",
+  });
+  const resumed = next.start({ ...sent, turnId: "turn-6", resumeSessionAt: "head-1" });
   resumed.append({ type: "session", value: "session" });
-  resumed.append({ type: "text", value: "Reply 5" });
-  resumed.finish({ type: "end", value: "" }, "completed", "", []);
+  resumed.append({ type: "text", value: "Reply 6" });
+  resumed.append({ type: "cursor", value: "head-6" });
+  // Still running when the app closed.
   const reopened = own(next.recover(structuredClone(saved)));
   expect(reopened.sessionId).toBe("session");
   expect(reopened.resumeSessionAt).toBeUndefined();
-  expect(reopened.messages.at(-1)).toMatchObject({ turnId: "turn-5", text: "Reply 5" });
+  expect(reopened.messages.at(-1)).toMatchObject({ turnId: "turn-6", text: "Reply 6" });
+  resumed.finish({ type: "end", value: "" }, "completed", "", []);
 });
 test("a conflicting edit refuses the file restore before any write and keeping files still rewinds", async () => {
   const log = history(db, project.root, workspace);
@@ -687,26 +699,49 @@ test("a conflicting edit refuses the file restore before any write and keeping f
   );
   expect(log.recover(structuredClone(state))!.threads[0].messages.some((m) => m.turnId)).toBeFalse();
 });
-test("a newest kept turn without a recorded message leaves nothing to resume at", async () => {
+test("only a completed newest kept turn with a recorded message can be resumed at", async () => {
   const log = history(db, project.root, workspace);
   await editingTurns(log);
   const sent = { ...job, provider: "claude", access: "read-only", sessionId: "session" } as const;
-  // Stopped before the provider wrote a message, like a turn from before cursors were recorded.
+  const rewind = (turn: string) =>
+    log.rewindThread(job.id, turn, false, { turns: [turn], sessionId: "session" });
+  // Stopped during a tool. Its last message is a tool call without a result.
   const stopped = log.start({ ...sent, turnId: "turn-4" });
   stopped.append({ type: "session", value: "session" });
+  stopped.append({ type: "cursor", value: "tool-4" });
   stopped.finish({ type: "error", value: "Stopped" }, "interrupted", "Read-only turn.", []);
-  const last = log.start({ ...sent, turnId: "turn-5" });
-  last.append({ type: "cursor", value: "head-5" });
+  // Completed without a recorded message, like a turn from before cursors were recorded.
+  const legacy = log.start({ ...sent, turnId: "turn-5" });
+  legacy.append({ type: "session", value: "session" });
+  legacy.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
+  const last = log.start({ ...sent, turnId: "turn-6" });
+  last.append({ type: "cursor", value: "head-6" });
   last.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
-  // Resuming at the third reply would also drop the kept fourth turn from the session.
-  expect(log.rewindThread(job.id, "turn-5", false, { turns: ["turn-5"], sessionId: "session" })).toEqual(
-    {
-      removed: [],
-    },
+  // An older cursor would also drop the kept turns after it from the session.
+  expect(rewind("turn-6")).toEqual({ removed: [] });
+  expect(rewind("turn-5")).toEqual({ removed: [] });
+  expect(rewind("turn-4")).toEqual({ removed: [], resumeSessionAt: "head-3" });
+});
+test("a restore that fails after a later turn was restored reports it and does not rewind", async () => {
+  const log = history(db, project.root, workspace);
+  await editingTurns(log);
+  const restore = log.restoreCheckpoint;
+  let calls = 0;
+  log.restoreCheckpoint = (...args) => {
+    if (++calls === 2) throw Error("Conflict: notes.md changed on disk");
+    return restore(...args);
+  };
+  expect(() => log.rewindThread(job.id, "turn-2", true)).toThrow(
+    "Conflict: notes.md changed on disk. The conversation was not rewound. Undo the files already restored in Turn history.",
   );
-  expect(log.rewindThread(job.id, "turn-4", false, { turns: ["turn-4"], sessionId: "session" })).toEqual(
-    { removed: [], resumeSessionAt: "head-3" },
-  );
+  expect(statuses(log)).toEqual(["completed", "completed", "completed"]);
+  expect(log.turnChanges(job.id, "turn-3").every((row) => row.restored)).toBeTrue();
+  expect(log.turnChanges(job.id, "turn-2").some((row) => row.restored)).toBeFalse();
+  expect(await read("notes.md")).toBe("two");
+  expect(await Bun.file(join(project.root, "extra.ts")).exists()).toBeFalse();
+  expect(restore(job.id, "turn-3", null, "after")).toBeTrue();
+  expect(await read("notes.md")).toBe("three");
+  expect(await read("extra.ts")).toBe("export {};\n");
 });
 test("an edit between two rewound turns and an interrupted restore both refuse the whole rewind", async () => {
   const log = history(db, project.root, workspace);

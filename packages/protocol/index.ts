@@ -190,6 +190,8 @@ export type WireEvent =
       startedAt?: number;
       finishedAt?: number;
       stoppedByUser?: boolean;
+      /** The provider recorded a message of its own in this turn, so its session has moved past an earlier rewind point. */
+      messageRecorded?: boolean;
     };
 export type TurnSummary = {
   id: string;

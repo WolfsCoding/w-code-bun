@@ -368,7 +368,6 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       };
       let error = "",
         stoppedByUser = false,
-        resumed = false,
         cursor = 0;
       for (;;) {
         const page = turnEvents(turn.thread, turn.id, cursor);
@@ -376,7 +375,6 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           finishedAt = time;
           if (event.type === "tool") steps.set(event.value.id, event.value);
           if (event.type === "usage") usage = event.value;
-          if (event.type === "session") resumed = true;
           if (
             event.type === "status" &&
             (event.value === "running" || event.value === "done" || event.value === "reasoning")
@@ -430,10 +428,11 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         messages.push({ role: "error", turnId: turn.id, text: error, stoppedByUser });
       if (turn.session && thread.provider === turn.provider && thread.access === turn.access) {
         thread.sessionId = turn.session;
-        // The provider already resumed at the rewind point in this later turn. Sending
-        // the saved cursor again would rewind once more and drop this turn.
+        // A session event only says the provider started. Its session ends at the rewind
+        // point once this later turn recorded a message of its own. Until then the saved
+        // cursor must be sent again, or a plain resume could load the removed turns.
         const kept =
-          resumed && thread.resumeSessionAt
+          thread.resumeSessionAt && ownCursor.get(scope, turn.thread, turn.id)
             ? cursorTurn.get(scope, thread.id, thread.resumeSessionAt)
             : null;
         if (kept && kept.started < turn.started) thread.resumeSessionAt = undefined;
@@ -450,6 +449,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     }
     return state;
   }
+  const ownCursor = db.query("SELECT 1 FROM turnCursors WHERE scope=? AND thread=? AND id=?");
   const cursorTurn = db.query<{ started: number }, [string, string, string]>(
     `SELECT t.started FROM turnCursors c JOIN turns t USING(scope,thread,id)
       WHERE c.scope=? AND c.thread=? AND c.cursor=?`,
@@ -466,8 +466,11 @@ export function history(db: Database, scope: string, workspace: Workspace) {
   const comparing = db.query("SELECT 1 FROM turnBaselines WHERE scope=? AND thread=? AND id=?");
   // Only the newest kept turn can name the message to resume at. An older cursor
   // would also drop every kept turn after it from the provider history.
-  const sessionHead = db.query<{ session: string | null; cursor: string | null }, [string, string]>(
-    `SELECT t.session,c.cursor FROM turns t LEFT JOIN turnCursors c USING(scope,thread,id)
+  const sessionHead = db.query<
+    { session: string | null; status: string; cursor: string | null },
+    [string, string]
+  >(
+    `SELECT t.session,t.status,c.cursor FROM turns t LEFT JOIN turnCursors c USING(scope,thread,id)
       WHERE t.scope=? AND t.thread=? AND t.status!='rolled_back'
       ORDER BY t.started DESC,t.rowid DESC LIMIT 1`,
   );
@@ -649,7 +652,9 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       const head = expected?.sessionId === undefined ? null : sessionHead.get(scope, thread);
       return {
         removed: [...result].filter(([, text]) => text === null).map(([path]) => path),
-        ...(head?.cursor && head.session === expected?.sessionId
+        // The last message of a stopped or failed turn can be an unanswered tool call
+        // or an error reply. The session file is not read here to find an earlier one.
+        ...(head?.cursor && head.status === "completed" && head.session === expected?.sessionId
           ? { resumeSessionAt: head.cursor }
           : {}),
       };

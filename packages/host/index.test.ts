@@ -353,6 +353,7 @@ test("a rewound Claude thread resumes at the kept assistant message and stays re
   const run: NonNullable<Parameters<typeof startHost>[0]["run"]> = async (input, emit) => {
     calls.push(agents.buildArgs(input));
     emit({ type: "session", value: "sess-1" });
+    if (input.prompt === "exit") throw Error("Provider exited with code 1");
     emit({ type: "cursor", value: "tool-" + calls.length });
     emit({ type: "text", value: "Reply " + calls.length });
     emit({ type: "cursor", value: "head-" + calls.length });
@@ -363,8 +364,9 @@ test("a rewound Claude thread resumes at the kept assistant message and stays re
     const stream = await (await api("run", { ...job, ...session, turnId })).text();
     expect(stream).not.toContain("cursor");
     expect(await (await api("follow", { id: job.id, turnId })).text()).toBe(stream);
+    return JSON.parse(stream.trim().split("\n").at(-1)!);
   };
-  await send("one", {});
+  expect(await send("one", {})).toMatchObject({ type: "end", messageRecorded: true });
   await send("two", { sessionId: "sess-1" });
   await send("three", { sessionId: "sess-1" });
   const rewind = async (...args: unknown[]) => (await api("rewindThread", [job.id, ...args])).json();
@@ -372,14 +374,27 @@ test("a rewound Claude thread resumes at the kept assistant message and stays re
     removed: [],
     resumeSessionAt: "head-1",
   });
-  await send("four", { sessionId: "sess-1", resumeSessionAt: "head-1" });
-  expect(calls[3].slice(-4)).toEqual(["--resume", "sess-1", "--resume-session-at", "head-1"]);
+  // The provider started and exited before it wrote a message. Its final event must not
+  // tell the client that the session has moved past the rewind point.
+  const pinned = { sessionId: "sess-1", resumeSessionAt: "head-1" };
+  const exited = await send("exited", { ...pinned, prompt: "exit" });
+  expect(exited).toMatchObject({ type: "error", value: "Provider exited with code 1" });
+  expect(exited.messageRecorded).toBeUndefined();
+  expect(await send("four", pinned)).toMatchObject({ type: "end", messageRecorded: true });
+  for (const sent of calls.slice(3))
+    expect(sent.slice(-4)).toEqual(["--resume", "sess-1", "--resume-session-at", "head-1"]);
+  // A failed newest kept turn has no message that is safe to resume at.
+  await send("last", { sessionId: "sess-1" });
+  expect(await rewind("last", false, { turns: ["last"], sessionId: "sess-1" })).toMatchObject({
+    resumeSessionAt: "head-5",
+  });
+  expect(await rewind("four", false, { turns: ["four"], sessionId: "sess-1" })).toEqual({ removed: [] });
   // Nothing precedes the first message, so the next request starts a new session.
-  expect(await rewind("one", false, { turns: ["one", "four"], sessionId: "sess-1" })).toEqual({
+  expect(await rewind("one", false, { turns: ["one", "exited"], sessionId: "sess-1" })).toEqual({
     removed: [],
   });
   await send("five", {});
-  expect(calls[4].join(" ")).not.toMatch(/--resume/);
+  expect(calls.at(-1)!.join(" ")).not.toMatch(/--resume/);
   const unsafe = await api("run", { ...job, turnId: "six", sessionId: "s", resumeSessionAt: "a b" });
   expect(await unsafe.text()).toContain("Unsafe argument");
 
@@ -390,7 +405,9 @@ test("a rewound Claude thread resumes at the kept assistant message and stays re
   expect(thread.messages.flatMap((m) => (m.role === "user" ? m.turnId : []))).toEqual(["five", "six"]);
   const turns: { id: string; status: string }[] = await (await api("turns", [job.id])).json();
   expect(turns.filter((turn) => turn.status === "rolled_back").map((turn) => turn.id)).toEqual([
+    "last",
     "four",
+    "exited",
     "three",
     "two",
     "one",

@@ -302,10 +302,12 @@ export function startHost(options: HostOptions) {
           closed = true;
         };
         writers.add(finish);
+        let messageRecorded = false;
         const emit = (event: WireEvent) => {
           turn.append(event);
           // Recorded for rewinds only, so a live stream still equals its replay.
-          if (event.type !== "cursor") send(event);
+          if (event.type === "cursor") messageRecorded = true;
+          else send(event);
         };
         const channel = createReplies(job.signal, emit);
         replies.set(id, channel);
@@ -392,7 +394,12 @@ export function startHost(options: HostOptions) {
                   files: [],
                 };
           if (job.signal.aborted) result = { type: "error", value: "Stopped", stoppedByUser: true };
-          result = { ...result, startedAt: turn.startedAt, finishedAt: Date.now() };
+          result = {
+            ...result,
+            startedAt: turn.startedAt,
+            finishedAt: Date.now(),
+            ...(messageRecorded ? { messageRecorded } : {}),
+          };
           turn.finish(
             result,
             job.signal.aborted ? "interrupted" : result.type === "end" ? "completed" : "failed",
