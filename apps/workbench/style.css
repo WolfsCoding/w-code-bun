@@ -703,8 +703,7 @@ main {
   z-index: 25;
   padding: 6px;
 }
-.scrim,
-.overlay {
+.scrim {
   position: fixed;
   inset: 0;
   z-index: 20;
@@ -730,24 +729,6 @@ main {
 .rule {
   margin: 4px 0;
   border-top: 1px solid var(--edge);
-}
-.overlay {
-  background: #0003;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding-top: 55px;
-  z-index: 50;
-}
-.palette {
-  width: min(560px, 92vw);
-  display: flex;
-  flex-direction: column;
-  max-height: 70vh;
-}
-.palette .field {
-  margin: 0 0 5px;
-  border-color: var(--blue);
 }
 .workbench .notice {
   position: fixed;
