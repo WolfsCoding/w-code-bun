@@ -69,6 +69,27 @@ test("nested menu actions restore the trigger and destructive questions ignore c
   expect(await focus()).toBe("Thread");
 });
 
+test("Enter saves a dirty tab by default, with keyboard access to keep or discard", async () => {
+  const trigger = page.getByText("Close tab", { exact: true });
+  const result = page.locator("output");
+  await trigger.press("Enter");
+  expect(await focus()).toBe("Save and close");
+  expect(await page.locator(".wc-primary").innerText()).toBe("Save and close");
+  await key("Tab");
+  expect(await focus()).toBe("Keep editing");
+  await key("Enter");
+  expect(await result.innerText()).toBe("");
+  expect(await focus()).toBe("Close tab");
+  await key("Enter");
+  await key("Enter");
+  expect(await result.innerText()).toBe("Saved");
+  await key("Enter");
+  await key("Shift+Tab");
+  expect(await focus()).toBe("Discard edits");
+  await key("Enter");
+  expect(await result.innerText()).toBe("Discard edits");
+});
+
 test("a non-modal form repositions on resize and yields focus on outside click", async () => {
   const trigger = page.getByRole("button", { name: "Settings" });
   await trigger.click();

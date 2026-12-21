@@ -6,6 +6,7 @@ function Harness() {
   const [anchor, open] = useState<HTMLButtonElement>();
   const [question, ask] = useState<string>();
   const [form, openForm] = useState<HTMLButtonElement>();
+  const [result, record] = useState("");
   const close = () => open(undefined);
   return (
     <div className="workbench" data-theme="midnight">
@@ -32,15 +33,19 @@ function Harness() {
           onClose={close}
         />
       )}
+      <button onClick={() => ask("Discard edits")}>Close tab</button>
+      <output>{result}</output>
       {question && (
         <ConfirmDialog
           dialog={{
             title: question + "?",
             description: "Check this action.",
             confirmLabel: question,
-            destructive: question === "Replace",
-            initialFocus: "confirm",
-            onConfirm: () => ask(undefined),
+            destructive: question !== "Unpin",
+            ...(question === "Discard edits"
+              ? { cancelLabel: "Keep editing", secondary: ["Save and close", () => record("Saved")] }
+              : { initialFocus: "confirm" }),
+            onConfirm: () => record(question),
           }}
           close={() => ask(undefined)}
         />
