@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { caret, type Selection } from "./model";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { caret, unchangedEdges, type Selection } from "./model";
 import type { Change } from "./commands";
 import workerSource from "./regex.worker.js" with { type: "text" };
 
@@ -22,9 +22,26 @@ export const initialSearch: Search = {
 
 type Range = [number, number] | undefined;
 type Match = Selection & { captures?: Range[]; groups?: Record<string, Range> };
-type Result = { matches: Match[]; error?: string; busy?: boolean };
+type Result = { matches: Match[]; error?: string; busy?: boolean; preview?: Selection[] };
 const empty: Result = { matches: [] };
-const waiting: Result = { matches: [], busy: true };
+
+// Only paint the unchanged runs while a new regex result is in flight. Drop
+// overlapping ranges and never give these provisional offsets to commands.
+function previewRanges(matches: Selection[], before: string, after: string) {
+  if (!matches.length || before === after) return matches;
+  const { at, suffix } = unchangedEdges(before, after);
+  const shift = after.length - before.length;
+  const preview: Selection[] = [];
+  for (const { start, end } of matches) {
+    if (end <= at) preview.push({ start, end });
+    else if (start >= before.length - suffix) {
+      // Deleting between zero-width boundaries can collapse two markers into one.
+      if (start === end && preview.at(-1)?.start === start + shift) continue;
+      preview.push({ start: start + shift, end: end + shift });
+    }
+  }
+  return preview;
+}
 
 export function useMatches(text: string, search: Search | null): Result {
   const { query, regex, whole, matchCase } =
@@ -33,7 +50,7 @@ export function useMatches(text: string, search: Search | null): Result {
     () => (query && regex ? { text, query, whole, matchCase } : null),
     [text, query, regex, whole, matchCase],
   );
-  const [response, setResponse] = useState<{ request: typeof request; result: Result }>();
+  const [response, setResponse] = useState<{ request: NonNullable<typeof request>; result: Result }>();
   const literal = useMemo(() => {
     if (!query || regex) return empty;
     const pattern = query.replace(/[.*+?^\x24{}()|[\]\\]/g, "\\$&");
@@ -54,16 +71,21 @@ export function useMatches(text: string, search: Search | null): Result {
       return;
     }
     // A user expression can backtrack indefinitely. Cancel on edit, close or timeout.
+    const current = request;
     const url = URL.createObjectURL(new Blob([workerSource], { type: "text/javascript" }));
     let worker: Worker | undefined;
+    let stopped = false;
     function stop() {
+      if (stopped) return;
+      stopped = true;
       clearTimeout(timer);
       worker?.terminate();
       URL.revokeObjectURL(url);
     }
     function finish(result: Result) {
+      if (stopped) return;
       stop();
-      setResponse({ request, result });
+      setResponse({ request: current, result });
     }
     const timer = setTimeout(() => finish({ matches: [], error: "Regular expression timed out" }), 1500);
     const failed = () => finish({ matches: [], error: "Regular expression search unavailable" });
@@ -77,8 +99,20 @@ export function useMatches(text: string, search: Search | null): Result {
     }
     return stop;
   }, [request]);
-  if (!request) return literal;
-  return response?.request === request ? response.result : waiting;
+  // Rebase from the last painted edit, even when several edits in different
+  // parts of the document land before the next worker can finish.
+  const painted = useRef<{ text: string; ranges: Selection[] } | null>(null);
+  const result = useMemo<Result>(() => {
+    if (!request) return literal;
+    if (response?.request === request) return response.result;
+    const previous = painted.current;
+    const preview = previous ? previewRanges(previous.ranges, previous.text, request.text) : undefined;
+    return { matches: empty.matches, preview, busy: true };
+  }, [request, response, literal]);
+  useLayoutEffect(() => {
+    painted.current = request && { text: request.text, ranges: result.preview ?? result.matches };
+  }, [request, result]);
+  return result;
 }
 
 function expandToken(text: string, match: Match, token: string) {

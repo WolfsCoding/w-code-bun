@@ -41,6 +41,11 @@ export function FindBar({
   const toggleRegex = () => update({ ...search, regex: !search.regex });
   const go = search.mode === "goto",
     expanded = search.mode === "replace";
+  const lastResult = useRef("");
+  const status = count ? (index < 0 ? "?" : index + 1) + " of " + count : "";
+  useLayoutEffect(() => {
+    if (!busy) lastResult.current = status;
+  }, [busy, status]);
   useLayoutEffect(() => {
     field.current?.select();
   }, [go]);
@@ -134,15 +139,7 @@ export function FindBar({
               </button>
             </div>
             <span role="status" aria-busy={!!busy}>
-              {busy
-                ? "…"
-                : error
-                  ? ""
-                  : count
-                    ? (index < 0 ? "?" : index + 1) + " of " + count
-                    : search.query
-                      ? "No results"
-                      : ""}
+              {busy ? lastResult.current || "…" : status || (error || !search.query ? "" : "No results")}
             </span>
             <button title="Previous match (Shift+Enter)" disabled={!count} onClick={() => move(-1)}>
               <ArrowUp />
@@ -169,10 +166,14 @@ export function FindBar({
                   onChange={(e) => update({ ...search, replacement: e.target.value })}
                 />
               </div>
-              <button title="Replace (Enter)" disabled={!count} onClick={() => replace(false)}>
+              <button title="Replace (Enter)" disabled={!count && !busy} onClick={() => replace(false)}>
                 <Replace />
               </button>
-              <button title="Replace all (Ctrl+Enter)" disabled={!count} onClick={() => replace(true)}>
+              <button
+                title="Replace all (Ctrl+Enter)"
+                disabled={!count && !busy}
+                onClick={() => replace(true)}
+              >
                 <ReplaceAll />
               </button>
             </div>

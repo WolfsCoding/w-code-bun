@@ -4,8 +4,25 @@ export const caret = (start: number): Selection => ({ start, end: start });
 export const head = (s: Selection) => (s.backward ? s.start : s.end);
 export const normalize = (text: string) => text.replace(/\r\n?/g, "\n");
 
+// W Code's YAML and prompt-basics language defaults override the four-column default.
+function defaultTabSize(path: string, text: string) {
+  const file = path.replaceAll("\\", "/");
+  if (
+    /\.(?:e?ya?ml|cff|yaml-tm(?:language|preferences|theme)|winget)$/i.test(file) ||
+    text.startsWith("#cloud-config")
+  )
+    return 2;
+  if (
+    /\.(?:prompt|instructions|agent|chatmode)\.md$/i.test(file) ||
+    /(?:^|\/)(?:SKILL|copilot-instructions)\.md$/i.test(file) ||
+    /(?:^|\/)(?:\.(?:github|claude)\/agents\/[^/]+|\.claude\/rules\/.+)\.md$/i.test(file)
+  )
+    return 2;
+  return 4;
+}
+
 /** Use the same bounded sample for typing, indentation guides and the status bar. */
-export function detectIndentation(text: string) {
+export function detectIndentation(text: string, path = "") {
   let tabs = 0,
     spaces = 0,
     previous = 0;
@@ -21,10 +38,16 @@ export function detectIndentation(text: string) {
     if (delta <= 8) votes[delta]++;
     previous = prefix.length;
   }
-  if (tabs > spaces) return { unit: "\t", tabSize: 2, label: "Tabs" };
-  let tabSize = 2;
-  for (const size of [4, 6, 8, 3, 5, 7]) if (votes[size] > votes[tabSize]) tabSize = size;
-  if (tabSize === 4 && votes[2] * 3 >= votes[4] * 2) tabSize = 2;
+  let tabSize = defaultTabSize(path, text);
+  if (tabs > spaces) return { unit: "\t", tabSize, label: "Tab Size: " + tabSize };
+  let score = 0;
+  for (const size of [2, 4, 6, 8, 3, 5, 7]) {
+    if (votes[size] > score) {
+      score = votes[size];
+      tabSize = size;
+    }
+  }
+  if (tabSize === 4 && score && votes[2] * 3 >= score * 2) tabSize = 2;
   return { unit: " ".repeat(tabSize), tabSize, label: tabSize + " spaces" };
 }
 
@@ -43,18 +66,30 @@ type Edit = {
   newFormat: DocumentFormat;
 };
 
+/** Unchanged prefix and suffix around a single edit, in UTF-16 offsets. */
+export function unchangedEdges(before: string, after: string) {
+  let at = 0,
+    suffix = 0;
+  const common = Math.min(before.length, after.length);
+  while (at < common && before[at] === after[at]) at++;
+  while (suffix < common - at && before.at(-1 - suffix) === after.at(-1 - suffix)) suffix++;
+  return { at, suffix };
+}
+
 // Offsets are UTF-16 in the textarea's LF representation, including for CRLF files.
 // Keep splices in history so editing a large file does not retain one copy per keystroke.
 export class TextBuffer {
+  readonly indentation: Readonly<ReturnType<typeof detectIndentation>>;
   private format: DocumentFormat;
   private undoStack: Edit[] = [];
   private redoStack: Edit[] = [];
   private lastTyping = 0;
   views = new Map<string, ViewState>();
   text: string;
-  constructor(value: string) {
+  constructor(value: string, path = "") {
     this.format = baseline(value);
     this.text = this.format.text;
+    this.indentation = detectIndentation(value, path);
   }
   get value() {
     if (this.text === this.format.text) return this.format.raw;
@@ -65,11 +100,7 @@ export class TextBuffer {
   }
   change(text: string, before: Selection, after: Selection, typing = false, format = this.format) {
     if (text === this.text && format === this.format) return;
-    let at = 0,
-      suffix = 0;
-    const common = Math.min(this.text.length, text.length);
-    while (at < common && this.text[at] === text[at]) at++;
-    while (suffix < common - at && this.text.at(-1 - suffix) === text.at(-1 - suffix)) suffix++;
+    const { at, suffix } = unchangedEdges(this.text, text);
     const removed = this.text.slice(at, this.text.length - suffix);
     const added = text.slice(at, text.length - suffix);
     const prev = this.undoStack.at(-1);
