@@ -74,11 +74,11 @@
   & .wc-link {
     background: var(--button);
     border-color: transparent;
-    color: white;
+    color: var(--on-button, white);
   }
   & :is(.wc-primary, .wc-link):enabled:hover {
     background: var(--button-hover);
-    color: white;
+    color: var(--on-button, white);
   }
   & .wc-danger {
     color: var(--negative);
@@ -124,7 +124,7 @@
   & nav b {
     border-radius: 8px;
     background: var(--button);
-    color: white;
+    color: var(--on-button, white);
     font-size: 11px;
     min-width: 16px;
     text-align: center;

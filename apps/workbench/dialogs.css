@@ -179,10 +179,10 @@
 .workbench .wc-confirm-actions .wc-primary {
   background: var(--send);
   border-color: transparent;
-  color: white;
+  color: var(--on-send, white);
 }
 .workbench .wc-confirm-actions .wc-primary:is(:hover, :focus) {
-  background: #7058ff;
+  background: var(--chat-send-hover, #7058ff);
 }
 .workbench[data-theme="light"] .wc-confirm-actions .wc-primary:is(:hover, :focus) {
   background: var(--button-hover);

@@ -55,6 +55,7 @@ export function Modal({
   label,
   descriptionId,
   alert = false,
+  dismissable = !alert,
   className = "",
   children,
   close,
@@ -62,6 +63,8 @@ export function Modal({
   label: string;
   descriptionId?: string;
   alert?: boolean;
+  /** Whether a click outside closes it. */
+  dismissable?: boolean;
   className?: string;
   children: ReactNode;
 }) {
@@ -95,7 +98,7 @@ export function Modal({
           e.clientY > box.bottom
         ) {
           e.preventDefault();
-          if (!alert) close();
+          if (dismissable) close();
         }
       }}
       onKeyDown={(e) => {

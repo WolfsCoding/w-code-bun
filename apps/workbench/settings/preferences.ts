@@ -1,30 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Info, State, Theme } from "../../../packages/protocol";
+import type { Info, State } from "../../../packages/protocol";
 import {
   applyPatch,
   resolvePreferences,
   type StoredPreferences,
   type PreferencePatch,
   type Scope,
-  type Preferences,
 } from "../../../packages/preferences";
+import { resolveLook, type Look } from "../../../packages/themes";
 import { call } from "../api";
 
 export function withLegacyDefaults(info: Info, state: State): StoredPreferences {
+  const device = info.preferences?.device ?? {};
+  // Until a theme is chosen here, keep the one an older build saved with the project.
+  const chosen = ["mode", "lightTheme", "darkTheme"].some((key) => Object.hasOwn(device, key));
   return {
     device: {
-      mode: state.theme === "light" ? "light" : "dark",
-      darkTheme: state.theme === "dark" ? "dark" : "midnight",
+      ...(!chosen && {
+        mode: state.theme === "light" ? "light" : "dark",
+        darkTheme: state.theme === "dark" ? "dark" : "midnight",
+      }),
       fontSize: state.fontSize,
       wordWrap: state.wordWrap,
-      ...info.preferences?.device,
+      ...device,
     },
     project: info.preferences?.project ?? {},
   };
-}
-export function effectiveTheme(prefs: Preferences, light: boolean, installed: string[]): Theme {
-  if (prefs.mode === "light" || (prefs.mode === "system" && light)) return "light";
-  return prefs.darkTheme === "dark" && installed.includes("dark-2026") ? "dark" : "midnight";
 }
 
 // Serialize writes and replay pending edits on the last acknowledged snapshot.
@@ -41,7 +42,16 @@ export function useSettings(
   const [open, setOpen] = useState(false);
   const [light, setLight] = useState(() => matchMedia("(prefers-color-scheme: light)").matches);
   const preferences = useMemo(() => resolvePreferences(stored), [stored]);
-  const theme = effectiveTheme(preferences, light, state.installed);
+  const [preview, setPreview] = useState<Look | null>(null);
+  const { mode, customThemes } = preferences;
+  const appearance = mode === "system" ? (light ? "light" : "dark") : mode;
+  const themeId = preferences[`${appearance}Theme`];
+  const chosen = useMemo(
+    () => resolveLook(themeId, appearance, customThemes),
+    [themeId, appearance, customThemes],
+  );
+  const look = preview ?? chosen;
+  const theme = look.base;
   useEffect(() => {
     // A second project window can change device preferences while this one is inactive.
     let active = true;
@@ -101,10 +111,7 @@ export function useSettings(
       );
     }
   }
-  function applyTheme(theme: Theme) {
-    write("device", theme === "light" ? { mode: "light" } : { mode: "dark", darkTheme: theme });
-  }
-  return { stored, preferences, theme, write, applyTheme, open, setOpen, failure };
+  return { stored, preferences, appearance, look, setPreview, write, open, setOpen, failure };
 }
 export type SettingsController = ReturnType<typeof useSettings>;
 

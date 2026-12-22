@@ -285,7 +285,7 @@
   font:
     13px/18px system-ui,
     sans-serif;
-  color: white;
+  color: var(--on-button, white);
   background: var(--button);
 }
 .workbench .patch-file-title .patch-whitespace:hover {
@@ -308,12 +308,12 @@
 }
 .patch-selection button:first-of-type {
   background: var(--button);
-  color: white;
+  color: var(--on-button, white);
   padding-inline: 8px;
 }
 .patch-selection button:first-of-type:not(:disabled):hover {
   background: var(--button-hover);
-  color: white;
+  color: var(--on-button, white);
 }
 .patch-select {
   display: flex;

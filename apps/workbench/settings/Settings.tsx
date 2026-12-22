@@ -35,7 +35,7 @@ export function Settings({ controller, info, state, detected, restore }: Props) 
   const [sectionKey, remount] = useState(0);
   const device = resolvePreferences(controller.stored, "device");
   const deviceKeys = (Object.keys(defaults) as (keyof Preferences)[]).filter(
-    (key) => !projectKeys.has(key),
+    (key) => !projectKeys.has(key) && key !== "customThemes",
   );
   const changed = deviceKeys.filter((key) =>
     key === "hiddenNavigationEntries"
@@ -147,7 +147,7 @@ export function Settings({ controller, info, state, detected, restore }: Props) 
                   </span>
                 </div>
               )}
-              {page === "Appearance" && <Appearance {...{ controller, state }} />}
+              {page === "Appearance" && <Appearance controller={controller} desktop={info.desktop} />}
               {Object.entries(fields[page] ?? {}).map(([title, items]) => (
                 <Group title={title} key={title}>
                   {items.map((field) => (

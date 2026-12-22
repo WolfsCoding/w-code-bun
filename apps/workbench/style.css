@@ -534,7 +534,7 @@ main {
   width: 30px;
   height: 30px;
   background: var(--send);
-  color: white;
+  color: var(--on-send, white);
 }
 .workbench .submit:disabled {
   background: var(--raised);
@@ -543,7 +543,7 @@ main {
 }
 .workbench .submit:not(:disabled):hover {
   background: var(--send-hover);
-  color: white;
+  color: var(--on-send, white);
 }
 .access {
   justify-content: flex-end;
@@ -700,12 +700,12 @@ main {
 }
 .workbench .primary {
   background: var(--button);
-  color: white;
+  color: var(--on-button, white);
   padding: 4px 12px !important;
 }
 .workbench .primary:hover {
   background: var(--button-hover) !important;
-  color: #fff !important;
+  color: var(--on-button, white) !important;
 }
 .diff {
   user-select: text;

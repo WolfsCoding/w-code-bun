@@ -1,0 +1,149 @@
+/* A library theme sets --t-* on the workbench (see palette.ts). These rules hand its roles to
+   each surface's own tokens. The three built-in looks set no data-palette and skip this file. */
+.workbench[data-palette][data-theme] {
+  --bg: var(--t-chrome);
+  --surface: var(--t-canvas);
+  --border: var(--t-pane-edge);
+  --edge: var(--t-border);
+  --raised: var(--t-surfaceRaised);
+  --menu: var(--t-surfaceOverlay);
+  --input-edge: var(--t-input);
+  --placeholder: var(--t-placeholder);
+  --active: var(--t-accentSurface);
+  --hover: color-mix(in srgb, var(--t-toolbarControlHover) 72%, transparent);
+  --fg: var(--t-text);
+  --muted: var(--t-textMuted);
+  --blue: var(--t-link);
+  --button: var(--t-accent);
+  --button-hover: color-mix(in srgb, var(--t-accent) 88%, var(--t-accentForeground));
+  --on-button: var(--t-accentForeground);
+  --send: var(--t-messageAction);
+  --send-hover: var(--t-messageActionHover);
+  --chat-send: var(--t-messageAction);
+  --chat-send-hover: var(--t-messageActionHover);
+  --on-send: var(--t-messageActionForeground);
+  --positive: var(--t-positive);
+  --negative: var(--t-errorForeground);
+  --composer: var(--t-surface);
+  --composer-edge: var(--t-border);
+  --thread-active: var(--t-sidebarRowActive);
+  --thread-hover: var(--t-sidebarRowHover);
+  --thread-secondary: var(--t-sidebarMutedForeground);
+}
+.workbench[data-palette][data-theme] .sidebar-host > .pane {
+  --surface: var(--t-sidebar);
+  --fg: var(--t-sidebarForeground);
+  --muted: var(--t-sidebarMutedForeground);
+}
+.workbench[data-palette][data-theme] .threadbar {
+  --tb-hover: var(--t-sidebarRowHover);
+  --tb-secondary: var(--t-sidebarMutedForeground);
+  --tb-warning: var(--t-warningForeground);
+}
+.workbench[data-palette][data-theme] .agent-chat {
+  --chat-muted: var(--t-textMuted);
+}
+.workbench[data-palette][data-theme] .agent-chat .composer {
+  background: var(--t-surface);
+}
+.workbench[data-palette][data-theme] .wc-confirm-actions .wc-primary:is(:hover, :focus) {
+  background: var(--t-messageActionHover);
+}
+.workbench[data-palette][data-theme] .chat-user .chat-bubble {
+  background: var(--t-messageSurface);
+  color: var(--t-messageForeground);
+}
+.workbench[data-palette][data-theme] .chat-code pre {
+  background: var(--t-codeBackground);
+}
+.workbench[data-palette][data-theme] .pref-modal {
+  --bg: var(--t-canvas);
+  --surface: var(--t-sidebar);
+  --card: color-mix(in srgb, var(--t-surfaceRaised) 58%, var(--t-canvas));
+}
+.workbench[data-palette][data-theme] .term-pane {
+  --surface: var(--t-terminalBackground);
+  --fg: var(--t-terminalForeground);
+}
+.workbench[data-palette][data-theme]
+  .changes-file:is([data-status="M"], [data-status="T"])
+  .fill
+  > .clip {
+  color: var(--t-warningForeground);
+}
+.workbench[data-palette][data-theme] :is(.changes-count, .project-search b:not(.filetype)) {
+  background: var(--t-focus);
+  color: var(--t-link-foreground);
+}
+.workbench[data-palette][data-theme] .search-line mark {
+  background: var(--t-match);
+}
+.workbench[data-palette][data-theme] .wc-pick-row mark {
+  color: var(--t-link);
+}
+
+.workbench[data-palette][data-theme] :is(.we-editor, .patch-code) {
+  --we-fg: var(--t-we-fg);
+  --we-keyword: var(--t-we-keyword);
+  --we-function: var(--t-we-function);
+  --we-type: var(--t-we-type);
+  --we-variable: var(--t-we-variable);
+  --we-string: var(--t-we-string);
+  --we-comment: var(--t-we-comment);
+  --we-tag: var(--t-we-tag);
+  --we-id: var(--t-we-id);
+  & .we-flow {
+    color: var(--t-we-flow);
+  }
+  & .we-named {
+    color: var(--t-we-named);
+  }
+  & .we-operator {
+    color: var(--t-we-operator);
+  }
+  & .we-numeric {
+    color: var(--t-we-numeric);
+  }
+  & .we-bracket0 {
+    color: var(--t-we-bracket0);
+  }
+  & .we-bracket1 {
+    color: var(--t-we-bracket1);
+  }
+  & .we-bracket2 {
+    color: var(--t-we-bracket2);
+  }
+}
+.workbench[data-palette][data-theme] .we-editor {
+  --we-bg: var(--t-canvas);
+  --we-line: color-mix(in srgb, var(--t-text) 6%, var(--t-canvas));
+  --we-number: var(--t-textMuted);
+  --we-cursor: var(--t-focus);
+  --we-select: color-mix(in srgb, var(--t-accent) 38%, transparent);
+  --we-muted: color-mix(in srgb, var(--t-accent) 20%, transparent);
+  --we-guide: color-mix(in srgb, var(--t-text) 16%, transparent);
+  --we-whitespace: color-mix(in srgb, var(--t-textMuted) 30%, transparent);
+  --we-panel: var(--t-surfaceRaised);
+  --we-edge: var(--t-border);
+  --we-control: var(--t-input);
+  --we-quick: var(--t-surfaceOverlay);
+  --we-accent: var(--t-focus);
+  & .we-problem {
+    text-decoration-color: var(--t-errorForeground);
+  }
+  & .we-hit {
+    --we-find-layer: linear-gradient(var(--t-match) 0 0);
+  }
+  & .we-hit.we-current {
+    --we-find-layer: linear-gradient(var(--t-match-current) 0 0);
+  }
+}
+.workbench[data-palette][data-theme] .patch-code {
+  --patch-insert: color-mix(in srgb, var(--t-positive) 14%, var(--t-canvas));
+  --patch-remove: color-mix(in srgb, var(--t-errorForeground) 14%, var(--t-canvas));
+  --patch-add-word: color-mix(in srgb, var(--t-positive) 32%, var(--t-canvas));
+  --patch-del-word: color-mix(in srgb, var(--t-errorForeground) 32%, var(--t-canvas));
+  --patch-add-whole: var(--patch-add-word);
+  --patch-del-whole: var(--patch-del-word);
+  --patch-diagonal: color-mix(in srgb, var(--t-text) 16%, transparent);
+}

@@ -272,5 +272,5 @@ main.term-layout {
 }
 .term-confirm button:last-child {
   background: var(--button);
-  color: white;
+  color: var(--on-button, white);
 }

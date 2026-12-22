@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { ChevronDown, EllipsisVertical, Minus, Plus, SquareTerminal, X } from "lucide-react";
-import type { Theme } from "../../../packages/protocol";
+import type { Look } from "../../../packages/themes";
 import { Session, type Tab } from "./Session";
 import { label, useTerminal, type Pane } from "./useTerminal";
 import "./terminal.css";
@@ -202,7 +202,7 @@ function Header({
   );
 }
 
-export function TerminalPanel({ terminal, theme }: { terminal: Controller; theme: Theme }) {
+export function TerminalPanel({ terminal, look }: { terminal: Controller; look: Look }) {
   const [height, setHeight] = useState(Math.round(innerHeight / 3));
   const { drawer, thread } = terminal;
   const resize = (delta: number) =>
@@ -259,7 +259,7 @@ export function TerminalPanel({ terminal, theme }: { terminal: Controller; theme
                   <Session
                     key={tab.id}
                     tab={tab}
-                    theme={theme}
+                    look={look}
                     selected={pane.selected === tab.id}
                     activate={() => terminal.select(tab, false)}
                   />

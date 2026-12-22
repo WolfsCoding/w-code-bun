@@ -121,11 +121,11 @@
 }
 .worktrees .wt-primary {
   background: var(--button);
-  color: white;
+  color: var(--on-button, white);
 }
 .worktrees .wt-primary:not(:disabled):hover {
   background: var(--button-hover);
-  color: white;
+  color: var(--on-button, white);
 }
 .worktrees p {
   margin: 8px;
