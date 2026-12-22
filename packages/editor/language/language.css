@@ -3,37 +3,222 @@
   text-decoration-skip-ink: none;
   text-underline-offset: 2px;
 }
+.we-editor .we-warning {
+  text-decoration-color: #d9a441;
+}
+.we-editor .we-hint {
+  text-decoration: underline dotted var(--we-number);
+}
 .we-editor[data-theme="light"] .we-problem {
   text-decoration-color: #ad3137;
 }
-.we-hover {
+.we-editor[data-theme="light"] .we-warning {
+  text-decoration-color: #9a6700;
+}
+.we-editor .we-unused {
+  opacity: 0.55;
+}
+.we-editor .we-deprecated {
+  text-decoration: line-through;
+}
+
+.we-popup {
   position: absolute;
   z-index: 4;
-  width: max-content;
-  max-width: min(360px, 100%);
-  max-height: 48%;
+  max-width: 100%;
+  max-height: min(var(--we-tall, 340px), var(--we-room, 100vh));
   overflow: auto;
   border: 1px solid var(--we-edge);
-  border-radius: 5px;
+  border-radius: 6px;
   color: var(--we-fg);
   background: var(--we-panel);
-  box-shadow: 0 4px 12px #0005;
+  box-shadow: var(--we-shadow);
+  font-size: max(12px, 0.92em);
+  line-height: 1.5;
+  scrollbar-width: thin;
+}
+.we-editor {
+  --we-shadow: 0 6px 18px #0006;
+}
+.we-editor[data-theme="light"] {
+  --we-shadow: 0 4px 14px #0002;
+}
+.we-popup b {
+  font-weight: 600;
+}
+.we-snippet {
+  padding: 6px 10px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  pointer-events: none;
 }
-.we-hover > div {
-  padding: 6px 9px;
+.we-docs,
+.we-message,
+.we-note {
+  font-family: var(--font-ui, Inter), "Segoe UI", sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
 }
-.we-hover > div + div {
+.we-docs {
+  padding: 6px 10px;
+  overflow-wrap: anywhere;
+}
+.we-docs > * {
+  margin: 0;
+}
+.we-docs > * + * {
+  margin-top: 6px;
+}
+.we-docs ul {
+  padding-left: 18px;
+}
+.we-docs code {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--we-fg) 10%, transparent);
+  font-family: var(--font-mono, Consolas), monospace;
+  font-size: 0.92em;
+}
+.we-docs i {
+  color: var(--we-number);
+}
+.we-docs .we-snippet {
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--we-bg);
+  font-family: var(--font-mono, Consolas), monospace;
+  font-size: 12px;
+}
+
+.we-hover {
+  width: max-content;
+  max-width: min(560px, 100%);
+}
+.we-hover > * + * {
   border-top: 1px solid var(--we-edge);
 }
 .we-message {
-  font:
-    13px/1.45 var(--font-ui, Inter),
-    "Segoe UI",
-    sans-serif;
+  padding: 6px 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .we-message span {
   color: var(--we-number);
+}
+.we-note {
+  padding: 4px 10px;
+  color: var(--we-number);
+  pointer-events: none;
+}
+.we-call {
+  padding: 6px 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.we-call b {
+  color: var(--we-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.we-call small {
+  float: right;
+  margin-left: 12px;
+  color: var(--we-number);
+}
+
+.we-suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  overflow: visible;
+  border: none;
+  background: none;
+  box-shadow: none;
+  gap: 2px;
+}
+/* Above the caret the list stays next to it, whatever stands beside the list. */
+.we-suggest[data-up] {
+  flex-wrap: wrap-reverse;
+  align-items: flex-end;
+}
+.we-help {
+  --we-tall: 210px;
+}
+.we-list,
+.we-info {
+  border: 1px solid var(--we-edge);
+  border-radius: 6px;
+  background: var(--we-panel);
+  box-shadow: var(--we-shadow);
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.we-list {
+  width: min(430px, 100%);
+  max-height: min(12lh + 8px, var(--we-room, 100vh));
+  padding: 3px;
+  line-height: inherit;
+}
+.we-list [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 1lh;
+  padding: 0 6px;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: pre;
+}
+.we-list svg {
+  flex: none;
+}
+.we-list span {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.we-list b {
+  color: var(--we-accent);
+}
+.we-list small {
+  flex: 1 2 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+  color: var(--we-number);
+  font-size: 0.92em;
+}
+.we-list [role="option"]:hover {
+  background: color-mix(in srgb, var(--we-fg) 7%, transparent);
+}
+.we-list [aria-selected="true"],
+.we-list [aria-selected="true"]:hover {
+  background: var(--we-select);
+}
+.we-list .we-old span {
+  text-decoration: line-through;
+}
+.we-info {
+  width: min(380px, 100%);
+  max-height: min(12lh + 8px, var(--we-room, 100vh));
+}
+.we-info > * + * {
+  border-top: 1px solid var(--we-edge);
+}
+
+.we-rename {
+  overflow: visible;
+  border: none;
+}
+.we-rename input {
+  display: block;
+  max-width: 100%;
+  padding: 3px 7px;
+  border: 1px solid var(--we-accent);
+  border-radius: 5px;
+  outline: none;
+  color: var(--we-fg);
+  background: var(--we-quick);
+  font: inherit;
 }

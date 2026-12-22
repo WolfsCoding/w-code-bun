@@ -657,25 +657,3 @@
   }
 }
 
-.we-suggest {
-  position: absolute;
-  z-index: 3;
-  max-height: 160px;
-  width: min(230px, 100%);
-  overflow: auto;
-  background: var(--we-panel);
-  border: 1px solid var(--we-edge);
-  box-shadow: 0 3px 8px #0005;
-  border-radius: 4px;
-  padding: 3px;
-}
-.we-suggest [role="option"] {
-  padding: 1px 5px;
-  cursor: pointer;
-  border-radius: 3px;
-}
-.we-suggest [aria-selected="true"],
-.we-suggest [role="option"]:hover {
-  background: var(--we-select);
-  outline: 1px solid var(--we-accent);
-}

@@ -9,6 +9,7 @@ import {
   getEditorIndentation,
   revealLine,
   runEditorAction,
+  serveProjectFiles,
 } from "../index";
 
 const initial: Record<string, string> = {
@@ -18,7 +19,8 @@ const initial: Record<string, string> = {
   "/src/notes.txt": "Plain text only",
   "/src/four.txt": "top\n    one\n        two\n",
   "/src/tabs.txt": "top\n\tone\n\t\ttwo\n",
-  "/src/check.js": "const sample = { total: 14 };\nsample.total.toUpperCase();\n",
+  "/src/page.tsx": "export const Page = () => null;\n",
+  "/src/check.js": "// @ts-check\nconst sample = { total: 14 };\nsample.total.toUpperCase();\n",
   "/src/long.ts": Array.from(
     { length: 500 },
     (_, i) => "const sample" + i + " = '" + "a".repeat(116) + "';",
@@ -185,6 +187,43 @@ function OptionsFixture() {
     </>
   );
 }
-createRoot(document.getElementById("root")!).render(
-  location.search === "?options" ? <OptionsFixture /> : <App />,
-);
+// One file of a folder that the test server reads from disk, like the workbench's host does.
+function ProjectFixture({ root, path, text }: { root: string; path: string; text: string }) {
+  const [opened, setOpened] = useState("");
+  const [renamed, setRenamed] = useState("");
+  return (
+    <>
+      <output id="opened">{opened}</output>
+      <output id="renamed">{renamed}</output>
+      <div id="frame" style={{ width: 900, height: 480 }}>
+        <Editor
+          workspace={root}
+          path={path}
+          value={text}
+          onChange={() => {}}
+          onSave={() => {}}
+          onCursor={() => {}}
+          onOpen={(...place) => setOpened(place.join(":"))}
+          onEdits={async (files) => {
+            setRenamed(JSON.stringify(files));
+            return true;
+          }}
+          theme={(query.get("theme") as "dark" | "light" | null) ?? "midnight"}
+          fontSize={13}
+          wordWrap={false}
+        />
+      </div>
+    </>
+  );
+}
+const query = new URLSearchParams(location.search);
+const root = query.get("project");
+const path = query.get("file") ?? "src/main.ts";
+let fixture = location.search === "?options" ? <OptionsFixture /> : <App />;
+if (root) {
+  const url = location.origin + "/api/sourceFiles";
+  serveProjectFiles({ url, headers: {} });
+  const reply = await fetch(url, { method: "POST", body: JSON.stringify([root, { read: [path] }]) });
+  fixture = <ProjectFixture root={root} path={path} text={(await reply.json()).files[path].text} />;
+}
+createRoot(document.getElementById("root")!).render(fixture);
