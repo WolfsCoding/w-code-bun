@@ -462,6 +462,24 @@ try {
   await at.thread("Comet thread").waitFor();
   await at.footer("comet").waitFor();
 
+  // Two projects that together hold more than one request can carry are both still saved.
+  await second.close();
+  const everything = (await seed<Info>("init")).state;
+  const text = "x".repeat(17 * 1024 * 1024);
+  for (const id of [inOrbit, inComet]) {
+    const long = titled("Long thread", { project: id }, { messages: [{ role: "user", text }] });
+    const threads = [...everything.threads.filter((thread) => thread.project === id), long];
+    await seed("persist", { ...everything, threads }, [id]);
+  }
+  const third = await open(nested.url);
+  const stored = third.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      (response.request().postDataJSON()[0] as State).threads.some((t) => t.draft === "all saved"),
+  );
+  await parts(third).composer.fill("all saved");
+  assert((await stored).ok());
+
   assert.deepEqual(errors, []);
   console.log(
     "Projects passed: saved project without a folder, add, per-thread files, search, changes, diff, tabs and shells, agents in two projects, no thread selected, remove, re-add, reload, permission defaults per project, an empty profile, a worktree that is also a project and deleting a thread whose folder is gone.",

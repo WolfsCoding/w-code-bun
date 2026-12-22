@@ -313,6 +313,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       return report(error);
     }
     const kept = latestState.current.threads.filter((x) => x.project !== project.id);
+    sent.current.delete(project.id);
     setProjects((list) => list.filter((item) => item.id !== project.id));
     set((s) => ({
       ...s,
@@ -404,6 +405,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     return () => clearTimeout(timer);
   }, [notice]);
   const writes = useRef(Promise.resolve());
+  // What the host last got: each project's part under its id, the state they share under "".
+  const sent = useRef(new Map<string, string>());
   function save() {
     const recovery = Object.fromEntries(
       Object.entries(latestBuffers.current)
@@ -413,10 +416,33 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         ])
         .filter(([, files]) => Object.keys(files).length),
     );
-    const loaded = projects.map((project) => project.id);
-    const saved = { ...latestState.current, recovery };
+    const { threads, ...shared } = { ...latestState.current, recovery };
+    const { current, installed, theme, fontSize, wordWrap } = shared;
+    // A project's threads go in a request of their own, so the host's size limit applies to
+    // each project. A project is sent again only when what its saved row holds has changed.
+    const changed = projects
+      .map((project) => {
+        const mine = threads.filter((thread) => thread.project === project.id);
+        const selected = mine.some((thread) => thread.id === current) && current;
+        const row = [mine, recovery[project.root], selected, installed, theme, fontSize, wordWrap];
+        return { id: project.id, loaded: [project.id], threads: mine, json: JSON.stringify(row) };
+      })
+      .filter((part) => sent.current.get(part.id) !== part.json);
+    // The shared state travels with every request. It goes alone when no project changed.
+    const rest = JSON.stringify(shared);
+    if (!changed.length && sent.current.get("") !== rest)
+      changed.push({ id: "", loaded: [], threads: [], json: rest });
+    for (const part of changed) sent.current.set(part.id, part.json);
+    if (changed.length) sent.current.set("", rest);
     writes.current = writes.current.then(async () => {
-      await call("persist", saved, loaded);
+      try {
+        for (const part of changed)
+          await call("persist", { ...shared, threads: part.threads }, part.loaded);
+      } catch (error) {
+        for (const part of changed) sent.current.delete(part.id);
+        sent.current.delete("");
+        throw error;
+      }
     });
     const done = writes.current;
     writes.current = done.catch(report);
