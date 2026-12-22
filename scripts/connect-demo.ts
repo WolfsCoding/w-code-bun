@@ -3,6 +3,7 @@ import { mkdir } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { join, resolve } from "node:path";
 import { chromium, type Page } from "playwright";
+import { tip as title } from "./ui";
 import { createConnect, WindowDirectory } from "../packages/connect";
 
 // No listener or real account. Serve the production bundle through Playwright interception.
@@ -14,12 +15,11 @@ const errors: string[] = [];
 let reachable = true;
 let signedIn = true;
 const browser = await chromium.launch();
-const title = (p: Page, name: string) => p.getByTitle(name, { exact: true });
 const button = (p: Page, name: string) => p.getByRole("button", { name, exact: true });
 const refreshDialog = (page: Page) =>
   page
     .getByRole("dialog", { name: "W Connect", exact: true })
-    .getByTitle("Refresh", { exact: true })
+    .getByLabel("Refresh", { exact: true })
     .click();
 async function openConnect(page: Page, via: "palette" | "menu") {
   const menu = button(page, "Application Menu");

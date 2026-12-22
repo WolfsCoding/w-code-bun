@@ -66,13 +66,16 @@
 .worktrees p {
   color: var(--muted);
 }
-.worktrees .wt-field :is(input, select) {
+.worktrees .wt-field :is(input, .wc-select) {
   flex: 1;
   min-width: 0;
   height: 100%;
 }
-.worktrees option {
-  background: var(--menu);
+.worktrees .wt-field .wc-select {
+  padding: 0;
+  border: none;
+  outline: none;
+  background: none;
 }
 .worktrees .scroll {
   max-height: 48vh;

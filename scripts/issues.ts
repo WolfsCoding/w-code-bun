@@ -228,7 +228,7 @@ try {
   assert.equal(writes, 7);
   await button("Linked from 1 thread").click();
   await page.locator("dialog button").first().click();
-  await page.getByTitle("Thread actions").click();
+  await page.getByLabel("Thread actions").click();
   await page.getByText(/Issue #148/).click();
   await button("Linked from 1 thread").click();
   await button("Unlink from Improve project search").click();

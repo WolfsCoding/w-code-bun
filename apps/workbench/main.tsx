@@ -62,6 +62,7 @@ import {
 import { useProjects } from "./navigation/projects";
 import { fileDialog } from "./navigation/fileDialog";
 import { TurnReview, SaveConflict, type Conflict } from "./Review";
+import { Tooltip } from "./ui/Tooltip";
 import { PullRequests } from "./pulls";
 import type { PullLink, PullRef } from "../../packages/pulls/model";
 
@@ -971,7 +972,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         />
       </main>
       <footer className="row">
-        <button title={info.root} onClick={() => view("Explorer")}>
+        <button data-tip={info.root} onClick={() => view("Explorer")}>
           <FolderOpen />
           {info.name}
         </button>
@@ -983,14 +984,22 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           </button>
         )}
         {hasWorktrees && (
-          <button title="Manage Worktrees (Ctrl+Shift+L)" onClick={() => showWorktrees(true)}>
+          <button
+            data-tip="Manage Worktrees"
+            aria-keyshortcuts="Control+Shift+L"
+            onClick={() => showWorktrees(true)}
+          >
             <GitFork /> Worktrees
           </button>
         )}
         <span className="fill" />
         {review
           ? reviewPosition && (
-              <button onClick={goToReviewLine} title="Go to Line/Column (Ctrl+G)">
+              <button
+                onClick={goToReviewLine}
+                data-tip="Go to Line/Column"
+                aria-keyshortcuts="Control+G"
+              >
                 {positionLabel(reviewPosition.line, reviewPosition.column, reviewPosition.selected)}
               </button>
             )
@@ -1051,6 +1060,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           <X />
         </button>
       )}
+      <Tooltip />
     </div>
   );
 }

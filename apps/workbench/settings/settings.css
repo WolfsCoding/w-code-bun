@@ -92,7 +92,7 @@
   color: var(--negative);
   padding: 8px 16px;
 }
-.pref-modal :is(input, select):focus-visible {
+.pref-modal input:focus-visible {
   outline: 1px solid var(--blue);
   outline-offset: 1px;
 }
@@ -392,19 +392,7 @@
   max-width: 100%;
   min-width: 0;
 }
-.pref-choice svg {
-  position: absolute;
-  top: 50%;
-  right: 9px;
-  transform: translateY(-50%);
-  pointer-events: none;
-  color: var(--muted);
-}
-.pref-choice option {
-  background: var(--menu);
-  color: var(--fg);
-}
-.pref-choice select,
+.pref-choice .wc-select,
 .pref-control input:not([type="range"]),
 .pref-modal .pref-action,
 .pref-filter {
@@ -418,14 +406,10 @@
   max-width: 100%;
   min-height: 30px;
 }
-.pref-choice select {
-  appearance: none;
-  padding-right: 30px;
+.pref-choice .wc-select {
   min-width: 176px;
-  cursor: pointer;
-  text-overflow: ellipsis;
 }
-.pref-control select,
+.pref-control .wc-select,
 .pref-links button.pref-action {
   height: 28px;
   min-height: 28px;
@@ -433,7 +417,7 @@
   padding-block: 2px;
   font-weight: 450;
 }
-#pref-notificationMode select {
+#pref-notificationMode .wc-select {
   width: 224px;
 }
 .pref-control input:not([type="range"]) {
@@ -455,7 +439,7 @@
 .pref-scope {
   padding: 0 16px;
 }
-.pref-scope select {
+.pref-scope .wc-select {
   min-width: 0;
   max-width: 230px;
 }
@@ -568,7 +552,7 @@
   .pref-heading {
     padding: 0 12px;
   }
-  .pref-choice select {
+  .pref-choice .wc-select {
     min-width: 0;
     width: 100%;
   }
@@ -582,7 +566,7 @@
   .pref-control .pref-action {
     height: auto;
   }
-  .pref-scope select {
+  .pref-scope .wc-select {
     max-width: 100%;
   }
 }

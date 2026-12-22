@@ -209,7 +209,7 @@ export function useExplorerTree(
     function reselect(event: MouseEvent) {
       if (!(event.target instanceof Element)) return;
       const tab = event.target.closest('.we-group .tab button[aria-current="page"]');
-      if (tab?.getAttribute("title") !== active) return;
+      if (tab?.getAttribute("data-tip") !== active) return;
       selected.current = "";
       requestReveal((id) => id + 1);
     }

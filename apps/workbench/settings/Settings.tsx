@@ -61,7 +61,7 @@ export function Settings({ controller, info, state, detected, restore }: Props) 
     const row = document.getElementById("pref-" + target.id);
     if (!row) return;
     row.scrollIntoView({ block: "center" });
-    if (!dialog.current?.querySelector("input[role=combobox]:focus")) row.focus({ preventScroll: true });
+    if (!dialog.current?.querySelector(".pref-search input:focus")) row.focus({ preventScroll: true });
     const animation = row.animate(
       [{ backgroundColor: "var(--active)" }, { backgroundColor: "transparent" }],
       { duration: controller.preferences.reducedMotion ? 0 : 1500 },
@@ -69,7 +69,10 @@ export function Settings({ controller, info, state, detected, restore }: Props) 
     return () => animation.cancel();
   }, [target]);
   function go(next: Page, id?: string) {
-    if (document.activeElement instanceof HTMLInputElement && document.activeElement.role !== "combobox")
+    if (
+      document.activeElement instanceof HTMLInputElement &&
+      !document.activeElement.closest(".pref-search")
+    )
       document.activeElement.blur();
     if (next === "Keybindings" && id) remount((i) => i + 1);
     setPage(next);
@@ -125,7 +128,7 @@ export function Settings({ controller, info, state, detected, restore }: Props) 
                 <span>Restore device defaults</span>
               </button>
             )}
-            <button title="Close (Esc)" aria-label="Close" onClick={close}>
+            <button data-tip aria-label="Close" aria-keyshortcuts="Escape" onClick={close}>
               <X />
             </button>
           </div>

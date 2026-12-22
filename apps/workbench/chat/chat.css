@@ -815,8 +815,7 @@
   margin-bottom: 4px;
 }
 .chat-providers button[aria-pressed="true"] {
-  background: var(--hover);
-  box-shadow: inset -2px 0 var(--blue);
+  background: var(--active);
 }
 .chat-providers img.provider {
   width: 20px;
@@ -855,10 +854,7 @@
 .chat-models .chat-traits small {
   margin: 12px;
 }
-.chat-models .chat-traits select {
-  background: var(--raised);
-  padding: 6px;
-  border-radius: 6px;
+.chat-models .chat-traits .wc-select {
   margin-inline: 10px;
 }
 .chat-models .model-footer {

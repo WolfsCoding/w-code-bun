@@ -216,7 +216,7 @@ const Cell = memo(function Cell({
       data-selected={selected}
       data-whole={whole}
       // Only W Code's alignment marks this line, so it has no checkbox.
-      title={
+      data-tip={
         control && !change && line.sign !== " "
           ? "Git records this change on another line. Show the raw Git patch to stage it."
           : undefined
@@ -228,7 +228,7 @@ const Cell = memo(function Cell({
           <input
             type="checkbox"
             aria-label={label}
-            title={label + " · Shift-click to select a range in this file"}
+            data-tip={label + " · Shift-click to select a range in this file"}
             checked={!!selected}
             disabled={control.disabled}
             onChange={(event) => control.toggle(change, (event.nativeEvent as MouseEvent).shiftKey)}
@@ -469,7 +469,7 @@ function FilePatch({
         <button
           className="patch-hidden"
           aria-label="Hidden changes in this hunk"
-          title={
+          data-tip={
             (trimmed.hidden && trimmed.hunks.get(index)
               ? trimmed.hidden + " changes in this hunk are hidden."
               : "This hunk is shown differently from the Git patch.") +
@@ -486,7 +486,7 @@ function FilePatch({
       <button
         aria-label={action}
         disabled={disabled || !!selection}
-        title={
+        data-tip={
           dirty(path)
             ? "Save edits before changing this hunk."
             : selection
@@ -617,7 +617,7 @@ function FilePatch({
       <div className="row patch-file-title">
         <button className="fill" aria-expanded={!collapsed} onClick={() => collapse(!collapsed)}>
           {collapsed ? <ChevronRight /> : <ChevronDown />}
-          <span className="clip" title={path}>
+          <span className="clip" data-tip={path}>
             {from && from + " → "}
             {path}
             {single && (staged ? " (Index)" : " (Working Tree)")}
@@ -630,7 +630,11 @@ function FilePatch({
           )}
         </button>
         {!deleted && !unavailable && (
-          <button title="Open File" onClick={() => open(path, first?.right?.next ?? first?.left?.next)}>
+          <button
+            data-tip
+            aria-label="Open File"
+            onClick={() => open(path, first?.right?.next ?? first?.left?.next)}
+          >
             <FileSymlink />
           </button>
         )}
@@ -644,7 +648,12 @@ function FilePatch({
               {staged ? <Minus /> : <Plus />}
               {staged ? "Unstage Selected Lines" : "Stage Selected Lines"}
             </button>
-            <button title="Clear selection" disabled={pending} onClick={() => select(undefined)}>
+            <button
+              data-tip
+              aria-label="Clear selection"
+              disabled={pending}
+              onClick={() => select(undefined)}
+            >
               <X />
             </button>
           </div>
@@ -652,7 +661,7 @@ function FilePatch({
         {whitespace && trimmed && !collapsed && (
           <button
             className="patch-raw"
-            title={
+            data-tip={
               raw
                 ? "Hide whitespace and line ending changes again"
                 : (trimmed.hidden
@@ -669,7 +678,8 @@ function FilePatch({
           <button
             aria-pressed={show}
             disabled={raw}
-            title="Show Leading/Trailing Whitespace Differences"
+            data-tip
+            aria-label="Show Leading/Trailing Whitespace Differences"
             onClick={() => whitespace.setShow(!show)}
           >
             <Pilcrow />
@@ -926,21 +936,23 @@ function Comparison({
     <>
       <button
         aria-pressed={mode === "auto"}
-        title="Automatic diff view"
+        data-tip="Automatic diff view"
         onClick={() => chooseMode("auto")}
       >
         Auto
       </button>
       <button
         aria-pressed={mode === "stacked"}
-        title="Stacked diff view"
+        data-tip
+        aria-label="Stacked diff view"
         onClick={() => chooseMode("stacked")}
       >
         <Rows2 />
       </button>
       <button
         aria-pressed={mode === "split"}
-        title="Split diff view"
+        data-tip
+        aria-label="Split diff view"
         onClick={() => chooseMode("split")}
       >
         <Columns2 />
@@ -948,7 +960,8 @@ function Comparison({
       {split && (
         <button
           aria-pressed={wrapModified}
-          title="Wrap split lines"
+          data-tip
+          aria-label="Wrap split lines"
           onClick={() => {
             if (review.buffer) bufferWrap.set(review.buffer, !wrapModified);
             setWrapSplit(!wrapModified);
@@ -957,7 +970,7 @@ function Comparison({
           <WrapText />
         </button>
       )}
-      <button title="Close diff" onClick={close}>
+      <button data-tip aria-label="Close diff" onClick={close}>
         <X />
       </button>
     </>
