@@ -678,6 +678,8 @@ test("a project keeps the name and icon it is given, and takes its folder's back
     [{ icon: { kind: "emoji", emoji: "rocket" } }, "Invalid project icon"],
     [{ icon: { kind: "file", path: "notes.md" } }, "Invalid project icon"],
     [{ pinned: "yes" }, "Invalid project pin"],
+    [{ actions: [{ id: "a", name: "Test", icon: "test" }] }, "Invalid project actions"],
+    [{ actions: null }, "Invalid project actions"],
   ] as const)
     expect(await refusal(host, "updateProject", [pb.id, patch])).toBe(reason);
   expect(await refusal(host, "updateProject", [join(profile, "gone"), { name: "Gone" }])).toBe(
@@ -705,7 +707,11 @@ test("a project keeps the name and icon it is given, and takes its folder's back
     ...pb,
     name: named.name,
   });
-  expect(await call(next, "updateProject", [pb.id, { name: " " }])).toEqual(pb);
+  const actions = [{ id: "a", name: "Test", command: "bun test", icon: "test", shortcut: "Ctrl+Alt+T" }];
+  await call(next, "updateProject", [pb.id, { actions }]);
+  expect(await call(next, "updateProject", [pb.id, { name: " " }])).toEqual({ ...pb, actions });
+  expect(await call(next, "projects")).toEqual([pa, { ...pb, actions }]);
+  expect(await call(next, "updateProject", [pb.id, { actions: [] }])).toEqual(pb);
   using db = new Database(database, { readonly: true });
   expect(db.query("SELECT * FROM projectDetails").all()).toEqual([]);
 });

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import type { ProjectAction } from "../../../packages/protocol";
 import type { TerminalProfile } from "../../../packages/protocol/terminal";
 import type { Look } from "../../../packages/themes";
 import { connectTerminal } from "../api";
@@ -15,6 +16,8 @@ export type Tab = {
   profile: TerminalProfile;
   /** The workspace root of the thread that opened the shell. */
   cwd: string;
+  /** The project action the shell runs when it starts, which also names the tab. */
+  action?: Pick<ProjectAction, "name" | "command">;
   terminal: RefObject<Terminal | null>;
 };
 
@@ -65,6 +68,7 @@ export function Session({
       cols: term.cols,
       rows: term.rows,
     }));
+    if (tab.action) connection.input(tab.action.command + "\r");
     const { socket } = connection;
     term.onResize(connection.resize);
     term.onData((data) => {

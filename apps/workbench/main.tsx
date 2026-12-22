@@ -1017,6 +1017,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       show({ title: "Keyboard shortcuts", items: menuActions.filter((action) => action[2]) }),
   });
   const menuActions = menus.flatMap((menu) => menu.groups.flat());
+  const actions =
+    (terminal.profiles.length && projects.find((item) => item.id === s?.ws.project)?.actions) || [];
   function goToFile() {
     if (!s) return;
     const recent = [...new Set(groupsOf(s.thread).flatMap((group) => group.tabs))];
@@ -1048,6 +1050,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           .filter(s.dirty)
           .map((path): Action => ["Open unsaved file · " + path, () => s.open(path)]),
         ["Issues", () => view("Issues")],
+        ...actions.map((item): Action => ["Run " + item.name, () => terminal.run(item), item.shortcut]),
       );
       if (hasWorktrees) items.push(["Manage Worktrees", () => showWorktrees(true), "Ctrl+Shift+L"]);
     }
@@ -1119,10 +1122,15 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         panel: () => rightPane(!right),
       };
       const id = (Object.keys(bindings) as CommandId[]).find((id) => hint(id) === key);
+      const action = actions.find((item) => item.shortcut === key);
       if (id) {
         e.preventDefault();
         e.stopPropagation();
         shortcuts[id]();
+      } else if (action) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (!e.repeat) terminal.run(action);
       } else if (!e.altKey) {
         const run = e.shiftKey
           ? ({ p: commands, o: () => void newThread() } as Record<string, () => void>)[rawKey]
@@ -1335,6 +1343,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 branch={s.repo.branch}
                 menu={threadMenu}
                 menuOpen={menuOpen}
+                projectActions={
+                  terminal.profiles.length
+                    ? { actions, run: terminal.run, edit: () => settings.openProject(s.ws.project) }
+                    : undefined
+                }
                 onReviewTurn={reviewTurn}
                 unsaved={(path) =>
                   Object.keys(s.files).some(

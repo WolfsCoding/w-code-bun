@@ -390,7 +390,7 @@ main {
 .chat-head .slash {
   margin: 0 5px;
 }
-.workbench .chat-head button {
+.workbench .chat-head > button {
   color: var(--muted);
   padding: 3px;
 }

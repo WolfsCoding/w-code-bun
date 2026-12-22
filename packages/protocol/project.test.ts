@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { firstEmoji, imageType, monogramText, parseProjectIcon } from "./project";
+import { firstEmoji, imageType, monogramText, parseProjectActions, parseProjectIcon } from "./project";
 
 test("a monogram is one or two letters or numbers, in capitals", () => {
   expect(monogramText(" wc ")).toBe("WC");
@@ -44,6 +44,27 @@ test("only an icon of a known shape is saved, without anything else it carried",
     { kind: "image", path: "logo.png" },
   ])
     expect(parseProjectIcon(icon)).toBeUndefined();
+});
+
+test("actions are saved as one line commands, or not at all", () => {
+  const check = { id: "a", name: "Check", command: "bun run check", icon: "test" };
+  const dev = { id: "b", name: "Dev", command: "bun dev", icon: "play", shortcut: "Ctrl+Alt+D" };
+  expect(parseProjectActions([])).toEqual([]);
+  expect(parseProjectActions([{ ...check, name: " Check ", extra: 1 }, dev])).toEqual([
+    { ...check, icon: "test" },
+    { ...dev, icon: "play" },
+  ]);
+  for (const patch of [
+    { id: "b" },
+    { name: " " },
+    { command: "" },
+    { command: "echo one\rrm two" },
+    { icon: "rocket" },
+    { shortcut: "D" },
+  ])
+    expect(parseProjectActions([dev, { ...check, ...patch }])).toBeUndefined();
+  for (const value of [null, {}, [null], ["bun dev"]])
+    expect(parseProjectActions(value)).toBeUndefined();
 });
 
 test("an image type comes from the file extension", () => {

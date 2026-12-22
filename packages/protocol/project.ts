@@ -28,6 +28,20 @@ export type ProjectIcon =
   /** An image inside the project folder, by its path from the project root. */
   | { kind: "file"; path: string };
 
+export const actionIcons = ["play", "test", "lint", "configure", "build", "debug"] as const;
+export type ActionIcon = (typeof actionIcons)[number];
+
+/** A named command of a project. The user runs it in the terminal of a thread. */
+export type ProjectAction = {
+  id: string;
+  name: string;
+  /** One line, typed into a new shell. */
+  command: string;
+  icon: ActionIcon;
+  /** A chord such as Ctrl+Alt+T. */
+  shortcut?: string;
+};
+
 /** A folder the user added. Its id is opaque to the workbench. */
 export type Project = {
   id: string;
@@ -39,9 +53,16 @@ export type Project = {
   pinned?: true;
   /** An archived project is hidden with its threads until it is restored. */
   archived?: true;
+  actions?: ProjectAction[];
 };
 /** An empty name puts the folder's name back, and a null icon the one found in the folder. */
-export type ProjectPatch = { name?: string; icon?: ProjectIcon | null; pinned?: boolean };
+export type ProjectPatch = {
+  name?: string;
+  icon?: ProjectIcon | null;
+  pinned?: boolean;
+  /** Replaces the whole list. */
+  actions?: ProjectAction[];
+};
 
 export const imageTypes: Record<string, string> = {
   svg: "image/svg+xml",
@@ -75,6 +96,24 @@ export function firstEmoji(text: string) {
     /^\p{Regional_Indicator}{2}$/u.test(glyph) ||
     /^[#*0-9]\uFE0F?\u20E3$/u.test(glyph);
   return emoji ? glyph : undefined;
+}
+
+/** `value` as actions the host may save, or undefined when one of them is not valid. */
+export function parseProjectActions(value: unknown): ProjectAction[] | undefined {
+  if (!Array.isArray(value) || value.length > 100) return;
+  const line = (text: unknown, limit: number): text is string =>
+    typeof text === "string" && !!text.trim() && text.length <= limit && !/\p{Cc}/u.test(text);
+  const actions: ProjectAction[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") return;
+    const { id, name, command, icon, shortcut } = item as Record<string, unknown>;
+    if (!line(id, 64) || !line(name, 100) || !line(command, 4096)) return;
+    if (!actionIcons.includes(icon as ActionIcon) || actions.some((other) => other.id === id)) return;
+    if (shortcut !== undefined && !(line(shortcut, 40) && shortcut.startsWith("Ctrl+"))) return;
+    const action = { id, name: name.trim(), command: command.trim(), icon: icon as ActionIcon };
+    actions.push(shortcut === undefined ? action : { ...action, shortcut });
+  }
+  return actions;
 }
 
 const isColor = (value: unknown): value is ProjectColor => projectColors.includes(value as ProjectColor);

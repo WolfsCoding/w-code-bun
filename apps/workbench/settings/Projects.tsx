@@ -1,20 +1,24 @@
 // The page follows T3 Code's ProjectsSettings, and the panel its ProjectSettingsPanel.
-import { useState } from "react";
+import { createElement, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
   FolderPlus,
+  Pencil,
   Pin,
   PinOff,
+  Plus,
   Settings,
   Trash2,
 } from "lucide-react";
-import type { Project } from "../../../packages/protocol";
-import { Palette, type Dialog } from "../dialogs";
+import type { Project, ProjectAction } from "../../../packages/protocol";
+import { Palette, type WorkbenchDialog } from "../dialogs";
+import { actionGlyphs } from "../projects/ActionButtons";
+import { ActionEditor } from "../projects/ActionEditor";
 import { IconPicker } from "../projects/IconPicker";
 import { imageDialog } from "../projects/imageDialog";
-import { folderName, iconSummary, keepOrder } from "../projects/model";
+import { folderName, iconSummary, keepOrder, saveAction } from "../projects/model";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import type { ProjectActions } from "../workspace";
 import { Group, Row, Switch, TextInput } from "./Controls";
@@ -30,8 +34,20 @@ type PanelProps = {
   override: (page: Page) => void;
 };
 function ProjectPanel({ project, projects, back, toggleArchive, override }: PanelProps) {
-  const [picker, pick] = useState<"icon" | Dialog>();
+  const [picker, pick] = useState<"icon" | WorkbenchDialog>();
+  const [editing, edit] = useState<{ action?: ProjectAction }>();
+  const { actions = [] } = project;
   const update = (patch: Parameters<ProjectActions["update"]>[1]) => projects.update(project.id, patch);
+  function removeAction(action: ProjectAction) {
+    edit(undefined);
+    pick({
+      title: `Delete action “${action.name}”?`,
+      description: "This cannot be undone. Terminals it already runs in stay open.",
+      confirmLabel: "Delete action",
+      destructive: true,
+      onConfirm: () => update({ actions: actions.filter((item) => item.id !== action.id) }),
+    });
+  }
   return (
     <>
       <button className="pref-action pj-back" onClick={back}>
@@ -98,6 +114,37 @@ function ProjectPanel({ project, projects, back, toggleArchive, override }: Pane
           </button>
         </Row>
       </Group>
+      <Group title="Actions">
+        {actions.map((action) => (
+          <div key={action.id} id={"pref-action-" + action.id} tabIndex={-1} className="pref-row">
+            <div className="pj-row">
+              {createElement(actionGlyphs[action.icon])}
+              <div>
+                <h3>{action.name}</h3>
+                <p>
+                  <code>{action.command}</code>
+                </p>
+              </div>
+            </div>
+            <div className="pref-control">
+              {action.shortcut && <kbd>{action.shortcut.split("+").join(" + ")}</kbd>}
+              <button data-tip aria-label={"Edit " + action.name} onClick={() => edit({ action })}>
+                <Pencil />
+              </button>
+            </div>
+          </div>
+        ))}
+        <Row
+          id="project-actions"
+          title="Add an action"
+          description="A named command to run in a thread's terminal, from the top of the chat or with a shortcut."
+        >
+          <button className="pref-action" onClick={() => edit({})}>
+            <Plus />
+            Add action
+          </button>
+        </Row>
+      </Group>
       {!project.archived && (
         <Group title="Settings">
           <Row
@@ -129,6 +176,15 @@ function ProjectPanel({ project, projects, back, toggleArchive, override }: Pane
         <IconPicker project={project} save={(icon) => update({ icon })} close={() => pick(undefined)} />
       ) : (
         picker && <Palette dialog={picker} close={() => pick(undefined)} />
+      )}
+      {editing && (
+        <ActionEditor
+          action={editing.action}
+          saved={actions}
+          save={(action) => update({ actions: saveAction(actions, action) })}
+          remove={removeAction}
+          close={() => edit(undefined)}
+        />
       )}
     </>
   );

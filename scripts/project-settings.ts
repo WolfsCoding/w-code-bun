@@ -341,6 +341,83 @@ try {
     assert.match(await editor.inputValue(), /^\/\/ kept/);
   }
 
+  // An action is added in the panel, and runs in a terminal of the thread, in the thread's folder.
+  const action = page.getByRole("dialog", { name: /^(Add|Edit) action$/ });
+  const field = (name: string) => action.getByLabel(name, { exact: true });
+  const head = page.locator(".chat-head");
+  const terminals = page.locator(".term-tabs");
+  const command = `bun -e "await Bun.write('where.txt', process.cwd()); console.log('ran'.toUpperCase())"`;
+  const ran = page
+    .locator(".term-session .xterm-rows")
+    .getByText("RAN", { exact: true })
+    .filter({ visible: true });
+  async function runs(act: () => Promise<void>, root: string) {
+    await rm(join(root, "where.txt"), { force: true });
+    await act();
+    await ran.waitFor({ timeout: 20_000 });
+    assert.equal(await Bun.file(join(root, "where.txt")).text(), root);
+    // Out of the shell, which keeps every shortcut to itself.
+    await page.getByLabel("Message agent").click();
+  }
+  await head.getByRole("button", { name: "Add project action", exact: true }).click();
+  await setting("Add action").click();
+  await action.getByRole("button", { name: "Save action" }).click();
+  await action.getByText("Enter a name.").waitFor();
+  await field("Name").fill("Where am I");
+  await action.getByRole("button", { name: "Debug", exact: true }).click();
+  await field("Command").fill(command);
+  await field("Shortcut").press("Control+p");
+  await action.getByRole("button", { name: "Save action" }).click();
+  await action.getByText("Ctrl+P is already assigned to Go to file.").waitFor();
+  await field("Shortcut").press("Control+Alt+w");
+  await shot("action-editor");
+  await action.getByRole("button", { name: "Save action" }).click();
+  await action.waitFor({ state: "detached" });
+  await setting("Edit Where am I").waitFor();
+  await setting("Add action").click();
+  await field("Name").fill("Spare");
+  await field("Command").fill("exit");
+  await field("Command").press("Enter");
+  await setting("Edit Spare").waitFor();
+  await shot("project-actions");
+  await closeSettings();
+  await runs(() => head.getByRole("button", { name: "Run Where am I", exact: true }).click(), orbit);
+  await terminals.getByText("Where am I", { exact: true }).waitFor();
+  await shot("action-terminal");
+  await reload();
+  await thread.click();
+  await page.getByLabel("Message agent").click();
+  await runs(() => page.keyboard.press("Control+Alt+w"), orbit);
+  await head.getByRole("button", { name: "Project actions", exact: true }).click();
+  const menu = page.getByRole("menu", { name: "Project actions", exact: true });
+  await shot("actions-menu");
+  await runs(() => menu.getByRole("menuitem", { name: /^Where am I/ }).click(), orbit);
+  assert.equal(await terminals.getByText("Where am I", { exact: true }).count(), 2);
+
+  // The other project has its own actions.
+  await create.click();
+  await threadPicker.waitFor();
+  await page.keyboard.type("comet");
+  await page.keyboard.press("Enter");
+  await head.getByRole("button", { name: "Add project action", exact: true }).click();
+  await setting("Add action").click();
+  await field("Name").fill("Here");
+  await field("Command").fill(command);
+  await field("Command").press("Enter");
+  await setting("Edit Here").waitFor();
+  await closeSettings();
+  await runs(() => head.getByRole("button", { name: "Run Here", exact: true }).click(), comet);
+
+  // Deleting asks first.
+  await openProjects();
+  await setting("Settings for Orbit Search").click();
+  await setting("Edit Spare").click();
+  await action.getByRole("button", { name: "Delete action…" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete action" }).click();
+  await setting("Edit Spare").waitFor({ state: "detached" });
+  await setting("Edit Where am I").waitFor();
+  await closeSettings();
+
   // The same pages in a light theme.
   await openProjects();
   await setting("Appearance").click();
@@ -350,6 +427,9 @@ try {
   await shot("light-projects");
   await setting("Settings for Orbit Search").click();
   await shot("light-project-panel");
+  await setting("Edit Where am I").click();
+  await shot("light-action-editor");
+  await page.keyboard.press("Escape");
   await setting("Choose icon").click();
   await shot("light-icon-picker");
   await page.keyboard.press("Escape");

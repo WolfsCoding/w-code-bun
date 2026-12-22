@@ -13,7 +13,7 @@ import { preferenceStore } from "./preferences";
 import { resolvePreferences } from "../preferences";
 import { projectStore } from "./projects";
 import { findFavicon, imageUrl } from "./projectImage";
-import { parseProjectIcon } from "../protocol/project";
+import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { github, sourceControl } from "../github";
 import { pulls, pull, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
@@ -477,12 +477,14 @@ export function startHost(options: HostOptions) {
     async updateProject(id, patch) {
       if (!patch || typeof patch !== "object") throw Error("Invalid project settings");
       const { name, icon, pinned } = patch;
+      const actions = patch.actions === undefined ? undefined : parseProjectActions(patch.actions);
+      if (patch.actions !== undefined && !actions) throw Error("Invalid project actions");
       if (name !== undefined && (typeof name !== "string" || name.length > 200))
         throw Error("Enter a shorter project name.");
       const parsed = icon == null ? icon : parseProjectIcon(icon);
       if (icon != null && !parsed) throw Error("Invalid project icon");
       if (pinned !== undefined && typeof pinned !== "boolean") throw Error("Invalid project pin");
-      const project = store.update(id, { name, icon: parsed, pinned });
+      const project = store.update(id, { name, icon: parsed, pinned, actions });
       if (!project) throw Error("Unknown project");
       return project;
     },

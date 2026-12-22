@@ -46,7 +46,7 @@ export type UsageRecord = TokenUsage & {
   time: number;
 };
 export type { ProviderLimits, UsageWindow };
-export type { Project, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
+export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
 export type Thread = {
   issues?: IssueLink[];
   pullRequests?: PullLink[];

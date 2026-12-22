@@ -302,6 +302,24 @@
   object-fit: contain;
 }
 
+/* The action editor. Its header and footer are the confirmation dialog's. */
+.pj-action[open] {
+  width: min(480px, 92vw);
+}
+.pj-action .pj-picker-field > input {
+  width: 100%;
+}
+.pj-action .pj-command {
+  font-family: var(--font-mono, monospace);
+}
+.pj-action [role="alert"] {
+  margin: 0;
+  color: var(--negative);
+}
+.workbench .pj-action .wc-danger {
+  margin-right: auto;
+}
+
 /* The Projects page of Settings. */
 .pref-row > .pj-row {
   display: flex;

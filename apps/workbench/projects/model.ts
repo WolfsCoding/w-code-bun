@@ -3,6 +3,7 @@ import {
   imageType,
   monogramText,
   type Project,
+  type ProjectAction,
   type ProjectColor,
   type ProjectIcon,
 } from "../../../packages/protocol/project";
@@ -74,6 +75,26 @@ export function matchImages(paths: readonly string[], query: string, limit = 50)
     .sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b))
     .slice(0, limit);
 }
+
+/** Why `action` cannot join `saved`. `command` is the workbench command that has its shortcut. */
+export function actionProblem(
+  action: ProjectAction,
+  saved: readonly ProjectAction[],
+  command: string | undefined,
+) {
+  if (!action.name.trim()) return "Enter a name.";
+  if (!action.command.trim()) return "Enter a command.";
+  if (!action.shortcut) return;
+  const other =
+    command ?? saved.find((item) => item.id !== action.id && item.shortcut === action.shortcut)?.name;
+  return other === undefined ? undefined : `${action.shortcut} is already assigned to ${other}.`;
+}
+
+/** `saved` with `action` in place of the one it edits, or at the end. */
+export const saveAction = (saved: readonly ProjectAction[], action: ProjectAction) =>
+  saved.some((item) => item.id === action.id)
+    ? saved.map((item) => (item.id === action.id ? action : item))
+    : [...saved, action];
 
 /** Pinned projects first, each part in the order the projects were added. */
 export const orderProjects = <P extends Pick<Project, "pinned">>(projects: readonly P[]) => [

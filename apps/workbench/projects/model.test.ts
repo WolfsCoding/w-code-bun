@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import {
+  actionProblem,
   draftIcon,
   folderName,
   iconDraft,
@@ -8,8 +9,30 @@ import {
   keepOrder,
   matchImages,
   orderProjects,
+  saveAction,
   tileText,
 } from "./model";
+
+test("an action needs a name, a command and a shortcut nothing else has", () => {
+  const dev = { id: "a", name: "Dev", command: "bun dev", icon: "play", shortcut: "Ctrl+D" } as const;
+  const check = { id: "b", name: "Check", command: "bun run check", icon: "test" } as const;
+  expect(actionProblem(check, [dev], undefined)).toBeUndefined();
+  expect(actionProblem({ ...check, name: " " }, [dev], undefined)).toBe("Enter a name.");
+  expect(actionProblem({ ...check, command: "" }, [dev], undefined)).toBe("Enter a command.");
+  expect(actionProblem({ ...check, shortcut: "Ctrl+D" }, [dev], undefined)).toBe(
+    "Ctrl+D is already assigned to Dev.",
+  );
+  expect(actionProblem({ ...check, shortcut: "Ctrl+P" }, [dev], "Go to file")).toBe(
+    "Ctrl+P is already assigned to Go to file.",
+  );
+  expect(actionProblem(dev, [dev, check], undefined)).toBeUndefined();
+
+  expect(saveAction([dev], check)).toEqual([dev, check]);
+  expect(saveAction([dev, check], { ...dev, name: "Serve" })).toEqual([
+    { ...dev, name: "Serve" },
+    check,
+  ]);
+});
 
 test("a project is named after its folder until it is given a name", () => {
   expect(folderName("C:\\code\\atlas")).toBe("atlas");
