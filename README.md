@@ -19,19 +19,30 @@ Pass a folder to edit another project, for example `bun run start "C:\code\orbit
 
 For browser development, `bun run web` starts the same workbench with a loopback-only host and separate storage. Open the private URL printed in your terminal. Anyone who obtains that URL can run commands as your user. Use one browser tab per project. This mode is for local use.
 
-Press **Ctrl+J** to open the [integrated terminal](docs/terminal.md). Each thread keeps its own shell tabs while the window is open. The agent's read-only setting does not restrict your terminal commands.
+Press **Ctrl+J** to open the [integrated terminal](docs/terminal.md). Each thread keeps its own shell tabs while the window is open. The agent's permission mode does not restrict your terminal commands.
 
 ## Work with agents
 
 Install and sign in to the Codex or Claude Code CLI, then launch the app with the executable on PATH. The editor works without either provider. Settings reports executable discovery only. Your provider determines which models and reasoning levels you can use. Sending prompts uses your provider account and may incur costs.
 
 - Pick a provider, model and reasoning level in the composer. Enter sends and Shift+Enter inserts a newline. The paperclip includes the active editor contents, including unsaved edits.
-- New threads begin read-only. Choose **Workspace write** to permit edits. Claude uses a restricted file-tool list. Codex uses its workspace sandbox. Use trusted projects and review diffs, since provider CLIs control enforcement and all threads share the working tree.
-- When a tool asks for permission, **Approve** allows that request once and **Decline** refuses it. Your unsent draft returns when the request clears. Use **Stop agent** in the header to cancel the turn. Codex runs in its sandbox without interactive approvals.
+- **Permissions** in the composer (**Ctrl+Shift+A**) sets how much a thread may do without asking. New threads start in **Full access**. Change that under **Settings → Threads → Permissions**, per device or per project. Use trusted projects and review diffs, since provider CLIs control enforcement and all threads share the working tree.
+
+  | Mode | Claude | Codex |
+  | --- | --- | --- |
+  | **Supervised** | Asks before each edit and command. | Reads only and declines changes. It cannot ask here. |
+  | **Auto-accept edits** | Edits run. Asks before commands. | Edits and commands run inside the workspace sandbox. Anything beyond it is declined. |
+  | **Auto** | Claude's own reviewer approves routine actions. The rest ask. | Works in the workspace sandbox. Codex's reviewer decides what may leave it. |
+  | **Full access** | Edits and commands run without asking. | No sandbox and no prompts. |
+
+- Codex runs through `codex exec`, which has no way to ask you, so its two stricter modes decline what Claude would ask about. The menu says so when a Codex thread is open.
+- **Plan** is a separate toggle beside the composer tools. A plan turn only reads, whatever the thread's mode.
+- Threads saved by an earlier version keep no more access than they had. Read-only threads become Supervised. Workspace-write threads become Auto-accept edits with Codex and Supervised with Claude.
+- When a tool asks for permission, **Approve** allows that request once and **Decline** refuses it. Your unsent draft returns when the request clears. Use **Stop agent** in the header to cancel the turn.
 - When Claude asks a question, choose an option or type an answer for each question, then select **Submit answers**. Use **Skip** to decline the request. The question replaces the composer while it is pending. Reloading the window reconnects to the question if the host is still running.
 - W Code hides the stop control during a question. Here **Stop agent** stays in the header, and **Skip** appears on hover or keyboard focus and on touchscreens. Claude receives a string per question, with multiple choices joined by a comma and space. This adapter requires each answer and offers custom text. It does not interpret W Code’s optional answers, preselection, minimum selection counts or custom-answer restrictions.
 - Expand a command to read its input. When output was recorded, hover over the command or focus it with the keyboard and select **Show command output**. The provider adapter may truncate long output before recording it.
-- The two-arrow button asks both providers in parallel with read-only access. It requires both CLIs. From a write-enabled thread it creates two read-only children. Use the thread list to compare their responses.
+- The two-arrow button asks both providers in parallel with read-only access. It requires both CLIs. The other provider answers in a new thread. Use the thread list to compare their responses.
 - Fork to branch the conversation. The new session receives up to 24,000 characters of earlier conversation. **Copy reply into parent draft** brings a child response back for review before you send it.
 - Stop cancels the running provider process. Pin, rename, settle or restore a thread from its actions menu.
 - Hover over a message you sent and choose **Rewind Conversation** to remove that turn and every later turn. **Edit from Here** does the same and returns the message text to your draft. Attachments are not returned. Finish or stop a running turn first. From the keyboard, run **Rewind, Fork or Start a Side Chat** in Commands, choose the action and then the message or reply. It offers **Edit from Here**, **Rewind Conversation**, **Fork from Response** and, in a fork, **Open Parent**. W Code’s side chats and **Bring Back to Parent** are not available.
