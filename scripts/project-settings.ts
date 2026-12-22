@@ -151,6 +151,7 @@ try {
     .getByRole("button", { name: /^Usage/ })
     .click();
   const usage = page.getByRole("dialog", { name: "Usage", exact: true });
+  await usage.getByRole("button", { name: "Tokens", exact: true }).click();
   await usage.getByRole("combobox", { name: "Project", exact: true }).click();
   const option = page.getByRole("option", { name: "Orbit Search", exact: true });
   await option.locator('.pj-icon[data-kind="glyph"]').waitFor();

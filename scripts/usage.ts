@@ -336,6 +336,16 @@ try {
   // A turn in each project raises the numbers. The host records them, so the saved messages
   // are not counted twice, here or after a reload.
   await send("comet turn");
+  // The page is reloaded below, which must not come before the app has saved this selection.
+  const orbitThread = await bar
+    .locator("[data-thread]")
+    .filter({ hasText: "Improve project search" })
+    .getAttribute("data-thread");
+  const selectionSaved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      response.request().postDataJSON()[0]?.current === orbitThread,
+  );
   await bar.getByRole("button", { name: "Improve project search", exact: true }).click();
   await footer("orbit").waitFor();
   await send("orbit turn");
@@ -356,6 +366,7 @@ try {
   await page.keyboard.press("Control+u");
   await usage.waitFor({ state: "detached" });
   await page.getByLabel("Message agent").waitFor();
+  await selectionSaved;
   await page.reload();
   await footer("orbit").waitFor();
   await open.click();

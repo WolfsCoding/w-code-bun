@@ -261,10 +261,11 @@ try {
     .getByRole("button", { name: /^Usage/ })
     .click();
   const usage = page.getByRole("dialog", { name: "Usage", exact: true });
+  await usage.getByRole("button", { name: "Tokens", exact: true }).click();
   await usage.locator(".us-sub").getByText("0 turns · 0 threads").waitFor();
   await usage.getByRole("button", { name: "Thread", exact: true }).click();
-  await usage.getByRole("row", { name: /Thread titles 4 texts/ }).waitFor();
-  await usage.getByRole("row", { name: /Commit messages 4 texts/ }).waitFor();
+  await usage.getByRole("row", { name: /Thread titles \(4\)/ }).waitFor();
+  await usage.getByRole("row", { name: /Commit messages \(4\)/ }).waitFor();
   await usage.getByText("Generated text", { exact: true }).scrollIntoViewIfNeeded();
   await shot("usage");
   assert.deepEqual(errors, []);
