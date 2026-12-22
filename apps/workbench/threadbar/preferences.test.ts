@@ -49,10 +49,10 @@ test("sidebar responds to device preferences, local overrides and modal shortcut
     const folders = page.locator(".tb-group .tb-toggle");
     expect(await folders.locator(".clip").allTextContents()).toEqual(["orbit", "comet"]);
     expect(await folders.locator(".tb-total").allTextContents()).toEqual(["2", "1"]);
-    await page.getByTitle("Project options").nth(1).click();
+    await page.getByLabel("Project options").nth(1).click();
     await page.getByText("New Thread in comet", { exact: true }).click();
     expect(await page.locator("body").getAttribute("data-started")).toBe("/comet");
-    await page.getByTitle("Project options").nth(1).click();
+    await page.getByLabel("Project options").nth(1).click();
     await page.getByText("Remove comet", { exact: true }).click();
     expect(await page.locator("body").getAttribute("data-removed")).toBe("/comet");
     await menu("Project Folders");
