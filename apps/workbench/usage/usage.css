@@ -386,7 +386,7 @@ dialog.usage-dialog {
 }
 .us-window {
   display: grid;
-  grid-template-columns: 170px minmax(0, 1fr) 118px;
+  grid-template-columns: 230px minmax(0, 1fr) 118px;
   align-items: center;
   gap: 16px;
   min-height: 30px;
@@ -396,6 +396,10 @@ dialog.usage-dialog {
 .us-window > .row {
   justify-content: space-between;
   gap: 8px;
+  overflow-wrap: anywhere;
+}
+.us-window b {
+  flex: none;
 }
 .us-meter {
   position: relative;

@@ -10,6 +10,7 @@ import { fixture } from "./fixture";
 import { createThread } from "../apps/workbench/state";
 import { startHost } from "../packages/host";
 import { runAgentWith } from "../packages/agents";
+import { readLimitsWith } from "../packages/agents/limits";
 import type { Thread } from "../packages/protocol";
 
 const shots = resolve(process.argv[2] ?? "artifacts/usage");
@@ -81,18 +82,14 @@ db.close();
 // What the weekly Codex window has used. Until it is set, no CLI reports a limit.
 let weekly: number | undefined;
 let reads = 0;
+const fake = resolve("packages/agents/fixtures/fake-cli.ts");
 const host = startHost({
   database: project.database,
   assets: resolve("dist"),
-  run: (input, emit) =>
-    runAgentWith(input, emit, [
-      process.execPath,
-      resolve("packages/agents/fixtures/fake-cli.ts"),
-      input.provider,
-      "usage",
-    ]),
-  // Made up for this script. The app itself asks the installed CLIs.
-  limits: async () => {
+  run: (input, emit) => runAgentWith(input, emit, [process.execPath, fake, input.provider, "usage"]),
+  // Codex is made up for this script, and Claude's answer comes from the fake CLI through the
+  // real reader. The app itself asks the installed CLIs.
+  limits: async (signal) => {
     reads++;
     return weekly === undefined
       ? []
@@ -105,11 +102,11 @@ const host = startHost({
               { label: "Weekly", usedPercent: weekly, minutes: 10080, resetsAt: Date.now() + 3 * day },
             ],
           },
-          {
-            provider: "claude",
-            checkedAt: Date.now(),
-            error: "This account has no usage windows to report.",
-          },
+          ...(await readLimitsWith(
+            (provider) =>
+              provider === "claude" ? [process.execPath, fake, provider, "limits"] : undefined,
+            signal,
+          )),
         ];
   },
 });
@@ -328,8 +325,8 @@ try {
   assert.match(await tip.innerText(), /1\.3K/);
   await page.screenshot({ path: join(shots, "03-midnight-hover.png"), animations: "disabled" });
 
-  // Limits come from the host. Until one is read the tab says so, and Refresh asks again. One
-  // provider has windows, the other says why it has none.
+  // Limits come from the host. Until one is read the tab says so, and Refresh asks again.
+  // Claude's CLI reports a weekly window of one model next to the account's own.
   await segment("Usage metric", "Limits").click();
   await usage.getByText("No installed CLI reported its limits.").waitFor();
   await refreshLimits(71);
@@ -337,18 +334,22 @@ try {
   await codex.getByText("62% left").waitFor();
   await codex.getByText(/^resets in (2h 0m|1h 59m)$/).waitFor();
   await codex.getByRole("img", { name: /^Weekly: 29% left, resets in (3d 0h|2d 23h)$/ }).waitFor();
-  await usage
-    .getByRole("region", { name: "Claude Code limits" })
-    .getByText("This account has no usage windows to report.")
-    .waitFor();
+  const claude = usage.getByRole("region", { name: "Claude Code limits" });
+  assert.deepEqual(
+    (await claude.locator(".us-window > .row").allInnerTexts()).map((text) =>
+      text.split(/\s*\n\s*/).join(" | "),
+    ),
+    ["5-hour | 59% left", "Weekly · Fable | 27% left"],
+  );
+  await claude.getByRole("img", { name: "Weekly · Fable: 27% left", exact: true }).waitFor();
   await shot("04-midnight-limits");
 
   // Opening the dialog again and switching its tabs reuse what the host just read. The ring
-  // names the tightest window.
+  // names the tightest window, here the one of a single model.
   const read = reads;
   await page.keyboard.press("Escape");
   await usage.waitFor({ state: "detached" });
-  await ringShot("ring-2-partly-used", "Usage · Codex weekly 71% used", 71);
+  await ringShot("ring-2-partly-used", "Usage · Claude weekly · Fable 73% used", 73);
   await open.click();
   await codex.getByText("29% left").waitFor();
   await segment("Usage metric", "Tokens").click();

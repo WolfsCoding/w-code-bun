@@ -7,7 +7,10 @@ export type UsageWindow = {
   minutes?: number;
   resetsAt?: number;
 };
-/** What a provider's CLI says about the signed-in account's allowance. Never a token or a name. */
+/**
+ * What a provider's CLI says about the signed-in account's allowance: window labels, which may
+ * name a model, percentages, lengths and reset times. Never a token, an account or a plan.
+ */
 export type ProviderLimits = { provider: Provider; checkedAt: number } & (
   { windows: UsageWindow[] } | { error: string }
 );
@@ -15,9 +18,19 @@ export type ProviderLimits = { provider: Provider; checkedAt: number } & (
 const HOUR = 60;
 const WEEK = 7 * 24 * HOUR;
 const MONTH = 30 * 24 * HOUR;
-const label = (minutes: number) =>
-  minutes >= MONTH ? "Monthly" : minutes >= WEEK ? "Weekly" : Math.round(minutes / HOUR) + "-hour";
+// A window of one model carries the model's name, as in "Weekly · Fable".
+const label = (minutes: number, model?: string) =>
+  (minutes >= MONTH ? "Monthly" : minutes >= WEEK ? "Weekly" : Math.round(minutes / HOUR) + "-hour") +
+  (model ? " · " + model : "");
 const percent = (value: number) => Math.min(100, Math.max(0, value));
+const name = (value: unknown) => (typeof value === "string" ? value.trim().slice(0, 40) : "");
+const records = (value: unknown) =>
+  Array.isArray(value)
+    ? value.filter((item): item is Record<string, unknown> => !!item && typeof item === "object")
+    : [];
+// A window listed twice keeps its first reading.
+const distinct = (windows: UsageWindow[]) =>
+  windows.filter((window, at) => windows.findIndex((other) => other.label === window.label) === at);
 
 type CodexWindow = {
   usedPercent?: unknown;
@@ -26,19 +39,15 @@ type CodexWindow = {
 } | null;
 type CodexSnapshot = {
   limitId?: string | null;
+  limitName?: unknown;
   planType?: string | null;
   primary?: CodexWindow;
   secondary?: CodexWindow;
 };
-// Codex names its windows by position. Without a duration, paid plans have a 5-hour and a
-// weekly window, and the free plans a monthly one.
-export function codexWindows(result: {
-  rateLimits?: CodexSnapshot | null;
-  rateLimitsByLimitId?: Record<string, CodexSnapshot | undefined> | null;
-}): UsageWindow[] {
-  const snapshot = result.rateLimitsByLimitId?.codex ?? result.rateLimits;
-  // A limit of one model is not the account's allowance.
-  if (!snapshot || (snapshot.limitId && snapshot.limitId !== "codex")) return [];
+// Codex names its windows by position. Without a duration, the account's own windows are a
+// 5-hour and a weekly one on paid plans and a monthly one on the free plans. The length of
+// another limit's window is not known, so that window is left out.
+function snapshotWindows(snapshot: CodexSnapshot, model?: string) {
   const monthly = snapshot.planType === "free" || snapshot.planType === "go";
   const windows: UsageWindow[] = [];
   for (const [window, fallback] of [
@@ -47,9 +56,15 @@ export function codexWindows(result: {
   ] as const) {
     if (!window || typeof window.usedPercent !== "number" || !Number.isFinite(window.usedPercent))
       continue;
-    const minutes = typeof window.windowDurationMins === "number" ? window.windowDurationMins : fallback;
+    const minutes =
+      typeof window.windowDurationMins === "number" && window.windowDurationMins > 0
+        ? window.windowDurationMins
+        : model
+          ? undefined
+          : fallback;
+    if (minutes === undefined) continue;
     windows.push({
-      label: label(minutes),
+      label: label(minutes, model),
       usedPercent: percent(window.usedPercent),
       minutes,
       ...(typeof window.resetsAt === "number" && window.resetsAt > 0
@@ -59,30 +74,63 @@ export function codexWindows(result: {
   }
   return windows;
 }
+/** The account's allowance, then the limits of single models that Codex gives a name. */
+export function codexWindows(result: {
+  rateLimits?: CodexSnapshot | null;
+  rateLimitsByLimitId?: Record<string, CodexSnapshot | null | undefined> | null;
+}): UsageWindow[] {
+  const byId = result.rateLimitsByLimitId ?? {};
+  const account = byId.codex ?? result.rateLimits;
+  // A limit of one model is not the account's allowance.
+  const windows =
+    account && (!account.limitId || account.limitId === "codex") ? snapshotWindows(account) : [];
+  for (const [id, snapshot] of Object.entries(byId)) {
+    const model = name(snapshot?.limitName);
+    if (id !== "codex" && snapshot && model) windows.push(...snapshotWindows(snapshot, model));
+  }
+  return distinct(windows);
+}
 
 type ClaudeWindow = { utilization?: unknown; resets_at?: unknown } | null;
 /** Undefined when the account has no rate limits to report, as with an API key. */
 export function claudeWindows(response: {
   rate_limits_available?: boolean;
-  rate_limits?: { five_hour?: ClaudeWindow; seven_day?: ClaudeWindow } | null;
+  rate_limits?: {
+    five_hour?: ClaudeWindow;
+    seven_day?: ClaudeWindow;
+    model_scoped?: unknown;
+    limits?: unknown;
+  } | null;
 }): UsageWindow[] | undefined {
   const limits = response.rate_limits;
   if (!response.rate_limits_available || !limits) return;
   const windows: UsageWindow[] = [];
-  for (const [window, minutes] of [
-    [limits.five_hour, 5 * HOUR],
-    [limits.seven_day, WEEK],
-  ] as const) {
-    if (!window || typeof window.utilization !== "number") continue;
-    const resetsAt = typeof window.resets_at === "string" ? Date.parse(window.resets_at) : NaN;
+  const add = (minutes: number, used: unknown, resets: unknown, model?: string) => {
+    if (typeof used !== "number" || !Number.isFinite(used)) return;
+    const resetsAt = typeof resets === "string" ? Date.parse(resets) : NaN;
     windows.push({
-      label: label(minutes),
-      usedPercent: percent(window.utilization),
+      label: label(minutes, model),
+      usedPercent: percent(used),
       minutes,
       ...(Number.isFinite(resetsAt) ? { resetsAt } : {}),
     });
+  };
+  add(5 * HOUR, limits.five_hour?.utilization, limits.five_hour?.resets_at);
+  add(WEEK, limits.seven_day?.utilization, limits.seven_day?.resets_at);
+  // The weekly windows of single models. The CLI lists them as `model_scoped`, and the usage
+  // endpoint behind it as `limits` of the kind `weekly_scoped`. Other kinds are not windows
+  // this reader knows.
+  for (const entry of records(limits.model_scoped)) {
+    const model = name(entry.display_name);
+    if (model) add(WEEK, entry.utilization, entry.resets_at, model);
   }
-  return windows;
+  for (const entry of records(limits.limits)) {
+    const [scope] = records([entry.scope]);
+    const [scoped] = records([scope?.model]);
+    const model = entry.kind === "weekly_scoped" ? name(scoped?.display_name) : "";
+    if (model) add(WEEK, entry.percent, entry.resets_at, model);
+  }
+  return distinct(windows);
 }
 
 type Frame = Record<string, unknown>;

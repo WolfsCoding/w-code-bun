@@ -10,7 +10,11 @@ if (mode === "limits") {
   const ok = ask.request.subtype === "get_usage" && flags.every((flag) => args.includes(flag));
   const response = {
     rate_limits_available: true,
-    rate_limits: { five_hour: { utilization: 41, resets_at: null }, seven_day: null },
+    rate_limits: {
+      five_hour: { utilization: 41, resets_at: null },
+      seven_day: null,
+      model_scoped: [{ display_name: "Fable", utilization: 73, resets_at: null }],
+    },
   };
   console.log(
     JSON.stringify({
