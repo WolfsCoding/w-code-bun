@@ -35,10 +35,16 @@ const codexLimits: Partial<Record<Access, string>> = {
   "approval-required": "Codex can't ask for approval here. It only reads and declines changes.",
   "auto-accept-edits": "Edits and sandboxed commands run. Codex can't ask and declines the rest.",
 };
+// Claude Code runs read-only commands unasked, and its acceptEdits mode covers file commands too.
+const claudeLimits: Partial<Record<Access, string>> = {
+  "approval-required": "Ask before file changes and before commands that change anything.",
+  "auto-accept-edits": "Edits and file commands such as rm and mv run. Other commands ask first.",
+};
 export function permissionOptions(provider: Provider) {
+  const limits = provider === "codex" ? codexLimits : claudeLimits;
   return accessModes.map((mode) => ({
     mode,
     ...permissionModes[mode],
-    description: (provider === "codex" && codexLimits[mode]) || permissionModes[mode].description,
+    description: limits[mode] || permissionModes[mode].description,
   }));
 }

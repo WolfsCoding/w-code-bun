@@ -127,14 +127,17 @@ try {
       .nth(0)
       .getAttribute("aria-describedby")
       .then((id) => page.locator(`[id="${id}"]`).textContent()),
-    "Ask before commands and file changes.",
+    "Ask before file changes and before commands that change anything.",
   );
   await page.keyboard.press("ArrowLeft");
   assert.equal(await page.evaluate(() => document.activeElement?.ariaLabel), "Auto");
   assert.equal(await shown.locator("span").textContent(), "Auto");
   await page.keyboard.press("Home");
   assert.equal(await shown.locator("span").textContent(), "Supervised");
-  assert.equal(await shown.locator("small").textContent(), "Ask before commands and file changes.");
+  assert.equal(
+    await shown.locator("small").textContent(),
+    "Ask before file changes and before commands that change anything.",
+  );
   await capture("menu-keyboard");
   await page.keyboard.press("Enter");
   await menu.waitFor({ state: "detached" });

@@ -30,8 +30,8 @@ Install and sign in to the Codex or Claude Code CLI, then launch the app with th
 
   | Mode | Claude | Codex |
   | --- | --- | --- |
-  | **Supervised** | Asks before each edit and command. | Reads only and declines changes. It cannot ask here. |
-  | **Auto-accept edits** | Edits run. Asks before commands. | Edits and commands run inside the workspace sandbox. Anything beyond it is declined. |
+  | **Supervised** | Asks before each edit and before commands that change anything. Read-only commands run. | Reads only and declines changes. It cannot ask here. |
+  | **Auto-accept edits** | Edits and file commands such as `rm` and `mv` run. Asks before other commands. | Edits and commands run inside the workspace sandbox. Anything beyond it is declined. |
   | **Auto** | Claude's own reviewer approves routine actions. The rest ask. | Works in the workspace sandbox. Codex's reviewer decides what may leave it. |
   | **Full access** | Edits and commands run without asking. | No sandbox and no prompts. |
 
