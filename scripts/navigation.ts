@@ -208,6 +208,12 @@ export async function verifyQuickOpen(page: Page, root: string, native = false) 
     dialog.locator(".wc-pick-row", { hasText: label }).first().locator("mark").allInnerTexts();
   await page.waitForFunction(() => document.querySelectorAll(".wc-files .wc-pick-row").length === 6);
   assert.deepEqual(await marks("SearchBar.tsx"), ["S", "rch"]);
+  const colors = await dialog
+    .locator(".wc-pick-row:has(mark)")
+    .evaluateAll((rows) =>
+      rows.slice(0, 2).map((row) => getComputedStyle(row.querySelector("mark")!).color),
+    );
+  assert.deepEqual(colors, ["rgb(223, 225, 229)", "rgb(117, 170, 255)"], "focused and resting match");
   await input.fill("utils/s");
   await page.waitForFunction(() => document.querySelectorAll(".wc-files .wc-pick-row").length === 2);
   assert.deepEqual(await marks("strings.ts"), ["s", "utils"]);
