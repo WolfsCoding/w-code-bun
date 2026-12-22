@@ -2,7 +2,7 @@
 // Copyright (c) Microsoft Corporation. Licensed under the MIT License.
 import { dlopen, ptr } from "bun:ffi";
 import { rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import type { BrowserCallback } from "./session";
 
 const user = 0xffffffff80000001n; // HKEY_CURRENT_USER
@@ -72,7 +72,10 @@ export function browserCallback(
   if (process.platform !== "win32") return;
   const system = join(process.env.SystemRoot ?? "C:\\Windows", "System32");
   const base = "Software\\Classes\\" + scheme;
-  const command = `"${process.execPath}" "${forwarder}" "${waiting}" "%1"`;
+  // Bun loads bunfig.toml, tsconfig.json and .env from the working folder before the script,
+  // and a link's working folder is its opener's. --cwd leaves that folder first.
+  const home = `"--cwd=${dirname(forwarder)}"`;
+  const command = `"${process.execPath}" ${home} "${forwarder}" "${waiting}" "%1"`;
   /** Replaces whatever another app registered. False when Windows still sends the links elsewhere. */
   function register() {
     const os = windows();

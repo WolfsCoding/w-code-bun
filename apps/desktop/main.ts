@@ -8,15 +8,27 @@ import { watchFrontend } from "./frontendReload";
 import { WindowDirectory } from "../../packages/connect";
 import { desktopAccount } from "../../packages/connect/desktop";
 import { osSecrets } from "../../packages/connect/secrets";
+import { sweepServerFolders } from "../../packages/agents/mcp";
 
 const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");
 mkdirSync(profile, { recursive: true, mode: 0o700 });
+sweepServerFolders();
 const bundled = join(dirname(process.execPath), "../Resources/app/web");
 const windows = process.platform === "win32" ? await import("./windows") : null;
 windows?.setAppIdentity();
 const views = new Map<string, BrowserWindow>();
 const directory = new WindowDirectory();
-const account = desktopAccount(profile, bundled);
+const database = join(profile, "state.sqlite");
+let account: ReturnType<typeof desktopAccount>;
+try {
+  account = desktopAccount(profile, bundled, database);
+} catch (error) {
+  if (!(error instanceof ProfileInUse)) throw error;
+  console.error(error.message);
+  if (process.env.WCB_VERIFY !== "1")
+    await showMessageBox({ type: "info", title: "W Code Bun", message: error.message });
+  process.exit(1);
+}
 
 async function chooseFolder(startingFolder = homedir()) {
   const [path] = await openFileDialog({
@@ -49,7 +61,7 @@ function openWindow(folder?: string, assets = bundled) {
     mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
     windows: chrome,
     revealEntry: showItemInFolder,
-    database: join(profile, "state.sqlite"),
+    database,
     chooseFolder(startIn) {
       const folder = startIn.replace(/^~(?=$|[\\/])/, () => homedir());
       return chooseFolder(folder && existsSync(folder) ? folder : undefined);
@@ -118,12 +130,4 @@ function openWindow(folder?: string, assets = bundled) {
   });
 }
 // A folder given at start joins the project list. Without one the saved projects open.
-try {
-  openWindow(process.env.WCB_FOLDER ? resolve(process.env.WCB_FOLDER) : undefined);
-} catch (error) {
-  if (!(error instanceof ProfileInUse)) throw error;
-  console.error(error.message);
-  if (process.env.WCB_VERIFY !== "1")
-    await showMessageBox({ type: "info", title: "W Code Bun", message: error.message });
-  process.exit(1);
-}
+openWindow(process.env.WCB_FOLDER ? resolve(process.env.WCB_FOLDER) : undefined);

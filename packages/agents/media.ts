@@ -18,10 +18,10 @@ function checkImages(images: string[]) {
 }
 
 /**
- * One line of Claude's stream-json input. "next" has a running turn take the message in
- * between two steps instead of after its end.
+ * One line of Claude's stream-json input. With `steer`, a running turn takes the message in
+ * between two steps instead of after its end, and Claude echoes it under that uuid.
  */
-export function claudeMessage(prompt: string, images: string[] = [], priority?: "next") {
+export function claudeMessage(prompt: string, images: string[] = [], steer?: string) {
   checkImages(images);
   const content: unknown[] = images.map((url) => ({
     type: "image",
@@ -29,14 +29,14 @@ export function claudeMessage(prompt: string, images: string[] = [], priority?: 
   }));
   content.push({ type: "text", text: prompt });
   const message = { type: "user", message: { role: "user", content } };
-  return JSON.stringify(priority ? { ...message, priority } : message) + "\n";
+  return JSON.stringify(steer ? { ...message, priority: "next", uuid: steer } : message) + "\n";
 }
 
 export async function prepareInput(input: RunInput, binary: string, args: string[]) {
   const images = input.images ?? [];
   checkImages(images);
   if (input.provider === "claude" && (input.ask || images.length)) {
-    args.push("--input-format", "stream-json");
+    args.push("--input-format", "stream-json", ...(input.ask ? ["--replay-user-messages"] : []));
     return { prompt: claudeMessage(input.prompt, images) };
   }
   if (!images.length) return { prompt: input.prompt };

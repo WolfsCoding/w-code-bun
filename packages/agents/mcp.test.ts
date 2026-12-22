@@ -1,16 +1,27 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { McpReport, ReadyServer } from "../mcp";
 import {
   buildArgs,
   runAgentWith,
   type AgentEvent,
+  type AgentRequest,
   type Provider,
   type RunAccess,
   type RunInput,
 } from "./index";
-import { claudeConfig, codexReports, prepareServers, redactEvents, redactor, withServers } from "./mcp";
+import {
+  claudeConfig,
+  codexReports,
+  prepareServers,
+  redactEvents,
+  redactor,
+  sweepServerFolders,
+  withServers,
+} from "./mcp";
 import { permission } from "./requests";
 import { textArgs } from "./textGeneration";
 
@@ -64,7 +75,7 @@ test("without servers each CLI starts with the arguments it always had", async (
       "--output-format stream-json --verbose --include-partial-messages --restricted --strict-mcp-config " +
       "--disable-slash-commands --tools Read,Grep,Glob,LS,Edit,MultiEdit,Write,NotebookEdit,Bash,PowerShell,AskUserQuestion " +
       "--permission-mode manual --permission-prompts host --permission-prompt-tool stdio " +
-      "--allowedTools Read,Grep,Glob,LS,Edit,MultiEdit,Write,NotebookEdit,Bash,PowerShell --input-format stream-json",
+      "--allowedTools Read,Grep,Glob,LS,Edit,MultiEdit,Write,NotebookEdit,Bash,PowerShell --input-format stream-json --replay-user-messages",
   };
   for (const provider of ["codex", "claude"] as const) {
     let text = "";
@@ -285,6 +296,39 @@ describe("reports", () => {
     expect(run.frame({ type: "control_response", response })).toBeTrue();
     expect(reports).toEqual([{ name: "tracker", state: "failed", error: "401: ••••" }]);
   });
+
+  test("a stopped turn's configuration is gone before the stop returns", async () => {
+    const stop = new AbortController();
+    const turn = { ...input("claude", "auto"), signal: stop.signal };
+    const run = await prepareServers(turn, buildArgs(turn), mcp);
+    const config = after(run.args, "--mcp-config");
+    expect(existsSync(config)).toBeTrue();
+    stop.abort();
+    expect(existsSync(dirname(config))).toBeFalse();
+    // A turn stopped before it was prepared leaves nothing either.
+    await expect(prepareServers(turn, buildArgs(turn), mcp)).rejects.toThrow();
+    const left = (await readdir(tmpdir())).filter((name) => name.startsWith(`wcb-mcp-${process.pid}-`));
+    expect(left).toEqual([]);
+  });
+
+  test("a start deletes the configurations of processes that ended, and no others", async () => {
+    const root = await mkdtemp(join(tmpdir(), "wcb-sweep-"));
+    try {
+      const ended = Bun.spawnSync([process.execPath, "-e", ""]).pid;
+      const names = [
+        `wcb-mcp-${ended}-aaaaaa`,
+        `wcb-mcp-${process.pid}-bbbbbb`,
+        `wcb-mcp-${process.ppid}-cccccc`,
+        "wcb-mcp-cli-dddddd",
+        `other-${ended}-eeeeee`,
+      ];
+      for (const name of names) await Bun.write(join(root, name, "servers.json"), "{}");
+      sweepServerFolders(root);
+      expect((await readdir(root)).sort()).toEqual(names.slice(1).sort());
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
 });
 
 test("a turn with servers runs through the CLI and keeps their secrets out of its events", async () => {
@@ -317,4 +361,34 @@ test("a turn with servers runs through the CLI and keeps their secrets out of it
       failing: { state: "failed", error: "Connection closed" },
     });
   }
+});
+
+test("what Claude asks the user holds no secret, and Claude gets its own input back", async () => {
+  const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
+  const events: AgentEvent[] = [];
+  const requests: AgentRequest[] = [];
+  await runAgentWith(
+    {
+      ...input("claude", "approval-required"),
+      ask: async (request) => {
+        requests.push(request);
+        return { allow: true, answers: { [request.questions?.[0].question ?? ""]: "Yes" } };
+      },
+      mcp,
+    },
+    (event) => events.push(event),
+    [process.execPath, fake, "claude", "mcp-ask"],
+  );
+  expect(requests).toEqual([
+    { id: "Bash", name: "Command", detail: "curl -H notes:•••• tracker:••••" },
+    {
+      id: "AskUserQuestion",
+      name: "AskUserQuestion",
+      detail: "",
+      questions: [{ question: "Send notes:•••• tracker:••••?" }],
+    },
+  ]);
+  expect(events.flatMap((event) => (event.type === "text" ? event.value : [])).join("")).toBe(
+    "notes:•••• tracker:••••\n\nran its own command: true, answer: Yes",
+  );
 });

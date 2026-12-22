@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
+import { mkdtempSync, renameSync, rmSync, writeFileSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Workspace } from "./index";
@@ -459,6 +459,26 @@ test("secrets files and binary contents never reach the patch, staged or not", a
   git("mv", ".env", "notes.txt");
   expect(await ws.commitChanges(40_000)).toMatchObject({ files: [], patch: "", skipped: ["notes.txt"] });
   expect(await ws.recentSubjects()).toEqual(["Add files"]);
+});
+
+test("a secrets file moved without staging is not sent under its new name", async () => {
+  write(".env", "TOKEN=hunter2\n");
+  write("a.ts", "one\n");
+  git("add", ".");
+  git("commit", "-m", "Add files");
+  write("a.ts", "two\n");
+  renameSync(join(root, ".env"), join(root, "settings.txt"));
+  // Git reports a deleted file and a new one. Any new file could be the one that moved.
+  const moved = await ws.commitChanges(40_000);
+  expect(moved.files).toEqual(["M a.ts"]);
+  expect(moved.skipped).toEqual([".env", "settings.txt"]);
+  expect(moved.patch).toContain("+two");
+  expect(moved.patch).not.toContain("hunter2");
+  // Told that the new file will be added, Git reports the move itself.
+  git("add", "-N", "settings.txt");
+  const intended = await ws.commitChanges(40_000);
+  expect(intended.files).toEqual(["M a.ts"]);
+  expect(intended.patch).not.toContain("hunter2");
 });
 
 test("files past the size limit are listed without being read", async () => {

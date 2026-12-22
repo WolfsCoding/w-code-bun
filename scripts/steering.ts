@@ -2,7 +2,7 @@
 // the setting that picks between them, a stop, a reload and a thread in another project.
 // The real runner drives a fake CLI that reads stream-json input as Claude does. No provider
 // is contacted. Screenshots go to the folder given, or artifacts/steering.
-import { chromium } from "playwright";
+import { chromium, type Route } from "playwright";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
@@ -26,7 +26,7 @@ const db = new Database(project.database);
 const saved: { threads: Thread[] } = JSON.parse(
   db.query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?").get(orbit)!.data,
 );
-Object.assign(saved.threads[0], { provider: "claude", model: "" });
+Object.assign(saved.threads[0], { provider: "claude", model: "", access: "approval-required" });
 db.run("UPDATE projects SET data=? WHERE root=?", [JSON.stringify(saved), orbit]);
 const { project: _, ...launch } = createThread("claude", { project: "" });
 db.run("INSERT INTO projects VALUES (?,?)", [
@@ -49,6 +49,7 @@ db.run("INSERT INTO projects VALUES (?,?)", [
 db.close();
 
 const review = "Review the search module";
+const summary = "Summarize the search module";
 const asked = (input: RunInput) => input.prompt.split("Current request:\n").at(-1)!;
 const runs: RunInput[] = [];
 // A turn whose request starts with "Hold" waits here before its CLI starts.
@@ -57,6 +58,8 @@ function release() {
   hold.resolve();
   hold = Promise.withResolvers();
 }
+// Resolves once a held turn waits.
+let holding = Promise.withResolvers<void>();
 // Resolves once the fake Claude has started its tool, which is when it reads further messages.
 let reading = Promise.withResolvers<void>();
 const fake = resolve("packages/agents/fixtures/fake-cli.ts");
@@ -65,8 +68,11 @@ const host = startHost({
   assets: resolve("dist"),
   run: async (input, emit) => {
     runs.push(input);
-    if (asked(input).startsWith("Hold")) await hold.promise;
-    const mode = asked(input) === review ? "steer" : "ok";
+    if (asked(input).startsWith("Hold")) {
+      holding.resolve();
+      await hold.promise;
+    }
+    const mode = { [review]: "steer", [summary]: "steer-late" }[asked(input)] ?? "ok";
     await runAgentWith(
       input,
       (event) => {
@@ -298,6 +304,42 @@ try {
   await idle();
   assert.equal(await queue.count(), 0);
   assert.equal(runs.length, turns);
+
+  // A message sent during Claude's last reply gets a turn of its own in the same run, and
+  // the approval that turn asks for is shown and answered.
+  const approval = chat.getByRole("group", { name: "Approval required", exact: true });
+  await send(summary);
+  await chat.locator(".answer").filter({ hasText: "Answer to" }).waitFor();
+  await send("Also fix the casing", "Control+Enter");
+  await steers.getByText("Also fix the casing", { exact: true }).waitFor();
+  await approval.getByText("src/search.ts").waitFor();
+  await shot("late-steer-approval");
+  await approval.getByRole("button", { name: "Approve", exact: true }).click();
+  await chat
+    .locator(".answer")
+    .getByText("Answer to Also fix the casing, edit made", { exact: true })
+    .waitFor();
+  await idle();
+  assert.equal(await queue.count(), 0);
+  assert.equal(runs.length, turns + 1);
+
+  // A steer that reaches the host just after its turn ended starts a turn of its own.
+  holding = Promise.withResolvers();
+  await send("Hold the changelog");
+  await button("Stop agent").waitFor();
+  const late = Promise.withResolvers<Route>();
+  await page.route("**/api/steer", (route) => late.resolve(route), { times: 1 });
+  await send("And tag the release", "Control+Enter");
+  const steerCall = await late.promise;
+  await holding.promise;
+  release();
+  await chat.locator(".answer").filter({ hasText: "Hold the changelog" }).waitFor();
+  await idle();
+  await steerCall.continue();
+  await chat.locator(".answer").filter({ hasText: "And tag the release" }).waitFor();
+  await idle();
+  assert.equal(await queue.count(), 0);
+  assert.deepEqual(runs.slice(turns + 1).map(asked), ["Hold the changelog", "And tag the release"]);
 
   // Every turn ran in the first project. The other project's thread is as it was.
   assert.ok(runs.every((run) => run.cwd === orbit));

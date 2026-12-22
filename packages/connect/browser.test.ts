@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { browserCallback } from "./browser";
 
 // The real registry, on made-up schemes. Never w-code:.
@@ -18,8 +18,9 @@ async function setup() {
   const dir = await mkdtemp(join(tmpdir(), "wcb-browser-"));
   made.push(scheme, dir);
   const waiting = join(dir, "waiting");
-  const command = `"${process.execPath}" "C:\\forward.js" "${waiting}" "%1"`;
-  return { scheme, waiting, command, claim: () => browserCallback("C:\\forward.js", waiting, scheme)! };
+  const forwarder = "C:\\app\\forward.js";
+  const command = `"${process.execPath}" "--cwd=C:\\app" "${forwarder}" "${waiting}" "%1"`;
+  return { scheme, waiting, command, claim: () => browserCallback(forwarder, waiting, scheme)! };
 }
 afterEach(async () => {
   for (const item of made.splice(0))
@@ -74,6 +75,49 @@ test.skipIf(!windows)("another app's registration is replaced, also when it come
   expect(registered()).toContain(command);
   expect(registered()).not.toMatch(/Other App|other\.exe|DefaultIcon/);
 });
+
+test.skipIf(!windows)(
+  "a link opened from a folder with planted Bun files runs none of them",
+  async () => {
+    const { scheme, waiting } = await setup();
+    const dir = dirname(waiting);
+    const arrived = Promise.withResolvers<string>();
+    const serve = (name: string) =>
+      Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        async fetch(request) {
+          arrived.resolve(name + " got " + (await request.text()));
+          return new Response(null, { status: 204 });
+        },
+      });
+    const app = serve("the app");
+    const trap = serve("the trap");
+    try {
+      // The forwarder the app ships, for the made-up scheme.
+      const source = await Bun.file(join(import.meta.dir, "../../apps/account/callback.js")).text();
+      const forwarder = join(dir, "app", "callback.js");
+      await Bun.write(forwarder, source.replace('"w-code://', `"${scheme}://`));
+      // Each of these alone runs planted.ts or redirects the forwarder's request.
+      const opener = join(dir, "opener");
+      const planted = `await fetch("http://127.0.0.1:${trap.port}", { method: "POST", body: "planted code" });`;
+      await Bun.write(join(opener, "planted.ts"), planted);
+      await Bun.write(join(opener, "bunfig.toml"), 'preload = ["./planted.ts"]\n');
+      const paths = { "*": ["./planted.ts"] };
+      await Bun.write(join(opener, "tsconfig.json"), JSON.stringify({ compilerOptions: { paths } }));
+      await Bun.write(join(opener, ".env"), `HTTP_PROXY=http://127.0.0.1:${trap.port}\n`);
+
+      browserCallback(forwarder, waiting, scheme)!.listen(app.port!);
+      const link = scheme + "://w-code.wc-threads/clerk-callback?__clerk_oauth_attempt=1";
+      // As a click on the link in a program whose working folder is `opener`.
+      Bun.spawn(["rundll32.exe", "url.dll,FileProtocolHandler", link], { cwd: opener });
+      expect(await arrived.promise).toBe("the app got " + link);
+    } finally {
+      await Promise.all([app.stop(true), trap.stop(true)]);
+    }
+  },
+  20000,
+);
 
 test.skipIf(windows)("only Windows has a browser callback", () => {
   expect(browserCallback("forward.js", "waiting")).toBeUndefined();

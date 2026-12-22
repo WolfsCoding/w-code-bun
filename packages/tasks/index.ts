@@ -45,6 +45,8 @@ export type TaskList = {
   tasks: ScheduledTask[];
 };
 
+/** What a host without scheduled tasks answers every call about them with. */
+export const tasksUnavailable = "Scheduled tasks need the built-in workbench.";
 export const maxTaskName = 100;
 export const maxTaskPrompt = 20000;
 

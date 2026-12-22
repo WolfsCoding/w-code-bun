@@ -1,11 +1,15 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { readdirSync } from "node:fs";
+import { realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import { fixture } from "../../scripts/fixture";
-import type { RunInput } from "../agents";
+import { worktreeFixture } from "../../scripts/worktreeFixture";
+import { runAgentWith, type RunInput } from "../agents";
 import { memorySecrets, type SecretStore } from "../connect/secrets";
 import type { McpServerEntry, McpServerInput } from "../mcp";
+import type { WorktreeCatalog } from "../protocol";
 import { startHost, type HostOptions } from "./index";
 import { mcpStore } from "./mcp";
 
@@ -229,5 +233,93 @@ test("the host gives servers to turns that can use them, and only to the built-i
     const file = await Bun.file(join(project.profile, "state.sqlite")).bytes();
     expect(Buffer.from(file).includes("s3cret")).toBeFalse();
     await rm(project.profile, { recursive: true, force: true });
+  }
+});
+
+test("a thread working in a worktree that is also open as a project gets its own project's servers", async () => {
+  const project = await worktreeFixture();
+  const root = await realpath(project.root);
+  const inputs: RunInput[] = [];
+  const host = startHost({
+    root,
+    database: project.database,
+    assets,
+    mcpSecrets: () => memorySecrets(),
+    run: async (input) => void inputs.push(input),
+  });
+  try {
+    const call = async (name: string, args: unknown) =>
+      (
+        await fetch(host.origin + "/api/" + name, {
+          method: "POST",
+          headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
+          body: JSON.stringify(args),
+        })
+      ).text();
+    const { path }: WorktreeCatalog["trees"][number] = JSON.parse(
+      await call("worktrees", [root]),
+    ).trees.find((tree: WorktreeCatalog["trees"][number]) => tree.path !== root);
+    const tree = JSON.parse(await call("openWorktree", [root, { kind: "open", path }])).root;
+    await call("addProject", [tree]);
+    await call("saveMcpServer", [stdio({ name: "of-project", project: root })]);
+    await call("saveMcpServer", [stdio({ name: "of-tree", project: tree })]);
+    const servers = async (id: string, thread: string) => {
+      const job = { workspace: tree, project: thread, id, provider: "claude", prompt: "hi" };
+      await call("run", { ...job, access: "full-access" });
+      return inputs.at(-1)!.mcp?.servers.map((server) => server.name);
+    };
+    expect(await servers("t1", root)).toEqual(["of-project"]);
+    expect(await servers("t2", tree)).toEqual(["of-tree"]);
+  } finally {
+    await host.close();
+    await rm(project.profile, { recursive: true, force: true, maxRetries: 3 });
+  }
+});
+
+test("a closing host deletes the configuration of a turn Claude has not yet read it for", async () => {
+  const project = await fixture();
+  const memory = new Map<string, SecretStore>();
+  // A CLI that has started and says nothing about its servers.
+  const cli = join(project.profile, "starting-cli.ts");
+  const thinking = { type: "content_block_start", content_block: { type: "thinking" } };
+  await Bun.write(
+    cli,
+    `console.log(${JSON.stringify(JSON.stringify({ type: "stream_event", event: thinking }))});
+     setInterval(() => {}, 1000);`,
+  );
+  const host = startHost({
+    ...project,
+    assets,
+    mcpSecrets: (key) => {
+      if (!memory.has(key)) memory.set(key, memorySecrets());
+      return memory.get(key)!;
+    },
+    run: (input, emit) => runAgentWith(input, emit, [process.execPath, cli]),
+  });
+  const api = (name: string, args: unknown) =>
+    fetch(host.origin + "/api/" + name, {
+      method: "POST",
+      headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
+      body: JSON.stringify(args),
+    });
+  const folders = () =>
+    readdirSync(tmpdir()).filter((name) => name.startsWith(`wcb-mcp-${process.pid}-`));
+  let closed: Promise<void> | undefined;
+  try {
+    const { projects } = await (await api("init", [])).json();
+    await api("saveMcpServer", [http()]);
+    const job = { workspace: projects[0].root, id: "t1", provider: "claude", prompt: "hi" };
+    const turn = await api("run", { ...job, access: "approval-required" });
+    let events = "";
+    for await (const chunk of turn.body!) {
+      events += new TextDecoder().decode(chunk);
+      if (events.includes('"reasoning"')) break;
+    }
+    expect(folders()).toHaveLength(1);
+    closed = host.close();
+    expect(folders()).toEqual([]);
+  } finally {
+    await (closed ?? host.close());
+    await rm(project.profile, { recursive: true, force: true, maxRetries: 5 });
   }
 });

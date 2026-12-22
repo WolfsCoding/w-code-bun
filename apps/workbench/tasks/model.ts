@@ -1,7 +1,7 @@
 // Labels follow T3 Code's scheduledTasksSettings.logic.
 import type { Preferences } from "../../../packages/preferences";
-import type { Provider } from "../../../packages/protocol";
-import type { TaskRun, TaskSettings } from "../../../packages/tasks";
+import type { Methods, Provider } from "../../../packages/protocol";
+import { tasksUnavailable, type TaskRun, type TaskSettings } from "../../../packages/tasks";
 import {
   maxIntervalMinutes,
   wallClock,
@@ -154,3 +154,27 @@ const outcomes: Record<TaskRun["outcome"], string> = {
   skipped: "Skipped",
 };
 export const runLabel = (run: TaskRun) => outcomes[run.outcome] + (run.reason ? ": " + run.reason : "");
+
+type TaskEvents = ReturnType<Methods["taskEvents"]>;
+/**
+ * Hands `on` what the host's scheduler reports for as long as `live` holds. A call that fails
+ * is made again after `pause`, from the version the last answer had, so no run is missed.
+ */
+export async function followTasks(
+  ask: (seen: number) => Promise<TaskEvents>,
+  on: (events: TaskEvents) => void,
+  pause: () => Promise<void>,
+  live: () => boolean,
+) {
+  for (let seen = 0; live();) {
+    try {
+      const events = await ask(seen);
+      if (!live()) return;
+      seen = events.version;
+      on(events);
+    } catch (error) {
+      if (error instanceof Error && error.message === tasksUnavailable) return;
+      await pause();
+    }
+  }
+}

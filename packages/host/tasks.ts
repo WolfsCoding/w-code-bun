@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { statSync } from "node:fs";
 import type { Job, Project, Thread, WireEvent } from "../protocol";
-import { parseTask, type TaskList, type TaskRun, type TaskSettings } from "../tasks";
+import { parseTask, tasksUnavailable, type TaskList, type TaskRun, type TaskSettings } from "../tasks";
 import { due, nextRun, sameSchedule } from "../tasks/schedule";
 
 export type TaskClock = {
@@ -64,7 +64,7 @@ export async function lastEvent(response: Response): Promise<Ending> {
 }
 
 const refuse = async (): Promise<never> => {
-  throw Error("Scheduled tasks need the built-in workbench.");
+  throw Error(tasksUnavailable);
 };
 const unavailable = {
   methods: { tasks: refuse, saveTask: refuse, removeTask: refuse, runTask: refuse, pauseTasks: refuse },
@@ -110,7 +110,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
     "INSERT INTO scheduledRuns(task,slot,started,outcome,reason,thread) VALUES(?,?,?,?,?,?)",
   );
   const trimRuns = db.query(
-    `DELETE FROM scheduledRuns WHERE task=?1 AND id NOT IN
+    `DELETE FROM scheduledRuns WHERE task=?1 AND outcome<>'running' AND id NOT IN
       (SELECT id FROM scheduledRuns WHERE task=?1 ORDER BY id DESC LIMIT ${KEPT_RUNS})`,
   );
   const endRun = db.query(

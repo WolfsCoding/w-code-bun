@@ -278,14 +278,16 @@ test("a steer reaches the running Claude turn, is journaled where it was sent an
   const second = { text: "Then lint", prompt: "Then lint" };
   expect(await (await api("steer", ["steered", first])).json()).toBeFalse();
   expect((await api("steer", ["steered", { text: " ", prompt: "x" }])).status).toBe(400);
-  const turn = events(
-    await api("run", { ...key, provider: "claude", access: "read-only", prompt: "hi", userText: "hi" }),
-  );
+  const job = { ...key, provider: "claude", access: "approval-required", prompt: "hi", userText: "hi" };
+  const turn = events(await api("run", job));
   await turn.until((event) => event.type === "text");
   expect(await (await api("steer", ["steered", first])).json()).toBeTrue();
-  // Claude answers it in a further turn. The run stays open and takes another message.
-  await turn.until((event) => event.type === "usage");
+  // Claude answers it in a further turn, which asks before it edits. The run stays open,
+  // takes another message and gets the answer.
+  const asked = await turn.until((event) => event.type === "approval");
   expect(await (await api("steer", ["steered", second])).json()).toBeTrue();
+  const request = asked.type === "approval" && asked.value.id;
+  expect(await (await api("respond", ["steered", request, { allow: true }])).json()).toBeTrue();
   await turn.until((event) => event.type === "end");
   expect(await (await api("steer", ["steered", second])).json()).toBeFalse();
   const kinds = turn.seen.flatMap((event) =>
@@ -297,7 +299,11 @@ test("a steer reaches the running Claude turn, is journaled where it was sent an
     { type: "steer", value: "Use tabs" },
     { type: "usage", value: { input: 10, output: 5 } },
     { type: "steer", value: "Then lint" },
-    { type: "text", value: "\n\nAnswer to " + first.prompt + " and Then lint", startsMessage: true },
+    {
+      type: "text",
+      value: "\n\nAnswer to " + first.prompt + " and Then lint, edit made",
+      startsMessage: true,
+    },
     { type: "usage", value: { input: 30, output: 12 } },
   ]);
   const replay = (await (await api("follow", key)).text()).trim().split("\n");
@@ -319,12 +325,13 @@ test("a steer reaches the running Claude turn, is journaled where it was sent an
   const info: Info = await (await api("init")).json();
   expect(info.state.threads.find((thread) => thread.id === "steered")!.messages.at(-1)).toMatchObject({
     role: "assistant",
-    text: "Answer to " + first.prompt + " and Then lint",
+    text: "Answer to " + first.prompt + " and Then lint, edit made",
     usage: { input: 30, output: 12 },
     workMessages: [
       { stepIndex: 0, text: "Answer to hi" },
       { stepIndex: 0, text: "Use tabs", steer: true },
-      { stepIndex: 0, text: "Then lint", steer: true },
+      // Sent while the edit waited for its approval.
+      { stepIndex: 1, text: "Then lint", steer: true },
     ],
   });
 });

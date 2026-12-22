@@ -145,6 +145,7 @@ export function useChatRuns(
         {
           id,
           workspace,
+          project: thread.project,
           turnId,
           provider,
           model,
@@ -316,8 +317,11 @@ export function useChatRuns(
     } catch (error) {
       report(error);
     }
-    // The turn ended first, so nothing was sent. The message is next in line instead.
-    if (!sent) patch((prev) => enqueue(prev, draft, true), id);
+    if (sent) return;
+    // The turn ended first, so nothing was sent. The message is next in line instead, and
+    // starts now when that turn is already over here too.
+    if (!active.current.has(id)) advance.current.add(id);
+    patch((prev) => enqueue(prev, draft, true), id);
   }
   /**
    * Sends a queued follow-up without waiting for a turn to complete: the first one, or `item`.
