@@ -58,12 +58,8 @@ import {
 } from "../../packages/preferences";
 
 import { ActivityRail, Titlebar } from "./navigation";
-import {
-  navigationMenus,
-  projectUsage,
-  useThreadHistory,
-  type NavigationTools,
-} from "./navigation/commands";
+import { navigationMenus, useThreadHistory, type NavigationTools } from "./navigation/commands";
+import { UsagePage } from "./usage/UsagePage";
 import { fileDialog } from "./navigation/fileDialog";
 import { TurnReview, SaveConflict, type Conflict } from "./Review";
 import { Tooltip } from "./ui/Tooltip";
@@ -115,6 +111,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [historyId, reviewTurn] = useState<string>();
   const [conflict, compare] = useState<{ thread: string; conflict: Conflict }>();
   const [worktreesOpen, showWorktrees] = useState(false);
+  const [usageOpen, showUsage] = useState(false);
   const [left, sidebar] = useState(() => {
     const startup = info.preferences?.device.startSidebar ?? "auto";
     return startup === "auto" ? innerWidth >= 980 : startup === "open";
@@ -165,6 +162,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       return;
     }
     if (!id && needsThread(name) && name !== "Threads") return;
+    showUsage(false);
     if (name === "Search") focusSearch((old) => ({ ...old, [id]: { replace } }));
     if (name !== "Source Control") setReviews((old) => (old[id] ? { ...old, [id]: null } : old));
     setPanels((old) => ({ ...old, [id]: name }));
@@ -196,6 +194,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       );
     }
     reviewTurn(undefined);
+    showUsage(false);
     change({ current: id });
     // Selecting the open thread again shows its conversation. Coming back to another thread
     // shows the panel it was left on, except the pages that cover the editor.
@@ -215,6 +214,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   function start(next: Thread) {
     set((s) => ({ ...s, threads: [next, ...s.threads], current: next.id }));
     setPanels((old) => ({ ...old, [next.id]: "Threads" }));
+    showUsage(false);
     rightPane(true);
   }
   function newThread(home?: Home, extra?: Partial<Thread>) {
@@ -740,8 +740,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   }
   const s = workspace ? session(selected, workspace) : undefined;
   const hasWorktrees = !!s && info.worktrees && !!s.repo.branch;
-  const pullsOpen = !!s && panel === "Pull Requests";
-  const issuesOpen = !!s && panel === "Issues";
+  const pullsOpen = !!s && !usageOpen && panel === "Pull Requests";
+  const issuesOpen = !!s && !usageOpen && panel === "Issues";
   const statusPath = s && (s.review ? s.review.path : s.file && s.active);
   const metadata = s
     ? s.review
@@ -897,10 +897,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     terminal:
       s && terminal.profiles.length ? { run: terminal.toggle, active: terminal.drawer.open } : undefined,
     connect: () => view("W Connect"),
-    usage: {
-      hidden: preferences.hiddenNavigationEntries.includes("usage"),
-      run: () => show({ title: "Provider usage", items: projectUsage(state.threads, select) }),
-    },
+    usage: () => showUsage(!usageOpen),
   };
   const toggleLeft = () => sidebar(!left);
   const toggleRight = () => rightPane(!right);
@@ -1080,7 +1077,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 o: addProject,
                 "[": history.back,
                 "]": history.forward,
-                u: tools.usage?.run,
+                u: tools.usage,
               } as Record<string, (() => void) | undefined>
             )[rawKey];
         if (run) {
@@ -1122,10 +1119,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       />
     );
   }
-  const fullChat = !!s && right && panel === "Threads" && !s.thread.tabs.length;
+  const fullChat = !!s && right && !usageOpen && panel === "Threads" && !s.thread.tabs.length;
   // The side pane holds the conversation and the panels. It stays mounted while hidden, so
   // every thread finds its search, files and changes as it left them.
-  const sideShown = right && !pullsOpen && !issuesOpen && (!!s || !needsThread(panel));
+  const sideShown = right && !usageOpen && !pullsOpen && !issuesOpen && (!!s || !needsThread(panel));
   const mounted = Object.entries(visited).flatMap(([id, names]) => {
     const thread = state.threads.find((x) => x.id === id);
     const ws = thread && workspaceOf(thread, projects);
@@ -1151,9 +1148,21 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               update={set}
               openPullRequests={(link, thread) => showPulls(link ?? null, thread)}
               openIssues={() => view("Issues")}
+              openUsage={() => {
+                showUsage(true);
+                if (matchMedia("(max-width: 850px)").matches) sidebar(false);
+              }}
             />
           </div>
           {left && divider(0)}
+          {usageOpen && (
+            <UsagePage
+              threads={state.threads}
+              running={Object.values(status).filter(Boolean).length}
+              close={() => showUsage(false)}
+              {...{ projects, select, report }}
+            />
+          )}
           {s ? (
             <>
               {issuesOpen && (
@@ -1174,7 +1183,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               )}
               {!fullChat && (
                 <EditorGroups
-                  covered={pullsOpen || issuesOpen}
+                  covered={usageOpen || pullsOpen || issuesOpen}
                   onGoToLine={(prompt) => show({ title: "Go to line", items: [], ...prompt })}
                   onFindOptionChange={(key, enabled) =>
                     set((old) => ({ ...old, findOptions: { ...old.findOptions, [key]: enabled } }))
@@ -1230,7 +1239,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 </EditorGroups>
               )}
             </>
-          ) : (
+          ) : usageOpen ? null : (
             <section className="pane editor-pane fill" aria-label="No thread selected">
               <div className="welcome fill">
                 <img src="/mark.svg" alt="W Code" />

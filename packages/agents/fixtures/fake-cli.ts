@@ -118,9 +118,26 @@ if (provider === "codex") {
   process.stdout.write("not json noise\n");
   out({ type: "item.completed", item: { type: "agent_message", text: echo } });
   if (mode === "fail") out({ type: "turn.failed", error: { message: "rate limited" } });
-  else out({ type: "turn.completed", usage: {} });
+  else
+    out({
+      type: "turn.completed",
+      usage:
+        mode === "usage"
+          ? {
+              input_tokens: 1200,
+              cached_input_tokens: 800,
+              output_tokens: 300,
+              reasoning_output_tokens: 100,
+            }
+          : {},
+    });
 } else {
-  out({ type: "system", subtype: "init", session_id: "sess-1" });
+  out({
+    type: "system",
+    subtype: "init",
+    session_id: "sess-1",
+    ...(mode === "usage" ? { model: "claude-test-1" } : {}),
+  });
   if (mode === "markers") {
     out({
       type: "stream_event",
@@ -142,6 +159,22 @@ if (provider === "codex") {
   out(
     mode === "fail"
       ? { type: "result", subtype: "error_during_execution", is_error: true, result: "denied" }
-      : { type: "result", subtype: "success", is_error: false, result: echo, session_id: "sess-1" },
+      : {
+          type: "result",
+          subtype: "success",
+          is_error: false,
+          result: echo,
+          session_id: "sess-1",
+          ...(mode === "usage"
+            ? {
+                usage: {
+                  input_tokens: 40,
+                  cache_read_input_tokens: 900,
+                  cache_creation_input_tokens: 60,
+                  output_tokens: 250,
+                },
+              }
+            : {}),
+        },
   );
 }

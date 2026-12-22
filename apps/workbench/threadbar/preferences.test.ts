@@ -41,6 +41,7 @@ test("sidebar responds to device preferences, local overrides and modal shortcut
     expect(errors).toEqual([]);
     await button("Pull Requests").waitFor();
     expect(await button("Issues").count()).toBe(0);
+    expect(await button("Usage").isEnabled()).toBe(true);
     expect(await active()).toEqual(["Newest", "Busy", "Latest"]);
     expect(await page.locator(".tb-group").count()).toBe(0);
     await menu("Add Project…");

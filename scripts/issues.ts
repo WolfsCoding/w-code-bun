@@ -155,7 +155,7 @@ try {
   });
   await page.goto(host.url);
   await page
-    .getByRole("navigation", { name: "GitHub" })
+    .getByRole("navigation", { name: "Pages" })
     .getByRole("button", { name: "Issues", exact: true })
     .click();
   const first = page.locator(".is-row").first();

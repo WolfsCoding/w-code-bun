@@ -285,17 +285,6 @@ export function ActivityRail({
         </button>
       )}
       {panels.slice(4).map(control)}
-      {tools.usage && !tools.usage.hidden && (
-        <button data-tip aria-label="Provider Usage" aria-haspopup="dialog" onClick={tools.usage.run}>
-          <span
-            className="wc-usage"
-            style={{
-              backgroundImage:
-                "conic-gradient(currentColor " + (tools.usage.percent ?? 0) + "%,var(--track) 0)",
-            }}
-          />
-        </button>
-      )}
     </nav>
   );
 }

@@ -15,6 +15,8 @@ import { projectStore } from "./projects";
 import { github, sourceControl } from "../github";
 import { pulls, pull, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
+import { readLimits } from "../agents/limits";
+import { usageLedger } from "./usage";
 import { isRunAccess } from "../agents/access";
 import type {
   ActiveTurn,
@@ -53,6 +55,8 @@ export type HostOptions = {
   openBuiltin?: () => boolean;
   setTitle?: (title: string) => void;
   run?: typeof runAgent;
+  /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
+  limits?: typeof readLimits;
 };
 
 export function assetPath(dir: string, path: string) {
@@ -69,6 +73,8 @@ export function startHost(options: HostOptions) {
   const db = new Database(options.database, { create: true });
   const store = projectStore(db, options.frontend);
   const preferences = preferenceStore(db, store.scope, options.frontend);
+  const ledger = usageLedger(db, options.frontend);
+  let limits: ReturnType<typeof readLimits> | undefined;
   // Worktree threads live in the built-in workbench's project list.
   const worktreeSupport = options.frontend === undefined;
   db.run(
@@ -368,6 +374,13 @@ export function startHost(options: HostOptions) {
       return preferenceSnapshot();
     },
     checkProviders: availableProviders,
+    async usage() {
+      return ledger.list();
+    },
+    usageLimits() {
+      const read = options.limits ?? (options.run ? async () => [] : readLimits);
+      return (limits ??= read().finally(() => (limits = undefined)));
+    },
     sourceControl,
     async windowTitle(title) {
       if (typeof title !== "string") throw Error("Invalid title");
@@ -505,6 +518,17 @@ export function startHost(options: HostOptions) {
         let messageRecorded = false;
         const emit = (event: WireEvent) => {
           turn.append(event);
+          if (event.type === "usage" && !stopping)
+            ledger.record(
+              {
+                thread: id,
+                turn: turn.id,
+                provider,
+                model: event.value.model ?? model ?? "",
+                time: Date.now(),
+              },
+              event.value,
+            );
           // Recorded for rewinds only, so a live stream still equals its replay.
           if (event.type === "cursor") messageRecorded = true;
           else send(event);

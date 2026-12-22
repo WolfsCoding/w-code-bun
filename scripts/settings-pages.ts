@@ -103,6 +103,7 @@ export async function everyPage(browser: Browser, shots?: string) {
     const button = (name: string) => dialog.getByRole("button", { name, exact: true });
     const label = (name: string) => dialog.getByLabel(name, { exact: true });
     const title = (name: string) => tip(page, name);
+    const usage = page.locator(".tb-nav").getByRole("button", { name: "Usage", exact: true });
     const pick = (name: string, value: string) => choose(label(name), value);
     const valueOf = (field: Locator) => field.evaluate((el) => (el as HTMLInputElement).value);
     const thread = (name: string) =>
@@ -171,11 +172,11 @@ export async function everyPage(browser: Browser, shots?: string) {
     await settings("General");
     await pick("Time format", "24-hour");
     await flip("Terminal close confirmation");
-    assert.equal(await title("Provider Usage").count(), 1);
+    assert.equal(await usage.count(), 1);
     await button("Navigation entries").click();
     await label("Usage").uncheck();
     await close();
-    assert.equal(await title("Provider Usage").count(), 0);
+    assert.equal(await usage.count(), 0);
 
     await settings("Appearance");
     const plain = await style("footer", "color");
@@ -353,7 +354,7 @@ export async function everyPage(browser: Browser, shots?: string) {
       const value = async (name: string, expected: string) =>
         assert.equal(await valueOf(label(name)), expected, name);
       const on = async (name: string, expected = true) => assert.equal(await isOn(name), expected, name);
-      assert.equal(await title("Provider Usage").count(), 0);
+      assert.equal(await usage.count(), 0);
       await settings("General");
       await value("Time format", "24-hour");
       await on("Terminal close confirmation", false);
