@@ -19,6 +19,14 @@ test("files that usually hold keys or passwords are recognised by name", () => {
     "google-service-account.json",
     "app.secrets.yaml",
     "home/.aws/config",
+    "serviceAccountKey.json",
+    "orbit-firebase-adminsdk-x1y2z-0123456789.json",
+    "infra/terraform.tfstate",
+    "infra/terraform.tfstate.backup",
+    "infra/live.tfvars.json",
+    "home/.kube/config",
+    ".docker/config.json",
+    "deploy/secrets/database.txt",
   ])
     expect(looksSecret(path), path).toBeTrue();
   for (const path of [

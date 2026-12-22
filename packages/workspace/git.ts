@@ -144,7 +144,12 @@ export async function gitStatus(root: string, validate: Validate): Promise<Repo>
     }
     if (index !== ".")
       checkout.staged.push({ ...entry, status: index, from: source?.slice(prefix.length) });
-    if (work !== ".") checkout.unstaged.push({ ...entry, status: work });
+    if (work !== ".")
+      checkout.unstaged.push({
+        ...entry,
+        status: work,
+        from: index === "." ? source?.slice(prefix.length) : undefined,
+      });
   }
   checkout.revision = revision.digest("hex");
   for (const files of [checkout.staged, checkout.unstaged])
@@ -196,7 +201,13 @@ export async function commitChanges(
   if (!checkout) throw Error("This folder is not a Git repository.");
   const staged = checkout.staged.length > 0;
   const entries = staged ? checkout.staged : checkout.unstaged;
-  const secret = (entry: GitEntry) => looksSecret(entry.path) || looksSecret(entry.from ?? "");
+  // A secrets file moved by hand shows as a deleted file and a new one, so with such a file
+  // gone, any new file may hold what it held.
+  const moved = entries.some((entry) => entry.status === "D" && looksSecret(entry.path));
+  const secret = (entry: GitEntry) =>
+    looksSecret(entry.path) ||
+    looksSecret(entry.from ?? "") ||
+    (moved && (entry.status === "?" || entry.status === "A"));
   const shown = entries.filter((entry) => !secret(entry) && !entry.unavailable);
   async function diff({ path, from, status }: GitEntry) {
     try {
