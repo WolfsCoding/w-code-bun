@@ -346,7 +346,7 @@ try {
   const field = (name: string) => action.getByLabel(name, { exact: true });
   const head = page.locator(".chat-head");
   const terminals = page.locator(".term-tabs");
-  const command = `bun -e "await Bun.write('where.txt', process.cwd()); console.log('ran'.toUpperCase())"`;
+  const command = `cd . && bun -e "await Bun.write('where.txt', process.cwd()); console.log('ran'.toUpperCase())"`;
   const ran = page
     .locator(".term-session .xterm-rows")
     .getByText("RAN", { exact: true })

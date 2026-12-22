@@ -1,6 +1,6 @@
 # Integrated terminal
 
-Use **Terminal** from the command palette, the rail above Settings, or Ctrl+J. A tab starts in the folder of the selected thread, and each thread has its own tabs. Without a selected thread there is no terminal. On Windows the default is Windows PowerShell without a startup profile. The chevron also offers Command Prompt with AutoRun disabled. The shell runs as the current OS user and can access files outside the project. Use trusted projects and keep the local workbench URL private.
+Use **Terminal** from the command palette, the rail above Settings, or Ctrl+J. A tab starts in the folder of the selected thread, and each thread has its own tabs. Without a selected thread there is no terminal. On Windows the default is Windows PowerShell without a startup profile. The chevron also offers Command Prompt with AutoRun disabled. A project action runs in Command Prompt on Windows, where `a && b` works as in other shells, or in PowerShell when the thread works in a network folder. The shell runs as the current OS user and can access files outside the project. Use trusted projects and keep the local workbench URL private.
 
 | Action | Windows |
 | --- | --- |

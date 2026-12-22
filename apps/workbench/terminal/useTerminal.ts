@@ -160,7 +160,11 @@ export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?
     toggle,
     add,
     /** Runs a project action in a new shell of the selected thread. */
-    run: (action: ProjectAction) => add(undefined, undefined, undefined, action),
+    run(action: ProjectAction) {
+      // Windows PowerShell rejects `a && b`. Command Prompt cannot start in a network folder.
+      const cmd = cwd?.startsWith("\\\\") ? undefined : profiles.find((p) => p === "Command Prompt");
+      add(undefined, cmd, undefined, action);
+    },
     hide,
     keys,
     select,
