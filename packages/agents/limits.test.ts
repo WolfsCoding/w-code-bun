@@ -5,10 +5,11 @@ import { join } from "node:path";
 import {
   cachedLimits,
   claudeWindows,
-  codexRedeemer,
+  codexClaim,
   codexResets,
   codexWindows,
   readLimitsWith,
+  redeemer,
   type ProviderLimits,
 } from "./limits";
 
@@ -254,14 +255,15 @@ test("a reset that got no answer is tried again under the same key, a new one un
   const folder = await mkdtemp(join(tmpdir(), "resets-"));
   const log = join(folder, "keys");
   let mode = "resets-lost";
-  const redeem = codexRedeemer(() => [process.execPath, fake, "codex", mode, log]);
+  const claims = { codex: codexClaim, claude: codexClaim };
+  const redeem = redeemer(() => [process.execPath, fake, "codex", mode, log], claims);
   try {
-    const lost = redeem();
-    expect(redeem()).rejects.toThrow("already being used");
+    const lost = redeem("codex");
+    expect(redeem("codex")).rejects.toThrow("already being used");
     await expect(lost).rejects.toThrow("Codex did not confirm the reset.");
     mode = "resets";
-    expect(await redeem()).toBe("reset");
-    expect(await redeem()).toBe("reset");
+    expect(await redeem("codex")).toBe("reset");
+    expect(await redeem("codex")).toBe("reset");
     const keys = (await readFile(log, "utf8")).trim().split("\n");
     expect(keys).toHaveLength(3);
     expect(keys[1]).toBe(keys[0]);
@@ -269,5 +271,5 @@ test("a reset that got no answer is tried again under the same key, a new one un
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
-  await expect(codexRedeemer(() => undefined)()).rejects.toThrow("Codex is not installed.");
+  await expect(redeemer(() => undefined, claims)("codex")).rejects.toThrow("Codex is not installed.");
 });
