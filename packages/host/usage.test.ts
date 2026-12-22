@@ -72,6 +72,39 @@ test("a profile from before the ledger keeps the usage its journal recorded, wit
   db.close();
 });
 
+test("a copy of the journal that was cut short starts over at the next start", () => {
+  const db = new Database(project.database);
+  const journal = history(db, project.root, new Workspace(project.root));
+  for (const turnId of ["one", "two"]) {
+    const turn = journal.start({
+      id: "a",
+      workspace: project.root,
+      turnId,
+      provider: "claude",
+      model: "",
+      access: "full-access",
+      prompt: "x",
+      userText: "x",
+    });
+    turn.append({ type: "usage", value: { input: 40, output: 2 } });
+    turn.finish({ type: "end", value: "" }, "completed", "", []);
+  }
+  // Stands in for the app being killed after the first row was copied.
+  const second = "thread='a' AND id='two' AND payload LIKE '{\"type\":\"usage\"%'";
+  const { payload } = db
+    .query<{ payload: string }, []>("SELECT payload FROM turnEvents WHERE " + second)
+    .get()!;
+  db.run('UPDATE turnEvents SET payload=\'{"type":"usage"\' WHERE ' + second);
+  expect(() => usageLedger(db)).toThrow();
+  db.run("UPDATE turnEvents SET payload=? WHERE id='two' AND payload='{\"type\":\"usage\"'", [payload]);
+  expect(
+    usageLedger(db)
+      .list()
+      .map((row) => row.turn),
+  ).toEqual(["one", "two"]);
+  db.close();
+});
+
 test("a turn's usage is recorded with its model and outlives its thread", async () => {
   const root = await realpath(project.root);
   const host = startHost({
