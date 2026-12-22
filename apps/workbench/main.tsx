@@ -1005,7 +1005,6 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     toggleRight,
     thread: s && {
       menu: threadMenu,
-      newFile: s.newFile,
       goToFile,
       goToLine: reviewLine,
       editor:
@@ -1020,7 +1019,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     shortcuts: () =>
       show({ title: "Keyboard shortcuts", items: menuActions.filter((action) => action[2]) }),
   });
-  const menuActions = menus.flatMap((menu) => menu.groups.flat());
+  const menuActions = menus.flatMap((menu) => menu.groups.flat()).map(([, ...action]): Action => action);
   const actions =
     (terminal.profiles.length && projects.find((item) => item.id === s?.ws.project)?.actions) || [];
   function goToFile() {
@@ -1043,6 +1042,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     ]);
     if (s) {
       items.push(
+        ["New File…", s.newFile],
         ["Replace in files", () => view("Search", true), "Ctrl+Shift+H"],
         ["Show GitHub Pull Requests", () => showPulls(null)],
         ["Turn history", () => reviewTurn("")],

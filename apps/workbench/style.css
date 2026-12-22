@@ -600,6 +600,9 @@ main {
   background: var(--active);
   outline-color: transparent;
 }
+:is(.wc-menu, .we-actions) button > svg {
+  color: var(--muted);
+}
 .scrim {
   position: fixed;
   inset: 0;
