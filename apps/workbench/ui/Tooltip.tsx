@@ -67,6 +67,11 @@ export function Tooltip() {
       open = false;
       show(undefined);
     }
+    // What appears under a still pointer after a key or press must wait the full delay.
+    function dismiss() {
+      hide();
+      closed = -REOPEN_WINDOW;
+    }
     function reveal(anchor: HTMLElement, instant: boolean) {
       const content = anchor.isConnected && read(anchor);
       if (!content) return;
@@ -117,7 +122,7 @@ export function Tooltip() {
       "pointerdown",
       () => {
         navigating = false;
-        hide();
+        dismiss();
       },
       capture,
     );
@@ -126,7 +131,7 @@ export function Tooltip() {
       "keydown",
       (event) => {
         navigating = /^(Tab|Arrow|Home|End)/.test(event.key);
-        hide();
+        dismiss();
       },
       capture,
     );

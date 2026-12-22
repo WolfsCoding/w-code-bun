@@ -82,7 +82,7 @@ export function titleClippedPierreTreeRow(event: PointerEvent<HTMLElement>) {
   if (!row) return;
   const label = row.getAttribute("aria-label");
   const clipped = Array.from(
-    row.querySelectorAll<HTMLElement>("[data-truncate-content='visible']"),
+    row.querySelectorAll<HTMLElement>("[data-truncate-container='truncate']"),
   ).some((element) => element.scrollWidth > element.clientWidth);
   row.toggleAttribute("data-tip", !!label && clipped);
 }
