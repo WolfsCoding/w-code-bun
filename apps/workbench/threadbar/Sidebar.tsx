@@ -165,6 +165,10 @@ export function Sidebar({
   function startThread(project?: string) {
     search("");
     projects.newThread(project);
+    if (empty)
+      requestAnimationFrame(() =>
+        document.querySelector<HTMLTextAreaElement>(".right textarea")?.focus(),
+      );
   }
   function toggle(key: string) {
     const value = { ...expanded, [key]: !isOpen(key) };

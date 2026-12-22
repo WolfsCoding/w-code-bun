@@ -109,6 +109,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [reviewMetadata, setReviewMetadata] = useState<DiffMetadata | null>(null);
   const goToDiff = useRef<GoToDiff | null>(null);
   const chat = useRef<ChatHandle>(null);
+  const keyHandler = useRef<(e: KeyboardEvent) => void>(null);
   const [dialog, show] = useState<WorkbenchDialog | null>(null);
   const [notice, notify] = useState("");
   const [historyId, reviewTurn] = useState<string>();
@@ -1089,9 +1090,15 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         }
       }
     }
-    window.addEventListener("keydown", keys, true);
-    return () => window.removeEventListener("keydown", keys, true);
+    keyHandler.current = keys;
   });
+  // A listener that is removed and added again while a key is being dispatched misses that key.
+  // The tooltip renders on keydown, so this one stays for the life of the window.
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => keyHandler.current?.(e);
+    window.addEventListener("keydown", listener, true);
+    return () => window.removeEventListener("keydown", listener, true);
+  }, []);
   const panelWidth = Math.min(
     (!preferences.sharedPanelWidth && s?.thread.panelWidth) || widths[1],
     innerWidth * 0.48,
