@@ -285,7 +285,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     try {
       const added = await call("addProject", path);
       if (!added) return;
-      setProjects(await call("projects"));
+      // Only this project: the host may already list another one whose threads are on their way.
+      setProjects((list) =>
+        list.some((item) => item.id === added.project.id) ? list : [...list, added.project],
+      );
       adopt(added);
     } catch (error) {
       report(error);

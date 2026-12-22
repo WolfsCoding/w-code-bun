@@ -351,7 +351,7 @@ try {
     return response.json();
   }
   const added = async (root: string) => (await seed<AddedProject>("addProject", root)).project.id;
-  const [inOrbit, inSide] = [await added(orbit), await added(side)];
+  const [inOrbit, inSide, inComet] = [await added(orbit), await added(side), await added(comet)];
   const titled = (
     title: string,
     home: Pick<Thread, "project" | "worktree">,
@@ -377,10 +377,13 @@ try {
       titled("Checkout thread", { project: inSide }),
       // Archived, and its worktree was removed since.
       titled("Gone thread", { project: inOrbit, worktree: side + "-gone" }, { archivedAt: 1 }),
+      titled("Comet thread", { project: inComet }),
     ],
     recovery: { [side]: { "src/project.ts": { ...disk, text: unsaved, saved: disk.text } } },
   };
-  await seed("persist", seeded, [inOrbit, inSide]);
+  await seed("persist", seeded, [inOrbit, inSide, inComet]);
+  // Comet was removed in that session. Its thread waits in its saved row.
+  await seed("removeProject", inComet);
   const second = await open(nested.url);
   const at = parts(second);
   const code = second.getByRole("textbox", { name: /Code editor/ });
@@ -429,6 +432,35 @@ try {
     .click();
   await preferences.getByText("No archived threads", { exact: true }).waitFor();
   await preferences.getByRole("button", { name: "Close", exact: true }).click();
+
+  // Comet is added again, and before its threads arrive another folder is added. The save in
+  // between leaves comet's saved thread alone.
+  const extra = join(await realpath(project.profile), "extra");
+  await mkdir(extra);
+  const [answered, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  await second.route("**/api/addProject", async (route) => {
+    const response = await route.fetch();
+    if (route.request().postDataJSON()[0] === comet) {
+      answered.resolve();
+      await release.promise;
+    }
+    await route.fulfill({ response });
+  });
+  await at.addProject(comet);
+  await answered.promise;
+  const between = second.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      (response.request().postDataJSON()[1] as string[]).some((id) => id.endsWith("extra")),
+  );
+  await at.addProject(extra);
+  await at.footer("extra").waitFor();
+  assert((await between).ok());
+  const titles = (await seed<Info>("init")).state.threads.map((thread) => thread.title);
+  assert(titles.includes("Comet thread"), "comet's saved thread after a save without it");
+  release.resolve();
+  await at.thread("Comet thread").waitFor();
+  await at.footer("comet").waitFor();
 
   assert.deepEqual(errors, []);
   console.log(
