@@ -5,7 +5,7 @@ export type Status = Record<string, string>;
 const hasOpenPull = (t: Thread) => !!t.pullRequests?.some((link) => link.state === "open");
 const unsent = (t: Thread) => !!t.queue?.length || !!t.draft.trim();
 
-/** Settles the threads that went quiet. Reopening one keeps it open until it is used again. */
+/** Settles the threads that went quiet. Reopening or waking one keeps it open until it is used again. */
 export function settleInactive(
   state: State,
   status: Status,
@@ -15,14 +15,13 @@ export function settleInactive(
   let changed = false;
   const threads = state.threads.map((t) => {
     if (t.autoSettled === t.updated) return t;
-    if (t.settled) {
+    if (t.settled || t.snoozedUntil) {
       changed = true;
       return { ...t, autoSettled: t.updated };
     }
     if (
       t.id === state.current ||
       t.pinned ||
-      t.snoozedUntil ||
       status[t.id] ||
       !t.messages.length ||
       unsent(t) ||

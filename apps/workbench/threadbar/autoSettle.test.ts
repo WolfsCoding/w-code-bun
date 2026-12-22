@@ -56,6 +56,16 @@ test("a thread reopened after settling stays open until it is used again", () =>
   expect(settled(settleInactive(used, {}, week, now + 7 * day))).toEqual(["a", "b"]);
 });
 
+test("a thread woken from a snooze stays open until it is used again", () => {
+  const asleep = stateOf([thread("a", { snoozedUntil: now + day })]);
+  const woken = stateOf(
+    settleInactive(asleep, {}, week, now).threads.map((t) => ({ ...t, snoozedUntil: undefined })),
+  );
+  expect(settled(settleInactive(woken, {}, week, now + 2 * day))).toEqual([]);
+  const used = stateOf(woken.threads.map((t) => ({ ...t, updated: now + 2 * day })));
+  expect(settled(settleInactive(used, {}, week, now + 9 * day))).toEqual(["a"]);
+});
+
 test("a thread is finished once, when its last open pull request closes and it is idle", () => {
   const open = new Set<string>();
   const two = (state: "open" | "merged") => [
