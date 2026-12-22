@@ -22,6 +22,12 @@
   & strong {
     font-weight: 550;
   }
+  & strong > svg {
+    width: 14px;
+    height: 14px;
+    margin-right: 4px;
+    vertical-align: -2px;
+  }
   & button {
     font: inherit;
     gap: 6px;
@@ -217,14 +223,16 @@
     max-width: 240px;
     padding: 4px;
     background: var(--menu);
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    box-shadow: 0 4px 12px var(--shadow);
+    border: 1px solid var(--input-edge);
+    border-radius: 9px;
+    box-shadow: 0 12px 46px var(--shadow);
   }
   & .wc-options button {
     justify-content: start;
     font-size: 13px;
-    padding: 6px 12px;
+    min-height: 28px;
+    padding: 4px 8px;
+    border-radius: 5px;
   }
   & .wc-empty {
     display: flex;
@@ -351,6 +359,15 @@
   & .wc-card + .wc-card {
     margin-top: 16px;
   }
+  & .wc-card + .wc-card::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    bottom: calc(50% - 1px);
+    width: 2px;
+    height: calc(100% + 18px);
+    background: var(--muted);
+  }
   & .has-links {
     padding-right: 36px;
   }
@@ -361,7 +378,7 @@
     position: absolute;
     right: -30px;
     bottom: 50%;
-    width: 27px;
+    width: 30px;
     border: 2px solid var(--blue);
     border-left: none;
     border-radius: 0 10px 10px 0;
@@ -369,7 +386,7 @@
   & .wc-edge::after {
     content: "";
     position: absolute;
-    left: -1px;
+    left: 0;
     bottom: -6px;
     border: 5px solid transparent;
     border-left: 0;
@@ -505,6 +522,9 @@
     & .wc-row {
       gap: 10px;
       padding: 12px;
+    }
+    & .wc-hint {
+      padding-inline: 12px;
     }
   }
   @container wc-rows (max-width:360px) {
