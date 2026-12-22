@@ -33,6 +33,7 @@ export type Preferences = {
   sendShortcut: "enter" | "mod-enter" | "mod-enter-multiline";
   openAtLastMessage: boolean;
   defaultProvider: "last" | Thread["provider"];
+  defaultAccess: Thread["access"];
   codexModel: string;
   claudeModel: string;
   effort: "" | NonNullable<Thread["effort"]>;
@@ -61,6 +62,7 @@ export const defaults: Preferences = {
   sendShortcut: "enter",
   openAtLastMessage: false,
   defaultProvider: "last",
+  defaultAccess: "full-access",
   codexModel: "",
   claudeModel: "",
   effort: "",
@@ -75,6 +77,7 @@ export type StoredPreferences = Record<Scope, Partial<Preferences>>;
 export type PreferencePatch = { [K in keyof Preferences]?: Preferences[K] | null };
 export const projectKeys = new Set<keyof Preferences>([
   "defaultProvider",
+  "defaultAccess",
   "codexModel",
   "claudeModel",
   "effort",
@@ -108,6 +111,7 @@ export function freshThreadDefaults(previous: Thread, prefs: Preferences) {
   const reuse = prefs.reuseModel && previous.provider === provider;
   return {
     provider,
+    access: prefs.defaultAccess,
     model: prefs[provider === "codex" ? "codexModel" : "claudeModel"] || (reuse ? previous.model : ""),
     effort: prefs.effort || (reuse ? previous.effort : undefined),
     tabs: prefs.reuseTabs ? previous.tabs : [],

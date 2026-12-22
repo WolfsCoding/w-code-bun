@@ -33,7 +33,7 @@ const host = startHost({
   ...project,
   assets: resolve("dist"),
   run: async (input, emit) => {
-    assert.equal(input.access, "workspace-write");
+    assert.equal(input.access, "full-access");
     emit({ type: "status", value: "reasoning" });
     emit({ type: "status", value: "reasoning" });
     await Bun.write(shared, rewrite("newValue"));
@@ -86,11 +86,8 @@ try {
   await page.goto(host.url);
   const title = (name: string) => page.getByTitle(name, { exact: true });
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
-  await title("Permissions").click();
-  await page.getByRole("button", { name: /Workspace write/ }).click();
   await page.getByLabel("Message agent").fill("Increase the default limit and document normalization.");
   await title("Send message").click();
-  await click("Allow once");
   await page.getByText("Updated the search defaults.", { exact: true }).waitFor();
   await page.locator(".chat-log article").last().hover();
   await title("Review turn").last().click();

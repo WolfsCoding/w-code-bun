@@ -26,7 +26,7 @@ beforeEach(async () => {
     userText: "Explain",
     provider: "codex",
     model: "",
-    access: "read-only",
+    access: "full-access",
     prompt: "Explain with private attachment",
   };
 });
@@ -115,7 +115,7 @@ test("checkpoints respect ignore rules, retain dirty baselines and reject stale 
   const review = changes(baseline!, after!);
   expect(review.files.map((f) => f.path).sort()).toEqual(["new.ts", "src/project.ts", "src/search.ts"]);
   const log = history(db, project.root, workspace);
-  const turn = log.start({ ...job, access: "workspace-write" });
+  const turn = log.start({ ...job, access: "full-access" });
   turn.finish({ type: "end", value: "" }, "completed", review.coverage, review.files);
   expect(log.turnChanges(job.id, "turn-1")).toHaveLength(3);
   const restore = (target: "before" | "after") => log.restoreCheckpoint(job.id, "turn-1", null, target);
@@ -188,7 +188,7 @@ test("finishing a partial batch ignores later edits to files already restored", 
       return { path, before: "original", after: text, version };
     }),
   );
-  const turn = log.start({ ...job, access: "workspace-write" });
+  const turn = log.start({ ...job, access: "full-access" });
   turn.finish({ type: "end", value: "" }, "completed", "Recorded files", files);
   log.restoreCheckpoint(job.id, "turn-1", paths[0], "before");
   await Bun.write(join(project.root, paths[0]), "later edit");
@@ -205,7 +205,7 @@ test("Undo all leaves independently reverted, recreated and removed files alone"
   const edited = await workspace.read("src/search.ts");
   const reverted = await workspace.read("src/project.ts");
   await Bun.write(join(project.root, "external.txt"), "back");
-  const turn = log.start({ ...job, access: "workspace-write" });
+  const turn = log.start({ ...job, access: "full-access" });
   turn.finish({ type: "end", value: "" }, "completed", "Recorded files", [
     { path: "src/search.ts", before: "previous", after: edited.text, version: edited.version },
     { path: "src/project.ts", before: reverted.text, after: "agent", version: null },
@@ -235,7 +235,7 @@ test("forgetting an interrupted restore excludes an independent revert from Undo
   const path = "src/project.ts";
   const log = history(db, project.root, workspace);
   const after = await workspace.read(path);
-  const turn = log.start({ ...job, access: "workspace-write" });
+  const turn = log.start({ ...job, access: "full-access" });
   turn.finish({ type: "end", value: "" }, "completed", "Recorded files", [
     { path, before: "previous", after: after.text, version: after.version },
   ]);
@@ -259,7 +259,7 @@ test("reclaims only recorded partial checkpoint writes after the writer exits", 
   const current = await workspace.read(path);
   const log = history(db, project.root, workspace);
   log
-    .start({ ...job, access: "workspace-write" })
+    .start({ ...job, access: "full-access" })
     .finish({ type: "end", value: "" }, "completed", "Recorded files", [
       { path, before: "previous", after: current.text, version: current.version },
     ]);
@@ -316,7 +316,7 @@ test("retries a partially written checkpoint and undo after reopening without re
   const first = await workspace.read("src/project.ts");
   const second = await workspace.read("src/search.ts");
   const log = history(db, project.root, workspace);
-  const turn = log.start({ ...job, access: "workspace-write" });
+  const turn = log.start({ ...job, access: "full-access" });
   turn.finish({ type: "end", value: "" }, "completed", "Recorded files", [
     { path: "src/project.ts", before: "previous", after: first.text, version: first.version },
     { path: "src/search.ts", before: null, after: second.text, version: second.version },
@@ -355,14 +355,14 @@ test("retries a partially written checkpoint and undo after reopening without re
 });
 test("recovers a first turn before the first state write, including tool status without granting access", () => {
   const log = history(db, project.root, workspace);
-  const turn = log.start({ ...job, access: "workspace-write" });
+  const turn = log.start({ ...job, access: "full-access" });
   turn.append({ type: "session", value: "write-session" });
   turn.append({ type: "tool", value: { id: "edit", name: "edit", status: "running" } });
   turn.append({ type: "usage", value: { input: 4, output: 2 } });
   expect(log.activeTurns()[0].id).toBe(job.turnId!);
   log.close();
   const recovered = log.recover(null)!.threads[0];
-  expect(recovered.access).toBe("read-only");
+  expect(recovered.access).toBe("approval-required");
   expect(recovered.sessionId).toBeUndefined();
   expect(recovered.messages[1].steps?.[0].status).toBe("interrupted");
   expect(recovered.messages[1].usage?.output).toBe(2);
@@ -371,7 +371,7 @@ test("rebuilds the review from a durable baseline after a workspace crash", asyn
   const cwd = project.root;
   expect(Bun.spawnSync(["git", "init", "-q"], { cwd }).exitCode).toBe(0);
   const log = history(db, cwd, workspace);
-  const turn = log.start({ ...job, access: "workspace-write" });
+  const turn = log.start({ ...job, access: "full-access" });
   const before = await snapshot(cwd, workspace, new AbortController().signal);
   turn.baseline(before!);
   await Bun.write(join(cwd, "src/search.ts"), "partial edit");
@@ -558,7 +558,7 @@ async function editingTurns(log: ReturnType<typeof history>, between?: () => Pro
       ...job,
       turnId: "turn-" + (i + 1),
       provider: "claude",
-      access: "workspace-write",
+      access: "full-access",
       sessionId: i ? "session" : undefined,
     });
     turn.append({ type: "session", value: "session" });
@@ -635,8 +635,8 @@ test("rewinding restores later turns newest first, pins the session head and sur
 
   // The app closed before the client cleared the cursor it had sent. The first turn
   // is still unacknowledged, and it must not clear a cursor from a later rewind.
-  const sent = { ...job, provider: "claude", access: "workspace-write", sessionId: "session" } as const;
-  Object.assign(own(saved), { provider: "claude", access: "workspace-write" });
+  const sent = { ...job, provider: "claude", access: "full-access", sessionId: "session" } as const;
+  Object.assign(own(saved), { provider: "claude", access: "full-access" });
   const failed = next.start({ ...sent, turnId: "turn-4", resumeSessionAt: "head-1" });
   failed.finish({ type: "error", value: "Provider did not start" }, "failed", "", []);
   expect(own(next.recover(structuredClone(saved)))).toMatchObject({
@@ -767,4 +767,25 @@ test("an edit between two rewound turns and an interrupted restore both refuse t
   expect(() => log.rewindThread(job.id, "turn-3", true)).toThrow("interrupted restore");
   expect(await read("notes.md")).toBe("three");
   expect(statuses(log)).toEqual(["completed", "completed", "completed"]);
+});
+test("threads saved before permission modes load in the mode that grants no more", () => {
+  const log = history(db, project.root, workspace);
+  const saved = structuredClone(state);
+  const legacy: ["codex" | "claude", string][] = [
+    ["codex", "read-only"],
+    ["claude", "read-only"],
+    ["codex", "workspace-write"],
+    ["claude", "workspace-write"],
+    ["claude", "auto"],
+  ];
+  legacy.forEach(([provider, access], i) => Object.assign(saved.threads[i], { provider, access }));
+  expect(log.recover(saved)!.threads.map((thread) => thread.access)).toEqual([
+    "approval-required",
+    "approval-required",
+    // The same workspace sandbox Codex ran in before.
+    "auto-accept-edits",
+    // Claude asked before each edit, and only Supervised still does.
+    "approval-required",
+    "auto",
+  ]);
 });

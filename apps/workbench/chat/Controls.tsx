@@ -1,19 +1,10 @@
 import { call } from "../api";
 import type { Model } from "../../../packages/agents/catalog";
-import { useState, useRef, useLayoutEffect, useEffect } from "react";
-import {
-  Check,
-  Search,
-  ShieldCheck,
-  ShieldAlert,
-  X,
-  ArrowUp,
-  ArrowDown,
-  Pencil,
-  Play,
-} from "lucide-react";
+import { useState, useRef, useLayoutEffect, useEffect, useId } from "react";
+import { Check, Search, X, ArrowUp, ArrowDown, Pencil, Play } from "lucide-react";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
 import type { Info, Thread, Provider } from "../../../packages/protocol";
+import { permissionOptions } from "./permissions";
 
 export const names = { claude: "Claude Code", codex: "Codex" };
 const models: Record<Provider, Record<string, string>> = {
@@ -155,39 +146,67 @@ export function ModelPicker({ t, patch, close, info }: Control & { info: Info })
   );
 }
 
+// The popup of T3 Code's ComposerPermissionsSection: one row of modes, the shown mode named below.
 export function Permissions({ t, patch, close }: Control) {
+  const id = useId();
+  const modes = useRef<HTMLDivElement>(null);
+  // Hover or keyboard focus previews a mode's name and description before a pick.
+  const [preview, setPreview] = useState<Thread["access"]>();
+  const options = permissionOptions(t.provider);
+  const shown = options.find((option) => option.mode === (preview ?? t.access))!;
+  useEffect(() => {
+    modes.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
+  }, []);
   return (
-    <div className="popup chat-permissions">
-      <small>Permissions</small>
-      {(["read-only", "workspace-write"] as const).map((access) => (
-        <button
-          className="item"
-          key={access}
-          onClick={() => {
-            if (t.access !== access) patch({ access, sessionId: undefined, plan: false });
-            close();
-          }}
-        >
-          {access === "read-only" ? <ShieldCheck /> : <ShieldAlert />}
-          <span className="fill">
-            {access === "read-only" ? "Read only" : "Workspace write"}
-            <small>
-              {access === "read-only" ? "Inspect without edits." : "Confirm before each run."}
-            </small>
-          </span>
-          {t.access === access && <Check />}
-        </button>
-      ))}
-      <div className="rule" />
-      <button
-        className="item"
-        onClick={() => {
-          patch({ plan: !t.plan });
-          close();
+    <div className="popup chat-permissions" role="menu" aria-label="Permissions">
+      <div className="chat-permissions-title">Permissions</div>
+      <div
+        ref={modes}
+        className="chat-permission-modes"
+        role="group"
+        aria-label="Permissions"
+        onKeyDown={(event) => {
+          const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+          if (!step && event.key !== "Home" && event.key !== "End") return;
+          const items = [...event.currentTarget.querySelectorAll<HTMLElement>("button")];
+          const next = step
+            ? items[items.indexOf(document.activeElement as HTMLElement) + step]
+            : items.at(event.key === "Home" ? 0 : -1);
+          event.preventDefault();
+          next?.focus();
         }}
       >
-        Plan before making changes {t.plan && <Check />}
-      </button>
+        {options.map(({ mode, label, icon: Icon }) => (
+          <button
+            key={mode}
+            role="menuitemradio"
+            aria-checked={mode === t.access}
+            aria-label={label}
+            aria-describedby={id + mode}
+            tabIndex={mode === t.access ? 0 : -1}
+            onPointerEnter={() => setPreview(mode)}
+            onPointerLeave={() => setPreview(undefined)}
+            onFocus={() => setPreview(mode)}
+            onBlur={() => setPreview(undefined)}
+            onClick={() => {
+              // A provider session keeps the permissions it started with.
+              if (mode !== t.access) patch({ access: mode, sessionId: undefined });
+              close();
+            }}
+          >
+            <Icon aria-hidden="true" />
+          </button>
+        ))}
+      </div>
+      {options.map((option) => (
+        <span key={option.mode} id={id + option.mode} hidden>
+          {option.description}
+        </span>
+      ))}
+      <div className="chat-permission-shown" aria-hidden="true">
+        <span className={shown.mode === t.access ? "current" : undefined}>{shown.label}</span>
+        <small>{shown.description}</small>
+      </div>
     </div>
   );
 }

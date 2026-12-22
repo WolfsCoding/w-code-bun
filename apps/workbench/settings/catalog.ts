@@ -13,6 +13,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { commands, type Preferences } from "../../../packages/preferences";
+import { permissionLabels } from "../chat/permissions";
 
 export const sections = {
   General: Settings2,
@@ -177,6 +178,12 @@ export const fields: Partial<Record<Page, Record<string, Field[]>>> = {
         title: "Default provider",
         description: "Choose which local agent to use when you start a thread.",
         options: { last: "Last used", codex: "Codex", claude: "Claude Code" },
+      },
+      {
+        id: "defaultAccess",
+        title: "Permissions",
+        description: "Default permissions for new threads. Projects can override them.",
+        options: permissionLabels,
       },
       {
         id: "effort",

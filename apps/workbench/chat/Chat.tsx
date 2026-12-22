@@ -13,7 +13,6 @@ import { flushSync } from "react-dom";
 import {
   ArchiveRestore,
   ArrowUp,
-  ChevronDown,
   Ellipsis,
   FileCode,
   Folder,
@@ -21,10 +20,8 @@ import {
   GitCompareArrows,
   GitFork,
   ListPlus,
-  LockKeyhole,
   Monitor,
   Paperclip,
-  ShieldAlert,
   Square,
   X,
 } from "lucide-react";
@@ -43,6 +40,7 @@ import {
 } from "./rewind";
 import { Timeline } from "./Timeline";
 import { display, Logo, ModelPicker, names, Permissions, Queue, Request } from "./Controls";
+import { permissionModes } from "./permissions";
 import {
   type Preferences,
   type Suggestion,
@@ -87,7 +85,7 @@ const forkActions = {
   rewind: "Rewind Conversation",
   fork: "Fork from Response",
 };
-type Picker = "model" | "attach" | "permissions" | "confirm" | "resume";
+type Picker = "model" | "attach" | "permissions";
 
 export function Chat(props: ChatProps) {
   const {
@@ -251,6 +249,7 @@ export function Chat(props: ChatProps) {
   const queued = !!busy || !!t.queue?.length;
   const valid = !!t.draft.trim() && info.providers[t.provider] && !reading;
   const attachments = t.attachments ?? [];
+  const permission = permissionModes[t.access];
   function close() {
     pick(undefined);
     suggest("");
@@ -258,14 +257,6 @@ export function Chat(props: ChatProps) {
   }
   function submit(resume = false) {
     if (pending || (resume ? busy || !t.queue?.length : !valid)) return;
-    if (
-      t.access === "workspace-write" &&
-      (resume || !queued) &&
-      !(resume ? t.queue?.[0]?.plan : t.plan)
-    ) {
-      pick(resume ? "resume" : "confirm");
-      return;
-    }
     close();
     warn("");
     send(false, resume);
@@ -311,7 +302,7 @@ export function Chat(props: ChatProps) {
         case "model":
         case "permissions":
           if (!queued) pick(item.name);
-          else warn("Finish queued turns before changing providers or access.");
+          else warn("Finish queued turns before changing providers or permissions.");
           break;
         case "actions":
           menu();
@@ -345,15 +336,17 @@ export function Chat(props: ChatProps) {
         e.preventDefault();
         close();
       }
+      const key = e.key.toLowerCase();
+      // Ctrl+Shift+A is T3 Code's composer.mode shortcut.
       if (
         (e.ctrlKey || e.metaKey) &&
         e.shiftKey &&
-        e.key.toLowerCase() === "m" &&
+        (key === "m" || key === "a") &&
         !queued &&
         !t.settled
       ) {
         e.preventDefault();
-        pick("model");
+        pick(key === "m" ? "model" : "permissions");
       }
     }
     window.addEventListener("keydown", keys);
@@ -564,16 +557,15 @@ export function Chat(props: ChatProps) {
                   Local
                 </span>
               )}
-              {t.plan && (
-                <button
-                  className="plan-chip"
-                  title="Exit plan mode"
-                  onClick={() => patch({ plan: false })}
-                >
-                  Plan
-                  <X />
-                </button>
-              )}
+              <button
+                className="plan-chip"
+                aria-pressed={!!t.plan}
+                title={t.plan ? "Exit plan mode" : "Plan before making changes"}
+                onClick={() => patch({ plan: !t.plan })}
+              >
+                Plan
+                {t.plan && <X />}
+              </button>
               <span className="fill" />
               <button
                 title="Select agent and model"
@@ -618,7 +610,7 @@ export function Chat(props: ChatProps) {
                   <ModelPicker t={t} patch={patch} close={close} info={info} />
                 ) : picker === "permissions" ? (
                   <Permissions t={t} patch={patch} close={close} />
-                ) : picker === "attach" ? (
+                ) : (
                   <div className="popup chat-attach">
                     <button
                       className="item"
@@ -650,34 +642,6 @@ export function Chat(props: ChatProps) {
                       />
                     </label>
                   </div>
-                ) : (
-                  <div
-                    role="alertdialog"
-                    aria-label="Confirm workspace write"
-                    className="popup chat-confirmation"
-                  >
-                    <strong>Allow changes in {info.name}?</strong>
-                    <p>
-                      {names[t.provider]} can edit files during this turn.{" "}
-                      {t.provider === "codex"
-                        ? "Commands may run in the workspace sandbox."
-                        : "Claude will request approval for edits."}
-                    </p>
-                    <div className="row">
-                      <button onClick={close} autoFocus>
-                        Cancel
-                      </button>
-                      <button
-                        className="chat-confirm"
-                        onClick={() => {
-                          close();
-                          send(false, picker === "resume");
-                        }}
-                      >
-                        Allow once
-                      </button>
-                    </div>
-                  </div>
                 )}
               </>
             )}
@@ -697,23 +661,16 @@ export function Chat(props: ChatProps) {
             )}
             <span className="fill" />
             <button
-              title="Permissions"
+              className="chat-permission"
+              title="Permissions · Ctrl+Shift+A"
+              aria-label={"Permissions: " + permission.label}
+              aria-haspopup="menu"
               aria-expanded={picker === "permissions"}
               disabled={queued}
               onClick={() => pick("permissions")}
             >
-              {t.plan || t.access === "read-only" ? (
-                <>
-                  <LockKeyhole />
-                  Read only
-                </>
-              ) : (
-                <>
-                  <ShieldAlert />
-                  Workspace write
-                </>
-              )}
-              <ChevronDown />
+              <permission.icon aria-hidden="true" />
+              {permission.label}
             </button>
           </div>
         </div>

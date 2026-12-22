@@ -211,9 +211,7 @@ export function Worktrees({
                   />
                   Copy this request to a local draft
                 </label>
-                <small>
-                  Check for secrets first. The read-only draft stays local until you send it.
-                </small>
+                <small>Check for secrets first. The draft stays local until you send it.</small>
               </section>
             )}
             <div className="row wt-actions">

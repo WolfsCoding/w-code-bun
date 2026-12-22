@@ -13,6 +13,7 @@ import { projectNavigation } from "./projectNavigation";
 import { github } from "../github";
 import { pulls, pull, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
+import { isRunAccess } from "../agents/access";
 import type { Job, Methods, State, WireEvent } from "../protocol";
 import { history } from "./history";
 import { changes, snapshot } from "./checkpoints";
@@ -276,7 +277,7 @@ export function startHost(options: HostOptions) {
       typeof prompt !== "string" ||
       !prompt.trim() ||
       !["codex", "claude"].includes(provider) ||
-      !["read-only", "workspace-write"].includes(access)
+      !isRunAccess(access)
     )
       throw Error("Invalid job");
     if (jobs.has(id)) throw Error("This thread is already working");
@@ -341,7 +342,7 @@ export function startHost(options: HostOptions) {
               await recovered;
               job.signal.throwIfAborted();
               validateCheckout();
-              if (access === "workspace-write") {
+              if (access !== "read-only") {
                 const baseline = await capture();
                 job.signal.throwIfAborted();
                 // Directory identity may change while reading the baseline.

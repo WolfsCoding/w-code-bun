@@ -76,7 +76,7 @@ try {
     await fresh.getByLabel("Message agent").inputValue(),
     "What happens when the query is empty?",
   );
-  await fresh.getByText("Read only", { exact: true }).waitFor();
+  await fresh.getByText("Supervised", { exact: true }).waitFor();
   await fresh.getByTitle("Manage Worktrees (Ctrl+Shift+L)").click();
   await fresh.getByText("Source checkout", { exact: true }).waitFor();
   await fresh.keyboard.press("Escape");

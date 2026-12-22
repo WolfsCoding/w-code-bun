@@ -66,9 +66,32 @@ test("new threads inherit matching defaults without carrying models between prov
   expect(freshThreadDefaults(thread, defaults).model).toBe("example");
   expect(
     freshThreadDefaults(thread, { ...defaults, defaultProvider: "codex", reuseTabs: false }),
-  ).toEqual({ provider: "codex", model: "", effort: undefined, tabs: [], active: "" });
+  ).toEqual({
+    provider: "codex",
+    access: "full-access",
+    model: "",
+    effort: undefined,
+    tabs: [],
+    active: "",
+  });
   const prefs = { ...defaults, claudeModel: "custom", effort: "medium" as const };
   expect(freshThreadDefaults(thread, prefs)).toMatchObject({ model: "custom", effort: "medium" });
+});
+test("new threads take the default permissions, a project can override them, and a fork keeps its parent's", () => {
+  using db = new Database(":memory:");
+  const store = preferenceStore(db, "A", "A");
+  const fresh = () =>
+    freshThreadDefaults(createThread("codex"), resolvePreferences(store.read())).access;
+  expect(createThread("codex").access).toBe("full-access");
+  expect(fresh()).toBe("full-access");
+  store.update("device", { defaultAccess: "auto" });
+  expect(fresh()).toBe("auto");
+  store.update("project", { defaultAccess: "approval-required" });
+  expect(fresh()).toBe("approval-required");
+  expect(() => store.update("device", { defaultAccess: "read-only" as "auto" })).toThrow();
+  const parent = { ...createThread("claude"), access: "auto-accept-edits" as const };
+  expect(createThread("claude", parent).access).toBe("auto-accept-edits");
+  expect(searchSettings("permissions supervised", false)[0].id).toBe("defaultAccess");
 });
 test("setting search matches sections, descriptions and aliases and hides desktop-only actions", () => {
   expect(searchSettings("CODEX openai", false)[0].id).toBe("codexModel");

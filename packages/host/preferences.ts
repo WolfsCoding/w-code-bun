@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { isAccess } from "../agents/access";
 import {
   applyPatch,
   commands,
@@ -37,6 +38,8 @@ function valid(key: keyof Preferences, value: unknown) {
       return value === "dark" || value === "light" || value === "system";
     case "defaultProvider":
       return value === "last" || value === "codex" || value === "claude";
+    case "defaultAccess":
+      return isAccess(value);
     case "effort":
       return value === "" || value === "low" || value === "medium" || value === "high";
     case "sendShortcut":

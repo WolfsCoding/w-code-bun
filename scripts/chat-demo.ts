@@ -337,7 +337,7 @@ const options: HostOptions = {
       emit({ type: "text", commentary: true, value: "Checking options." });
       await pause();
       assert.equal(input.provider, "claude");
-      assert.equal(input.access, "read-only");
+      assert.equal(input.access, "full-access");
       const questions: AgentQuestion[] = [
         {
           header: "Fields",
@@ -512,6 +512,7 @@ try {
   const title = (name: string) => page.getByTitle(name, { exact: true });
   const txt = (name: string) => page.getByText(name, { exact: true });
   const input = page.getByLabel("Message agent");
+  const permissions = title("Permissions · Ctrl+Shift+A");
   const chat = page.locator(".agent-chat");
   const timer = chat.getByRole("timer");
   const thinking = chat.getByText("Thinking", { exact: true });
@@ -711,14 +712,17 @@ try {
   await title("Claude Code").click();
   await capture("models");
   await txt("Opus 5.5").click();
-  await title("Permissions").click();
-  await page.getByRole("button", { name: /Workspace write/ }).click();
+  // The reloads below restore the last saved snapshot, so the switch has to be in one first.
+  const switched = page.waitForResponse((res) => {
+    if (!res.url().endsWith("/api/persist")) return false;
+    const state: State = res.request().postDataJSON()[0];
+    return state.threads.find((t) => t.id === state.current)?.access === "approval-required";
+  });
+  await permissions.click();
+  await page.getByRole("menuitemradio", { name: "Supervised", exact: true }).click();
+  await switched;
   await input.fill("Review the update");
   await send.click();
-  await txt("Cancel").click();
-  assert.equal(calls.length, 4);
-  await send.click();
-  await txt("Allow once").click();
   const questions = chat.getByRole("group", { name: "Agent questions", exact: true });
   const submitAnswers = questions.getByRole("button", { name: "Submit answers" });
   async function checkQuestions() {
@@ -800,7 +804,7 @@ try {
     assert.deepEqual(await approval.locator("button").allTextContents(), ["Approve", "Decline"]);
     assert.equal(await approval.locator("pre").textContent(), detail);
     assert.equal(await input.isVisible(), false);
-    assert.equal(await title("Permissions").isVisible(), false);
+    assert.equal(await permissions.isVisible(), false);
     assert.equal(await title("Stop agent").isVisible(), true);
     assert.equal(await timer.count(), 0);
     assert.equal(await thinking.count(), 0);
@@ -818,7 +822,7 @@ try {
   await input.waitFor();
   await title("Stop agent").waitFor({ state: "detached" });
   await capture("changes");
-  assert.equal(calls[4].access, "workspace-write");
+  assert.equal(calls[4].access, "approval-required");
   assert.equal(calls[4].sessionId, undefined);
   assert.equal(calls[4].provider, "claude");
   const rewindActions = chat.locator(".chat-user").getByTitle(/^(Edit from Here|Rewind Conversation)$/);
@@ -1944,6 +1948,8 @@ try {
   // Each response is bound to the current request. A consent does not carry
   // forward to the next request, even within a single turn.
   await page.keyboard.press("Control+n");
+  await permissions.click();
+  await page.getByRole("menuitemradio", { name: "Supervised", exact: true }).click();
   await input.fill(consentPrompt);
   await input.press("Enter");
   await running.getByText("Waiting for a choice.", { exact: true }).waitFor();
@@ -1959,7 +1965,7 @@ try {
   await input.waitFor();
   assert.deepEqual(decisions, [true, false]);
   assert.equal(await input.inputValue(), "Keep this unsent draft");
-  assert.equal(calls.at(-1)?.access, "read-only");
+  assert.equal(calls.at(-1)?.access, "approval-required");
   await title("Stop agent").waitFor({ state: "detached" });
   await input.fill(cancelPrompt);
   await input.press("Enter");
@@ -2083,7 +2089,6 @@ try {
       const failed = await failures.count();
       await input.fill(text);
       await input.press("Enter");
-      await txt("Allow once").click();
       if (text === rewindExit || text === rewindTool) await failures.nth(failed).waitFor();
       else await chat.getByText(reply, { exact: true }).waitFor();
       if (text !== rewindHold) await title("Stop agent").waitFor({ state: "detached" });
@@ -2101,8 +2106,6 @@ try {
     await title("Claude Code").click();
     // The new thread already shows this model in its header.
     await page.getByRole("dialog", { name: "Models" }).getByText("Opus 5.5", { exact: true }).click();
-    await title("Permissions").click();
-    await page.getByRole("button", { name: /Workspace write/ }).click();
     for (const [text] of rewindTurns.slice(0, 4)) await rewindSend(text);
     assert.deepEqual(resumeArgs(1), []);
     for (const request of [2, 3, 4])

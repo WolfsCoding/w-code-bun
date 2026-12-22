@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { buildArgs, runAgentWith, type AgentEvent, type Provider, type RunInput } from "./index";
+import {
+  buildArgs,
+  runAgentWith,
+  type AgentEvent,
+  type Provider,
+  type RunAccess,
+  type RunInput,
+} from "./index";
 
 const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
 
@@ -60,7 +67,7 @@ describe("runAgent", () => {
     expect(events[0]).toEqual({ type: "session", value: "sess-1" });
     const text = events.find((e) => e.type === "text")!.value;
     expect(text).toContain("--resume sess-0");
-    expect(text).toContain("--permission-mode dontAsk");
+    expect(text).toContain("--permission-mode manual --permission-prompts none");
     expect(text).not.toContain("Write");
   });
 
@@ -119,7 +126,7 @@ describe("buildArgs", () => {
 
   test("codex resume keeps sandbox and reads stdin", () => {
     expect(
-      buildArgs({ ...base, provider: "codex", access: "workspace-write", sessionId: "abc" }),
+      buildArgs({ ...base, provider: "codex", access: "auto-accept-edits", sessionId: "abc" }, "linux"),
     ).toEqual([
       "exec",
       "resume",
@@ -132,17 +139,74 @@ describe("buildArgs", () => {
       "features.hooks=false",
       "-c",
       "sandbox_mode=workspace-write",
+      "-c",
+      "approval_policy=never",
       "abc",
       "-",
     ]);
   });
 
-  test("never emits bypass flags", () => {
-    for (const provider of ["codex", "claude"] as const) {
-      for (const access of ["read-only", "workspace-write"] as const) {
-        const args = buildArgs({ ...base, provider, access }).join(" ");
-        expect(args).not.toMatch(/bypass|dangerously|danger-full-access|--yolo/);
+  test("codex runs each permission mode in its sandbox, on new and resumed sessions", () => {
+    const settings = (access: RunAccess, platform: NodeJS.Platform, sessionId?: string) => {
+      const args = buildArgs({ ...base, provider: "codex", access, sessionId }, platform);
+      return args.filter((arg, i) => args[i - 1] === "-c" && !arg.startsWith("features."));
+    };
+    // `codex exec` rejects a request for the user, so only Auto leaves requests on, for its reviewer.
+    const expected: Record<RunAccess, string[]> = {
+      "read-only": ["sandbox_mode=read-only", "approval_policy=never"],
+      "approval-required": ["sandbox_mode=read-only", "approval_policy=never"],
+      "auto-accept-edits": ["sandbox_mode=workspace-write", "approval_policy=never"],
+      auto: [
+        "sandbox_mode=workspace-write",
+        "approval_policy=on-request",
+        "approvals_reviewer=auto_review",
+      ],
+      "full-access": ["sandbox_mode=danger-full-access", "approval_policy=never"],
+    };
+    for (const access of Object.keys(expected) as RunAccess[]) {
+      expect(settings(access, "linux")).toEqual(expected[access]);
+      expect(settings(access, "darwin", "abc")).toEqual(expected[access]);
+      // Windows has no writable sandbox unless one is named.
+      expect(settings(access, "win32")).toEqual([
+        ...expected[access],
+        ...(access === "auto-accept-edits" || access === "auto" ? ["windows.sandbox=unelevated"] : []),
+      ]);
+      const args = buildArgs({ ...base, provider: "codex", access }, "win32").join(" ");
+      expect(args).not.toMatch(/--dangerously|--yolo|--approve-for-me/);
+    }
+  });
+
+  test("claude runs each permission mode restricted, asking the host for what the mode leaves open", () => {
+    const read = "Read,Grep,Glob,LS";
+    const all = read + ",Edit,MultiEdit,Write,NotebookEdit,Bash,PowerShell";
+    // Permission mode, the tools Claude gets, and the tools that never ask.
+    const expected: Record<RunAccess, [string, string, string]> = {
+      "read-only": ["manual", read, read],
+      "approval-required": ["manual", all, read],
+      "auto-accept-edits": ["acceptEdits", all, read],
+      auto: ["auto", all, read],
+      // Restricted mode refuses bypassPermissions. Every tool is allowed instead.
+      "full-access": ["manual", all, all],
+    };
+    for (const access of Object.keys(expected) as RunAccess[]) {
+      const [mode, tools, unprompted] = expected[access];
+      const input = { ...base, provider: "claude", access } as const;
+      const asking = buildArgs({ ...input, ask: async () => ({ allow: false }) });
+      const alone = buildArgs(input);
+      const value = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+      for (const args of [asking, alone]) {
+        expect(args).toContain("--restricted");
+        expect(value(args, "--permission-mode")).toBe(mode);
+        expect(value(args, "--allowedTools")).toBe(unprompted);
+        expect(args.join(" ")).not.toMatch(/bypassPermissions|dangerously/);
       }
+      expect(value(asking, "--tools")).toBe(tools + ",AskUserQuestion");
+      expect(value(asking, "--permission-prompts")).toBe("host");
+      expect(value(asking, "--permission-prompt-tool")).toBe("stdio");
+      expect(value(alone, "--tools")).toBe(tools);
+      // With nobody to answer, Claude denies what it would have asked about.
+      expect(value(alone, "--permission-prompts")).toBe("none");
+      expect(alone).not.toContain("--permission-prompt-tool");
     }
   });
 

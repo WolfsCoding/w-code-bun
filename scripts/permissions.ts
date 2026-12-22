@@ -1,0 +1,212 @@
+import { chromium } from "playwright";
+import { mkdir, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import assert from "node:assert/strict";
+import { startHost } from "../packages/host";
+import { buildArgs, runAgentWith, type RunInput } from "../packages/agents";
+import { fixture } from "./fixture";
+
+// Run after build:web. The real argument builder and permission handler drive a fake CLI
+// that asks as Claude does. No provider is contacted.
+const project = await fixture();
+const shots = process.argv[2];
+if (shots) await mkdir(shots, { recursive: true });
+const fake = resolve("packages/agents/fixtures/fake-cli.ts");
+const runs: { input: RunInput; args: string[]; approvals: number }[] = [];
+const host = startHost({
+  ...project,
+  assets: resolve("dist"),
+  run: async (input, emit) => {
+    const run = { input, args: buildArgs(input), approvals: 0 };
+    runs.push(run);
+    const mode = input.provider === "claude" ? "command" : "ok";
+    const ask: RunInput["ask"] = (request) => {
+      run.approvals++;
+      return input.ask!(request);
+    };
+    await runAgentWith({ ...input, ask }, emit, [process.execPath, fake, input.provider, mode]);
+  },
+});
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ viewport: { width: 1550, height: 824 }, colorScheme: "dark" });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.setDefaultTimeout(5000);
+  await page.route("**/api/init", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), providers: { codex: true, claude: true } },
+    });
+  });
+  await page.goto(host.url);
+  const chat = page.locator(".agent-chat");
+  // The composer with the room above it that the popup opens into.
+  const capture = async (name: string, target = chat.locator(".chat-compose"), above = 150) => {
+    if (!shots) return;
+    await page.waitForTimeout(200);
+    const box = (await target.boundingBox())!;
+    await page.screenshot({
+      path: join(shots, name + ".png"),
+      clip: { ...box, y: box.y - above, height: box.height + above },
+    });
+  };
+  const title = (name: string) => page.getByTitle(name, { exact: true });
+  const trigger = title("Permissions · Ctrl+Shift+A");
+  const menu = page.getByRole("menu", { name: "Permissions" });
+  const modes = menu.getByRole("menuitemradio");
+  const shown = menu.locator(".chat-permission-shown");
+  const input = page.getByLabel("Message agent");
+  const approval = chat.getByRole("group", { name: "Approval required", exact: true });
+  const checked = () => menu.locator('[aria-checked="true"]').getAttribute("aria-label");
+  const labels = ["Supervised", "Auto-accept edits", "Auto", "Full access"];
+
+  // A thread opens in the default mode, Full access.
+  await trigger.waitFor();
+  assert.equal((await trigger.textContent())?.trim(), "Full access");
+  assert.equal(await trigger.getAttribute("aria-label"), "Permissions: Full access");
+  await capture("trigger", chat.locator(".chat-context"));
+
+  // The popup: a heading, four icon segments, and the name and description of the shown mode.
+  await trigger.click();
+  await menu.waitFor();
+  assert.equal(await menu.locator(".chat-permissions-title").textContent(), "Permissions");
+  assert.deepEqual(await modes.evaluateAll((items) => items.map((item) => item.ariaLabel)), labels);
+  assert.equal(await checked(), "Full access");
+  assert.equal(await shown.locator("span").textContent(), "Full access");
+  assert.equal(await shown.locator("small").textContent(), "Allow commands and edits without prompts.");
+  assert.equal((await menu.boundingBox())!.width, 288);
+  const below = (await trigger.boundingBox())!;
+  const popup = (await menu.boundingBox())!;
+  assert.ok(popup.y + popup.height <= below.y, "The popup opens upward from its trigger");
+  assert.ok(
+    Math.abs(popup.x + popup.width - (below.x + below.width)) < 12,
+    "aligned to the trigger's end",
+  );
+  await capture("menu");
+
+  // Hover previews a mode without picking it, and the popup keeps its size.
+  for (const [i, label] of labels.entries()) {
+    await modes.nth(i).hover();
+    assert.equal(await shown.locator("span").textContent(), label);
+    assert.equal(await shown.locator("span").getAttribute("class"), i === 3 ? "current" : null);
+    assert.equal((await menu.boundingBox())!.height, popup.height);
+  }
+  await modes.nth(1).hover();
+  await capture("menu-preview");
+  await page.mouse.move(0, 0);
+  assert.equal(await shown.locator("span").textContent(), "Full access");
+
+  // The fixture thread runs Codex, which cannot ask from `codex exec`. The popup says so.
+  await modes.nth(0).hover();
+  assert.match((await shown.locator("small").textContent())!, /Codex can't ask for approval here/);
+  await capture("menu-codex-supervised");
+  await page.keyboard.press("Escape");
+  await menu.waitFor({ state: "detached" });
+
+  // Codex, Full access: the sandbox is off and nothing is asked.
+  await input.fill("List the files");
+  await title("Send message").click();
+  await chat.getByText(/sandbox_mode=danger-full-access/).waitFor();
+  assert.equal(runs[0].input.access, "full-access");
+  assert.equal(runs[0].approvals, 0);
+
+  // Keyboard: the shortcut opens the popup on the current mode, arrows move, Enter picks.
+  await title("Select agent and model").click();
+  await title("Claude Code").click();
+  await page.getByText("CLI default", { exact: true }).click();
+  await input.focus();
+  await page.keyboard.press("Control+Shift+A");
+  await menu.waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.ariaLabel), "Full access");
+  assert.equal(
+    await modes
+      .nth(0)
+      .getAttribute("aria-describedby")
+      .then((id) => page.locator(`[id="${id}"]`).textContent()),
+    "Ask before commands and file changes.",
+  );
+  await page.keyboard.press("ArrowLeft");
+  assert.equal(await page.evaluate(() => document.activeElement?.ariaLabel), "Auto");
+  assert.equal(await shown.locator("span").textContent(), "Auto");
+  await page.keyboard.press("Home");
+  assert.equal(await shown.locator("span").textContent(), "Supervised");
+  assert.equal(await shown.locator("small").textContent(), "Ask before commands and file changes.");
+  await capture("menu-keyboard");
+  await page.keyboard.press("Enter");
+  await menu.waitFor({ state: "detached" });
+  assert.equal((await trigger.textContent())?.trim(), "Supervised");
+  assert.equal(await page.evaluate(() => document.activeElement?.ariaLabel), "Message agent");
+
+  // Supervised: Claude asks before the command, with no confirmation before the send.
+  await input.fill("Run the tests");
+  await page.keyboard.press("Enter");
+  await approval.getByText("Approval required", { exact: true }).waitFor();
+  assert.equal(await approval.locator("pre").textContent(), "bun test");
+  assert.equal(await page.getByText("Allow once").count(), 0);
+  await capture("supervised-approval");
+  await approval.getByRole("button", { name: "Approve", exact: true }).click();
+  await chat.getByText("First second", { exact: true }).waitFor();
+  await input.waitFor();
+  const supervised = runs.at(-1)!;
+  assert.equal(supervised.input.access, "approval-required");
+  assert.equal(supervised.approvals, 1);
+  assert.match(supervised.args.join(" "), /--permission-mode manual --permission-prompts host/);
+  assert.match(supervised.args.join(" "), /--allowedTools Read,Grep,Glob,LS( |$)/);
+
+  // Full access: the same command runs and nothing is asked.
+  await trigger.click();
+  await modes.nth(3).click();
+  await menu.waitFor({ state: "detached" });
+  assert.equal((await trigger.textContent())?.trim(), "Full access");
+  await input.fill("Run the tests again");
+  await page.keyboard.press("Enter");
+  await chat.getByText("First second", { exact: true }).nth(1).waitFor();
+  await title("Stop agent").waitFor({ state: "detached" });
+  const full = runs.at(-1)!;
+  assert.equal(full.input.access, "full-access");
+  assert.equal(full.approvals, 0);
+  assert.equal(await approval.count(), 0);
+  assert.match(full.args.join(" "), /--allowedTools \S*Bash,PowerShell/);
+  await capture("full-access-no-approval", chat);
+
+  // Plan stays a separate toggle and runs the turn read-only, whatever the mode.
+  await title("Plan before making changes").click();
+  assert.equal((await trigger.textContent())?.trim(), "Full access");
+  await input.fill("Plan the change");
+  await page.keyboard.press("Enter");
+  await chat.getByText("First second", { exact: true }).nth(2).waitFor();
+  assert.equal(runs.at(-1)!.input.access, "read-only");
+  assert.equal(runs.at(-1)!.approvals, 0);
+  await title("Exit plan mode").click();
+
+  // Settings > Threads > New threads > Permissions sets the mode of the next new thread.
+  await title("Settings").click();
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Threads", exact: true }).click();
+  const preference = settings.getByLabel("Permissions", { exact: true });
+  assert.equal(await preference.inputValue(), "full-access");
+  assert.deepEqual(await preference.locator("option").allTextContents(), labels);
+  await preference.selectOption("approval-required");
+  await capture("settings", settings.locator("#pref-defaultAccess"));
+  await settings.getByRole("button", { name: "Close", exact: true }).click();
+  await page.keyboard.press("Control+N");
+  await page.getByText(/^What should we build in/).waitFor();
+  assert.equal((await trigger.textContent())?.trim(), "Supervised");
+  await capture("new-thread-default");
+  await title("Settings").click();
+  await settings.getByRole("button", { name: "Threads", exact: true }).click();
+  await settings.getByRole("button", { name: "Reset Permissions", exact: true }).click();
+  await settings.getByRole("button", { name: "Close", exact: true }).click();
+  await page.keyboard.press("Control+N");
+  await page.waitForFunction(
+    () => document.querySelector(".chat-permission")?.textContent?.trim() === "Full access",
+  );
+  assert.deepEqual(errors, []);
+  console.log("Permission modes verified.");
+} finally {
+  await browser.close();
+  await host.close();
+  await rm(project.profile, { recursive: true, force: true });
+}

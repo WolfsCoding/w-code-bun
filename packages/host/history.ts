@@ -1,4 +1,5 @@
 import { appendReplyText, titleSeed, completedText, type ReplyText } from "../protocol/transcript";
+import { savedAccess } from "../agents/access";
 import { changes, snapshot, type Snapshot } from "./checkpoints";
 import type { Database } from "bun:sqlite";
 import type { Job, Message, State, TurnEvent, TurnChange, TurnSummary, WireEvent } from "../protocol";
@@ -328,6 +329,8 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     };
   }
   function recover(state: State | null) {
+    for (const thread of state?.threads ?? [])
+      thread.access = savedAccess(thread.access, thread.provider);
     for (const turn of pending.all(scope)) {
       state ??= {
         threads: [],
@@ -342,7 +345,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         thread = {
           id: turn.thread,
           provider: turn.provider,
-          access: "read-only",
+          access: "approval-required",
           model: "",
           title: titleSeed(turn.userText),
           messages: [],
