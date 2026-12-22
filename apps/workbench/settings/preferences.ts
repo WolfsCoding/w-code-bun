@@ -125,7 +125,10 @@ export function useSettings(
     while (queue.length) {
       const { scope, patch, project } = queue[0];
       try {
-        const result = await call("preferences", scope, patch, project);
+        // An undefined argument would arrive as null and name a project.
+        const result = await (project === undefined
+          ? call("preferences", scope, patch)
+          : call("preferences", scope, patch, project));
         saved.current = withLegacyDefaults(result, state);
       } catch (error) {
         setFailure("Could not save settings. " + String(error));
