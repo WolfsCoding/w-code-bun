@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { copyFile, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, realpath, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Workspace } from "../workspace";
@@ -136,12 +136,14 @@ test("a profile from an older build becomes the project list and keeps every row
   const info = await call<Info>(host, "init");
   expect(info.projects).toEqual([
     { id: expect.any(String), root: orbit, name: "orbit" },
+    { id: expect.any(String), root: gone, name: "gone" },
     { id: expect.any(String), root: atlas, name: "atlas" },
   ]);
   expect(info.startProject).toBeUndefined();
-  const [first, second] = info.projects;
+  const [first, missing, second] = info.projects;
   expect(info.state.threads.map((item) => [item.id, item.project])).toEqual([
     ["o1", first.id],
+    ["g1", missing.id],
     ["a1", second.id],
     ["a2", second.id],
   ]);
@@ -159,11 +161,12 @@ test("a profile from an older build becomes the project list and keeps every row
         [atlas, "route of " + atlas],
         [gone, "route of " + gone],
         ["workbench", "route of " + atlas],
+        ["workbench", "route of " + gone],
       ].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     );
   }
 
-  const loaded = info.projects.map((item) => item.id);
+  const loaded = [first.id, second.id];
   expect(await call(host, "persist", [info.state, loaded])).toBeTrue();
   const saved = Object.fromEntries(rows());
   expect(Object.keys(saved).sort()).toEqual([atlas, gone, orbit, custom].sort());
@@ -190,10 +193,10 @@ test("a profile from an older build becomes the project list and keeps every row
   await host.close();
   host = start();
   const reopened = await call<Info>(host, "init");
-  expect(reopened.projects).toEqual([first]);
+  expect(reopened.projects).toEqual([first, missing]);
   expect(reopened.state).toEqual({
     ...info.state,
-    threads: info.state.threads.filter((item) => item.project === first.id),
+    threads: info.state.threads.filter((item) => item.project !== second.id),
     recovery: {},
   });
   expect(Object.fromEntries(rows())).toEqual(saved);
@@ -583,4 +586,30 @@ test("a project keeps its unsaved text when its last thread is deleted", async (
   const { [a]: _, ...rest } = state.recovery!;
   await call(next, "persist", [{ ...state, threads: state.threads.slice(1), recovery: rest }, loaded]);
   expect(rows().map(([root]) => root)).not.toContain(pa.root);
+});
+
+test("a folder that is offline when an older profile is first read is listed, and works once it is back", async () => {
+  const [a, b] = [await folder("alpha"), await folder("beta")];
+  const legacy = (id: string) =>
+    JSON.stringify({
+      threads: [legacyThread(id)],
+      current: id,
+      installed: [],
+      theme: "midnight",
+      fontSize: 13,
+      wordWrap: false,
+    });
+  {
+    using db = new Database(database);
+    db.run("CREATE TABLE projects(root TEXT PRIMARY KEY, data TEXT NOT NULL)");
+    db.run("INSERT INTO projects VALUES (?,?),(?,?)", [a, legacy("ta"), b, legacy("tb")]);
+  }
+  await rename(b, b + "-offline");
+  const host = start();
+  const info = await call<Info>(host, "init");
+  expect(info.projects).toMatchObject([{ root: b }, { root: a }]);
+  expect(info.state.threads.map((item) => item.id)).toEqual(["tb", "ta"]);
+  expect(await refusal(host, "read", [b, "notes.md"])).toBe("Project folder is unavailable: " + b);
+  await rename(b + "-offline", b);
+  expect(await call(host, "read", [b, "notes.md"])).toMatchObject({ text: "beta\n" });
 });

@@ -20,14 +20,6 @@ type Shared = Omit<State, "threads">;
 
 const fresh: Shared = { current: null, installed: [], theme: "midnight", fontSize: 13, wordWrap: false };
 
-function directory(path: string) {
-  try {
-    return realpathSync(path) === path && statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
 /**
  * The project list and the saved threads of one frontend. A custom frontend names itself and
  * never reads the built-in workbench's rows.
@@ -77,8 +69,9 @@ export function projectStore(db: Database, frontend?: string) {
   const tagged = (target: Project, threads: LegacyRow["threads"]): Thread[] =>
     threads.map((thread) => ({ ...thread, project: target.id }));
 
-  // Builds with one project per window saved a State under each folder they opened. Folders
-  // that still exist become the project list, newest first. Their rows are read in place.
+  // Builds with one project per window saved a State under each folder they opened. Those
+  // folders become the project list, newest first, and their rows are read in place. This
+  // runs once, so a folder that is missing or offline right now is listed too.
   const migrated: string[] = [];
   db.transaction(() => {
     if (loadShared.get(owner)) return;
@@ -101,7 +94,7 @@ export function projectStore(db: Database, frontend?: string) {
           continue;
         }
       }
-      if (!isAbsolute(root) || !directory(root)) continue;
+      if (!isAbsolute(root)) continue;
       const { threads: _, recovery: __, ...rest }: LegacyRow = JSON.parse(data);
       if (!migrated.length) shared = { ...rest, current: rest.current ?? null };
       for (const id of rest.installed ?? []) installed.add(id);
