@@ -145,6 +145,7 @@ export function useChatRuns(
         {
           id,
           workspace,
+          project: thread.project,
           turnId,
           provider,
           model,

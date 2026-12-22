@@ -228,6 +228,8 @@ export type Job = Pick<
 > & {
   /** The root of the thread's workspace. */
   workspace: string;
+  /** The thread's project. A worktree can be open as a project too, so its folder names the wrong one. */
+  project?: string;
   access: RunAccess;
   prompt: string;
   userText?: string;

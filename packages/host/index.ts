@@ -831,8 +831,10 @@ export function startHost(options: HostOptions) {
               job.signal.removeEventListener("abort", cancel);
             }
             // A read-only turn could use none of their tools, so no server is started for it.
-            const servers =
-              access === "read-only" ? undefined : await mcp?.forTurn(owner(root), provider);
+            const project = store.open().some((item) => item.id === body.project)
+              ? body.project
+              : owner(root);
+            const servers = access === "read-only" ? undefined : await mcp?.forTurn(project, provider);
             job.signal.throwIfAborted();
             await (options.run ?? runAgent)(
               {
