@@ -60,7 +60,14 @@ beforeAll(async () => {
       if (path === "/")
         return new Response(
           '<!doctype html><link rel="stylesheet" href="/harness.css"><div id="root"></div><script type="module" src="/harness.js"></script>',
-          { headers: { "Content-Type": "text/html" } },
+          {
+            headers: {
+              "Content-Type": "text/html",
+              // The host's policy, which the language workers have to live with too.
+              "Content-Security-Policy":
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; img-src 'self' data: blob:",
+            },
+          },
         );
       const asset = app.outputs.find((x) => x.path.endsWith(path));
       return asset ? new Response(asset) : new Response(null, { status: 404 });

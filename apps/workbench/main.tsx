@@ -5,13 +5,16 @@ import { GitBranch, GitFork, X, FolderPlus, Command, FilePlus2, Files, SquarePen
 import { EditorGroups } from "./editorGroups";
 import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/groups";
 import { editDirtyBuffers, type BufferEdit } from "../../packages/editor/bufferEdits";
+import { editFile } from "../../packages/editor/edits";
 import {
   runEditorAction,
   closeFile,
   confirmEditorRead,
+  projectFilesChanged,
   revealLine,
   getEditorIndentation,
   getEditorEol,
+  type FileEdits,
 } from "../../packages/editor";
 import { available, type Extension } from "../../packages/extensions";
 import type {
@@ -392,6 +395,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const refresh = async (root: string) => {
     const request = (gitRequest.current[root] = (gitRequest.current[root] ?? 0) + 1);
     rev((old) => ({ ...old, [root]: (old[root] ?? 0) + 1 }));
+    projectFilesChanged();
     try {
       const current = await callIn(root, "git");
       if (request === gitRequest.current[root]) setRepos((old) => ({ ...old, [root]: current }));
@@ -646,6 +650,37 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         return next;
       });
     }
+    // A rename reaches past the file in the editor. An unsaved tab changes in place, where
+    // it can be undone, and every other file changes on disk.
+    async function editFiles(edits: FileEdits[]) {
+      const open = latestBuffers.current[root] ?? noFiles;
+      const change = (path: string, before: string, changes: FileEdits["edits"]) => {
+        const after = editFile(before, changes);
+        if (after === undefined) throw Error(path + " changed. Try the rename again.");
+        return { path, before, after };
+      };
+      const unsaved: BufferEdit[] = [];
+      const saved: (BufferEdit & { version: string })[] = [];
+      try {
+        for (const { path, edits: changes } of edits) {
+          const tab = Object.hasOwn(open, path) ? open[path] : undefined;
+          if (tab && tab.text !== tab.saved) unsaved.push(change(path, tab.text, changes));
+          else {
+            const { text, version } = await ws.call("read", path);
+            saved.push({ ...change(path, text, changes), version });
+          }
+        }
+        // Every file was checked before the first one changes.
+        for (const { path, after, version } of saved) await ws.call("save", path, after, version);
+        if (unsaved.length) applySearchEdits(unsaved);
+        return true;
+      } catch (error) {
+        report(error);
+        return false;
+      } finally {
+        if (saved.length) void refresh(root);
+      }
+    }
     async function saveBuffer(path: string, group?: string) {
       const buffer = files[path];
       try {
@@ -795,6 +830,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       openToSide,
       closeTab,
       edit,
+      editFiles,
       applySearchEdits,
       save: saveActive,
       reload,
@@ -1276,6 +1312,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   repo={s.repo}
                   dispatch={s.dispatch}
                   edit={s.edit}
+                  openAt={s.open}
+                  editFiles={s.editFiles}
                   save={s.save}
                   {...{ state, errors, cursor }}
                   close={s.closeTab}

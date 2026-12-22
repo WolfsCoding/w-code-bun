@@ -59,7 +59,7 @@ export function Popup({
   above?: boolean;
   /** Moves the box left, to line its text up with the text it belongs to. */
   inset?: number;
-  /** Only the first child picks the side, so what loads beside it later cannot flip the box. */
+  /** Only the first child places the box, so what loads beside it later cannot move it. */
   lead?: boolean;
 } & HTMLAttributes<HTMLDivElement>) {
   const box = useRef<HTMLDivElement>(null);
@@ -77,14 +77,15 @@ export function Popup({
     const over = place.top - frame.top - 4;
     const under = frame.bottom - place.bottom - 4;
     node.style.removeProperty("--we-room");
-    const height = ((lead && (node.firstElementChild as HTMLElement | null)) || node).offsetHeight;
+    const size = (lead && (node.firstElementChild as HTMLElement | null)) || node;
+    const height = size.offsetHeight;
     const up = above ? over >= height || over > under : under < height && over > under;
     node.toggleAttribute("data-up", up);
     node.style.setProperty("--we-room", Math.max(0, up ? over : under) + "px");
     node.style.top = up ? "" : place.bottom - frame.top + 2 + "px";
     node.style.bottom = up ? frame.bottom - place.top + 2 + "px" : "";
     node.style.left =
-      Math.max(0, Math.min(place.left - frame.left - inset, frame.width - node.offsetWidth)) + "px";
+      Math.max(0, Math.min(place.left - frame.left - inset, frame.width - size.offsetWidth)) + "px";
     node.style.visibility = "";
   });
   return (
