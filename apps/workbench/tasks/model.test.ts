@@ -1,0 +1,119 @@
+import { expect, test } from "bun:test";
+import { defaults } from "../../../packages/preferences";
+import type { TaskSettings } from "../../../packages/tasks";
+import {
+  daysIn,
+  draftOf,
+  newDraft,
+  relativeLabel,
+  runLabel,
+  timeLabel,
+  scheduleLabel,
+  scheduleOf,
+  settingsOf,
+  taskDefaults,
+} from "./model";
+
+const at = (iso: string) => Date.parse(iso);
+const now = at("2026-07-01T08:00:00Z");
+const start = { project: "/orbit", provider: "claude", model: "", access: "approval-required" } as const;
+const task = (schedule: TaskSettings["schedule"]): TaskSettings => ({
+  ...start,
+  name: "Morning review",
+  prompt: "Review the open pull requests.",
+  enabled: true,
+  schedule,
+});
+
+test("a new task starts with its project's permission mode and model", () => {
+  const preferences = {
+    ...defaults,
+    defaultAccess: "auto-accept-edits",
+    claudeModel: "claude-test-1",
+  } as const;
+  expect(taskDefaults("/orbit", preferences, "claude")).toEqual({
+    project: "/orbit",
+    provider: "claude",
+    model: "claude-test-1",
+    access: "auto-accept-edits",
+  });
+  expect(taskDefaults("/orbit", { ...preferences, defaultProvider: "codex" }, "claude")).toMatchObject({
+    provider: "codex",
+    model: "",
+  });
+  // The first suggestion is tomorrow at nine, on weekdays once the kind is weekly.
+  expect(newDraft(start, now, "UTC")).toMatchObject({
+    kind: "daily",
+    time: { hour: 9, minute: 0 },
+    date: { year: 2026, month: 7, day: 2 },
+    enabled: true,
+  });
+});
+
+test("every schedule survives the dialog", () => {
+  const schedules: TaskSettings["schedule"][] = [
+    { kind: "daily", time: { hour: 7, minute: 45 } },
+    { kind: "weekly", time: { hour: 18, minute: 5 }, days: [0, 6] },
+    { kind: "interval", minutes: 45 },
+    { kind: "interval", minutes: 180 },
+    { kind: "once", at: at("2026-11-01T15:30:00Z") },
+  ];
+  for (const schedule of schedules)
+    expect(settingsOf(draftOf(task(schedule), now, "America/New_York"), "America/New_York")).toEqual(
+      task(schedule),
+    );
+  expect(draftOf(task({ kind: "interval", minutes: 180 }), now, "UTC")).toMatchObject({
+    every: "3",
+    unit: "hours",
+  });
+});
+
+test("a one-off is the wall-clock time in the scheduler's time zone", () => {
+  const draft = { ...newDraft(start, now, "UTC"), kind: "once" as const };
+  const day = { ...draft, date: { year: 2026, month: 3, day: 8 }, time: { hour: 9, minute: 30 } };
+  expect(scheduleOf(day, "America/New_York")).toEqual({ kind: "once", at: at("2026-03-08T13:30:00Z") });
+  expect(scheduleOf(day, "Asia/Tokyo")).toEqual({ kind: "once", at: at("2026-03-08T00:30:00Z") });
+});
+
+test("a draft says what is missing before it is saved", () => {
+  const draft = { ...newDraft(start, now, "UTC"), name: "Review", prompt: "Review." };
+  expect(settingsOf({ ...draft, name: " " }, "UTC")).toBe("Enter a name.");
+  expect(settingsOf({ ...draft, prompt: "" }, "UTC")).toBe("Enter a prompt.");
+  expect(settingsOf({ ...draft, project: "" }, "UTC")).toBe("Choose a project.");
+  expect(settingsOf({ ...draft, kind: "weekly", days: [] }, "UTC")).toBe("Choose at least one day.");
+  for (const every of ["", "0", "1.5", "-2", "abc"])
+    expect(settingsOf({ ...draft, kind: "interval", every }, "UTC")).toBe(
+      "Enter a whole number of hours, 1 or more.",
+    );
+  expect(settingsOf({ ...draft, kind: "interval", every: "15", unit: "minutes" }, "UTC")).toMatchObject({
+    schedule: { kind: "interval", minutes: 15 },
+  });
+});
+
+test("schedules, times and runs read in plain words", () => {
+  const nine = { hour: 9, minute: 0 };
+  const label = (schedule: TaskSettings["schedule"]) => scheduleLabel(schedule, "UTC", "24-hour");
+  const time = timeLabel(nine, "24-hour");
+  expect(time).toMatch(/^0?9:00$/);
+  expect(label({ kind: "daily", time: nine })).toBe("Daily at " + time);
+  expect(label({ kind: "weekly", time: nine, days: [1, 2, 3, 4, 5] })).toBe("Weekdays at " + time);
+  expect(label({ kind: "weekly", time: nine, days: [1, 3] })).toBe("Mon, Wed at " + time);
+  expect(label({ kind: "weekly", time: nine, days: [0, 1, 2, 3, 4, 5, 6] })).toBe("Daily at " + time);
+  expect(label({ kind: "interval", minutes: 1 })).toBe("Every minute");
+  expect(label({ kind: "interval", minutes: 90 })).toBe("Every 90 minutes");
+  expect(label({ kind: "interval", minutes: 120 })).toBe("Every 2 hours");
+  expect(label({ kind: "once", at: at("2026-07-04T15:30:00Z") })).toMatch(/^Once, .*15:30$/);
+
+  expect(relativeLabel(now + 30000, now)).toBe("in under a minute");
+  expect(relativeLabel(now + 25 * 60000, now)).toBe("in 25 min");
+  expect(relativeLabel(now + 3 * 3600000, now)).toBe("in 3 h");
+  expect(relativeLabel(now + 3 * 86400000, now)).toBe("in 3 d");
+  expect(relativeLabel(now - 20000, now)).toBe("just now");
+  expect(relativeLabel(now - 5 * 60000, now)).toBe("5 min ago");
+
+  expect(runLabel({ id: 1, started: now, outcome: "completed", thread: "a" })).toBe("Completed");
+  expect(runLabel({ id: 2, started: now, outcome: "skipped", reason: "The project is archived." })).toBe(
+    "Skipped: The project is archived.",
+  );
+  expect(daysIn({ year: 2028, month: 2 })).toBe(29);
+});

@@ -1536,6 +1536,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             restore={(id) => patch(placement("Active", Date.now()), id)}
             remove={removeThread}
             setFolders={(folders) => change({ threadbar: { ...state.threadbar, folders } })}
+            taskVersion={taskVersion}
+            openThread={select}
           />
         )}
         {notice && (

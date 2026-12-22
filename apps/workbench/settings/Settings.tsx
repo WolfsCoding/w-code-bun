@@ -15,6 +15,7 @@ import { Keybindings } from "./Keybindings";
 import { LocalPages } from "./LocalPages";
 import { Navigation } from "./Navigation";
 import { ProjectsPage } from "./Projects";
+import { ScheduledTasks } from "../tasks/ScheduledTasks";
 import { allFields, applies, pages, scoped, type Context, type Page } from "./catalog";
 import type { SettingsController } from "./preferences";
 import "./settings.css";
@@ -43,8 +44,19 @@ type Props = {
   restore: (id: string) => void;
   remove: (id: string) => Promise<void>;
   setFolders: (folders: boolean) => void;
+  /** Changes whenever scheduled tasks or their runs changed. */
+  taskVersion: number;
+  openThread: (id: string) => void;
 };
-export function Settings({ controller, info, projects, state, ...actions }: Props) {
+export function Settings({
+  controller,
+  info,
+  projects,
+  state,
+  taskVersion,
+  openThread,
+  ...actions
+}: Props) {
   // The project whose overrides the scoped pages edit: the selected thread's, or a chosen one.
   const project = projects.list.find((item) => item.id === controller.edited);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -224,6 +236,18 @@ export function Settings({ controller, info, projects, state, ...actions }: Prop
                     controller.choose(id);
                     setScope("project");
                     go(page);
+                  }}
+                />
+              )}
+              {page === "Scheduled tasks" && (
+                <ScheduledTasks
+                  {...{ controller, projects }}
+                  providers={info.providers}
+                  threads={state.threads}
+                  version={taskVersion}
+                  open={(thread) => {
+                    close();
+                    openThread(thread);
                   }}
                 />
               )}

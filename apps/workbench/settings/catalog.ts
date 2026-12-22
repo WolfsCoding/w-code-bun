@@ -1,6 +1,7 @@
 import {
   Archive,
   Bot,
+  CalendarClock,
   FileDiff,
   FlaskConical,
   FolderTree,
@@ -32,6 +33,7 @@ export const sections = {
   Keybindings: Keyboard,
   Providers: Bot,
   Threads: MessagesSquare,
+  "Scheduled tasks": CalendarClock,
   Projects: PanelsTopLeft,
   "Source control & issues": GitBranch,
   Worktrees: FolderTree,
@@ -49,7 +51,7 @@ export const groups: { label: string; hidden?: true; pages: Page[] }[] = [
     hidden: true,
     pages: ["General", "Appearance", "Chat", "Diffs & pull requests", "Keybindings"],
   },
-  { label: "Agents", pages: ["Providers", "Threads"] },
+  { label: "Agents", pages: ["Providers", "Threads", "Scheduled tasks"] },
   { label: "Code", pages: ["Projects", "Source control & issues", "Worktrees"] },
   { label: "Connections", pages: ["Environments"] },
   { label: "More", hidden: true, pages: ["Maintenance", "Labs", "About", "Archive"] },
@@ -854,6 +856,18 @@ const searchItems: Result[] = [
   { page: "About", id: "about", title: "Version", terms: "about W Code" },
   { page: "About", id: "licenses", title: "Open source licenses", terms: "legal notices" },
   { page: "Archive", id: "archive", title: "Archived threads", terms: "restore delete" },
+  {
+    page: "Scheduled tasks",
+    id: "tasks",
+    title: "Scheduled tasks",
+    terms: "schedule timer recurring automation prompt daily weekly interval run now",
+  },
+  {
+    page: "Scheduled tasks",
+    id: "tasks-pause",
+    title: "Pause all scheduled tasks",
+    terms: "stop schedule automation",
+  },
   {
     page: "General",
     id: "frontend",
