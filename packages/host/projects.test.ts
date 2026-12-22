@@ -171,7 +171,7 @@ test("a profile from an older build becomes the project list and keeps every row
   expect(saved[custom]).toBe(old[3][1]);
   for (const [root, ids, current] of [
     [orbit, ["o1"], "o1"],
-    [atlas, ["a1", "a2"], "a1"],
+    [atlas, ["a1", "a2"], "a2"],
   ] as const) {
     const data = JSON.parse(saved[root]);
     expect(data.threads.map((item: Thread) => item.id)).toEqual([...ids]);
@@ -226,6 +226,17 @@ async function pair(options: Parameters<typeof start>[0] = {}) {
   };
   return { host, first, added, a, b, pa, pb, state, loaded: [pa.id, pb.id] };
 }
+
+test("started on a folder, the app opens on the thread that project last had selected", async () => {
+  const { host, state, loaded, a, pa } = await pair();
+  const threads = [thread("ta", pa), thread("ta2", pa), ...state.threads.slice(1)];
+  expect(await call(host, "persist", [{ ...state, threads, current: "ta2" }, loaded])).toBeTrue();
+  expect(await call(host, "persist", [{ ...state, threads, current: "tb" }, loaded])).toBeTrue();
+  await host.close();
+  expect((await call<Info>(start(), "init")).state.current).toBe("tb");
+  const info = await call<Info>(start({ root: a }), "init");
+  expect(info).toMatchObject({ startProject: pa.id, state: { current: "ta2" } });
+});
 
 test("each project reads, saves and searches its own folder and keeps its own threads, unsaved text and preferences", async () => {
   const { host, first, added, a, b, pa, pb, state, loaded } = await pair();

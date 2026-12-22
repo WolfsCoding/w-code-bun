@@ -420,6 +420,12 @@ export function startHost(options: HostOptions) {
       const state = store.read();
       const projects = store.list();
       const activeTurns = await restore(projects, state.threads);
+      // Started on a folder, the app opens on the thread that project last had selected.
+      const project = projects.find((item) => item.id === started);
+      const current =
+        [project && store.saved(project).current, state.current].find((id) =>
+          state.threads.some((thread) => thread.id === id),
+        ) ?? null;
       return {
         preferences: preferenceSnapshot(),
         projects,
@@ -429,10 +435,7 @@ export function startHost(options: HostOptions) {
         worktrees: worktreeSupport,
         terminalProfiles: options.terminal ? profiles : [],
         windows: !!options.windows,
-        state: {
-          ...state,
-          current: state.threads.some((thread) => thread.id === state.current) ? state.current : null,
-        },
+        state: { ...state, current },
         activeTurns,
       };
     },

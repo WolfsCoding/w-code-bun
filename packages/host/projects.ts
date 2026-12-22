@@ -60,12 +60,19 @@ export function projectStore(db: Database, frontend?: string) {
 
   // The saved rows as last read or written, so a save only touches the projects that changed.
   const written = new Map<string, string>();
+  // The thread each project last had selected. It stays when a thread elsewhere is selected.
+  const selectedIn = new Map<string, string>();
   function row(root: string) {
     const key = scope(root);
     const data = loadRow.get(key)?.data;
-    if (data === undefined) written.delete(key);
-    else written.set(key, data);
-    return data === undefined ? undefined : (JSON.parse(data) as LegacyRow);
+    if (data === undefined) {
+      written.delete(key);
+      return undefined;
+    }
+    written.set(key, data);
+    const parsed: LegacyRow = JSON.parse(data);
+    if (parsed.current) selectedIn.set(key, parsed.current);
+    return parsed;
   }
   const tagged = (target: Project, threads: LegacyRow["threads"]): Thread[] =>
     threads.map((thread) => ({ ...thread, project: target.id }));
@@ -137,10 +144,14 @@ export function projectStore(db: Database, frontend?: string) {
     remove(id: string) {
       return delist.run(owner, id).changes > 0;
     },
-    /** The saved threads and unsaved editor text of one listed project. */
+    /** The saved threads and unsaved editor text of one listed project, and its last selected thread. */
     saved(target: Project) {
       const data = row(target.root);
-      return { threads: tagged(target, data?.threads ?? []), recovery: data?.recovery };
+      return {
+        threads: tagged(target, data?.threads ?? []),
+        recovery: data?.recovery,
+        current: data?.current ?? undefined,
+      };
     },
     read(): State {
       const shared: Shared = JSON.parse(loadShared.get(owner)!.data);
@@ -167,10 +178,16 @@ export function projectStore(db: Database, frontend?: string) {
           if (written.delete(key)) dropRow.run(key);
           continue;
         }
+        const current = (
+          mine.find((thread) => thread.id === state.current) ??
+          mine.find((thread) => thread.id === selectedIn.get(key)) ??
+          mine[0]
+        ).id;
+        selectedIn.set(key, current);
         const data: ProjectRow = {
           threads: mine,
           ...(recovery[item.root] ? { recovery: recovery[item.root] } : {}),
-          current: mine.some((thread) => thread.id === state.current) ? state.current! : mine[0].id,
+          current,
           installed: state.installed,
           theme: state.theme,
           fontSize: state.fontSize,
