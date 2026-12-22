@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
 import type { FollowUp } from "../../../packages/protocol";
-import { editQueued, enqueue, moveQueued, nextQueued, queueNotice, removeQueued } from "./queue";
+import {
+  editQueued,
+  enqueue,
+  moveQueued,
+  nextQueued,
+  queueNotice,
+  removeQueued,
+  steerBlock,
+} from "./queue";
 
 const item = (id: string): FollowUp => ({ id, text: "Message " + id });
 const ids = (queue?: FollowUp[]) => queue?.map((entry) => entry.id);
@@ -39,6 +47,20 @@ test("removing the last follow-up ends a pause, removing another keeps it", () =
     queue: [],
     queueHeld: false,
   });
+});
+
+test("only a Claude turn in the same mode takes a message while it works", () => {
+  const asked = [{ role: "user" as const, text: "Go" }];
+  const planning = [{ role: "user" as const, text: "Go", plan: true as const }];
+  expect(steerBlock({ provider: "claude", messages: asked }, {})).toBeUndefined();
+  expect(steerBlock({ provider: "claude", messages: planning }, { plan: true })).toBeUndefined();
+  expect(steerBlock({ provider: "codex", messages: asked }, {})).toBe(
+    "Codex reads no messages while it works",
+  );
+  expect(steerBlock({ provider: "claude", messages: asked }, { plan: true })).toBe(
+    "A plan needs a turn of its own",
+  );
+  expect(steerBlock({ provider: "claude", messages: planning }, {})).toBe("The running turn only plans");
 });
 
 test("a completed turn starts the first follow-up unless the queue is paused", () => {

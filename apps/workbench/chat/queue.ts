@@ -27,6 +27,22 @@ export function editQueued(thread: Queued, id: string, text: string): Partial<Th
   return { queue: (thread.queue ?? []).map((item) => (item.id === id ? { ...item, text } : item)) };
 }
 
+/**
+ * Why a follow-up cannot join the turn this thread is running. Nothing when it can.
+ * `codex exec` reads one prompt and nothing after it. Its app server can steer a turn, but
+ * turns do not run on it.
+ */
+export function steerBlock(
+  thread: Pick<Thread, "provider" | "messages">,
+  followUp: Pick<FollowUp, "plan">,
+) {
+  if (thread.provider === "codex") return "Codex reads no messages while it works";
+  // A turn keeps the mode it started in, and a plan only reads.
+  const running = thread.messages.findLast((message) => message.role === "user");
+  if (!running?.plan !== !followUp.plan)
+    return followUp.plan ? "A plan needs a turn of its own" : "The running turn only plans";
+}
+
 /** The follow-up that starts when a turn of this thread has completed. */
 export function nextQueued(thread: Queued) {
   return thread.queueHeld ? undefined : thread.queue?.[0];

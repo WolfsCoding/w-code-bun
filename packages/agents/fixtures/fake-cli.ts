@@ -58,6 +58,57 @@ if (mode === "messages") {
   process.exit(0);
 }
 
+if (mode === "steer" || mode === "steer-late") {
+  // Like Claude with stream-json input: a message that arrives while a turn runs joins it,
+  // and one that arrives after its last reply gets a turn and a result of its own.
+  const read = async () => {
+    const line = await lines.next();
+    if (line.done) throw Error("Input closed while a message was expected");
+    const message = JSON.parse(line.value);
+    if (message.type !== "user" || message.priority !== "next") throw Error("Not a steer");
+    return message.message.content.at(-1).text as string;
+  };
+  const say = (text: string) => {
+    out({
+      type: "stream_event",
+      event: { type: "content_block_delta", delta: { type: "text_delta", text } },
+    });
+    out({ type: "assistant", message: { content: [{ type: "text", text }] } });
+  };
+  const result = (input_tokens: number, output_tokens: number, queued_turn_count: number) =>
+    out({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      usage: { input_tokens, output_tokens },
+      queued_turn_count,
+    });
+  if (!interactive) throw Error("A steer needs stream-json input");
+  out({ type: "system", subtype: "init", session_id: "sess-steer" });
+  if (mode === "steer") {
+    const input = { file_path: "src/search.ts" };
+    out({
+      type: "assistant",
+      message: { content: [{ type: "tool_use", id: "read", name: "Read", input }] },
+    });
+    const steer = await read();
+    out({
+      type: "user",
+      message: { content: [{ type: "tool_result", tool_use_id: "read", content: "Read" }] },
+    });
+    say("Steered: " + steer);
+    result(10, 5, 0);
+  } else {
+    say("Answer to " + prompt);
+    const late = await read();
+    result(10, 5, 1);
+    out({ type: "system", subtype: "init", session_id: "sess-steer" });
+    say("Answer to " + late + " and " + (await read()));
+    result(20, 7, 0);
+  }
+  process.exit(0);
+}
+
 if (mode === "requests" || mode === "command") {
   const command = mode === "command";
   const name = command ? "Bash" : "Edit";

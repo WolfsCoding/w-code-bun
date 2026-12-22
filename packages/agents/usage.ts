@@ -25,6 +25,15 @@ function usage(input: number, output: number, parts: Omit<TokenUsage, "input" | 
   return result;
 }
 
+export function addUsage(a: TokenUsage, b: TokenUsage) {
+  return usage(a.input + b.input, a.output + b.output, {
+    cachedInput: (a.cachedInput ?? 0) + (b.cachedInput ?? 0),
+    cacheWrite: (a.cacheWrite ?? 0) + (b.cacheWrite ?? 0),
+    reasoning: (a.reasoning ?? 0) + (b.reasoning ?? 0),
+    model: b.model ?? a.model,
+  });
+}
+
 // Codex counts cached tokens inside input_tokens and reasoning inside output_tokens.
 export function codexUsage(raw: Counts): TokenUsage | undefined {
   if (typeof raw?.input_tokens !== "number" || typeof raw.output_tokens !== "number") return;

@@ -7,9 +7,9 @@ import {
   type AgentReply,
   type ControlRequest,
 } from "./requests";
-import { prepareInput } from "./media";
+import { claudeMessage, prepareInput } from "./media";
 import type { Access, RunAccess } from "./access";
-import { claudeUsage, codexUsage, type TokenUsage } from "./usage";
+import { addUsage, claudeUsage, codexUsage, type TokenUsage } from "./usage";
 export type { AgentRequest, AgentReply, ToolStep, Access, RunAccess, TokenUsage };
 export type Provider = "codex" | "claude";
 export type AgentEvent =
@@ -30,8 +30,15 @@ export type RunInput = {
   signal: AbortSignal;
   images?: string[];
   ask?: (request: AgentRequest) => Promise<AgentReply>;
+  /**
+   * Called with a way to send the running turn a further message, and with nothing once the
+   * turn takes none. Only Claude with `ask` offers one: `codex exec` reads a single prompt.
+   */
+  steering?: (steer?: Steer) => void;
   access: RunAccess;
 };
+/** False when the turn no longer reads messages. */
+export type Steer = (prompt: string, images?: string[]) => boolean;
 type Emit = (event: AgentEvent) => void;
 
 const SAFE_TOKEN = /^[\w][\w.:@/\[\]-]*$/;
@@ -122,6 +129,7 @@ type StreamState = {
   tools: Map<string, ToolStep>;
   partial?: boolean;
   model?: string;
+  usage?: TokenUsage;
 };
 type Parser = (line: unknown, emit: Emit, state: StreamState) => void;
 
@@ -245,7 +253,12 @@ const parseClaude: Parser = (raw, emit, state) => {
     }
   } else if (event.type === "result") {
     const usage = claudeUsage(event.usage, state.model);
-    if (usage) emit({ type: "usage", value: usage });
+    // Claude can answer a message sent into the turn in a further turn of its own. Each
+    // result counts its own turn, so the run reports their sum.
+    if (usage) {
+      state.usage = state.usage ? addUsage(state.usage, usage) : usage;
+      emit({ type: "usage", value: state.usage });
+    }
     if (event.is_error || event.subtype !== "success")
       state.error = event.result || `Claude ${event.subtype ?? "error"}`;
     else {
@@ -295,10 +308,20 @@ export async function runAgentWith(input: RunInput, emit: Emit, executable: stri
     const parse = input.provider === "codex" ? parseCodex : parseClaude;
     const state: StreamState = { tools: new Map() };
     const interactive = input.provider === "claude" && !!input.ask;
+    // Whether Claude still reads messages, and whether it has one left to answer.
+    let reading = interactive;
+    let owed = false;
     try {
       child.stdin.write(prompt);
       if (interactive) await child.stdin.flush();
       else await child.stdin.end();
+      if (interactive)
+        input.steering?.((text, images) => {
+          if (!reading || child.exitCode !== null || input.signal.aborted) return false;
+          child.stdin.write(claudeMessage(text, images, "next"));
+          void child.stdin.flush();
+          return true;
+        });
       const decoder = new TextDecoder();
       let buffer = "";
       let completed = false;
@@ -311,7 +334,12 @@ export async function runAgentWith(input: RunInput, emit: Emit, executable: stri
           return; // CLIs print occasional non-JSON noise on stdout.
         }
         if (!parsed || typeof parsed !== "object") return;
-        const frame = parsed as ControlRequest & { type?: string };
+        const frame = parsed as ControlRequest & {
+          type?: string;
+          subtype?: string;
+          is_error?: boolean;
+          queued_turn_count?: unknown;
+        };
         if (interactive && frame.type === "control_request") {
           void permission(frame, input)
             .then(async (response) => {
@@ -330,11 +358,27 @@ export async function runAgentWith(input: RunInput, emit: Emit, executable: stri
             });
           return;
         }
-        if (interactive && frame.type === "result") void child.stdin.end();
+        if (interactive && frame.type === "result") {
+          // Claude counts the messages it took in too late for this turn. Each gets a turn
+          // and a result of its own, so only the last result ends the run.
+          owed =
+            !frame.is_error &&
+            frame.subtype === "success" &&
+            typeof frame.queued_turn_count === "number" &&
+            frame.queued_turn_count > 0;
+          if (!owed) {
+            reading = false;
+            input.steering?.();
+            void child.stdin.end();
+          }
+        }
         parse(
           parsed,
           (event) => {
-            if (event.type === "status" && event.value === "done") completed = true;
+            if (event.type === "status" && event.value === "done") {
+              if (owed) return;
+              completed = true;
+            }
             if (event.type === "text") state.text = true;
             emit(event);
           },
@@ -359,6 +403,8 @@ export async function runAgentWith(input: RunInput, emit: Emit, executable: stri
       }
       if (!completed) throw Error("Agent exited without a completion event. Check CLI compatibility.");
     } finally {
+      reading = false;
+      input.steering?.();
       input.signal.removeEventListener("abort", onAbort);
       if (child.exitCode === null) child.kill();
     }

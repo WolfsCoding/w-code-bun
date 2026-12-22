@@ -268,7 +268,7 @@ export function Chat(props: ChatProps) {
     send();
   }
   function startQueued(item?: string) {
-    if (pending || busy) return;
+    if (pending) return;
     close();
     warn("");
     props.sendQueued(item);

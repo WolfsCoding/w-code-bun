@@ -26,6 +26,7 @@ import type {
   Job,
   Methods,
   Project,
+  SteerMessage,
   Thread,
   WireEvent,
   WorkspaceMethods,
@@ -237,7 +238,13 @@ export function startHost(options: HostOptions) {
 
   const replies = new Map<string, ReturnType<typeof createReplies>>();
   const writers = new Set<(event: WireEvent) => void>();
-  const jobs = new Map<string, { stop: AbortController; root: string }>();
+  type Running = {
+    stop: AbortController;
+    root: string;
+    /** Present while the provider reads further messages for this turn. */
+    steer?: (message: SteerMessage) => boolean;
+  };
+  const jobs = new Map<string, Running>();
   let releaseAwake: (() => void) | undefined;
   function syncAwake() {
     const wanted = !stopping && jobs.size > 0 && resolvePreferences(preferences.read()).keepAwake;
@@ -556,6 +563,16 @@ export function startHost(options: HostOptions) {
     async respond(id, requestId, reply) {
       return replies.get(id)?.respond(requestId, reply) ?? false;
     },
+    async steer(id, message) {
+      if (
+        typeof message?.text !== "string" ||
+        !message.text.trim() ||
+        typeof message.prompt !== "string" ||
+        !message.prompt.trim()
+      )
+        throw Error("Invalid message");
+      return jobs.get(id)?.steer?.(message) ?? false;
+    },
     async cancel(id) {
       const job = jobs.get(id);
       job?.stop.abort();
@@ -585,7 +602,8 @@ export function startHost(options: HostOptions) {
     if (jobs.has(id)) throw Error("This thread is already working");
     const turn = at.journal.start(body);
     const job = new AbortController();
-    jobs.set(id, { stop: job, root });
+    const running: Running = { stop: job, root };
+    jobs.set(id, running);
     syncAwake();
     let closed = false;
     let finish: (event: WireEvent) => void;
@@ -700,6 +718,15 @@ export function startHost(options: HostOptions) {
                 sessionId,
                 resumeSessionAt: body.resumeSessionAt,
                 signal: job.signal,
+                steering(steer) {
+                  running.steer =
+                    steer &&
+                    (({ text, prompt, images }) => {
+                      if (!steer(prompt, images)) return false;
+                      emit({ type: "steer", value: text });
+                      return true;
+                    });
+                },
               },
               emit,
             );

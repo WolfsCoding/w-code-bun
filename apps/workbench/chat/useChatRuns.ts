@@ -8,29 +8,36 @@ import type {
   ActiveTurn,
   ProviderStatus,
 } from "../../../packages/protocol";
-import { appendReplyText } from "../../../packages/protocol/transcript";
+import { appendReplyText, appendSteer } from "../../../packages/protocol/transcript";
 import { call, run } from "../api";
 import { promptFor, titleSeed, createThread } from "../state";
 import { completedText } from "./work";
-import { enqueue, nextQueued } from "./queue";
+import { enqueue, nextQueued, removeQueued } from "./queue";
 
 type Patch = (changes: Partial<Thread> | ((t: Thread) => Partial<Thread>), id?: string) => void;
-/** What the composer asks for. A plain send while a turn runs joins the queue. */
-export type SendMode = "send" | "compare";
+/**
+ * What the composer asks for. While a turn runs, a plain send joins the queue and a steer
+ * goes into that turn.
+ */
+export type SendMode = "send" | "compare" | "steer";
 
-export function composePrompt(thread: Thread, draft: FollowUp) {
+/** The message as the provider reads it: the text and the attached files. */
+function draftPrompt(draft: FollowUp, plan = draft.plan) {
   const files = (draft.attachments ?? [])
     .filter((file) => file.text !== undefined)
     .map((file) => "Attached file " + JSON.stringify(file.name) + ":\n" + file.text);
-  const prompt = [
-    draft.plan ? "Plan only. Do not edit files. Propose steps and verification." : "",
+  return [
+    plan ? "Plan only. Do not edit files. Propose steps and verification." : "",
     draft.text,
     ...files,
   ]
     .filter(Boolean)
     .join("\n\n");
-  return promptFor(thread, prompt);
 }
+export function composePrompt(thread: Thread, draft: FollowUp) {
+  return promptFor(thread, draftPrompt(draft));
+}
+const images = (draft: FollowUp) => draft.attachments?.flatMap((a) => (a.image ? [a.image] : []));
 
 export function useChatRuns(
   state: State,
@@ -143,7 +150,7 @@ export function useChatRuns(
           prompt: composePrompt({ ...thread, sessionId }, draft),
           userText: draft.text,
           prepareWorkspace: !thread.messages.length && !sessionId,
-          images: draft.attachments?.flatMap((a) => (a.image ? [a.image] : [])),
+          images: images(draft),
         },
         (event) => {
           if (event.type === "status") {
@@ -162,6 +169,7 @@ export function useChatRuns(
             working("Streaming…");
             reply((m) => ({ ...m, ...appendReplyText(m, event) }));
           }
+          if (event.type === "steer") reply((m) => ({ ...m, ...appendSteer(m, event.value) }));
           if (event.type === "usage") reply((m) => ({ ...m, usage: event.value }));
           if (event.type === "tool") {
             working("Working…");
@@ -269,6 +277,11 @@ export function useChatRuns(
       plan: t.plan,
     };
     if (!draft.text.trim() || t.settled) return;
+    if (how === "steer" && active.current.has(t.id)) {
+      patch({ draft: "", attachments: [] }, t.id);
+      void steer(t.id, draft);
+      return;
+    }
     if (active.current.has(t.id) || t.queue?.length) {
       if (!compare) patch((prev) => ({ ...enqueue(prev, draft), draft: "", attachments: [] }), t.id);
       return;
@@ -285,10 +298,35 @@ export function useChatRuns(
     void launch(t, draft, false, undefined, true);
     void launch(other, draft, false, undefined, true);
   }
-  /** Starts a queued follow-up without waiting for a turn to complete: the first one, or `item`. */
+  // The journal records the message when the provider was sent it, and the stream shows it there.
+  async function steer(id: string, draft: FollowUp) {
+    let sent = false;
+    try {
+      sent = await call("steer", id, {
+        text: draft.text,
+        // The running turn already has its mode and the conversation.
+        prompt: draftPrompt(draft, false),
+        images: images(draft),
+      });
+    } catch (error) {
+      report(error);
+    }
+    // The turn ended first, so nothing was sent. The message is next in line instead.
+    if (!sent) patch((prev) => enqueue(prev, draft, true), id);
+  }
+  /**
+   * Sends a queued follow-up without waiting for a turn to complete: the first one, or `item`.
+   * It goes into the running turn, or starts one.
+   */
   function sendQueued(t: Thread, item?: string) {
     const draft = item ? t.queue?.find((queued) => queued.id === item) : t.queue?.[0];
-    if (draft?.text.trim() && !t.settled && !active.current.has(t.id)) void launch(t, draft, true);
+    if (!draft?.text.trim() || t.settled) return;
+    if (!active.current.has(t.id)) {
+      void launch(t, draft, true);
+      return;
+    }
+    patch((prev) => removeQueued(prev, draft.id), t.id);
+    void steer(t.id, draft);
   }
   async function respond(id: string, requestId: string, answer: AgentReply) {
     try {

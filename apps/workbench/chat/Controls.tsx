@@ -2,7 +2,7 @@ import { call } from "../api";
 import type { Model } from "../../../packages/agents/catalog";
 import { useState, useRef, useLayoutEffect, useEffect, useId } from "react";
 import { Check, Search, X, ArrowUp, ArrowDown, Pencil, Play, SendHorizontal } from "lucide-react";
-import { editQueued, moveQueued, queueNotice, removeQueued } from "./queue";
+import { editQueued, moveQueued, queueNotice, removeQueued, steerBlock } from "./queue";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
 import type { Info, Thread, Provider } from "../../../packages/protocol";
 import { permissionOptions } from "./permissions";
@@ -327,7 +327,10 @@ export function Queue({
   disabled,
 }: Omit<Control, "close"> & {
   busy: boolean;
-  /** Sends one follow-up, or the first, without waiting for a turn to complete. */
+  /**
+   * Sends one follow-up, or the first, without waiting for a turn to complete: into the
+   * running turn, or as a new one.
+   */
   sendNow: (item?: string) => void;
   disabled: boolean;
 }) {
@@ -389,10 +392,10 @@ export function Queue({
                   <ArrowDown />
                 </button>
               )}
-              {!busy && (
+              {!(busy && steerBlock(t, item)) && (
                 <button
                   data-tip
-                  aria-label="Send now"
+                  aria-label={busy ? "Send into the current turn" : "Send now"}
                   disabled={disabled}
                   onClick={() => sendNow(item.id)}
                 >

@@ -6,7 +6,7 @@ import { resolve } from "node:path";
 import { fixture } from "../../scripts/fixture";
 import { startHost, assetPath } from "./index";
 import { parseExtension } from "../extensions";
-import type { Info } from "../protocol";
+import type { Info, WireEvent } from "../protocol";
 import { appendReplyText, type ReplyText } from "../protocol/transcript";
 
 let project: Awaited<ReturnType<typeof fixture>>;
@@ -236,6 +236,97 @@ test("provider JSONL, live text, follow and reopened journals agree on the final
       workMessages: [prior],
     });
   }
+});
+// Reads a turn's stream up to the first event that matches.
+function events(response: Response) {
+  const lines = response.body!.pipeThrough(new TextDecoderStream()).getReader();
+  const seen: WireEvent[] = [];
+  let buffer = "";
+  async function until(matches: (event: WireEvent) => boolean) {
+    for (;;) {
+      const newline = buffer.indexOf("\n");
+      if (newline < 0) {
+        const { value, done } = await lines.read();
+        if (done) throw Error("The stream ended first");
+        buffer += value;
+        continue;
+      }
+      const event: WireEvent = JSON.parse(buffer.slice(0, newline));
+      buffer = buffer.slice(newline + 1);
+      seen.push(event);
+      if (matches(event)) return event;
+    }
+  }
+  return { seen, until };
+}
+test("a steer reaches the running Claude turn, is journaled where it was sent and adds no usage row", async () => {
+  await host.close();
+  const fake = resolve(import.meta.dir, "../agents/fixtures/fake-cli.ts");
+  host = startHost({
+    ...project,
+    assets,
+    run: (input, emit) =>
+      agents.runAgentWith(input, emit, [
+        process.execPath,
+        fake,
+        input.provider,
+        input.provider === "claude" ? "steer-late" : "hang",
+      ]),
+  });
+  const key = { workspace: root, id: "steered", turnId: "turn-1" };
+  const first = { text: "Use tabs", prompt: 'Use tabs\n\nAttached file "notes.md":\nfour wide' };
+  const second = { text: "Then lint", prompt: "Then lint" };
+  expect(await (await api("steer", ["steered", first])).json()).toBeFalse();
+  expect((await api("steer", ["steered", { text: " ", prompt: "x" }])).status).toBe(400);
+  const turn = events(
+    await api("run", { ...key, provider: "claude", access: "read-only", prompt: "hi", userText: "hi" }),
+  );
+  await turn.until((event) => event.type === "text");
+  expect(await (await api("steer", ["steered", first])).json()).toBeTrue();
+  // Claude answers it in a further turn. The run stays open and takes another message.
+  await turn.until((event) => event.type === "usage");
+  expect(await (await api("steer", ["steered", second])).json()).toBeTrue();
+  await turn.until((event) => event.type === "end");
+  expect(await (await api("steer", ["steered", second])).json()).toBeFalse();
+  const kinds = turn.seen.flatMap((event) =>
+    event.type === "text" || event.type === "steer" || event.type === "usage" ? [event] : [],
+  );
+  // The provider read the attached file. The journal keeps the typed text only.
+  expect(kinds).toEqual([
+    { type: "text", value: "Answer to hi", startsMessage: true },
+    { type: "steer", value: "Use tabs" },
+    { type: "usage", value: { input: 10, output: 5 } },
+    { type: "steer", value: "Then lint" },
+    { type: "text", value: "\n\nAnswer to " + first.prompt + " and Then lint", startsMessage: true },
+    { type: "usage", value: { input: 30, output: 12 } },
+  ]);
+  const replay = (await (await api("follow", key)).text()).trim().split("\n");
+  expect(replay.map((line) => JSON.parse(line))).toEqual(turn.seen);
+  expect(await (await api("usage")).json()).toEqual([
+    expect.objectContaining({ thread: "steered", turn: "turn-1", input: 30, output: 12 }),
+  ]);
+
+  const codex = events(
+    await api("run", { ...key, id: "codex", provider: "codex", access: "read-only", prompt: "hi" }),
+  );
+  await codex.until((event) => event.type === "session");
+  expect(await (await api("steer", ["codex", first])).json()).toBeFalse();
+  expect(await (await api("cancel", ["codex"])).json()).toBeTrue();
+  await codex.until((event) => event.type === "error");
+
+  await host.close();
+  host = startHost({ ...project, assets });
+  const info: Info = await (await api("init")).json();
+  expect(info.state.threads.find((thread) => thread.id === "steered")!.messages.at(-1)).toMatchObject({
+    role: "assistant",
+    text: "Answer to " + first.prompt + " and Then lint",
+    usage: { input: 30, output: 12 },
+    workMessages: [
+      { stepIndex: 0, text: "Answer to hi" },
+      { stepIndex: 0, text: "Use tabs", steer: true },
+      { stepIndex: 0, text: "Then lint", steer: true },
+    ],
+  });
 });
 test("initialization suspended across shutdown stops before reading the closed database", async () => {
   const started = Promise.withResolvers<void>();

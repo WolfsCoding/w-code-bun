@@ -54,6 +54,20 @@ export function appendReplyText(
   return { text, answerStepIndex, workMessages, answerWorkIndex };
 }
 
+// A reply that was still arriving stays whole, ahead of the steer sent while it streamed.
+export function appendSteer(
+  message: ReplyText & Pick<Message, "steps">,
+  text: string,
+  stepCount = message.steps?.length ?? 0,
+): ReplyText {
+  const { answerStepIndex } = message;
+  const workMessages = message.workMessages?.slice() ?? [];
+  const answerWorkIndex =
+    answerStepIndex === undefined ? undefined : (message.answerWorkIndex ?? workMessages.length);
+  workMessages.push({ stepIndex: stepCount, text, steer: true });
+  return { text: message.text, answerStepIndex, workMessages, answerWorkIndex };
+}
+
 export function completedText({ text, steps, workMessages }: Message) {
   return (
     text ||

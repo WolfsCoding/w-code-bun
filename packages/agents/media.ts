@@ -3,8 +3,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { RunInput } from "./index";
 
-export async function prepareInput(input: RunInput, binary: string, args: string[]) {
-  const images = input.images ?? [];
+function checkImages(images: string[]) {
   if (
     !Array.isArray(images) ||
     images.length > 4 ||
@@ -16,14 +15,29 @@ export async function prepareInput(input: RunInput, binary: string, args: string
     )
   )
     throw Error("Invalid image attachment");
+}
+
+/**
+ * One line of Claude's stream-json input. "next" has a running turn take the message in
+ * between two steps instead of after its end.
+ */
+export function claudeMessage(prompt: string, images: string[] = [], priority?: "next") {
+  checkImages(images);
+  const content: unknown[] = images.map((url) => ({
+    type: "image",
+    source: { type: "base64", media_type: url.slice(5, url.indexOf(";")), data: url.split(",")[1] },
+  }));
+  content.push({ type: "text", text: prompt });
+  const message = { type: "user", message: { role: "user", content } };
+  return JSON.stringify(priority ? { ...message, priority } : message) + "\n";
+}
+
+export async function prepareInput(input: RunInput, binary: string, args: string[]) {
+  const images = input.images ?? [];
+  checkImages(images);
   if (input.provider === "claude" && (input.ask || images.length)) {
-    const content: unknown[] = images.map((url) => ({
-      type: "image",
-      source: { type: "base64", media_type: url.slice(5, url.indexOf(";")), data: url.split(",")[1] },
-    }));
-    content.push({ type: "text", text: input.prompt });
     args.push("--input-format", "stream-json");
-    return { prompt: JSON.stringify({ type: "user", message: { role: "user", content } }) + "\n" };
+    return { prompt: claudeMessage(input.prompt, images) };
   }
   if (!images.length) return { prompt: input.prompt };
   if (/\.(cmd|bat)$/i.test(binary)) throw Error("Images require a native Codex executable.");
