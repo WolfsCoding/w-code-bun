@@ -340,7 +340,7 @@ export function LocalPages(props: Props) {
           )}
         </Group>
       )}
-      {page === "Source control & issues" && <SourceControl />}
+      {page === "Source control & issues" && scope === "device" && <SourceControl />}
       {page === "Environments" && (
         <Group title="Environments">
           <Row

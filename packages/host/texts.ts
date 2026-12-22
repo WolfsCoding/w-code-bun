@@ -1,6 +1,6 @@
 import type { TokenUsage } from "../agents";
-import { TextError, textModels, type generateText } from "../agents/textGeneration";
-import type { Preferences } from "../preferences";
+import { TextError, type generateText } from "../agents/textGeneration";
+import { textModels, type Preferences } from "../preferences";
 import type { Provider } from "../protocol";
 
 export type TextKind = "title" | "commit";

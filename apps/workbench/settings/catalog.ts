@@ -54,7 +54,13 @@ export const groups: { label: string; hidden?: true; pages: Page[] }[] = [
   { label: "Connections", pages: ["Environments"] },
   { label: "More", hidden: true, pages: ["Maintenance", "Labs", "About", "Archive"] },
 ];
-export const scoped = new Set<Page>(["Providers", "Threads", "Worktrees", "Keybindings"]);
+export const scoped = new Set<Page>([
+  "Providers",
+  "Threads",
+  "Source control & issues",
+  "Worktrees",
+  "Keybindings",
+]);
 
 /** What decides whether a row applies: the app it runs in and the settings being edited. */
 export type Context = { desktop: boolean; mac: boolean; scope: Scope; preferences: Preferences };
@@ -67,6 +73,7 @@ type Base = {
 type Of<T> = { [K in keyof Preferences]: Preferences[K] extends T ? K : never }[keyof Preferences];
 export type FontKey = "interfaceFont" | "promptFont" | "codeFont" | "terminalFont";
 export type TextKey = "addProjectFolder" | "worktreeFolder" | "branchPrefix";
+export type ProseKey = "titleInstructions" | "commitInstructions";
 export type Field = Base &
   (
     | { kind: "switch"; id: Of<boolean> }
@@ -78,6 +85,8 @@ export type Field = Base &
     | { kind: "entries"; id: "hiddenNavigationEntries" }
     | { kind: "snooze"; id: "snoozePresets" }
     | { kind: "model"; id: "defaultProvider" }
+    | { kind: "textModel"; id: "textProvider" }
+    | { kind: "prose"; id: ProseKey; placeholder: string }
   );
 export type Section = {
   title: string;
@@ -605,6 +614,60 @@ export const pages: Partial<Record<Page, Section[]>> = {
             paragraph: "Show finished paragraphs",
             turn: "Wait for the full response",
           },
+        },
+        {
+          kind: "textModel",
+          id: "textProvider",
+          title: "Text generation model",
+          description:
+            "Writes thread titles and commit messages, in one short call on your own account each time. Codex also sends your global AGENTS.md and keeps a few inert tools.",
+          terms: "provider codex claude small fast title commit message",
+        },
+        {
+          kind: "switch",
+          id: "generateTitles",
+          title: "Generate thread titles",
+          description:
+            "Write a title from the first message of a new thread. When off, the start of the message is the title.",
+        },
+      ],
+      advanced: [
+        {
+          kind: "prose",
+          id: "titleInstructions",
+          title: "Thread title instructions",
+          description: "Added to the prompt for new and regenerated thread titles.",
+          terms: "prompt custom",
+          placeholder: "Keep titles to a few words. Lead with the main subject.",
+        },
+      ],
+    },
+  ],
+  "Source control & issues": [
+    {
+      title: "Commits",
+      fields: [
+        {
+          kind: "choice",
+          id: "commitStyle",
+          title: "Commit message style",
+          description:
+            "How generated commit messages are written. Repository conventions sends the subjects of your latest 20 commits as examples.",
+          terms: "generate writing",
+          options: {
+            repository: "Repository conventions",
+            conventional: "Conventional Commits",
+            custom: "Custom instructions",
+          },
+        },
+        {
+          kind: "prose",
+          id: "commitInstructions",
+          title: "Commit message instructions",
+          description: "Added to the prompt for generated commit messages.",
+          terms: "prompt custom",
+          placeholder: "Start with the area that changed. Explain why in the body.",
+          when: ({ preferences }) => preferences.commitStyle === "custom",
         },
       ],
     },

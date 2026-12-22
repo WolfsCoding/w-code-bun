@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+import { textModels } from "../preferences";
 import type { Provider, TokenUsage } from "./index";
 import {
   failure,
@@ -7,7 +8,6 @@ import {
   readAnswer,
   readFields,
   textArgs,
-  textModels,
   type TextRequest,
 } from "./textGeneration";
 

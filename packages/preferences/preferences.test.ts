@@ -132,6 +132,9 @@ test("the host refuses values no control can produce", () => {
     { hiddenNavigationEntries: ["settings"] },
     { snoozePresets: [{ kind: "never" }] },
     { unknownSetting: true },
+    { textProvider: "gemini" },
+    { claudeTextModel: "--resume" },
+    { commitInstructions: "x".repeat(4001) },
   ];
   for (const patch of wrong)
     expect(() => prefs.update("device", patch), JSON.stringify(patch)).toThrow();
@@ -143,4 +146,10 @@ test("the host refuses values no control can produce", () => {
     autoSettleInactive: true,
     timeFormat: "24-hour",
   });
+  prefs.update("project", { generateTitles: false, commitInstructions: "One\n\ttwo" }, "A");
+  expect(resolvePreferences(prefs.read("A"))).toMatchObject({
+    generateTitles: false,
+    commitInstructions: "One\n\ttwo",
+  });
+  expect(resolvePreferences(prefs.read("B")).generateTitles).toBeTrue();
 });

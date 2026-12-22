@@ -233,6 +233,11 @@ export const projectKeys = new Set<keyof Preferences>([
   "branchPrefix",
   "bindings",
 ]);
+/** Small, fast models for titles and commit messages, as T3 Code picks them. */
+export const textModels: Record<Thread["provider"], string> = {
+  codex: "gpt-6-luna",
+  claude: "claude-haiku-5-5",
+};
 export const modelPattern = /^[\w][\w.:@/\[\]-]{0,199}$/;
 /** Font names reach a style property, so quotes and separators never belong in one. */
 export const fontPattern = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u;
