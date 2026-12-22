@@ -54,7 +54,7 @@ async function click(callback: NonNullable<ReturnType<typeof browserCallback>>, 
 try {
   // A free scheme registers, and stays registered after a sign-in.
   const forwarder = await forwarderFor(free);
-  const command = `"${process.execPath}" "${forwarder}" "${waiting}" "%1"`;
+  const command = `"${process.execPath}" "--cwd=${dir}" "${forwarder}" "${waiting}" "%1"`;
   assert.equal(registered(free), "");
   const callback = browserCallback(forwarder, waiting, free)!;
   assert.equal(callback.available(), true);
@@ -109,7 +109,9 @@ try {
   const taken = await forwarderFor(owned);
   const takeover = browserCallback(taken, waiting, owned)!;
   assert.equal(takeover.available(), true);
-  assert.ok(registered(owned).includes(`"${process.execPath}" "${taken}" "${waiting}" "%1"`));
+  assert.ok(
+    registered(owned).includes(`"${process.execPath}" "--cwd=${dir}" "${taken}" "${waiting}" "%1"`),
+  );
   assert.doesNotMatch(registered(owned), /Other App|other\.exe|DefaultIcon/);
   const releaseTaken = takeover.listen(server.port!)!;
   const second = owned + "://w-code.wc-threads/clerk-callback?__clerk_oauth_attempt=2";
