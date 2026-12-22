@@ -14,6 +14,8 @@ export type WebLanguage = "html" | "css" | "json" | "jsonc";
 export type Request = Call & {
   id: number;
   language: WebLanguage;
+  /** The file's name, which picks the schema of a JSON file. */
+  name: string;
   text: string;
   format: FormatOptions;
 };

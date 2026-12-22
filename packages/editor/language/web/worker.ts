@@ -18,6 +18,8 @@ import {
 import { getLanguageService as getJSONLanguageService } from "vscode-json-languageservice";
 import type { Completion, CompletionDetail, CompletionKind, FormatOptions } from "../protocol";
 import type { Reply, Request, WebLanguage } from "./messages";
+import packageSchema from "./schemas/package-schema.json";
+import tsconfigSchema from "./schemas/tsconfig-schema.json";
 
 // As Markdown the documentation comes with escapes, entities and inline images.
 const formats: MarkupKind[] = ["plaintext"];
@@ -29,8 +31,32 @@ const clientCapabilities = {
 };
 const css = getCSSLanguageService({ clientCapabilities });
 const html = getHTMLLanguageService({ clientCapabilities });
-// Without a way to fetch them the service knows no schemas, and checks syntax only.
-const json = getJSONLanguageService({ clientCapabilities });
+const packed: Partial<Record<string, object>> = {
+  package: packageSchema,
+  tsconfig: tsconfigSchema,
+  // TypeScript reads both files the same way.
+  jsconfig: tsconfigSchema,
+};
+const json = getJSONLanguageService({
+  clientCapabilities,
+  // Nothing is fetched. A schema that is not packed, named by a file or by another schema, allows
+  // anything.
+  schemaRequestService: async (uri) => {
+    const name = /^https?:\/\/(?:json|www)\.schemastore\.org\/(package|[jt]sconfig)(?:\.json)?$/.exec(
+      uri,
+    )?.[1];
+    return JSON.stringify((name && packed[name]) || {});
+  },
+});
+json.configure({
+  schemas: [
+    { uri: "https://www.schemastore.org/package.json", fileMatch: ["package.json"] },
+    {
+      uri: "https://www.schemastore.org/tsconfig.json",
+      fileMatch: ["tsconfig.json", "tsconfig.*.json", "jsconfig.json", "jsconfig.*.json"],
+    },
+  ],
+});
 
 type Maybe<T> = T | null | PromiseLike<T | null>;
 type Mode = {
@@ -69,7 +95,18 @@ const data = (comments: "ignore" | "error"): Mode => ({
   check: (doc) =>
     json.doValidation(doc, json.parseJSONDocument(doc), { comments, trailingCommas: comments }),
   complete: (doc, at) => json.doComplete(doc, at, json.parseJSONDocument(doc)),
-  hover: (doc, at) => json.doHover(doc, at, json.parseJSONDocument(doc)),
+  hover: async (doc, at) => {
+    const hover = await json.doHover(doc, at, json.parseJSONDocument(doc));
+    // The service escapes a schema's plain descriptions as Markdown.
+    return (
+      hover && {
+        ...hover,
+        contents: words(hover.contents)
+          .replace(/\\(\n|[^\w\s])/g, "$1")
+          .replaceAll("&nbsp;", " "),
+      }
+    );
+  },
   format: (doc, options) => json.format(doc, undefined, options),
 });
 const modes: Record<WebLanguage, Mode> = {
@@ -165,7 +202,7 @@ export async function answer(request: Request) {
       text = sheet.text;
     }
   }
-  const doc = TextDocument.create("file:///document", mode.name, 0, text);
+  const doc = TextDocument.create("file:///" + encodeURIComponent(request.name), mode.name, 0, text);
   const range = ({ start, end }: Range) => ({ start: doc.offsetAt(start), end: doc.offsetAt(end) });
   const at = "position" in request ? doc.positionAt(request.position) : undefined;
   const options = ({ tabSize, spaces }: FormatOptions) => ({ tabSize, insertSpaces: spaces });
@@ -210,7 +247,11 @@ export async function answer(request: Request) {
                 caret: snippet ? snippet.caret : undefined,
                 range: edit && range("range" in edit ? edit.range : edit.replace),
                 deprecated: item.tags?.includes(1) || undefined,
-                retrigger: item.command?.command === "editor.action.triggerSuggest" || undefined,
+                retrigger:
+                  item.command?.command === "editor.action.triggerSuggest" ||
+                  // A JSON key whose value is left open.
+                  (snippet && snippet.text.slice(0, snippet.caret).endsWith('": ')) ||
+                  undefined,
                 data: documentation ? ({ documentation } satisfies CompletionDetail) : undefined,
               },
             ];

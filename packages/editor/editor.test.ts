@@ -881,6 +881,21 @@ test("CSS, HTML and JSON get problems, suggestions, tag closing and formatting f
   await press("Shift+Alt+f");
   await page.waitForFunction(() => document.querySelector("textarea")!.value.includes('"name": "w"'));
   expect(await content()).toMatch(/^\{\n +"name": "w",\n +"tags": \[\n/);
+
+  await page.click("#package");
+  await warning.waitFor();
+  expect(await warning.innerText()).toBe('"yes"');
+  await press("Control+Home");
+  await press("End");
+  await press("Enter");
+  await type('"type');
+  await list.getByRole("option", { name: "type", exact: true }).waitFor();
+  expect(await page.locator(".we-info").innerText()).toContain("ES modules");
+  await press("Tab");
+  await list.getByRole("option", { name: '"module"', exact: true }).waitFor();
+  await press("ArrowDown");
+  await press("Tab");
+  expect(await content()).toStartWith('{\n  "type": "module",\n  "name": "w"');
   expect(page.workers()).toHaveLength(1);
 });
 

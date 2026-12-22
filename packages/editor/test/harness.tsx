@@ -23,6 +23,7 @@ const initial: Record<string, string> = {
   "/src/site.html": "<main>\n  <p>Hello</p>\n</main>\n",
   "/src/style.css": "a {\n  colr: red;\n}\n",
   "/src/data.json": '{"name":"w","tags":[1,2],}',
+  "/src/package.json": '{\n  "name": "w",\n  "private": "yes"\n}\n',
   "/src/check.js": "// @ts-check\nconst sample = { total: 14 };\nsample.total.toUpperCase();\n",
   "/src/long.ts": Array.from(
     { length: 500 },

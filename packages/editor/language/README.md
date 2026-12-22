@@ -14,7 +14,9 @@ Call `projectFilesChanged()` after anything writes files outside the editor. The
 
 ## HTML, CSS and JSON
 
-`web/` packs Microsoft's `vscode-html-languageservice`, `vscode-css-languageservice` and `vscode-json-languageservice`. Each request carries the whole text, so this worker keeps no state. Style sheets inside a page get the CSS service. Scripts inside a page are colored only. JSON is checked for syntax and duplicate keys, and `.jsonc`, `tsconfig.json` and `jsconfig.json` may hold comments and trailing commas. No schemas are loaded, so JSON suggestions come from the document itself.
+`web/` packs Microsoft's `vscode-html-languageservice`, `vscode-css-languageservice` and `vscode-json-languageservice`. Each request carries the whole text, so this worker keeps no state. Style sheets inside a page get the CSS service. Scripts inside a page are colored only. JSON is checked for syntax and duplicate keys, and `.jsonc`, `tsconfig.json` and `jsconfig.json` may hold comments and trailing commas.
+
+The worker packs two schemas from SchemaStore, kept as published in `web/schemas/`. `package.json` gets one, and `tsconfig.json`, `jsconfig.json` and their `tsconfig.*.json` variants get the other. A file that names either in `$schema` gets it too. They give keys and values to suggest, descriptions to show and types to check. Nothing is fetched, so any other schema, named by a file or by a packed schema, checks nothing. Other JSON files get suggestions from their own text.
 
 ## Keys
 
