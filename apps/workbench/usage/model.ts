@@ -44,12 +44,16 @@ export type Summary = {
   projects: {
     id?: string;
     name: string;
+    /** Its threads cannot be opened until it is restored. */
+    archived?: true;
     total: number;
     turns: number;
     threads: { id: string; title: string; provider: Provider; total: number; turns: number }[];
   }[];
   /** Tokens of turns without a time. They count in All time and in no other range. */
   undated: number;
+  /** Counts a Claude turn of a build that saved its input without the cached part. */
+  uncached: boolean;
 };
 
 /**
@@ -75,6 +79,9 @@ export function entries(records: UsageRecord[], threads: Thread[]): Entry[] {
     }
   return all;
 }
+
+export const projectLabel = ({ name, archived }: Pick<Project, "name" | "archived">) =>
+  archived ? name + " (archived)" : name;
 
 const empty = (): Tokens => ({
   total: 0,
@@ -154,11 +161,15 @@ export function summarize(
   const perProject = new Map<string | undefined, Summary["projects"][number]>();
   const perThread = new Map<string, Summary["projects"][number]["threads"][number]>();
   let undated = 0;
+  let uncached = false;
   for (const entry of matching) {
     const tokens = entry.input + entry.output;
     if (entry.time === undefined) undated += tokens;
     if (range !== "all" && (entry.time === undefined || entry.time < first)) continue;
     add(totals, entry);
+    // Those builds saved no model either. Later ones always have it from Claude.
+    if (entry.provider === "claude" && !entry.model && !entry.cachedInput && !entry.cacheWrite)
+      uncached = true;
     const bucket = entry.time === undefined ? undefined : at.get(startOf(entry.time, resolution));
     if (bucket) {
       bucket.total += tokens;
@@ -172,10 +183,12 @@ export function summarize(
     add(perModel.get(key)!, entry);
 
     const id = home(entry);
+    const owner = id === undefined ? undefined : listed.get(id);
     if (!perProject.has(id))
       perProject.set(id, {
         id,
-        name: id === undefined ? "Deleted threads and removed projects" : listed.get(id)!.name,
+        name: owner ? projectLabel(owner) : "Deleted threads and removed projects",
+        archived: owner?.archived,
         total: 0,
         turns: 0,
         threads: [],
@@ -206,6 +219,7 @@ export function summarize(
     models: [...perModel.values()].sort(byTotal),
     projects,
     undated,
+    uncached,
   };
 }
 

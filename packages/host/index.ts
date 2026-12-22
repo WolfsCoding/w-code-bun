@@ -107,6 +107,7 @@ export function startHost(options: HostOptions) {
   const preferences = preferenceStore(db, store.scope, options.frontend);
   const ledger = usageLedger(db, options.frontend);
   let limits: ReturnType<typeof readLimits> | undefined;
+  const limitsStop = new AbortController();
   // Worktree threads live in the built-in workbench's project list.
   const worktreeSupport = options.frontend === undefined;
   db.run(
@@ -424,9 +425,15 @@ export function startHost(options: HostOptions) {
     async usage() {
       return ledger.list();
     },
+    async archivedThreads() {
+      return store
+        .list()
+        .filter((project) => project.archived)
+        .flatMap((project) => store.saved(project).threads);
+    },
     usageLimits() {
       const read = options.limits ?? (options.run ? async () => [] : readLimits);
-      return (limits ??= read().finally(() => (limits = undefined)));
+      return (limits ??= read(limitsStop.signal).finally(() => (limits = undefined)));
     },
     sourceControl,
     async windowTitle(title) {
@@ -601,19 +608,30 @@ export function startHost(options: HostOptions) {
         };
         writers.add(finish);
         let messageRecorded = false;
-        const emit = (event: WireEvent) => {
+        let session = sessionId;
+        const emit = (reported: WireEvent) => {
+          let event = reported;
+          if (event.type === "session") session = event.value;
+          if (event.type === "usage" && !stopping) {
+            const codex = provider === "codex" && session ? { session, total: event.value } : undefined;
+            if (codex) event = { ...event, value: ledger.spent(codex.session, codex.total) };
+            try {
+              ledger.record(
+                {
+                  thread: id,
+                  turn: turn.id,
+                  provider,
+                  model: event.value.model ?? model ?? "",
+                  time: Date.now(),
+                },
+                event.value,
+                codex,
+              );
+            } catch (error) {
+              console.error("Could not record a turn's usage.", error);
+            }
+          }
           turn.append(event);
-          if (event.type === "usage" && !stopping)
-            ledger.record(
-              {
-                thread: id,
-                turn: turn.id,
-                provider,
-                model: event.value.model ?? model ?? "",
-                time: Date.now(),
-              },
-              event.value,
-            );
           // Recorded for rewinds only, so a live stream still equals its replay.
           if (event.type === "cursor") messageRecorded = true;
           else send(event);
@@ -817,6 +835,7 @@ export function startHost(options: HostOptions) {
       if (stopping) return stopping;
       connections?.close();
       terminals.close();
+      limitsStop.abort();
       for (const job of jobs.values()) job.stop.abort();
       for (const at of checkouts.values()) {
         at.search?.abort();

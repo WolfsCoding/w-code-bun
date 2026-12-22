@@ -320,6 +320,40 @@ try {
   await page.keyboard.press("Control+b");
   await bar.waitFor();
 
+  // Archiving a project keeps its usage under its name, also what only its saved messages hold.
+  await segment("Usage period", "All time").click();
+  await totalIs("11,750");
+  const threadsOf = await rows();
+  await page.keyboard.press("Control+,");
+  await settings.getByRole("button", { name: "Projects", exact: true }).click();
+  await settings.getByRole("button", { name: "Archive comet", exact: true }).click();
+  await settings.getByRole("button", { name: "Restore comet", exact: true }).waitFor();
+  await closeSettings();
+  await usage.getByText("comet (archived)").waitFor();
+  assert.deepEqual(
+    await rows(),
+    threadsOf.map((row) => row.map((cell) => (cell === "comet" ? "comet (archived)" : cell))),
+  );
+  assert.equal(await total(), "11,750 tokens");
+  const planned = usage.getByRole("button", { name: "Plan the launch", exact: true });
+  assert(await planned.isDisabled(), "a thread of an archived project opened");
+  await shot("09-light-archived-project");
+  await usage.getByLabel("Project", { exact: true }).click();
+  await page.getByRole("option", { name: "comet (archived)", exact: true }).click();
+  await totalIs("3,750");
+  await usage.getByLabel("Project", { exact: true }).click();
+  await page.getByRole("option", { name: "All projects", exact: true }).click();
+  await page.keyboard.press("Control+,");
+  await settings.getByRole("button", { name: "Projects", exact: true }).click();
+  await settings.getByRole("button", { name: "Restore comet", exact: true }).click();
+  await settings.getByRole("button", { name: "Archive comet", exact: true }).waitFor();
+  await closeSettings();
+  await usage.getByText("comet", { exact: true }).waitFor();
+  assert(await planned.isEnabled());
+  assert.deepEqual(await rows(), threadsOf);
+  await segment("Usage period", "30 days").click();
+  await totalIs("11,250");
+
   // Hiding the entry in settings takes the button out of the sidebar and leaves the others.
   await page.keyboard.press("Control+,");
   await settings.getByRole("button", { name: "General", exact: true }).click();

@@ -244,11 +244,11 @@ const parseClaude: Parser = (raw, emit, state) => {
       emit({ type: "status", value: `tool:${inner.content_block.name ?? "unknown"}` });
     }
   } else if (event.type === "result") {
+    const usage = claudeUsage(event.usage, state.model);
+    if (usage) emit({ type: "usage", value: usage });
     if (event.is_error || event.subtype !== "success")
       state.error = event.result || `Claude ${event.subtype ?? "error"}`;
     else {
-      const usage = claudeUsage(event.usage, state.model);
-      if (usage) emit({ type: "usage", value: usage });
       if (!state.text && event.result) emit({ type: "text", value: event.result });
       emit({ type: "status", value: "done" });
     }

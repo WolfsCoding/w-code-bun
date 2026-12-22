@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { claudeWindows, codexWindows } from "./limits";
+import { join } from "node:path";
+import { claudeWindows, codexWindows, readLimitsWith } from "./limits";
 
 const snapshot = {
   limitId: "codex",
@@ -51,4 +52,14 @@ test("Claude windows come from its usage answer, and an account without them rep
     }),
   ).toEqual([]);
   expect(claudeWindows({ rate_limits_available: false, rate_limits: null })).toBeUndefined();
+});
+
+test("Claude is asked for its limits in restricted mode, without MCP servers or skills", async () => {
+  const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
+  const read = await readLimitsWith((provider) =>
+    provider === "claude" ? [process.execPath, fake, provider, "limits"] : undefined,
+  );
+  expect(read).toMatchObject([
+    { provider: "claude", windows: [{ label: "5-hour", usedPercent: 41, minutes: 300 }] },
+  ]);
 });

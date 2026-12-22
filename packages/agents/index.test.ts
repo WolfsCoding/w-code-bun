@@ -122,7 +122,14 @@ describe("runAgent", () => {
 
   test("provider-reported failures throw", async () => {
     await expect(run("codex", {}, "fail").promise).rejects.toThrow("rate limited");
-    await expect(run("claude", {}, "fail").promise).rejects.toThrow("denied");
+    const claude = run("claude", {}, "fail");
+    await expect(claude.promise).rejects.toThrow("denied");
+    // The tokens of a failed turn were spent all the same.
+    expect(claude.events.find((e) => e.type === "usage")?.value).toEqual({
+      input: 530,
+      output: 20,
+      cachedInput: 500,
+    });
   });
 
   test("non-zero exit throws with stderr", async () => {

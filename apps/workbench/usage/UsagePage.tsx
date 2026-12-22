@@ -13,6 +13,7 @@ import {
   formatPercent,
   formatTokens,
   plural,
+  projectLabel,
   providerNames,
   providers,
   ranges,
@@ -235,6 +236,12 @@ function Tokens({
               " tokens from older turns have no date. They count in All time only."}
         </p>
       )}
+      {summary.uncached && (
+        <p className="us-note">
+          Claude Code turns from older builds are counted without their cached input, which those builds
+          did not save.
+        </p>
+      )}
       <section>
         <h3>Totals</h3>
         <dl className="us-metrics">
@@ -357,7 +364,8 @@ function Tokens({
                       <td>
                         <button
                           className="us-name"
-                          data-tip="Open thread"
+                          data-tip={project.archived ? undefined : "Open thread"}
+                          disabled={project.archived}
                           onClick={() => select(thread.id)}
                         >
                           <Mark provider={thread.provider} />
@@ -391,7 +399,9 @@ export function UsagePage({
   close,
   report,
 }: {
+  /** The threads of the projects that are not archived. */
   threads: Thread[];
+  /** Archived projects included. */
   projects: Project[];
   /** How many threads are working. Usage is read again when one starts or finishes. */
   running: number;
@@ -403,7 +413,7 @@ export function UsagePage({
   const [{ metric, range }, setSaved] = useState(saved);
   const [project, setProject] = useState("");
   const [provider, setProvider] = useState<Provider | "">("");
-  const [usage, setUsage] = useState<{ records: UsageRecord[]; now: number }>();
+  const [usage, setUsage] = useState<{ records: UsageRecord[]; archived: Thread[]; now: number }>();
   const [limits, setLimits] = useState<{ list: ProviderLimits[]; now: number }>();
   const [refreshing, setRefreshing] = useState(false);
   function save(patch: Partial<Saved>) {
@@ -414,12 +424,15 @@ export function UsagePage({
     } catch {}
   }
   const readUsage = () =>
-    call("usage").then((records) => setUsage({ records, now: Date.now() }), report);
+    Promise.all([call("usage"), call("archivedThreads")]).then(
+      ([records, archived]) => setUsage({ records, archived, now: Date.now() }),
+      report,
+    );
   const readLimits = () =>
     call("usageLimits").then((list) => setLimits({ list, now: Date.now() }), report);
   useEffect(() => {
     void readUsage();
-  }, [running]);
+  }, [running, projects]);
   useEffect(() => {
     if (metric === "limits") void readLimits();
   }, [metric]);
@@ -428,12 +441,18 @@ export function UsagePage({
     void (metric === "limits" ? readLimits() : readUsage()).finally(() => setRefreshing(false));
   }
   const listed = projects.some((item) => item.id === project) ? project : "";
+  // A project restored since the last read has its threads in both lists.
+  const archived = new Set(projects.filter((item) => item.archived).map((item) => item.id));
+  const everyThread = [
+    ...threads,
+    ...(usage?.archived.filter((thread) => archived.has(thread.project)) ?? []),
+  ];
   const summary =
     usage &&
-    summarize(entries(usage.records, threads), {
+    summarize(entries(usage.records, everyThread), {
       range,
       now: usage.now,
-      threads,
+      threads: everyThread,
       projects,
       project: listed || undefined,
       provider: provider || undefined,
@@ -455,7 +474,8 @@ export function UsagePage({
               options={[
                 ["", "All projects"],
                 ...projects.map(
-                  (item) => [item.id, item.name, <ProjectIcon key={item.id} project={item} />] as const,
+                  (item) =>
+                    [item.id, projectLabel(item), <ProjectIcon key={item.id} project={item} />] as const,
                 ),
               ]}
               onChange={setProject}

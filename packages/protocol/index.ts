@@ -353,6 +353,8 @@ export type Methods = {
   checkProviders: () => Info["providers"];
   /** Every turn's recorded usage, including turns of threads that are no longer listed. */
   usage: () => UsageRecord[];
+  /** The saved threads of archived projects, which no other call loads. */
+  archivedThreads: () => Thread[];
   /** Asks each installed CLI for the account's limits. No model is called. */
   usageLimits: () => ProviderLimits[];
   sourceControl: () => SourceControlStatus;

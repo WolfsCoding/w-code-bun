@@ -76,6 +76,18 @@ export function matchImages(paths: readonly string[], query: string, limit = 50)
     .slice(0, limit);
 }
 
+const chords = (prefix: string, keys: string) => Array.from(keys, (key) => prefix + key);
+// What the workbench, its editor and text fields handle under a fixed chord. A shifted key
+// reports the character it types, so the brackets and the backquote are here twice.
+const fixedShortcuts = new Set([
+  ...chords("Ctrl+", "ACDFGHJKMOUVWXYZ123456789`[]\\/"),
+  ...chords("Ctrl+Shift+", "AHKLMOPSVZ`~[]{}"),
+  "Ctrl+Space",
+  "Ctrl+Alt+Shift+P",
+]);
+export const isFixedShortcut = (shortcut: string) =>
+  fixedShortcuts.has(shortcut) || shortcut.endsWith("+Enter");
+
 /** Why `action` cannot join `saved`. `command` is the workbench command that has its shortcut. */
 export function actionProblem(
   action: ProjectAction,
@@ -85,6 +97,7 @@ export function actionProblem(
   if (!action.name.trim()) return "Enter a name.";
   if (!action.command.trim()) return "Enter a command.";
   if (!action.shortcut) return;
+  if (isFixedShortcut(action.shortcut)) return action.shortcut + " is built in and cannot be assigned.";
   const other =
     command ?? saved.find((item) => item.id !== action.id && item.shortcut === action.shortcut)?.name;
   return other === undefined ? undefined : `${action.shortcut} is already assigned to ${other}.`;

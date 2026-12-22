@@ -23,7 +23,7 @@ import type {
   State,
   Repo,
 } from "../../packages/protocol";
-import { orderProjects } from "./projects/model";
+import { isFixedShortcut, orderProjects } from "./projects/model";
 import { ProjectIcon } from "./projects/ProjectIcon";
 import { initial, createThread, language, nameOf, positionLabel, type Panel } from "./state";
 import { Chat, type ChatHandle } from "./chat/Chat";
@@ -223,9 +223,13 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     const scoped = state.projectScope?.length
       ? projects.filter((project) => state.projectScope!.includes(project.id))
       : projects;
+    const listed = scoped.length ? scoped : projects;
+    // A sidebar that hides the selected thread's project would hide the new thread too.
     const target =
       home ??
-      (workspace ? selected : (scoped[0] ?? projects[0]) && { project: (scoped[0] ?? projects[0]).id });
+      (workspace && listed.some((project) => project.id === selected.project)
+        ? selected
+        : listed[0] && { project: listed[0].id });
     if (!target) return addProject();
     const source = workspace ? selected : state.threads[0];
     const next = createThread(source?.provider ?? "codex", target);
@@ -1122,12 +1126,14 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         panel: () => rightPane(!right),
       };
       const id = (Object.keys(bindings) as CommandId[]).find((id) => hint(id) === key);
-      const action = actions.find((item) => item.shortcut === key);
+      const action = actions.find((item) => item.shortcut === key && !isFixedShortcut(key));
       if (id) {
         e.preventDefault();
         e.stopPropagation();
         shortcuts[id]();
       } else if (action) {
+        // The tooltip is a popover too. It holds no keys and is still closing here.
+        if (dialog || document.querySelector(":popover-open:not([role=tooltip])")) return;
         e.preventDefault();
         e.stopPropagation();
         if (!e.repeat) terminal.run(action);
@@ -1228,7 +1234,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               threads={state.threads}
               running={Object.values(status).filter(Boolean).length}
               close={() => showUsage(false)}
-              {...{ projects, select, report }}
+              projects={everyProject}
+              {...{ select, report }}
             />
           )}
           {s ? (

@@ -1,14 +1,15 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { realpath, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fixture } from "../../scripts/fixture";
 import { runAgentWith } from "../agents";
+import { readLimitsWith } from "../agents/limits";
 import { Workspace } from "../workspace";
 import { history } from "./history";
 import { startHost } from "./index";
 import { usageLedger } from "./usage";
-import type { UsageRecord } from "../protocol";
+import type { Message, TokenUsage, UsageRecord, WireEvent } from "../protocol";
 
 let project: Awaited<ReturnType<typeof fixture>>;
 const assets = resolve(import.meta.dir, "../../examples/frontend");
@@ -19,6 +20,14 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(project.profile, { recursive: true, force: true });
 });
+const client =
+  (host: ReturnType<typeof startHost>) =>
+  (name: string, args: unknown = []) =>
+    fetch(host.origin + "/api/" + name, {
+      method: "POST",
+      headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
+      body: JSON.stringify(args),
+    });
 
 test("a profile from before the ledger keeps the usage its journal recorded, with its time", () => {
   const db = new Database(project.database);
@@ -72,6 +81,179 @@ test("a profile from before the ledger keeps the usage its journal recorded, wit
   db.close();
 });
 
+test("a copy of the journal that was cut short starts over at the next start", () => {
+  const db = new Database(project.database);
+  const journal = history(db, project.root, new Workspace(project.root));
+  for (const turnId of ["one", "two"]) {
+    const turn = journal.start({
+      id: "a",
+      workspace: project.root,
+      turnId,
+      provider: "claude",
+      model: "",
+      access: "full-access",
+      prompt: "x",
+      userText: "x",
+    });
+    turn.append({ type: "usage", value: { input: 40, output: 2 } });
+    turn.finish({ type: "end", value: "" }, "completed", "", []);
+  }
+  // Stands in for the app being killed after the first row was copied.
+  const second = "thread='a' AND id='two' AND payload LIKE '{\"type\":\"usage\"%'";
+  const { payload } = db
+    .query<{ payload: string }, []>("SELECT payload FROM turnEvents WHERE " + second)
+    .get()!;
+  db.run('UPDATE turnEvents SET payload=\'{"type":"usage"\' WHERE ' + second);
+  expect(() => usageLedger(db)).toThrow();
+  db.run("UPDATE turnEvents SET payload=? WHERE id='two' AND payload='{\"type\":\"usage\"'", [payload]);
+  expect(
+    usageLedger(db)
+      .list()
+      .map((row) => row.turn),
+  ).toEqual(["one", "two"]);
+  db.close();
+});
+
+for (const filled of [false, true])
+  test(`Codex session totals in an older profile become the usage of each turn${filled ? ", also where the ledger already holds them" : ""}`, () => {
+    const db = new Database(project.database);
+    const journal = history(db, project.root, new Workspace(project.root));
+    const totals = [
+      ["one", "s1", { input: 1000, output: 100 }],
+      ["two", "s1", { input: 3000, output: 250, cachedInput: 1500, reasoning: 20 }],
+      ["fresh", "s2", { input: 5000, output: 900 }],
+      ["three", "s1", { input: 3500, output: 300, cachedInput: 1900, reasoning: 30 }],
+      ["reset", "s1", { input: 700, output: 40, cachedInput: 600 }],
+    ] as const;
+    for (const [turnId, session, value] of totals) {
+      const turn = journal.start({
+        id: "a",
+        workspace: project.root,
+        turnId,
+        provider: "codex",
+        model: "",
+        access: "full-access",
+        prompt: "x",
+        userText: "x",
+      });
+      turn.append({ type: "session", value: session });
+      turn.append({ type: "usage", value });
+      turn.finish({ type: "end", value: "" }, "completed", "", []);
+    }
+    const messages = totals.map(([turnId, , usage]) => ({ role: "assistant", text: "", turnId, usage }));
+    const undated = { role: "assistant", text: "", usage: { input: 9, output: 9 } };
+    db.run("INSERT OR REPLACE INTO projects VALUES(?,?)", [
+      project.root,
+      JSON.stringify({ threads: [{ id: "a", messages: [undated, ...messages] }] }),
+    ]);
+    if (filled) {
+      // What the first build with a ledger left behind: the totals, and the model it ran.
+      db.run(`CREATE TABLE turnUsage(
+        frontend TEXT NOT NULL, thread TEXT NOT NULL, turn TEXT NOT NULL,
+        provider TEXT NOT NULL, model TEXT NOT NULL, time INTEGER NOT NULL,
+        input INTEGER NOT NULL, output INTEGER NOT NULL, cachedInput INTEGER NOT NULL,
+        cacheWrite INTEGER NOT NULL, reasoning INTEGER NOT NULL,
+        PRIMARY KEY(frontend,thread,turn))`);
+      for (const [turnId, , { input, output }] of totals)
+        db.run("INSERT INTO turnUsage VALUES('','a',?,'codex','gpt-test',5,?,?,0,0,0)", [
+          turnId,
+          input,
+          output,
+        ]);
+    }
+
+    const spent = {
+      one: [1000, 100],
+      two: [2000, 150],
+      fresh: [5000, 900],
+      three: [500, 50],
+      reset: [700, 40],
+    };
+    for (const ledger of [usageLedger(db), usageLedger(db)]) {
+      const rows = ledger.list();
+      expect(Object.fromEntries(rows.map((row) => [row.turn, [row.input, row.output]]))).toEqual(spent);
+      expect(rows.find((row) => row.turn === "three")).toMatchObject({
+        cachedInput: 400,
+        reasoning: 10,
+      });
+      if (filled) expect(rows[0]).toMatchObject({ model: "gpt-test", time: 5 });
+    }
+    const { data } = db
+      .query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?")
+      .get(project.root)!;
+    const [first, ...rest] = JSON.parse(data).threads[0].messages;
+    expect(first).toEqual(undated);
+    expect(
+      Object.fromEntries(rest.map((m: Message) => [m.turnId, [m.usage?.input, m.usage?.output]])),
+    ).toEqual(spent);
+    const replayed = journal.turnEvents("a", "two").find(({ event }) => event.type === "usage");
+    expect(replayed?.event.value).toMatchObject({ input: 2000, output: 150 });
+    // The next turn of the session counts from the last total in the journal.
+    expect(usageLedger(db).spent("s1", { input: 900, output: 50, cachedInput: 650 })).toEqual({
+      input: 200,
+      output: 10,
+      cachedInput: 50,
+    });
+    db.close();
+  });
+
+test("a resumed Codex session reports a running total, and each turn keeps its own part", async () => {
+  const root = await realpath(project.root);
+  const script: [session: string, usage: TokenUsage][] = [
+    ["s1", { input: 1000, output: 100, cachedInput: 400 }],
+    ["s1", { input: 2000, output: 200, cachedInput: 800 }],
+    ["s1", { input: 3500, output: 300, cachedInput: 1200 }],
+    // A compaction started the count again.
+    ["s1", { input: 600, output: 50 }],
+    ["s1", { input: 900, output: 80 }],
+    // The thread starts a session of its own again.
+    ["s2", { input: 1200, output: 90 }],
+  ];
+  const expected = [
+    [1000, 100],
+    [1000, 100],
+    [1500, 100],
+    [600, 50],
+    [300, 30],
+    [1200, 90],
+  ];
+  const turns = script.entries();
+  const streamed: number[][] = [];
+  let records: UsageRecord[] = [];
+  // Half of the turns run after a restart.
+  for (let start = 0; start < 2; start++) {
+    const host = startHost({
+      ...project,
+      assets,
+      run: async (_, emit) => {
+        const [, [session, usage]] = turns.next().value!;
+        emit({ type: "session", value: session });
+        emit({ type: "usage", value: usage });
+      },
+    });
+    const api = client(host);
+    try {
+      await api("init");
+      for (let turn = 0; turn < 3; turn++) {
+        const job = { workspace: root, id: "x", provider: "codex", access: "read-only" };
+        const text = await (await api("run", { ...job, prompt: "hi", userText: "hi" })).text();
+        const events: WireEvent[] = text
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line));
+        for (const event of events)
+          if (event.type === "usage") streamed.push([event.value.input, event.value.output]);
+      }
+      records = await (await api("usage")).json();
+    } finally {
+      await host.close();
+    }
+  }
+  expect(streamed).toEqual(expected);
+  expect(records.map((row) => [row.input, row.output])).toEqual(expected);
+  expect(records[1].cachedInput).toBe(400);
+});
+
 test("a turn's usage is recorded with its model and outlives its thread", async () => {
   const root = await realpath(project.root);
   const host = startHost({
@@ -79,12 +261,7 @@ test("a turn's usage is recorded with its model and outlives its thread", async 
     assets,
     run: (input, emit) => runAgentWith(input, emit, [process.execPath, fake, input.provider, "usage"]),
   });
-  const api = (name: string, args: unknown = []) =>
-    fetch(host.origin + "/api/" + name, {
-      method: "POST",
-      headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
-      body: JSON.stringify(args),
-    });
+  const api = client(host);
   try {
     await api("init");
     const before = Date.now();
@@ -127,4 +304,57 @@ test("a turn's usage is recorded with its model and outlives its thread", async 
   } finally {
     await host.close();
   }
+});
+
+test("a turn whose usage cannot be recorded still ends with its answer", async () => {
+  const root = await realpath(project.root);
+  const host = startHost({
+    ...project,
+    assets,
+    run: (input, emit) => runAgentWith(input, emit, [process.execPath, fake, input.provider, "usage"]),
+  });
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const db = new Database(project.database);
+    db.run(`CREATE TRIGGER broken BEFORE INSERT ON turnUsage
+      BEGIN SELECT RAISE(ABORT,'ledger write failed'); END`);
+    db.close();
+    for (const provider of ["codex", "claude"]) {
+      const job = { workspace: root, id: provider, provider, access: "read-only" };
+      const text = await (await client(host)("run", { ...job, prompt: "hi", userText: "hi" })).text();
+      const events: WireEvent[] = text
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(events.map((event) => event.type)).toContain("usage");
+      expect(events.at(-1)).toMatchObject({ type: "end" });
+    }
+    expect(logged).toHaveBeenCalledTimes(2);
+  } finally {
+    logged.mockRestore();
+    await host.close();
+  }
+});
+
+test("closing the app stops a limits CLI that has not answered", async () => {
+  const started = Promise.withResolvers<{ read: ReturnType<typeof readLimitsWith> }>();
+  const host = startHost({
+    ...project,
+    assets,
+    run: async () => {},
+    limits(signal) {
+      const read = readLimitsWith(
+        (provider) => (provider === "claude" ? [process.execPath, fake, provider, "silent"] : undefined),
+        signal,
+      );
+      started.resolve({ read });
+      return read;
+    },
+  });
+  const request = client(host)("usageLimits").catch(() => {});
+  const { read } = await started.promise;
+  await host.close();
+  // The read ends when the CLI's output does. Left alone, the CLI has 20 seconds.
+  expect(await read).toMatchObject([{ provider: "claude", error: expect.any(String) }]);
+  await request;
 });
