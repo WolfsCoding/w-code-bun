@@ -46,32 +46,7 @@ async function windowDemo(name: string, via: "palette" | "menu") {
     directory,
     ports: "3773",
     activity: () => (name === "Studio" ? 2 : 0),
-    account:
-      name === "Notebook"
-        ? {
-            name: "Orbit Demo",
-            current: () => signedIn,
-            environments: async () => [
-              {
-                environmentId: "station",
-                label: "Build station",
-                linkedAt: "2026-03-03T00:00:00Z",
-                endpoint: { providerKind: "cloudflare_tunnel" },
-              },
-            ],
-            requests: async () => [
-              { reported: { hostName: "Studio" }, status: "pending", expiresAt: "2099-01-01T00:00:00Z" },
-            ],
-            devices: async () => [
-              {
-                label: "Demo phone",
-                platform: "ios",
-                notifications: { enabled: true },
-                liveActivities: { enabled: false },
-              },
-            ],
-          }
-        : undefined,
+    account: name === "Notebook" ? { reader: () => fixtureAccount } : undefined,
     read: async (url) => {
       if (!reachable) throw Error();
       assert.equal(url.host, "127.0.0.1:3773");
@@ -127,6 +102,29 @@ async function windowDemo(name: string, via: "palette" | "menu") {
   await page.getByText("Local environment", { exact: true }).waitFor();
   return page;
 }
+const fixtureAccount = {
+  name: "Orbit Demo",
+  current: () => signedIn,
+  environments: async () => [
+    {
+      environmentId: "station",
+      label: "Build station",
+      linkedAt: "2026-03-03T00:00:00Z",
+      endpoint: { providerKind: "cloudflare_tunnel" },
+    },
+  ],
+  requests: async () => [
+    { reported: { hostName: "Studio" }, status: "pending", expiresAt: "2099-01-01T00:00:00Z" },
+  ],
+  devices: async () => [
+    {
+      label: "Demo phone",
+      platform: "ios",
+      notifications: { enabled: true },
+      liveActivities: { enabled: false },
+    },
+  ],
+};
 try {
   const a = await windowDemo("Notebook", "palette"),
     b = await windowDemo("Studio", "menu");

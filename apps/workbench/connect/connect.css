@@ -623,3 +623,99 @@
     }
   }
 }
+/* The account button also sits in the settings sidebar, outside the panel. */
+.workbench .wc-account-button {
+  gap: 8px;
+  min-width: 0;
+}
+.workbench .wc-connect .wc-account-button.sign-in {
+  background: var(--raised);
+  border: 1px solid var(--input-edge);
+  padding: 3px 9px;
+  min-height: 28px;
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.workbench .wc-account-button svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.workbench .wc-avatar {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--button);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  & img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+.workbench .pref-nav:has(.wc-account-slot) {
+  display: flex;
+  flex-direction: column;
+  & > * {
+    flex-shrink: 0;
+  }
+  & .wc-account-slot {
+    position: sticky;
+    bottom: 0;
+    margin-top: auto;
+    padding-top: 16px;
+    background: linear-gradient(transparent, var(--surface) 16px);
+  }
+  & .wc-account-slot:empty {
+    display: none;
+  }
+}
+.workbench .wc-account-dialog {
+  padding: 0;
+  margin: auto;
+  overflow: hidden;
+  width: min(420px, 100vw - 24px);
+  max-width: none;
+  max-height: calc(100vh - 24px);
+  background: var(--menu);
+  color: var(--fg);
+  border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+  border-radius: 16px;
+  box-shadow: 0 18px 60px var(--shadow);
+  &.manage {
+    width: min(920px, 100vw - 24px);
+    height: min(680px, 100vh - 24px);
+  }
+  &::backdrop {
+    background: rgb(0 0 0 / 52%);
+    backdrop-filter: blur(4px);
+  }
+  & iframe {
+    display: block;
+    width: 100%;
+    height: 360px;
+    max-height: calc(100vh - 26px);
+    border: 0;
+  }
+  &.manage iframe {
+    height: 100%;
+  }
+  /* Spelled out because the settings sidebar styles every button inside it. */
+  & .wc-account-close {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 26px;
+    height: 26px;
+    padding: 4px;
+    justify-content: center;
+    color: var(--muted);
+  }
+}

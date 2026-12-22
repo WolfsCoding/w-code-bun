@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import type { ConnectAction, ConnectSnapshot, Machine } from "../../../packages/connect/types";
 import { EnvironmentMap, jobs, statusLabel } from "./EnvironmentMap";
+import { ConnectAccount } from "./SignIn";
 
 export type Page = "Environments" | "Sharing & access" | "Account" | "Add environment";
 export type Context = {
@@ -297,7 +298,7 @@ export function AddEnvironment({ data, go, run }: Context) {
             detail={
               data.account.phase === "ready"
                 ? "Review registrations for " + data.account.name + "."
-                : "Cloud discovery requires a signed-in account and a trusted relay."
+                : "Sign in to W Connect to see the environments on your account."
             }
           >
             <button className="wc-action" onClick={() => go("Account")}>
@@ -379,7 +380,7 @@ export function Sharing({ data, go, run }: Context) {
             detail={
               data.account.phase === "ready"
                 ? "Signed in as " + data.account.name + " · Read only"
-                : "Sign-in and managed tunnels require the account service."
+                : "Sign in to see your account. Managed tunnels are not available in this build."
             }
           >
             <button className="wc-action" onClick={() => go("Account")}>
@@ -462,35 +463,58 @@ export function Sharing({ data, go, run }: Context) {
 }
 
 export function Account({ go, data, run }: Context) {
-  const { account } = data;
-  if (account.phase === "error")
-    return (
+  const { account, signIn } = data;
+  const profile = signIn?.profile;
+  const changed = () => void run({ type: "refresh" });
+  const computer = (
+    <section>
+      <h2>This computer</h2>
       <div className="wc-rows">
-        <Row
-          title="Could not load W Connect environments"
-          detail="Check the account service and try again."
-        >
-          <button className="wc-action" onClick={() => run({ type: "refresh" })}>
-            Try again
+        <Row title="Local connections" detail="Manage requests and revoke access to this window.">
+          <button className="wc-action" onClick={() => go("Sharing & access")}>
+            Manage
           </button>
         </Row>
       </div>
-    );
+    </section>
+  );
+  const identity = account.phase !== "signedOut" && (
+    <section>
+      <h2>
+        <Cloud />W Connect account
+      </h2>
+      <div className="wc-rows">
+        <Row
+          title={profile?.name ?? (account.phase === "ready" ? account.name : "W Connect account")}
+          detail={
+            (profile?.email && profile.email !== profile.name ? profile.email + " · " : "") +
+            "Read-only account access"
+          }
+        >
+          <ConnectAccount onChange={changed} />
+        </Row>
+        {account.phase === "loading" && (
+          <p className="wc-hint" role="status">
+            Loading your W Connect account…
+          </p>
+        )}
+        {account.phase === "error" && (
+          <Row
+            title="Could not load W Connect environments"
+            detail="Check your connection and try again. If your session ended, sign out and sign in again."
+          >
+            <button className="wc-action" onClick={() => run({ type: "refresh" })}>
+              Try again
+            </button>
+          </Row>
+        )}
+      </div>
+    </section>
+  );
   if (account.phase === "ready")
     return (
       <>
-        <section>
-          <h2>
-            <Cloud />W Connect account
-          </h2>
-          <div className="wc-rows">
-            <Row title={account.name} detail="Read-only account access">
-              <button className="wc-action" onClick={() => go("Sharing & access")}>
-                Manage This Computer
-              </button>
-            </Row>
-          </div>
-        </section>
+        {identity}
         <section>
           <h2>Registered environments</h2>
           <div className="wc-rows">
@@ -550,6 +574,14 @@ export function Account({ go, data, run }: Context) {
             )}
           </div>
         </section>
+        {computer}
+      </>
+    );
+  if (identity)
+    return (
+      <>
+        {identity}
+        {computer}
       </>
     );
   return (
@@ -561,28 +593,17 @@ export function Account({ go, data, run }: Context) {
         <div className="wc-rows">
           <Row
             title="Signed out"
-            detail="This build has no Clerk sign-in or secure device key store. Local links work without an account."
-          />
-          <Row
-            title="Managed tunnels"
-            detail="Requires a trusted W Connect relay and a host runtime with device approval. No tunnel is running."
-          />
-          <Row
-            title="Mobile clients"
-            detail="Push notifications and Live Activities require the mobile registration service."
-          />
-        </div>
-      </section>
-      <section>
-        <h2>This computer</h2>
-        <div className="wc-rows">
-          <Row title="Local connections" detail="Manage requests and revoke access to this window.">
-            <button className="wc-action" onClick={() => go("Sharing & access")}>
-              Manage
-            </button>
+            detail={
+              signIn
+                ? "Sign in to see the environments and mobile clients registered to your W Connect account. Local links work without an account."
+                : "This window cannot sign in to W Connect. Local links work without an account."
+            }
+          >
+            <ConnectAccount onChange={changed} />
           </Row>
         </div>
       </section>
+      {computer}
     </>
   );
 }
