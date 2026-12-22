@@ -79,7 +79,7 @@ const settings = (page: Page) => page.getByRole("dialog", { name: "Settings" });
 const signInButton = (page: Page) =>
   settings(page).getByRole("button", { name: "Sign in to W Connect", exact: true });
 async function openSettings(page: Page) {
-  await page.getByTitle("Settings", { exact: true }).click();
+  await page.getByLabel("Settings", { exact: true }).click();
   await settings(page).waitFor();
 }
 /** The button opens Clerk's own form, on the account origin and never in the workbench document. */
@@ -98,7 +98,7 @@ async function signInForm(page: Page, name: string, social: boolean) {
   assert.notEqual(src.origin, new URL(page.url()).origin);
   await page.waitForTimeout(600);
   await shot(page, name);
-  await dialog.getByTitle("Close").click();
+  await dialog.getByLabel("Close", { exact: true }).click();
   await dialog.waitFor({ state: "hidden" });
 }
 async function signedIn(page: Page) {

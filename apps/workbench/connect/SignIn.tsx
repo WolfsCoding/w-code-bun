@@ -97,10 +97,10 @@ function AccountDialog({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <button className="wc-account-close" title="Close" onClick={onClose}>
+      <button className="wc-account-close" data-tip aria-label="Close" onClick={onClose}>
         <X />
       </button>
-      <iframe ref={view} title={title} src={src} referrerPolicy="no-referrer" />
+      <iframe ref={view} aria-label={title} src={src} referrerPolicy="no-referrer" />
     </dialog>
   );
 }
@@ -154,7 +154,7 @@ export function ConnectAccount({ label = false, onChange }: { label?: boolean; o
           aria-label={"W Connect account — " + profile.name}
           aria-haspopup="menu"
           aria-expanded={menu}
-          title={label ? undefined : profile.name}
+          data-tip={label ? undefined : profile.name}
           onClick={() => open(!menu)}
         >
           <Avatar profile={profile} />

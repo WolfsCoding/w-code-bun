@@ -60,7 +60,7 @@ try {
     await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
   };
   async function openThemes() {
-    await page.getByTitle("Settings", { exact: true }).click();
+    await page.getByLabel("Settings", { exact: true }).click();
     await button("Appearance").click();
   }
   async function closeSettings() {

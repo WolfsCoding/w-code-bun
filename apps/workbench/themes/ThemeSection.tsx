@@ -150,7 +150,7 @@ export function ThemeSection({
                       <button
                         key={value}
                         aria-label={`Use ${name} ${value} mode`}
-                        title={`Use for ${value} mode only`}
+                        data-tip={`Use for ${value} mode only`}
                         aria-pressed={active}
                         onClick={() => write("device", assign(theme, [value]))}
                       >
@@ -163,7 +163,7 @@ export function ThemeSection({
                 <div className="theme-foot">
                   <button
                     className="theme-use"
-                    title={
+                    data-tip={
                       modes.length > 1 ? "Use for both light and dark" : `Use for ${modes[0]} mode only`
                     }
                     onClick={() => write("device", assign(theme))}
@@ -171,7 +171,7 @@ export function ThemeSection({
                     <span className="clip">{name}</span>
                   </button>
                   <button
-                    title="Duplicate theme"
+                    data-tip="Duplicate theme"
                     aria-label={"Duplicate " + name}
                     onClick={() => edit(theme, name + " copy")}
                   >
@@ -180,21 +180,21 @@ export function ThemeSection({
                   {custom && (
                     <>
                       <button
-                        title="Edit theme"
+                        data-tip="Edit theme"
                         aria-label={"Edit " + name}
                         onClick={() => edit(theme, name, id)}
                       >
                         <PenLine />
                       </button>
                       <button
-                        title={desktop ? "Copy theme as JSON" : "Export theme file"}
+                        data-tip={desktop ? "Copy theme as JSON" : "Export theme file"}
                         aria-label={"Export " + name}
                         onClick={() => void exportTheme(theme)}
                       >
                         <Upload />
                       </button>
                       <button
-                        title="Remove theme"
+                        data-tip="Remove theme"
                         aria-label={"Remove " + name}
                         onClick={() => show({ kind: "remove", theme })}
                       >
