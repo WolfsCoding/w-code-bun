@@ -1,13 +1,13 @@
 import { appendReplyText, titleSeed, completedText, type ReplyText } from "../protocol/transcript";
 import { changes, snapshot, type Snapshot } from "./checkpoints";
 import type { Database } from "bun:sqlite";
-import type { Job, Message, State, TurnEvent, TurnChange, TurnSummary, WireEvent } from "../protocol";
+import type { Job, Message, Thread, TurnEvent, TurnChange, TurnSummary, WireEvent } from "../protocol";
 import type { Workspace } from "../workspace";
 
 type Row = TurnSummary & { thread: string; session: string | null };
 type RecordRow = { sequence: number; time: number; payload: string };
 
-// A host has one canonical project and frontend scope, selected before accepting any requests.
+// One journal per checkout. Its scope names the checkout and the frontend that owns the turns.
 export function history(db: Database, scope: string, workspace: Workspace) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS turns(
@@ -327,19 +327,14 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       },
     };
   }
-  function recover(state: State | null) {
+  // Brings the saved threads of this checkout up to date with its journal. A turn whose
+  // thread was never saved gets a thread that belongs to `owner`.
+  function recover(threads: Thread[], owner: Pick<Thread, "project" | "worktree">) {
     for (const turn of pending.all(scope)) {
-      state ??= {
-        threads: [],
-        current: turn.thread,
-        installed: [],
-        theme: "midnight",
-        fontSize: 13,
-        wordWrap: false,
-      };
-      let thread = state.threads.find((t) => t.id === turn.thread);
+      let thread = threads.find((t) => t.id === turn.thread);
       if (!thread) {
         thread = {
+          ...owner,
           id: turn.thread,
           provider: turn.provider,
           access: "read-only",
@@ -354,7 +349,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           createdAt: turn.started,
           draft: "",
         };
-        state.threads.unshift(thread);
+        threads.unshift(thread);
       }
       const steps = new Map<string, NonNullable<Message["steps"]>[number]>();
       const statuses: NonNullable<Message["providerStatuses"]> = [];
@@ -445,14 +440,14 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     }
     // A rewind can finish before the client saves its shorter transcript.
     const gone = new Set(rolledBack.all(scope).map((row) => row.thread + "\n" + row.id));
-    for (const thread of gone.size ? (state?.threads ?? []) : []) {
+    for (const thread of gone.size ? threads : []) {
       const kept = thread.messages.filter((m) => !gone.has(thread.id + "\n" + m.turnId));
       if (kept.length === thread.messages.length) continue;
       thread.messages = kept;
       // The saved session still holds the removed turns. Start from the kept transcript.
       thread.sessionId = thread.resumeSessionAt = undefined;
     }
-    return state;
+    return threads;
   }
   const ownCursor = db.query("SELECT 1 FROM turnCursors WHERE scope=? AND thread=? AND id=?");
   const cursorTurn = db.query<{ started: number; session: string | null }, [string, string, string]>(
@@ -479,10 +474,10 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       WHERE t.scope=? AND t.thread=? AND t.status!='rolled_back'
       ORDER BY t.started DESC,t.rowid DESC LIMIT 1`,
   );
-  function acknowledge(state: State) {
+  function acknowledge(threads: Thread[]) {
     for (const turn of pending.all(scope)) {
       if (turn.status === "running") continue;
-      const messages = state.threads.find((t) => t.id === turn.thread)?.messages;
+      const messages = threads.find((t) => t.id === turn.thread)?.messages;
       if (
         messages?.some(
           (m) =>

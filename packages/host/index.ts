@@ -3,17 +3,26 @@ import { createReplies } from "./agentReplies";
 import { Database } from "bun:sqlite";
 import { createConnect, type WindowDirectory } from "../connect";
 import { realpathSync, statSync } from "node:fs";
-import { basename, join, relative, isAbsolute, sep } from "node:path";
+import { join, relative, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
 import { resolveWorktree, worktrees } from "../workspace/worktrees";
 import { issueMethods } from "../issues";
 import { terminalServer, profiles } from "./terminal";
 import { preferenceStore } from "./preferences";
-import { projectNavigation } from "./projectNavigation";
+import { projectStore } from "./projects";
 import { github } from "../github";
 import { pulls, pull, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
-import type { Job, Methods, State, WireEvent } from "../protocol";
+import type {
+  ActiveTurn,
+  AddedProject,
+  Job,
+  Methods,
+  Project,
+  Thread,
+  WireEvent,
+  WorkspaceMethods,
+} from "../protocol";
 import { history } from "./history";
 import { changes, snapshot } from "./checkpoints";
 
@@ -24,16 +33,18 @@ export type HostOptions = {
     account?: import("../connect/account").RelayReader;
   };
   terminal?: boolean;
-  root: string;
+  /** A folder to add to the project list and report as the project to start in. */
+  root?: string;
   assets: string;
   database: string;
   windows?: boolean;
   revealEntry?: (absolutePath: string) => void;
-  stateKey?: string;
-  openRecent?: (folder: string, newThread: boolean) => void;
-  newThread?: boolean;
-  open?: (...args: Parameters<Methods["open"]>) => Promise<boolean>;
-  openWorktree?: (path: string) => { url?: string };
+  /** Names a custom frontend. It keeps its own project list, threads and preferences. */
+  frontend?: string;
+  /** The native folder dialog. With one, a frontend cannot add a folder by typing its path. */
+  chooseFolder?: () => Promise<string | undefined>;
+  openFrontend?: (root: string) => Promise<boolean>;
+  openBuiltin?: () => boolean;
   run?: typeof runAgent;
 };
 
@@ -46,45 +57,28 @@ export function assetPath(dir: string, path: string) {
 }
 
 export function startHost(options: HostOptions) {
-  const root = realpathSync(options.root);
-  const identity = statSync(root, { bigint: true });
-  const stateKey = options.stateKey ?? root;
-  const openWorktree = stateKey === root ? options.openWorktree : undefined;
   const assets = realpathSync(options.assets);
   assetPath(assets, "index.html");
-  const workspace = new Workspace(root);
-  function validateCheckout() {
-    const current = statSync(root, { bigint: true });
-    if (
-      !current.isDirectory() ||
-      current.dev !== identity.dev ||
-      current.ino !== identity.ino ||
-      realpathSync(root) !== root
-    )
-      throw Error("Workspace directory changed. Reopen the project.");
-  }
-  let search: AbortController | undefined;
   const db = new Database(options.database, { create: true });
-  const preferences = preferenceStore(db, root, stateKey);
-  db.run("CREATE TABLE IF NOT EXISTS projects(root TEXT PRIMARY KEY, data TEXT NOT NULL)");
-  const load = db.query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?");
-  const save = db.query("INSERT OR REPLACE INTO projects VALUES (?,?)");
+  const store = projectStore(db, options.frontend);
+  const preferences = preferenceStore(db, store.scope, options.frontend);
+  // Worktree threads live in the built-in workbench's project list.
+  const worktreeSupport = options.frontend === undefined;
   db.run(
     "CREATE TABLE IF NOT EXISTS worktreeLinks(root TEXT PRIMARY KEY, source TEXT NOT NULL, thread TEXT NOT NULL, draft TEXT)",
   );
-  const worktreeOrigin = db.query<{ source: string; draft: string | null }, [string]>(
-    "SELECT source,draft FROM worktreeLinks WHERE root=?",
+  const worktreeOrigin = db.query<{ source: string }, [string]>(
+    "SELECT source FROM worktreeLinks WHERE root=?",
   );
   const linkedCheckouts = db.query<{ root: string }, [string, string]>(
     "SELECT root FROM worktreeLinks WHERE source=? AND thread=?",
   );
-  let pendingDraft = openWorktree ? (worktreeOrigin.get(root)?.draft ?? undefined) : undefined;
   // Only offer the last saved user request. Never serialize a thread, title, provider output,
   // draft, attachment, or recovery data. Restrict eligible requests to short, plain prose.
   function worktreeContext(thread?: string) {
     if (!thread || typeof thread !== "string") return;
-    const state: State | null = JSON.parse(load.get(stateKey)?.data ?? "null");
-    if (!state || state.current !== thread) return;
+    const state = store.read();
+    if (state.current !== thread) return;
     const source = state.threads.find((item) => item.id === thread);
     const text = source?.messages.findLast((message) => message.role === "user")?.text;
     if (
@@ -99,35 +93,247 @@ export function startHost(options: HostOptions) {
       return;
     return { thread, text };
   }
-  const journal = history(db, stateKey, workspace);
-  const recovered = journal.recoverCheckpoints(root);
-  const replies = new Map<string, ReturnType<typeof createReplies>>();
   let stopping: Promise<void> | undefined;
   function requireOpen() {
     if (stopping) throw Error("Workspace closed");
   }
+
+  // A checkout is one folder agents and editors work in: a project folder or one of its Git
+  // worktrees. Each has its own files, turn journal and locks, so projects never wait on each other.
+  function openCheckout(root: string) {
+    let identity;
+    try {
+      if (realpathSync(root) !== root) throw Error();
+      identity = statSync(root, { bigint: true });
+    } catch {
+      throw Error("Project folder is unavailable: " + root);
+    }
+    const workspace = new Workspace(root);
+    const journal = history(db, store.scope(root), workspace);
+    return {
+      root,
+      workspace,
+      journal,
+      recovered: journal.recoverCheckpoints(root),
+      issues: issueMethods(root),
+      search: undefined as AbortController | undefined,
+      validate() {
+        const current = statSync(root, { bigint: true });
+        if (
+          !current.isDirectory() ||
+          current.dev !== identity.dev ||
+          current.ino !== identity.ino ||
+          realpathSync(root) !== root
+        )
+          throw Error("Workspace directory changed. Reopen the project.");
+      },
+    };
+  }
+  type Checkout = ReturnType<typeof openCheckout>;
+  const checkouts = new Map<string, Checkout>();
+  // Worktree roots this host has verified, with the project each belongs to.
+  const worktreeOwners = new Map<string, string>();
+  const owner = (root: string) => (store.find(root) ? root : worktreeOwners.get(root));
+  function mount(root: string) {
+    let checkout = checkouts.get(root);
+    if (!checkout) checkouts.set(root, (checkout = openCheckout(root)));
+    return checkout;
+  }
+  async function checkout(root: unknown) {
+    if (typeof root !== "string" || !isAbsolute(root)) throw Error("Unknown workspace");
+    if (!owner(root)) {
+      // A thread saved in an earlier session names its worktree. Ask Git before trusting it.
+      const verified = await Promise.all(
+        (worktreeSupport ? store.list() : []).map((project) =>
+          resolveWorktree(project.root, { kind: "open", path: root }).then(
+            (path) => path === root && project.id,
+            () => false as const,
+          ),
+        ),
+      );
+      const project = verified.find(Boolean);
+      requireOpen();
+      if (!project) throw Error("Unknown workspace");
+      worktreeOwners.set(root, project);
+    }
+    return mount(root);
+  }
+  const rootOf = (thread: Thread) => thread.worktree ?? store.find(thread.project)?.root;
+  // Mounts the checkouts of these projects' threads and merges what their journals recorded
+  // since the threads were last saved. A missing folder keeps its threads listed.
+  async function restore(projects: Project[], threads: Thread[]) {
+    const owners = new Map<string, Pick<Thread, "project" | "worktree">>(
+      projects.map((project) => [project.root, { project: project.id }]),
+    );
+    for (const thread of threads)
+      if (thread.worktree) owners.set(thread.worktree, { project: thread.project, worktree: thread.worktree });
+    const activeTurns: ActiveTurn[] = [];
+    for (const [root, belongs] of owners) {
+      let at: Checkout;
+      try {
+        at = await checkout(root);
+      } catch {
+        requireOpen();
+        continue;
+      }
+      await at.recovered;
+      requireOpen();
+      const mine = threads.filter((thread) => rootOf(thread) === root);
+      const known = new Set(mine);
+      threads.unshift(...at.journal.recover(mine, belongs).filter((thread) => !known.has(thread)));
+      activeTurns.push(...at.journal.activeTurns().map((turn) => ({ ...turn, workspace: root })));
+    }
+    return activeTurns;
+  }
+  let startProject = options.root === undefined ? undefined : store.add(options.root).id;
+
+  const replies = new Map<string, ReturnType<typeof createReplies>>();
   const writers = new Set<(event: WireEvent) => void>();
-  const jobs = new Map<string, AbortController>();
+  const jobs = new Map<string, { stop: AbortController; root: string }>();
+  // Routes were saved per project folder when each folder had its own host.
+  const connectKey = options.frontend ?? "workbench";
+  if (store.migrated.length && db.query("SELECT 1 FROM sqlite_master WHERE name='connect_routes'").get())
+    for (const root of store.migrated)
+      db.run(
+        "INSERT OR IGNORE INTO connect_routes SELECT ?,route,data FROM connect_routes WHERE workspace=?",
+        [connectKey, root],
+      );
   const connections =
     options.connect &&
-    createConnect(db, stateKey, {
+    createConnect(db, connectKey, {
       ...options.connect,
       activity: () => jobs.size,
     });
   const token = crypto.randomUUID();
-  let newThread = options.newThread;
   const catalog = new Map<string, ReturnType<typeof discoverModels>>();
-  const terminals = terminalServer(root, token);
-  const methods: {
-    [M in keyof Methods]: (...args: Parameters<Methods[M]>) => Promise<ReturnType<Methods[M]>>;
+  const terminals = terminalServer((root) => checkouts.has(root), token);
+  const preferenceSnapshot = () => ({
+    device: preferences.read().device,
+    projects: Object.fromEntries(
+      store.list().map((project) => [project.id, preferences.read(project.root).project]),
+    ),
+  });
+  const scoped: {
+    [M in keyof WorkspaceMethods]: (
+      at: Checkout,
+      ...args: Parameters<WorkspaceMethods[M]>
+    ) => ReturnType<WorkspaceMethods[M]> | Promise<ReturnType<WorkspaceMethods[M]>>;
   } = {
-    ...issueMethods(root),
+    issueList: (at, ...args) => at.issues.issueList(...args),
+    issueDetail: (at, ...args) => at.issues.issueDetail(...args),
+    issueComments: (at, ...args) => at.issues.issueComments(...args),
+    issueOptions: (at, ...args) => at.issues.issueOptions(...args),
+    issueAction: (at, ...args) => at.issues.issueAction(...args),
+    turns: (at, thread) => at.journal.turns(thread),
+    turnEvents: (at, thread, turn, after) => at.journal.turnEvents(thread, turn, after),
+    turnChanges: (at, thread, turn) => at.journal.turnChanges(thread, turn),
+    previewCheckpoint(at, ...args) {
+      at.validate();
+      return at.journal.previewCheckpoint(...args);
+    },
+    forgetPendingRestore(at, ...args) {
+      at.validate();
+      return at.journal.forgetPendingRestore(...args);
+    },
+    restoreCheckpoint(at, ...args) {
+      at.validate();
+      return at.journal.restoreCheckpoint(...args);
+    },
+    async rewindThread(at, ...args) {
+      await at.recovered;
+      requireOpen();
+      at.validate();
+      return at.journal.rewindThread(...args);
+    },
+    list: (at, path) => at.workspace.list(path),
+    explore: (at, path) => at.workspace.explore(path),
+    findPaths: (at, query) => at.workspace.findPaths(query),
+    files: (at) => at.workspace.files(),
+    changeEntry: (at, operation) => at.workspace.changeEntry(operation),
+    revealEntry(at, path) {
+      if (!options.revealEntry) throw Error("Reveal is only available on desktop");
+      options.revealEntry(at.workspace.existingEntry(path));
+      return true;
+    },
+    read: (at, path) => at.workspace.read(path),
+    save: (at, path, text, version) => at.workspace.save(path, text, version),
+    search: (at, q) => at.workspace.search(q),
+    searchContents(at, query) {
+      at.search?.abort();
+      at.search = new AbortController();
+      return at.workspace.searchContents(query, at.search.signal);
+    },
+    git: (at) => at.workspace.git(),
+    async worktrees(at, thread) {
+      if (!worktreeSupport) throw Error("Worktrees require the built-in workbench.");
+      const catalog = await worktrees(at.root);
+      requireOpen();
+      const source = worktreeOrigin.get(at.root)?.source;
+      const linked = new Set(linkedCheckouts.all(at.root, thread ?? "").map((row) => row.root));
+      for (const tree of catalog.trees) {
+        if (tree.path === source) tree.link = "Source checkout";
+        else if (linked.has(tree.path)) tree.link = "From this thread";
+      }
+      return { ...catalog, context: worktreeContext(thread) };
+    },
+    async openWorktree(at, request) {
+      const project = owner(at.root);
+      if (!worktreeSupport || !project) throw Error("Worktrees require the built-in workbench.");
+      const context = request.kind === "create" ? request.context : undefined;
+      const reviewed = context && worktreeContext(context.thread);
+      if (context !== undefined && (!reviewed || reviewed.text !== context.text))
+        throw Error("The request changed or is unavailable. Refresh and review the context again.");
+      const root = await resolveWorktree(at.root, request);
+      requireOpen();
+      if (!store.find(project)) throw Error("Unknown workspace");
+      if (reviewed)
+        db.run("INSERT OR IGNORE INTO worktreeLinks(root,source,thread) VALUES(?,?,?)", [
+          root,
+          at.root,
+          reviewed.thread,
+        ]);
+      // The main checkout can be opened from one of its worktrees. It is the project itself.
+      if (root !== project) worktreeOwners.set(root, project);
+      mount(root);
+      return { root, draft: reviewed?.text };
+    },
+    diff: (at, p, scope, from) => at.workspace.diff(p, scope, from),
+    indexIndentation: (at, p) => at.workspace.indexIndentation(p),
+    gitAction: (at, action) => at.workspace.gitAction(action),
+    pulls: async (at, filters, after) => pulls(await github(at.root), filters, after),
+    pull: async (at, ref) => pull(await github(at.root), ref),
+    pullFiles: async (at, ref, page) => pullFiles(await github(at.root), ref, page),
+    async openFrontend(at) {
+      const project = store.find(owner(at.root) ?? "");
+      return (project && (await options.openFrontend?.(project.root))) ?? false;
+    },
+  };
+  function attach(project: Project): Promise<AddedProject> {
+    const { threads, recovery } = store.saved(project);
+    return restore([project], threads).then((activeTurns) => ({
+      project,
+      threads,
+      recovery: recovery && { [project.root]: recovery },
+      activeTurns,
+    }));
+  }
+  const methods: {
+    [M in Exclude<keyof Methods, keyof WorkspaceMethods>]: (
+      ...args: Parameters<Methods[M]>
+    ) => Promise<ReturnType<Methods[M]>>;
+  } = {
     async connect(action) {
       if (!connections) throw Error("W Connect is unavailable in this frontend.");
       return connections.connect(action);
     },
     async preferences(...args) {
-      return args.length ? preferences.update(...args) : preferences.read();
+      if (args.length) {
+        const [scope, patch, id] = args;
+        const project = id === undefined ? undefined : store.find(id);
+        if (id !== undefined && !project) throw Error("Unknown project");
+        preferences.update(scope, patch, project?.root);
+      }
+      return preferenceSnapshot();
     },
     async models(provider) {
       if (options.run || !["codex", "claude"].includes(provider)) return [];
@@ -138,130 +344,74 @@ export function startHost(options: HostOptions) {
         );
       return catalog.get(provider)!;
     },
-    ...projectNavigation(db, root, stateKey === root ? options.openRecent : undefined),
+    async projects() {
+      return store.list();
+    },
+    async addProject(path) {
+      let folder: string | undefined;
+      if (options.chooseFolder) folder = await options.chooseFolder();
+      else if (typeof path === "string") folder = path;
+      else throw Error("Enter the full path of a folder.");
+      requireOpen();
+      return folder === undefined ? null : attach(store.add(folder));
+    },
+    async removeProject(id) {
+      const project = store.find(id);
+      if (!project) return false;
+      const roots = [...checkouts.keys()].filter((root) => owner(root) === id);
+      if ([...jobs.values()].some((job) => roots.includes(job.root)))
+        throw Error("Stop the running threads in " + project.name + " first.");
+      store.remove(id);
+      terminals.close(roots);
+      for (const root of roots) {
+        checkouts.get(root)?.search?.abort();
+        checkouts.delete(root);
+        worktreeOwners.delete(root);
+      }
+      return true;
+    },
     async init() {
-      const startThread = newThread;
-      newThread = false;
-      await recovered;
+      const started = startProject;
+      startProject = undefined;
       const providers = await availableProviders();
       requireOpen();
-      const state = journal.recover(JSON.parse(load.get(stateKey)?.data ?? "null"));
+      const state = store.read();
+      const projects = store.list();
+      const activeTurns = await restore(projects, state.threads);
       return {
-        preferences: preferences.read(),
-        newThread: startThread,
-        root,
-        name: basename(root) || root,
+        preferences: preferenceSnapshot(),
+        projects,
+        startProject: started,
         providers,
-        desktop: !!options.open,
-        worktrees: !!openWorktree,
+        desktop: !!options.chooseFolder,
+        worktrees: worktreeSupport,
         terminalProfiles: options.terminal ? profiles : [],
         windows: !!options.windows,
-        state,
-        activeTurns: journal.activeTurns(),
-        worktreeDraft: state ? undefined : pendingDraft,
+        state: {
+          ...state,
+          current: state.threads.some((thread) => thread.id === state.current) ? state.current : null,
+        },
+        activeTurns,
       };
     },
-    async persist(state: State) {
+    async persist(state, loaded) {
+      if (!state || !Array.isArray(state.threads) || !Array.isArray(loaded)) throw Error("Invalid state");
       db.transaction(() => {
-        save.run(stateKey, JSON.stringify(state));
-        if (pendingDraft) db.run("UPDATE worktreeLinks SET draft=NULL WHERE root=?", [root]);
-        journal.acknowledge(state);
+        store.write(state, loaded);
+        for (const at of checkouts.values()) at.journal.acknowledge(state.threads);
       })();
-      pendingDraft = undefined;
       return true;
     },
-    async turns(thread) {
-      return journal.turns(thread);
-    },
-    async turnEvents(thread, turn, after) {
-      return journal.turnEvents(thread, turn, after);
-    },
-    async turnChanges(thread, turn) {
-      return journal.turnChanges(thread, turn);
-    },
-    async previewCheckpoint(...args) {
-      validateCheckout();
-      return journal.previewCheckpoint(...args);
-    },
-    async forgetPendingRestore(...args) {
-      validateCheckout();
-      return journal.forgetPendingRestore(...args);
-    },
-    async restoreCheckpoint(...args) {
-      validateCheckout();
-      return journal.restoreCheckpoint(...args);
-    },
-    async rewindThread(...args) {
-      await recovered;
-      requireOpen();
-      validateCheckout();
-      return journal.rewindThread(...args);
-    },
-    list: (path) => workspace.list(path),
-    explore: (path) => workspace.explore(path),
-    findPaths: (query) => workspace.findPaths(query),
-    files: () => workspace.files(),
-    changeEntry: (operation) => workspace.changeEntry(operation),
-    async revealEntry(path) {
-      if (!options.revealEntry) throw Error("Reveal is only available on desktop");
-      options.revealEntry(workspace.existingEntry(path));
-      return true;
-    },
-    read: (path) => workspace.read(path),
-    save: (path, text, version) => workspace.save(path, text, version),
-    search: (q) => workspace.search(q),
-    searchContents(options) {
-      search?.abort();
-      search = new AbortController();
-      return workspace.searchContents(options, search.signal);
-    },
-    git: () => workspace.git(),
-    async worktrees(thread) {
-      if (!openWorktree) throw Error("Worktrees require the built-in workbench.");
-      const catalog = await worktrees(root);
-      requireOpen();
-      const source = worktreeOrigin.get(root)?.source;
-      const linked = new Set(linkedCheckouts.all(root, thread ?? "").map((row) => row.root));
-      for (const tree of catalog.trees) {
-        if (tree.path === source) tree.link = "Source checkout";
-        else if (linked.has(tree.path)) tree.link = "From this thread";
-      }
-      return { ...catalog, context: worktreeContext(thread) };
-    },
-    async openWorktree(request) {
-      if (!openWorktree) throw Error("Worktrees require the built-in workbench.");
-      const context = request.kind === "create" ? request.context : undefined;
-      const reviewed = context && worktreeContext(context.thread);
-      if (context !== undefined && (!reviewed || reviewed.text !== context.text))
-        throw Error("The request changed or is unavailable. Refresh and review the context again.");
-      const target = await resolveWorktree(root, request);
-      requireOpen();
-      if (reviewed && !load.get(target)) {
-        db.run("INSERT INTO worktreeLinks(root,source,thread,draft) VALUES(?,?,?,?)", [
-          target,
-          root,
-          reviewed.thread,
-          reviewed.text,
-        ]);
-      }
-      return openWorktree(target);
-    },
-    diff: (p, scope, from) => workspace.diff(p, scope, from),
-    indexIndentation: (p) => workspace.indexIndentation(p),
-    gitAction: (action) => workspace.gitAction(action),
     async respond(id, requestId, reply) {
       return replies.get(id)?.respond(requestId, reply) ?? false;
     },
-    pulls: async (filters, after) => pulls(await github(root), filters, after),
-    pull: async (ref) => pull(await github(root), ref),
-    pullFiles: async (ref, page) => pullFiles(await github(root), ref, page),
     async cancel(id) {
       const job = jobs.get(id);
-      job?.abort();
+      job?.stop.abort();
       return !!job;
     },
-    async open(target) {
-      return options.open?.(target) ?? false;
+    async openBuiltin() {
+      return options.openBuiltin?.() ?? false;
     },
   };
   function streamResponse(stream: ReadableStream<Uint8Array>) {
@@ -269,7 +419,7 @@ export function startHost(options: HostOptions) {
       headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" },
     });
   }
-  function run(body: Job) {
+  async function run(body: Job) {
     const { id, provider, prompt, access, model, sessionId, effort } = body;
     if (
       !id ||
@@ -279,10 +429,12 @@ export function startHost(options: HostOptions) {
       !["read-only", "workspace-write"].includes(access)
     )
       throw Error("Invalid job");
+    const at = await checkout(body.workspace);
+    const { root, workspace } = at;
     if (jobs.has(id)) throw Error("This thread is already working");
-    const turn = journal.start(body);
+    const turn = at.journal.start(body);
     const job = new AbortController();
-    jobs.set(id, job);
+    jobs.set(id, { stop: job, root });
     let closed = false;
     let finish: (event: WireEvent) => void;
     const stream = new ReadableStream<Uint8Array>({
@@ -338,14 +490,14 @@ export function startHost(options: HostOptions) {
             report("running", "Preparing workspace");
             job.signal.addEventListener("abort", cancel, { once: true });
             try {
-              await recovered;
+              await at.recovered;
               job.signal.throwIfAborted();
-              validateCheckout();
+              at.validate();
               if (access === "workspace-write") {
                 const baseline = await capture();
                 job.signal.throwIfAborted();
                 // Directory identity may change while reading the baseline.
-                validateCheckout();
+                at.validate();
                 if (baseline) turn.baseline(baseline);
                 before = baseline;
               }
@@ -477,10 +629,17 @@ export function startHost(options: HostOptions) {
         if (!url.pathname.startsWith("/api/")) throw Error("Unknown request");
         const args = await req.json();
         requireOpen();
-        if (method === "run") return run(args);
-        if (method === "follow") return streamResponse(journal.follow(args.id, args.turnId));
-        if (!Object.hasOwn(methods, method) || !Array.isArray(args)) throw Error("Unknown method");
-        const result = await Reflect.apply(methods[method as keyof Methods], methods, args);
+        if (method === "run") return await run(args);
+        if (method === "follow")
+          return streamResponse((await checkout(args.workspace)).journal.follow(args.id, args.turnId));
+        if (!Array.isArray(args)) throw Error("Unknown method");
+        if (Object.hasOwn(scoped, method)) {
+          const [root, ...rest] = args;
+          const at = await checkout(root);
+          return Response.json(await Reflect.apply(scoped[method as keyof typeof scoped], scoped, [at, ...rest]));
+        }
+        if (!Object.hasOwn(methods, method)) throw Error("Unknown method");
+        const result = await Reflect.apply(methods[method as keyof typeof methods], methods, args);
         return Response.json(result);
       } catch (error) {
         return new Response(error instanceof Error ? error.message : "Bad request", { status: 400 });
@@ -493,12 +652,15 @@ export function startHost(options: HostOptions) {
     url: origin + "/#" + token,
     close() {
       if (stopping) return stopping;
-      search?.abort();
       connections?.close();
       terminals.close();
-      for (const job of jobs.values()) job.abort();
-      const interruption = journal.close();
-      for (const finish of writers) finish(interruption);
+      for (const job of jobs.values()) job.stop.abort();
+      for (const at of checkouts.values()) {
+        at.search?.abort();
+        const interruption = at.journal.close();
+        // Every journal reports the same interruption. Streams end once below.
+        for (const finish of writers) finish(interruption);
+      }
       db.close();
       // Let connected clients receive their terminal event before closing sockets.
       stopping = server.stop();

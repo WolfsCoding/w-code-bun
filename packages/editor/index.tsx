@@ -36,7 +36,7 @@ import {
 import { replaceMatches } from "./replacement";
 import { selectionScope, useFindScope } from "./findScope";
 import { FindSpace } from "./findSpace";
-import { buffers } from "./bufferEdits";
+import { buffersOf } from "./bufferEdits";
 import { positionBounds, Source } from "./source";
 import { useLanguage, LanguageHint, projectChanged } from "./language/useLanguage";
 import { query } from "./language/client";
@@ -46,6 +46,8 @@ import "./editor.css";
 export type { FindOptions, ViewState };
 export { detectIndentation, FindSession };
 export type EditorProps = {
+  /** The root of the project or checkout that holds `path`. Paths are unique within one. */
+  workspace?: string;
   path: string;
   value: string;
   onChange: (text: string) => void;
@@ -77,19 +79,19 @@ type Controller = {
 };
 let mounted: Controller | undefined;
 /** Before the first editor mount the host only has the file's opening text. */
-export function getEditorIndentation(path: string, initialValue: string) {
-  return buffers.get(path)?.indentation ?? detectIndentation(initialValue, path);
+export function getEditorIndentation(path: string, initialValue: string, workspace?: string) {
+  return buffersOf(workspace).get(path)?.indentation ?? detectIndentation(initialValue, path);
 }
 /** An open file keeps its line ending even after its last break is deleted. */
-export function getEditorEol(path: string, initialValue: string) {
-  return buffers.get(path)?.eol ?? detectEol(initialValue);
+export function getEditorEol(path: string, initialValue: string, workspace?: string) {
+  return buffersOf(workspace).get(path)?.eol ?? detectEol(initialValue);
 }
-export function closeFile(path: string) {
-  if (buffers.delete(path)) projectChanged();
+export function closeFile(path: string, workspace?: string) {
+  if (buffersOf(workspace).delete(path)) projectChanged();
 }
 /** A completed host read can leave the cached value and all editor props unchanged. */
-export function confirmEditorRead(path: string, text: string) {
-  const buffer = buffers.get(path);
+export function confirmEditorRead(path: string, text: string, workspace?: string) {
+  const buffer = buffersOf(workspace).get(path);
   if (buffer && buffer.value === text) buffer.confirmedReads++;
 }
 /** Lines and columns are 1-based. Length is in UTF-16 code units. */
@@ -105,7 +107,13 @@ export function Editor(props: EditorProps) {
     () => props.findSession ?? new FindSession(),
     [props.findSession, props.viewId],
   );
-  return <EditorView key={JSON.stringify([props.viewId, props.path])} {...props} session={session} />;
+  return (
+    <EditorView
+      key={JSON.stringify([props.viewId, props.workspace, props.path])}
+      {...props}
+      session={session}
+    />
+  );
 }
 
 function read(input: HTMLTextAreaElement): Selection {
@@ -118,6 +126,7 @@ function read(input: HTMLTextAreaElement): Selection {
 function EditorView(props: EditorProps & { session: FindSession }) {
   const { session } = props;
   const { path, value, viewId = "", active = true, fontSize, theme, wordWrap } = props;
+  const buffers = buffersOf(props.workspace);
   const [buffer] = useState(() => {
     let model = buffers.get(path);
     if (!model) {

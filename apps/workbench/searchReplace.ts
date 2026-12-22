@@ -1,7 +1,7 @@
 import type { SearchGroup } from "../../packages/protocol/search";
 import type { BufferEdit } from "../../packages/editor/bufferEdits";
 import type { SearchBuffers } from "../../packages/workspace/searchText";
-import type { call } from "./api";
+import type { Workspace } from "./workspace";
 
 export type ApplySearchEdits = (edits: BufferEdit[]) => void;
 export type SearchTarget = SearchGroup & { before?: string };
@@ -48,7 +48,7 @@ function replaceText({ path, lines }: SearchGroup, before: string) {
 
 export async function replaceMatches(
   targets: SearchTarget[],
-  request: typeof call,
+  request: Workspace["call"],
   editor: { buffers: () => SearchBuffers; apply: ApplySearchEdits },
 ) {
   function checkBuffers() {

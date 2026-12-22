@@ -7,7 +7,7 @@ import {
   type Scope,
   type Preferences,
 } from "../../../packages/preferences";
-import type { Info, State } from "../../../packages/protocol";
+import type { Info, Project, State } from "../../../packages/protocol";
 import { Appearance } from "./Appearance";
 import { Choice, FieldControl, Group } from "./Controls";
 import { Keybindings } from "./Keybindings";
@@ -20,11 +20,13 @@ import "./settings.css";
 type Props = {
   controller: SettingsController;
   info: Info;
+  /** The project of the selected thread. Project overrides apply to it. */
+  project?: Project;
   state: State;
   detected: (providers: Info["providers"]) => void;
   restore: (id: string) => void;
 };
-export function Settings({ controller, info, state, detected, restore }: Props) {
+export function Settings({ controller, info, project, state, detected, restore }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const backdrop = useRef(false);
@@ -75,7 +77,7 @@ export function Settings({ controller, info, state, detected, restore }: Props) 
     setPage(next);
     reveal({ id });
   }
-  const showScope = scoped.has(page);
+  const showScope = scoped.has(page) && !!project;
   const selected = showScope ? scope : "device";
   return (
     <dialog
@@ -137,7 +139,7 @@ export function Settings({ controller, info, state, detected, restore }: Props) 
                   Applying settings for{" "}
                   <Choice
                     title="Project scope"
-                    options={{ device: "All projects", project: info.name }}
+                    options={{ device: "All projects", project: project?.name ?? "" }}
                     value={scope}
                     select={(value) => setScope(value as Scope)}
                   />
@@ -160,9 +162,9 @@ export function Settings({ controller, info, state, detected, restore }: Props) 
                   ))}
                 </Group>
               ))}
-              {page === "Keybindings" && <Keybindings controller={controller} scope={scope} />}
+              {page === "Keybindings" && <Keybindings controller={controller} scope={selected} />}
               <LocalPages
-                {...{ controller, info, state, detected, restore, page, go }}
+                {...{ controller, info, project, state, detected, restore, page, go }}
                 scope={selected}
               />
             </div>

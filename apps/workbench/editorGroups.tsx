@@ -10,6 +10,8 @@ import "./editorGroups.css";
 type Props = {
   covered: boolean;
   thread: Thread;
+  /** The root the thread works in. Its files are separate from every other root's. */
+  workspace: string;
   state: State;
   onFindOptionChange: (key: keyof FindOptions, enabled: boolean) => void;
   onGoToLine: EditorProps["onGoToLine"];
@@ -46,6 +48,7 @@ function GroupView({
   group,
   focused,
   thread,
+  workspace,
   state,
   onFindOptionChange,
   onGoToLine,
@@ -217,6 +220,7 @@ function GroupView({
         {file ? (
           <Editor
             path={active}
+            workspace={workspace}
             value={file.text}
             active={focused}
             viewId={thread.id + "/" + id}

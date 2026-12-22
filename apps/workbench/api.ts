@@ -1,4 +1,4 @@
-import type { Job, Methods, WireEvent } from "../../packages/protocol";
+import type { Job, Methods, WireEvent, WorkspaceMethods } from "../../packages/protocol";
 import type { TerminalProfile, TerminalRequest } from "../../packages/protocol/terminal";
 
 const token = location.hash.slice(1) || sessionStorage.getItem("session");
@@ -6,7 +6,11 @@ if (token) {
   sessionStorage.setItem("session", token);
   history.replaceState(null, "", location.pathname);
 }
-export function connectTerminal(profile: TerminalProfile, size: () => { cols: number; rows: number }) {
+export function connectTerminal(
+  profile: TerminalProfile,
+  cwd: string,
+  size: () => { cols: number; rows: number },
+) {
   const socket = new WebSocket("/api/terminal");
   socket.binaryType = "arraybuffer";
   const send = (request: TerminalRequest) => socket.send(JSON.stringify(request));
@@ -23,7 +27,7 @@ export function connectTerminal(profile: TerminalProfile, size: () => { cols: nu
     }
   }
   socket.onopen = () => {
-    send({ type: "open", token: token ?? "", profile, ...size() });
+    send({ type: "open", token: token ?? "", profile, cwd, ...size() });
     if (pending) input(pending);
     pending = "";
   };
@@ -44,16 +48,24 @@ async function post(name: string, data: unknown) {
   if (!res.ok) throw Error((await res.text()) || "Disconnected from workspace");
   return res;
 }
-export async function call<M extends keyof Methods>(
+export async function call<M extends Exclude<keyof Methods, keyof WorkspaceMethods>>(
   name: M,
   ...args: Parameters<Methods[M]>
 ): Promise<ReturnType<Methods[M]>> {
   return (await post(name, args)).json();
 }
+/** Calls a method in the workspace with this root. Components reach it through `Workspace.call`. */
+export async function callIn<M extends keyof WorkspaceMethods>(
+  root: string,
+  name: M,
+  ...args: Parameters<WorkspaceMethods[M]>
+): Promise<ReturnType<WorkspaceMethods[M]>> {
+  return (await post(name, [root, ...args])).json();
+}
 export async function run(job: Job, emit: (event: WireEvent) => void, reconnect = false) {
   // A reload subscribes to an existing turn by sequence. Never submit the prompt twice.
   const response = reconnect
-    ? await post("follow", { id: job.id, turnId: job.turnId })
+    ? await post("follow", { workspace: job.workspace, id: job.id, turnId: job.turnId })
     : await post("run", job);
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";

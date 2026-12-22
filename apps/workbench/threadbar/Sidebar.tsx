@@ -17,11 +17,13 @@ import {
   Search,
   SquarePen,
 } from "lucide-react";
-import type { Info, State, Thread } from "../../../packages/protocol";
+import type { Info, Project, State, Thread } from "../../../packages/protocol";
 import { ConfirmDialog } from "../dialogs";
+import type { ProjectActions } from "../workspace";
 import { Menu, type MenuItem, type MenuState } from "./Menu";
 import {
   finishRun,
+  inScope,
   inverse,
   linkedPull,
   placement,
@@ -41,14 +43,14 @@ import "./sidebar.css";
 type Props = {
   info: Info;
   state: State;
+  projects: ProjectActions;
   preferences?: SidebarPreferences;
   status: Record<string, string>;
   update: Dispatch<SetStateAction<State>>;
   select: (id: string) => void;
-  create: () => void;
   fork: (thread: Thread) => void;
-  onProjects: (options: Required<Pick<SidebarPreferences, "projectOrder" | "projectGrouping">>) => void;
-  openPullRequests: (link?: ReturnType<typeof linkedPull>) => void;
+  /** Shows the pull requests of `thread`'s project, or of the selected thread's. */
+  openPullRequests: (link?: ReturnType<typeof linkedPull>, thread?: string) => void;
   openIssues: () => void;
 };
 type Shelf = "Pinned" | "Active" | "Settled" | "Archived";
@@ -59,17 +61,21 @@ const pinShortcut = "Ctrl+Alt+Shift+P";
 export function Sidebar({
   info,
   state,
+  projects,
   preferences = {},
   status,
   update,
   select,
-  create,
   fork,
-  onProjects,
   openPullRequests,
   openIssues,
 }: Props) {
-  const { threads, current, threadbar: local = {} } = state;
+  const { current, threadbar: local = {} } = state;
+  const threads = inScope(state.threads, projects.scope);
+  const listed = projects.scope?.length
+    ? projects.list.filter((project) => projects.scope!.includes(project.id))
+    : projects.list;
+  const names = Object.fromEntries(projects.list.map((project) => [project.id, project.name]));
   const previousStatus = useRef(status);
   useLayoutEffect(() => {
     const previous = previousStatus.current;
@@ -81,12 +87,7 @@ export function Sidebar({
       threads: s.threads.map((t) => (finished.includes(t.id) ? finishRun(t) : t)),
     }));
   }, [status, update]);
-  const {
-    projectOrder = "updated_at",
-    projectGrouping = true,
-    hiddenNavigationEntries = [],
-  } = preferences;
-  // Repository grouping belongs to the project picker. Project Folders is an independent view.
+  const { projectOrder = "updated_at", hiddenNavigationEntries = [] } = preferences;
   const prefs = {
     ...local,
     sort: local.sort ?? projectOrder,
@@ -115,34 +116,30 @@ export function Sidebar({
   const [dragging, drag] = useState<string[]>([]);
   const [marker, highlight] = useState<{ id: string; side: string }>();
   const searching = !!query.trim();
-  // The host creates a starter composer even when there are no conversations yet.
-  const first = threads[0];
-  const empty =
-    threads.length === 1 &&
-    first.title === "New thread" &&
-    !first.messages.length &&
-    !first.draft &&
-    !first.pinned &&
-    !first.settled &&
-    !first.snoozedUntil &&
-    !status[first.id];
-  const buckets = projectRows(empty ? [] : threads, info.name, status, prefs, query, now);
+  const empty = !threads.length;
+  const buckets = projectRows(threads, names, status, prefs, query, now);
   const byId = new Map(threads.map((t) => [t.id, t]));
   const targets = (id: string) => (selection.includes(id) ? selection : [id]);
   const expanded = searching ? searchOpen : (prefs.expanded ?? {});
-  const isOpen = (section: Section) =>
-    expanded[section] ?? (searching || section === "Working" || section === "Active");
-  const grouped = (section: Section) => section === "Active" && prefs.folders;
-  const collapsible = (section: Section) =>
-    section !== "Pinned" && (section !== "Active" || prefs.folders);
+  // Sections are keyed by their name and project folders by the project's id.
+  const isOpen = (key: string) =>
+    expanded[key] ?? (searching || (key !== "Snoozed" && key !== "Settled" && key !== "Archived"));
+  const grouped = (section: Section) => section === "Active" && !!prefs.folders;
+  const collapsible = (section: Section) => section !== "Pinned" && section !== "Active";
   const rows = (section: Section) => buckets.get(section)!;
+  const members = (project: Project) =>
+    rows("Active").filter(({ thread }) => thread.project === project.id);
   const shown = (section: Section) =>
-    rows(section).filter(
-      ({ thread }, i) =>
-        thread.id === current ||
-        !collapsible(section) ||
-        (isOpen(section) && (section !== "Settled" || i < limit)),
-    );
+    grouped(section)
+      ? listed.flatMap((project) =>
+          members(project).filter(({ thread }) => thread.id === current || isOpen(project.id)),
+        )
+      : rows(section).filter(
+          ({ thread }, i) =>
+            thread.id === current ||
+            !collapsible(section) ||
+            (isOpen(section) && (section !== "Settled" || i < limit)),
+        );
   const visible = sections.flatMap(shown).map((r) => r.thread.id);
   const buttons = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>(".tb-open") ?? []);
   const configure = (patch: Preferences) =>
@@ -157,14 +154,12 @@ export function Sidebar({
         "Sorted",
       );
   }
-  function startThread() {
+  function startThread(project?: string) {
     search("");
-    if (!empty) return create();
-    select(current);
-    requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>(".right textarea")?.focus());
+    projects.newThread(project);
   }
-  function toggle(section: Section) {
-    const value = { ...expanded, [section]: !isOpen(section) };
+  function toggle(key: string) {
+    const value = { ...expanded, [key]: !isOpen(key) };
     if (searching) setSearchOpen(value);
     else configure({ expanded: value });
     mark([]);
@@ -231,7 +226,7 @@ export function Sidebar({
       select(t.id);
     }
   }
-  function options(e: MouseEvent, t?: Thread, snooze = false) {
+  function options(e: MouseEvent, t?: Thread, snooze = false, project?: Project) {
     e.preventDefault();
     e.stopPropagation();
     const node = e.currentTarget as HTMLElement;
@@ -276,7 +271,7 @@ export function Sidebar({
             label: t.settled ? "Un-settle" : "Settle",
             run: () => move(ids, t.settled ? "Active" : "Settled"),
           });
-          if (!ids.includes(current) && ids.every((id) => byId.get(id)?.settled))
+          if (!ids.includes(current ?? "") && ids.every((id) => byId.get(id)?.settled))
             items.push({ label: "Archive Thread", run: () => move(ids, "Archived") });
         }
         const read = t.unread ? "Mark as Read" : "Mark as Unread";
@@ -296,19 +291,28 @@ export function Sidebar({
             items.push({ label: "Go to Parent Thread", run: () => select(t.parent!) });
           const pr = linkedPull(t);
           if (pr)
-            items.push({ label: "Open Pull Request #" + pr.number, run: () => openPullRequests(pr) });
+            items.push({
+              label: "Open Pull Request #" + pr.number,
+              run: () => openPullRequests(pr, t.id),
+            });
         }
       }
     }
+    const home = project ?? projects.list.find((item) => item.id === t?.project);
     items.push(
       {
-        label: "New Thread",
+        label: home ? "New Thread in " + home.name : "New Thread",
         divider: !!t,
-        run: startThread,
+        run: () => startThread(home?.id),
       },
-      { label: "Select Projects…", run: () => onProjects({ projectOrder, projectGrouping }) },
+      { label: "Add Project…", run: projects.add },
+    );
+    if (project)
+      items.push({ label: "Remove " + project.name, run: () => projects.remove(project.id) });
+    items.push(
       {
         label: "Project Folders",
+        divider: true,
         checked: !!prefs.folders,
         run: () => configure({ folders: !prefs.folders }),
       },
@@ -367,20 +371,20 @@ export function Sidebar({
       }
       if (!(e.ctrlKey || e.metaKey) || target.closest?.(".xterm")) return;
       const key = e.key.toLowerCase();
-      const t = byId.get(current)!;
+      const t = current === null ? undefined : byId.get(current);
       // Both upstreams use Mod+Shift+P. Navigation owns that chord here.
       if (e.altKey) {
-        if (!e.shiftKey || (key !== "p" && e.code !== "KeyP")) return;
+        if (!t || !e.shiftKey || (key !== "p" && e.code !== "KeyP")) return;
         e.preventDefault();
         e.stopImmediatePropagation();
-        if (!e.repeat) move([current], t.pinned ? "Active" : "Pinned");
+        if (!e.repeat) move([t.id], t.pinned ? "Active" : "Pinned");
         return;
       }
       const prev = e.shiftKey && (["[", "{"].includes(key) || e.code === "BracketLeft");
       const next = e.shiftKey && (["]", "}"].includes(key) || e.code === "BracketRight");
       if (prev || next || (info.desktop && key === "tab")) {
         const delta = prev || (key === "tab" && e.shiftKey) ? -1 : 1;
-        const index = visible.indexOf(current);
+        const index = visible.indexOf(current ?? "");
         const id =
           visible[
             index < 0
@@ -393,7 +397,7 @@ export function Sidebar({
       } else if (info.desktop && !e.shiftKey && /^[1-9]$/.test(key)) {
         const id = visible[Number(key) - 1];
         if (id) select(id);
-      } else if (e.shiftKey && key === "s") move([current], t.settled ? "Active" : "Settled");
+      } else if (t && e.shiftKey && key === "s") move([t.id], t.settled ? "Active" : "Settled");
       else if (
         !e.shiftKey &&
         key === "z" &&
@@ -432,7 +436,7 @@ export function Sidebar({
     e.preventDefault();
     if (section === "Settled") move(dragging, section);
     else if (section === "Active" || section === "Pinned") {
-      const all = projectRows(threads, info.name, status, prefs, "", now).get(section)!;
+      const all = projectRows(threads, names, status, prefs, "", now).get(section)!;
       const remaining = all.filter((r) => !dragging.includes(r.thread.id));
       const index = id
         ? remaining.findIndex((r) => r.thread.id === id) + Number(marker.side === "after")
@@ -447,7 +451,7 @@ export function Sidebar({
       <ThreadRow
         key={t.id}
         {...{ row, now }}
-        name={info.name}
+        name={names[t.project] ?? ""}
         current={current === t.id}
         parent={t.parent ? byId.get(t.parent)?.title : undefined}
         busy={!!status[t.id]}
@@ -477,15 +481,48 @@ export function Sidebar({
       />
     );
   }
+  function renderFolder(project: Project) {
+    const all = members(project);
+    if (searching && !all.length) return null;
+    return (
+      <div key={project.id} className="tb-section tb-group">
+        <div className="row">
+          <button
+            className="tb-toggle"
+            aria-expanded={isOpen(project.id)}
+            onClick={() => toggle(project.id)}
+          >
+            <ChevronRight />
+            <ProjectTile name={project.name} />
+            <span className="clip">{project.name}</span>
+            <span className="tb-total">{all.length}</span>
+          </button>
+          <button
+            title="Project options"
+            onClick={(e) => options(e, undefined, false, project)}
+            onContextMenu={(e) => options(e, undefined, false, project)}
+          >
+            <Ellipsis />
+          </button>
+        </div>
+        <div className="tb-members">
+          {all
+            .filter(({ thread }) => thread.id === current || isOpen(project.id))
+            .map(renderRow)}
+        </div>
+      </div>
+    );
+  }
   function renderSection(section: Section) {
     const count = rows(section).length;
-    const group = grouped(section);
     const zone = dragging.length > 0 && (section === "Pinned" || section === "Active");
-    if (!count && !zone && !(section === "Settled" && !searching && !empty)) return null;
+    const folders = grouped(section) && listed.length > 0;
+    if (!count && !zone && !folders && !(section === "Settled" && !searching && !empty))
+      return null;
     const display = shown(section);
     const more = Math.min(25, count - display.length);
     return (
-      <div key={section} className={"tb-section" + (group ? " tb-group" : "")}>
+      <div key={section} className={folders ? undefined : "tb-section"}>
         {zone && (
           <div
             className="tb-zone"
@@ -506,25 +543,15 @@ export function Sidebar({
               onDragOver={(e) => over(e, section)}
               onDrop={(e) => drop(e, section)}
             >
-              {group && (
-                <>
-                  <ChevronRight />
-                  <ProjectTile name={info.name} />
-                </>
-              )}
-              <span className="clip">{group ? info.name : section}</span>
+              <span className="clip">{section}</span>
               <span className="tb-total">{count}</span>
-              {!group && <ChevronRight />}
+              <ChevronRight />
             </button>
-            {group && (
-              <button title="Project options" onClick={(e) => options(e)}>
-                <Ellipsis />
-              </button>
-            )}
           </div>
         )}
-        <div className={group ? "tb-members" : ""}>
-          {display.map(renderRow)}
+        {folders && listed.map(renderFolder)}
+        <div>
+          {!folders && display.map(renderRow)}
           {isOpen(section) &&
             section === "Settled" &&
             (!count ? (
@@ -582,7 +609,7 @@ export function Sidebar({
             }}
           />
         </div>
-        <button title="New Thread" onClick={startThread}>
+        <button title="New Thread" onClick={() => startThread()}>
           <SquarePen />
         </button>
       </div>
@@ -608,10 +635,16 @@ export function Sidebar({
         )}
         {empty && !searching && (
           <>
-            <p className="muted tb-hint">No threads in this selection.</p>
-            <button className="tb-new" onClick={startThread}>
+            <p className="muted tb-hint">{listed.length ? "No threads yet." : "No projects yet."}</p>
+            {listed.length > 0 && (
+              <button className="tb-new" onClick={() => startThread()}>
+                <SquarePen />
+                <span>New Thread</span>
+              </button>
+            )}
+            <button className="tb-new" onClick={projects.add}>
               <Plus />
-              <span>New Thread in {info.name}</span>
+              <span>Add Project</span>
             </button>
           </>
         )}
@@ -629,13 +662,13 @@ export function Sidebar({
       {(pulls || issues) && (
         <nav className="tb-nav" aria-label="GitHub">
           {pulls && (
-            <button onClick={() => openPullRequests()}>
+            <button disabled={current === null} onClick={() => openPullRequests()}>
               <GitPullRequest />
               <span>Pull Requests</span>
             </button>
           )}
           {issues && (
-            <button onClick={openIssues}>
+            <button disabled={current === null} onClick={openIssues}>
               <CircleDot />
               <span>Issues</span>
             </button>

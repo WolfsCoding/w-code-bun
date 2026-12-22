@@ -1,0 +1,513 @@
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { Database } from "bun:sqlite";
+import { copyFile, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { Workspace } from "../workspace";
+import { startHost, type HostOptions } from "./index";
+import type {
+  AddedProject,
+  Info,
+  Match,
+  PreferenceSnapshot,
+  Project,
+  State,
+  Thread,
+  TurnChange,
+  TurnSummary,
+} from "../protocol";
+import type { SearchResults } from "../protocol/search";
+
+const assets = resolve(import.meta.dir, "../../examples/frontend");
+type Host = ReturnType<typeof startHost>;
+let profile: string;
+let database: string;
+let hosts: Host[];
+beforeEach(async () => {
+  profile = await realpath(await mkdtemp(join(tmpdir(), "wcb-test-")));
+  database = join(profile, "state.sqlite");
+  hosts = [];
+});
+afterEach(async () => {
+  await Promise.all(hosts.map((host) => host.close()));
+  await rm(profile, { recursive: true, force: true });
+});
+
+function start(options: Omit<HostOptions, "assets" | "database"> & { database?: string } = {}) {
+  const host = startHost({ database, ...options, assets });
+  hosts.push(host);
+  return host;
+}
+function api(host: Host, method: string, body: unknown = []) {
+  return fetch(host.origin + "/api/" + method, {
+    method: "POST",
+    headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
+    body: JSON.stringify(body),
+  });
+}
+async function call<T>(host: Host, method: string, body: unknown = []) {
+  const response = await api(host, method, body);
+  if (!response.ok) throw Error(await response.text());
+  return (await response.json()) as T;
+}
+async function refusal(host: Host, method: string, body: unknown = []) {
+  const response = await api(host, method, body);
+  expect(response.status).toBe(400);
+  return response.text();
+}
+async function folder(name: string, notes = name + "\n") {
+  const root = join(profile, name);
+  await mkdir(root);
+  await Bun.write(join(root, "notes.md"), notes);
+  return root;
+}
+const notes = (root: string) => Bun.file(join(root, "notes.md")).text();
+function rows(file = database) {
+  using db = new Database(file, { readonly: true });
+  return db
+    .query<{ root: string; data: string }, []>("SELECT root,data FROM projects ORDER BY rowid")
+    .all()
+    .map((row) => [row.root, row.data]);
+}
+const row = (root: string, file = database) => JSON.parse(Object.fromEntries(rows(file))[root]);
+
+type LegacyThread = Omit<Thread, "project">;
+const legacyThread = (id: string): LegacyThread => ({
+  id,
+  title: id,
+  provider: "codex",
+  model: "",
+  access: "read-only",
+  settled: false,
+  pinned: false,
+  updated: 1,
+  messages: [],
+  tabs: [],
+  active: "",
+  draft: "",
+});
+const thread = (id: string, project: Project): Thread => ({ ...legacyThread(id), project: project.id });
+const unsaved = (text: string) => ({ text, saved: "", version: "0" });
+
+test("a profile from an older build becomes the project list and keeps every row it does not save", async () => {
+  const [atlas, orbit] = [await folder("atlas"), await folder("orbit")];
+  const gone = join(profile, "gone");
+  const custom = JSON.stringify([orbit, assets]);
+  const legacy = (ids: string[], settings: object) =>
+    JSON.stringify({
+      threads: ids.map(legacyThread),
+      current: ids[0],
+      installed: [],
+      theme: "midnight",
+      fontSize: 13,
+      wordWrap: false,
+      ...settings,
+    });
+  const old = [
+    [
+      atlas,
+      legacy(["a1", "a2"], {
+        current: "a2",
+        theme: "dark",
+        fontSize: 12,
+        installed: ["one"],
+        recovery: { "notes.md": unsaved("atlas draft") },
+      }),
+    ],
+    [gone, legacy(["g1"], { fontSize: 20 })],
+    [orbit, legacy(["o1"], { theme: "light", fontSize: 15, wordWrap: true, installed: ["two"] })],
+    [custom, legacy(["c1"], { fontSize: 22 })],
+  ];
+  const original = join(profile, "original.sqlite");
+  {
+    using db = new Database(original);
+    db.run("CREATE TABLE projects(root TEXT PRIMARY KEY, data TEXT NOT NULL)");
+    for (const entry of old) db.run("INSERT INTO projects VALUES (?,?)", entry);
+    db.run(
+      "CREATE TABLE connect_routes (workspace TEXT, route TEXT, data TEXT NOT NULL, PRIMARY KEY(workspace,route))",
+    );
+    for (const workspace of [atlas, gone, custom])
+      db.run("INSERT INTO connect_routes VALUES (?,?,?)", [workspace, "route of " + workspace, "{}"]);
+  }
+  const bytes = await Bun.file(original).bytes();
+  await copyFile(original, database);
+
+  let host = start();
+  const info = await call<Info>(host, "init");
+  expect(info.projects).toEqual([
+    { id: expect.any(String), root: orbit, name: "orbit" },
+    { id: expect.any(String), root: atlas, name: "atlas" },
+  ]);
+  expect(info.startProject).toBeUndefined();
+  const [first, second] = info.projects;
+  expect(info.state.threads.map((item) => [item.id, item.project])).toEqual([
+    ["o1", first.id],
+    ["a1", second.id],
+    ["a2", second.id],
+  ]);
+  expect(info.state).toMatchObject({ current: "o1", theme: "light", fontSize: 15, wordWrap: true });
+  expect(info.state.installed.toSorted()).toEqual(["one", "two"]);
+  expect(info.state.recovery).toEqual({ [atlas]: { "notes.md": unsaved("atlas draft") } });
+  expect(rows()).toEqual(old);
+  {
+    using db = new Database(database, { readonly: true });
+    expect(
+      db.query("SELECT workspace,route FROM connect_routes ORDER BY workspace,route").values(),
+    ).toEqual(
+      [
+        [custom, "route of " + custom],
+        [atlas, "route of " + atlas],
+        [gone, "route of " + gone],
+        ["workbench", "route of " + atlas],
+      ].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    );
+  }
+
+  const loaded = info.projects.map((item) => item.id);
+  expect(await call(host, "persist", [info.state, loaded])).toBeTrue();
+  const saved = Object.fromEntries(rows());
+  expect(Object.keys(saved).sort()).toEqual([atlas, gone, orbit, custom].sort());
+  expect(saved[gone]).toBe(old[1][1]);
+  expect(saved[custom]).toBe(old[3][1]);
+  for (const [root, ids, current] of [
+    [orbit, ["o1"], "o1"],
+    [atlas, ["a1", "a2"], "a1"],
+  ] as const) {
+    const data = JSON.parse(saved[root]);
+    expect(data.threads.map((item: Thread) => item.id)).toEqual([...ids]);
+    expect(Object.keys(data).sort()).toEqual(
+      ["current", "fontSize", "installed", "theme", "threads", "wordWrap"]
+        .concat(root === atlas ? ["recovery"] : [])
+        .sort(),
+    );
+    expect(data).toMatchObject({ current, theme: "light", fontSize: 15, wordWrap: true });
+    expect(data.installed.toSorted()).toEqual(["one", "two"]);
+  }
+  expect(row(atlas).recovery).toEqual({ "notes.md": unsaved("atlas draft") });
+
+  // The list is built once. A removed project does not come back with the next start.
+  expect(await call(host, "removeProject", [second.id])).toBeTrue();
+  await host.close();
+  host = start();
+  const reopened = await call<Info>(host, "init");
+  expect(reopened.projects).toEqual([first]);
+  expect(reopened.state).toEqual({
+    ...info.state,
+    threads: info.state.threads.filter((item) => item.project === first.id),
+    recovery: {},
+  });
+  expect(Object.fromEntries(rows())).toEqual(saved);
+
+  const frontend = start({ frontend: assets });
+  const own = await call<Info>(frontend, "init");
+  expect(own.projects).toEqual([{ id: expect.any(String), root: orbit, name: "orbit" }]);
+  expect(own.state).toMatchObject({
+    fontSize: 22,
+    threads: [{ id: "c1", project: own.projects[0].id }],
+  });
+  expect(Object.fromEntries(rows())).toEqual(saved);
+  expect(await Bun.file(original).bytes()).toEqual(bytes);
+});
+
+async function pair(options: Parameters<typeof start>[0] = {}) {
+  const [a, b] = [await folder("alpha"), await folder("beta")];
+  const host = start({ root: a, ...options });
+  const first = await call<Info>(host, "init");
+  const added = await call<AddedProject>(host, "addProject", [b]);
+  const [pa, pb] = [first.projects[0], added.project];
+  const state: State = {
+    ...first.state,
+    threads: [thread("ta", pa), thread("tb", pb)],
+    current: "tb",
+    recovery: {
+      [a]: { "notes.md": unsaved("alpha draft") },
+      [b]: { "notes.md": unsaved("beta draft") },
+    },
+  };
+  return { host, first, added, a, b, pa, pb, state, loaded: [pa.id, pb.id] };
+}
+
+test("each project reads, saves and searches its own folder and keeps its own threads, unsaved text and preferences", async () => {
+  const { host, first, added, a, b, pa, pb, state, loaded } = await pair();
+  expect(first).toMatchObject({ projects: [{ root: a, name: "alpha" }], startProject: pa.id });
+  expect(first.state).toMatchObject({ threads: [], current: null });
+  expect(added).toEqual({
+    project: { id: expect.any(String), root: b, name: "beta" },
+    threads: [],
+    activeTurns: [],
+  });
+  expect(await call(host, "addProject", [b])).toEqual(added);
+  expect(await call(host, "projects")).toEqual([pa, pb]);
+
+  const read = (root: string) =>
+    call<{ text: string; version: string }>(host, "read", [root, "notes.md"]);
+  expect((await read(a)).text).toBe("alpha\n");
+  expect((await read(b)).text).toBe("beta\n");
+  await call(host, "save", [a, "notes.md", "alpha saved\n", (await read(a)).version]);
+  expect(await notes(a)).toBe("alpha saved\n");
+  expect(await notes(b)).toBe("beta\n");
+  expect(await refusal(host, "save", [b, "notes.md", "stale", (await read(a)).version])).toContain(
+    "changed",
+  );
+  const search = (root: string, query: string) => call<Match[]>(host, "search", [root, query]);
+  expect(await search(a, "saved")).toEqual([{ path: "notes.md", line: 1, text: "alpha saved" }]);
+  expect(await search(b, "saved")).toEqual([]);
+  expect(await search(b, "beta")).toEqual([{ path: "notes.md", line: 1, text: "beta" }]);
+  const groups = async (root: string) =>
+    (await call<SearchResults>(host, "searchContents", [root, { query: "beta" }])).groups;
+  expect(await groups(a)).toEqual([]);
+  expect((await groups(b)).map((group) => group.path)).toEqual(["notes.md"]);
+
+  expect(await call(host, "persist", [state, loaded])).toBeTrue();
+  expect((await call<Info>(host, "init")).state).toEqual(state);
+  expect(rows().map(([root]) => root)).toEqual([a, b]);
+  expect(row(a)).toMatchObject({
+    threads: [{ id: "ta" }],
+    current: "ta",
+    recovery: { "notes.md": unsaved("alpha draft") },
+  });
+  expect(row(b)).toMatchObject({
+    threads: [{ id: "tb" }],
+    current: "tb",
+    recovery: { "notes.md": unsaved("beta draft") },
+  });
+
+  const patch = { defaultProvider: "claude" } as const;
+  expect(await call<PreferenceSnapshot>(host, "preferences", ["project", patch, pa.id])).toEqual({
+    device: {},
+    projects: { [pa.id]: patch, [pb.id]: {} },
+  });
+  expect(await refusal(host, "preferences", ["project", patch, "missing"])).toBe("Unknown project");
+  expect(await refusal(host, "preferences", ["project", patch])).toBe("Invalid preference scope");
+  expect(await call<PreferenceSnapshot>(host, "preferences", ["device", { wordWrap: true }])).toEqual({
+    device: { wordWrap: true },
+    projects: { [pa.id]: patch, [pb.id]: {} },
+  });
+});
+
+const waiting: NonNullable<HostOptions["run"]> = async (input, emit) => {
+  emit({ type: "text", value: input.cwd });
+  if (input.prompt === "write") await Bun.write(join(input.cwd, "notes.md"), "agent\n");
+  if (input.prompt === "wait")
+    await new Promise<void>((done) =>
+      input.signal.addEventListener("abort", () => done(), { once: true }),
+    );
+  input.signal.throwIfAborted();
+};
+const job = (workspace: string, id: string, prompt: string, extra: object = {}) => ({
+  workspace,
+  id,
+  turnId: id + "-" + prompt,
+  provider: "codex",
+  access: "read-only",
+  prompt,
+  userText: prompt,
+  ...extra,
+});
+async function begin(host: Host, body: object) {
+  const response = await api(host, "run", body);
+  if (!response.ok) throw Error(await response.text());
+  const reader = response.body!.getReader();
+  const decoder = new TextDecoder();
+  const first = decoder.decode((await reader.read()).value, { stream: true });
+  return {
+    first,
+    async rest() {
+      let text = "";
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return text;
+        text += decoder.decode(value, { stream: true });
+      }
+    },
+  };
+}
+
+test("saving leaves the rows of projects that are not loaded, and a removed project keeps its row, files and threads", async () => {
+  const { host, a, b, pa, pb, state, loaded } = await pair({ run: waiting });
+  await call(host, "persist", [state, loaded]);
+  const beta = Object.fromEntries(rows())[b];
+
+  const renamed = { ...state, threads: [{ ...thread("ta", pa), title: "Renamed" }], recovery: {} };
+  await call(host, "persist", [renamed, [pa.id]]);
+  expect(row(a)).toMatchObject({ threads: [{ title: "Renamed" }] });
+  expect(row(a).recovery).toBeUndefined();
+  expect(Object.fromEntries(rows())[b]).toBe(beta);
+  expect((await call<Info>(host, "init")).state).toMatchObject({
+    threads: [{ id: "ta", title: "Renamed" }, { id: "tb" }],
+    recovery: { [b]: { "notes.md": unsaved("beta draft") } },
+  });
+  // A loaded project whose last thread was deleted has nothing left to keep.
+  await call(host, "persist", [{ ...renamed, threads: [] }, [pa.id]]);
+  expect(rows()).toEqual([[b, beta]]);
+
+  const turn = await begin(host, job(b, "tb", "wait"));
+  expect(await refusal(host, "removeProject", [pb.id])).toBe("Stop the running threads in beta first.");
+  expect(await call(host, "projects")).toEqual([pa, pb]);
+  expect(await call(host, "cancel", ["tb"])).toBeTrue();
+  expect(await turn.rest()).toContain("Stopped");
+  expect(await call(host, "removeProject", [pb.id])).toBeTrue();
+  expect(await call(host, "removeProject", [pb.id])).toBeFalse();
+  expect(await call(host, "projects")).toEqual([pa]);
+  const without = await call<Info>(host, "init");
+  expect(without.projects).toEqual([pa]);
+  expect(without.state.threads).toEqual([]);
+  expect(without.state.current).toBeNull();
+  for (const [method, body] of [
+    ["read", [b, "notes.md"]],
+    ["turns", [b, "tb"]],
+    ["run", job(b, "tb", "again")],
+    ["follow", { workspace: b, id: "tb", turnId: "tb-wait" }],
+  ] as const)
+    expect(await refusal(host, method, body)).toBe("Unknown workspace");
+  // The workbench still holds the removed project's id until it reloads.
+  await call(host, "persist", [without.state, loaded]);
+  expect(rows()).toEqual([[b, beta]]);
+  expect(await notes(b)).toBe("beta\n");
+
+  await host.close();
+  const next = start({ run: waiting });
+  expect((await call<Info>(next, "init")).projects).toEqual([pa]);
+  const back = await call<AddedProject>(next, "addProject", [b]);
+  expect(back).toMatchObject({
+    project: pb,
+    threads: [
+      {
+        id: "tb",
+        project: pb.id,
+        messages: [
+          { role: "user", text: "wait" },
+          { role: "assistant", text: b },
+          { role: "error", text: "Stopped", stoppedByUser: true },
+        ],
+      },
+    ],
+    recovery: { [b]: { "notes.md": unsaved("beta draft") } },
+    activeTurns: [],
+  });
+  expect(await call(next, "projects")).toEqual([pa, pb]);
+  expect((await call<Info>(next, "init")).state.threads).toEqual(back.threads);
+  expect(await call<TurnSummary[]>(next, "turns", [b, "tb"])).toMatchObject([
+    { id: "tb-wait", status: "interrupted" },
+  ]);
+});
+
+test("turns run in two projects at once with their own cwd, and only a project's own turns block its restores and rewinds", async () => {
+  const { host, a, b } = await pair({ run: waiting });
+  expect(Bun.spawnSync(["git", "init", "-q"], { cwd: a }).exitCode).toBe(0);
+  const wrote = await begin(host, job(a, "ta", "write", { access: "workspace-write" }));
+  expect(wrote.first + (await wrote.rest())).toContain('"type":"end"');
+  expect(await notes(a)).toBe("agent\n");
+  const reviewed = [a, "ta", "ta-write"];
+  expect(await call<TurnChange[]>(host, "turnChanges", reviewed)).toMatchObject([
+    { path: "notes.md", before: "alpha\n", after: "agent\n" },
+  ]);
+  expect(await call(host, "turnChanges", [b, "ta", "ta-write"])).toEqual([]);
+  expect(await call(host, "turns", [b, "ta"])).toEqual([]);
+
+  const [inA, inB] = await Promise.all([
+    begin(host, job(a, "ta-busy", "wait")),
+    begin(host, job(b, "tb", "wait")),
+  ]);
+  expect(inA.first).toContain(JSON.stringify(a));
+  expect(inB.first).toContain(JSON.stringify(b));
+  const { activeTurns } = await call<Info>(host, "init");
+  expect(activeTurns?.map((turn) => [turn.thread, turn.id, turn.workspace]).sort()).toEqual([
+    ["ta-busy", "ta-busy-wait", a],
+    ["tb", "tb-wait", b],
+  ]);
+
+  expect(await refusal(host, "restoreCheckpoint", [...reviewed, null, "before"])).toContain(
+    "active turns",
+  );
+  expect(await refusal(host, "rewindThread", [...reviewed, true])).toContain("active turns");
+  expect(await notes(a)).toBe("agent\n");
+  expect(await call(host, "cancel", ["ta-busy"])).toBeTrue();
+  expect(await inA.rest()).toContain("Stopped");
+
+  // The turn in the other project is still running.
+  expect(await call(host, "restoreCheckpoint", [...reviewed, null, "before"])).toBeTrue();
+  expect(await notes(a)).toBe("alpha\n");
+  expect(await call(host, "restoreCheckpoint", [...reviewed, null, "after"])).toBeTrue();
+  expect(await notes(a)).toBe("agent\n");
+  expect(await call(host, "rewindThread", [...reviewed, true, { turns: ["ta-write"] }])).toEqual({
+    removed: [],
+  });
+  expect(await notes(a)).toBe("alpha\n");
+  expect(await call<TurnSummary[]>(host, "turns", [a, "ta"])).toMatchObject([{ status: "rolled_back" }]);
+  expect(await refusal(host, "rewindThread", [b, "tb", "tb-wait", false])).toContain(
+    "Finish or stop pending turns",
+  );
+  expect(await call(host, "cancel", ["tb"])).toBeTrue();
+  expect(await inB.rest()).toContain("Stopped");
+  expect(await call(host, "rewindThread", [b, "tb", "tb-wait", false])).toEqual({ removed: [] });
+  expect(await notes(b)).toBe("beta\n");
+});
+
+test("a new search replaces the running search of its own project only", async () => {
+  const { host, a, b } = await pair();
+  const search = Workspace.prototype.searchContents;
+  const release = Promise.withResolvers<void>();
+  const started = new Map<string, PromiseWithResolvers<AbortSignal>>(
+    ["alpha", "beta", "notes"].map((query) => [query, Promise.withResolvers()]),
+  );
+  const held = spyOn(Workspace.prototype, "searchContents").mockImplementation(async function (
+    this: Workspace,
+    options,
+    signal,
+  ) {
+    started.get(options.query)!.resolve(signal!);
+    if (options.query !== "notes") await release.promise;
+    return search.call(this, options, signal);
+  });
+  try {
+    const inB = api(host, "searchContents", [b, { query: "beta" }]);
+    const signalB = await started.get("beta")!.promise;
+    const inA = api(host, "searchContents", [a, { query: "alpha" }]);
+    const signalA = await started.get("alpha")!.promise;
+    await call(host, "searchContents", [a, { query: "notes" }]);
+    expect(signalA.aborted).toBeTrue();
+    expect(signalB.aborted).toBeFalse();
+    release.resolve();
+    expect((await inA).status).toBe(400);
+    const found: SearchResults = await (await inB).json();
+    expect(found.groups.map((group) => group.path)).toEqual(["notes.md"]);
+  } finally {
+    release.resolve();
+    held.mockRestore();
+  }
+});
+
+test("with a folder dialog Add Project ignores a typed path, and without one it takes only an existing folder", async () => {
+  const [a, b] = [await folder("alpha"), await folder("beta")];
+  let picked: string | undefined = b;
+  let asked = 0;
+  const desktop = start({
+    chooseFolder: async () => {
+      asked++;
+      return picked;
+    },
+  });
+  expect((await call<Info>(desktop, "init")).desktop).toBeTrue();
+  const added = await call<AddedProject>(desktop, "addProject", [a]);
+  expect(added.project).toMatchObject({ root: b, name: "beta" });
+  expect(await call(desktop, "projects")).toEqual([added.project]);
+  picked = undefined;
+  expect(await call(desktop, "addProject", [a])).toBeNull();
+  expect(await call(desktop, "addProject")).toBeNull();
+  expect(asked).toBe(3);
+  expect(await call(desktop, "projects")).toEqual([added.project]);
+  expect((await api(desktop, "read", [a, "notes.md"])).status).toBe(400);
+
+  const web = start({ database: join(profile, "web.sqlite") });
+  expect((await call<Info>(web, "init")).desktop).toBeFalse();
+  for (const path of [undefined, 1, "alpha", "../alpha"])
+    expect(await refusal(web, "addProject", [path])).toBe("Enter the full path of a folder.");
+  for (const path of [join(profile, "missing"), join(a, "notes.md")])
+    expect(await refusal(web, "addProject", [path])).toBe("Folder not found: " + path);
+  expect(await call(web, "projects")).toEqual([]);
+  expect((await call<AddedProject>(web, "addProject", [join(a, ".")])).project).toMatchObject({
+    root: a,
+    name: "alpha",
+  });
+});

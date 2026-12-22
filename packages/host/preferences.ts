@@ -65,21 +65,23 @@ function valid(key: keyof Preferences, value: unknown) {
 }
 
 // Only this host chooses the namespace. A custom frontend cannot address built-in preferences.
-export function preferenceStore(db: Database, root: string, stateKey: string) {
-  const keys = {
-    device: stateKey === root ? "device" : JSON.stringify(["custom", stateKey]),
-    project: JSON.stringify(["project", stateKey]),
-  };
+// `scope` names a project folder the way its saved threads are keyed.
+export function preferenceStore(db: Database, scope: (root: string) => string, frontend?: string) {
+  const device = frontend === undefined ? "device" : JSON.stringify(["custom", frontend]);
+  const project = (root: string) => JSON.stringify(["project", scope(root)]);
   db.run("CREATE TABLE IF NOT EXISTS preferences(scope TEXT PRIMARY KEY, data TEXT NOT NULL)");
   const load = db.query<{ data: string }, [string]>("SELECT data FROM preferences WHERE scope=?");
   const save = db.query("INSERT OR REPLACE INTO preferences VALUES (?,?)");
-  const read = (): StoredPreferences => ({
-    device: JSON.parse(load.get(keys.device)?.data ?? "{}"),
-    project: JSON.parse(load.get(keys.project)?.data ?? "{}"),
+  const stored = (key: string) => JSON.parse(load.get(key)?.data ?? "{}");
+  const read = (root?: string): StoredPreferences => ({
+    device: stored(device),
+    project: root === undefined ? {} : stored(project(root)),
   });
-  const update = db.transaction((scope: Scope, patch: PreferencePatch) => {
+  /** `root` is the folder of the project a project-scoped patch overrides. */
+  const update = db.transaction((target: Scope, patch: PreferencePatch, root?: string) => {
     if (
-      (scope !== "device" && scope !== "project") ||
+      (target !== "device" && target !== "project") ||
+      (target === "project" && root === undefined) ||
       !patch ||
       typeof patch !== "object" ||
       Array.isArray(patch)
@@ -88,14 +90,13 @@ export function preferenceStore(db: Database, root: string, stateKey: string) {
     for (const key of Object.keys(patch) as (keyof Preferences)[]) {
       if (
         !Object.hasOwn(defaults, key) ||
-        (scope === "project" && !projectKeys.has(key)) ||
+        (target === "project" && !projectKeys.has(key)) ||
         !valid(key, patch[key])
       )
         throw Error("Invalid preference: " + key);
     }
-    const next = applyPatch(read(), scope, patch);
-    save.run(keys[scope], JSON.stringify(next[scope]));
-    return next;
+    const next = applyPatch(read(root), target, patch);
+    save.run(target === "device" ? device : project(root!), JSON.stringify(next[target]));
   });
   return { read, update };
 }

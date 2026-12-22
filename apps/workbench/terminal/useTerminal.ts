@@ -7,10 +7,12 @@ type Drawer = { panes: Pane[]; active: string; open: boolean; stacked: boolean }
 const empty: Drawer = { panes: [], active: "", open: false, stacked: false };
 export const label = (tab: Tab) => (tab.number === 1 ? "Local" : "Local (" + tab.number + ")");
 
-export function useTerminal(info: Info, thread: string) {
+// A drawer of shells per thread. New shells start in `cwd`, the selected thread's workspace
+// root. Without a selected thread there is no drawer, while other threads' shells keep running.
+export function useTerminal(info: Info, thread?: string, cwd?: string) {
   const profiles = info.terminalProfiles ?? [];
   const [drawers, set] = useState(new Map<string, Drawer>());
-  const drawer = drawers.get(thread) ?? empty;
+  const drawer = (thread !== undefined && drawers.get(thread)) || empty;
   const tabs = drawer.panes.flatMap((pane) => pane.tabs);
   const current = tabs.find((tab) => tab.id === drawer.active);
   const previous = useRef<HTMLElement | null>(null);
@@ -21,7 +23,15 @@ export function useTerminal(info: Info, thread: string) {
     requestFocus((n) => n + 1);
   }
   function update(patch: Partial<Drawer>) {
+    if (thread === undefined) return;
     set((old) => new Map(old).set(thread, { ...(old.get(thread) ?? empty), ...patch }));
+  }
+  /** Ends the shells of threads that no longer exist. */
+  function keep(threads: Set<string>) {
+    set((old) => {
+      const kept = new Map([...old].filter(([id]) => threads.has(id)));
+      return kept.size === old.size ? old : kept;
+    });
   }
   useLayoutEffect(() => {
     if (focus) current?.terminal.current?.focus();
@@ -40,11 +50,11 @@ export function useTerminal(info: Info, thread: string) {
     if (focus) requestFocus((n) => n + 1);
   }
   function add(paneId?: string, profile = profiles[0], split?: "right" | "below") {
-    if (!profile) return;
+    if (!profile || cwd === undefined) return;
     if (!drawer.open) rememberFocus();
     let number = 1;
     while (tabs.some((t) => t.number === number)) number++;
-    const tab: Tab = { id: crypto.randomUUID(), number, profile, terminal: createRef() };
+    const tab: Tab = { id: crypto.randomUUID(), number, profile, cwd, terminal: createRef() };
     const target = drawer.panes.find((p) => (paneId ? p.id === paneId : p.selected === drawer.active));
     const panes = [...drawer.panes];
     if (split || !target) {
@@ -91,7 +101,8 @@ export function useTerminal(info: Info, thread: string) {
     else previous.current?.focus({ preventScroll: true });
   }
   function keys(e: KeyboardEvent) {
-    if (!profiles.length || e.isComposing || closing || !(e.ctrlKey || e.metaKey)) return false;
+    if (!profiles.length || cwd === undefined || e.isComposing || closing || !(e.ctrlKey || e.metaKey))
+      return false;
     const key = e.key.toLowerCase();
     const focused = drawer.open && current?.terminal.current?.textarea === e.target;
     const term = current?.terminal.current;
@@ -135,6 +146,7 @@ export function useTerminal(info: Info, thread: string) {
     drawers,
     current,
     update,
+    keep,
     toggle,
     add,
     hide,

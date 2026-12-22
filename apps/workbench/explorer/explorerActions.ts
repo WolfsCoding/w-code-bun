@@ -1,25 +1,30 @@
-import { useState, type Dispatch, type SetStateAction } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import type { State, Thread } from "../../../packages/protocol";
-import { call } from "../api";
+import type { Workspace } from "../workspace";
 import type { ExplorerActions } from "./Actions";
 import { contains, previewTab, reconcileThread } from "./tabs";
 
-type Buffers = NonNullable<State["recovery"]>;
+type Buffers = Record<string, { text: string; saved: string; version: string }>;
 type Host = {
-  root: string;
+  ws: Workspace;
   thread: Thread;
+  /** Every thread that works in `ws`, the selected one included. They share its files. */
   threads: Thread[];
+  /** The open files of `ws`, by path. */
   buffers: Buffers;
   set: Dispatch<SetStateAction<State>>;
-  update: Dispatch<SetStateAction<Buffers>>;
+  update: (change: (buffers: Buffers) => Buffers) => void;
   patch: (fields: Partial<Thread>) => void;
   release: (path: string) => void;
   open: (path: string) => void;
   chat: () => void;
+  revealId: number;
+  reveal: () => void;
 };
 
-export function useExplorerActions({
-  root,
+/** What the explorer of the selected thread can do to its tabs and files. */
+export function explorerActions({
+  ws,
   thread,
   threads,
   buffers,
@@ -29,9 +34,9 @@ export function useExplorerActions({
   release,
   open,
   chat,
-}: Host) {
-  const [revealId, setReveal] = useState(0);
-  const reveal = () => setReveal((id) => id + 1);
+  revealId,
+  reveal,
+}: Host): ExplorerActions {
   function discard(paths: string[]) {
     if (!paths.length) return;
     update((old) => {
@@ -42,7 +47,7 @@ export function useExplorerActions({
     setTimeout(() => paths.forEach(release), 0);
   }
   const dirty = (path: string) => buffers[path]?.text !== buffers[path]?.saved;
-  const actions: ExplorerActions = {
+  return {
     revealId,
     open,
     buffer: (path) => (Object.hasOwn(buffers, path) ? buffers[path].text : undefined),
@@ -63,17 +68,20 @@ export function useExplorerActions({
       chat();
     },
     async mutate(op) {
-      const windows = root.includes("\\");
+      const windows = ws.root.includes("\\");
       const affected = (path: string) =>
         contains(op.path, path, windows) || (op.kind === "rename" && contains(op.to, path, windows));
       const paths = Object.keys(buffers).filter(affected);
       const unsaved = paths.find(dirty);
       if (unsaved) throw Error("Save or discard unsaved changes in " + unsaved + " first.");
-      await call("changeEntry", op);
+      await ws.call("changeEntry", op);
       discard(paths);
-      set((state) => ({ ...state, threads: state.threads.map((t) => reconcileThread(t, op, windows)) }));
+      const here = new Set(threads.map((t) => t.id));
+      set((state) => ({
+        ...state,
+        threads: state.threads.map((t) => (here.has(t.id) ? reconcileThread(t, op, windows) : t)),
+      }));
       reveal();
     },
   };
-  return { actions, reveal };
 }

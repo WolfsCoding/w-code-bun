@@ -1,21 +1,32 @@
 import { useState } from "react";
-import { ArchiveRestore, FolderInput, PanelTop, RefreshCw } from "lucide-react";
+import { ArchiveRestore, PanelTop, RefreshCw } from "lucide-react";
 import { version } from "../../../package.json";
 import { resolvePreferences } from "../../../packages/preferences";
-import type { Info, State } from "../../../packages/protocol";
-import { call } from "../api";
+import type { Info, Project, State } from "../../../packages/protocol";
+import { call, callIn } from "../api";
 import { Group, ModelInput, Row, type ControlProps } from "./Controls";
 import type { Page } from "./catalog";
 
 type Props = ControlProps & {
   page: Page;
   info: Info;
+  project?: Project;
   state: State;
   restore: (id: string) => void;
   detected: (providers: Info["providers"]) => void;
   go: (page: Page) => void;
 };
-export function LocalPages({ controller, scope, page, info, state, restore, detected, go }: Props) {
+export function LocalPages({
+  controller,
+  scope,
+  page,
+  info,
+  project,
+  state,
+  restore,
+  detected,
+  go,
+}: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const { stored, write } = controller;
@@ -31,9 +42,9 @@ export function LocalPages({ controller, scope, page, info, state, restore, dete
       setBusy(false);
     }
   }
-  function launch(target: "workspace" | "frontend") {
+  function openFrontend(root: string) {
     setMessage("");
-    call("open", target).catch((error) => setMessage(String(error)));
+    callIn(root, "openFrontend").catch((error) => setMessage(String(error)));
   }
   const refresh = (
     <button title="Refresh provider status" disabled={busy} onClick={check}>
@@ -81,14 +92,18 @@ export function LocalPages({ controller, scope, page, info, state, restore, dete
   });
   return (
     <>
-      {page === "General" && info.desktop && (
+      {page === "General" && info.desktop && project && (
         <Group title="Desktop">
           <Row
             id="frontend"
             title="Custom frontend"
-            description="Choose a trusted folder containing a built index.html. It will have access to this project and your agents."
+            description={
+              "Choose a trusted folder containing a built index.html. It will have access to " +
+              project.name +
+              " and your agents."
+            }
           >
-            <button className="pref-action" onClick={() => launch("frontend")}>
+            <button className="pref-action" onClick={() => openFrontend(project.root)}>
               <PanelTop />
               Open custom frontend…
             </button>
@@ -115,14 +130,11 @@ export function LocalPages({ controller, scope, page, info, state, restore, dete
       )}
       {page === "Projects" && (
         <Group title="Current project">
-          <Row id="project" title={info.name} description={info.root}>
-            {info.desktop && (
-              <button className="pref-action" onClick={() => launch("workspace")}>
-                <FolderInput />
-                Open project in new window
-              </button>
-            )}
-          </Row>
+          <Row
+            id="project"
+            title={project?.name ?? "No thread selected"}
+            description={project?.root ?? "Select a thread to change the settings of its project."}
+          />
           <Row
             id="project-settings"
             title="Project overrides"

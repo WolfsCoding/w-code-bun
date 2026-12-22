@@ -26,10 +26,15 @@ export type Message = {
   plan?: boolean;
   usage?: { input: number; output: number };
 };
+/** A folder the user added. Its id is opaque to the workbench. */
+export type Project = { id: string; root: string; name: string };
 export type Thread = {
   issues?: IssueLink[];
   pullRequests?: PullLink[];
   id: string;
+  project: string;
+  /** A checkout of the project that this thread works in instead of the project folder. */
+  worktree?: string;
   title: string;
   provider: Provider;
   model: string;
@@ -71,9 +76,12 @@ export type State = {
   };
   pullViews?: { name: string; filters: PullFilters }[];
   local?: import("../extensions").LocalExtension[];
-  recovery?: Record<string, { text: string; saved: string; version: string }>;
+  /** Unsaved editor text, by workspace root and then by path. */
+  recovery?: Record<string, Record<string, { text: string; saved: string; version: string }>>;
+  /** Projects whose threads the sidebar lists. Absent or empty lists every project. */
+  projectScope?: string[];
   threads: Thread[];
-  current: string;
+  current: string | null;
   installed: string[];
   theme: Theme;
   fontSize: number;
@@ -124,13 +132,6 @@ export type ExplorerOperation =
   | { kind: "rename"; path: string; to: string; directory: boolean }
   | { kind: "delete"; path: string; directory: boolean };
 export type Match = { path: string; line: number; text: string };
-export type RecentProject = {
-  root: string;
-  name: string;
-  count: number;
-  createdAt?: number;
-  updatedAt?: number;
-};
 export type Worktree = {
   status: "Clean" | "Modified" | "Missing" | "Locked" | "Unavailable";
   link?: "From this thread" | "Source checkout";
@@ -157,25 +158,39 @@ export type WorktreeRequest =
     };
 export type ActiveTurn = Pick<TurnSummary, "id" | "access" | "provider" | "userText" | "started"> & {
   thread: string;
+  workspace: string;
+};
+/** Device preferences and the overrides of every listed project, by project id. */
+export type PreferenceSnapshot = Pick<StoredPreferences, "device"> & {
+  projects: Record<string, StoredPreferences["project"]>;
+};
+/** A project and the saved threads that return with it. */
+export type AddedProject = {
+  project: Project;
+  threads: Thread[];
+  recovery?: State["recovery"];
+  activeTurns?: ActiveTurn[];
 };
 export type Info = {
   activeTurns?: ActiveTurn[];
   worktrees?: boolean;
-  worktreeDraft?: string;
   terminalProfiles?: import("./terminal").TerminalProfile[];
-  preferences?: StoredPreferences;
-  newThread?: boolean;
-  root: string;
-  name: string;
+  preferences?: PreferenceSnapshot;
+  projects: Project[];
+  /** The project named when the app was started. Reported once. */
+  startProject?: string;
   providers: Record<Provider, boolean>;
   windows: boolean;
+  /** The host has native dialogs. Without them, Add Project takes a typed path. */
   desktop: boolean;
-  state: State | null;
+  state: State;
 };
 export type Job = Pick<
   Thread,
   "id" | "provider" | "model" | "effort" | "access" | "sessionId" | "resumeSessionAt"
 > & {
+  /** The root of the thread's workspace. */
+  workspace: string;
   prompt: string;
   userText?: string;
   prepareWorkspace?: boolean;
@@ -214,7 +229,8 @@ export type TurnChange = {
   after: string | null;
   version: string | null;
 };
-export type Methods = IssueMethods & {
+/** Calls that act in one workspace. On the wire each takes the workspace root as its first argument. */
+export type WorkspaceMethods = IssueMethods & {
   turns: (thread: string) => TurnSummary[];
   turnEvents: (thread: string, turn: string, afterSequence?: number) => TurnEvent[];
   turnChanges: (thread: string, turn: string) => TurnChange[];
@@ -243,15 +259,6 @@ export type Methods = IssueMethods & {
     restoreFiles: boolean,
     expected?: { turns: string[]; sessionId?: string },
   ) => { removed: string[]; resumeSessionAt?: string };
-  connect: (
-    action: import("../connect/types").ConnectAction,
-  ) => import("../connect/types").ConnectSnapshot;
-  preferences: (...args: [] | [scope: Scope, patch: PreferencePatch]) => StoredPreferences;
-  recentProjects: () => RecentProject[];
-  openRecent: (root: string, newThread: boolean) => boolean;
-  init: () => Info;
-  models: (provider: Provider) => import("../agents/catalog").Model[];
-  persist: (state: State) => boolean;
   list: (path: string) => Entry[];
   explore: (path: string) => ExplorerEntry[];
   findPaths: (query: string) => { entries: ExplorerEntry[]; truncated: boolean };
@@ -264,14 +271,40 @@ export type Methods = IssueMethods & {
   searchContents: (options: SearchOptions) => SearchResults;
   git: () => Repo;
   worktrees: (thread?: string) => WorktreeCatalog;
-  openWorktree: (request: WorktreeRequest) => { url?: string };
+  /** Returns the root of the checkout, for a thread to name as its `worktree`. */
+  openWorktree: (request: WorktreeRequest) => { root: string; draft?: string };
   diff: (path: string, scope?: GitScope, from?: string | null) => string;
   indexIndentation: (path: string) => { label: string; tabSize: number } | null;
   gitAction: (action: GitAction) => boolean;
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;
   pullFiles: (ref: PullRef, page: number) => PullFile[];
-  open: (target: "workspace" | "frontend" | "builtin") => boolean;
+  /** Opens a custom frontend for this workspace's project. */
+  openFrontend: () => boolean;
+};
+export type Methods = {
+  [M in keyof WorkspaceMethods]: (
+    workspace: string,
+    ...args: Parameters<WorkspaceMethods[M]>
+  ) => ReturnType<WorkspaceMethods[M]>;
+} & {
+  connect: (
+    action: import("../connect/types").ConnectAction,
+  ) => import("../connect/types").ConnectSnapshot;
+  preferences: (
+    ...args: [] | [scope: Scope, patch: PreferencePatch, project?: string]
+  ) => PreferenceSnapshot;
+  projects: () => Project[];
+  /** Without a path the host asks for a folder. Null when the user cancels. */
+  addProject: (path?: string) => AddedProject | null;
+  /** Takes the project off the list. Its files and saved threads stay. */
+  removeProject: (id: string) => boolean;
+  init: () => Info;
+  models: (provider: Provider) => import("../agents/catalog").Model[];
+  /** `projects` lists the projects whose threads this state holds. Others keep theirs. */
+  persist: (state: State, projects: string[]) => boolean;
+  /** Shows the built-in workbench window. */
+  openBuiltin: () => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
   cancel: (id: string) => boolean;
 };

@@ -6,6 +6,7 @@ import { Actions, type Action, type ExplorerActions } from "./Actions";
 import { bare, useExplorerTree } from "./useExplorerTree";
 import { mention } from "./tabs";
 import { pierreTreeStyle, titleClippedPierreTreeRow } from "./theme";
+import { useWorkspace } from "../workspace";
 import "./explorer.css";
 
 type Props = {
@@ -39,12 +40,13 @@ export function Explorer({
   actions,
   repo,
 }: Props) {
+  const ws = useWorkspace();
   const [action, show] = useState<Action | null>(null);
   const [maximized, maximize] = useState(false);
   const [editing, edit] = useState(false);
   const search = useRef<HTMLInputElement>(null);
   const state = useExplorerTree(
-    info.root,
+    ws.root,
     active,
     visible,
     revision,
@@ -131,7 +133,7 @@ export function Explorer({
           title="Search files (Ctrl+F)"
           onFocus={() => edit(true)}
           onBlur={() => edit(false)}
-          aria-label={"Search " + info.name + " files"}
+          aria-label={"Search " + ws.name + " files"}
           spellCheck={false}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
@@ -200,7 +202,7 @@ export function Explorer({
         <FileTree
           model={tree}
           key={searching ? "search" : "files"}
-          aria-label={info.name + " files"}
+          aria-label={ws.name + " files"}
           className="explorer-tree"
           style={{
             ...pierreTreeStyle(theme === "light" ? "light" : "dark"),

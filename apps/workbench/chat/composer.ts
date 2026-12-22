@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Attachment } from "../../../packages/protocol";
-import { call } from "../api";
+import { useWorkspace } from "../workspace";
 
 export type Preferences = {
   chatFontSize: number;
@@ -55,6 +55,7 @@ const commands = [
 export type Suggestion = { name: string; path?: string; hint?: string; directory?: boolean };
 
 export function useSuggestions(token: string, tabs: string[]) {
+  const ws = useWorkspace();
   const [items, set] = useState<Suggestion[]>([]);
   const kind = token[0];
   const query = token.slice(1).toLowerCase();
@@ -63,7 +64,7 @@ export function useSuggestions(token: string, tabs: string[]) {
     let active = true;
     set([]);
     if (kind === "@") {
-      call("list", directory)
+      ws.call("list", directory)
         .then((files) => {
           const paths = new Map<string, Suggestion>(
             tabs.map((path) => [path, { name: path, path, hint: "Open" }]),
@@ -77,7 +78,7 @@ export function useSuggestions(token: string, tabs: string[]) {
     }
     if (kind === "$") {
       Promise.all(
-        [".agents/skills", ".claude/skills"].map((dir) => call("list", dir).catch(() => [])),
+        [".agents/skills", ".claude/skills"].map((dir) => ws.call("list", dir).catch(() => [])),
       ).then((groups) => {
         if (active)
           set(

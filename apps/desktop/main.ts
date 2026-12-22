@@ -1,5 +1,5 @@
 import { BrowserWindow } from "electrobun/main/browser-window";
-import { openFileDialog, showMessageBox, showItemInFolder, quit } from "electrobun/main/utils";
+import { openFileDialog, showMessageBox, showItemInFolder } from "electrobun/main/utils";
 import { join, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import { mkdirSync, realpathSync } from "node:fs";
@@ -15,52 +15,45 @@ windows?.setAppIdentity();
 const views = new Map<string, BrowserWindow>();
 const directory = new WindowDirectory();
 
-// A separate loopback origin and fresh capability for each window.
-function openWindow(folder: string, assets = bundled, newThread = false) {
-  const root = realpathSync(folder);
-  const key = JSON.stringify([root, assets]);
+async function chooseFolder(startingFolder = homedir()) {
+  const [path] = await openFileDialog({
+    startingFolder,
+    canChooseFiles: false,
+    canChooseDirectory: true,
+    allowsMultipleSelection: false,
+  });
+  return path || undefined;
+}
+
+// A separate loopback origin and fresh capability for each window. The built-in workbench is
+// one window for every project. A custom frontend gets a window per project it was opened on.
+function openWindow(folder?: string, assets = bundled) {
+  const root = folder === undefined ? undefined : realpathSync(folder);
+  const builtin = assets === bundled;
+  const key = builtin ? "" : JSON.stringify([root, assets]);
   const existing = views.get(key);
   if (existing) {
     existing.activate();
-    if (newThread)
-      existing.webview.executeJavascript('window.dispatchEvent(new Event("wc:new-thread"))');
     return;
   }
-  const chrome = !!windows && assets === bundled;
+  const chrome = !!windows && builtin;
   const host = startHost({
-    connect: assets === bundled ? { directory, ports: process.env.WCB_CONNECT_PORTS } : undefined,
+    connect: builtin ? { directory, ports: process.env.WCB_CONNECT_PORTS } : undefined,
     root,
     assets,
-    stateKey: assets === bundled ? root : key,
-    terminal: assets === bundled,
+    frontend: builtin ? undefined : assets,
+    terminal: builtin,
     windows: chrome,
     revealEntry: showItemInFolder,
-    newThread,
-    openRecent: assets === bundled ? (folder, create) => openWindow(folder, bundled, create) : undefined,
     database: join(profile, "state.sqlite"),
-    openWorktree:
-      assets === bundled
-        ? (path) => {
-            openWindow(path);
-            return {};
-          }
-        : undefined,
-    async open(target) {
-      if (target === "builtin") {
-        openWindow(root);
-        return true;
-      }
-      const [path] = await openFileDialog({
-        startingFolder: root,
-        canChooseFiles: false,
-        canChooseDirectory: true,
-        allowsMultipleSelection: false,
-      });
+    chooseFolder: () => chooseFolder(),
+    openBuiltin() {
+      openWindow();
+      return true;
+    },
+    async openFrontend(project) {
+      const path = await chooseFolder(project);
       if (!path) return false;
-      if (target === "workspace") {
-        openWindow(path);
-        return true;
-      }
       // Adapted from DesktopCustomFrontend.openDirectory in T3 Code.
       const dir = realpathSync(path);
       assetPath(dir, "index.html");
@@ -77,7 +70,7 @@ function openWindow(folder: string, assets = bundled, newThread = false) {
         cancelId: 0,
       });
       if (response !== 1) return false;
-      openWindow(root, dir);
+      openWindow(project, dir);
       return true;
     },
   });
@@ -110,15 +103,5 @@ function openWindow(folder: string, assets = bundled, newThread = false) {
     host.close();
   });
 }
-const folder =
-  process.env.WCB_FOLDER ||
-  (
-    await openFileDialog({
-      startingFolder: homedir(),
-      canChooseFiles: false,
-      canChooseDirectory: true,
-      allowsMultipleSelection: false,
-    })
-  )[0];
-if (folder) openWindow(resolve(folder));
-else quit(0);
+// A folder given at start joins the project list. Without one the saved projects open.
+openWindow(process.env.WCB_FOLDER ? resolve(process.env.WCB_FOLDER) : undefined);

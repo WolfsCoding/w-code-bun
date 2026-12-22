@@ -17,7 +17,7 @@ function command(profile: TerminalProfile) {
     : [join(system, "cmd.exe"), "/d"];
 }
 
-type Session = { timer?: Timer; process?: Bun.Subprocess };
+type Session = { timer?: Timer; process?: Bun.Subprocess; cwd?: string };
 type Socket = ServerWebSocket<Session>;
 
 function validSize(cols: number, rows: number) {
@@ -31,8 +31,8 @@ function validSize(cols: number, rows: number) {
   );
 }
 
-/** One socket owns exactly one PTY. No global session IDs or cross-window routing. */
-export function terminalServer(root: string, token: string) {
+/** One socket owns exactly one PTY. It starts in a workspace root the host has open. */
+export function terminalServer(open: (root: string) => boolean, token: string) {
   const clients = new Set<Socket>();
   function dispose(ws: Socket) {
     if (!clients.delete(ws)) return;
@@ -68,7 +68,10 @@ export function terminalServer(root: string, token: string) {
         // Authenticate before spawning. Keep the token out of socket URLs and shell arguments.
         if (msg.type !== "open" || msg.token !== token || !validSize(msg.cols, msg.rows)) throw Error();
         const argv = command(msg.profile);
-        if (realpathSync(root) !== root) throw Error("Workspace root changed");
+        const root = msg.cwd;
+        if (typeof root !== "string" || !open(root) || realpathSync(root) !== root)
+          throw Error("Workspace root changed");
+        ws.data.cwd = root;
         clearTimeout(ws.data.timer);
         const child = Bun.spawn(argv, {
           cwd: root,
@@ -96,8 +99,10 @@ export function terminalServer(root: string, token: string) {
   };
   return {
     websocket,
-    close() {
+    /** Ends every shell, or only the shells started in the given workspace roots. */
+    close(roots?: string[]) {
       for (const ws of clients) {
+        if (roots && !roots.includes(ws.data.cwd ?? "")) continue;
         dispose(ws);
         ws.close(1001, "Project closed");
       }

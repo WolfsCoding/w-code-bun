@@ -1,12 +1,13 @@
 import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { startWebWorkbench } from "../packages/host/webWorkbench";
-const profile = join(homedir(), ".w-code-bun");
+import { startHost } from "../packages/host";
+const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");
 mkdirSync(profile, { recursive: true, mode: 0o700 });
-const host = startWebWorkbench({
+// A folder argument joins the project list. Without one the saved projects open.
+const host = startHost({
   connect: { ports: process.env.WCB_CONNECT_PORTS },
-  root: resolve(process.argv[2] || "."),
+  root: process.argv[2] ? resolve(process.argv[2]) : undefined,
   assets: resolve("dist"),
   terminal: true,
   database: join(profile, "web.sqlite"),

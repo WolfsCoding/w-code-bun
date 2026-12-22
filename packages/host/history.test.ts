@@ -7,21 +7,27 @@ import { fixture } from "../../scripts/fixture";
 import { Workspace } from "../workspace";
 import { history } from "./history";
 import { snapshot, changes } from "./checkpoints";
-import type { State, Job } from "../protocol";
+import type { Thread, Job } from "../protocol";
 
 let project: Awaited<ReturnType<typeof fixture>>,
   db: Database,
   workspace: Workspace,
-  state: State,
+  threads: Thread[],
+  owner: { project: string },
   job: Job;
 beforeEach(async () => {
   project = await fixture();
   db = new Database(project.database);
   workspace = new Workspace(project.root);
   const row = db.query<{ data: string }, []>("SELECT data FROM projects").get()!;
-  state = JSON.parse(row.data);
+  owner = { project: project.root };
+  threads = (JSON.parse(row.data).threads as Omit<Thread, "project">[]).map((thread) => ({
+    ...thread,
+    ...owner,
+  }));
   job = {
-    id: state.current,
+    id: threads[0].id,
+    workspace: project.root,
     turnId: "turn-1",
     userText: "Explain",
     provider: "codex",
@@ -43,15 +49,15 @@ test("replays interrupted turns after a database restart and preserves a later s
   db.close();
   db = new Database(project.database);
   const next = history(db, project.root, workspace);
-  const restored = next.recover(state)!.threads[0];
+  const restored = next.recover(threads, owner)[0];
   expect(restored.messages.slice(-3).map((m) => m.role)).toEqual(["user", "assistant", "error"]);
   expect(restored.messages.at(-2)?.text).toBe("Partial response");
   expect(restored.sessionId).toBe("resume-1");
   expect(next.turns(job.id)[0].status).toBe("interrupted");
   expect(JSON.stringify(next.turns(job.id))).not.toContain("private attachment");
-  next.acknowledge(state);
+  next.acknowledge(threads);
   restored.sessionId = undefined;
-  expect(next.recover(state)?.threads[0].sessionId).toBeUndefined();
+  expect(next.recover(threads, owner)[0].sessionId).toBeUndefined();
   expect(next.turnEvents(job.id, "turn-1", 1).map((e) => e.event.type)).toEqual(["text", "error"]);
   expect(next.turnEvents("wrong", "turn-1")).toHaveLength(0);
   expect(history(db, "custom", workspace).turns(job.id)).toHaveLength(0);
@@ -59,7 +65,7 @@ test("replays interrupted turns after a database restart and preserves a later s
 test("recovers partial client writes exactly once and pages long streams", async () => {
   const log = history(db, project.root, workspace);
   const turn = log.start(job);
-  state.threads[0].messages.push(
+  threads[0].messages.push(
     { role: "user", turnId: job.turnId, text: "Explain" },
     { role: "assistant", turnId: job.turnId, text: "partial" },
   );
@@ -76,8 +82,8 @@ test("recovers partial client writes exactly once and pages long streams", async
   expect(events).toHaveLength(502);
   expect(events.at(-1).type).toBe("end");
   expect(events.filter((event) => event.type === "text")).toHaveLength(501);
-  log.acknowledge(state); // A partial response persisted after run completion must still replay.
-  const thread = log.recover(log.recover(state))!.threads[0];
+  log.acknowledge(threads); // A partial response persisted after run completion must still replay.
+  const thread = log.recover(log.recover(threads, owner), owner)[0];
   expect(thread.messages.filter((m) => m.turnId === job.turnId)).toHaveLength(2);
   expect(thread.messages.at(-1)?.text).toBe("x".repeat(501));
 });
@@ -361,7 +367,13 @@ test("recovers a first turn before the first state write, including tool status 
   turn.append({ type: "usage", value: { input: 4, output: 2 } });
   expect(log.activeTurns()[0].id).toBe(job.turnId!);
   log.close();
-  const recovered = log.recover(null)!.threads[0];
+  const saved: Thread[] = [];
+  const checkout = { ...owner, worktree: project.root + "-tree" };
+  expect(log.recover(saved, checkout)).toBe(saved);
+  expect(saved).toHaveLength(1);
+  const recovered = saved[0];
+  expect(recovered).toMatchObject({ id: job.id, ...checkout });
+  expect(log.recover([], owner)[0].worktree).toBeUndefined();
   expect(recovered.access).toBe("read-only");
   expect(recovered.sessionId).toBeUndefined();
   expect(recovered.messages[1].steps?.[0].status).toBe("interrupted");
@@ -385,22 +397,22 @@ test("rebuilds the review from a durable baseline after a workspace crash", asyn
 });
 test("replay derives the first title from the user request without overwriting a rename", () => {
   const log = history(db, project.root, workspace);
-  const thread = state.threads[0];
+  const thread = threads[0];
   thread.messages = [];
   thread.title = "New thread";
   const userText = "  Cafe\u0301  Test  \r\n" + "🌱".repeat(50);
   const turn = log.start({ ...job, userText });
   turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
-  expect(log.recover(state)!.threads[0].title).toBe("Cafe\u0301  Test");
+  expect(log.recover(threads, owner)[0].title).toBe("Cafe\u0301  Test");
   thread.title = "Manual title";
-  expect(log.recover(state)!.threads[0].title).toBe("Manual title");
+  expect(log.recover(threads, owner)[0].title).toBe("Manual title");
 });
 test("replay clips a desktop title at 100 code points without an ellipsis", () => {
   const log = history(db, project.root, workspace);
   const title = "a".repeat(99) + "🌱";
   const turn = log.start({ ...job, userText: title + " after the limit" });
   turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
-  expect(log.recover(null)!.threads[0].title).toBe(title);
+  expect(log.recover([], owner)[0].title).toBe(title);
 });
 test("replay labels empty responses with or without a workspace check", () => {
   const log = history(db, project.root, workspace);
@@ -413,9 +425,7 @@ test("replay labels empty responses with or without a workspace check", () => {
       });
     turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
   }
-  const replies = log
-    .recover(null)!
-    .threads[0].messages.filter((message) => message.role === "assistant");
+  const replies = log.recover([], owner)[0].messages.filter((message) => message.role === "assistant");
   expect(replies.map((message) => message.text)).toEqual(["(empty response)", "(empty response)"]);
 });
 test("rebuilds answer boundaries from distinct first-seen tools, including late failures", () => {
@@ -424,7 +434,7 @@ test("rebuilds answer boundaries from distinct first-seen tools, including late 
   const step = (id: string, status: "running" | "completed" | "failed") =>
     turn.append({ type: "tool", value: { id, name: "Read", status } });
   turn.append({ type: "text", value: "Checking", startsMessage: true, commentary: true });
-  expect(log.recover(null)!.threads[0].messages.at(-1)?.answerStepIndex).toBeUndefined();
+  expect(log.recover([], owner)[0].messages.at(-1)?.answerStepIndex).toBeUndefined();
   step("workspace-preparation:one", "completed");
   turn.append({ type: "text", value: "\n\nfirst", startsMessage: true });
   step("early", "running");
@@ -436,7 +446,7 @@ test("rebuilds answer boundaries from distinct first-seen tools, including late 
   turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
   db.close();
   db = new Database(project.database);
-  const reply = history(db, project.root, workspace).recover(null)!.threads[0].messages.at(-1)!;
+  const reply = history(db, project.root, workspace).recover([], owner)[0].messages.at(-1)!;
   expect(reply.text).toBe("final part");
   expect(reply.workMessages).toEqual([
     { stepIndex: 0, text: "Checking", commentary: true },
@@ -452,8 +462,8 @@ test("keeps a superseded answer before later commentary at the same tool positio
   turn.append({ type: "text", value: "First", startsMessage: true });
   turn.append({ type: "text", value: "\n\nChecking", startsMessage: true, commentary: true });
   turn.append({ type: "text", value: " again", commentary: true });
-  const active = log.recover(null)!;
-  const live = active.threads[0].messages.at(-1)!;
+  const active = log.recover([], owner);
+  const live = active[0].messages.at(-1)!;
   expect(live.text).toBe("First");
   expect(live.answerWorkIndex).toBe(0);
   expect(live.workMessages).toEqual([{ stepIndex: 0, text: "Checking again", commentary: true }]);
@@ -461,7 +471,7 @@ test("keeps a superseded answer before later commentary at the same tool positio
   turn.append({ type: "text", value: "\n\n    code", startsMessage: true });
   turn.append({ type: "text", value: "\n\nNext paragraph." });
   turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
-  const reply = log.recover(active)!.threads[0].messages.at(-1)!;
+  const reply = log.recover(active, owner)[0].messages.at(-1)!;
   expect(reply.text).toBe("    code\n\nNext paragraph.");
   expect(reply.answerStepIndex).toBe(1);
   expect(reply.answerWorkIndex).toBeUndefined();
@@ -484,7 +494,7 @@ test("retains commentary without inventing an answer on success or interruption"
   log.start({ ...job, turnId: "second" }).append(progress);
   db.close();
   db = new Database(project.database);
-  const messages = history(db, project.root, workspace).recover(null)!.threads[0].messages;
+  const messages = history(db, project.root, workspace).recover([], owner)[0].messages;
   expect(messages.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant", "error"]);
   for (const m of messages.filter((m) => m.role === "assistant")) {
     expect(m.text).toBe("");
@@ -500,7 +510,7 @@ test("preserves a zero answer boundary across legacy text deltas and snapshot re
   turn.append({ type: "tool", value: { id: "late", name: "Read", status: "failed" } });
   turn.append({ type: "text", value: " end" });
   turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
-  state.threads[0].messages.push({
+  threads[0].messages.push({
     role: "assistant",
     turnId: job.turnId,
     text: "stale",
@@ -509,8 +519,8 @@ test("preserves a zero answer boundary across legacy text deltas and snapshot re
     answerWorkIndex: 0,
   });
   const reply = log
-    .recover(state)!
-    .threads[0].messages.find((m) => m.turnId === job.turnId && m.role === "assistant")!;
+    .recover(threads, owner)[0]
+    .messages.find((m) => m.turnId === job.turnId && m.role === "assistant")!;
   expect(reply.answerStepIndex).toBe(0);
   expect(reply.workMessages).toBeUndefined();
   expect(reply.answerWorkIndex).toBeUndefined();
@@ -524,7 +534,7 @@ test("rebuilds text-only work details from provider events without inventing ste
   turn.append({ type: "text", value: "Hello" });
   turn.append({ type: "status", value: "done" });
   turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
-  const reply = log.recover(null)!.threads[0].messages.at(-1)!;
+  const reply = log.recover([], owner)[0].messages.at(-1)!;
   expect(reply.providerStatuses).toEqual(["running", "done"]);
   expect(reply.steps).toEqual([]);
   expect(reply.text).toBe("Hello");
@@ -538,7 +548,7 @@ test("rebuilds the reasoning marker on tool turns without other lifecycle rows",
   turn.append({ type: "tool", value: { id: "tool", name: "read", status: "completed" } });
   turn.append({ type: "status", value: "done" });
   turn.finish({ type: "end", value: "" }, "completed", "Read-only turn.", []);
-  const reply = log.recover(null)!.threads[0].messages.at(-1)!;
+  const reply = log.recover([], owner)[0].messages.at(-1)!;
   expect(reply.providerStatuses).toEqual(["reasoning"]);
   expect(reply.steps?.[0].name).toBe("read");
 });
@@ -568,7 +578,7 @@ async function editingTurns(log: ReturnType<typeof history>, between?: () => Pro
     turn.append({ type: "cursor", value: "head-" + (i + 1) });
     const review = changes(before!, (await snapshot(project.root, workspace, signal))!);
     turn.finish({ type: "end", value: "" }, "completed", review.coverage, review.files);
-    state.threads[0].messages.push(
+    threads[0].messages.push(
       { role: "user", turnId: "turn-" + (i + 1), text: "Explain" },
       { role: "assistant", turnId: "turn-" + (i + 1), text: "Reply " + (i + 1), finishedAt: 1 },
     );
@@ -610,16 +620,17 @@ test("rewinding restores later turns newest first, pins the session head and sur
   db.close();
   db = new Database(project.database);
   const next = history(db, project.root, workspace);
-  state.threads[0].sessionId = "session";
-  const own = (recovered: State | null) => recovered!.threads.find((t) => t.id === job.id)!;
-  const thread = own(next.recover(structuredClone(state)));
+  threads[0].sessionId = "session";
+  const own = (recovered: Thread[]) => recovered.find((t) => t.id === job.id)!;
+  const reopen = (saved: Thread[]) => own(next.recover(structuredClone(saved), owner));
+  const thread = reopen(threads);
   expect(thread.messages.flatMap((m) => m.turnId ?? [])).toEqual(["turn-1", "turn-1"]);
   expect(thread.sessionId).toBeUndefined();
   // The client saved it, but never acknowledged the removed turns.
-  const saved = structuredClone(state);
-  saved.threads[0].messages = saved.threads[0].messages.filter((m) => m.turnId === "turn-1");
-  saved.threads[0].resumeSessionAt = "head-1";
-  expect(own(next.recover(saved))).toMatchObject({
+  const saved = structuredClone(threads);
+  saved[0].messages = saved[0].messages.filter((m) => m.turnId === "turn-1");
+  saved[0].resumeSessionAt = "head-1";
+  expect(own(next.recover(saved, owner))).toMatchObject({
     sessionId: "session",
     resumeSessionAt: "head-1",
     messages: [{ turnId: "turn-1" }, { turnId: "turn-1" }],
@@ -639,7 +650,7 @@ test("rewinding restores later turns newest first, pins the session head and sur
   Object.assign(own(saved), { provider: "claude", access: "workspace-write" });
   const failed = next.start({ ...sent, turnId: "turn-4", resumeSessionAt: "head-1" });
   failed.finish({ type: "error", value: "Provider did not start" }, "failed", "", []);
-  expect(own(next.recover(structuredClone(saved)))).toMatchObject({
+  expect(reopen(saved)).toMatchObject({
     sessionId: "session",
     resumeSessionAt: "head-1",
   });
@@ -649,7 +660,7 @@ test("rewinding restores later turns newest first, pins the session head and sur
   died.append({ type: "session", value: "session" });
   died.append({ type: "text", value: "Partial" });
   died.finish({ type: "error", value: "Provider exited with code 1" }, "failed", "", []);
-  expect(own(next.recover(structuredClone(saved)))).toMatchObject({
+  expect(reopen(saved)).toMatchObject({
     sessionId: "session",
     resumeSessionAt: "head-1",
   });
@@ -658,7 +669,7 @@ test("rewinding restores later turns newest first, pins the session head and sur
   resumed.append({ type: "text", value: "Reply 6" });
   resumed.append({ type: "cursor", value: "head-6" });
   // Still running when the app closed.
-  const reopened = own(next.recover(structuredClone(saved)));
+  const reopened = reopen(saved);
   expect(reopened.sessionId).toBe("session");
   expect(reopened.resumeSessionAt).toBeUndefined();
   expect(reopened.messages.at(-1)).toMatchObject({ turnId: "turn-6", text: "Reply 6" });
@@ -667,11 +678,11 @@ test("rewinding restores later turns newest first, pins the session head and sur
   // A later rewind saved the cursor of that turn. Then a fresh session started and
   // exited before it wrote a message. The cursor belongs to the session it left behind.
   own(saved).resumeSessionAt = "head-6";
-  expect(own(next.recover(structuredClone(saved))).resumeSessionAt).toBe("head-6");
+  expect(reopen(saved).resumeSessionAt).toBe("head-6");
   const fresh = next.start({ ...sent, sessionId: undefined, turnId: "turn-7" });
   fresh.append({ type: "session", value: "fresh" });
   fresh.finish({ type: "error", value: "Provider exited with code 1" }, "failed", "", []);
-  const restarted = own(next.recover(structuredClone(saved)));
+  const restarted = reopen(saved);
   expect(restarted.sessionId).toBe("fresh");
   expect(restarted.resumeSessionAt).toBeUndefined();
 });
@@ -708,7 +719,7 @@ test("a conflicting edit refuses the file restore before any write and keeping f
   expect(log.rewindThread(job.id, "turn-1", false, { turns: ["turn-1"], sessionId: "session" })).toEqual(
     { removed: [] },
   );
-  expect(log.recover(structuredClone(state))!.threads[0].messages.some((m) => m.turnId)).toBeFalse();
+  expect(log.recover(structuredClone(threads), owner)[0].messages.some((m) => m.turnId)).toBeFalse();
 });
 test("only a completed newest kept turn with a recorded message can be resumed at", async () => {
   const log = history(db, project.root, workspace);

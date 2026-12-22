@@ -10,6 +10,8 @@ export type Tab = {
   id: string;
   number: number;
   profile: TerminalProfile;
+  /** The workspace root of the thread that opened the shell. */
+  cwd: string;
   terminal: RefObject<Terminal | null>;
 };
 
@@ -94,7 +96,10 @@ export function Session({
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(element);
-    const connection = connectTerminal(tab.profile, () => ({ cols: term.cols, rows: term.rows }));
+    const connection = connectTerminal(tab.profile, tab.cwd, () => ({
+      cols: term.cols,
+      rows: term.rows,
+    }));
     const { socket } = connection;
     term.onResize(connection.resize);
     term.onData((data) => {

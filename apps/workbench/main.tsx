@@ -1,12 +1,12 @@
-import { Fragment, useEffect, useRef, useState, type MouseEvent } from "react";
-import { TerminalButton, TerminalPanel, useTerminal } from "./terminal";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { TerminalPanel, useTerminal } from "./terminal";
 import { createRoot } from "react-dom/client";
 import {
-  Search,
   GitBranch,
   GitFork,
   X,
   FolderOpen,
+  FolderPlus,
   Command,
   FilePlus2,
   Files,
@@ -24,20 +24,20 @@ import {
   getEditorEol,
 } from "../../packages/editor";
 import { available, type Extension } from "../../packages/extensions";
-import type { Info, Thread, State, Repo } from "../../packages/protocol";
+import type { AddedProject, Info, Project, Thread, State, Repo } from "../../packages/protocol";
 import { initial, createThread, language, nameOf, positionLabel, type Panel } from "./state";
 import { Chat, type ChatHandle } from "./chat/Chat";
 import { useChatRuns } from "./chat/useChatRuns";
 import { Sidebar } from "./threadbar/Sidebar";
 import { placement } from "./threadbar/model";
-import { Panels } from "./panels";
+import { GlobalPanel, Panels } from "./panels";
 import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
 import { ChangesDiff, type DiffMetadata, type Review } from "./changes-diff";
 import type { GoToDiff } from "./changes-keys";
 import type { DiffPosition } from "./changes-layout";
-import { useExplorerActions } from "./explorer/useExplorerActions";
+import { explorerActions } from "./explorer/explorerActions";
 import { reconcileThread } from "./explorer/tabs";
-import { call } from "./api";
+import { call, callIn } from "./api";
 import { Worktrees } from "./Worktrees";
 import { IssuesPage } from "./issues/IssuesPage";
 import type { IssueRef } from "../../packages/issues/types";
@@ -58,36 +58,44 @@ import {
   useThreadHistory,
   type NavigationTools,
 } from "./navigation/commands";
-import { useProjects } from "./navigation/projects";
 import { fileDialog } from "./navigation/fileDialog";
 import { TurnReview, SaveConflict, type Conflict } from "./Review";
 import { PullRequests } from "./pulls";
 import type { PullLink, PullRef } from "../../packages/pulls/model";
+import { WorkspaceContext, workspaceOf, type ProjectActions, type Workspace } from "./workspace";
 
 type BufferState = { text: string; saved: string; version: string };
+type OpenFiles = Record<string, BufferState>;
+type Home = Pick<Thread, "project" | "worktree">;
+const noFiles: OpenFiles = {};
+const noRepo: Repo = { branch: "", changes: [] };
+const firstSearch = { replace: false };
+// Extensions and W Connect belong to the app. Every other panel shows one thread's workspace.
+const needsThread = (panel: Panel) =>
+  panel !== "Extensions" && panel !== "W Connect" && panel !== "Settings";
 
 function Workbench({ info: initialInfo }: { info: Info }) {
   const [providers, detected] = useState(initialInfo.providers);
   const info = providers === initialInfo.providers ? initialInfo : { ...initialInfo, providers };
-  const [state, set] = useState(() => {
-    const state = initial(info);
-    if (!info.state && info.worktreeDraft) {
-      state.threads[0].draft = info.worktreeDraft;
-      state.threads[0].access = "read-only";
-    }
-    return state;
-  });
-  const [visited, remember] = useState<Panel[]>([]);
-  const [panel, switchPanel] = useState<Panel>("Threads");
-  const [searchRequest, focusSearch] = useState({ replace: false });
-  const [issue, selectIssue] = useState<IssueRef>();
-  const [pullTarget, setPullTarget] = useState<PullRef | null>(null);
-  const [repo, setRepo] = useState<Repo>({ branch: "", changes: [] });
-  const [review, setReview] = useState<Review | null>(null);
-  const [revision, rev] = useState(0);
-  const [buffers, update] = useState<Record<string, BufferState>>(info.state?.recovery ?? {});
+  const [state, set] = useState(() => initial(info));
+  const latestState = useRef(state);
+  latestState.current = state;
+  const [projects, setProjects] = useState(info.projects);
+  // Everything below that is keyed by thread is that thread's own: which panel it shows, the
+  // panels it has opened, its search request and its open diff. The key "" is no thread.
+  const [panels, setPanels] = useState<Record<string, Panel>>({});
+  const [visited, remember] = useState<Record<string, Panel[]>>({});
+  const [searchRequests, focusSearch] = useState<Record<string, { replace: boolean }>>({});
+  const [reveals, setReveals] = useState<Record<string, number>>({});
+  const [reviews, setReviews] = useState<Record<string, Review | null>>({});
+  // Files, git status and the reload counter are shared by the threads of one workspace root.
+  const [buffers, setBuffers] = useState<Record<string, OpenFiles>>(info.state.recovery ?? {});
   const latestBuffers = useRef(buffers);
   latestBuffers.current = buffers;
+  const [repos, setRepos] = useState<Record<string, Repo>>({});
+  const [revisions, rev] = useState<Record<string, number>>({});
+  const [issue, selectIssue] = useState<IssueRef>();
+  const [pullTarget, setPullTarget] = useState<PullRef | null>(null);
   const [errors, readError] = useState<Record<string, string>>({});
   const [position, cursor] = useState("1:1");
   const [reviewPosition, setReviewPosition] = useState<DiffPosition | null>(null);
@@ -97,46 +105,43 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [dialog, show] = useState<WorkbenchDialog | null>(null);
   const [notice, notify] = useState("");
   const [historyId, reviewTurn] = useState<string>();
-  const [conflict, compare] = useState<Conflict>();
+  const [conflict, compare] = useState<{ thread: string; conflict: Conflict }>();
   const [worktreesOpen, showWorktrees] = useState(false);
-  const hasWorktrees = info.worktrees && !!repo.branch;
   const [left, sidebar] = useState(() => {
     const startup = info.preferences?.device.startSidebar ?? "auto";
     return startup === "auto" ? innerWidth >= 980 : startup === "open";
   });
-  const pullsOpen = panel === "Pull Requests";
   const [right, rightPane] = useState(true);
   const [widths, resize] = useState([
     Math.min(322, innerWidth * 0.208),
     Math.min(555, innerWidth * 0.329),
   ]);
-  const t = state.threads.find((item) => item.id === state.current)!;
-  const terminal = useTerminal(info, t.id);
-  const active = t.active;
-  const file = Object.hasOwn(buffers, active) ? buffers[active] : undefined;
-  const statusPath = review ? review.path : file && active;
-  const metadata = review
-    ? reviewMetadata
-    : file && {
-        eol: getEditorEol(active, file.text) === "\r\n" ? "CRLF" : "LF",
-        indentation: getEditorIndentation(active, file.text).label,
-      };
-  const dirty = (path: string) => buffers[path]?.text !== buffers[path]?.saved;
-  const requestedLine = useRef<{ path: string; line: number; column?: number; length?: number } | null>(
-    null,
-  );
+  const selected = state.threads.find((item) => item.id === state.current);
+  const workspace = selected && workspaceOf(selected, projects);
+  const at = workspace ? selected.id : "";
+  const panel = panels[at] ?? "Threads";
+  const terminal = useTerminal(info, workspace && selected.id, workspace?.root);
+  const requestedLine = useRef<{
+    thread: string;
+    path: string;
+    line: number;
+    column?: number;
+    length?: number;
+  } | null>(null);
   const report = (e: unknown) => notify(e instanceof Error ? e.message : String(e));
   const change = (patch: Partial<State>) => set((s) => ({ ...s, ...patch }));
-  const settings = useSettings(info, state, change, report);
+  const settings = useSettings(info, state, change, report, workspace?.project);
   const { preferences } = settings;
-  const activeThread = useRef({ id: t.id, preferences });
-  activeThread.current = { id: t.id, preferences };
+  const activeThread = useRef({ id: at, preferences });
+  activeThread.current = { id: at, preferences };
   const hint = (id: CommandId) => binding(preferences, id);
+  const rootOf = (thread: Home) =>
+    thread.worktree ?? projects.find((project) => project.id === thread.project)?.root;
   function panelChange(patch: Partial<State>) {
     if (patch.theme) settings.applyTheme(patch.theme);
     change(patch);
   }
-  function patch(p: Partial<Thread> | ((thread: Thread) => Partial<Thread>), id = t.id) {
+  function patch(p: Partial<Thread> | ((thread: Thread) => Partial<Thread>), id = at) {
     set((s) => ({
       ...s,
       threads: s.threads.map((x) =>
@@ -144,38 +149,26 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       ),
     }));
   }
-  function view(name: Panel, replace = false) {
-    if (name === "Search") focusSearch({ replace });
-    if (name !== "Source Control") setReview(null);
-    if (name === "Issues" || name === "Pull Requests") {
-      if (matchMedia("(max-width: 850px)").matches) sidebar(false);
-      switchPanel(name);
-      return;
-    }
+  function view(name: Panel, replace = false, id = at) {
     if (name === "Settings") {
       show(null);
       settings.setOpen(true);
       return;
     }
-    if (name !== "Threads") remember((old) => (old.includes(name) ? old : [...old, name]));
-    switchPanel(name);
+    if (!id && needsThread(name) && name !== "Threads") return;
+    if (name === "Search") focusSearch((old) => ({ ...old, [id]: { replace } }));
+    if (name !== "Source Control") setReviews((old) => (old[id] ? { ...old, [id]: null } : old));
+    setPanels((old) => ({ ...old, [id]: name }));
+    if (name === "Issues" || name === "Pull Requests") {
+      if (matchMedia("(max-width: 850px)").matches) sidebar(false);
+      return;
+    }
+    if (name !== "Threads")
+      remember((old) =>
+        old[id]?.includes(name) ? old : { ...old, [id]: [...(old[id] ?? []), name] },
+      );
     rightPane(true);
   }
-  useEffect(() => {
-    const showIssues = () => view("Issues");
-    window.addEventListener("wcb:open-issues", showIssues);
-    return () => window.removeEventListener("wcb:open-issues", showIssues);
-  }, []);
-  function showPulls(target: PullRef | null | undefined) {
-    if (target === undefined) return view("Threads");
-    setPullTarget(target);
-    view("Pull Requests");
-  }
-  useEffect(() => {
-    const show = (event: Event) => showPulls((event as CustomEvent<PullRef>).detail ?? null);
-    window.addEventListener("wcb:open-pulls", show);
-    return () => window.removeEventListener("wcb:open-pulls", show);
-  }, []);
   function select(id: string) {
     const target = state.threads.find((item) => item.id === id);
     if (!target) return;
@@ -195,315 +188,203 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         id,
       );
     }
+    reviewTurn(undefined);
     change({ current: id });
-    view("Threads");
+    // Selecting the open thread again shows its conversation. Coming back to another thread
+    // shows the panel it was left on, except the pages that cover the editor.
+    if (id === at) view("Threads");
+    else
+      setPanels((old) =>
+        old[id] === "Issues" || old[id] === "Pull Requests" ? { ...old, [id]: "Threads" } : old,
+      );
   }
-  function create(fork = false, source = t, through?: number) {
-    const next = createThread(source.provider, fork ? source : undefined);
-    if (fork && through !== undefined) next.messages = next.messages.slice(0, through + 1);
-    if (!fork) {
-      Object.assign(next, freshThreadDefaults(t, preferences));
-    }
-    if (fork || preferences.reuseTabs) {
+  function showPulls(target: PullRef | null | undefined, thread = at) {
+    if (!thread) return;
+    if (target === undefined) return view("Threads");
+    if (thread !== at) select(thread);
+    setPullTarget(target);
+    view("Pull Requests", false, thread);
+  }
+  function start(next: Thread) {
+    set((s) => ({ ...s, threads: [next, ...s.threads], current: next.id }));
+    setPanels((old) => ({ ...old, [next.id]: "Threads" }));
+    rightPane(true);
+  }
+  function newThread(home?: Home, extra?: Partial<Thread>) {
+    const scoped = state.projectScope?.length
+      ? projects.filter((project) => state.projectScope!.includes(project.id))
+      : projects;
+    const target = home ?? (workspace ? selected : (scoped[0] ?? projects[0]) && { project: (scoped[0] ?? projects[0]).id });
+    if (!target) return addProject();
+    const source = workspace ? selected : state.threads[0];
+    const next = createThread(source?.provider ?? "codex", target);
+    Object.assign(next, freshThreadDefaults(source ?? next, preferences));
+    if (!source || rootOf(source) !== rootOf(next)) Object.assign(next, { tabs: [], active: "" });
+    else if (preferences.reuseTabs) {
       next.editorGroups = source.editorGroups;
       next.activeGroup = source.activeGroup;
     }
-    set((s) => ({ ...s, threads: [next, ...s.threads], current: next.id }));
-    view("Threads");
+    start(Object.assign(next, extra));
+    return next;
   }
-  function pullDraft(link: PullLink, draft: string) {
-    const next = {
-      ...createThread(t.provider),
-      model: t.model,
-      effort: t.effort,
-      tabs: t.tabs,
-      active: t.active,
-      title: "#" + link.number + " " + link.title,
-      pullRequests: [link],
-      draft,
-    };
-    set((s) => ({ ...s, threads: [next, ...s.threads], current: next.id }));
-    view("Threads");
+  function fork(source: Thread, through?: number) {
+    const next = createThread(source.provider, source, source);
+    if (through !== undefined) next.messages = next.messages.slice(0, through + 1);
+    next.editorGroups = source.editorGroups;
+    next.activeGroup = source.activeGroup;
+    start(next);
   }
-  const gitRequest = useRef(0);
-  const refresh = async () => {
-    const request = ++gitRequest.current;
-    rev((x) => x + 1);
+  // Opens a worktree of `thread`'s project as a workspace: the thread already there, or a new one.
+  function openWorktree(thread: Thread, root: string, draft?: string) {
+    const project = projects.find((item) => item.id === thread.project);
+    if (!project) return;
+    const home = { project: project.id, worktree: root === project.root ? undefined : root };
+    const existing = state.threads
+      .filter((x) => x.project === project.id && rootOf(x) === root && !x.archivedAt)
+      .sort((a, b) => b.updated - a.updated)[0];
+    if (existing && draft === undefined) select(existing.id);
+    else newThread(home, draft === undefined ? undefined : { draft, access: "read-only" });
+  }
+  function adopt({ project, threads, recovery, activeTurns }: AddedProject) {
+    const known = new Set(state.threads.map((x) => x.id));
+    const returned = threads.filter((x) => !known.has(x.id));
+    set((s) => ({ ...s, threads: [...returned, ...s.threads] }));
+    if (recovery) setBuffers((old) => ({ ...recovery, ...old }));
+    if (activeTurns?.length) follow(activeTurns, threads);
+    const latest = threads.filter((x) => !x.archivedAt).sort((a, b) => b.updated - a.updated)[0];
+    if (latest) {
+      change({ current: latest.id });
+      return;
+    }
+    const first = newThread({ project: project.id });
+    if (!first) return;
+    callIn(project.root, "list", "")
+      .then((entries) => {
+        const welcome = entries.find((e) => e.name.toLowerCase() === "readme.md" && !e.directory);
+        if (welcome)
+          patch(
+            (prev) => (prev.tabs.length ? {} : { active: welcome.path, tabs: [welcome.path] }),
+            first.id,
+          );
+      })
+      .catch(report);
+  }
+  async function attach(path?: string) {
     try {
-      const current = await call("git");
-      if (request === gitRequest.current) setRepo(current);
+      const added = await call("addProject", path);
+      if (!added) return;
+      setProjects(await call("projects"));
+      adopt(added);
     } catch (error) {
-      if (request === gitRequest.current) report(error);
+      report(error);
+    }
+  }
+  function addProject() {
+    if (info.desktop) void attach();
+    // Without a desktop shell the host cannot show a folder dialog.
+    else
+      show({
+        title: "Add project",
+        placeholder: "Full path of a folder on this computer",
+        items: [],
+        submit: (path) => void attach(path.trim()),
+      });
+  }
+  async function detach(project: Project) {
+    try {
+      await save();
+      await call("removeProject", project.id);
+    } catch (error) {
+      return report(error);
+    }
+    const kept = latestState.current.threads.filter((x) => x.project !== project.id);
+    setProjects((list) => list.filter((item) => item.id !== project.id));
+    set((s) => ({
+      ...s,
+      threads: s.threads.filter((x) => x.project !== project.id),
+      current: s.threads.some((x) => x.id === s.current && x.project !== project.id)
+        ? s.current
+        : null,
+      projectScope: s.projectScope?.filter((id) => id !== project.id),
+    }));
+    // The project's unsaved text stays in its saved row and returns with it.
+    setBuffers(({ [project.root]: _, ...rest }) => rest);
+    terminal.keep(new Set(kept.map((x) => x.id)));
+  }
+  function removeProject(id: string) {
+    const project = projects.find((item) => item.id === id);
+    if (!project) return;
+    show({
+      title: "Remove " + project.name + "?",
+      description:
+        "Its threads leave the sidebar. The files stay on disk, and adding the folder again brings the threads back.",
+      confirmLabel: "Remove project",
+      destructive: true,
+      onConfirm: () => void detach(project),
+    });
+  }
+  const projectActions: ProjectActions = {
+    list: projects,
+    scope: state.projectScope?.length ? state.projectScope : undefined,
+    setScope: (ids) => change({ projectScope: ids?.length ? ids : undefined }),
+    add: addProject,
+    remove: removeProject,
+    newThread: (project) => void newThread(project === undefined ? undefined : { project }),
+  };
+  function pickProject(title: string, run: (project: Project) => void) {
+    show({
+      title,
+      items: projects.map((project): Action => [project.name, () => run(project), project.root]),
+    });
+  }
+  const gitRequest = useRef<Record<string, number>>({});
+  const refresh = async (root: string) => {
+    const request = (gitRequest.current[root] = (gitRequest.current[root] ?? 0) + 1);
+    rev((old) => ({ ...old, [root]: (old[root] ?? 0) + 1 }));
+    try {
+      const current = await callIn(root, "git");
+      if (request === gitRequest.current[root]) setRepos((old) => ({ ...old, [root]: current }));
+    } catch (error) {
+      if (request === gitRequest.current[root]) report(error);
     }
   };
   useEffect(() => {
-    refresh();
-    if (!info.state)
-      call("list", "")
-        .then((entries) => {
-          const welcome = entries.find((e) => e.name.toLowerCase() === "readme.md" && !e.directory);
-          if (welcome)
-            patch((prev) => (prev.tabs.length ? {} : { active: welcome.path, tabs: [welcome.path] }));
-        })
-        .catch(report);
-  }, []);
+    if (workspace) void refresh(workspace.root);
+  }, [workspace?.root]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => notify(""), 4800);
     return () => clearTimeout(timer);
   }, [notice]);
   const writes = useRef(Promise.resolve());
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      const recovery = Object.fromEntries(Object.entries(buffers).filter(([, b]) => b.text !== b.saved));
-      writes.current = writes.current
-        .then(async () => {
-          await call("persist", { ...state, recovery });
-        })
-        .catch(report);
-    }, 120);
-    return () => clearTimeout(timer);
-  }, [state, buffers]);
-  const visibleFiles = JSON.stringify([
-    ...new Set(
-      groupsOf(t)
-        .map((group) => group.active)
-        .filter(Boolean),
-    ),
-  ]);
-  useEffect(() => {
-    readError({});
-    let alive = true;
-    for (const path of JSON.parse(visibleFiles) as string[]) {
-      if (dirty(path)) continue;
-      call("read", path)
-        .then((data) => {
-          if (!alive) return;
-          confirmEditorRead(path, data.text);
-          update((b) => {
-            const old = Object.hasOwn(b, path) ? b[path] : undefined;
-            return old && (old.version === data.version || old.text !== old.saved)
-              ? b
-              : { ...b, [path]: { ...data, saved: data.text } };
-          });
-        })
-        .catch((e) => {
-          if (alive) {
-            readError((errors) => ({ ...errors, [path]: e.message }));
-            if (Object.hasOwn(buffers, path)) report(e);
-          }
-        });
-    }
-    return () => {
-      alive = false;
-    };
-  }, [visibleFiles, revision, t.id]);
-  useEffect(() => {
-    const target = requestedLine.current;
-    if (target && file && target.path === active) {
-      requestedLine.current = null;
-      requestAnimationFrame(() => revealLine(target.line, target.column, target.length));
-    }
-  }, [active, t.activeGroup, !!file]);
-  const explorer = useExplorerActions({
-    root: info.root,
-    thread: t,
-    threads: state.threads,
-    buffers,
-    set,
-    update,
-    patch,
-    open,
-    release: closeFile,
-    chat: () => view("Threads"),
-  });
-  const windowsPaths = info.root.includes("\\");
-  const pathKey = (path: string) => (windowsPaths ? path.toLowerCase() : path);
-  const unsaved = new Set(
-    historyId === undefined ? [] : Object.keys(buffers).filter(dirty).map(pathKey),
-  );
-  function checkpointChanged(removed: string[]) {
-    if (removed.length) {
-      const deleted = new Set(removed.map(pathKey));
-      const paths = Object.keys(buffers).filter((path) => deleted.has(pathKey(path)));
-      update((old) => {
-        const next = { ...old };
-        for (const path of paths) delete next[path];
-        return next;
-      });
-      set((s) => ({
-        ...s,
-        threads: s.threads.map((thread) =>
-          thread.tabs
-            .filter((path) => deleted.has(pathKey(path)))
-            .reduce(
-              (t, path) => reconcileThread(t, { kind: "delete", path, directory: false }, windowsPaths),
-              thread,
-            ),
-        ),
-      }));
-      setTimeout(() => paths.forEach(closeFile), 0);
-    }
-    explorer.reveal();
-    void refresh();
-  }
-  function dispatch(action: GroupAction) {
-    if (action.type === "open") setReview(null);
-    patch((thread) => ({
-      ...updateGroups(thread, action),
-      ...("path" in action && action.type !== "view" && action.path === thread.preview
-        ? { preview: undefined }
-        : {}),
-    }));
-  }
-  function open(path: string, line?: number, column?: number, length?: number) {
-    explorer.reveal();
-    if (line && path === active && file) revealLine(line, column, length);
-    else requestedLine.current = line ? { path, line, column, length } : null;
-    dispatch({ type: "open", path });
-  }
-  // W Code opens to the side in the group right of the active one, or in a new group.
-  function openToSide(path: string, line?: number, column?: number) {
-    const groups = groupsOf(t);
-    const at = Math.max(
-      0,
-      groups.findIndex((g) => g.id === t.activeGroup),
-    );
-    const source = groups[at];
-    explorer.reveal();
-    requestedLine.current = line ? { path, line, column } : null;
-    if (groups[at + 1]) return dispatch({ type: "open", id: groups[at + 1].id, path });
-    if (!source.active) return dispatch({ type: "open", path });
-    const id = crypto.randomUUID();
-    dispatch({ type: "split", id: source.id, newId: id });
-    dispatch({ type: "open", id, path });
-    if (source.active !== path) dispatch({ type: "close", id, path: source.active });
-  }
-  function closeTab(path: string, group: string, force = false) {
-    const anotherGroup = groupsOf(t).some((g) => g.id !== group && g.tabs.includes(path));
-    const shared = anotherGroup || state.threads.some((x) => x.id !== t.id && x.tabs.includes(path));
-    if (dirty(path) && !force && !anotherGroup) {
-      show({
-        title: "Save changes to " + nameOf(path) + "?",
-        description:
-          "Discarding changes to " + path + " removes your edits" + (shared ? " in all threads." : "."),
-        cancelLabel: "Keep editing",
-        confirmLabel: "Discard edits",
-        destructive: true,
-        onConfirm: () => {
-          if (shared) update((b) => ({ ...b, [path]: { ...b[path], text: b[path].saved } }));
-          closeTab(path, group, true);
-        },
-        secondary: [
-          "Save and close",
-          async () => {
-            await saveBuffer(path, group);
-          },
-        ],
-      });
-      return;
-    }
-    dispatch({ type: "close", id: group, path });
-    if (!shared) {
-      update((b) => {
-        const next = { ...b };
-        delete next[path];
-        return next;
-      });
-      setTimeout(() => closeFile(path), 0);
-    }
-  }
-  function edit(text: string, path = active) {
-    if (t.preview === path) patch({ preview: undefined });
-    update((b) => ({ ...b, [path]: { ...b[path], text } }));
-  }
-  function applySearchEdits(edits: BufferEdit[]) {
-    editDirtyBuffers(edits, latestBuffers.current);
-    update((prior) => {
-      const next = { ...prior };
-      for (const { path, after } of edits) next[path] = { ...prior[path], text: after };
-      return next;
-    });
-  }
-  async function saveBuffer(path: string, group?: string) {
-    const buffer = buffers[path];
-    try {
-      const { version } = await call("save", path, buffer.text, buffer.version);
-      update((b) => (b[path] ? { ...b, [path]: { ...b[path], saved: buffer.text, version } } : b));
-      if (group) closeTab(path, group, true);
-      refresh();
-    } catch (e) {
-      if (!(e instanceof Error && e.message.startsWith("Conflict:"))) throw e;
-      const disk = await call("read", path);
-      compare({ path, group, local: buffer.text, disk });
-    }
-  }
   function save() {
-    if (review) {
-      notify("Git previews are read-only. Close the preview to save the source.");
-      return;
-    }
-    if (file && dirty(active)) void saveBuffer(active).catch(report);
-  }
-  function reload(force = false) {
-    if (!force && dirty(active)) {
-      show({
-        title: "Discard changes to " + nameOf(active) + "?",
-        description: "Reloading " + active + " from disk will replace your unsaved edits.",
-        destructive: true,
-        confirmLabel: "Discard and reload",
-        onConfirm: () => reload(true),
-      });
-      return;
-    }
-    const read = call("read", active).then((data) =>
-      update((b) => ({ ...b, [active]: { ...data, saved: data.text } })),
+    const recovery = Object.fromEntries(
+      Object.entries(latestBuffers.current)
+        .map(([root, files]) => [
+          root,
+          Object.fromEntries(Object.entries(files).filter(([, b]) => b.text !== b.saved)),
+        ])
+        .filter(([, files]) => Object.keys(files).length),
     );
-    if (force) return read;
-    void read.catch(report);
-  }
-  function newFile() {
-    show({
-      title: "New file path, e.g. src/index.ts",
-      items: [],
-      submit: (path) =>
-        call("save", path, "", null)
-          .then(() => {
-            open(path);
-            refresh();
-          })
-          .catch(report),
+    const loaded = projects.map((project) => project.id);
+    const saved = { ...latestState.current, recovery };
+    writes.current = writes.current.then(async () => {
+      await call("persist", saved, loaded);
     });
+    const done = writes.current;
+    writes.current = done.catch(report);
+    return done;
   }
-  function activate(ext: Extension) {
-    if (ext.kind === "Theme") {
-      settings.applyTheme(ext.theme);
-      return;
-    }
-    if (!file) {
-      notify("Open a file first");
-      return;
-    }
-    if ("prompt" in ext) {
-      patch({ draft: [t.draft, ext.prompt + "\nFile: " + active].filter(Boolean).join("\n\n") });
-      view("Threads");
-      return;
-    }
-    try {
-      edit(
-        ext.id === "trim"
-          ? file.text.replace(/[ \t]+$/gm, "")
-          : JSON.stringify(JSON.parse(file.text), null, 2) + "\n",
-      );
-    } catch (e) {
-      report(e);
-    }
-  }
-  const { status, requests, send, respond } = useChatRuns(
+  useEffect(() => {
+    const timer = setTimeout(() => void save().catch(() => {}), 120);
+    return () => clearTimeout(timer);
+  }, [state, buffers, projects]);
+  const { status, requests, send, respond, follow } = useChatRuns(
     state,
     set,
     patch,
-    refresh,
+    rootOf,
+    (root) => void refresh(root),
     report,
     (id, title, failed) => {
       const message = title + (failed ? " failed" : " finished");
@@ -520,6 +401,338 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     },
     info.activeTurns,
   );
+  const history = useThreadHistory(state.threads, state.current, select);
+  useEffect(() => {
+    // The app was started on a folder. Stay on the saved thread when it is in that project.
+    const started = projects.find((project) => project.id === info.startProject);
+    if (!started || selected?.project === started.id) return;
+    adopt({
+      project: started,
+      threads: state.threads.filter((x) => x.project === started.id),
+    });
+  }, []);
+
+  // What one thread does in its workspace. The selected thread gets one, and so does every
+  // thread whose panels stay mounted while another thread is selected.
+  function session(thread: Thread, ws: Workspace) {
+    const { root } = ws;
+    const { id, active } = thread;
+    const files = buffers[root] ?? noFiles;
+    const file = Object.hasOwn(files, active) ? files[active] : undefined;
+    const review = reviews[id] ?? null;
+    const peers = state.threads.filter((x) => rootOf(x) === root);
+    const dirty = (path: string) => files[path]?.text !== files[path]?.saved;
+    const windowsPaths = root.includes("\\");
+    const pathKey = (path: string) => (windowsPaths ? path.toLowerCase() : path);
+    const update = (change: (files: OpenFiles) => OpenFiles) =>
+      setBuffers((all) => ({ ...all, [root]: change(all[root] ?? noFiles) }));
+    const setReview = (next: Review | null) => setReviews((old) => ({ ...old, [id]: next }));
+    const reveal = () => setReveals((old) => ({ ...old, [id]: (old[id] ?? 0) + 1 }));
+    const release = (path: string) => closeFile(path, root);
+    function dispatch(action: GroupAction) {
+      if (action.type === "open") setReview(null);
+      patch(
+        (thread) => ({
+          ...updateGroups(thread, action),
+          ...("path" in action && action.type !== "view" && action.path === thread.preview
+            ? { preview: undefined }
+            : {}),
+        }),
+        id,
+      );
+    }
+    function open(path: string, line?: number, column?: number, length?: number) {
+      reveal();
+      if (line && path === active && file && id === at) revealLine(line, column, length);
+      else requestedLine.current = line ? { thread: id, path, line, column, length } : null;
+      dispatch({ type: "open", path });
+    }
+    // W Code opens to the side in the group right of the active one, or in a new group.
+    function openToSide(path: string, line?: number, column?: number) {
+      const groups = groupsOf(thread);
+      const index = Math.max(
+        0,
+        groups.findIndex((g) => g.id === thread.activeGroup),
+      );
+      const source = groups[index];
+      reveal();
+      requestedLine.current = line ? { thread: id, path, line, column } : null;
+      if (groups[index + 1]) return dispatch({ type: "open", id: groups[index + 1].id, path });
+      if (!source.active) return dispatch({ type: "open", path });
+      const group = crypto.randomUUID();
+      dispatch({ type: "split", id: source.id, newId: group });
+      dispatch({ type: "open", id: group, path });
+      if (source.active !== path) dispatch({ type: "close", id: group, path: source.active });
+    }
+    function closeTab(path: string, group: string, force = false) {
+      const anotherGroup = groupsOf(thread).some((g) => g.id !== group && g.tabs.includes(path));
+      const shared = anotherGroup || peers.some((x) => x.id !== id && x.tabs.includes(path));
+      if (dirty(path) && !force && !anotherGroup) {
+        show({
+          title: "Save changes to " + nameOf(path) + "?",
+          description:
+            "Discarding changes to " + path + " removes your edits" + (shared ? " in all threads." : "."),
+          cancelLabel: "Keep editing",
+          confirmLabel: "Discard edits",
+          destructive: true,
+          onConfirm: () => {
+            if (shared) update((b) => ({ ...b, [path]: { ...b[path], text: b[path].saved } }));
+            closeTab(path, group, true);
+          },
+          secondary: [
+            "Save and close",
+            async () => {
+              await saveBuffer(path, group);
+            },
+          ],
+        });
+        return;
+      }
+      dispatch({ type: "close", id: group, path });
+      if (!shared) {
+        update((b) => {
+          const next = { ...b };
+          delete next[path];
+          return next;
+        });
+        setTimeout(() => release(path), 0);
+      }
+    }
+    function edit(text: string, path = active) {
+      if (thread.preview === path) patch({ preview: undefined }, id);
+      update((b) => ({ ...b, [path]: { ...b[path], text } }));
+    }
+    function applySearchEdits(edits: BufferEdit[]) {
+      editDirtyBuffers(edits, latestBuffers.current[root] ?? noFiles, root);
+      update((prior) => {
+        const next = { ...prior };
+        for (const { path, after } of edits) next[path] = { ...prior[path], text: after };
+        return next;
+      });
+    }
+    async function saveBuffer(path: string, group?: string) {
+      const buffer = files[path];
+      try {
+        const { version } = await ws.call("save", path, buffer.text, buffer.version);
+        update((b) => (b[path] ? { ...b, [path]: { ...b[path], saved: buffer.text, version } } : b));
+        if (group) closeTab(path, group, true);
+        void refresh(root);
+      } catch (e) {
+        if (!(e instanceof Error && e.message.startsWith("Conflict:"))) throw e;
+        const disk = await ws.call("read", path);
+        compare({ thread: id, conflict: { path, group, local: buffer.text, disk } });
+      }
+    }
+    function saveActive() {
+      if (review) {
+        notify("Git previews are read-only. Close the preview to save the source.");
+        return;
+      }
+      if (file && dirty(active)) void saveBuffer(active).catch(report);
+    }
+    function reload(force = false) {
+      if (!force && dirty(active)) {
+        show({
+          title: "Discard changes to " + nameOf(active) + "?",
+          description: "Reloading " + active + " from disk will replace your unsaved edits.",
+          destructive: true,
+          confirmLabel: "Discard and reload",
+          onConfirm: () => reload(true),
+        });
+        return;
+      }
+      const read = ws
+        .call("read", active)
+        .then((data) => update((b) => ({ ...b, [active]: { ...data, saved: data.text } })));
+      if (force) return read;
+      void read.catch(report);
+    }
+    function newFile() {
+      show({
+        title: "New file path, e.g. src/index.ts",
+        items: [],
+        submit: (path) =>
+          ws
+            .call("save", path, "", null)
+            .then(() => {
+              open(path);
+              void refresh(root);
+            })
+            .catch(report),
+      });
+    }
+    function activate(ext: Extension) {
+      if (ext.kind === "Theme") {
+        settings.applyTheme(ext.theme);
+        return;
+      }
+      if (!file) {
+        notify("Open a file first");
+        return;
+      }
+      if ("prompt" in ext) {
+        patch(
+          { draft: [thread.draft, ext.prompt + "\nFile: " + active].filter(Boolean).join("\n\n") },
+          id,
+        );
+        view("Threads", false, id);
+        return;
+      }
+      try {
+        edit(
+          ext.id === "trim"
+            ? file.text.replace(/[ \t]+$/gm, "")
+            : JSON.stringify(JSON.parse(file.text), null, 2) + "\n",
+        );
+      } catch (e) {
+        report(e);
+      }
+    }
+    function checkpointChanged(removed: string[]) {
+      if (removed.length) {
+        const deleted = new Set(removed.map(pathKey));
+        const paths = Object.keys(files).filter((path) => deleted.has(pathKey(path)));
+        const here = new Set(peers.map((x) => x.id));
+        update((old) => {
+          const next = { ...old };
+          for (const path of paths) delete next[path];
+          return next;
+        });
+        set((s) => ({
+          ...s,
+          threads: s.threads.map((x) =>
+            here.has(x.id)
+              ? x.tabs
+                  .filter((path) => deleted.has(pathKey(path)))
+                  .reduce(
+                    (t, path) =>
+                      reconcileThread(t, { kind: "delete", path, directory: false }, windowsPaths),
+                    x,
+                  )
+              : x,
+          ),
+        }));
+        setTimeout(() => paths.forEach(release), 0);
+      }
+      reveal();
+      void refresh(root);
+    }
+    function pullDraft(link: PullLink, draft: string) {
+      start({
+        ...createThread(thread.provider, thread),
+        model: thread.model,
+        effort: thread.effort,
+        tabs: thread.tabs,
+        active: thread.active,
+        title: "#" + link.number + " " + link.title,
+        pullRequests: [link],
+        draft,
+      });
+    }
+    const explorer = explorerActions({
+      ws,
+      thread,
+      threads: peers,
+      buffers: files,
+      set,
+      update,
+      patch: (fields) => patch(fields, id),
+      release,
+      open,
+      chat: () => view("Threads", false, id),
+      revealId: reveals[id] ?? 0,
+      reveal,
+    });
+    return {
+      thread,
+      ws,
+      files,
+      file,
+      active,
+      review,
+      setReview,
+      repo: repos[root] ?? noRepo,
+      revision: revisions[root] ?? 0,
+      refresh: () => refresh(root),
+      dirty,
+      pathKey,
+      update,
+      dispatch,
+      open,
+      openToSide,
+      closeTab,
+      edit,
+      applySearchEdits,
+      save: saveActive,
+      reload,
+      newFile,
+      activate,
+      checkpointChanged,
+      pullDraft,
+      explorer,
+    };
+  }
+  const s = workspace ? session(selected, workspace) : undefined;
+  const hasWorktrees = !!s && info.worktrees && !!s.repo.branch;
+  const pullsOpen = !!s && panel === "Pull Requests";
+  const issuesOpen = !!s && panel === "Issues";
+  const statusPath = s && (s.review ? s.review.path : s.file && s.active);
+  const metadata = s
+    ? s.review
+      ? reviewMetadata
+      : s.file && {
+          eol: getEditorEol(s.active, s.file.text, s.ws.root) === "\r\n" ? "CRLF" : "LF",
+          indentation: getEditorIndentation(s.active, s.file.text, s.ws.root).label,
+        }
+    : null;
+  const visibleFiles = JSON.stringify(
+    s
+      ? [
+          ...new Set(
+            groupsOf(s.thread)
+              .map((group) => group.active)
+              .filter(Boolean),
+          ),
+        ]
+      : [],
+  );
+  useEffect(() => {
+    readError({});
+    if (!s) return;
+    const { root } = s.ws;
+    let alive = true;
+    for (const path of JSON.parse(visibleFiles) as string[]) {
+      if (s.dirty(path)) continue;
+      s.ws
+        .call("read", path)
+        .then((data) => {
+          if (!alive) return;
+          confirmEditorRead(path, data.text, root);
+          s.update((b) => {
+            const old = Object.hasOwn(b, path) ? b[path] : undefined;
+            return old && (old.version === data.version || old.text !== old.saved)
+              ? b
+              : { ...b, [path]: { ...data, saved: data.text } };
+          });
+        })
+        .catch((e) => {
+          if (alive) {
+            readError((errors) => ({ ...errors, [path]: e.message }));
+            if (Object.hasOwn(s.files, path)) report(e);
+          }
+        });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [visibleFiles, s?.revision, at]);
+  useEffect(() => {
+    const target = requestedLine.current;
+    if (target && s?.file && target.thread === at && target.path === s.active) {
+      requestedLine.current = null;
+      requestAnimationFrame(() => revealLine(target.line, target.column, target.length));
+    }
+  }, [s?.active, s?.thread.activeGroup, !!s?.file, at]);
   function confirmAction(ask: boolean, title: string, action: () => void) {
     if (ask)
       show({
@@ -533,6 +746,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   }
   const menuOpen = !!(dialog && "anchor" in dialog && dialog.anchor);
   function threadMenu(event?: MouseEvent<HTMLButtonElement>) {
+    if (!s) return;
+    const t = s.thread;
     if (event && menuOpen) return show(null);
     show({
       anchor: event?.currentTarget,
@@ -546,7 +761,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             view("Issues");
           },
         ]),
-        ["Fork thread with context", () => create(true)],
+        ["Fork thread with context", () => fork(t)],
         ["Link pull request…", () => showPulls(null)],
         ["Turn history", () => reviewTurn("")],
         ...(t.pullRequests ?? []).map(
@@ -559,14 +774,14 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               title: "Thread title",
               items: [],
               value: t.title,
-              submit: (title) => patch({ title }),
+              submit: (title) => patch({ title }, t.id),
             }),
         ],
         [
           t.pinned ? "Unpin thread" : "Pin thread",
           () =>
             confirmAction(t.pinned && preferences.confirmUnpin, "Unpin thread", () =>
-              patch(placement(t.pinned ? "Active" : "Pinned", Date.now())),
+              patch(placement(t.pinned ? "Active" : "Pinned", Date.now()), t.id),
             ),
         ],
         ...(status[t.id]
@@ -576,12 +791,13 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 t.settled ? "Restore thread" : "Settle thread",
                 () =>
                   confirmAction(!t.settled && preferences.confirmArchive, "Settle thread", () => {
-                    patch(placement(t.settled ? "Active" : "Settled", Date.now()));
+                    patch(placement(t.settled ? "Active" : "Settled", Date.now()), t.id);
                     if (!t.settled) {
                       const other = state.threads.find(
-                        (x) => x.id !== t.id && !x.settled && !x.archivedAt,
+                        (x) =>
+                          x.id !== t.id && x.project === t.project && !x.settled && !x.archivedAt,
                       );
-                      other ? select(other.id) : create();
+                      other ? select(other.id) : change({ current: null });
                     }
                   }),
               ] as Action,
@@ -606,38 +822,24 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             ]
           : []),
         ...(!status[t.id]
-          ? [["Start fresh provider session", () => patch({ sessionId: undefined })] as Action]
+          ? [["Start fresh provider session", () => patch({ sessionId: undefined }, t.id)] as Action]
           : []),
       ],
     });
   }
-  const fullChat = right && panel === "Threads" && !t.tabs.length;
-  const projects = useProjects({
-    info,
-    preferences,
-    threads: state.threads,
-    create: () => create(),
-    explore: () => view("Explorer"),
-    show,
-    report,
-  });
-  const { chooseProject } = projects;
-  const history = useThreadHistory(state.threads, t.id, select);
+  const names = Object.fromEntries(projects.map((project) => [project.id, project.name]));
   const tools: NavigationTools = {
-    terminal: terminal.profiles.length
-      ? { run: terminal.toggle, active: terminal.drawer.open }
-      : undefined,
+    terminal:
+      s && terminal.profiles.length
+        ? { run: terminal.toggle, active: terminal.drawer.open }
+        : undefined,
     connect: () => view("W Connect"),
     usage: {
-      run: () =>
-        show({ title: "Provider usage in " + info.name, items: projectUsage(state.threads, select) }),
+      run: () => show({ title: "Provider usage", items: projectUsage(state.threads, select) }),
     },
   };
   const toggleLeft = () => sidebar(!left);
   const toggleRight = () => rightPane(!right);
-  useEffect(() => {
-    if (info.newThread && info.state) create();
-  }, []);
   const switchThread = () =>
     show({
       title: "Switch thread",
@@ -646,7 +848,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         .map((thread) => [
           thread.title,
           () => select(thread.id),
-          thread.id === t.id ? "Current" : info.name,
+          thread.id === at ? "Current" : names[thread.project],
         ]),
     });
   function goToReviewLine() {
@@ -665,73 +867,80 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       },
     });
   }
-  const reviewLine = review && reviewPosition ? goToReviewLine : undefined;
+  const reviewLine = s?.review && reviewPosition ? goToReviewLine : undefined;
   const menus = navigationMenus({
-    projects,
+    projects: projectActions,
+    pick: pickProject,
     tools,
     view,
     history,
-    newFile,
     commands,
-    threadMenu,
     switchThread,
     toggleLeft,
     toggleRight,
-    create: () => create(),
-    goToLine: reviewLine,
-    goToFile,
-    editor:
-      file && !review
-        ? { save, close: () => closeTab(active, t.activeGroup ?? "main"), run: runEditorAction }
-        : undefined,
+    thread: s && {
+      menu: threadMenu,
+      newFile: s.newFile,
+      goToFile,
+      goToLine: reviewLine,
+      editor:
+        s.file && !s.review
+          ? {
+              save: s.save,
+              close: () => s.closeTab(s.active, s.thread.activeGroup ?? "main"),
+              run: runEditorAction,
+            }
+          : undefined,
+    },
     shortcuts: () =>
       show({ title: "Keyboard shortcuts", items: menuActions.filter((action) => action[2]) }),
   });
   const menuActions = menus.flatMap((menu) => menu.groups.flat());
   function goToFile() {
-    const recent = [...new Set(groupsOf(t).flatMap((group) => group.tabs))];
-    show(fileDialog({ recent, open, openToSide, commands }));
+    if (!s) return;
+    const recent = [...new Set(groupsOf(s.thread).flatMap((group) => group.tabs))];
+    show(fileDialog({ ws: s.ws, recent, open: s.open, openToSide: s.openToSide, commands }));
   }
   function commands(value = "") {
     const items: Action[] = menuActions
       .filter(([, run]) => run !== commands)
       .map(([label, run, hint]) => [label === "New Thread" ? "New thread" : label, run, hint]);
-    items.push(
-      [
-        "Find Thread",
-        () => {
-          sidebar(true);
-          requestAnimationFrame(() =>
-            document.querySelector<HTMLInputElement>(".threadbar input[type=search]")?.focus(),
-          );
-        },
-      ],
-      ["Replace in files", () => view("Search", true), "Ctrl+Shift+H"],
-      ["Show GitHub Pull Requests", () => showPulls(null)],
-      ["Turn history", () => reviewTurn("")],
-      [
-        "Rewind, Fork or Start a Side Chat",
-        () => (chat.current ? chat.current.forks() : notify("Open an active conversation first.")),
-      ],
-      ...Object.keys(buffers)
-        .filter(dirty)
-        .map((path): Action => ["Open unsaved file · " + path, () => open(path)]),
-      ["Issues", () => view("Issues")],
-    );
-    if (hasWorktrees) items.push(["Manage Worktrees", () => showWorktrees(true), "Ctrl+Shift+L"]);
+    items.push([
+      "Find Thread",
+      () => {
+        sidebar(true);
+        requestAnimationFrame(() =>
+          document.querySelector<HTMLInputElement>(".threadbar input[type=search]")?.focus(),
+        );
+      },
+    ]);
+    if (s) {
+      items.push(
+        ["Replace in files", () => view("Search", true), "Ctrl+Shift+H"],
+        ["Show GitHub Pull Requests", () => showPulls(null)],
+        ["Turn history", () => reviewTurn("")],
+        [
+          "Rewind, Fork or Start a Side Chat",
+          () => (chat.current ? chat.current.forks() : notify("Open an active conversation first.")),
+        ],
+        ...Object.keys(s.files)
+          .filter(s.dirty)
+          .map((path): Action => ["Open unsaved file · " + path, () => s.open(path)]),
+        ["Issues", () => view("Issues")],
+      );
+      if (hasWorktrees) items.push(["Manage Worktrees", () => showWorktrees(true), "Ctrl+Shift+L"]);
+    }
     for (const ext of available(state))
-      if (state.installed.includes(ext.id))
-        items.push(["command" in ext ? ext.command : ext.name, () => activate(ext), "Extension"]);
-    for (const project of projects.scoped ? [projects.current] : projects.projects)
-      items.push([
-        project.name,
-        () => projects.open(project),
-        project.root === info.root ? "Current project" : "Project",
-      ]);
+      if (state.installed.includes(ext.id) && (s || ext.kind === "Theme"))
+        items.push([
+          "command" in ext ? ext.command : ext.name,
+          () => (s ? s.activate(ext) : ext.kind === "Theme" && settings.applyTheme(ext.theme)),
+          "Extension",
+        ]);
     for (const thread of state.threads)
       if (!thread.settled) items.push([thread.title, () => select(thread.id), "Thread"]);
-    if (file && !review)
-      items.push(["Reload from disk" + (dirty(active) ? " and discard edits" : ""), reload]);
+    if (s?.file && !s.review)
+      items.push(["Reload from disk" + (s.dirty(s.active) ? " and discard edits" : ""), s.reload]);
     show({ title: "Type a command", items, value });
   }
   useEffect(() => {
@@ -777,12 +986,13 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       }
       const key = chord(e);
       if (!key) return;
+      // Without a selected thread the workspace commands have nothing to act on and do nothing.
       const shortcuts: Record<CommandId, () => void> = {
         palette: commands,
         quickOpen: goToFile,
         sidebar: () => sidebar(!left),
-        newThread: () => create(),
-        save,
+        newThread: () => void newThread(),
+        save: () => s?.save(),
         search: () => view("Search"),
         explorer: () => view("Explorer"),
         extensions: () => view("Extensions"),
@@ -797,7 +1007,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         shortcuts[id]();
       } else if (!e.altKey) {
         const run = e.shiftKey
-          ? ({ p: commands, o: () => create() } as Record<string, () => void>)[rawKey]
+          ? ({ p: commands, o: () => void newThread() } as Record<string, () => void>)[rawKey]
           : (
               {
                 k: commands,
@@ -806,7 +1016,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   e.target.closest("input, textarea, select, [contenteditable=true]")
                     ? undefined
                     : reviewLine,
-                o: chooseProject,
+                o: addProject,
                 "[": history.back,
                 "]": history.forward,
                 u: tools.usage?.run,
@@ -839,221 +1049,305 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       />
     );
   }
+  const fullChat = !!s && right && panel === "Threads" && !s.thread.tabs.length;
+  // The side pane holds the conversation and the panels. It stays mounted while hidden, so
+  // every thread finds its search, files and changes as it left them.
+  const sideShown = right && !pullsOpen && !issuesOpen && (!!s || !needsThread(panel));
+  const mounted = Object.entries(visited).flatMap(([id, names]) => {
+    const thread = state.threads.find((x) => x.id === id);
+    const ws = thread && workspaceOf(thread, projects);
+    return ws ? [{ names, owner: id === at && s ? s : session(thread, ws) }] : [];
+  });
+  const unsaved = s && conflict?.thread === at ? conflict.conflict : undefined;
   return (
-    <div
-      className="workbench"
-      data-theme={settings.theme}
-      data-reduced-motion={preferences.reducedMotion}
-      data-diff-colors={preferences.diffColors}
-      data-wrap-diff={preferences.wrapDiff}
-      style={{ "--chat-font-size": preferences.chatFontSize + "px" } as React.CSSProperties}
-    >
-      <Titlebar windows={info.windows} {...{ menus, projects }} sidebarWidth={widths[0]} />
-      <main className={terminal.drawer.open ? "fill term-layout" : "fill"}>
-        <div className="sidebar-host" hidden={!left} style={{ width: widths[0] }}>
-          <Sidebar
-            {...{ info, status, state, select, preferences }}
-            update={set}
-            create={() => create()}
-            fork={(source) => create(true, source)}
-            onProjects={chooseProject}
-            openPullRequests={(link) =>
-              window.dispatchEvent(new CustomEvent("wcb:open-pulls", { detail: link }))
-            }
-            openIssues={() => window.dispatchEvent(new Event("wcb:open-issues"))}
-          />
-        </div>
-        {left && divider(0)}
-        {panel === "Issues" && (
-          <IssuesPage {...{ state, change, select, issue, selectIssue }} close={() => view("Threads")} />
-        )}
-        {pullsOpen && (
-          <PullRequests
-            target={pullTarget}
-            choose={showPulls}
-            {...{ state, change, select, patch, thread: t, sidebar }}
-            draft={pullDraft}
-          />
-        )}
-        {!fullChat && (
-          <EditorGroups
-            covered={pullsOpen || panel === "Issues"}
-            onGoToLine={(prompt) => show({ title: "Go to line", items: [], ...prompt })}
-            onFindOptionChange={(key, enabled) =>
-              set((s) => ({ ...s, findOptions: { ...s.findOptions, [key]: enabled } }))
-            }
-            review={
-              review && (
-                <ChangesDiff
-                  {...{ review, repo, revision, open, dirty }}
-                  onPositionChange={setReviewPosition}
-                  onMetadataChange={setReviewMetadata}
-                  goToRef={goToDiff}
-                  close={() => setReview(null)}
+    <WorkspaceContext.Provider value={workspace ?? null}>
+      <div
+        className="workbench"
+        data-theme={settings.theme}
+        data-reduced-motion={preferences.reducedMotion}
+        data-diff-colors={preferences.diffColors}
+        data-wrap-diff={preferences.wrapDiff}
+        style={{ "--chat-font-size": preferences.chatFontSize + "px" } as React.CSSProperties}
+      >
+        <Titlebar windows={info.windows} menus={menus} />
+        <main className={terminal.drawer.open ? "fill term-layout" : "fill"}>
+          <div className="sidebar-host" hidden={!left} style={{ width: widths[0] }}>
+            <Sidebar
+              {...{ info, status, state, select, preferences, fork }}
+              projects={projectActions}
+              update={set}
+              openPullRequests={(link, thread) => showPulls(link ?? null, thread)}
+              openIssues={() => view("Issues")}
+            />
+          </div>
+          {left && divider(0)}
+          {s ? (
+            <>
+              {issuesOpen && (
+                <IssuesPage
+                  key={s.ws.root}
+                  {...{ state, change, select, issue, selectIssue }}
+                  close={() => view("Threads")}
                 />
+              )}
+              {pullsOpen && (
+                <PullRequests
+                  key={s.ws.root}
+                  target={pullTarget}
+                  choose={showPulls}
+                  {...{ state, change, select, patch, thread: s.thread, sidebar }}
+                  draft={s.pullDraft}
+                />
+              )}
+              {!fullChat && (
+                <EditorGroups
+                  covered={pullsOpen || issuesOpen}
+                  onGoToLine={(prompt) => show({ title: "Go to line", items: [], ...prompt })}
+                  onFindOptionChange={(key, enabled) =>
+                    set((old) => ({ ...old, findOptions: { ...old.findOptions, [key]: enabled } }))
+                  }
+                  review={
+                    s.review && (
+                      <ChangesDiff
+                        review={s.review}
+                        repo={s.repo}
+                        revision={s.revision}
+                        open={s.open}
+                        dirty={s.dirty}
+                        onPositionChange={setReviewPosition}
+                        onMetadataChange={setReviewMetadata}
+                        goToRef={goToDiff}
+                        close={() => s.setReview(null)}
+                      />
+                    )
+                  }
+                  thread={s.thread}
+                  workspace={s.ws.root}
+                  buffers={s.files}
+                  repo={s.repo}
+                  dispatch={s.dispatch}
+                  edit={s.edit}
+                  save={s.save}
+                  {...{ state, errors, cursor }}
+                  close={s.closeTab}
+                  togglePanel={() => rightPane(!right)}
+                >
+                  <div className="welcome">
+                    <img src="/mark.svg" alt="W Code" />
+                    <strong>{s.ws.name}</strong>
+                    <button onClick={() => view("Explorer")}>
+                      <Files />
+                      Browse files<kbd>Ctrl Shift E</kbd>
+                    </button>
+                    <button onClick={s.newFile}>
+                      <FilePlus2 />
+                      New file
+                    </button>
+                    <button onClick={() => commands()}>
+                      <Command />
+                      Commands<kbd>Ctrl Shift P</kbd>
+                    </button>
+                    <button onClick={() => view("Threads")}>
+                      <SquarePen />
+                      Ask an agent
+                    </button>
+                  </div>
+                </EditorGroups>
+              )}
+            </>
+          ) : (
+            <section className="pane editor-pane fill" aria-label="No thread selected">
+              <div className="welcome fill">
+                <img src="/mark.svg" alt="W Code" />
+                <strong>No thread selected</strong>
+                {projects.length > 0 && (
+                  <button onClick={() => void newThread()}>
+                    <SquarePen />
+                    New Thread<kbd>Ctrl N</kbd>
+                  </button>
+                )}
+                <button onClick={addProject}>
+                  <FolderPlus />
+                  Add Project<kbd>Ctrl O</kbd>
+                </button>
+              </div>
+            </section>
+          )}
+          {sideShown && !fullChat && divider(1)}
+          <aside
+            className={fullChat ? "pane right full-chat" : "pane right"}
+            style={sideShown ? (fullChat ? undefined : { width: widths[1] }) : { display: "none" }}
+          >
+            {s && sideShown && panel === "Threads" && (
+              <Chat
+                ref={chat}
+                key={s.thread.id}
+                {...{ info, thread: s.thread, status, patch, preferences }}
+                open={s.open}
+                requests={requests[s.thread.id] ?? []}
+                respond={(id, answer) => respond(s.thread.id, id, answer)}
+                send={(compare, queued) => send(s.thread, compare, queued)}
+                editorText={s.file?.text}
+                branch={s.repo.branch}
+                menu={threadMenu}
+                menuOpen={menuOpen}
+                onReviewTurn={reviewTurn}
+                unsaved={(path) =>
+                  Object.keys(s.files).some(
+                    (open) => s.pathKey(open) === s.pathKey(path) && s.dirty(open),
+                  )
+                }
+                onFilesRestored={s.checkpointChanged}
+                cancel={() => call("cancel", s.thread.id).catch(report)}
+                fork={(through) => fork(s.thread, through)}
+                openParent={() => select(s.thread.parent!)}
+              />
+            )}
+            {mounted.map(({ names, owner }) => (
+              <WorkspaceContext.Provider key={owner.thread.id} value={owner.ws}>
+                {names.map((name) => {
+                  const visible = sideShown && owner === s && panel === name;
+                  return (
+                    <div className="panel-view" key={name} hidden={!visible}>
+                      <Panels
+                        panel={name}
+                        thread={owner.thread}
+                        searchRequest={searchRequests[owner.thread.id] ?? firstSearch}
+                        review={owner.review}
+                        setReview={owner.setReview}
+                        dirty={owner.dirty}
+                        buffers={owner.files}
+                        applySearchEdits={owner.applySearchEdits}
+                        open={owner.open}
+                        repo={owner.repo}
+                        refresh={owner.refresh}
+                        revision={owner.revision}
+                        activate={owner.activate}
+                        explorer={owner.explorer}
+                        {...{ info, state, visible }}
+                        change={panelChange}
+                        error={report}
+                      />
+                    </div>
+                  );
+                })}
+              </WorkspaceContext.Provider>
+            ))}
+            {!s && sideShown && (
+              <div className="panel-view">
+                <GlobalPanel
+                  panel={panel}
+                  state={state}
+                  change={panelChange}
+                  activate={(ext) => ext.kind === "Theme" && settings.applyTheme(ext.theme)}
+                  error={report}
+                />
+              </div>
+            )}
+          </aside>
+          <TerminalPanel terminal={terminal} theme={state.theme} />
+          <ActivityRail
+            panel={right ? panel : null}
+            tools={tools}
+            thread={!!s}
+            toggle={(name) => (panel === name && right ? rightPane(false) : view(name))}
+          />
+        </main>
+        <footer className="row">
+          {s && (
+            <button title={s.ws.root} onClick={() => view("Explorer")}>
+              <FolderOpen />
+              {s.ws.name}
+            </button>
+          )}
+          {s?.repo.branch && (
+            <button onClick={() => view("Source Control")}>
+              <GitBranch />
+              {s.repo.branch}
+              {s.repo.changes.length ? " · " + s.repo.changes.length : ""}
+            </button>
+          )}
+          {hasWorktrees && (
+            <button title="Manage Worktrees (Ctrl+Shift+L)" onClick={() => showWorktrees(true)}>
+              <GitFork /> Worktrees
+            </button>
+          )}
+          <span className="fill" />
+          {s?.review
+            ? reviewPosition && (
+                <button onClick={goToReviewLine} title="Go to Line/Column (Ctrl+G)">
+                  {positionLabel(reviewPosition.line, reviewPosition.column, reviewPosition.selected)}
+                </button>
+              )
+            : s?.file && (
+                <button onClick={() => runEditorAction("editor.action.gotoLine")}>{position}</button>
+              )}
+          {metadata?.eol && (
+            <>
+              <span>{metadata.eol}</span>
+              <span>UTF-8</span>
+            </>
+          )}
+          {metadata && <span>{metadata.indentation}</span>}
+          {statusPath && <span>{"{} " + language(statusPath)}</span>}
+        </footer>
+        {s && historyId !== undefined && (
+          <TurnReview
+            thread={s.thread.id}
+            selected={historyId}
+            close={() => reviewTurn(undefined)}
+            dirty={(path) =>
+              Object.keys(s.files).some(
+                (open) => s.pathKey(open) === s.pathKey(path) && s.dirty(open),
               )
             }
-            thread={t}
-            {...{ state, repo, buffers, errors, dispatch, edit, save, cursor }}
-            close={closeTab}
-            togglePanel={() => rightPane(!right)}
-          >
-            <div className="welcome">
-              <img src="/mark.svg" alt="W Code" />
-              <strong>{info.name}</strong>
-              <button onClick={() => view("Explorer")}>
-                <Files />
-                Browse files<kbd>Ctrl Shift E</kbd>
-              </button>
-              <button onClick={newFile}>
-                <FilePlus2 />
-                New file
-              </button>
-              <button onClick={() => commands()}>
-                <Command />
-                Commands<kbd>Ctrl Shift P</kbd>
-              </button>
-              <button onClick={() => view("Threads")}>
-                <SquarePen />
-                Ask an agent
-              </button>
-            </div>
-          </EditorGroups>
+            refreshed={s.checkpointChanged}
+          />
         )}
-        {right && !pullsOpen && panel !== "Issues" && (
-          <>
-            {!fullChat && divider(1)}
-            <aside
-              className={fullChat ? "pane right full-chat" : "pane right"}
-              style={fullChat ? undefined : { width: widths[1] }}
-            >
-              {panel === "Threads" ? (
-                <Chat
-                  ref={chat}
-                  key={t.id}
-                  {...{ info, thread: t, status, patch, open, preferences }}
-                  requests={requests[t.id] ?? []}
-                  respond={(id, answer) => respond(t.id, id, answer)}
-                  send={(compare, queued) => send(t, compare, queued)}
-                  editorText={file?.text}
-                  branch={repo.branch}
-                  menu={threadMenu}
-                  menuOpen={menuOpen}
-                  onReviewTurn={reviewTurn}
-                  unsaved={(path) =>
-                    Object.keys(buffers).some((open) => pathKey(open) === pathKey(path) && dirty(open))
-                  }
-                  onFilesRestored={checkpointChanged}
-                  cancel={() => call("cancel", t.id).catch(report)}
-                  fork={(through) => create(true, t, through)}
-                  openParent={() => select(t.parent!)}
-                />
-              ) : null}
-              {visited.map((name) => (
-                <div className="panel-view" key={name} hidden={panel !== name}>
-                  <Panels
-                    panel={name}
-                    searchRequest={searchRequest}
-                    {...{ review, setReview, dirty, buffers, applySearchEdits }}
-                    {...{ info, state, change: panelChange, open, repo, refresh, revision, activate }}
-                    visible={panel === name}
-                    explorer={explorer.actions}
-                    error={report}
-                  />
-                </div>
-              ))}
-            </aside>
-          </>
+        {s && unsaved && (
+          <SaveConflict
+            conflict={unsaved}
+            close={() => compare(undefined)}
+            done={(disk) => {
+              const { path, group } = unsaved;
+              s.update((b) => ({ ...b, [path]: { ...disk, saved: disk.text } }));
+              if (group) s.closeTab(path, group, true);
+              compare(undefined);
+              void s.refresh();
+            }}
+          />
         )}
-        <TerminalPanel terminal={terminal} theme={state.theme} />
-        <ActivityRail
-          panel={right ? panel : null}
-          tools={tools}
-          toggle={(name) => (panel === name && right ? rightPane(false) : view(name))}
-        />
-      </main>
-      <footer className="row">
-        <button title={info.root} onClick={() => view("Explorer")}>
-          <FolderOpen />
-          {info.name}
-        </button>
-        {repo.branch && (
-          <button onClick={() => view("Source Control")}>
-            <GitBranch />
-            {repo.branch}
-            {repo.changes.length ? " · " + repo.changes.length : ""}
+        {s && worktreesOpen && (
+          <Worktrees
+            key={s.thread.id}
+            thread={s.thread.id}
+            open={(root, draft) => openWorktree(s.thread, root, draft)}
+            close={() => showWorktrees(false)}
+          />
+        )}
+        {dialog && (
+          <Palette
+            key={dialog.title}
+            dialog={dialog}
+            close={() => show((current) => (current === dialog ? null : current))}
+          />
+        )}
+        {settings.open && (
+          <SettingsDialog
+            controller={settings}
+            {...{ info, state, detected }}
+            project={projects.find((project) => project.id === workspace?.project)}
+            restore={(id) => patch(placement("Active", Date.now()), id)}
+          />
+        )}
+        {notice && (
+          <button className="popup notice" onClick={() => notify("")}>
+            {notice}
+            <X />
           </button>
         )}
-        {hasWorktrees && (
-          <button title="Manage Worktrees (Ctrl+Shift+L)" onClick={() => showWorktrees(true)}>
-            <GitFork /> Worktrees
-          </button>
-        )}
-        <span className="fill" />
-        {review
-          ? reviewPosition && (
-              <button onClick={goToReviewLine} title="Go to Line/Column (Ctrl+G)">
-                {positionLabel(reviewPosition.line, reviewPosition.column, reviewPosition.selected)}
-              </button>
-            )
-          : file && (
-              <button onClick={() => runEditorAction("editor.action.gotoLine")}>{position}</button>
-            )}
-        {metadata?.eol && (
-          <>
-            <span>{metadata.eol}</span>
-            <span>UTF-8</span>
-          </>
-        )}
-        {metadata && <span>{metadata.indentation}</span>}
-        {statusPath && <span>{"{} " + language(statusPath)}</span>}
-      </footer>
-      {historyId !== undefined && (
-        <TurnReview
-          thread={t.id}
-          selected={historyId}
-          close={() => reviewTurn(undefined)}
-          dirty={(path) => unsaved.has(pathKey(path))}
-          refreshed={checkpointChanged}
-        />
-      )}
-      {conflict && (
-        <SaveConflict
-          conflict={conflict}
-          close={() => compare(undefined)}
-          done={(disk) => {
-            const { path, group } = conflict;
-            update((b) => ({ ...b, [path]: { ...disk, saved: disk.text } }));
-            if (group) closeTab(path, group, true);
-            compare(undefined);
-            refresh();
-          }}
-        />
-      )}
-      {worktreesOpen && (
-        <Worktrees key={t.id} thread={t.id} desktop={info.desktop} close={() => showWorktrees(false)} />
-      )}
-      {dialog && (
-        <Palette
-          key={dialog.title}
-          dialog={dialog}
-          close={() => show((current) => (current === dialog ? null : current))}
-        />
-      )}
-      {settings.open && (
-        <SettingsDialog
-          controller={settings}
-          {...{ info, state, detected }}
-          restore={(id) => patch(placement("Active", Date.now()), id)}
-        />
-      )}
-      {notice && (
-        <button className="popup notice" onClick={() => notify("")}>
-          {notice}
-          <X />
-        </button>
-      )}
-    </div>
+      </div>
+    </WorkspaceContext.Provider>
   );
 }
 const root = createRoot(document.getElementById("root")!);
