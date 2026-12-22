@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { readdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import { fixture } from "../../scripts/fixture";
-import type { RunInput } from "../agents";
+import { runAgentWith, type RunInput } from "../agents";
 import { memorySecrets, type SecretStore } from "../connect/secrets";
 import type { McpServerEntry, McpServerInput } from "../mcp";
 import { startHost, type HostOptions } from "./index";
@@ -229,5 +231,53 @@ test("the host gives servers to turns that can use them, and only to the built-i
     const file = await Bun.file(join(project.profile, "state.sqlite")).bytes();
     expect(Buffer.from(file).includes("s3cret")).toBeFalse();
     await rm(project.profile, { recursive: true, force: true });
+  }
+});
+
+test("a closing host deletes the configuration of a turn Claude has not yet read it for", async () => {
+  const project = await fixture();
+  const memory = new Map<string, SecretStore>();
+  // A CLI that has started and says nothing about its servers.
+  const cli = join(project.profile, "starting-cli.ts");
+  const thinking = { type: "content_block_start", content_block: { type: "thinking" } };
+  await Bun.write(
+    cli,
+    `console.log(${JSON.stringify(JSON.stringify({ type: "stream_event", event: thinking }))});
+     setInterval(() => {}, 1000);`,
+  );
+  const host = startHost({
+    ...project,
+    assets,
+    mcpSecrets: (key) => {
+      if (!memory.has(key)) memory.set(key, memorySecrets());
+      return memory.get(key)!;
+    },
+    run: (input, emit) => runAgentWith(input, emit, [process.execPath, cli]),
+  });
+  const api = (name: string, args: unknown) =>
+    fetch(host.origin + "/api/" + name, {
+      method: "POST",
+      headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
+      body: JSON.stringify(args),
+    });
+  const folders = () =>
+    readdirSync(tmpdir()).filter((name) => name.startsWith(`wcb-mcp-${process.pid}-`));
+  let closed: Promise<void> | undefined;
+  try {
+    const { projects } = await (await api("init", [])).json();
+    await api("saveMcpServer", [http()]);
+    const job = { workspace: projects[0].root, id: "t1", provider: "claude", prompt: "hi" };
+    const turn = await api("run", { ...job, access: "approval-required" });
+    let events = "";
+    for await (const chunk of turn.body!) {
+      events += new TextDecoder().decode(chunk);
+      if (events.includes('"reasoning"')) break;
+    }
+    expect(folders()).toHaveLength(1);
+    closed = host.close();
+    expect(folders()).toEqual([]);
+  } finally {
+    await (closed ?? host.close());
+    await rm(project.profile, { recursive: true, force: true, maxRetries: 5 });
   }
 });

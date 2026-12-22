@@ -1,3 +1,4 @@
+import { readdirSync, rmSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -245,7 +246,7 @@ const STATUS_REQUEST = "wcb-mcp-status";
 
 /** A folder only this user can open. The system's temporary folder can be shared. */
 async function privateFolder() {
-  const dir = await mkdtemp(join(tmpdir(), "wcb-mcp-"));
+  const dir = await mkdtemp(join(tmpdir(), `wcb-mcp-${process.pid}-`));
   if (process.platform === "win32") {
     // Drops what the folder inherits and lets in its owner (S-1-3-4) alone.
     const { exitCode } = Bun.spawnSync(
@@ -260,9 +261,35 @@ async function privateFolder() {
   return dir;
 }
 
+/**
+ * Deletes the folders of processes that ended before they could, in `root`. A folder is named
+ * after the process that made it and is kept while that process runs.
+ */
+export function sweepServerFolders(root = tmpdir()) {
+  const running = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code !== "ESRCH";
+    }
+  };
+  for (const name of readdirSync(root)) {
+    const pid = Number(/^wcb-mcp-(\d+)-/.exec(name)?.[1]);
+    if (pid && !running(pid)) removeNow(join(root, name));
+  }
+}
+function removeNow(dir: string) {
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {
+    // Still open somewhere. The turn's own delete or the next start gets it.
+  }
+}
+
 /** Gives a turn's servers to the CLI and passes on what it says about them. */
 export async function prepareServers(
-  input: Target,
+  input: Target & Pick<RunInput, "signal">,
   args: string[],
   { servers, report }: ServersForTurn,
 ) {
@@ -273,10 +300,17 @@ export async function prepareServers(
     );
   const mcp = { servers, report: tell };
   const dir = input.provider === "claude" ? await privateFolder() : undefined;
+  // An app that is closing stops its turns and may not live to see an awaited delete through.
+  const drop = () => {
+    if (dir) removeNow(dir);
+  };
+  input.signal.addEventListener("abort", drop, { once: true });
   const clean = async () => {
+    input.signal.removeEventListener("abort", drop);
     if (dir) await rm(dir, { recursive: true, force: true, maxRetries: 5 });
   };
   try {
+    input.signal.throwIfAborted();
     const config = dir ? join(dir, "servers.json") : "";
     if (dir) await writeFile(config, claudeConfig(mcp), { mode: 0o600 });
     const { refused, ...handed } = withServers(args, input, mcp, config);
@@ -326,7 +360,7 @@ export async function prepareServers(
       },
     };
   } catch (error) {
-    await clean();
+    drop();
     throw error;
   }
 }

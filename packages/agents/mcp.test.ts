@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { McpReport, ReadyServer } from "../mcp";
 import {
@@ -11,7 +13,15 @@ import {
   type RunAccess,
   type RunInput,
 } from "./index";
-import { claudeConfig, codexReports, prepareServers, redactEvents, redactor, withServers } from "./mcp";
+import {
+  claudeConfig,
+  codexReports,
+  prepareServers,
+  redactEvents,
+  redactor,
+  sweepServerFolders,
+  withServers,
+} from "./mcp";
 import { permission } from "./requests";
 import { textArgs } from "./textGeneration";
 
@@ -285,6 +295,39 @@ describe("reports", () => {
     const response = { request_id: request.request_id, response: { mcpServers } };
     expect(run.frame({ type: "control_response", response })).toBeTrue();
     expect(reports).toEqual([{ name: "tracker", state: "failed", error: "401: ••••" }]);
+  });
+
+  test("a stopped turn's configuration is gone before the stop returns", async () => {
+    const stop = new AbortController();
+    const turn = { ...input("claude", "auto"), signal: stop.signal };
+    const run = await prepareServers(turn, buildArgs(turn), mcp);
+    const config = after(run.args, "--mcp-config");
+    expect(existsSync(config)).toBeTrue();
+    stop.abort();
+    expect(existsSync(dirname(config))).toBeFalse();
+    // A turn stopped before it was prepared leaves nothing either.
+    await expect(prepareServers(turn, buildArgs(turn), mcp)).rejects.toThrow();
+    const left = (await readdir(tmpdir())).filter((name) => name.startsWith(`wcb-mcp-${process.pid}-`));
+    expect(left).toEqual([]);
+  });
+
+  test("a start deletes the configurations of processes that ended, and no others", async () => {
+    const root = await mkdtemp(join(tmpdir(), "wcb-sweep-"));
+    try {
+      const ended = Bun.spawnSync([process.execPath, "-e", ""]).pid;
+      const names = [
+        `wcb-mcp-${ended}-aaaaaa`,
+        `wcb-mcp-${process.pid}-bbbbbb`,
+        `wcb-mcp-${process.ppid}-cccccc`,
+        "wcb-mcp-cli-dddddd",
+        `other-${ended}-eeeeee`,
+      ];
+      for (const name of names) await Bun.write(join(root, name, "servers.json"), "{}");
+      sweepServerFolders(root);
+      expect((await readdir(root)).sort()).toEqual(names.slice(1).sort());
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 

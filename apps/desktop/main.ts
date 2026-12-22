@@ -8,9 +8,11 @@ import { watchFrontend } from "./frontendReload";
 import { WindowDirectory } from "../../packages/connect";
 import { desktopAccount } from "../../packages/connect/desktop";
 import { osSecrets } from "../../packages/connect/secrets";
+import { sweepServerFolders } from "../../packages/agents/mcp";
 
 const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");
 mkdirSync(profile, { recursive: true, mode: 0o700 });
+sweepServerFolders();
 const bundled = join(dirname(process.execPath), "../Resources/app/web");
 const windows = process.platform === "win32" ? await import("./windows") : null;
 windows?.setAppIdentity();
