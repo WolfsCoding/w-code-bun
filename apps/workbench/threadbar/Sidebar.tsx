@@ -17,7 +17,7 @@ import {
   Search,
   SquarePen,
 } from "lucide-react";
-import { defaults } from "../../../packages/preferences";
+import { commands, defaults } from "../../../packages/preferences";
 import { snoozeOptions } from "../../../packages/preferences/snooze";
 import type { Info, Project, State, Thread } from "../../../packages/protocol";
 import { ConfirmDialog } from "../dialogs";
@@ -39,6 +39,7 @@ import {
   type Section,
   type SidebarPreferences,
 } from "./model";
+import { NewThreadButton, ProjectScopeMenu } from "./ProjectMenus";
 import { ProjectTile, ThreadRow } from "./ThreadRow";
 import "./sidebar.css";
 
@@ -622,9 +623,22 @@ export function Sidebar({
             }}
           />
         </div>
-        <button data-tip aria-label="New Thread" onClick={() => startThread()}>
-          <SquarePen />
-        </button>
+        {projects.list.length > 0 && (
+          <ProjectScopeMenu
+            projects={projects}
+            setScope={(ids) => {
+              mark([]);
+              projects.setScope(ids);
+              if (list.current) list.current.scrollTop = 0;
+            }}
+          />
+        )}
+        <NewThreadButton
+          projects={projects}
+          current={state.threads.find((t) => t.id === current)?.project}
+          shortcut={preferences.bindings?.newThread ?? commands.newThread[1]}
+          start={startThread}
+        />
       </div>
       <div
         ref={list}
