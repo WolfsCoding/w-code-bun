@@ -1271,6 +1271,9 @@ try {
   assert(offset > 500);
   await stage.click();
   await preview.getByLabel("Select added line 111", { exact: true }).waitFor({ state: "detached" });
+  // The preview is empty while the new patch loads. The offset comes back in
+  // the same commit that measures the new rows.
+  await preview.locator(".patch-text.measured").first().waitFor();
   assert.equal(await scroller.evaluate((el) => el.scrollTop), offset);
   assert.equal(git("show", ":" + otherFile), wrapped(flat, "  return items.length;", "changed();"));
   assert.equal(requests.at(-1)!.kind, "stageHunk");
