@@ -187,14 +187,54 @@ try {
   await page.keyboard.press("Escape");
   assert.equal(await bar.locator("[data-thread] .lucide-pin").count(), 1, "the thread's own pin");
 
-  // Resetting puts back the folder name and the automatic icon.
+  // The Projects page lists both, and a pin leaves its rows where they are.
   await openProjects();
+  const listed = () => dialog.locator(".pj-row h3").allTextContents();
+  assert.deepEqual(await listed(), ["comet", "Orbit Search"]);
+  assert.deepEqual(await dialog.locator(".pj-row p").allTextContents(), [comet, orbit]);
+  await setting("Unpin comet").click();
+  await setting("Pin comet").waitFor();
+  await setting("Pin Orbit Search").click();
+  await setting("Unpin Orbit Search").waitFor();
+  assert.deepEqual(await listed(), ["comet", "Orbit Search"]);
+  await setting("Settings for Orbit Search").click();
+  const pin = dialog.getByRole("switch", { name: "Pin project" });
+  assert.equal(await pin.getAttribute("aria-checked"), "true");
+  await pin.click();
+  await dialog.locator('[aria-label="Pin project"][aria-checked="false"]').waitFor();
+
+  // The panel leads to the pages with overrides, with its project selected.
+  await setting("Threads").last().click();
+  assert.equal(
+    (await dialog.getByRole("combobox", { name: "Project scope" }).innerText()).trim(),
+    "Orbit Search",
+  );
+
+  // Resetting puts back the folder name and the automatic icon.
+  await setting("Projects").click();
   await setting("Settings for Orbit Search").click();
   await setting("Reset Name").click();
   await setting("Reset Project icon").click();
   await dialog.getByText("Automatic", { exact: true }).waitFor();
   assert.equal(await name.inputValue(), "orbit");
+
+  // Removing asks first. The name and icon return with the folder.
+  await name.fill("Orbit Search");
+  await name.press("Enter");
+  await setting("Reset Name").waitFor();
+  await setting("Remove project…").click();
+  const confirm = page.getByRole("alertdialog");
+  await confirm.getByRole("button", { name: "Cancel" }).click();
+  await setting("Remove project…").click();
+  await confirm.getByRole("button", { name: "Remove project" }).click();
+  await setting("Settings for comet").waitFor();
+  assert.deepEqual(await listed(), ["comet"]);
+  await setting("Add Project…").click();
+  await folder.fill(orbit);
+  await folder.press("Enter");
+  await setting("Settings for Orbit Search").waitFor();
   await closeSettings();
+  await bar.getByRole("button", { name: "Improve project search", exact: true }).waitFor();
 
   assert.deepEqual(errors, []);
   console.log("Project settings passed. Screenshots: " + shots);

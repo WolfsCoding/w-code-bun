@@ -230,7 +230,7 @@
   cursor: text;
 }
 .pj-picker-search:focus-within {
-  box-shadow: inset 0 0 0 1px var(--input-edge);
+  box-shadow: inset 0 0 0 1px var(--blue);
 }
 .workbench .pj-picker-search > input {
   flex: 1;
@@ -311,14 +311,21 @@
 .pj-row > div {
   min-width: 0;
 }
+.pj-controls {
+  gap: 2px;
+}
+.pref-modal .pref-action.pj-danger {
+  color: var(--negative);
+}
+/* The dialogs opened from Settings mark focus on the box around their search field. */
+.workbench .pref-modal :is(.pj-picker-search, .wc-command-input) input:focus-visible {
+  outline: none;
+}
 .pref-modal .pj-back {
   align-self: flex-start;
   margin-bottom: -16px;
-  border: none;
-  background: none;
-  color: var(--muted);
 }
-.pref-modal .pj-back svg {
+.pref-modal .pref-action.pj-back svg {
   width: 14px;
   height: 14px;
 }

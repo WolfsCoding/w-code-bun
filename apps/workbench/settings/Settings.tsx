@@ -56,6 +56,7 @@ export function Settings({ controller, info, projects, state, ...actions }: Prop
   const [confirm, setConfirm] = useState(false);
   const [sectionKey, remount] = useState(0);
   const [panel, openPanel] = useState<string>();
+  if (panel !== undefined && !projects.list.some((item) => item.id === panel)) openPanel(undefined);
   const device = resolvePreferences(controller.stored, "device");
   const changed = restorable.filter((key) => !sameValue(device[key], defaults[key]));
   const changedTitles = [
@@ -214,7 +215,16 @@ export function Settings({ controller, info, projects, state, ...actions }: Prop
               })}
               {page === "Keybindings" && <Keybindings controller={controller} scope={selected} />}
               {page === "Projects" && (
-                <ProjectsPage projects={projects} selected={panel} select={openPanel} go={go} />
+                <ProjectsPage
+                  projects={projects}
+                  selected={panel}
+                  select={openPanel}
+                  override={(id, page) => {
+                    controller.choose(id);
+                    setScope("project");
+                    go(page);
+                  }}
+                />
               )}
               <LocalPages
                 {...{ controller, info, project, projects, state, page, go, ...actions }}
