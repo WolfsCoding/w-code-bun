@@ -10,6 +10,7 @@ The desktop and browser entry points share a web client and a Bun host. All runt
 | packages/host | Loopback HTTP, asset containment, SQLite, the project list, one checkout per workspace root and the cancellable job registry |
 | packages/workspace | File access, content version checks, search, Git status, diffs, staging and local commits |
 | packages/agents | Argument validation, CLI processes, JSONL parsing and cancellation |
+| packages/mcp | The MCP server model and its validation, shared by the page and the host |
 | packages/editor | File buffers, text input, syntax, commands, search, undo and group state |
 | packages/themes | Theme library, color derivation, and theme file import and export |
 | packages/extensions | Bundled contributions and validation of local prompt manifests |
@@ -40,6 +41,8 @@ Send JSON arrays of positional arguments to `POST /api/<method>` with an Authori
 Each thread can run one provider job, and threads in different projects run at the same time. `POST /api/run` accepts a Job, which names its `workspace`, and streams newline-delimited JSON for text, tool steps, approvals, input, session IDs, usage and completion. The host validates the checkout's canonical path and directory identity before provider dispatch. A fresh thread reports this check as **Preparing workspace**. The host records reasoning activity markers without storing reasoning content.
 
 A page reload calls `POST /api/follow` with `{ "workspace": "<root>", "id": "<thread>", "turnId": "<turn>" }` and the same authentication as `run`. The host streams journal entries in sequence order and waits for new entries after reaching the end. This restores pending requests without submitting another job or advancing queued prompts. The original and replayed streams use the same recorded start and finish times. Closing either connection leaves the job running. Explicit stop and host shutdown cancel the process. During shutdown the host queues the interruption for connected clients before closing SQLite and allows up to 1.5 seconds for the HTTP responses to finish. Forks use separate provider sessions.
+
+MCP servers come only from Settings, never from a project folder. The host keeps them in the `mcpServers` table and their secret values in the credential store, and the page only learns that a value is set. A turn that can write gets the enabled servers of its project. Plan, Compare and generated text get none. Codex receives them as config overrides, with secrets in its environment and hidden from the agent's shell. Claude Code receives a file in a temporary folder only the user can open, deleted once its servers have started. `codex exec` cannot ask for approval, so Codex refuses MCP tools in Supervised and Auto-accept edits. `scripts/mcp-cli.ts` checks this against the installed CLIs without contacting a provider.
 
 For `stageLines` and `unstageLines`, pass the hunk identity and a nonempty array of unique zero-based positions among the hunk's added and removed lines in unified order. For multiple hunks in the same file, pass `hunks` in file order with individual identities and line positions. The server verifies all selections, adjusts offsets and applies one partial patch reconstructed from Git. It rejects stale revisions, unsupported file types and selections that cannot preserve a missing final newline.
 
