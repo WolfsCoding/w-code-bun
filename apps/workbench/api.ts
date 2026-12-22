@@ -1,11 +1,17 @@
 import type { Job, Methods, WireEvent, WorkspaceMethods } from "../../packages/protocol";
 import type { TerminalProfile, TerminalRequest } from "../../packages/protocol/terminal";
+import { serveProjectFiles } from "../../packages/editor/language/services";
 
 const token = location.hash.slice(1) || sessionStorage.getItem("session");
 if (token) {
   sessionStorage.setItem("session", token);
   history.replaceState(null, "", location.pathname);
 }
+// The editor's language services read a workspace's files in a worker, with this session's access.
+serveProjectFiles({
+  url: location.origin + "/api/sourceFiles",
+  headers: { authorization: "Bearer " + token },
+});
 export function connectTerminal(
   profile: TerminalProfile,
   cwd: string,

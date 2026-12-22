@@ -1,9 +1,32 @@
-# Local TypeScript service
+# Language services
 
-Bun runs the macro in `pack.ts` during the browser build. It reads the installed TypeScript compiler, its ES2024 and DOM declaration graph, licenses and the worker entry point. The file loader copies the generated gzip asset to the output with a content hash. The generated file is ignored in Git. Building requires the existing TypeScript development dependency and a writable generated directory.
+The editor knows a kind of file through two registries. `registerLanguage` in `../languages.ts` names a language, its extensions, its comment markers and an optional Lezer parser for colors. `registerService` in `services.ts` gives language ids a `LanguageService` from `protocol.ts`: diagnostics, suggestions, hover, signature help, go to definition, highlights, formatting, quick fixes, rename and tag closing. Every method is optional, and the editor falls back to plain text behavior for what a service leaves out. Both are exported from the package, so a plugin can add a language the same way the built-in ones are added. The workbench does not load plugins yet. Files over 200,000 UTF-16 units get no service.
 
-A TS or JS editor requests the local asset after 450 ms without an edit, or sooner on a completion or hover request. The client decompresses it with DecompressionStream and launches a dedicated worker shared by editor groups in the window. An idle worker shuts down after 60 seconds. Only the packaged worker script runs. Workspace files reach the language service through text snapshots.
+Two services ship with the editor. Each runs in a worker that a Bun macro packs at build time into a gzip asset under `generated/`, which Git ignores. The file loader copies the asset to the output with a content hash, so neither worker enters `main.js`. The client fetches the asset on first use, decompresses it with DecompressionStream and starts the worker from a blob URL. Only the packed script runs: a worker reads text and never runs code or compiler plugins of the project. Without worker support the editor keeps suggesting words from open files.
 
-The current file and other open TS, TSX, JS and JSX buffers form a virtual project. The project is limited to 64 buffers and 2,000,000 UTF-16 units total. Files over 200,000 units skip the worker. The worker does not load project configuration, installed packages, plugins or unopened files. It suppresses unresolved import diagnostics for this reason. Each check returns at most 100 problems. The editor keeps local word suggestions available while the service starts and if the browser lacks worker support.
+## TypeScript and JavaScript
 
-Use Ctrl+Space for suggestions, F8 or Shift+F8 to visit diagnostics and Ctrl+K followed by Ctrl+I for quick info. Hovering over a token shows its type and any diagnostic. Run `bun test packages/editor` to exercise the browser integration.
+`typescript/` packs the installed TypeScript compiler with all of its standard library declarations. The worker serves `.ts`, `.tsx`, `.js`, `.jsx` and their module variants the way tsserver does. A file belongs to the nearest `tsconfig.json` or `jsconfig.json` that includes it, with what it extends and the `paths` and `types` it names read from disk. A file outside every configuration gets an inferred project, where JavaScript is only checked with `// @ts-check`.
+
+The worker reads the workspace through the host's `sourceFiles` method, which the workbench hands over with `serveProjectFiles`. The requests are synchronous, because the compiler's host interface is. They stay inside the workspace root, follow links only when they end inside it, and include `node_modules`, so installed types such as `@types/bun` resolve. Open buffers lie over the files on disk, up to 64 buffers and 2,000,000 units. Without `serveProjectFiles` the service only sees open files.
+
+Call `projectFilesChanged()` after anything writes files outside the editor. The worker also looks at the disk again on its own. One worker serves every editor group in the window and stops after ten idle minutes. A rename answers with edits for every file it touches, and the editor's owner applies those of other files through `onEdits`.
+
+## HTML, CSS and JSON
+
+`web/` packs Microsoft's `vscode-html-languageservice`, `vscode-css-languageservice` and `vscode-json-languageservice`. Each request carries the whole text, so this worker keeps no state. Style sheets inside a page get the CSS service. Scripts inside a page are colored only. JSON is checked for syntax and duplicate keys, and `.jsonc`, `tsconfig.json` and `jsconfig.json` may hold comments and trailing commas. No schemas are loaded, so JSON suggestions come from the document itself.
+
+## Keys
+
+| Key                | Action                                             |
+| ------------------ | -------------------------------------------------- |
+| Ctrl+Space         | Suggestions                                        |
+| Ctrl+Shift+Space   | Parameter help                                     |
+| Ctrl+K then Ctrl+I | What the service knows about the name at the caret |
+| F8 / Shift+F8      | Next / previous problem                            |
+| F12 or Ctrl+click  | Go to definition                                   |
+| F2                 | Rename                                             |
+| Ctrl+.             | Quick fixes                                        |
+| Shift+Alt+F        | Format the file                                    |
+
+Run `bun test packages/editor` to exercise the workers and the browser integration.

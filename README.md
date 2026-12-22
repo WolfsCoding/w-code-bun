@@ -98,8 +98,12 @@ For files with unsaved edits, Replace updates the editor buffer. Use Undo in eac
 | Ctrl+G / F / H          | Go to line and optional column / find / replace in the editor |
 | Ctrl+\                  | Split the editor to the right                                 |
 | Ctrl+1 through Ctrl+9   | Focus an editor group                                         |
-| Ctrl+Space              | Suggest completions from open files                           |
-| Ctrl+K then Ctrl+I / F8 | Type information / next diagnostic in a TS or JS editor       |
+| Ctrl+Space              | Suggestions                                                   |
+| Ctrl+Shift+Space        | Parameter help                                                |
+| Ctrl+K then Ctrl+I / F8 | Type information / next problem                               |
+| F12 or Ctrl+click / F2  | Go to definition / rename                                     |
+| Ctrl+. / Shift+Alt+F    | Quick fixes / format the file                                 |
+| Ctrl+/                  | Toggle comments                                               |
 | Ctrl+M                  | Toggle whether Tab indents or moves keyboard focus            |
 
 Select text in the editor, open Find or Replace and press **Alt+L** to limit matches to that selection. Press **Alt+P** in Replace to preserve case, or **Alt+R** to toggle regular expressions. Regex replacements accept numbered and named captures and the case directives `\u`, `\l`, `\U` and `\L`. The status bar shows the indentation detected when you opened the file. It stays fixed as you edit.

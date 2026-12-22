@@ -1,4 +1,5 @@
 import type { SearchOptions, SearchResults } from "./search";
+import type { SourceReply, SourceRequest } from "./sourceFiles";
 import type { Project, ProjectPatch } from "./project";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
@@ -319,6 +320,8 @@ export type WorkspaceMethods = IssueMethods & {
   openWorktree: (request: WorktreeRequest) => { root: string; draft?: string };
   diff: (path: string, scope?: GitScope, from?: string | null) => string;
   indexIndentation: (path: string) => { label: string; tabSize: number } | null;
+  /** Files and folders for language services, node_modules included. Read-only. */
+  sourceFiles: (request: SourceRequest) => SourceReply;
   gitAction: (action: GitAction) => boolean;
   /**
    * Writes a title from a thread's first message with a one-shot model call. `previous` is the

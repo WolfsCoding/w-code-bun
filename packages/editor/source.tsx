@@ -1,6 +1,5 @@
 import { memo, useMemo, type CSSProperties } from "react";
 import { head, lineAt, type Selection } from "./model";
-import type { Problem } from "./language/protocol";
 import { syntax, type Token } from "./syntax";
 import type { Mark } from "./occurrences";
 
@@ -22,6 +21,34 @@ export function positionBounds(node: HTMLTextAreaElement, starts: number[], pos:
     offset -= child.textContent!.length;
   }
   return code.getBoundingClientRect();
+}
+
+// The textarea owns hit testing. Read the painted text under a point instead, so wrapped
+// lines, horizontal scroll and wide characters follow the browser's layout.
+export function offsetAt(node: HTMLTextAreaElement, starts: number[], x: number, y: number) {
+  const inside = (rects: DOMRectList) =>
+    Array.from(rects).some((r) => x >= r.left && x < r.right && y >= r.top - 2 && y <= r.bottom + 2);
+  for (const row of node.parentElement!.querySelectorAll<HTMLElement>(".we-row")) {
+    const box = row.getBoundingClientRect();
+    if (y < box.top || y >= box.bottom) continue;
+    const code = row.querySelector(".we-code");
+    if (!code) return;
+    const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let offset = starts[Number(row.dataset.row)];
+    for (let child = walker.nextNode(); child; child = walker.nextNode()) {
+      const length = child.textContent!.length;
+      range.selectNodeContents(child);
+      if (inside(range.getClientRects()))
+        for (let i = 0; i < length; i++) {
+          range.setStart(child, i);
+          range.setEnd(child, i + 1);
+          if (inside(range.getClientRects())) return offset + i;
+        }
+      offset += length;
+    }
+    return;
+  }
 }
 
 const none = { start: -1, end: -1 };
@@ -85,7 +112,6 @@ function runs(
   matches: Selection[],
   current: number,
   pair: number[],
-  problems: Problem[],
   selection: Selection,
   marks: Mark[],
   edge?: Edge,
@@ -100,7 +126,6 @@ function runs(
     if (m.end < start || (m.end === start && m.start < start)) mi = mid + 1;
     else high = mid;
   }
-  let di = 0;
   for (let at = start; at <= end;) {
     const match = matches[mi];
     if (match?.start === at && match.end === at) {
@@ -111,12 +136,9 @@ function runs(
       continue;
     }
     if (at === end) break;
-    while (di < problems.length && problems[di].end <= at) di++;
-    const problem = problems[di];
     const token = tokens[ti];
     let stop = Math.min(
       end,
-      problem ? (problem.start > at ? problem.start : problem.end) : end,
       token ? (token.start > at ? token.start : token.end) : end,
       match ? (match.start > at ? match.start : match.end) : end,
       selection.start > at ? selection.start : selection.end > at ? selection.end : end,
@@ -131,7 +153,6 @@ function runs(
         kind += " " + mark.kind;
       }
     }
-    if (problem && problem.start <= at) kind += " we-problem";
     if (pair.includes(at)) kind += " we-pair";
     const content = text.slice(at, stop);
     const selected = kind.includes(" we-sel");
@@ -183,7 +204,6 @@ export const Source = memo(function Source({
   tabSize,
   matches,
   index,
-  problems,
   marks,
   selectLine,
 }: {
@@ -203,7 +223,6 @@ export const Source = memo(function Source({
   tabSize: number;
   matches: Selection[];
   index: number;
-  problems: Problem[];
   marks: Mark[];
   selectLine: (line: number, extend: boolean) => void;
 }) {
@@ -264,7 +283,6 @@ export const Source = memo(function Source({
             matches,
             index,
             pair,
-            problems,
             empty ? none : selection,
             shown.filter((m) => m.end > start && m.start < end),
             piece,

@@ -407,6 +407,7 @@ export function startHost(options: HostOptions) {
     },
     diff: (at, p, scope, from) => at.workspace.diff(p, scope, from),
     indexIndentation: (at, p) => at.workspace.indexIndentation(p),
+    sourceFiles: (at, request) => at.workspace.sourceFiles(request),
     gitAction: (at, action) => at.workspace.gitAction(action),
     async generateTitle(at, { thread, provider, message, previous }) {
       if (typeof message !== "string" || !message.trim()) throw Error("Nothing to title");

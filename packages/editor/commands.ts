@@ -1,3 +1,4 @@
+import { languageOf } from "./languages";
 import { caret, head, type Selection } from "./model";
 
 export type Change = { text: string; selection: Selection; replacements?: Uint32Array };
@@ -148,12 +149,25 @@ function comment(
   path: string,
   indentSize: number,
 ) {
-  const marker = /\.(py|rb|sh|ya?ml|toml|ps1)$/i.test(path) ? "#" : /\.sql$/i.test(path) ? "--" : "//";
+  // A language without a line comment wraps each line in its block comment instead.
+  const comments = languageOf(path)?.comments;
+  const [marker, closer] =
+    comments?.line || !comments?.block ? [comments?.line ?? "//", ""] : comments.block;
   const lines = block.split("\n");
   const first = lines.map((line) => line.search(/[^\t ]/));
   const blank = first.every((i) => i < 0);
   const skip = (i: number) => !blank && first[i] < 0;
-  const remove = !blank && lines.every((line, i) => skip(i) || line.startsWith(marker, first[i]));
+  const ends = lines.map((line) => line.trimEnd().length);
+  // A line that holds two block comments is not one comment to unwrap.
+  const wrapped = (inner: string) =>
+    inner.endsWith(closer) && (!closer || inner.indexOf(closer) === inner.length - closer.length);
+  const remove =
+    !blank &&
+    lines.every(
+      (line, i) =>
+        skip(i) ||
+        (line.startsWith(marker, first[i]) && wrapped(line.slice(first[i] + marker.length, ends[i]))),
+    );
   const at = lines.map((line, i) => (first[i] < 0 ? line.length : first[i]));
   if (!remove) {
     const column = (line: string, stop: number, limit: number) => {
@@ -172,25 +186,39 @@ function comment(
     });
   }
   const edits: number[] = [];
+  const closes = new Set<number>();
   let offset = a;
   const result = lines.map((line, i) => {
     const start = offset;
     offset += line.length + 1;
     if (skip(i)) return line;
+    const end = closer ? Math.max(ends[i], at[i]) : line.length;
     if (!remove) {
       edits.push(start + at[i], 0, marker.length + 1);
-      return line.slice(0, at[i]) + marker + " " + line.slice(at[i]);
+      if (closer) closes.add(edits.push(start + end, 0, closer.length + 1) - 3);
+      return (
+        line.slice(0, at[i]) +
+        marker +
+        " " +
+        line.slice(at[i], end) +
+        (closer && " " + closer) +
+        line.slice(end)
+      );
     }
     const size = marker.length + Number(line[at[i] + marker.length] === " ");
     edits.push(start + at[i], size, 0);
-    return line.slice(0, at[i]) + line.slice(at[i] + size);
+    const space = end - closer.length - 1;
+    const tail = closer.length + Number(!!closer && space >= at[i] + size && line[space] === " ");
+    if (closer) edits.push(start + end - tail, tail, 0);
+    return line.slice(0, at[i]) + line.slice(at[i] + size, end - tail) + line.slice(end);
   });
-  // A non-empty selection never grows at its edges. A caret moves past an insertion.
+  // A non-empty selection never grows at its edges. A caret moves past an insertion, but
+  // stays inside the comment that closes right after it.
   const map = (p: number, end: boolean) => {
     let delta = 0;
     for (let i = 0; i < edits.length; i += 3) {
       const [at, removed, inserted] = edits.slice(i, i + 3);
-      if (p < at || (p === at && end)) break;
+      if (p < at || (p === at && (end || closes.has(i)))) break;
       delta += inserted - Math.min(removed, p - at);
     }
     return p + delta;

@@ -21,7 +21,7 @@ import {
   type Selection,
   type ViewState,
 } from "./model";
-import { editKey, home, replace, type Change } from "./commands";
+import { editKey, home, type Change } from "./commands";
 import { reloadSelection } from "./reload";
 import { FindBar, findKeys, type FindOption } from "./find";
 import { resolveGoTo, selectedCharacters, statusColumn, type Destination } from "./goto";
@@ -38,13 +38,19 @@ import { selectionScope, useFindScope } from "./findScope";
 import { FindSpace } from "./findSpace";
 import { buffersOf } from "./bufferEdits";
 import { positionBounds, Source } from "./source";
-import { useLanguage, LanguageHint, projectChanged } from "./language/useLanguage";
-import { query } from "./language/client";
+import { LanguageLayer, useLanguage } from "./language/useLanguage";
+import type { FileEdits } from "./language/protocol";
+import { projectChanged } from "./language/services";
+import "./language/typescript/client";
+import "./language/web/client";
 import { selectionOccurrences, textOccurrences, wordAt, type Mark } from "./occurrences";
 import "./editor.css";
 
-export type { FindOptions, ViewState };
+export type { FileEdits, FindOptions, ViewState };
 export { detectIndentation, FindSession };
+export { registerLanguage, type Language } from "./languages";
+export { projectFilesChanged, registerService, serveProjectFiles } from "./language/services";
+export type { LanguageService } from "./language/protocol";
 export type EditorProps = {
   /** The root of the project or checkout that holds `path`. Paths are unique within one. */
   workspace?: string;
@@ -72,6 +78,10 @@ export type EditorProps = {
   initialView?: ViewState;
   onViewChange?: (view: ViewState) => void;
   active?: boolean;
+  /** Shows a place in another file of the workspace, such as a definition. One-based. */
+  onOpen?: (path: string, line: number, column: number, length: number) => void;
+  /** Applies a rename to other files of the workspace. Resolves false when it could not. */
+  onEdits?: (files: FileEdits[]) => Promise<boolean>;
 };
 type Controller = {
   reveal: (line: number, column?: number, length?: number) => void;
@@ -167,13 +177,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     if (search && search.mode !== "goto") session.last = search;
   }, [search, session]);
   const input = useRef<HTMLTextAreaElement>(null);
-  const language = useLanguage(path, text, buffers, input);
-  const { list, suggest, problems, hint } = language;
   const chord = useRef(false);
-  function accept(word: string) {
-    if (list) apply(replace(text, list, word));
-    suggest(null);
-  }
   const [tabFocus, setTabFocus] = useState(false);
   const { unit, tabSize } = buffer.indentation;
   const before = useRef<Selection>(initial);
@@ -181,6 +185,20 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   const callback = useRef(props);
   const lineHeight = Math.round(fontSize * 1.35);
   const starts = useMemo(() => lineStarts(text), [text]);
+  const doc = useMemo(
+    () => ({ workspace: props.workspace ?? "", path, buffers }),
+    [props.workspace, path, buffers],
+  );
+  const language = useLanguage(doc, text, selection, starts, {
+    input,
+    buffer,
+    apply,
+    select,
+    open: (...place) => callback.current.onOpen?.(...place),
+    edit: (files) => callback.current.onEdits?.(files),
+  });
+  // Faded and struck-through code is no stop on the way through the problems.
+  const stops = language.problems.filter((problem) => problem.severity !== "hint");
   const destination =
     search?.mode === "goto" ? resolveGoTo(search.query, { text, starts }, tabSize) : undefined;
   const { scope, setScope } = useFindScope(text, resume && search ? session.scope : undefined);
@@ -230,11 +248,11 @@ function EditorView(props: EditorProps & { session: FindSession }) {
       if (!word || word.start > selection.start || word.end < selection.end) return show([]);
       if (shownWords.current.some((m) => m.start <= pos && pos <= m.end)) return;
       show([]);
-      if (!language.enabled) return show(textOccurrences(text, word));
-      const reply = await query({ path, kind: "highlight", position: pos }, buffers, controller.signal);
-      if (controller.signal.aborted || !reply?.highlights) return;
+      if (!language.service?.highlights) return show(textOccurrences(text, word));
+      const found = await language.service.highlights(doc, pos, controller.signal);
+      if (controller.signal.aborted || !found) return;
       show(
-        reply.highlights.map(({ start, end, write }) => ({
+        found.map(({ start, end, write }) => ({
           start,
           end,
           kind: write ? "we-word-strong" : "we-word",
@@ -249,12 +267,13 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   const find = search && search.mode !== "goto" ? search : session.last;
   const marks = useMemo(
     () => [
+      ...language.marks,
       ...words,
       ...(selection.start === selection.end
         ? []
         : selectionOccurrences(text, selection, { ...find, visible: find === search })),
     ],
-    [words, text, selection, find, search],
+    [language.marks, words, text, selection, find, search],
   );
 
   function measure(delta = 0) {
@@ -684,52 +703,35 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     if (e.nativeEvent.isComposing || e.getModifierState("AltGraph") || (e.ctrlKey && e.altKey)) return;
     const ctrl = e.ctrlKey || e.metaKey;
     const k = ctrl ? e.key.toLowerCase() : e.key;
-    const s = read(e.currentTarget);
     if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
     const inspect = chord.current && ctrl && k === "i";
     chord.current = ctrl && !e.shiftKey && k === "k";
     if (inspect || chord.current) {
       e.preventDefault();
       if (inspect) {
-        suggest(null);
-        language.keyboardHint(head(s));
+        language.close();
+        language.explain(head(read(e.currentTarget)));
       }
       return;
     }
-    if (k === "F8" && problems.length) {
+    if (k === "F8" && stops.length) {
       e.preventDefault();
-      const problem = e.shiftKey
-        ? (problems.findLast((p) => p.start < s.start) ?? problems.at(-1)!)
-        : (problems.find((p) => p.start >= s.end) ?? problems[0]);
-      suggest(null);
-      select(problem, "center");
-      language.keyboardHint(problem.start);
+      const at = read(e.currentTarget);
+      const { start, end } = e.shiftKey
+        ? (stops.findLast((p) => p.start < at.start) ?? stops.at(-1)!)
+        : (stops.find((p) => p.start >= at.end) ?? stops[0]);
+      language.close();
+      select({ start, end }, "center");
+      language.explain(start);
       return;
     }
-    language.hide();
-    if (ctrl && k === " ") {
+    if (language.key(e)) {
       e.preventDefault();
-      language.complete(text, s.end);
       return;
     }
-    if (list) {
-      const size = list.items.length;
-      if (size && (k === "ArrowDown" || k === "ArrowUp")) {
-        e.preventDefault();
-        suggest({ ...list, index: (list.index + (k === "ArrowUp" ? -1 : 1) + size) % size });
-        return;
-      }
-      if (size && (k === "Enter" || k === "Tab")) {
-        e.preventDefault();
-        accept(list.items[list.index]);
-        return;
-      }
-      suggest(null);
-      if (k === "Escape") {
-        e.preventDefault();
-        return;
-      }
-    }
+    // Accepting a suggestion on the way here changed the text before this render saw it.
+    const text = buffer.text;
+    const s = read(e.currentTarget);
     let command = "";
     if (ctrl && k === "s") {
       buffer.boundary();
@@ -765,17 +767,11 @@ function EditorView(props: EditorProps & { session: FindSession }) {
       const change = editKey(text, s, command, path, unit, tabSize);
       if (!change) return;
       apply(change);
+      if (command === "Backspace") language.erased();
+      else if (command.length === 1) language.typed(command);
     }
     e.preventDefault();
   }
-  const row = lineAt(starts, selection.end);
-  const x = text.slice(starts[row], selection.end).replaceAll("\t", " ".repeat(tabSize)).length;
-  useLayoutEffect(() => {
-    if (list)
-      input.current?.parentElement
-        ?.querySelector('[aria-selected="true"]')
-        ?.scrollIntoView({ block: "nearest" });
-  }, [list]);
   return (
     <div
       className="we-editor"
@@ -813,7 +809,6 @@ function EditorView(props: EditorProps & { session: FindSession }) {
         previewLine={linePreview && lineAt(starts, head(linePreview))}
         index={preview ? preview.findIndex(isSelected) : index}
         matches={preview ?? matches}
-        problems={problems}
         marks={marks}
         wrap={wordWrap}
         selectLine={(line, extend) => {
@@ -833,8 +828,17 @@ function EditorView(props: EditorProps & { session: FindSession }) {
         className="we-input"
         aria-label={"Code editor, " + path}
         aria-description="Use Ctrl+M to toggle Tab focus navigation."
-        aria-keyshortcuts="Control+S Control+F Control+G Control+M Control+Space F3 Shift+F3 F8"
-        aria-invalid={problems.length > 0}
+        aria-keyshortcuts="Control+S Control+F Control+G Control+M Control+Space Control+. F2 F3 Shift+F3 F8 F12"
+        aria-invalid={stops.length > 0}
+        aria-autocomplete="list"
+        aria-controls={language.rows || language.menu ? language.id : undefined}
+        aria-activedescendant={
+          language.rows
+            ? language.id + "-" + language.index
+            : language.menu
+              ? language.id + "-" + language.menu.index
+              : undefined
+        }
         spellCheck={false}
         autoCorrect="off"
         autoCapitalize="off"
@@ -851,12 +855,13 @@ function EditorView(props: EditorProps & { session: FindSession }) {
         }}
         onPointerDown={language.dismiss}
         onPointerMove={language.pointer}
-        onPointerLeave={language.hide}
+        onPointerLeave={language.leave}
+        onClick={language.click}
         onWheel={(e) => {
           if (!e.ctrlKey && findSpace.wheel(e.currentTarget, e.deltaY)) measure(e.deltaY);
         }}
         onScroll={(e) => {
-          if (!language.keyboardActive.current) language.hide();
+          language.scrolled();
           // A jump from the last line to the top can bypass the intermediate
           // scroll events that would normally restore the full inset.
           const reachedTop = e.currentTarget.scrollTop === 0 && viewport.top > 0;
@@ -867,51 +872,24 @@ function EditorView(props: EditorProps & { session: FindSession }) {
         onInput={(e) => {
           const node = e.currentTarget;
           const next = read(node);
-          buffer.change(
-            normalize(node.value),
-            before.current,
-            next,
-            (e.nativeEvent as InputEvent).inputType === "insertText",
-          );
+          const { inputType, data, isComposing } = e.nativeEvent as InputEvent;
+          buffer.change(normalize(node.value), before.current, next, inputType === "insertText");
           setText(buffer.text);
           sync();
-          if (
-            (e.nativeEvent as InputEvent).inputType === "insertText" &&
-            (language.enabled || (e.nativeEvent as InputEvent).data === ".") &&
-            /[\w$\])]\.[\w$]*$/.test(buffer.text.slice(Math.max(0, next.end - 128), next.end))
-          ) {
-            language.complete(buffer.text, next.end);
-          }
+          if (inputType === "insertText" && data?.length === 1 && !isComposing) language.typed(data);
+          else if (inputType === "deleteContentBackward") language.erased();
+          else language.close();
           props.onChange(buffer.value);
         }}
       />
-      {hint && !list && !search && <LanguageHint hint={hint} height={viewport.height} />}
-      {list && list.items.length > 0 && (
-        <div
-          className="we-suggest"
-          role="listbox"
-          aria-label={list.semantic ? "TypeScript suggestions" : "Word suggestions"}
-          style={{
-            left:
-              "clamp(0px, calc(var(--we-gutter) + " + x + "ch - " + viewport.left + "px), 100% - 230px)",
-            top: Math.max(0, Math.min(viewport.height - 166, (row + 1) * lineHeight - viewport.top)),
-          }}
-        >
-          {list.items.map((word, i) => (
-            <div
-              key={word}
-              role="option"
-              aria-selected={list.index === i}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                accept(word);
-              }}
-            >
-              {word}
-            </div>
-          ))}
-        </div>
-      )}
+      <LanguageLayer
+        language={language}
+        input={input}
+        starts={starts}
+        path={path}
+        at={selection.end}
+        quiet={!!search}
+      />
       {search && (
         <FindBar
           {...{ search, move, busy, focusOnOpen }}
@@ -929,14 +907,15 @@ function EditorView(props: EditorProps & { session: FindSession }) {
       )}
       <span className="we-status" role="status">
         {tabFocus ? "Tab moves focus" : "Tab indents"}
-        {problems.length
+        {stops.length
           ? ". " +
-            problems.length +
-            (problems.length === 1 ? " problem" : " problems") +
+            stops.length +
+            (stops.length === 1 ? " problem" : " problems") +
             ". F8 for next problem. "
           : ""}
-        {hint?.info}
-        {hint?.problem?.message}
+        {language.hover?.problems.map((problem) => problem.message + " ")}
+        {language.hover?.value?.signature}
+        {language.note?.message}
       </span>
     </div>
   );

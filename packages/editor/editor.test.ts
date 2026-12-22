@@ -1,6 +1,9 @@
 import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { join } from "node:path";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
+import { sourceFiles } from "../workspace/sourceFiles";
 import { TextBuffer, caret, detectIndentation, lineStarts, location } from "./model";
 import { replaceMatches } from "./replacement";
 import { syntax } from "./syntax";
@@ -8,27 +11,63 @@ import { syntax } from "./syntax";
 let server: ReturnType<typeof Bun.serve>;
 let browser: Browser;
 let page: Page;
+let project: string;
 const problems: string[] = [];
+// A folder on disk that the language service reads the way it reads a workspace.
+const projectFiles = {
+  "tsconfig.json": JSON.stringify({
+    compilerOptions: {
+      strict: true,
+      target: "ESNext",
+      module: "ESNext",
+      moduleResolution: "Bundler",
+      types: ["bun"],
+    },
+    include: ["src"],
+  }),
+  "node_modules/@types/bun/package.json": '{ "name": "@types/bun", "types": "index.d.ts" }',
+  "node_modules/@types/bun/index.d.ts": "declare namespace Bun { const version: string; }\n",
+  "src/main.ts":
+    'import { helper } from "./util";\nBun.version.toUpperCase();\nhelper(1);\nmissing();\n',
+  "src/util.ts": "export function helper(n: number) {\n  return n * 2;\n}\n",
+  "src/other.ts": "",
+};
 setDefaultTimeout(15000);
 beforeAll(async () => {
+  project = realpathSync(mkdtempSync(join(tmpdir(), "wcb-editor-")));
+  for (const [path, text] of Object.entries(projectFiles)) {
+    mkdirSync(dirname(join(project, path)), { recursive: true });
+    writeFileSync(join(project, path), text);
+  }
   const app = await Bun.build({
     entrypoints: [join(import.meta.dir, "test/harness.tsx")],
     target: "browser",
   });
   if (!app.success) throw new AggregateError(app.logs);
-  expect(app.outputs.filter((asset) => asset.path.endsWith(".gz"))).toHaveLength(1);
+  expect(app.outputs.filter((asset) => asset.path.endsWith(".gz"))).toHaveLength(2);
   expect(await app.outputs.find((asset) => asset.path.endsWith("/harness.js"))!.text()).not.toContain(
     "createLanguageService(",
   );
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
-    fetch(request) {
+    async fetch(request) {
       const path = new URL(request.url).pathname;
+      if (path === "/api/sourceFiles") {
+        const [root, files] = await request.json();
+        return Response.json(sourceFiles(root, files));
+      }
       if (path === "/")
         return new Response(
           '<!doctype html><link rel="stylesheet" href="/harness.css"><div id="root"></div><script type="module" src="/harness.js"></script>',
-          { headers: { "Content-Type": "text/html" } },
+          {
+            headers: {
+              "Content-Type": "text/html",
+              // The host's policy, which the language workers have to live with too.
+              "Content-Security-Policy":
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; img-src 'self' data: blob:",
+            },
+          },
         );
       const asset = app.outputs.find((x) => x.path.endsWith(path));
       return asset ? new Response(asset) : new Response(null, { status: 404 });
@@ -64,6 +103,7 @@ beforeEach(async () => {
 afterAll(async () => {
   await browser?.close();
   await server?.stop(true);
+  rmSync(project, { recursive: true, force: true });
 });
 
 test("W Midnight typography, colors and native accessible input", async () => {
@@ -169,6 +209,7 @@ test("offers local words from open files and accepts a suggestion", async () => 
   expect(await content()).toEndWith("first.tags");
   await type(" + sea");
   await press("Control+Space");
+  await page.getByRole("option", { name: "searchProjects", selected: true }).waitFor({ timeout: 8000 });
   await press("Tab");
   expect(await content()).toEndWith(" + searchProjects");
 });
@@ -587,7 +628,7 @@ test("plain text does not request the compiler and JS loads one local worker on 
   await issue.waitFor({ state: "detached" });
   await press("Control+End");
   await type("sample.total.");
-  const list = page.getByRole("listbox", { name: "TypeScript suggestions" });
+  const list = page.getByRole("listbox", { name: "Suggestions" });
   await list.getByRole("option", { name: "toFixed", exact: true }).click();
   expect(await content()).toEndWith("sample.total.toFixed");
   expect(await assets()).toBe(1);
@@ -609,6 +650,7 @@ test("large sources and a missing worker API keep basic editing available", asyn
   await press("Control+End");
   await type("sea");
   await press("Control+Space");
+  await page.getByRole("option", { name: "searchProjects", selected: true }).waitFor();
   await press("Tab");
   expect(await content()).toEndWith("searchProjects");
   await press("Control+s");
@@ -628,6 +670,9 @@ test("TypeScript diagnostics and quick info reflect live edits without executing
   const tooltip = page.getByRole("tooltip");
   await tooltip.getByText(/not assignable/).waitFor();
   expect(await tooltip.innerText()).toContain("ts(2322)");
+  // The pointer may rest on the popup, which covers the next line. Leaving both closes it.
+  await page.mouse.move(point!.x + 400, point!.y + 200);
+  await tooltip.waitFor({ state: "detached" });
   const param = await page.locator(".we-source").getByText("term", { exact: true }).last().boundingBox();
   await page.mouse.move(param!.x + 4, param!.y + 5);
   await tooltip.getByText("(parameter) term: string", { exact: true }).waitFor();
@@ -659,7 +704,7 @@ test("semantic suggestions resolve an unsaved imported interface and ignore unre
   await type("const row = {} as Project;");
   await press("Enter");
   await type("row.");
-  const list = page.getByRole("listbox", { name: "TypeScript suggestions" });
+  const list = page.getByRole("listbox", { name: "Suggestions" });
   await list.waitFor({ timeout: 8000 });
   expect(await list.getByRole("option").allTextContents()).toEqual(["name", "priority", "tags"]);
   await type("pr");
@@ -673,6 +718,170 @@ test("semantic suggestions resolve an unsaved imported interface and ignore unre
   await page.click("#notes");
   await page.waitForTimeout(510);
   expect(await page.locator(".we-problem").count()).toBe(0);
+});
+
+const caretAt = (offset: number) =>
+  input().evaluate((n: HTMLTextAreaElement, at) => n.setSelectionRange(at, at), offset);
+const openProject = async (file: string) => {
+  await page.goto(
+    server.url.href + "?project=" + encodeURIComponent(project) + "&file=" + encodeURIComponent(file),
+  );
+  await input().waitFor();
+  await input().focus();
+};
+
+test("a project on disk checks against its own configuration and installed types", async () => {
+  await openProject("src/main.ts");
+  await page.locator(".we-problem").first().waitFor({ timeout: 10000 });
+  // `Bun` comes from node_modules/@types and `helper` from an unopened file.
+  expect(await page.locator(".we-problem").allTextContents()).toEqual(["missing"]);
+  const text = await content();
+  await caretAt(text.indexOf("helper(1)") + 2);
+  await press("F12");
+  await page.locator("#opened").getByText("src/util.ts:1:17:6").waitFor();
+});
+
+test("renaming a declaration hands the edits of other files to the owner", async () => {
+  await openProject("src/util.ts");
+  await caretAt((await content()).indexOf("helper") + 2);
+  await press("F2");
+  const name = page.getByRole("textbox", { name: "New name" });
+  expect(await name.inputValue()).toBe("helper");
+  await name.fill("twice");
+  await press("Enter");
+  await page.waitForFunction(() =>
+    document.querySelector("textarea")!.value.startsWith("export function twice(n: number)"),
+  );
+  expect(await input().evaluate((node) => node === document.activeElement)).toBe(true);
+  expect(JSON.parse(await page.locator("#renamed").innerText())).toEqual([
+    {
+      path: "src/main.ts",
+      edits: [
+        { start: 9, end: 15, text: "twice", expect: "helper" },
+        { start: 60, end: 66, text: "twice", expect: "helper" },
+      ],
+    },
+  ]);
+});
+
+test("a suggestion from an unopened file brings its import", async () => {
+  await openProject("src/other.ts");
+  await type("hel");
+  const option = page.getByRole("option", { name: "helper", exact: true });
+  await option.waitFor({ timeout: 10000 });
+  expect(await option.getAttribute("aria-description")).toBe("./util");
+  await press("Tab");
+  await page.waitForFunction(
+    () => document.querySelector("textarea")!.value === 'import { helper } from "./util";\n\nhelper',
+  );
+  await type("(");
+  await page.locator(".we-help b").getByText("n: number", { exact: true }).waitFor();
+});
+
+test("suggestions match the words of a name, commit on a character and show parameters", async () => {
+  await press("Control+End");
+  await type("seaP");
+  const option = page.getByRole("option", { name: "searchProjects", selected: true });
+  await option.waitFor({ timeout: 8000 });
+  expect(await option.locator("b").allTextContents()).toEqual(["sea", "P"]);
+  await page
+    .locator(".we-info")
+    .getByText(/^function searchProjects\(/)
+    .waitFor();
+  await type("(");
+  expect(await content()).toEndWith("\nsearchProjects()");
+  const parameter = page.locator(".we-help b");
+  await parameter.getByText("projects: Project[]", { exact: true }).waitFor();
+  await type("[], ");
+  await parameter.getByText("query: string", { exact: true }).waitFor();
+  await press("Escape");
+  await page.locator(".we-help").waitFor({ state: "detached" });
+  expect(await content()).toEndWith("\nsearchProjects([], )");
+});
+
+test("quick fix, format, go to definition and rename edit the file through the service", async () => {
+  await press("Control+a");
+  await page.keyboard.insertText(
+    "const sample = 1;\nexport function show(term: string) {\n  const unused = 2;\n  return   term + sampel;\n}\n",
+  );
+  await page.locator(".we-problem").waitFor({ timeout: 8000 });
+  expect(await page.locator(".we-problem").allTextContents()).toEqual(["sampel"]);
+  // Nothing reads `sample` while the name is misspelled.
+  expect(await page.locator(".we-unused").allTextContents()).toEqual(["sample", "unused"]);
+  await caretAt((await content()).indexOf("sampel") + 2);
+  await press("Control+.");
+  const fixes = page.getByRole("listbox", { name: "Quick fixes" });
+  await fixes.getByRole("option", { name: "Change spelling to 'sample'", selected: true }).waitFor();
+  await press("Enter");
+  expect(await content()).toContain("  return   term + sample;");
+  await press("Shift+Alt+F");
+  await page.waitForFunction(() =>
+    document.querySelector("textarea")!.value.includes("\n  return term + sample;\n"),
+  );
+  await caretAt((await content()).lastIndexOf("term") + 1);
+  await press("F12");
+  await page.waitForFunction(() => {
+    const node = document.querySelector("textarea")!;
+    return (
+      node.selectionStart === node.value.indexOf("term") && node.selectionEnd === node.selectionStart + 4
+    );
+  });
+  await press("F2");
+  await page.getByRole("textbox", { name: "New name" }).fill("word");
+  await press("Enter");
+  await page.waitForFunction(
+    () =>
+      document.querySelector("textarea")!.value ===
+      "const sample = 1;\nexport function show(word: string) {\n  const unused = 2;\n  return word + sample;\n}\n",
+  );
+  await press("Control+z");
+  expect(await content()).toContain("show(term: string)");
+});
+
+test("a JSX tag closes itself and Escape drops suggestions that are still on their way", async () => {
+  await page.click("#page");
+  await press("Control+End");
+  await type("const a = <div>");
+  await page.waitForFunction(() => document.querySelector("textarea")!.value.endsWith("<div></div>"));
+  await type("x");
+  expect(await content()).toEndWith("const a = <div>x</div>");
+});
+
+test("CSS, HTML and JSON get problems, suggestions, tag closing and formatting from one worker", async () => {
+  const list = page.getByRole("listbox", { name: "Suggestions" });
+  await page.click("#style");
+  const warning = page.locator(".we-warning").first();
+  await warning.waitFor({ timeout: 8000 });
+  expect(await warning.innerText()).toBe("colr");
+  await press("Control+End");
+  await type("p {\nbackgr");
+  await list.getByRole("option", { name: "background-color", exact: true }).waitFor();
+  expect(await page.locator(".we-info").innerText()).toContain("background color");
+  await press("Tab");
+  await type("red");
+  expect(await content()).toContain("background-color: red;");
+
+  await page.click("#site");
+  await press("Control+End");
+  await type("<sec");
+  await list.getByRole("option", { name: "section", exact: true }).waitFor();
+  await press("Tab");
+  await type(">");
+  await page.waitForFunction(() =>
+    document.querySelector("textarea")!.value.endsWith("<section></section>"),
+  );
+  await type("x");
+  expect(await content()).toEndWith("<section>x</section>");
+
+  await page.click("#data");
+  const error = page.locator(".we-problem").first();
+  await error.waitFor();
+  await press("F8");
+  expect(await page.getByRole("tooltip").innerText()).toContain("Trailing comma");
+  await press("Shift+Alt+f");
+  await page.waitForFunction(() => document.querySelector("textarea")!.value.includes('"name": "w"'));
+  expect(await content()).toMatch(/^\{\n +"name": "w",\n +"tags": \[\n/);
+  expect(page.workers()).toHaveLength(1);
 });
 
 test("W Midnight operator, numeric and guide geometry follow the Orbit fixture", async () => {

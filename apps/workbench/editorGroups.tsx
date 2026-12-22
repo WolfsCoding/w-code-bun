@@ -20,6 +20,10 @@ type Props = {
   errors: Record<string, string>;
   dispatch: (action: GroupAction) => void;
   edit: (text: string, path: string) => void;
+  /** Shows a place in a file of the workspace, such as a definition. */
+  openAt: NonNullable<EditorProps["onOpen"]>;
+  /** Changes files other than the one in the editor, for a rename. */
+  editFiles: NonNullable<EditorProps["onEdits"]>;
   save: () => void;
   close: (path: string, group: string) => void;
   cursor: (text: string) => void;
@@ -57,6 +61,8 @@ function GroupView({
   repo,
   dispatch,
   edit,
+  openAt,
+  editFiles,
   save,
   close,
   cursor,
@@ -238,6 +244,8 @@ function GroupView({
             initialView={Object.hasOwn(group.views, active) ? group.views[active] : undefined}
             onViewChange={(view) => dispatch({ type: "view", view, id, path: active })}
             onChange={(text) => edit(text, active)}
+            onOpen={openAt}
+            onEdits={editFiles}
             onSave={save}
             onCursor={(line, col, selected) => cursor(positionLabel(line, col, selected))}
             theme={state.theme}
