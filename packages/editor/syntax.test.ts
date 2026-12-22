@@ -156,6 +156,18 @@ test("an HTML page colors script and style content in their own languages", () =
   expect(rows.slice(10)).toEqual([["<!-- (:comment"], ["-->:comment"]]);
 });
 
+test("a script tag that names TypeScript is colored as TypeScript", () => {
+  const code = "interface A { b: string }";
+  const own = line(code, "a.ts");
+  expect(own).toContain("interface:keyword");
+  for (const tag of ['<script lang="ts">', '<script type="text/typescript">', '<script lang="tsx">'])
+    expect(paint(tag + "\n" + code + "\n</script>", "a.html")[1]).toEqual(own);
+  // A script of another kind, such as a template, is no code.
+  expect(paint('<script type="text/template">\nif (a) {}\n</script>', "a.html")[1]).toEqual([]);
+  const plain = paint("<script>\n" + code + "\n</script>", "a.html")[1];
+  expect(plain).not.toContain("interface:keyword");
+});
+
 test("CSS colors at-rules, selectors, custom properties and values", () => {
   expect(
     paint("@media (min-width: 2em) {\n  a.b { --c: #fff; margin: var(--c) 0 }\n}", "a.css"),
