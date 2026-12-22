@@ -9,14 +9,15 @@ import {
 } from "./requests";
 import { prepareInput } from "./media";
 import type { Access, RunAccess } from "./access";
-export type { AgentRequest, AgentReply, ToolStep, Access, RunAccess };
+import { claudeUsage, codexUsage, type TokenUsage } from "./usage";
+export type { AgentRequest, AgentReply, ToolStep, Access, RunAccess, TokenUsage };
 export type Provider = "codex" | "claude";
 export type AgentEvent =
   | { type: "text"; value: string; startsMessage?: true; commentary?: true }
   | { type: "status" | "session" | "resolved" | "cursor"; value: string }
   | { type: "tool"; value: ToolStep }
   | { type: "approval" | "input"; value: AgentRequest }
-  | { type: "usage"; value: { input: number; output: number } };
+  | { type: "usage"; value: TokenUsage };
 export type RunInput = {
   provider: Provider;
   cwd: string;
@@ -120,6 +121,7 @@ type StreamState = {
   text?: boolean;
   tools: Map<string, ToolStep>;
   partial?: boolean;
+  model?: string;
 };
 type Parser = (line: unknown, emit: Emit, state: StreamState) => void;
 
@@ -128,7 +130,7 @@ const parseCodex: Parser = (raw, emit, state) => {
     type?: string;
     thread_id?: string;
     item?: Parameters<typeof codexStep>[0] & { phase?: string };
-    usage?: { input_tokens?: number; output_tokens?: number };
+    usage?: Record<string, unknown>;
     message?: string;
     error?: { message?: string };
   };
@@ -165,14 +167,12 @@ const parseCodex: Parser = (raw, emit, state) => {
           ...(event.item.phase === "commentary" ? { commentary: true } : {}),
         });
       return;
-    case "turn.completed":
-      if (typeof event.usage?.input_tokens === "number" && typeof event.usage.output_tokens === "number")
-        emit({
-          type: "usage",
-          value: { input: event.usage.input_tokens, output: event.usage.output_tokens },
-        });
+    case "turn.completed": {
+      const usage = codexUsage(event.usage);
+      if (usage) emit({ type: "usage", value: usage });
       emit({ type: "status", value: "done" });
       return;
+    }
     case "turn.failed":
       state.error = event.error?.message ?? "Codex turn failed";
       return;
@@ -191,7 +191,8 @@ const parseClaude: Parser = (raw, emit, state) => {
     parent_tool_use_id?: string | null;
     is_error?: boolean;
     result?: string;
-    usage?: { input_tokens?: number; output_tokens?: number };
+    model?: string;
+    usage?: Record<string, unknown>;
     message?: { content?: (Parameters<typeof claudeStep>[0] & { text?: string })[] };
     event?: {
       type?: string;
@@ -200,6 +201,7 @@ const parseClaude: Parser = (raw, emit, state) => {
     };
   };
   if (event.type === "system" && event.subtype === "init" && event.session_id) {
+    if (typeof event.model === "string") state.model = event.model;
     emit({ type: "session", value: event.session_id });
     emit({ type: "status", value: "running" });
   } else if (
@@ -245,22 +247,32 @@ const parseClaude: Parser = (raw, emit, state) => {
     if (event.is_error || event.subtype !== "success")
       state.error = event.result || `Claude ${event.subtype ?? "error"}`;
     else {
-      if (typeof event.usage?.input_tokens === "number" && typeof event.usage.output_tokens === "number")
-        emit({
-          type: "usage",
-          value: { input: event.usage.input_tokens, output: event.usage.output_tokens },
-        });
+      const usage = claudeUsage(event.usage, state.model);
+      if (usage) emit({ type: "usage", value: usage });
       if (!state.text && event.result) emit({ type: "text", value: event.result });
       emit({ type: "status", value: "done" });
     }
   }
 };
 
-function commandFor(binary: string, args: string[]): string[] {
+export function commandFor(binary: string, args: string[]): string[] {
   // Windows cannot exec .cmd/.bat shims directly; args are validated plain tokens.
   return /\.(cmd|bat)$/i.test(binary)
     ? ["cmd.exe", "/d", "/s", "/c", binary, ...args]
     : [binary, ...args];
+}
+
+export function stopProcess(child: { pid: number; exitCode: number | null; kill: () => void }) {
+  if (child.exitCode !== null) return;
+  if (process.platform === "win32") {
+    const stop = Bun.spawnSync(["taskkill.exe", "/PID", String(child.pid), "/T", "/F"], {
+      stdout: "ignore",
+      stderr: "ignore",
+      timeout: 2000,
+    });
+    if (!stop.exitCode) return;
+  }
+  child.kill();
 }
 
 export async function runAgentWith(input: RunInput, emit: Emit, executable: string[]): Promise<void> {
@@ -277,18 +289,7 @@ export async function runAgentWith(input: RunInput, emit: Emit, executable: stri
       stdout: "pipe",
       stderr: "pipe",
     });
-    const onAbort = () => {
-      if (child.exitCode !== null) return;
-      if (process.platform === "win32") {
-        const stop = Bun.spawnSync(["taskkill.exe", "/PID", String(child.pid), "/T", "/F"], {
-          stdout: "ignore",
-          stderr: "ignore",
-          timeout: 2000,
-        });
-        if (!stop.exitCode) return;
-      }
-      child.kill();
-    };
+    const onAbort = () => stopProcess(child);
     input.signal.addEventListener("abort", onAbort, { once: true });
     const stderr = new Response(child.stderr).text();
     const parse = input.provider === "codex" ? parseCodex : parseClaude;

@@ -51,6 +51,26 @@ describe("runAgent", () => {
     expect(codex.events.some((e) => e.type === "cursor")).toBeFalse();
   });
 
+  test("usage counts every processed token and names the cached and reasoning parts", async () => {
+    const codex = run("codex", {}, "usage");
+    const claude = run("claude", {}, "usage");
+    await Promise.all([codex.promise, claude.promise]);
+    expect(codex.events.find((e) => e.type === "usage")?.value).toEqual({
+      input: 1200,
+      output: 300,
+      cachedInput: 800,
+      reasoning: 100,
+    });
+    // Claude reports cache reads and writes outside input_tokens.
+    expect(claude.events.find((e) => e.type === "usage")?.value).toEqual({
+      input: 1000,
+      output: 250,
+      cachedInput: 900,
+      cacheWrite: 60,
+      model: "claude-test-1",
+    });
+  });
+
   test("codex streams session, status and text", async () => {
     const { events, promise } = run("codex");
     await promise;

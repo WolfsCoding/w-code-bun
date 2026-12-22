@@ -1,9 +1,18 @@
 import type { SearchOptions, SearchResults } from "./search";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
-import type { Access, RunAccess, Provider, AgentEvent, AgentReply, ToolStep } from "../agents";
+import type {
+  Access,
+  RunAccess,
+  Provider,
+  AgentEvent,
+  AgentReply,
+  TokenUsage,
+  ToolStep,
+} from "../agents";
+import type { ProviderLimits, UsageWindow } from "../agents/limits";
 import type { PullDetail, PullFile, PullFilters, PullLink, PullPage, PullRef } from "../pulls/model";
-export type { Access, RunAccess, Provider, AgentEvent };
+export type { Access, RunAccess, Provider, AgentEvent, TokenUsage };
 export type Attachment = { name: string; text?: string; image?: string };
 export type FollowUp = { id: string; text: string; attachments?: Attachment[]; plan?: boolean };
 export type ProviderStatus = "running" | "done" | "reasoning";
@@ -24,8 +33,18 @@ export type Message = {
   answerWorkIndex?: number;
   files?: string[];
   plan?: boolean;
-  usage?: { input: number; output: number };
+  usage?: TokenUsage;
 };
+/** The tokens one turn used, as the host recorded them when the provider reported them. */
+export type UsageRecord = TokenUsage & {
+  thread: string;
+  turn: string;
+  provider: Provider;
+  /** Empty when the thread left the model to the CLI and the CLI did not name it. */
+  model: string;
+  time: number;
+};
+export type { ProviderLimits, UsageWindow };
 /** A folder the user added. Its id is opaque to the workbench. */
 export type Project = { id: string; root: string; name: string };
 export type Thread = {
@@ -317,6 +336,10 @@ export type Methods = {
   /** Shows the built-in workbench window. */
   openBuiltin: () => boolean;
   checkProviders: () => Info["providers"];
+  /** Every turn's recorded usage, including turns of threads that are no longer listed. */
+  usage: () => UsageRecord[];
+  /** Asks each installed CLI for the account's limits. No model is called. */
+  usageLimits: () => ProviderLimits[];
   sourceControl: () => SourceControlStatus;
   windowTitle: (title: string) => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
