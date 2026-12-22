@@ -2,9 +2,10 @@ import { strict as assert } from "node:assert";
 import { Database } from "bun:sqlite";
 import { join, resolve } from "node:path";
 import { mkdir, rm } from "node:fs/promises";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { startHost } from "../packages/host";
 import type { State } from "../packages/protocol";
+import { choose, tip } from "./ui";
 import { worktreeFixture } from "./worktreeFixture";
 
 const pages = [
@@ -106,7 +107,9 @@ export async function everyPage(browser: Browser, shots?: string) {
     const dialog = page.getByRole("dialog", { name: "Settings" });
     const button = (name: string) => dialog.getByRole("button", { name, exact: true });
     const label = (name: string) => dialog.getByLabel(name, { exact: true });
-    const title = (name: string) => page.getByTitle(name, { exact: true });
+    const title = (name: string) => tip(page, name);
+    const pick = (name: string, value: string) => choose(label(name), value);
+    const valueOf = (field: Locator) => field.evaluate((el) => (el as HTMLInputElement).value);
     const thread = (name: string) =>
       page.locator(".threadbar").getByRole("button", { name, exact: true });
     const style = (selector: string, property: string) =>
@@ -171,7 +174,7 @@ export async function everyPage(browser: Browser, shots?: string) {
     );
 
     await settings("General");
-    await label("Time format").selectOption("24-hour");
+    await pick("Time format", "24-hour");
     await flip("Terminal close confirmation");
     assert.equal(await title("Provider Usage").count(), 1);
     await button("Navigation entries").click();
@@ -183,31 +186,32 @@ export async function everyPage(browser: Browser, shots?: string) {
     const plain = await style("footer", "color");
     await label("Contrast").press("Home");
     assert.notEqual(await style("footer", "color"), plain);
-    await label("Interface font").fill("No Such Font 12");
-    await label("Interface font").press("Enter");
+    const font = dialog.getByRole("combobox", { name: "Interface font", exact: true });
+    await font.fill("No Such Font 12");
+    await font.press("Enter");
     await dialog.getByText("This font is not installed.").waitFor();
-    await label("Interface font").fill("Arial");
-    await label("Interface font").press("Enter");
+    await font.fill("Arial");
+    await font.press("Enter");
     assert.match(await style(".workbench", "font-family"), /^"?Arial/);
-    await label("Chat width").selectOption("full");
-    await label("Effort display").selectOption("bars");
+    await pick("Chat width", "full");
+    await pick("Effort display", "bars");
     await button("Advanced").last().click();
     await flip("Separate fonts");
-    await label("Terminal font size").selectOption("18");
+    await pick("Terminal font size", "18");
 
     await settings("Chat");
-    await label("Tool calls in chat").selectOption("hideAll");
+    await pick("Tool calls in chat", "hideAll");
     await flip("Screen reader window title");
     await settings("Threads");
-    await label("Reasoning effort").selectOption("high");
-    await label("Response streaming").selectOption("paragraph");
+    await pick("Reasoning effort", "high");
+    await pick("Response streaming", "paragraph");
     const options = dialog.getByRole("group", { name: /^Snooze option/ });
     const count = await options.count();
     await button("Add option").click();
     assert.equal(await options.count(), count + 1);
     const last = options.nth(count);
-    await last.getByLabel("Snooze until").selectOption("after");
-    await last.getByLabel("Snooze unit").selectOption("minutes");
+    await choose(last.getByLabel("Snooze until"), "after");
+    await choose(last.getByLabel("Snooze unit"), "minutes");
     await last.getByLabel("Snooze amount").fill("37");
     await last.getByLabel("Snooze amount").press("Enter");
     assert.equal(await label("Days of inactivity").count(), 0);
@@ -222,9 +226,9 @@ export async function everyPage(browser: Browser, shots?: string) {
     const row = (name: string) =>
       page.locator(".tb-row", { has: page.getByRole("button", { name, exact: true }) });
     await row(quiet).hover();
-    await row(quiet).getByTitle("Un-settle Thread").waitFor();
+    await tip(row(quiet), "Un-settle Thread").waitFor();
     await row(kept).hover();
-    await row(kept).getByTitle("Snooze Thread").click();
+    await tip(row(kept), "Snooze Thread").click();
     await page.getByText("In 37 minutes").waitFor();
     await page.keyboard.press("Escape");
 
@@ -254,13 +258,13 @@ export async function everyPage(browser: Browser, shots?: string) {
     await page.locator(".xterm-rows").waitFor({ state: "detached" });
 
     await settings("Diffs & pull requests");
-    await label("Diff layout").selectOption("split");
-    await label("Default diff file state").selectOption("collapsed");
+    await pick("Diff layout", "split");
+    await pick("Default diff file state", "collapsed");
     await close();
     await title("Source Control").click();
     const changes = page.locator("section").and(page.getByLabel("Changes", { exact: true }));
     await changes.locator(".changes-group").hover();
-    await changes.getByTitle("View All Changes").click();
+    await tip(changes, "View All Changes").click();
     const files = page.locator(".patch-file-title button[aria-expanded]");
     await files.nth(1).waitFor();
     assert.deepEqual(
@@ -278,7 +282,7 @@ export async function everyPage(browser: Browser, shots?: string) {
     await hint.waitFor({ state: "detached" });
     await title("Stacked diff view").click();
     await settings("Diffs & pull requests");
-    assert.equal(await label("Diff layout").inputValue(), "stacked");
+    assert.equal(await valueOf(label("Diff layout")), "stacked");
 
     await settings("Maintenance");
     assert.equal(await page.getByText("1↓ 0↑").count(), 0);
@@ -306,7 +310,7 @@ export async function everyPage(browser: Browser, shots?: string) {
     await label("Branch prefix").press("Enter");
     await flip("Start from remote");
     await close();
-    await title("Manage Worktrees (Ctrl+Shift+L)").click();
+    await title("Manage Worktrees").click();
     await page.locator(".wt-new").click();
     await page.getByText("Latest from remote").waitFor();
     const branch = page.getByLabel("New branch", { exact: true });
@@ -350,7 +354,7 @@ export async function everyPage(browser: Browser, shots?: string) {
     }
     async function checkSaved() {
       const value = async (name: string, expected: string) =>
-        assert.equal(await label(name).inputValue(), expected, name);
+        assert.equal(await valueOf(label(name)), expected, name);
       const on = async (name: string, expected = true) => assert.equal(await isOn(name), expected, name);
       assert.equal(await title("Provider Usage").count(), 0);
       await settings("General");

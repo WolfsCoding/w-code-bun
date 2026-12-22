@@ -148,7 +148,7 @@ export function ThreadRow(p: Props) {
           aria-description={[name, provider, t.model, row.label, p.parent && "Fork of " + p.parent]
             .filter(Boolean)
             .join(", ")}
-          title={[
+          data-tip={[
             t.title,
             name + " · " + provider + (t.model ? " · " + t.model : ""),
             p.parent && "Fork of " + p.parent,
@@ -201,32 +201,32 @@ export function ThreadRow(p: Props) {
       {!p.renaming && !busy && (
         <div className="tb-tools">
           {section === "Archived" ? (
-            <button title="Restore Thread" onClick={() => p.action("Active")}>
+            <button data-tip aria-label="Restore Thread" onClick={() => p.action("Active")}>
               <History />
             </button>
           ) : section === "Settled" ? (
             <>
               {!current && (
-                <button title="Archive Thread" onClick={() => p.action("Archived")}>
+                <button data-tip aria-label="Archive Thread" onClick={() => p.action("Archived")}>
                   <Archive />
                 </button>
               )}
-              <button title="Un-settle Thread" onClick={() => p.action("Active")}>
+              <button data-tip aria-label="Un-settle Thread" onClick={() => p.action("Active")}>
                 <History />
               </button>
             </>
           ) : section === "Snoozed" ? (
-            <button title="Wake Thread" onClick={() => p.action("Wake")}>
+            <button data-tip aria-label="Wake Thread" onClick={() => p.action("Wake")}>
               <Bell />
             </button>
           ) : (
             <>
               {p.snoozable && (
-                <button title="Snooze Thread" onClick={(e) => p.options(e, true)}>
+                <button data-tip aria-label="Snooze Thread" onClick={(e) => p.options(e, true)}>
                   <Clock />
                 </button>
               )}
-              <button title="Settle Thread" onClick={() => p.action("Settled")}>
+              <button data-tip="Settle Thread" onClick={() => p.action("Settled")}>
                 <Check />
                 <span>Settle</span>
               </button>

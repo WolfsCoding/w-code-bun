@@ -52,7 +52,8 @@ function Copy({ text, title = "Copy message" }: { text: string; title?: string }
   }, [state]);
   return (
     <button
-      title={state || title}
+      data-tip
+      aria-label={state || title}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
@@ -201,7 +202,7 @@ function Step(props: StepProps) {
   const title = step.status === "interrupted" ? "Interrupted" : grouped ? step.status : undefined;
   if (!details)
     return (
-      <div className={"chat-step " + rowClass} data-status={step.status} title={title ?? step.output}>
+      <div className={"chat-step " + rowClass} data-status={step.status} data-tip={title ?? step.output}>
         {label}
       </div>
     );
@@ -214,7 +215,7 @@ function Step(props: StepProps) {
         if (!event.currentTarget.open) setShowOutput(false);
       }}
     >
-      <summary className={rowClass} title={title}>
+      <summary className={rowClass} data-tip={title}>
         {label}
       </summary>
       <pre>{details}</pre>
@@ -222,7 +223,7 @@ function Step(props: StepProps) {
         <button
           type="button"
           className="chat-command-output"
-          title={outputLabel}
+          data-tip
           aria-label={outputLabel}
           aria-expanded={showOutput}
           onClick={() => setShowOutput(!showOutput)}
@@ -460,7 +461,7 @@ const Row = memo(function Row({
         <WorkIcon name={stopped ? "tool" : "failed"} />
         <span>{stopped ? "Stopped" : "Failed"}</span>
         <span className="fill">{stopped ? "Stopped by user" : message.text}</span>
-        <button onClick={() => reuse("", at)} title="Restore prompt">
+        <button onClick={() => reuse("", at)} data-tip aria-label="Restore prompt">
           <RotateCcw />
         </button>
       </div>
@@ -546,36 +547,44 @@ const Row = memo(function Row({
         <div className="chat-meta">
           {m.createdAt && <time>{clock(m.createdAt, preferences.timeFormat)}</time>}
           {m.usage && (
-            <span title={m.usage.input + " input · " + m.usage.output + " output"}>
+            <span data-tip={m.usage.input + " input · " + m.usage.output + " output"}>
               {(m.usage.input + m.usage.output).toLocaleString()} tokens
             </span>
           )}
           {m.text && <Copy text={m.text} />}
           {user ? (
             <>
-              <button title="Use in draft" onClick={() => reuse(m.text)}>
+              <button data-tip aria-label="Use in draft" onClick={() => reuse(m.text)}>
                 <RotateCcw />
               </button>
               {rewindable && actions.rewind && (
                 <>
                   {m.text.trim() && (
-                    <button title="Edit from Here" onClick={() => actions.rewind!(index, true)}>
+                    <button
+                      data-tip
+                      aria-label="Edit from Here"
+                      onClick={() => actions.rewind!(index, true)}
+                    >
                       <Pencil />
                     </button>
                   )}
-                  <button title="Rewind Conversation" onClick={() => actions.rewind!(index, false)}>
+                  <button
+                    data-tip
+                    aria-label="Rewind Conversation"
+                    onClick={() => actions.rewind!(index, false)}
+                  >
                     <Rewind />
                   </button>
                 </>
               )}
             </>
           ) : (
-            <button title="Fork from here" onClick={() => actions.fork(index)}>
+            <button data-tip aria-label="Fork from here" onClick={() => actions.fork(index)}>
               <GitFork />
             </button>
           )}
           {review && (
-            <button title="Review turn" onClick={review}>
+            <button data-tip aria-label="Review turn" onClick={review}>
               <PanelRightOpen />
             </button>
           )}
@@ -681,7 +690,7 @@ export function Timeline({
         ))}
       </div>
       {away && (
-        <button className="chat-bottom" title="Scroll to bottom" onClick={bottom}>
+        <button className="chat-bottom" data-tip aria-label="Scroll to bottom" onClick={bottom}>
           <WorkIcon name="bottom" />
         </button>
       )}

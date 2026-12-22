@@ -64,6 +64,7 @@ export type Thread = {
   queueHeld?: boolean;
   plan?: boolean;
 };
+/** The stylesheet a look builds on. Library themes add a palette on top. */
 export type Theme = "dark" | "light" | "midnight";
 export type State = {
   findOptions?: Partial<import("../editor/search").FindOptions>;

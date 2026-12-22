@@ -128,7 +128,8 @@ export function Explorer({
           role="searchbox"
           name="project-files-search"
           placeholder={editing ? "Search files" : "Files"}
-          title="Search files (Ctrl+F)"
+          data-tip="Search files"
+          aria-keyshortcuts="Control+F"
           onFocus={() => edit(true)}
           onBlur={() => edit(false)}
           aria-label={"Search " + info.name + " files"}
@@ -138,7 +139,8 @@ export function Explorer({
         />
         {query && (
           <button
-            title="Clear search"
+            data-tip
+            aria-label="Clear search"
             onClick={() => {
               setQuery("");
               search.current?.focus();
@@ -147,23 +149,32 @@ export function Explorer({
             <X />
           </button>
         )}
-        <button title="New file" onClick={() => show({ kind: "New file", path: selected() })}>
+        <button
+          data-tip
+          aria-label="New file"
+          onClick={() => show({ kind: "New file", path: selected() })}
+        >
           <FilePlus2 />
         </button>
-        <button title="New folder" onClick={() => show({ kind: "New folder", path: selected() })}>
+        <button
+          data-tip
+          aria-label="New folder"
+          onClick={() => show({ kind: "New folder", path: selected() })}
+        >
           <FolderPlus />
         </button>
-        <button title="Refresh" aria-label="Refresh workspace files" onClick={refresh}>
+        <button data-tip="Refresh" aria-label="Refresh workspace files" onClick={refresh}>
           <RotateCw className={state.pending ? "spin" : ""} />
         </button>
         {state.hasFolders && (
-          <button title={toggleLabel} disabled={searching} onClick={state.toggleAll}>
+          <button data-tip aria-label={toggleLabel} disabled={searching} onClick={state.toggleAll}>
             <Toggle />
           </button>
         )}
         <span className="explorer-separator" />
         <button
-          title={maximized ? "Restore Files" : "Maximize Files"}
+          data-tip
+          aria-label={maximized ? "Restore Files" : "Maximize Files"}
           onClick={() => maximize(!maximized)}
         >
           {maximized ? <Minimize /> : <Maximize />}

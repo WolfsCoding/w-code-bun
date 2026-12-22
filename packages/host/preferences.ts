@@ -13,10 +13,10 @@ import {
   type StoredPreferences,
 } from "../preferences";
 import { validSnoozePresets } from "../preferences/snooze";
+import { isCustomTheme, isThemeId, maxCustomThemes } from "../themes";
 
 const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
   mode: ["dark", "light", "system"],
-  darkTheme: ["midnight", "dark"],
   chatWidth: ["comfortable", "wide", "full"],
   effortDisplay: ["word", "bars"],
   notificationMode: ["off", "notifications", "sound", "notifications-and-sound"],
@@ -38,6 +38,15 @@ const text = (value: unknown, limit: number): value is string =>
   typeof value === "string" && value.length <= limit && !/[\0-\x1f\x7f]/.test(value);
 
 function valid(key: keyof Preferences, value: unknown) {
+  if (key === "customThemes")
+    return (
+      !!value &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      Object.entries(value).every(
+        ([id, theme]) => isThemeId(id) && (theme === null || (isCustomTheme(theme) && theme.id === id)),
+      )
+    );
   if (value === null) return true;
   if (choices[key]) return (choices[key] as readonly unknown[]).includes(value);
   if (key in ranges) {
@@ -51,6 +60,9 @@ function valid(key: keyof Preferences, value: unknown) {
         value.length <= 3 &&
         value.every((id) => ["pullRequests", "issues", "usage"].includes(id))
       );
+    case "lightTheme":
+    case "darkTheme":
+      return isThemeId(value);
     case "claudeModel":
     case "codexModel":
       return typeof value === "string" && (!value || modelPattern.test(value));
@@ -111,6 +123,8 @@ export function preferenceStore(db: Database, root: string, stateKey: string) {
         throw Error("Invalid preference: " + key);
     }
     const next = applyPatch(read(), scope, patch);
+    if (Object.keys(next.device.customThemes ?? {}).length > maxCustomThemes)
+      throw Error(`You can keep up to ${maxCustomThemes} custom themes. Remove one first.`);
     save.run(keys[scope], JSON.stringify(next[scope]));
     return next;
   });

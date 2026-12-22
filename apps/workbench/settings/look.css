@@ -1,5 +1,5 @@
 /* What the Appearance and Diffs settings change outside the settings screen.
-   appearance.ts sets the attributes and variables on .workbench. */
+   look.ts sets the attributes and variables on .workbench. */
 
 /* Contrast, after T3 Code. The theme's own tokens stay as they are: they are read here under
    another name, and everything below .workbench sees the adjusted ones. */
@@ -15,7 +15,14 @@
 .workbench[data-contrast][data-theme="light"] {
   --contrast-target: black;
 }
-.workbench[data-contrast] > * {
+/* Library themes give the sidebar text colors of its own. */
+.workbench[data-contrast][data-palette] .sidebar-host {
+  --theme-fg: var(--t-sidebarForeground);
+  --theme-muted: var(--t-sidebarMutedForeground);
+  --theme-surface: var(--t-sidebar);
+}
+.workbench[data-contrast] > *,
+.workbench[data-contrast][data-palette][data-theme] .sidebar-host > .pane {
   --fg: color-mix(
     in srgb,
     var(--contrast-target) var(--contrast-boost),
@@ -51,6 +58,7 @@
 .workbench
   :is(
     .popup,
+    .wc-popover,
     .tb-menu,
     .we-actions,
     .wc-projects,
@@ -89,7 +97,7 @@
   --negative: var(--diff-del);
 }
 .workbench[data-diff-colors="orange-blue"] .patch-code .patch-row,
-.workbench[data-diff-colors="orange-blue"] .patch-code:not(:has(.patch-row)) {
+.workbench[data-diff-colors="orange-blue"][data-theme] .patch-code:not(:has(.patch-row)) {
   --patch-insert: color-mix(in srgb, var(--diff-add) 16%, var(--surface));
   --patch-remove: color-mix(in srgb, var(--diff-del) 16%, var(--surface));
   --patch-add-word: color-mix(in srgb, var(--diff-add) 40%, var(--surface));

@@ -14,6 +14,7 @@ import {
 import type { Preferences } from "../../packages/preferences";
 import type { Worktree, WorktreeCatalog, WorktreeRequest } from "../../packages/protocol";
 import { call } from "./api";
+import { Select } from "./ui/Select";
 import "./worktrees.css";
 
 export function Worktrees({
@@ -136,17 +137,22 @@ export function Worktrees({
       <div className="wt-content">
         <div className="row wt-title">
           {creating && (
-            <button title="Back to worktrees" disabled={!!busy} onClick={() => switchMode(false)}>
+            <button
+              data-tip
+              aria-label="Back to worktrees"
+              disabled={!!busy}
+              onClick={() => switchMode(false)}
+            >
               <ArrowLeft />
             </button>
           )}
           <strong id="worktrees-title" className="fill">
             {creating ? "New Worktree" : "Manage Worktrees"}
           </strong>
-          <button title="Refresh worktrees" disabled={!!busy} onClick={refresh}>
+          <button data-tip aria-label="Refresh worktrees" disabled={!!busy} onClick={refresh}>
             <RefreshCw />
           </button>
-          <button title="Close worktrees" disabled={!!busy} onClick={close}>
+          <button data-tip aria-label="Close worktrees" disabled={!!busy} onClick={close}>
             <X />
           </button>
         </div>
@@ -167,18 +173,13 @@ export function Worktrees({
               Base branch
               <div className="row wt-field">
                 <GitBranch />
-                <select
-                  aria-label="Base branch"
+                <Select
+                  label="Base branch"
                   value={base}
                   disabled={!!busy}
-                  onChange={(event) => setBase(event.target.value)}
-                >
-                  {catalog?.bases.map((item) => (
-                    <option key={item.ref} value={item.ref}>
-                      {item.ref}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setBase}
+                  options={catalog?.bases.map((item) => [item.ref, item.ref]) ?? []}
+                />
                 {worktreeFromRemote ? (
                   <small>Latest from remote</small>
                 ) : (
@@ -279,7 +280,7 @@ export function Worktrees({
                     id={i >= 0 ? "wt-" + i : undefined}
                     disabled={!!busy || i < 0}
                     className="wt-tree"
-                    title={tree.path}
+                    data-tip={tree.path}
                     onMouseMove={() => {
                       if (i >= 0) highlight(i);
                     }}

@@ -55,7 +55,7 @@ function SourceControl() {
   const wait = error ? "Unavailable" : "Checking…";
   const rescan = (
     <button
-      title="Rescan Git and hosting integrations"
+      data-tip
       aria-label="Rescan Git and hosting integrations"
       disabled={busy}
       onClick={() => setBusy(true)}
@@ -172,14 +172,14 @@ function ArchivedThreads({ state, format, ask, restore, remove, report }: Archiv
                   }
                 >
                   <button
-                    title="Restore"
+                    data-tip="Restore"
                     aria-label={"Restore " + t.title}
                     onClick={() => restore(t.id)}
                   >
                     <ArchiveRestore />
                   </button>
                   <button
-                    title="Delete"
+                    data-tip="Delete"
                     aria-label={"Delete " + t.title}
                     onClick={() => (ask ? confirm(t) : drop(t))}
                   >
@@ -243,7 +243,7 @@ export function LocalPages(props: Props) {
     call("open", target).catch((error) => setMessage(String(error)));
   }
   const refresh = (
-    <button title="Refresh provider status" disabled={busy} onClick={check}>
+    <button data-tip aria-label="Refresh provider status" disabled={busy} onClick={check}>
       <RefreshCw className={busy ? "spin" : ""} />
     </button>
   );

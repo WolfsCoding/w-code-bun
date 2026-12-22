@@ -240,7 +240,7 @@ try {
   assert.equal(await bar.locator(".tb-open").count(), 14);
   await shot("long-list");
   await row("Release checklist 1").hover();
-  await bar.locator(".tb-row:hover").getByTitle("Archive Thread").click();
+  await bar.locator(".tb-row:hover").getByLabel("Archive Thread").click();
   assert.equal(await bar.locator('[data-section="Archived"]').count(), 1);
   await bar.getByText("Undo").click();
   assert.equal(await bar.locator('[data-section="Archived"]').count(), 0);
@@ -257,7 +257,7 @@ try {
   assert(await row(second).evaluate((el) => el === document.activeElement));
   await page.keyboard.press("Enter");
   await page.getByLabel("Message agent").fill("Run keyboard tests");
-  await page.getByTitle("Send message", { exact: true }).click();
+  await page.getByLabel("Send message", { exact: true }).click();
   await bar.locator('[data-status="Working"]').waitFor();
   await row(first).click();
   await page.mouse.move(600, 150);
@@ -265,12 +265,12 @@ try {
   finish.resolve();
   await bar.locator('[data-status="Done"]').nth(1).waitFor();
   await row(second).hover();
-  await bar.locator(".tb-row:hover").getByTitle("Snooze Thread").click();
+  await bar.locator(".tb-row:hover").getByLabel("Snooze Thread").click();
   await option("In 1 hour").click();
   await bar.getByText("Snoozed", { exact: true }).first().waitFor();
   await bar.locator(".tb-toggle").filter({ hasText: "Snoozed" }).click();
   await row(second).hover();
-  await bar.locator(".tb-row:hover").getByTitle("Wake Thread").click();
+  await bar.locator(".tb-row:hover").getByLabel("Wake Thread").click();
   await row(second).click({ button: "right" });
   await option("Rename Thread").click();
   const rename = bar.getByLabel("Thread title");
@@ -455,7 +455,7 @@ try {
   await shot("provider-stopped");
   await send(stopPrompt);
   await badge("Working").waitFor();
-  await page.getByTitle("Stop agent", { exact: true }).click();
+  await page.getByLabel("Stop agent", { exact: true }).click();
   await page.getByText("Stopped by user", { exact: true }).waitFor();
   await timestamp.waitFor();
   await shot("user-stopped");
@@ -501,7 +501,7 @@ try {
   await send(questionPrompt);
   await questions.waitFor();
   await checkAttention("Input");
-  await page.getByTitle("Stop agent", { exact: true }).click();
+  await page.getByLabel("Stop agent", { exact: true }).click();
   await page.getByText("Stopped by user", { exact: true }).waitFor();
   await timestamp.waitFor();
   assert.deepEqual(await active.boundingBox(), originalRow);

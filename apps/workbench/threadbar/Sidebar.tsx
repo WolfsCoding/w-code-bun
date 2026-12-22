@@ -525,7 +525,7 @@ export function Sidebar({
               {!group && <ChevronRight />}
             </button>
             {group && (
-              <button title="Project options" onClick={(e) => options(e)}>
+              <button data-tip aria-label="Project options" onClick={(e) => options(e)}>
                 <Ellipsis />
               </button>
             )}
@@ -561,7 +561,8 @@ export function Sidebar({
       <div className="tb-header row">
         <div className="tb-search row fill">
           <button
-            title="Find Thread"
+            data-tip
+            aria-label="Find Thread"
             onClick={() => {
               input.current?.focus();
               input.current?.select();
@@ -590,7 +591,7 @@ export function Sidebar({
             }}
           />
         </div>
-        <button title="New Thread" onClick={startThread}>
+        <button data-tip aria-label="New Thread" onClick={startThread}>
           <SquarePen />
         </button>
       </div>

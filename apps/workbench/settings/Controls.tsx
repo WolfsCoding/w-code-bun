@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Undo2 } from "lucide-react";
 import {
   type PreferencePatch,
@@ -11,6 +11,7 @@ import {
   resolvePreferences,
   sameValue,
 } from "../../../packages/preferences";
+import { Select, SuggestInput } from "../ui/Select";
 import type { Field } from "./catalog";
 import type { SettingsController } from "./preferences";
 import { enableAlerts } from "./notifications";
@@ -59,7 +60,7 @@ export function Row({
         <h3>
           {title}
           {reset && (
-            <button title="Reset to default" aria-label={"Reset " + title} onClick={reset}>
+            <button data-tip="Reset to default" aria-label={"Reset " + title} onClick={reset}>
               <Undo2 />
             </button>
           )}
@@ -97,14 +98,7 @@ export function Choice({
 }) {
   return (
     <div className="pref-choice">
-      <select aria-label={title} value={value} onChange={(e) => select(e.target.value)}>
-        {Object.entries(options).map(([v, label]) => (
-          <option key={v} value={v}>
-            {label}
-          </option>
-        ))}
-      </select>
-      <ChevronDown />
+      <Select label={title} value={value} options={Object.entries(options)} onChange={select} />
     </div>
   );
 }
@@ -150,45 +144,44 @@ export function TextInput({
     setDraft(value);
     setProblem("");
   }
+  const edit = (text: string) => {
+    setDraft(text);
+    setProblem("");
+  };
+  const input: ComponentProps<"input"> = {
+    placeholder,
+    maxLength: 1000,
+    style: { width },
+    "aria-invalid": !!problem,
+    onKeyDown(e) {
+      if (e.nativeEvent.isComposing) return;
+      if (e.key === "Enter") e.currentTarget.blur();
+      if (e.key === "Escape" && (draft !== value || problem)) {
+        e.stopPropagation();
+        e.preventDefault();
+        edit(value);
+      }
+    },
+    onBlur() {
+      const next = draft.trim();
+      const reason = next === value ? undefined : check?.(next);
+      if (reason) return setProblem(reason);
+      setDraft(next);
+      if (next !== value) save(next);
+    },
+  };
   return (
     <div className="pref-model">
-      <input
-        list={options && "options-" + label}
-        aria-label={label}
-        value={draft}
-        placeholder={placeholder}
-        maxLength={1000}
-        spellCheck={false}
-        style={{ width }}
-        aria-invalid={!!problem}
-        onChange={(e) => {
-          setDraft(e.target.value);
-          setProblem("");
-        }}
-        onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
-          if (e.key === "Enter") e.currentTarget.blur();
-          if (e.key === "Escape" && (draft !== value || problem)) {
-            e.stopPropagation();
-            e.preventDefault();
-            setDraft(value);
-            setProblem("");
-          }
-        }}
-        onBlur={() => {
-          const next = draft.trim();
-          const reason = next === value ? undefined : check?.(next);
-          if (reason) return setProblem(reason);
-          setDraft(next);
-          if (next !== value) save(next);
-        }}
-      />
-      {options && (
-        <datalist id={"options-" + label}>
-          {options.map((option) => (
-            <option key={option} value={option} />
-          ))}
-        </datalist>
+      {options ? (
+        <SuggestInput {...input} label={label} value={draft} suggestions={options} onValue={edit} />
+      ) : (
+        <input
+          {...input}
+          aria-label={label}
+          value={draft}
+          spellCheck={false}
+          onChange={(e) => edit(e.target.value)}
+        />
       )}
       {problem && <small role="alert">{problem}</small>}
     </div>

@@ -3,6 +3,7 @@ import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { fixture } from "./fixture";
+import { tip } from "./ui";
 import { startHost } from "../packages/host";
 
 // Run after build:web. Uses an isolated Orbit workspace and a disposable database.
@@ -15,7 +16,7 @@ try {
   page.on("pageerror", (error) => failures.push(error.message));
   page.setDefaultTimeout(4500);
   await page.goto(host.url);
-  const title = (name: string) => page.getByTitle(name, { exact: true });
+  const title = (name: string) => tip(page, name);
   const inputs = page.getByRole("textbox", { name: /Code editor/ });
   const first = inputs.first(),
     second = inputs.nth(1);
@@ -68,7 +69,7 @@ try {
   await find.fill("(");
   await press("Alt+r");
   await page.getByText("Invalid regular expression", { exact: true }).waitFor();
-  assert(await title("Replace all (Ctrl+Enter)").isDisabled());
+  assert(await title("Replace all").isDisabled());
   await capture("regex-invalid");
   await find.fill("(?<name>limit) = (10)");
   await page.locator(".we-strip [role=status]").getByText("1 of 1", { exact: true }).waitFor();
@@ -177,7 +178,7 @@ try {
   await press("Control+f");
   await groupFind(1).fill("query");
   await capture("split-find");
-  await groups.first().getByTitle("src/search.ts", { exact: true }).click();
+  await tip(groups.first(), "src/search.ts").click();
   assert.equal(await groupFind(0).inputValue(), "Project");
   assert.equal(await groupFind(1).inputValue(), "query");
   await groupFind(0).press("Escape");

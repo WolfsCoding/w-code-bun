@@ -6,6 +6,7 @@ import { Modal, ConfirmDialog, type Confirmation } from "./dialogs";
 import { call } from "./api";
 import { usePreferences } from "./settings/context";
 import { clock, dateTime } from "./time";
+import { Select } from "./ui/Select";
 import "./review.css";
 
 function Comparison({
@@ -37,10 +38,15 @@ function Comparison({
     const columns = panes.current.filter((pane): pane is HTMLPreElement => !!pane);
     // Both panes need the same horizontal range even if only one has a long line.
     const measure = () => {
+      const scrolled = Math.max(...columns.map((pane) => pane.scrollLeft));
       for (const pane of columns) pane.style.removeProperty("--review-width");
       if (!columns.some((pane) => pane.scrollWidth > pane.clientWidth)) return;
       const width = Math.max(...columns.map((pane) => pane.scrollWidth));
-      for (const pane of columns) pane.style.setProperty("--review-width", width + "px");
+      for (const pane of columns) {
+        pane.style.setProperty("--review-width", width + "px");
+        // Measuring without the shared width pulled the narrower pane back to the start.
+        pane.scrollLeft = scrolled;
+      }
     };
     const observer = new ResizeObserver(measure);
     for (const pane of columns) observer.observe(pane);
@@ -63,10 +69,10 @@ function Comparison({
                       ? edits.length + " changes"
                       : selected + 1 + " of " + edits.length}
                   </span>
-                  <button title="Previous change" onClick={() => navigate(-1)}>
+                  <button data-tip aria-label="Previous change" onClick={() => navigate(-1)}>
                     <ChevronUp />
                   </button>
-                  <button title="Next change" onClick={() => navigate(1)}>
+                  <button data-tip aria-label="Next change" onClick={() => navigate(1)}>
                     <ChevronDown />
                   </button>
                 </span>
@@ -170,7 +176,7 @@ export function SaveConflict({
     <Modal label="Save conflict" close={close} className="turn-review">
       <div className="row review-heading">
         <strong className="fill">Save conflict · {path}</strong>
-        <button title="Close comparison" onClick={close}>
+        <button data-tip aria-label="Close comparison" onClick={close}>
           <X />
         </button>
       </div>
@@ -425,21 +431,21 @@ export function TurnReview({
         <History />
         <strong>Turn history</strong>
         {!!turns?.length && (
-          <select
-            aria-label="Select turn"
+          <Select
+            label="Select turn"
             className="fill"
             value={id}
-            onChange={(e) => select(e.target.value)}
-          >
-            {turns.map((t) => (
-              <option key={t.id} value={t.id}>
-                {dateTime(t.started, timeFormat)} · {t.userText.slice(0, 80) || t.provider}
-                {t.status === "rolled_back" ? " · rewound" : ""}
-              </option>
-            ))}
-          </select>
+            onChange={select}
+            options={turns.map((t) => [
+              t.id,
+              dateTime(t.started, timeFormat) +
+                " · " +
+                (t.userText.slice(0, 80) || t.provider) +
+                (t.status === "rolled_back" ? " · rewound" : ""),
+            ])}
+          />
         )}
-        <button title="Close history" onClick={close}>
+        <button data-tip aria-label="Close history" onClick={close}>
           <X />
         </button>
       </div>
@@ -455,22 +461,19 @@ export function TurnReview({
           {file && (
             <>
               <div className="row review-actions">
-                <select
+                <Select
                   className="fill"
-                  aria-label="Changed file"
+                  label="Changed file"
                   value={path}
-                  onChange={(e) => {
-                    pick(e.target.value);
+                  onChange={(path) => {
+                    pick(path);
                     setNotice("");
                   }}
-                >
-                  {files!.map((f) => (
-                    <option key={f.path} value={f.path}>
-                      {f.path}
-                      {f.pendingRestore ? " (interrupted restore)" : ""}
-                    </option>
-                  ))}
-                </select>
+                  options={files!.map((f) => [
+                    f.path,
+                    f.path + (f.pendingRestore ? " (interrupted restore)" : ""),
+                  ])}
+                />
                 {(!rewound || file.restored || file.pendingRestore) && (
                   <button disabled={dirty(path)} onClick={() => restore(false, !!file.restored)}>
                     <RotateCcw />

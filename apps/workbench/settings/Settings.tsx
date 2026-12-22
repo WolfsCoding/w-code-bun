@@ -18,8 +18,9 @@ import type { SettingsController } from "./preferences";
 import "./settings.css";
 
 const mac = navigator.platform.startsWith("Mac");
-// What a thread starts with, and shortcuts, have their own resets.
+// What a thread starts with, and shortcuts, have their own resets. Saved themes are the user's work.
 const kept = new Set<keyof Preferences>([
+  "customThemes",
   "defaultProvider",
   "codexModel",
   "claudeModel",
@@ -51,7 +52,9 @@ export function Settings({ controller, info, state, ...actions }: Props) {
   const device = resolvePreferences(controller.stored, "device");
   const changed = restorable.filter((key) => !sameValue(device[key], defaults[key]));
   const changedTitles = [
-    ...(changed.includes("mode") || changed.includes("darkTheme") ? ["Colors & themes"] : []),
+    ...(changed.some((key) => ["mode", "lightTheme", "darkTheme"].includes(key))
+      ? ["Colors & themes"]
+      : []),
     ...allFields
       .filter((field) => fieldKeys(field).some((key) => changed.includes(key)))
       .map((field) => field.title),
@@ -75,7 +78,7 @@ export function Settings({ controller, info, state, ...actions }: Props) {
     const row = document.getElementById("pref-" + target.id);
     if (!row) return;
     row.scrollIntoView({ block: "center" });
-    if (!dialog.current?.querySelector("input[role=combobox]:focus")) row.focus({ preventScroll: true });
+    if (!dialog.current?.querySelector(".pref-search input:focus")) row.focus({ preventScroll: true });
     const animation = row.animate(
       [{ backgroundColor: "var(--active)" }, { backgroundColor: "transparent" }],
       { duration: controller.preferences.reducedMotion ? 0 : 1500 },
@@ -83,7 +86,10 @@ export function Settings({ controller, info, state, ...actions }: Props) {
     return () => animation.cancel();
   }, [target]);
   function go(next: Page, id?: string) {
-    if (document.activeElement instanceof HTMLInputElement && document.activeElement.role !== "combobox")
+    if (
+      document.activeElement instanceof HTMLInputElement &&
+      !document.activeElement.closest(".pref-search")
+    )
       document.activeElement.blur();
     // A result can be behind a filter or a closed fold. Both start from the target.
     if (id) remount((i) => i + 1);
@@ -145,7 +151,7 @@ export function Settings({ controller, info, state, ...actions }: Props) {
                 <span>Restore defaults</span>
               </button>
             )}
-            <button title="Close (Esc)" aria-label="Close" onClick={close}>
+            <button data-tip aria-label="Close" aria-keyshortcuts="Escape" onClick={close}>
               <X />
             </button>
           </div>
@@ -170,7 +176,7 @@ export function Settings({ controller, info, state, ...actions }: Props) {
               {page === "Appearance" && (
                 <section className="pref-colors">
                   <h2 className="pref-hidden">Colors & themes</h2>
-                  <Appearance {...{ controller, state }} />
+                  <Appearance controller={controller} desktop={info.desktop} />
                 </section>
               )}
               {pages[page]?.map(({ title, hideTitle, fields, advanced = [] }) => {

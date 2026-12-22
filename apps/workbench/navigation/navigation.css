@@ -7,6 +7,8 @@
     sans-serif;
   letter-spacing: normal;
   padding-left: 4px;
+  /* WebView2 moves the window itself. A WM_NCLBUTTONDOWN posted from the host does not start a move. */
+  app-region: drag;
 }
 .wc-titlebar:has(.wc-window-controls) {
   padding: 0;
@@ -19,6 +21,7 @@
   background: currentColor;
 }
 .wc-titlebar button {
+  app-region: no-drag;
   flex: none;
   height: 32px;
   border-radius: 4px;
@@ -148,7 +151,7 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
 }
 .wc-projects .wc-choice {
   gap: 1px;
-  border-radius: 4px;
+  border-radius: 5px;
 }
 .wc-choice:hover {
   background: var(--hover);
@@ -195,9 +198,14 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
   font-weight: 500;
 }
 .wc-projects .wc-add {
-  margin-top: 5px;
+  position: relative;
+  margin-top: 9px;
+}
+.wc-projects .wc-add::before {
+  content: "";
+  position: absolute;
+  inset: -5px 0 auto;
   border-top: 1px solid var(--input-edge);
-  border-radius: 0 0 5px 5px;
 }
 .wc-thread-tools {
   display: flex;

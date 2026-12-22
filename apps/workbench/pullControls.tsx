@@ -34,7 +34,7 @@ export function Menu({
       <button
         ref={anchor}
         className={iconOnly ? "pr-icon" : undefined}
-        title={title}
+        data-tip
         aria-label={title}
         popoverTarget={id}
       >
@@ -53,7 +53,8 @@ export function Menu({
             Math.max(8, Math.min(innerHeight - menu.offsetHeight - 8, rect.bottom + 4)) + "px";
         }}
         onClick={(e) => {
-          if ((e.target as Element).closest("button:not([type=submit])")) e.currentTarget.hidePopover();
+          if ((e.target as Element).closest("button:not([type=submit],[role=combobox])"))
+            e.currentTarget.hidePopover();
         }}
       >
         {children}
@@ -98,7 +99,7 @@ export function Signal({
   ];
   const text = run ? label.replace(/^Checks /, "") : label;
   return (
-    <span className={"pr-signal pr-" + (tone || "neutral")} title={text} aria-label={text}>
+    <span className={"pr-signal pr-" + (tone || "neutral")} data-tip aria-label={text}>
       <Icon />
       {!iconOnly && <span>{text}</span>}
     </span>
@@ -128,7 +129,7 @@ export function Labels({
         <span
           key={label.name}
           className="clip pr-label"
-          title={label.name}
+          data-tip={label.name}
           style={
             {
               "--label": /^[a-f0-9]{6}$/i.test(label.color) ? "#" + label.color : "var(--muted)",
@@ -153,7 +154,7 @@ export function Person({ name }: { name: string }) {
 export function Time({ date }: { date: string }) {
   const { timeFormat } = usePreferences();
   return (
-    <time dateTime={date} title={dateTime(date, timeFormat)}>
+    <time dateTime={date} data-tip={dateTime(date, timeFormat)}>
       {age(Date.parse(date))}
     </time>
   );

@@ -1,0 +1,502 @@
+/* Layout and preview geometry follow T3 Code's ThemeSettings, ThemeWireframe and
+   ThemePreviewCircles. */
+.theme-modes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.workbench .theme-modes button {
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.workbench .theme-modes button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--blue);
+  border-color: transparent;
+  color: var(--fg);
+  background: color-mix(in srgb, var(--active) 30%, var(--card));
+}
+.theme-frame {
+  --p-line: #7f7f7f40;
+  position: relative;
+  width: 100%;
+  height: 140px;
+  overflow: hidden;
+  border: 1px solid var(--p-line);
+  border-radius: 8px;
+}
+.theme-frame > span {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, var(--p-sidebar) 22%, var(--p-canvas) 22%);
+}
+.theme-frame > span + span {
+  clip-path: inset(0 0 0 calc(50% + 1px));
+}
+.theme-frame i {
+  position: absolute;
+  display: block;
+  border-radius: 5px;
+  background: var(--p-line);
+}
+.theme-frame i:nth-child(-n + 4) {
+  left: 3%;
+  width: 16%;
+  height: 7%;
+  background: var(--p-messageSurface);
+}
+.theme-frame i:nth-child(1) {
+  top: 8%;
+  height: 8%;
+  background: var(--p-surface);
+  box-shadow: inset 0 0 0 1px var(--p-line);
+}
+.theme-frame i:nth-child(2) {
+  top: 22%;
+  background: var(--p-accentSurface);
+}
+.theme-frame i:nth-child(3) {
+  top: 32%;
+  opacity: 0.7;
+}
+.theme-frame i:nth-child(4) {
+  top: 42%;
+  opacity: 0.5;
+}
+.theme-frame i:nth-child(5) {
+  top: 11%;
+  right: 28%;
+  width: 24%;
+  height: 9%;
+  background: var(--p-messageSurface);
+}
+.theme-frame i:nth-child(6) {
+  top: 28%;
+  left: 27%;
+  width: 34%;
+  height: 5%;
+}
+.theme-frame i:nth-child(7) {
+  top: 38%;
+  left: 27%;
+  width: 26%;
+  height: 5%;
+}
+.theme-frame i:nth-child(8) {
+  right: 6%;
+  bottom: 8%;
+  left: 26%;
+  height: 15%;
+  box-shadow: inset 0 0 0 1px var(--p-line);
+  background:
+    radial-gradient(circle at 95% 50%, var(--p-messageAction) 5px, transparent 6px),
+    linear-gradient(var(--p-line) 0 0) 6% 50% / 34% 26% no-repeat,
+    var(--p-surface);
+}
+.theme-frame i:nth-child(9) {
+  top: 8%;
+  right: 5%;
+  width: 20%;
+  height: 46%;
+  box-shadow:
+    inset 0 0 0 1px var(--p-line),
+    0 2px 5px #00000024;
+  background:
+    linear-gradient(var(--p-line) 0 0) center 20% / 60% 6% no-repeat,
+    linear-gradient(var(--p-line) 0 0) center 50% / 60% 6% no-repeat,
+    linear-gradient(var(--p-line) 0 0) center 80% / 60% 6% no-repeat,
+    var(--p-surface);
+}
+.theme-heading {
+  gap: 8px;
+}
+.theme-heading p {
+  flex: 1;
+  text-align: right;
+}
+.workbench .theme-heading button {
+  flex-shrink: 0;
+  gap: 6px;
+  height: 28px;
+  min-height: 28px;
+  color: var(--fg);
+}
+.workbench .theme-heading svg,
+.workbench .theme-foot svg {
+  width: 14px;
+  height: 14px;
+}
+.theme-library {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 8px;
+}
+.theme-card {
+  position: relative;
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+}
+.theme-card:has(.theme-use:hover) {
+  background: color-mix(in srgb, var(--active) 24%, var(--card));
+}
+.theme-circles {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 12px 0;
+}
+.workbench .theme-circles button {
+  position: relative;
+  z-index: 1;
+  width: 68px;
+  height: 68px;
+  padding: 6px;
+  border-radius: 50%;
+  background: none;
+}
+.workbench .theme-circles button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--blue);
+}
+.workbench .theme-circles button:focus-visible,
+.workbench .theme-modes button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--fg) 60%, transparent);
+  outline-offset: -6px;
+}
+.workbench .theme-circles svg {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 20px;
+  height: 20px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--fg);
+}
+.theme-circle {
+  position: relative;
+  display: block;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border-radius: 50%;
+}
+.theme-circle::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  filter: blur(3px);
+  scale: 1.1;
+}
+.theme-circle.light::before {
+  background:
+    radial-gradient(
+      circle at 72% 22% in oklab,
+      var(--p-accent) 0%,
+      color-mix(in oklab, var(--p-accent) 72%, transparent) 28%,
+      transparent 58%
+    ),
+    radial-gradient(
+      circle at 18% 82% in oklab,
+      color-mix(in oklab, var(--p-messageAction) 45%, transparent) 0%,
+      transparent 55%
+    ),
+    color-mix(in oklab, var(--p-canvas) 80%, #ffffff);
+}
+.theme-circle.dark::before {
+  background:
+    radial-gradient(
+      circle at 28% 78% in oklab,
+      var(--p-accent) 0%,
+      color-mix(in oklab, var(--p-accent) 62%, transparent) 28%,
+      transparent 58%
+    ),
+    radial-gradient(
+      circle at 82% 18% in oklab,
+      color-mix(in oklab, var(--p-messageAction) 45%, transparent) 0%,
+      transparent 55%
+    ),
+    color-mix(in oklab, var(--p-canvas) 80%, #09090b);
+}
+.theme-circle::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px #00000024;
+}
+.theme-circle.dark::after {
+  box-shadow: inset 0 0 0 1px #ffffff24;
+}
+.theme-foot {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  padding: 6px 8px 8px 14px;
+}
+.workbench .theme-foot button {
+  z-index: 1;
+  width: 26px;
+  min-height: 26px;
+  padding: 0;
+  color: var(--muted);
+}
+.workbench .theme-foot .theme-use {
+  z-index: auto;
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  justify-content: flex-start;
+  background: none;
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 500;
+}
+/* The name button covers its card, so a click anywhere else on the card applies the theme. */
+.theme-use::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 12px;
+}
+.workbench .theme-foot .theme-use:focus-visible {
+  outline: none;
+}
+.theme-use:focus-visible::after {
+  outline: 1px solid var(--blue);
+}
+
+/* Only the draft and the workbench it paints stay visible while a theme is edited. */
+.pref-modal:has(.theme-editor) {
+  visibility: hidden;
+}
+.pref-modal:has(.theme-editor)::backdrop,
+.wc-modal.theme-editor::backdrop {
+  background: none;
+  backdrop-filter: none;
+}
+.wc-modal.theme-editor[open] {
+  visibility: visible;
+  inset: 48px 16px 16px auto;
+  margin: 0;
+  width: min(320px, 100vw - 32px);
+  height: fit-content;
+  max-height: none;
+  overflow: visible;
+  border: none;
+  background: none;
+  box-shadow: none;
+}
+.theme-editor form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 64px);
+  border: 1px solid var(--input-edge);
+  border-radius: 14px;
+  background: var(--menu);
+  box-shadow: 0 24px 60px -16px #000a;
+}
+.theme-editor header {
+  flex: none;
+  padding: 12px 16px;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.theme-editor header:active {
+  cursor: grabbing;
+}
+.workbench .theme-editor h2 {
+  font-size: 14px;
+  line-height: 20px;
+}
+.theme-fields {
+  display: grid;
+  flex: 0 1 auto;
+  align-content: start;
+  min-height: 0;
+  height: auto;
+  gap: 8px;
+  padding: 0 16px 12px;
+  font-size: 13px;
+}
+.theme-fields > label:first-child {
+  color: var(--muted);
+  font-size: 12px;
+}
+.workbench .theme-editor input:not([type="checkbox"], [type="color"]) {
+  height: 30px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--fg) 5%, var(--menu));
+  color: var(--fg);
+  font-size: 13px;
+}
+.workbench .theme-editor input[aria-invalid="true"] {
+  border-color: var(--negative);
+}
+.theme-halves {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
+.workbench .theme-halves button {
+  flex: 1;
+  min-height: 26px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.workbench .theme-halves button[aria-pressed="true"] {
+  background: var(--menu);
+  box-shadow: 0 1px 3px #0003;
+  color: var(--fg);
+}
+.theme-fields fieldset {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.workbench .theme-fields h3 {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.theme-color {
+  display: grid;
+  grid-template-columns: 1fr 30px 92px;
+  align-items: center;
+  gap: 8px;
+}
+.workbench .theme-color input:last-child {
+  font-family: Consolas, monospace;
+  font-size: 12px;
+}
+.workbench .theme-color input[type="color"] {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+  overflow: hidden;
+  background: none;
+  cursor: pointer;
+}
+.theme-color input::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.theme-color input::-webkit-color-swatch {
+  border: 0;
+}
+.theme-advanced {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  cursor: pointer;
+}
+.theme-advanced input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--button);
+}
+.theme-editor footer,
+.theme-import footer {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  gap: 8px;
+  height: auto;
+  padding: 0;
+}
+.theme-editor footer {
+  padding: 12px 16px;
+  border-top: 1px solid var(--edge);
+}
+.workbench .pref-modal :is(.theme-editor, .theme-import) .primary {
+  border-color: transparent;
+  background: var(--button);
+  color: var(--on-button, white);
+}
+
+.wc-modal.theme-import[open] {
+  display: grid;
+  gap: 12px;
+  width: min(560px, 100vw - 32px);
+  height: fit-content;
+  padding: 20px;
+}
+.theme-drop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border: 1px dashed var(--input-edge);
+  border-radius: 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.theme-drop[data-over] {
+  border-color: var(--blue);
+  background: color-mix(in srgb, var(--blue) 8%, transparent);
+}
+.theme-drop button {
+  gap: 6px;
+}
+.workbench .theme-import textarea {
+  padding: 10px;
+  border: 1px solid var(--input-edge);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 4%, var(--bg));
+  color: var(--fg);
+  font:
+    12px/18px Consolas,
+    monospace;
+  resize: vertical;
+}
+.pref-modal .theme-import [role="alert"] {
+  padding: 0;
+}
+
+@container (width<570px) {
+  .theme-modes {
+    gap: 5px;
+  }
+  .workbench .theme-modes button {
+    padding: 5px;
+  }
+  .theme-frame {
+    height: 76px;
+  }
+  .theme-heading {
+    flex-wrap: wrap;
+  }
+  .theme-heading :is(h2, p) {
+    flex-basis: 100%;
+    text-align: left;
+  }
+  .theme-heading p:empty {
+    display: none;
+  }
+}

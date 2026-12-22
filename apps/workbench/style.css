@@ -186,8 +186,26 @@ h4 {
 .scroll {
   overflow: auto;
   min-height: 0;
-  scrollbar-width: thin;
-  scrollbar-color: #8885 transparent;
+}
+/* Every scrollbar in the app. Do not set scrollbar-width: thin or scrollbar-color anywhere:
+   either one turns these rules off, and WebView2 then draws arrow buttons on Windows. */
+:where(.workbench) ::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+:where(.workbench) ::-webkit-scrollbar-button {
+  display: none;
+}
+:where(.workbench) ::-webkit-scrollbar-track,
+:where(.workbench) ::-webkit-scrollbar-corner {
+  background: transparent;
+}
+:where(.workbench) ::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--fg) 28%, transparent);
+  border-radius: 3px;
+}
+:where(.workbench) ::-webkit-scrollbar-thumb:hover {
+  background: color-mix(in srgb, var(--fg) 45%, transparent);
 }
 .workbench .selected {
   background: var(--active);
@@ -512,7 +530,6 @@ main {
   field-sizing: content;
   max-height: min(208px, 32vh);
   padding: 0 7px;
-  scrollbar-width: thin;
 }
 .compose-tools {
   margin-top: 8px;
@@ -533,7 +550,7 @@ main {
   width: 30px;
   height: 30px;
   background: var(--send);
-  color: white;
+  color: var(--on-send, white);
 }
 .workbench .submit:disabled {
   background: var(--raised);
@@ -542,7 +559,7 @@ main {
 }
 .workbench .submit:not(:disabled):hover {
   background: var(--send-hover);
-  color: white;
+  color: var(--on-send, white);
 }
 .access {
   justify-content: flex-end;
@@ -577,15 +594,6 @@ main {
   bottom: 40px;
   right: 9px;
   width: 232px;
-}
-.effort {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 6px 9px;
-}
-.effort select {
-  background: var(--raised) !important;
 }
 .picker input {
   padding: 7px !important;
@@ -699,12 +707,12 @@ main {
 }
 .workbench .primary {
   background: var(--button);
-  color: white;
+  color: var(--on-button, white);
   padding: 4px 12px !important;
 }
 .workbench .primary:hover {
   background: var(--button-hover) !important;
-  color: #fff !important;
+  color: var(--on-button, white) !important;
 }
 footer {
   height: 28px;

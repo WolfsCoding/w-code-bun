@@ -370,19 +370,20 @@ export function Chat(props: ChatProps) {
         <span className="slash">/</span>
         <strong className="clip fill">{t.title}</strong>
         {pending && (
-          <button title="Stop agent" onClick={cancel}>
+          <button data-tip aria-label="Stop agent" onClick={cancel}>
             <Square fill="currentColor" />
           </button>
         )}
         <button
-          title="Thread actions"
+          data-tip
+          aria-label="Thread actions"
           onClick={menu}
           aria-haspopup="menu"
           aria-expanded={!!props.menuOpen}
         >
           <Ellipsis />
         </button>
-        <button title="Fork thread with context" onClick={() => props.fork()}>
+        <button data-tip aria-label="Fork thread with context" onClick={() => props.fork()}>
           <GitFork />
         </button>
       </div>
@@ -481,7 +482,7 @@ export function Chat(props: ChatProps) {
               <div className="chat-files scroll">
                 {attachments.map((file, i) => (
                   <button
-                    title={"Remove attachment · " + file.name}
+                    data-tip={"Remove attachment · " + file.name}
                     key={i}
                     disabled={reading}
                     onClick={() => patch({ attachments: attachments.filter((_, idx) => idx !== i) })}
@@ -547,7 +548,12 @@ export function Chat(props: ChatProps) {
               }}
             />
             <div className="row compose-tools">
-              <button title="Attach files" disabled={reading} onClick={() => pick("attach")}>
+              <button
+                data-tip
+                aria-label="Attach files"
+                disabled={reading}
+                onClick={() => pick("attach")}
+              >
                 <Paperclip />
               </button>
               {draft && (
@@ -559,7 +565,7 @@ export function Chat(props: ChatProps) {
               {t.plan && (
                 <button
                   className="plan-chip"
-                  title="Exit plan mode"
+                  data-tip="Exit plan mode"
                   onClick={() => patch({ plan: false })}
                 >
                   Plan
@@ -568,7 +574,7 @@ export function Chat(props: ChatProps) {
               )}
               <span className="fill" />
               <button
-                title="Select agent and model"
+                data-tip="Select agent and model"
                 aria-expanded={picker === "model"}
                 className="model"
                 disabled={queued}
@@ -594,7 +600,8 @@ export function Chat(props: ChatProps) {
               </button>
               {!busy && (
                 <button
-                  title="Ask both agents in parallel (read-only)"
+                  data-tip
+                  aria-label="Ask both agents in parallel (read-only)"
                   disabled={!valid || queued || !info.providers.claude || !info.providers.codex}
                   onClick={() => send(true)}
                 >
@@ -604,7 +611,8 @@ export function Chat(props: ChatProps) {
               {(!busy || !!t.draft.trim()) && (
                 <button
                   className="submit"
-                  title={queued ? "Queue message" : "Send message"}
+                  data-tip
+                  aria-label={queued ? "Queue message" : "Send message"}
                   disabled={!valid}
                   onClick={() => submit()}
                 >
@@ -612,7 +620,7 @@ export function Chat(props: ChatProps) {
                 </button>
               )}
               {busy && !pending && (
-                <button className="submit" title="Stop agent" onClick={cancel}>
+                <button className="submit" data-tip aria-label="Stop agent" onClick={cancel}>
                   <Square fill="currentColor" />
                 </button>
               )}
@@ -628,7 +636,7 @@ export function Chat(props: ChatProps) {
                   <div className="popup chat-attach">
                     <button
                       className="item"
-                      title="Attach active editor contents"
+                      data-tip="Attach active editor contents"
                       disabled={editorText === undefined}
                       onClick={() => {
                         try {
@@ -703,7 +711,7 @@ export function Chat(props: ChatProps) {
             )}
             <span className="fill" />
             <button
-              title="Permissions"
+              data-tip="Permissions"
               aria-expanded={picker === "permissions"}
               disabled={queued}
               onClick={() => pick("permissions")}

@@ -3,6 +3,7 @@ import { rm, mkdir, rename } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
+import { tip } from "./ui";
 import { startHost } from "../packages/host";
 
 // Run after build:web. Pass a screenshot directory to capture the disposable Orbit workspace.
@@ -70,7 +71,7 @@ page.on("pageerror", (e) => {
 page.setDefaultTimeout(4000);
 const tree = page.locator(".explorer");
 const row = (path: string) => tree.locator('[data-item-path="' + path + '"]').first();
-const title = (name: string) => page.getByTitle(name, { exact: true });
+const title = (name: string) => tip(page, name);
 const menu = (name: string) => page.getByRole("menuitem", { name, exact: true });
 const search = tree.getByRole("searchbox");
 const groups = page.getByRole("region", { name: "Editor group" });
@@ -197,21 +198,18 @@ try {
   await title("Explorer").click();
   await row("src/utils/token.ts").waitFor();
   await input("src/utils/token.ts").nth(1).waitFor();
-  await left.getByTitle("src/utils/token.ts", { exact: true }).click({ button: "right" });
+  await tip(left, "src/utils/token.ts").click({ button: "right" });
   await page.getByRole("button", { name: "Pin tab", exact: true }).click();
-  await right.getByTitle("src/utils/token.ts", { exact: true }).click();
+  await tip(right, "src/utils/token.ts").click();
   await row("src/main.tsx").click();
-  await right.locator(".tab[data-preview]").getByTitle("src/main.tsx", { exact: true }).waitFor();
+  await tip(right.locator(".tab[data-preview]"), "src/main.tsx").waitFor();
   await row("src/app.css").click();
-  await right.locator(".tab[data-preview]").getByTitle("src/app.css", { exact: true }).waitFor();
+  await tip(right.locator(".tab[data-preview]"), "src/app.css").waitFor();
   assert.equal(await right.locator(".tab").count(), 2);
   assert.equal(await title("src/main.tsx").count(), 0);
-  await left
-    .locator('.tab.active[data-pinned="true"]')
-    .getByTitle("src/utils/token.ts", { exact: true })
-    .waitFor();
+  await tip(left.locator('.tab.active[data-pinned="true"]'), "src/utils/token.ts").waitFor();
   await capture("split-preview");
-  await right.getByTitle("src/utils/token.ts", { exact: true }).click();
+  await tip(right, "src/utils/token.ts").click();
   await row("src/utils/token.ts").focus();
   await page.keyboard.press("F2");
   await field.fill("src/utils/tokenize.ts");
@@ -224,11 +222,8 @@ try {
     ),
     [source, source],
   );
-  await left
-    .locator('.tab.active[data-pinned="true"]')
-    .getByTitle("src/utils/tokenize.ts", { exact: true })
-    .waitFor();
-  await right.locator(".tab.active").getByTitle("src/utils/tokenize.ts", { exact: true }).waitFor();
+  await tip(left.locator('.tab.active[data-pinned="true"]'), "src/utils/tokenize.ts").waitFor();
+  await tip(right.locator(".tab.active"), "src/utils/tokenize.ts").waitFor();
   assert.equal(await title("src/utils/token.ts").count(), 0);
   await capture("split-renamed");
   await page.getByRole("button", { name: "Improve project search", exact: true }).click();

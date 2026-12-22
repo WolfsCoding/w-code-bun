@@ -18,6 +18,15 @@ export const PIERRE_TREE_UNSAFE_CSS = `
   [data-truncate-content='visible'] { overflow: hidden; text-overflow: ellipsis; }
   [data-truncate-marker] { display: none; }
   [data-file-tree-virtualized-scroll] { padding-inline: 7px 8px; }
+  ::-webkit-scrollbar-button { display: none; }
+  [data-file-tree-virtualized-scroll]::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--fg) 28%, transparent);
+    border: none;
+    border-radius: 3px;
+  }
+  [data-file-tree-virtualized-scroll]::-webkit-scrollbar-thumb:hover {
+    background: color-mix(in srgb, var(--fg) 45%, transparent);
+  }
   button[data-type='item'], button[data-type='item']::before { border-radius: 4px; }
   button[data-type='item'] { gap: 5px; font-weight:400; }
   [data-item-type='folder'] [data-item-section='icon'] { width:36px;flex:0 0 36px;gap:4px; }
@@ -62,7 +71,7 @@ export function pierreTreeStyle(colorScheme: "light" | "dark"): CSSProperties {
   };
 }
 
-// Clipped labels are unreadable and the tree cannot scroll sideways, so a clipped row gets its full name as a native tooltip.
+// Clipped labels are unreadable and the tree cannot scroll sideways, so a clipped row gets its full name as a tooltip.
 export function titleClippedPierreTreeRow(event: PointerEvent<HTMLElement>) {
   const row = event.nativeEvent
     .composedPath()
@@ -73,8 +82,7 @@ export function titleClippedPierreTreeRow(event: PointerEvent<HTMLElement>) {
   if (!row) return;
   const label = row.getAttribute("aria-label");
   const clipped = Array.from(
-    row.querySelectorAll<HTMLElement>("[data-truncate-content='visible']"),
+    row.querySelectorAll<HTMLElement>("[data-truncate-container='truncate']"),
   ).some((element) => element.scrollWidth > element.clientWidth);
-  if (label && clipped) row.title = label;
-  else row.removeAttribute("title");
+  row.toggleAttribute("data-tip", !!label && clipped);
 }

@@ -370,24 +370,25 @@ export function PullInspector(props: Props) {
   return (
     <section className="pr-detail fill" aria-label="Pull request detail" aria-busy={loading}>
       <div className="pr-bar">
-        <button title="Back to List" ref={close} onClick={back}>
+        <button data-tip aria-label="Back to List" ref={close} onClick={back}>
           <ArrowLeft />
         </button>
         <span className="clip">{target.repository}</span>
         {item && (
-          <a href={item.url} title="Open on GitHub" target="_blank" rel="noreferrer">
+          <a href={item.url} data-tip="Open on GitHub" target="_blank" rel="noreferrer">
             <Glyph item={item} />#{item.number}
             <ExternalLink />
           </a>
         )}
         <span className="fill" />
-        <button title="Refresh pull request" disabled={loading} onClick={reload}>
+        <button data-tip aria-label="Refresh pull request" disabled={loading} onClick={reload}>
           <RefreshCw className={loading ? "spin" : ""} />
         </button>
         {item && (
           <>
             <button
-              title="Copy Link"
+              data-tip
+              aria-label="Copy Link"
               onClick={async () => {
                 try {
                   await navigator.clipboard.writeText(item.url);
@@ -404,7 +405,8 @@ export function PullInspector(props: Props) {
         )}
         <button
           className="pr-narrow"
-          title="Close pull requests"
+          data-tip
+          aria-label="Close pull requests"
           onClick={() => props.choose(undefined)}
         >
           <X />
@@ -426,11 +428,11 @@ export function PullInspector(props: Props) {
               {item.draft ? "Draft" : item.state}
             </div>
             <div className="pr-line pr-branch">
-              <code className="clip" title={item.base}>
+              <code className="clip" data-tip={item.base}>
                 {item.base}
               </code>
               <ArrowLeft />
-              <code className="clip" title={item.head}>
+              <code className="clip" data-tip={item.head}>
                 {item.head}
               </code>
               <span className="fill" />

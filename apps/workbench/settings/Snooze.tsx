@@ -122,7 +122,7 @@ export function SnoozeEditor({
           <small>{preview(preset)}</small>
           <button
             aria-label={"Remove snooze option " + (i + 1)}
-            title="Remove"
+            data-tip="Remove"
             onClick={() => save(presets.filter((_, at) => at !== i))}
           >
             <X />

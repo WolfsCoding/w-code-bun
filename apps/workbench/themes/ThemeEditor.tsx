@@ -1,0 +1,204 @@
+import { useEffect, useId, useState, type PointerEvent } from "react";
+import {
+  appearances,
+  deriveColors,
+  editColor,
+  isDerived,
+  library,
+  maxThemeName,
+  paletteLook,
+  parseColor,
+  roleGroups,
+  toHex,
+  withColors,
+  type Appearance,
+  type Colors,
+  type Look,
+  type Palette,
+  type RoleField,
+} from "../../../packages/themes";
+import type { ImportedTheme } from "../../../packages/themes/files";
+import { Modal } from "../dialogs";
+
+export type Draft = { name: string; mode: Appearance } & Partial<Record<Appearance, Palette>>;
+
+const simpleFields: RoleField[] = [
+  { role: "canvas", label: "Background" },
+  { role: "accent", label: "Accent" },
+];
+
+function ColorField({
+  label,
+  value,
+  change,
+}: {
+  label: string;
+  value: string;
+  change: (hex: string) => void;
+}) {
+  const [text, setText] = useState<string>();
+  return (
+    <div className="theme-color">
+      <span>{label}</span>
+      <input
+        type="color"
+        aria-label={label + " color"}
+        value={value.slice(0, 7)}
+        onChange={(e) => change(e.target.value + value.slice(7))}
+      />
+      <input
+        aria-label={label}
+        aria-invalid={text !== undefined && !parseColor(text)}
+        spellCheck={false}
+        value={text ?? value}
+        onChange={(e) => {
+          setText(e.target.value);
+          const color = parseColor(e.target.value);
+          if (color) change(toHex(color));
+        }}
+        onBlur={() => setText(undefined)}
+      />
+    </div>
+  );
+}
+
+export function ThemeEditor({
+  initial,
+  created,
+  preview,
+  save,
+  close,
+}: {
+  initial: Draft;
+  created: boolean;
+  preview: (look: Look | null) => void;
+  save: (theme: ImportedTheme) => void;
+  close: () => void;
+}) {
+  const [draft, setDraft] = useState(initial);
+  // Hand-tuned colors open one by one, so no edit replaces them by surprise.
+  const [advanced, setAdvanced] = useState(
+    () => !!initial.name && !appearances.every((mode) => !initial[mode] || isDerived(initial[mode])),
+  );
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const nameId = useId();
+  const { name, mode } = draft;
+  const palette = draft[mode]!;
+  const other = mode === "light" ? "dark" : "light";
+  const groups = advanced ? roleGroups : [{ title: "", fields: simpleFields }];
+
+  useEffect(() => preview(paletteLook(palette)), [palette]);
+  useEffect(() => () => preview(null), []);
+
+  const paint = (colors: Colors) =>
+    setDraft((current) => ({ ...current, [mode]: withColors(current[mode]!, colors) }));
+  function edit(role: RoleField["role"], value: string) {
+    const { colors } = palette;
+    if (advanced) return paint(editColor(colors, role, value));
+    const seeds = { ...colors, [role]: value.slice(0, 7) };
+    paint(deriveColors(seeds.canvas, seeds.accent));
+  }
+  function switchTo(next: Appearance) {
+    const standard = library({}).find((theme) => theme.id === "t3-code")![next]!.colors;
+    setDraft({
+      ...draft,
+      mode: next,
+      [next]: draft[next] ?? { colors: deriveColors(standard.canvas, palette.colors.accent) },
+    });
+  }
+  function drag(event: PointerEvent<HTMLElement>) {
+    if (event.button) return;
+    const start = { x: event.clientX - offset.x, y: event.clientY - offset.y };
+    // The dialog stays put and its form moves, so this box is where the panel started.
+    const { left, top, width } = event.currentTarget.closest("dialog")!.getBoundingClientRect();
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    target.onpointermove = (move) =>
+      setOffset({
+        x: Math.min(innerWidth - width, Math.max(0, left + move.clientX - start.x)) - left,
+        y: Math.min(innerHeight - 48, Math.max(0, top + move.clientY - start.y)) - top,
+      });
+    target.onlostpointercapture = () => (target.onpointermove = null);
+  }
+
+  return (
+    <Modal
+      label={created ? "Create theme" : "Edit theme"}
+      className="theme-editor"
+      dismissable={false}
+      close={close}
+    >
+      <form
+        style={{ translate: `${offset.x}px ${offset.y}px` }}
+        onSubmit={(e) => {
+          e.preventDefault();
+          const { light, dark } = draft;
+          save({ name: name.trim(), ...(light && { light }), ...(dark && { dark }) });
+        }}
+      >
+        <header onPointerDown={drag}>
+          <h2>{created ? "Create theme" : "Edit theme"}</h2>
+        </header>
+        <div className="theme-fields scroll">
+          <label htmlFor={nameId}>Name</label>
+          <input
+            id={nameId}
+            data-initial-focus
+            required
+            pattern=".*\S.*"
+            maxLength={maxThemeName}
+            placeholder="My theme"
+            autoComplete="off"
+            value={name}
+            onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+          />
+          <div className="theme-halves" role="group" aria-label="Theme version">
+            {appearances.map((value) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={mode === value}
+                onClick={() => switchTo(value)}
+              >
+                {(draft[value] ? "" : "Add ") + (value === "light" ? "Light" : "Dark")}
+              </button>
+            ))}
+          </div>
+          {groups.map(({ title, fields }) => (
+            <fieldset key={title} aria-label={title || "Colors"}>
+              {title && <h3>{title}</h3>}
+              {fields.map(({ role, label }) => (
+                <ColorField
+                  key={mode + role}
+                  label={label}
+                  value={palette.colors[role]}
+                  change={(value) => edit(role, value)}
+                />
+              ))}
+            </fieldset>
+          ))}
+          {!advanced && <p>Every other color follows from these two.</p>}
+          <label className="theme-advanced">
+            Set each color
+            <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
+          </label>
+          {draft[other] && (
+            <button
+              type="button"
+              className="pref-action"
+              onClick={() => setDraft({ ...draft, mode: other, [mode]: undefined })}
+            >
+              Remove {mode} version
+            </button>
+          )}
+        </div>
+        <footer>
+          <button type="button" className="pref-action" onClick={close}>
+            Cancel
+          </button>
+          <button className="pref-action primary">{created ? "Create theme" : "Save theme"}</button>
+        </footer>
+      </form>
+    </Modal>
+  );
+}

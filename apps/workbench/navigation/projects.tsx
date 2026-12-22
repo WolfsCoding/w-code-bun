@@ -309,7 +309,7 @@ export function ProjectPicker({ projects: p, width }: { projects: Projects; widt
               )}
               <button
                 className="wc-pick fill"
-                title={project.root}
+                data-tip={project.root}
                 draggable={!!p.move && index >= 0}
                 aria-keyshortcuts={p.move && index >= 0 ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
                 onDragStart={(event) => {
@@ -343,16 +343,12 @@ export function ProjectPicker({ projects: p, width }: { projects: Projects; widt
               </button>
               <button
                 aria-label={"New Thread in " + project.name}
-                title={"New Thread in " + project.name}
+                data-tip
                 onClick={() => p.open(project, true)}
               >
                 <Plus />
               </button>
-              <button
-                aria-label="Project Options"
-                title="Project Options"
-                onClick={() => p.options(project)}
-              >
+              <button aria-label="Project Options" data-tip onClick={() => p.options(project)}>
                 <Ellipsis />
               </button>
             </div>
