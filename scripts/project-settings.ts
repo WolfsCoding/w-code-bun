@@ -1,0 +1,167 @@
+// Run after build:web. Gives two projects a name and an icon, and finds both kept after a
+// reload. Screenshots go to the folder given, or artifacts/project-settings.
+import { chromium } from "playwright";
+import { mkdir, realpath, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import assert from "node:assert/strict";
+import { fixture } from "./fixture";
+import { tip } from "./ui";
+import { startHost } from "../packages/host";
+
+const shots = resolve(process.argv[2] ?? "artifacts/project-settings");
+await mkdir(shots, { recursive: true });
+const saved = await fixture();
+const orbit = await realpath(saved.root);
+const comet = join(await realpath(saved.profile), "comet");
+await mkdir(join(comet, "assets"), { recursive: true });
+const picture = (color: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="${color}"/></svg>`;
+await Bun.write(join(comet, "favicon.svg"), picture("#f59e0b"));
+await Bun.write(join(comet, "assets/badge.svg"), picture("#10b981"));
+await Bun.write(join(comet, "README.md"), "# Comet\n");
+const host = startHost({
+  database: saved.database,
+  assets: resolve("dist"),
+  terminal: true,
+  run: async (input, emit) => {
+    emit({ type: "text", value: "Reply to " + input.prompt });
+  },
+});
+const browser = await chromium.launch();
+const errors: string[] = [];
+try {
+  const page = await browser.newPage({
+    viewport: { width: 1450, height: 850 },
+    colorScheme: "dark",
+    reducedMotion: "reduce",
+  });
+  page.setDefaultTimeout(6000);
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/api/init", async (route) => {
+    const response = await route.fetch();
+    const json = { ...(await response.json()), providers: { codex: true, claude: true } };
+    await route.fulfill({ response, json });
+  });
+  await page.goto(host.url);
+  const bar = page.locator(".threadbar");
+  const footer = page.locator("footer");
+  const dialog = page.getByRole("dialog", { name: "Settings" });
+  const setting = (name: string) => dialog.getByRole("button", { name, exact: true });
+  const name = dialog.getByLabel("Project name", { exact: true });
+  const picker = page.getByRole("dialog", { name: "Choose project icon", exact: true });
+  const scopeButton = bar.getByRole("button", { name: /^Projects/ });
+  const scopeMenu = page.getByRole("dialog", { name: "Projects", exact: true });
+  const create = bar.getByRole("button", { name: "New Thread", exact: true });
+  const threadPicker = page.getByRole("dialog", { name: "New thread in", exact: true });
+  const rows = page.locator('[role="listbox"][aria-label="Projects"] [role="option"]');
+  const names = () => rows.locator("span.clip").allTextContents();
+  const shot = async (title: string) => {
+    await page.mouse.move(2, 2);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: join(shots, title + ".png"), animations: "disabled" });
+  };
+  async function openProjects() {
+    if (!(await dialog.isVisible())) await page.keyboard.press("Control+,");
+    await setting("Projects").click();
+  }
+  async function closeSettings() {
+    await setting("Close").click();
+    await dialog.waitFor({ state: "detached" });
+  }
+  const reload = async () => {
+    await page.reload();
+    await bar.locator("[data-thread]").first().waitFor();
+  };
+
+  // Comet has a favicon and orbit has none, so one shows its image and the other its letters.
+  await bar.locator("[data-thread]").first().waitFor();
+  await page.keyboard.press("Control+o");
+  const folder = page.getByRole("textbox", { name: "Add project", exact: true });
+  await folder.fill(comet);
+  await folder.press("Enter");
+  await footer.getByRole("button", { name: "comet", exact: true }).waitFor();
+  await footer.locator('.pj-icon[data-kind="image"]').waitFor();
+  assert.equal(await bar.locator(".pj-icon", { hasText: "OT" }).count(), 5, "orbit's letters");
+
+  // The name and icon of orbit change everywhere at once.
+  await openProjects();
+  await shot("projects");
+  await setting("Settings for orbit").click();
+  await name.fill("  ");
+  await name.press("Enter");
+  await dialog.getByText("Enter a name.").waitFor();
+  await name.fill("Orbit Search");
+  await name.press("Enter");
+  await tip(dialog, "Reset to default").first().waitFor();
+  await setting("Choose icon").click();
+  await shot("icon-picker");
+  await picker.getByLabel("Search icons").fill("rocket");
+  await picker.getByRole("button", { name: "Rocket", exact: true }).click();
+  await picker.getByRole("button", { name: "Teal", exact: true }).click();
+  await picker.getByRole("button", { name: "Save icon" }).click();
+  await picker.waitFor({ state: "detached" });
+  await dialog.getByText("Rocket · teal").waitFor();
+  await shot("project-panel");
+  // Escape closes the picker and leaves Settings open.
+  await setting("Choose icon").click();
+  await picker.getByRole("button", { name: "Emoji", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await picker.waitFor({ state: "detached" });
+  assert(await dialog.isVisible());
+  await setting("All projects").click();
+
+  await setting("Settings for comet").click();
+  await setting("Choose file").click();
+  await page.getByRole("combobox", { name: "Choose project icon file" }).fill("badge");
+  await page.getByRole("option", { name: /badge\.svg/ }).waitFor();
+  await shot("icon-file");
+  await page.keyboard.press("Enter");
+  await dialog.getByText("assets/badge.svg").waitFor();
+  await closeSettings();
+
+  for (const step of ["before", "after"]) {
+    if (step === "after") await reload();
+    const glyphs = bar.locator('[data-thread] .pj-icon[data-kind="glyph"][data-color="teal"]');
+    await glyphs.first().waitFor();
+    assert.equal(await glyphs.count(), 5, step + " reload: thread rows");
+    assert.equal(await bar.locator(".tb-heading > .clip", { hasText: "Orbit Search" }).count(), 5);
+    await scopeButton.click();
+    await scopeMenu.waitFor();
+    assert.deepEqual(await names(), ["Add project", "All projects", "Orbit Search", "comet"]);
+    assert.equal(await scopeMenu.locator('.pj-icon[data-kind="glyph"]').count(), 1);
+    const image = scopeMenu.locator(".pj-icon img");
+    assert.equal(atob((await image.getAttribute("src"))!.split(",")[1]), picture("#10b981"));
+    await page.keyboard.press("Escape");
+    await create.click();
+    await threadPicker.waitFor();
+    assert.equal(await threadPicker.locator('.pj-icon[data-kind="glyph"]').count(), 1);
+    await page.keyboard.press("Escape");
+    await threadPicker.waitFor({ state: "detached" });
+    await bar.getByRole("button", { name: "Improve project search", exact: true }).click();
+    await footer.getByRole("button", { name: "Orbit Search", exact: true }).waitFor();
+    await footer.locator('.pj-icon[data-kind="glyph"]').waitFor();
+    await page.locator('.chat-head .pj-icon[data-kind="glyph"]').waitFor();
+    if (step === "after") await shot("workbench");
+  }
+  await bar.getByRole("button", { name: "Usage", exact: true }).click();
+  await page.getByRole("combobox", { name: "Project", exact: true }).click();
+  const option = page.getByRole("option", { name: "Orbit Search", exact: true });
+  await option.locator('.pj-icon[data-kind="glyph"]').waitFor();
+  await page.keyboard.press("Escape");
+
+  // Resetting puts back the folder name and the automatic icon.
+  await openProjects();
+  await setting("Settings for Orbit Search").click();
+  await setting("Reset Name").click();
+  await setting("Reset Project icon").click();
+  await dialog.getByText("Automatic", { exact: true }).waitFor();
+  assert.equal(await name.inputValue(), "orbit");
+  await closeSettings();
+
+  assert.deepEqual(errors, []);
+  console.log("Project settings passed. Screenshots: " + shots);
+} finally {
+  await browser.close();
+  await host.close();
+  await rm(saved.profile, { recursive: true, force: true }).catch(() => {});
+}

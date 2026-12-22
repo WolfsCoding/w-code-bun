@@ -12,6 +12,8 @@ import { keepAwake } from "./awake";
 import { preferenceStore } from "./preferences";
 import { resolvePreferences } from "../preferences";
 import { projectStore } from "./projects";
+import { findFavicon, imageUrl } from "./projectImage";
+import { parseProjectIcon } from "../protocol/project";
 import { github, sourceControl } from "../github";
 import { pulls, pull, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
@@ -455,6 +457,32 @@ export function startHost(options: HostOptions) {
         worktreeOwners.delete(root);
       }
       return true;
+    },
+    async updateProject(id, patch) {
+      if (!patch || typeof patch !== "object") throw Error("Invalid project settings");
+      const { name, icon } = patch;
+      if (name !== undefined && (typeof name !== "string" || name.length > 200))
+        throw Error("Enter a shorter project name.");
+      const parsed = icon == null ? icon : parseProjectIcon(icon);
+      if (icon != null && !parsed) throw Error("Invalid project icon");
+      const project = store.update(id, { name, icon: parsed });
+      if (!project) throw Error("Unknown project");
+      return project;
+    },
+    // The path is read inside the project folder only, links followed.
+    async projectImage(id, path) {
+      const project = store.find(id);
+      if (!project) throw Error("Unknown project");
+      if (path !== undefined && typeof path !== "string") throw Error("Invalid path");
+      const { icon } = project;
+      const relative =
+        path ?? (icon ? (icon.kind === "file" ? icon.path : undefined) : findFavicon(project.root));
+      if (!relative) return null;
+      try {
+        return await imageUrl(assetPath(project.root, relative));
+      } catch {
+        return null;
+      }
     },
     async init() {
       const started = startProject;

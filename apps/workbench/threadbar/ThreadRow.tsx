@@ -16,6 +16,8 @@ import {
   ShieldAlert,
   SquarePen,
 } from "lucide-react";
+import type { Project } from "../../../packages/protocol";
+import { ProjectIcon } from "../projects/ProjectIcon";
 import { age } from "../state";
 import { clock, dateTime, type TimeFormat } from "../time";
 import { linkedPull, type Row } from "./model";
@@ -41,7 +43,8 @@ const statuses = {
 };
 type Props = {
   row: Row;
-  name: string;
+  /** The thread's project. */
+  project: Pick<Project, "id" | "name" | "icon">;
   parent?: string;
   current: boolean;
   selected: boolean;
@@ -62,14 +65,6 @@ type Props = {
   marker?: string;
   busy: boolean;
 };
-export function ProjectTile({ name }: { name: string }) {
-  return (
-    <span aria-hidden className="tb-tile">
-      {(name[0] + name.slice(-1)).toUpperCase()}
-    </span>
-  );
-}
-
 function Time({ row, now, timeFormat }: Pick<Props, "row" | "now" | "timeFormat">) {
   const { label, time, section } = row;
   const Icon = label && statuses[label];
@@ -99,7 +94,8 @@ function Time({ row, now, timeFormat }: Pick<Props, "row" | "now" | "timeFormat"
 }
 
 export function ThreadRow(p: Props) {
-  const { row, name, compact, current, selected, now, busy, timeFormat } = p;
+  const { row, project, compact, current, selected, now, busy, timeFormat } = p;
+  const { name } = project;
   const { thread: t, section } = row;
   const [title, edit] = useState("");
   const draft = !!t.draft.trim() && !current;
@@ -173,7 +169,7 @@ export function ThreadRow(p: Props) {
               subject
             ) : (
               <>
-                <ProjectTile name={name} />
+                <ProjectIcon project={project} />
                 {t.pinned && <Pin aria-label="Pinned" />}
                 <span className="clip">{name}</span>
               </>

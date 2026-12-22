@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, RefreshCw } from "lucide-react";
 import type { Project, Provider, ProviderLimits, Thread, UsageRecord } from "../../../packages/protocol";
 import { call } from "../api";
+import { ProjectIcon } from "../projects/ProjectIcon";
 import { usePreferences } from "../settings/context";
 import { clock, type TimeFormat } from "../time";
 import { Select } from "../ui/Select";
@@ -451,7 +452,12 @@ export function UsagePage({
             <Select
               label="Project"
               value={listed}
-              options={[["", "All projects"], ...projects.map((item) => [item.id, item.name] as const)]}
+              options={[
+                ["", "All projects"],
+                ...projects.map(
+                  (item) => [item.id, item.name, <ProjectIcon key={item.id} project={item} />] as const,
+                ),
+              ]}
               onChange={setProject}
             />
             <Select

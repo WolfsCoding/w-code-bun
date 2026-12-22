@@ -1,17 +1,7 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import { TerminalPanel, useTerminal } from "./terminal";
 import { createRoot } from "react-dom/client";
-import {
-  GitBranch,
-  GitFork,
-  X,
-  FolderOpen,
-  FolderPlus,
-  Command,
-  FilePlus2,
-  Files,
-  SquarePen,
-} from "lucide-react";
+import { GitBranch, GitFork, X, FolderPlus, Command, FilePlus2, Files, SquarePen } from "lucide-react";
 import { EditorGroups } from "./editorGroups";
 import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/groups";
 import { editDirtyBuffers, type BufferEdit } from "../../packages/editor/bufferEdits";
@@ -24,7 +14,16 @@ import {
   getEditorEol,
 } from "../../packages/editor";
 import { available, type Extension } from "../../packages/extensions";
-import type { AddedProject, Info, Project, Thread, State, Repo } from "../../packages/protocol";
+import type {
+  AddedProject,
+  Info,
+  Project,
+  ProjectPatch,
+  Thread,
+  State,
+  Repo,
+} from "../../packages/protocol";
+import { ProjectIcon } from "./projects/ProjectIcon";
 import { initial, createThread, language, nameOf, positionLabel, type Panel } from "./state";
 import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
@@ -339,12 +338,22 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       onConfirm: () => void detach(project),
     });
   }
+  // The list changes once the host has saved, so an icon is never read before it is there.
+  async function updateProject(id: string, patch: ProjectPatch) {
+    try {
+      const next = await call("updateProject", id, patch);
+      setProjects((list) => list.map((item) => (item.id === id ? next : item)));
+    } catch (error) {
+      report(error);
+    }
+  }
   const projectActions: ProjectActions = {
     list: projects,
     scope: state.projectScope?.length ? state.projectScope : undefined,
     setScope: (ids) => change({ projectScope: ids?.length ? ids : undefined }),
     add: addProject,
     remove: removeProject,
+    update: (id, patch) => void updateProject(id, patch),
     newThread: (project) => void newThread(project === undefined ? undefined : { project }),
   };
   function pickProject(title: string, run: (project: Project) => void) {
@@ -1371,7 +1380,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         <footer className="row">
           {s && (
             <button data-tip={s.ws.root} onClick={() => view("Explorer")}>
-              <FolderOpen />
+              <ProjectIcon project={{ id: s.ws.project, name: s.ws.name, icon: s.ws.icon }} />
               {s.ws.name}
             </button>
           )}

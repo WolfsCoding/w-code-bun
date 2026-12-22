@@ -73,6 +73,7 @@ function Harness() {
           remove: (id) => {
             document.body.dataset.removed = id;
           },
+          update: () => {},
           newThread: (project) => {
             document.body.dataset.started = project ?? "";
           },

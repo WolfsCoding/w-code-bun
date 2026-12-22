@@ -5,6 +5,7 @@ import {
   useState,
   type ComponentProps,
   type KeyboardEvent,
+  type ReactNode,
 } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import { Popover } from "../popover";
@@ -13,11 +14,13 @@ import "./ui.css";
 const TYPING_WINDOW = 500;
 const PAGE = 10;
 
+/** An icon, when given, shows before the label in the list and on the trigger. */
+type Option<Value> = readonly [value: Value, label: string, icon?: ReactNode];
 type List = {
   id: string;
   anchor: HTMLElement;
   label: string;
-  options: readonly (readonly [value: string, label: string])[];
+  options: readonly Option<string>[];
   value?: string;
   index: number;
   move: (index: number) => void;
@@ -41,7 +44,7 @@ function Options({ id, anchor, label, options, value, index, move, pick, close }
       initialFocus="none"
       onClose={close}
     >
-      {options.map(([key, text], i) => (
+      {options.map(([key, text, icon], i) => (
         <div
           key={key}
           id={id + i}
@@ -59,6 +62,7 @@ function Options({ id, anchor, label, options, value, index, move, pick, close }
           }}
         >
           {key === value ? <Check /> : <span className="wc-check-space" />}
+          {icon}
           <span>{text}</span>
         </div>
       ))}
@@ -94,7 +98,7 @@ export function Select<Value extends string>({
 }: {
   label: string;
   value: Value;
-  options: readonly (readonly [value: Value, label: string])[];
+  options: readonly Option<Value>[];
   onChange: (value: Value) => void;
   disabled?: boolean;
   className?: string;
@@ -161,6 +165,7 @@ export function Select<Value extends string>({
         onKeyDown={keys}
         onClick={(e) => (anchor ? open(null) : show(e.currentTarget))}
       >
+        {options[selected]?.[2]}
         <span className="clip fill">{options[selected]?.[1] ?? value}</span>
         <ChevronDown />
       </button>

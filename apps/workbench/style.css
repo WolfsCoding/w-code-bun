@@ -261,19 +261,6 @@ main {
   object-fit: contain;
   opacity: 0.85;
 }
-.badge {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  background: #432934;
-  color: #ff8bae;
-  font:
-    600 8px Consolas,
-    monospace;
-}
 .tabs {
   padding: 5px 6px;
   gap: 2px;
@@ -402,10 +389,6 @@ main {
 }
 .chat-head .slash {
   margin: 0 5px;
-}
-.chat-head .badge {
-  width: 18px;
-  height: 18px;
 }
 .workbench .chat-head button {
   color: var(--muted);

@@ -657,3 +657,133 @@ test("a project that is added again comes back with the preferences saved for it
   expect((await call<PreferenceSnapshot>(host, "preferences")).projects).not.toHaveProperty(pb.id);
   expect(await call(host, "addProject", [b])).toMatchObject({ project: pb, preferences: supervised });
 });
+
+test("a project keeps the name and icon it is given, and takes its folder's back", async () => {
+  const { host, b, pa, pb, state, loaded } = await pair();
+  await call(host, "persist", [state, loaded]);
+  const saved = rows();
+  const icon = { kind: "glyph", name: "rocket", color: "teal" } as const;
+  const named = { ...pb, name: "Beta Station", icon };
+  expect(await call(host, "updateProject", [pb.id, { name: "  Beta Station ", icon }])).toEqual(named);
+  expect(await call(host, "projects")).toEqual([pa, named]);
+  // The id stays the folder, and the saved threads are not written again.
+  expect(rows()).toEqual(saved);
+  expect(await call(host, "read", [named.id, "notes.md"])).toMatchObject({ text: "beta\n" });
+
+  for (const [patch, reason] of [
+    [{ name: "x".repeat(201) }, "Enter a shorter project name."],
+    [{ icon: { kind: "glyph", name: "../rocket", color: "teal" } }, "Invalid project icon"],
+    [{ icon: { kind: "glyph", name: "rocket", color: "beige" } }, "Invalid project icon"],
+    [{ icon: { kind: "monogram", text: "ABC", color: "teal" } }, "Invalid project icon"],
+    [{ icon: { kind: "emoji", emoji: "rocket" } }, "Invalid project icon"],
+    [{ icon: { kind: "file", path: "notes.md" } }, "Invalid project icon"],
+  ] as const)
+    expect(await refusal(host, "updateProject", [pb.id, patch])).toBe(reason);
+  expect(await refusal(host, "updateProject", [join(profile, "gone"), { name: "Gone" }])).toBe(
+    "Unknown project",
+  );
+  expect(await call(host, "projects")).toEqual([pa, named]);
+
+  await host.close();
+  const next = start();
+  expect((await call<Info>(next, "init")).projects).toEqual([pa, named]);
+  expect(await call(next, "removeProject", [pb.id])).toBeTrue();
+  expect(await call(next, "addProject", [b])).toMatchObject({ project: named, threads: [{ id: "tb" }] });
+
+  expect(await call(next, "updateProject", [pb.id, { icon: null }])).toEqual({
+    ...pb,
+    name: named.name,
+  });
+  expect(await call(next, "updateProject", [pb.id, { name: " " }])).toEqual(pb);
+  using db = new Database(database, { readonly: true });
+  expect(db.query("SELECT * FROM projectDetails").all()).toEqual([]);
+});
+
+test("a profile saved before projects had names opens as it was and still suits the build that saved it", async () => {
+  const atlas = await folder("atlas");
+  const saved = JSON.stringify({
+    threads: [{ ...legacyThread("a1"), project: atlas, title: "Chart the coast" }],
+    recovery: { "notes.md": unsaved("atlas draft") },
+    current: "a1",
+    installed: [],
+    theme: "midnight",
+    fontSize: 13,
+    wordWrap: false,
+  });
+  const shared = { current: "a1", installed: [], theme: "midnight", fontSize: 13, wordWrap: false };
+  const enlist = `INSERT OR IGNORE INTO projectList VALUES (?1,?2,
+    (SELECT coalesce(max(position),0)+1 FROM projectList WHERE frontend=?1))`;
+  {
+    using db = new Database(database);
+    db.exec(`
+      CREATE TABLE projects(root TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE projectList(
+        frontend TEXT NOT NULL, root TEXT NOT NULL, position INTEGER NOT NULL,
+        PRIMARY KEY(frontend,root));
+      CREATE TABLE workbench(frontend TEXT PRIMARY KEY, data TEXT NOT NULL);
+    `);
+    db.run("INSERT INTO projects VALUES (?,?)", [atlas, saved]);
+    db.run(enlist, ["", atlas]);
+    db.run("INSERT INTO workbench VALUES ('',?)", [JSON.stringify(shared)]);
+  }
+  const host = start();
+  const info = await call<Info>(host, "init");
+  expect(info.projects).toEqual([{ id: atlas, root: atlas, name: "atlas" }]);
+  expect(info.state).toMatchObject({
+    current: "a1",
+    threads: [{ id: "a1", project: atlas, title: "Chart the coast" }],
+    recovery: { [atlas]: { "notes.md": unsaved("atlas draft") } },
+  });
+  expect(await call(host, "projectImage", [atlas])).toBeNull();
+  await call(host, "persist", [info.state, [atlas]]);
+  expect(rows()).toEqual([[atlas, saved]]);
+
+  await call(host, "updateProject", [atlas, { name: "Atlas", icon: { kind: "emoji", emoji: "🧭" } }]);
+  expect(rows()).toEqual([[atlas, saved]]);
+  await host.close();
+  // The older build lists a folder with three values and reads the same row.
+  using db = new Database(database);
+  expect(db.run(enlist, ["", await folder("orbit")]).changes).toBe(1);
+  expect(row(atlas)).toEqual(JSON.parse(saved));
+});
+
+test("a project's image is its picked file or the favicon in its folder, and never a file outside it", async () => {
+  const { host, a, b, pa, pb } = await pair();
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+  const url = (text: string) => "data:image/svg+xml;base64," + Buffer.from(text).toString("base64");
+  const image = (id: string, path?: string) =>
+    call<string | null>(host, "projectImage", path === undefined ? [id] : [id, path]);
+  expect(await image(pa.id)).toBeNull();
+  await mkdir(join(a, "public"));
+  await Bun.write(join(a, "public/favicon.svg"), svg);
+  await Bun.write(join(a, "logo.svg"), svg + "<!--logo-->");
+  await Bun.write(join(b, "secret.svg"), svg + "<!--beta-->");
+  await Bun.write(join(profile, "outside.png"), "png");
+  expect(await image(pa.id)).toBe(url(svg));
+  expect(await image(pa.id, "logo.svg")).toBe(url(svg + "<!--logo-->"));
+
+  for (const path of [
+    "../outside.png",
+    "..\\outside.png",
+    join(profile, "outside.png"),
+    "../beta/secret.svg",
+    "notes.md",
+    "missing.png",
+    "public",
+  ])
+    expect(await image(pa.id, path)).toBeNull();
+  expect(await refusal(host, "projectImage", [join(profile, "gone")])).toBe("Unknown project");
+  expect(await refusal(host, "projectImage", [pa.id, 7])).toBe("Invalid path");
+
+  await call(host, "updateProject", [pa.id, { icon: { kind: "file", path: "logo.svg" } }]);
+  expect(await image(pa.id)).toBe(url(svg + "<!--logo-->"));
+  // A picked icon that is not an image file hides the favicon.
+  await call(host, "updateProject", [pa.id, { icon: { kind: "emoji", emoji: "🚀" } }]);
+  expect(await image(pa.id)).toBeNull();
+  await call(host, "updateProject", [pa.id, { icon: { kind: "file", path: "../beta/secret.svg" } }]);
+  expect(await image(pa.id)).toBeNull();
+  expect(await image(pb.id, "secret.svg")).toBe(url(svg + "<!--beta-->"));
+
+  await Bun.write(join(a, "huge.png"), new Uint8Array(1024 * 1024 + 1));
+  expect(await image(pa.id, "huge.png")).toBeNull();
+});

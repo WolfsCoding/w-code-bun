@@ -15,7 +15,7 @@ import {
 import { Popover } from "../popover";
 import type { ProjectActions } from "../workspace";
 import { matchProjects, newThreadProject, pickerProjects, toggleScope } from "./model";
-import { ProjectTile } from "./ThreadRow";
+import { ProjectIcon } from "../projects/ProjectIcon";
 
 const PAGE = 8;
 const ADD = "add-project";
@@ -202,7 +202,7 @@ export function ProjectScopeMenu({
         content: (
           <>
             <Marked selected={selected}>
-              <ProjectTile name={project.name} />
+              <ProjectIcon project={project} />
             </Marked>
             <span className="clip fill">{project.name}</span>
             <button
@@ -238,11 +238,11 @@ export function ProjectScopeMenu({
         {scoped.length > 1 ? (
           <span className="tb-scope-pair">
             {scoped.slice(0, 2).map((project) => (
-              <ProjectTile key={project.id} name={project.name} />
+              <ProjectIcon key={project.id} project={project} />
             ))}
           </span>
         ) : scoped[0] ? (
-          <ProjectTile name={scoped[0].name} />
+          <ProjectIcon project={scoped[0]} />
         ) : (
           <Folder />
         )}
@@ -319,7 +319,7 @@ export function NewThreadButton({
               id: project.id,
               content: (
                 <>
-                  <ProjectTile name={project.name} />
+                  <ProjectIcon project={project} />
                   <span className="tb-pick-text">
                     <span className="clip">{project.name}</span>
                     <small className="clip">

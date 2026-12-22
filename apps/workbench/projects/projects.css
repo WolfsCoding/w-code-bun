@@ -1,0 +1,324 @@
+/* Project icons. The letter tile itself is .tb-tile in the thread sidebar's styles. */
+.pj-icon {
+  overflow: hidden;
+  line-height: 1;
+  user-select: none;
+}
+.pj-icon:is([data-kind="glyph"], [data-kind="emoji"], [data-kind="image"]) {
+  background: none;
+  border-radius: 0;
+}
+.pj-icon[data-kind="monogram"] {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+}
+.pj-icon[data-kind="emoji"] {
+  color: var(--fg);
+  font:
+    12px/1 "Segoe UI Emoji",
+    "Apple Color Emoji",
+    "Noto Color Emoji",
+    sans-serif;
+}
+.pj-icon > img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 25%;
+}
+.workbench .pj-icon[data-kind="glyph"] > svg.lucide {
+  width: 100%;
+  height: 100%;
+  color: inherit;
+  opacity: 1;
+}
+.chat-head .pj-icon {
+  width: 18px;
+  height: 18px;
+}
+.workbench footer .pj-icon {
+  width: 14px;
+  height: 14px;
+  font-size: 7px;
+}
+.workbench footer .pj-icon[data-kind="emoji"] {
+  font-size: 11px;
+}
+.pj-icon.pj-large {
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.pj-icon.pj-large[data-kind="emoji"] {
+  font-size: 19px;
+}
+.pj-icon.pj-preview {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  font-size: 16px;
+}
+.pj-icon.pj-preview[data-kind="emoji"] {
+  font-size: 26px;
+}
+
+.pj-icon[data-color],
+.pj-swatch,
+.workbench .pj-grid > [aria-pressed="true"][data-color] {
+  color: var(--pj-dark);
+}
+.workbench[data-theme="light"]
+  :is(.pj-icon[data-color], .pj-swatch, .pj-grid > [aria-pressed="true"][data-color]) {
+  color: var(--pj-light);
+}
+[data-color="gray"] {
+  --pj-dark: #9ca3af;
+  --pj-light: #4b5563;
+}
+[data-color="red"] {
+  --pj-dark: #f87171;
+  --pj-light: #dc2626;
+}
+[data-color="orange"] {
+  --pj-dark: #fb923c;
+  --pj-light: #ea580c;
+}
+[data-color="amber"] {
+  --pj-dark: #fbbf24;
+  --pj-light: #d97706;
+}
+[data-color="yellow"] {
+  --pj-dark: #facc15;
+  --pj-light: #ca8a04;
+}
+[data-color="lime"] {
+  --pj-dark: #a3e635;
+  --pj-light: #65a30d;
+}
+[data-color="green"] {
+  --pj-dark: #4ade80;
+  --pj-light: #16a34a;
+}
+[data-color="emerald"] {
+  --pj-dark: #34d399;
+  --pj-light: #059669;
+}
+[data-color="teal"] {
+  --pj-dark: #2dd4bf;
+  --pj-light: #0d9488;
+}
+[data-color="cyan"] {
+  --pj-dark: #22d3ee;
+  --pj-light: #0891b2;
+}
+[data-color="sky"] {
+  --pj-dark: #38bdf8;
+  --pj-light: #0284c7;
+}
+[data-color="blue"] {
+  --pj-dark: #60a5fa;
+  --pj-light: #2563eb;
+}
+[data-color="indigo"] {
+  --pj-dark: #818cf8;
+  --pj-light: #4f46e5;
+}
+[data-color="violet"] {
+  --pj-dark: #a78bfa;
+  --pj-light: #7c3aed;
+}
+[data-color="purple"] {
+  --pj-dark: #c084fc;
+  --pj-light: #9333ea;
+}
+[data-color="fuchsia"] {
+  --pj-dark: #e879f9;
+  --pj-light: #c026d3;
+}
+[data-color="pink"] {
+  --pj-dark: #f472b6;
+  --pj-light: #db2777;
+}
+[data-color="rose"] {
+  --pj-dark: #fb7185;
+  --pj-light: #e11d48;
+}
+
+/* The icon picker. Its header and footer are the confirmation dialog's. */
+.pj-picker[open] {
+  width: min(512px, 92vw);
+}
+.pj-picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+  padding: 0 24px 20px;
+  overflow-y: auto;
+  font-size: 13px;
+}
+.pj-picker-preview {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+}
+.pj-picker-preview > div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 18px;
+}
+.pj-picker-preview small,
+.pj-picker-label {
+  color: var(--muted);
+  font-size: 12px;
+}
+.pj-picker .pj-picker-label {
+  display: block;
+  margin: 0 0 6px;
+  font-weight: 500;
+}
+.pj-picker-kinds {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+.workbench .pj-picker-kinds > button {
+  flex: 1;
+  min-height: 26px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.workbench .pj-picker-kinds > button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--fg);
+}
+.pj-swatches {
+  display: flex;
+  flex-wrap: wrap;
+}
+.workbench .pj-swatches > button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: 50%;
+}
+.pj-swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.pj-swatches > [aria-pressed="true"] > .pj-swatch {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--fg);
+}
+.pj-picker-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  cursor: text;
+}
+.pj-picker-search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--input-edge);
+}
+.workbench .pj-picker-search > input {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  outline: none;
+}
+.workbench .pj-picker-search > svg.lucide {
+  width: 14px;
+  height: 14px;
+  color: var(--muted);
+}
+.pj-picker-options {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 248px;
+  padding: 2px;
+}
+.pj-picker-options > p {
+  margin: auto;
+  color: var(--muted);
+}
+.pj-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+  gap: 2px;
+}
+.workbench .pj-grid > button {
+  width: auto;
+  height: 36px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 20px;
+}
+.workbench .pj-grid > button:hover {
+  color: var(--fg);
+}
+.workbench .pj-grid > button[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--fg);
+}
+.workbench .pj-grid svg.lucide {
+  width: 18px;
+  height: 18px;
+  color: inherit;
+}
+.pj-picker-field > input {
+  width: 112px;
+  height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+}
+.pj-picker-field > small {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pj-picker-field > [aria-invalid="true"] + small {
+  color: var(--negative);
+}
+.pj-thumb {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+}
+
+/* The Projects page of Settings. */
+.pref-row > .pj-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pj-row > div {
+  min-width: 0;
+}
+.pref-modal .pj-back {
+  align-self: flex-start;
+  margin-bottom: -16px;
+  border: none;
+  background: none;
+  color: var(--muted);
+}
+.pref-modal .pj-back svg {
+  width: 14px;
+  height: 14px;
+}

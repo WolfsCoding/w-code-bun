@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { realpathSync, statSync } from "node:fs";
 import { basename, isAbsolute } from "node:path";
-import type { Project, State, Thread } from "../protocol";
+import type { Project, ProjectPatch, State, Thread } from "../protocol";
 
 type Recovery = NonNullable<State["recovery"]>[string];
 // One row per project folder. Builds before the project list kept a whole State here, so each
@@ -17,6 +17,8 @@ type LegacyRow = Omit<State, "threads" | "recovery" | "current"> & {
   current?: string | null;
 };
 type Shared = Omit<State, "threads">;
+// What the user set on a project. A project nobody changed has no row of these.
+type Details = Partial<Omit<Project, "id" | "root">>;
 
 const fresh: Shared = { current: null, installed: [], theme: "midnight", fontSize: 13, wordWrap: false };
 
@@ -33,22 +35,40 @@ export function projectStore(db: Database, frontend?: string) {
       frontend TEXT NOT NULL, root TEXT NOT NULL, position INTEGER NOT NULL,
       PRIMARY KEY(frontend,root));
     CREATE TABLE IF NOT EXISTS workbench(frontend TEXT PRIMARY KEY, data TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS projectDetails(
+      frontend TEXT NOT NULL, root TEXT NOT NULL, data TEXT NOT NULL,
+      PRIMARY KEY(frontend,root));
   `);
   const loadRow = db.query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?");
   const saveRow = db.query("INSERT OR REPLACE INTO projects VALUES (?,?)");
   const dropRow = db.query("DELETE FROM projects WHERE root=?");
   const loadShared = db.query<{ data: string }, [string]>("SELECT data FROM workbench WHERE frontend=?");
   const saveShared = db.query("INSERT OR REPLACE INTO workbench VALUES (?,?)");
-  const listed = db.query<{ root: string }, [string]>(
-    "SELECT root FROM projectList WHERE frontend=? ORDER BY position",
+  // Details stay when a project is removed, so adding the folder again brings them back.
+  const listed = db.query<{ root: string; details: string | null }, [string]>(
+    `SELECT l.root, d.data AS details FROM projectList l
+      LEFT JOIN projectDetails d ON d.frontend=l.frontend AND d.root=l.root
+      WHERE l.frontend=? ORDER BY l.position`,
   );
+  const saveDetails = db.query("INSERT OR REPLACE INTO projectDetails VALUES (?,?,?)");
+  const dropDetails = db.query("DELETE FROM projectDetails WHERE frontend=? AND root=?");
   const enlist = db.query(
     `INSERT OR IGNORE INTO projectList VALUES (?1,?2,
       (SELECT coalesce(max(position),0)+1 FROM projectList WHERE frontend=?1))`,
   );
   const delist = db.query("DELETE FROM projectList WHERE frontend=? AND root=?");
-  const project = (root: string): Project => ({ id: root, root, name: basename(root) || root });
-  const list = () => listed.all(owner).map((row) => project(row.root));
+  const folder = (root: string) => basename(root) || root;
+  const project = (root: string, details: Details = {}): Project => ({
+    id: root,
+    root,
+    ...details,
+    name: details.name ?? folder(root),
+  });
+  const list = () =>
+    listed
+      .all(owner)
+      .map((row) => project(row.root, row.details === null ? undefined : JSON.parse(row.details)));
+  const find = (id: string) => list().find((item) => item.id === id);
 
   // The saved rows as last read or written, so a save only touches the projects that changed.
   const written = new Map<string, string>();
@@ -118,8 +138,22 @@ export function projectStore(db: Database, frontend?: string) {
     list,
     /** Folders that became projects when this start read a profile from an older build. */
     migrated,
-    find(id: string) {
-      return list().find((item) => item.id === id);
+    find,
+    /** Changes what the user set on a listed project. */
+    update(id: string, patch: ProjectPatch) {
+      const current = find(id);
+      if (!current) return;
+      const { id: _, root, ...kept } = current;
+      const name = (patch.name ?? kept.name).trim();
+      const details: Details = {
+        ...kept,
+        name: name && name !== folder(root) ? name : undefined,
+        icon: patch.icon === undefined ? kept.icon : (patch.icon ?? undefined),
+      };
+      const data = JSON.stringify(details);
+      if (data === "{}") dropDetails.run(owner, root);
+      else saveDetails.run(owner, root, data);
+      return project(root, JSON.parse(data));
     },
     add(folder: string) {
       if (typeof folder !== "string" || !isAbsolute(folder))
@@ -142,7 +176,7 @@ export function projectStore(db: Database, frontend?: string) {
       });
       if (known) return known;
       enlist.run(owner, root);
-      return project(root);
+      return find(root)!;
     },
     remove(id: string) {
       return delist.run(owner, id).changes > 0;

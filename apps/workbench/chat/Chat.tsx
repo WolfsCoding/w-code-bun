@@ -28,6 +28,7 @@ import {
 import type { Info, Thread, Attachment, WireEvent } from "../../../packages/protocol";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
 import { useWorkspace } from "../workspace";
+import { ProjectIcon } from "../projects/ProjectIcon";
 import { Palette, type Action, type WorkbenchDialog } from "../dialogs";
 import {
   keptSession,
@@ -181,14 +182,16 @@ export function Chat(props: ChatProps) {
           throw Error("The conversation changed. Select the message again.");
         const open = restoreFiles && files.find((path) => now.unsaved?.(path));
         if (open) throw Error("Save or discard unsaved changes in " + open + " first.");
-        const result = await ws.call("rewindThread", thread.id, target.turn, restoreFiles, {
-          turns: target.turns,
-          sessionId: keptSession(now.thread),
-        }).catch((error) => {
-          // A restore can fail after later turns were already put back.
-          if (restoreFiles) now.onFilesRestored?.([]);
-          throw error;
-        });
+        const result = await ws
+          .call("rewindThread", thread.id, target.turn, restoreFiles, {
+            turns: target.turns,
+            sessionId: keptSession(now.thread),
+          })
+          .catch((error) => {
+            // A restore can fail after later turns were already put back.
+            if (restoreFiles) now.onFilesRestored?.([]);
+            throw error;
+          });
         now.patch(rewound(now.thread, target, result, edit, resumes));
         if (restoreFiles) now.onFilesRestored?.(result.removed);
         warn("");
@@ -359,7 +362,7 @@ export function Chat(props: ChatProps) {
       style={{ "--chat-size": preferences.chatFontSize + "px" } as CSSProperties}
     >
       <div className="row chat-head">
-        <span className="badge">{(ws.name[0] + ws.name.slice(-1)).toUpperCase()}</span>
+        <ProjectIcon project={{ id: ws.project, name: ws.name, icon: ws.icon }} />
         <span className="clip project">{ws.name}</span>
         <span className="slash">/</span>
         <strong className="clip fill">{t.title}</strong>

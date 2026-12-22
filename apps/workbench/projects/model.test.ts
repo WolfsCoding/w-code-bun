@@ -1,0 +1,76 @@
+import { expect, test } from "bun:test";
+import {
+  draftIcon,
+  folderName,
+  iconDraft,
+  iconSummary,
+  matchGlyphs,
+  matchImages,
+  tileText,
+} from "./model";
+
+test("a project is named after its folder until it is given a name", () => {
+  expect(folderName("C:\\code\\atlas")).toBe("atlas");
+  expect(folderName("/home/me/atlas/")).toBe("atlas");
+  expect(folderName("C:\\")).toBe("C:");
+  expect(tileText("atlas")).toBe("AS");
+});
+
+test("icon search needs every word", () => {
+  const names = ["folder-code", "folder-open", "code", "git-branch"];
+  expect(matchGlyphs(names, "")).toEqual(names);
+  expect(matchGlyphs(names, "Folder code")).toEqual(["folder-code"]);
+  expect(matchGlyphs(names, "folder-op")).toEqual(["folder-open"]);
+  expect(matchGlyphs(names, "rocket")).toEqual([]);
+});
+
+test("the picker starts from the current icon and keeps each kind's value", () => {
+  const blank = iconDraft(undefined, "atlas");
+  expect(blank).toEqual({
+    kind: "glyph",
+    glyph: "folder-code",
+    color: "pink",
+    letters: "AS",
+    emoji: "💻",
+  });
+  expect(draftIcon(blank)).toEqual({ kind: "glyph", name: "folder-code", color: "pink" });
+
+  const monogram = iconDraft({ kind: "monogram", text: "W", color: "teal" }, "atlas");
+  expect(monogram).toMatchObject({ kind: "monogram", letters: "W", color: "teal" });
+  expect(draftIcon({ ...monogram, kind: "glyph" })).toEqual({
+    kind: "glyph",
+    name: "folder-code",
+    color: "teal",
+  });
+
+  // A file icon is chosen elsewhere, so the picker opens on the icons.
+  expect(iconDraft({ kind: "file", path: "logo.png" }, "atlas").kind).toBe("glyph");
+});
+
+test("a draft with no usable letters or emoji is not an icon", () => {
+  const draft = iconDraft(undefined, "atlas");
+  expect(draftIcon({ ...draft, kind: "monogram", letters: " ab " })).toEqual({
+    kind: "monogram",
+    text: "AB",
+    color: "pink",
+  });
+  expect(draftIcon({ ...draft, kind: "monogram", letters: "--" })).toBeUndefined();
+  expect(draftIcon({ ...draft, kind: "emoji", emoji: "x" })).toBeUndefined();
+  expect(draftIcon({ ...draft, kind: "emoji", emoji: " 🚀 " })).toEqual({ kind: "emoji", emoji: "🚀" });
+});
+
+test("the icon row says what is chosen", () => {
+  expect(iconSummary(undefined)).toBe("Automatic");
+  expect(iconSummary({ kind: "glyph", name: "git-branch", color: "blue" })).toBe("Git Branch · blue");
+  expect(iconSummary({ kind: "monogram", text: "W", color: "teal" })).toBe("W · teal");
+  expect(iconSummary({ kind: "emoji", emoji: "🚀" })).toBe("🚀");
+  expect(iconSummary({ kind: "file", path: "assets/logo.png" })).toBe("assets/logo.png");
+});
+
+test("only images are offered as an icon file, nearest the root first", () => {
+  const paths = ["src/app.ts", "docs/img/logo.png", "favicon.ico", "public/Logo.SVG", "notes.txt"];
+  expect(matchImages(paths, "")).toEqual(["favicon.ico", "public/Logo.SVG", "docs/img/logo.png"]);
+  expect(matchImages(paths, "logo")).toEqual(["public/Logo.SVG", "docs/img/logo.png"]);
+  expect(matchImages(paths, "logo", 1)).toEqual(["public/Logo.SVG"]);
+  expect(matchImages(paths, "app")).toEqual([]);
+});

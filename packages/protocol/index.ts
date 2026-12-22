@@ -1,4 +1,5 @@
 import type { SearchOptions, SearchResults } from "./search";
+import type { Project, ProjectPatch } from "./project";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
 import type {
@@ -45,8 +46,7 @@ export type UsageRecord = TokenUsage & {
   time: number;
 };
 export type { ProviderLimits, UsageWindow };
-/** A folder the user added. Its id is opaque to the workbench. */
-export type Project = { id: string; root: string; name: string };
+export type { Project, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
 export type Thread = {
   issues?: IssueLink[];
   pullRequests?: PullLink[];
@@ -329,6 +329,13 @@ export type Methods = {
   addProject: (path?: string) => AddedProject | null;
   /** Takes the project off the list. Its files and saved threads stay. */
   removeProject: (id: string) => boolean;
+  /** Changes a project's name or icon. */
+  updateProject: (id: string, patch: ProjectPatch) => Project;
+  /**
+   * An image of the project as a data URL: the file at `path` in its folder, or else its icon.
+   * Null when there is none.
+   */
+  projectImage: (id: string, path?: string) => string | null;
   init: () => Info;
   models: (provider: Provider) => import("../agents/catalog").Model[];
   /** `projects` lists the projects whose threads this state holds. Others keep theirs. */

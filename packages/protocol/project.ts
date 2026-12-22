@@ -1,0 +1,100 @@
+export const projectColors = [
+  "gray",
+  "red",
+  "orange",
+  "amber",
+  "yellow",
+  "lime",
+  "green",
+  "emerald",
+  "teal",
+  "cyan",
+  "sky",
+  "blue",
+  "indigo",
+  "violet",
+  "purple",
+  "fuchsia",
+  "pink",
+  "rose",
+] as const;
+export type ProjectColor = (typeof projectColors)[number];
+
+/** What a project shows in place of the icon found in its folder. */
+export type ProjectIcon =
+  | { kind: "glyph"; name: string; color: ProjectColor }
+  | { kind: "emoji"; emoji: string }
+  | { kind: "monogram"; text: string; color: ProjectColor }
+  /** An image inside the project folder, by its path from the project root. */
+  | { kind: "file"; path: string };
+
+/** A folder the user added. Its id is opaque to the workbench. */
+export type Project = {
+  id: string;
+  root: string;
+  /** The name the user gave it, or the folder's name. */
+  name: string;
+  icon?: ProjectIcon;
+};
+/** An empty name puts the folder's name back, and a null icon the one found in the folder. */
+export type ProjectPatch = { name?: string; icon?: ProjectIcon | null };
+
+export const imageTypes: Record<string, string> = {
+  svg: "image/svg+xml",
+  ico: "image/x-icon",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  avif: "image/avif",
+};
+export const imageType = (path: string): string | undefined =>
+  imageTypes[path.slice(path.lastIndexOf(".") + 1).toLowerCase()];
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const first = (text: string) => graphemes.segment(text)[Symbol.iterator]().next().value?.segment;
+
+/** One or two letters or numbers in capitals, or undefined when `text` is anything else. */
+export function monogramText(text: string) {
+  const letters = text.normalize("NFKC").trim().toUpperCase();
+  if (!/^[\p{L}\p{N}][\p{L}\p{N}\p{M}]*$/u.test(letters)) return;
+  return Array.from(graphemes.segment(letters)).length <= 2 ? letters : undefined;
+}
+
+/** The emoji `text` starts with. */
+export function firstEmoji(text: string) {
+  const glyph = first(text.trim());
+  if (!glyph || glyph.length > 32) return;
+  const emoji =
+    /\p{Extended_Pictographic}/u.test(glyph) ||
+    /^\p{Regional_Indicator}{2}$/u.test(glyph) ||
+    /^[#*0-9]\uFE0F?\u20E3$/u.test(glyph);
+  return emoji ? glyph : undefined;
+}
+
+const isColor = (value: unknown): value is ProjectColor => projectColors.includes(value as ProjectColor);
+
+/** `value` as an icon the host may save, or undefined when it is not one. */
+export function parseProjectIcon(value: unknown): ProjectIcon | undefined {
+  if (!value || typeof value !== "object") return;
+  const icon = value as Record<string, unknown>;
+  if (icon.kind === "glyph") {
+    const { name, color } = icon;
+    if (typeof name !== "string" || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name) || name.length > 64) return;
+    return isColor(color) ? { kind: "glyph", name, color } : undefined;
+  }
+  if (icon.kind === "emoji") {
+    const emoji = typeof icon.emoji === "string" ? firstEmoji(icon.emoji) : undefined;
+    return emoji && emoji === icon.emoji ? { kind: "emoji", emoji } : undefined;
+  }
+  if (icon.kind === "monogram") {
+    const text = typeof icon.text === "string" ? monogramText(icon.text) : undefined;
+    return text && isColor(icon.color) ? { kind: "monogram", text, color: icon.color } : undefined;
+  }
+  if (icon.kind === "file") {
+    const { path } = icon;
+    if (typeof path !== "string" || !path || path.length > 1024 || !imageType(path)) return;
+    return { kind: "file", path };
+  }
+}
