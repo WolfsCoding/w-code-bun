@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
-import { startWebWorkbench } from "../packages/host/webWorkbench";
+import { startHost } from "../packages/host";
 import { choose } from "./ui";
 import { worktreeFixture } from "./worktreeFixture";
 
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
 const project = await worktreeFixture();
-const host = startWebWorkbench({ ...project, assets: resolve("dist") });
+const host = startHost({ ...project, assets: resolve("dist") });
 const browser = await chromium.launch();
 try {
   const context = await browser.newContext({ viewport: { width: 1550, height: 824 } });
@@ -65,37 +65,50 @@ try {
   await copy.check();
   await choose(page.getByLabel("Base branch"), "release");
   await page.getByLabel("New branch", { exact: true }).fill("w/tag-filter");
-  const [fresh] = await Promise.all([
-    context.waitForEvent("page"),
-    page.getByRole("button", { name: "Create and Open" }).click(),
-  ]);
-  await fresh.locator("footer").getByText("w/tag-filter", { exact: true }).waitFor();
-  assert.equal(await fresh.evaluate(() => window.opener), null);
-  assert.notEqual(new URL(page.url()).origin, new URL(fresh.url()).origin);
-  assert.equal(await fresh.getByText("Improve project search", { exact: true }).count(), 0);
-  assert.equal(
-    await fresh.getByLabel("Message agent").inputValue(),
-    "What happens when the query is empty?",
+  await page.getByRole("button", { name: "Create and Open" }).click();
+  // The worktree opens in this window, as the workspace of a new thread of the same project.
+  const footer = page.locator("footer");
+  const composer = page.getByLabel("Message agent");
+  const source = page
+    .locator(".threadbar")
+    .getByRole("button", { name: "Improve project search", exact: true });
+  await footer.getByText("w/tag-filter", { exact: true }).waitFor();
+  await page.locator("dialog.worktrees").waitFor({ state: "detached" });
+  assert.equal(context.pages().length, 1);
+  assert.equal(await composer.inputValue(), "What happens when the query is empty?");
+  await page.getByText("Supervised", { exact: true }).waitFor();
+  await source.waitFor();
+  await page.locator('[data-tip="Manage Worktrees"]').click();
+  await page.getByText("Source checkout", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      response
+        .request()
+        .postDataJSON()[0]
+        .threads.some((t: { worktree?: string; draft: string }) => t.worktree && !t.draft),
   );
-  await fresh.getByText("Supervised", { exact: true }).waitFor();
-  await fresh.locator('[data-tip="Manage Worktrees"]').click();
-  await fresh.getByText("Source checkout", { exact: true }).waitFor();
-  await fresh.keyboard.press("Escape");
-  await fresh.getByLabel("Message agent").fill("");
-  await fresh.waitForResponse((response) => response.url().endsWith("/api/persist"));
-  await fresh.reload();
-  assert.equal(await fresh.getByLabel("Message agent").inputValue(), "");
+  await composer.fill("");
+  await saved;
+  await page.reload();
+  await footer.getByText("w/tag-filter", { exact: true }).waitFor();
+  assert.equal(await composer.inputValue(), "");
   assert.equal(project.git("branch", "--show-current"), "main");
+  // The thread it came from still works in the main checkout.
+  await source.click();
+  await footer.getByText("main", { exact: true }).waitFor();
   await page.locator('[data-tip="Manage Worktrees"]').click();
   await page.getByText("From this thread", { exact: true }).waitFor();
   await screenshot("linked-worktree");
   await search.fill("activity");
   await page.getByText("feature/activity-feed", { exact: true }).waitFor();
-  const [existing] = await Promise.all([context.waitForEvent("page"), search.press("Enter")]);
-  await existing.locator("footer").getByText("feature/activity-feed · 1", { exact: true }).waitFor();
+  await search.press("Enter");
+  await footer.getByText("feature/activity-feed · 1", { exact: true }).waitFor();
+  assert.equal(context.pages().length, 1);
   assert.deepEqual(errors, []);
   console.log(
-    "Verified worktree picker, keyboard navigation, branch selection, creation and opening existing checkouts in isolated browser tabs.",
+    "Verified worktree picker, keyboard navigation, branch selection, creation and opening existing checkouts as thread workspaces in one window.",
   );
 } finally {
   await browser.close();

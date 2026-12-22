@@ -31,7 +31,7 @@ import type { PreferencePatch, Preferences } from "../../packages/preferences";
 import type { GitEntry, GitScope, Repo } from "../../packages/protocol";
 import { detectEol, detectIndentation } from "../../packages/editor/model";
 import { hunkId, textHunks } from "../../packages/workspace/git-hunks";
-import { call } from "./api";
+import { useWorkspace } from "./workspace";
 import { patchCode, withContext, type Run } from "./changes-code";
 import { activeGuide, guideLevels } from "./changes-guides";
 import {
@@ -286,6 +286,7 @@ function FilePatch({
     caret?: Caret;
     setCaret?: Dispatch<SetStateAction<Caret | undefined>>;
   }) {
+  const ws = useWorkspace();
   const [patch, setPatch] = useState("");
   const [context, setContext] = useState<string>();
   const [tabSize, setTabSize] = useState(() => detectIndentation("", entry.path).tabSize);
@@ -306,11 +307,11 @@ function FilePatch({
       ([event]) => {
         if (!event.isIntersecting || !active) return;
         observer.disconnect();
-        call("diff", path, scope, from)
+        ws.call("diff", path, scope, from)
           .then(async (data) => {
             if (active && single && !deleted && data.includes("\n@@ ") && scope === "staged") {
               // The index can differ from both disk and the open editor buffer.
-              void call("indexIndentation", path)
+              void ws.call("indexIndentation", path)
                 .then((indentation) => {
                   if (active && indentation) {
                     setTabSize(indentation.tabSize);
@@ -320,7 +321,7 @@ function FilePatch({
                 .catch(() => {}); // Missing metadata must not hide an otherwise valid patch.
             }
             if (active && single && !deleted && scope === "unstaged" && data.includes("\n@@ ")) {
-              const file = await call("read", path).catch(() => undefined);
+              const file = await ws.call("read", path).catch(() => undefined);
               if (active && file) {
                 const indentation = detectIndentation(file.text, path);
                 setTabSize(indentation.tabSize);
@@ -798,6 +799,7 @@ function Comparison({
   pending: boolean;
   setPending: (pending: boolean) => void;
 }) {
+  const ws = useWorkspace();
   const preview = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (review.path) preview.current?.focus({ preventScroll: true });
@@ -846,7 +848,7 @@ function Comparison({
       const base = { path, revision: checkout.revision };
       const identify = (n: number) => hunkId(scope, patch.header, patch.hunks[n]);
       if (typeof target === "number") {
-        await call("gitAction", {
+        await ws.call("gitAction", {
           ...base,
           kind: scope === "staged" ? "unstageHunk" : "stageHunk",
           hunk: target,
@@ -877,7 +879,7 @@ function Comparison({
             })),
         );
         const kind = scope === "staged" ? "unstageLines" : "stageLines";
-        await call(
+        await ws.call(
           "gitAction",
           hunks.length === 1 ? { ...base, kind, ...hunks[0] } : { ...base, kind, hunks },
         );

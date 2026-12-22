@@ -13,21 +13,23 @@ import {
 } from "lucide-react";
 import type { Preferences } from "../../packages/preferences";
 import type { Worktree, WorktreeCatalog, WorktreeRequest } from "../../packages/protocol";
-import { call } from "./api";
+import { useWorkspace } from "./workspace";
 import { Select } from "./ui/Select";
 import "./worktrees.css";
 
 export function Worktrees({
-  desktop,
   thread,
+  open,
   preferences: { branchPrefix, worktreeFromRemote },
   close,
 }: {
-  desktop: boolean;
   thread: string;
+  /** Starts a thread that works in the worktree at `root`. */
+  open: (root: string, draft?: string) => void;
   preferences: Pick<Preferences, "branchPrefix" | "worktreeFromRemote">;
   close: () => void;
 }) {
+  const ws = useWorkspace();
   const prefix = branchPrefix && branchPrefix.replace(/\/+$/, "") + "/";
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -41,14 +43,13 @@ export function Worktrees({
   const [base, setBase] = useState("");
   const [copyContext, setCopyContext] = useState(false);
   const selectedBase = catalog?.bases.find((item) => item.ref === base);
-  const destination = desktop ? "window" : "tab";
 
   async function refresh() {
     setCopyContext(false);
     setBusy("Loading worktrees…");
     setError("");
     try {
-      const data = await call("worktrees", thread);
+      const data = await ws.call("worktrees", thread);
       setCatalog(data);
       const current = data.trees.find((tree) => tree.current);
       const fallback = data.bases.find((item) => item.ref === current?.branch) ?? data.bases[0];
@@ -78,24 +79,13 @@ export function Worktrees({
 
   async function launch(request: WorktreeRequest) {
     if (busy) return;
-    // Reserve the new tab inside the user gesture. Never send a capability to a named window.
-    const tab = desktop ? null : window.open("about:blank", "_blank");
-    if (!desktop && !tab) {
-      setError("Allow pop-ups to open a worktree in a new tab.");
-      return;
-    }
-    if (tab) tab.opener = null;
     setBusy(request.kind === "create" ? "Creating worktree…" : "Opening worktree…");
     setError("");
     try {
-      const { url } = await call("openWorktree", request);
-      if (tab) {
-        if (!url || tab.closed) throw Error("Tab closed. Refresh the list to reopen this worktree.");
-        tab.location.replace(url);
-      }
+      const { root, draft } = await ws.call("openWorktree", request);
+      open(root, draft);
       close();
     } catch (e) {
-      tab?.close();
       setError((e as Error).message);
       setBusy("");
     }
@@ -206,7 +196,7 @@ export function Worktrees({
                 />
               </div>
             </label>
-            <small>Opens a fresh thread in a new {destination}. Uncommitted changes stay here.</small>
+            <small>Opens a fresh thread in the new worktree. Uncommitted changes stay here.</small>
             {catalog?.context && (
               <section className="wt-context">
                 <strong>Last request in this thread</strong>

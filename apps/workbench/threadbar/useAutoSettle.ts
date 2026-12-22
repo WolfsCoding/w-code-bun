@@ -1,8 +1,8 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { Preferences } from "../../../packages/preferences";
-import type { State } from "../../../packages/protocol";
+import type { State, Thread } from "../../../packages/protocol";
 import { linkOf, samePull } from "../../../packages/pulls/model";
-import { call } from "../api";
+import { callIn } from "../api";
 import { finishedPulls, settleInactive, type Status } from "./autoSettle";
 import { placement } from "./model";
 
@@ -11,6 +11,8 @@ export function useAutoSettle(
   set: Dispatch<SetStateAction<State>>,
   status: Status,
   preferences: Preferences,
+  /** The root of a thread's workspace. Its pull requests are asked for there. */
+  rootOf: (thread: Thread) => string | undefined,
 ) {
   const {
     autoSettleMerged: merged,
@@ -46,12 +48,18 @@ export function useAutoSettle(
     async function check() {
       const links = latest.current.threads
         .filter((t) => !t.settled)
-        .flatMap((t) => t.pullRequests ?? [])
-        .filter((link) => link.state === "open");
-      const distinct = links.filter((link, i) => links.findIndex((l) => samePull(l, link)) === i);
-      for (const { repository, number, state } of distinct) {
+        .flatMap((t) => {
+          const root = rootOf(t);
+          return root ? (t.pullRequests ?? []).map((link) => ({ link, root })) : [];
+        })
+        .filter(({ link }) => link.state === "open");
+      const distinct = links.filter(
+        ({ link }, i) => links.findIndex((other) => samePull(other.link, link)) === i,
+      );
+      for (const { link: asked, root } of distinct) {
+        const { repository, number, state } = asked;
         // Offline or signed out. The next round asks again.
-        const found = await call("pull", { repository, number }).catch(() => undefined);
+        const found = await callIn(root, "pull", { repository, number }).catch(() => undefined);
         if (!active) return;
         if (!found || found.state === state) continue;
         const link = linkOf(found);

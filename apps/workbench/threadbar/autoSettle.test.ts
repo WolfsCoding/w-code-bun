@@ -15,7 +15,7 @@ const link = (state: "open" | "closed" | "merged") => ({
   draft: false,
 });
 const thread = (id: string, patch: Partial<Thread> = {}): Thread => ({
-  ...createThread("codex"),
+  ...createThread("codex", { project: "/orbit" }),
   id,
   updated: now - 8 * day,
   messages: [{ role: "user", text: "Hello" }],

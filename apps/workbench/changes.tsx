@@ -18,7 +18,7 @@ import {
   X,
 } from "lucide-react";
 import type { CommitOptions, GitAction, GitEntry, GitScope, Info, Repo } from "../../packages/protocol";
-import { call } from "./api";
+import { useWorkspace } from "./workspace";
 import type { Review } from "./changes-diff";
 import "./changes.css";
 
@@ -76,6 +76,7 @@ export function Changes({
   error,
   FileIcon,
 }: Props) {
+  const ws = useWorkspace();
   const { checkout, branch } = repo;
   const [collapsed, setCollapsed] = useState({ staged: false, unstaged: false });
   const [busy, setBusy] = useState(false);
@@ -83,7 +84,7 @@ export function Changes({
   const [popup, show] = useState<"actions" | "settings" | "commit" | GitScope | null>(null);
   const [selection, select] = useState<string[]>([]);
   const input = useRef<HTMLTextAreaElement>(null);
-  const key = JSON.stringify([info.root, branch]);
+  const key = JSON.stringify([ws.root, branch]);
   const draft = drafts.get(key) ?? { message: "", options: {} };
   const [, redraw] = useState(0);
   function update(patch: Partial<typeof draft>) {
@@ -124,7 +125,7 @@ export function Changes({
     show(null);
     setBusy(true);
     try {
-      await call("gitAction", action);
+      await ws.call("gitAction", action);
       if (action.kind === "commit") update({ message: "", options: { ...draft.options, author: "" } });
     } catch (e) {
       error(e);
@@ -277,8 +278,8 @@ export function Changes({
         <>
           <div className="changes-repo row">
             <BookMarked />
-            <span className="clip fill" data-tip={info.name}>
-              {info.name}
+            <span className="clip fill" data-tip={ws.name}>
+              {ws.name}
             </span>
             <GitBranch />
             <span className="clip" data-tip={branch}>

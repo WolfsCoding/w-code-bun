@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import type { State, Thread } from "../../../packages/protocol";
 import type { IssueAction, IssueDetail, IssueRef } from "../../../packages/issues/types";
-import { call } from "../api";
+import { useWorkspace } from "../workspace";
 import { age } from "../state";
 import { Actor, Candidates, Failure, Glyph, Label, Pop, useRead } from "./common";
 
@@ -211,7 +211,8 @@ export function IssueDetailPanel({
   refresh,
   ...links
 }: Links & { issue: IssueRef; refresh: () => void }) {
-  const read = useRead(issue.repository + issue.number, () => call("issueDetail", issue));
+  const ws = useWorkspace();
+  const read = useRead(issue.repository + issue.number, () => ws.call("issueDetail", issue));
   const { data: d, busy, error } = read;
   const [editing, edit] = useState<"title" | "body" | null>(null);
   const [comment, setComment] = useState("");
@@ -263,7 +264,7 @@ export function IssueDetailPanel({
   function write(action: IssueAction) {
     if (busy || !writable) return;
     void read.run(async () => {
-      const next = await call("issueAction", issue, action);
+      const next = await ws.call("issueAction", issue, action);
       if ("comment" in action) setComment("");
       edit(null);
       refresh();
@@ -476,7 +477,7 @@ export function IssueDetailPanel({
               disabled={!!busy}
               onClick={() =>
                 read.run(async () => {
-                  const older = await call("issueComments", issue, d.older!);
+                  const older = await ws.call("issueComments", issue, d.older!);
                   return { ...d, older: older.older, comments: [...older.comments, ...d.comments] };
                 }, "older")
               }

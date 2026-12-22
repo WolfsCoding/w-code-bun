@@ -1,8 +1,9 @@
 import { join, resolve } from "node:path";
 import { homedir } from "node:os";
 import { statSync } from "node:fs";
-const folder = resolve(process.argv[2] || ".");
-if (!statSync(folder).isDirectory()) throw Error("Expected a workspace folder");
+// A folder argument joins the project list. Without one the app opens the saved projects.
+const folder = process.argv[2] ? resolve(process.argv[2]) : undefined;
+if (folder && !statSync(folder).isDirectory()) throw Error("Expected a project folder");
 const result = Bun.spawnSync([process.execPath, "run", "build"], {
   stdout: "inherit",
   stderr: "inherit",
@@ -21,7 +22,7 @@ const app = Bun.spawn([join(bin, os === "win" ? "launcher.exe" : "launcher")], {
   stderr: "inherit",
   env: {
     ...process.env,
-    WCB_FOLDER: folder,
+    ...(folder ? { WCB_FOLDER: folder } : {}),
     WCB_PROFILE: profile,
     WEBVIEW2_USER_DATA_FOLDER: join(profile, "webview"),
   },

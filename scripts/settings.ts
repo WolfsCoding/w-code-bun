@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { rm } from "node:fs/promises";
 import { chromium } from "playwright";
 import { startHost } from "../packages/host";
@@ -14,8 +14,10 @@ const opened: string[] = [];
 const host = startHost({
   ...project,
   assets: resolve("dist"),
-  open: async (target) => {
-    opened.push(target);
+  // A desktop shell has a folder dialog. Only then is the custom frontend offered.
+  chooseFolder: async () => undefined,
+  openFrontend: async (root) => {
+    opened.push(basename(root));
     return true;
   },
 });
@@ -91,10 +93,10 @@ try {
   await press("Control+,");
   assert.equal(await button("Navigation entries").innerText(), "2 of 3 on");
   await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith("/api/open")),
+    page.waitForResponse((r) => r.url().endsWith("/api/openFrontend")),
     button("Open custom frontend…").click(),
   ]);
-  assert.deepEqual(opened, ["frontend"]);
+  assert.deepEqual(opened, ["orbit"]);
   await button("Appearance").click();
   await checkSizes(defaults.fontSize, defaults.chatFontSize);
   await button("Light").click();
@@ -120,16 +122,21 @@ try {
   await press("Enter");
   await label("Codex default model").waitFor();
   await press("Escape");
-  await choose(label("Project scope"), "project");
+  // The scope lists every project. This profile has one.
+  const scope = async (name: "All projects" | "orbit") => {
+    await label("Project scope").click();
+    await page.getByRole("option", { name, exact: true }).click();
+  };
+  await scope("orbit");
   await label("Codex default model").fill("--invalid");
   await label("Codex default model").press("Enter");
   await dialog.getByRole("alert").waitFor();
   await label("Codex default model").fill("demo-model");
   await label("Codex default model").press("Enter");
   await shot("providers");
-  await choose(label("Project scope"), "device");
+  await scope("All projects");
   assert.equal(await label("Codex default model").inputValue(), "");
-  await choose(label("Project scope"), "project");
+  await scope("orbit");
   assert.equal(await label("Codex default model").inputValue(), "demo-model");
   await button("Keybindings").click();
   await button("Edit shortcut for New thread").click();
@@ -178,7 +185,7 @@ try {
   assert.equal(await editor.getAttribute("wrap"), "off");
   assert.equal(await button("Navigation entries").innerText(), "3 of 3 on");
   await button("Providers").click();
-  await choose(label("Project scope"), "project");
+  await scope("orbit");
   assert.equal(await label("Codex default model").inputValue(), "demo-model");
   await button("Reset Codex").click();
   assert.equal(await label("Codex default model").inputValue(), "");

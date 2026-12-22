@@ -76,9 +76,15 @@ function describe(thread: Thread, status: string, separateWorking: boolean, now:
   return { thread, section, label, time } as const;
 }
 
+/** The threads of the projects in `scope`. Without a scope, or with an empty one, all of them. */
+export function inScope(threads: Thread[], scope?: readonly string[]) {
+  return scope?.length ? threads.filter((thread) => scope.includes(thread.project)) : threads;
+}
+
 export function projectRows(
   threads: Thread[],
-  project: string,
+  /** Project names by project id. */
+  names: Record<string, string>,
   status: Record<string, string>,
   prefs: RowPreferences,
   query: string,
@@ -94,8 +100,8 @@ export function projectRows(
       !linkedPull(t)
         ?.number.toString()
         .includes(needle.replace(/^#(?=\d)/, "")) &&
-      ![project, t.title, t.provider, t.model, row.section, row.label, t.draft].some((value) =>
-        value.toLowerCase().includes(needle),
+      ![names[t.project] ?? "", t.title, t.provider, t.model, row.section, row.label, t.draft].some(
+        (value) => value.toLowerCase().includes(needle),
       ) &&
       !t.messages.some((m) => m.text.toLowerCase().includes(needle))
     )

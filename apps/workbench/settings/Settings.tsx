@@ -8,6 +8,7 @@ import {
   type Preferences,
 } from "../../../packages/preferences";
 import type { Info, State } from "../../../packages/protocol";
+import type { ProjectActions } from "../workspace";
 import { Appearance } from "./Appearance";
 import { Advanced, Choice, FieldControl, fieldKeys, Group } from "./Controls";
 import { Keybindings } from "./Keybindings";
@@ -35,13 +36,16 @@ const restorable = (Object.keys(defaults) as (keyof Preferences)[]).filter((key)
 type Props = {
   controller: SettingsController;
   info: Info;
+  projects: ProjectActions;
   state: State;
   detected: (providers: Info["providers"]) => void;
   restore: (id: string) => void;
   remove: (id: string) => Promise<void>;
   setFolders: (folders: boolean) => void;
 };
-export function Settings({ controller, info, state, ...actions }: Props) {
+export function Settings({ controller, info, projects, state, ...actions }: Props) {
+  // The project whose overrides the scoped pages edit: the selected thread's, or a chosen one.
+  const project = projects.list.find((item) => item.id === controller.edited);
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const backdrop = useRef(false);
@@ -97,8 +101,8 @@ export function Settings({ controller, info, state, ...actions }: Props) {
     setPage(next);
     reveal({ id });
   }
-  const showScope = scoped.has(page);
-  const selected = showScope ? scope : "device";
+  const showScope = scoped.has(page) && projects.list.length > 0;
+  const selected = showScope && project ? scope : "device";
   const context: Context = {
     desktop: info.desktop,
     mac,
@@ -164,9 +168,15 @@ export function Settings({ controller, info, state, ...actions }: Props) {
                   Applying settings for{" "}
                   <Choice
                     title="Project scope"
-                    options={{ device: "All projects", project: info.name }}
-                    value={scope}
-                    select={(value) => setScope(value as Scope)}
+                    options={{
+                      device: "All projects",
+                      ...Object.fromEntries(projects.list.map((item) => [item.id, item.name])),
+                    }}
+                    value={selected === "project" && project ? project.id : "device"}
+                    select={(value) => {
+                      if (value !== "device") controller.choose(value);
+                      setScope(value === "device" ? "device" : "project");
+                    }}
                   />
                   on{" "}
                   <span>
@@ -199,9 +209,9 @@ export function Settings({ controller, info, state, ...actions }: Props) {
                   )
                 );
               })}
-              {page === "Keybindings" && <Keybindings controller={controller} scope={scope} />}
+              {page === "Keybindings" && <Keybindings controller={controller} scope={selected} />}
               <LocalPages
-                {...{ controller, info, state, page, go, ...actions }}
+                {...{ controller, info, project, projects, state, page, go, ...actions }}
                 target={target.id}
                 scope={selected}
               />

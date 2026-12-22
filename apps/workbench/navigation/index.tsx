@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Panel } from "../state";
 import type { Menu, NavigationTools } from "./commands";
-import { ProjectIcon, ProjectPicker, type Projects } from "./projects";
 import "./navigation.css";
 
 function Icon({ name, size = 20 }: { name: string; size?: number }) {
@@ -216,53 +215,24 @@ const captions = [
   ],
   ["close", "Close", "M0 0L10 10M10 0L0 10"],
 ];
-export function Titlebar({
-  windows,
-  menus,
-  projects,
-  sidebarWidth,
-}: {
-  windows: boolean;
-  menus: Menu[];
-  projects: Projects;
-  sidebarWidth: number;
-}) {
-  const { scoped } = projects;
+export function Titlebar({ windows, menus }: { windows: boolean; menus: Menu[] }) {
   return (
-    <>
-      <header className="wc-titlebar row">
-        {windows && <span className="wc-mark" role="img" aria-label="W Code" />}
-        <ApplicationMenu menus={menus} />
-        <button
-          className="wc-workspace"
-          data-tip
-          aria-label="Select Projects"
-          aria-haspopup="dialog"
-          popoverTarget="wc-projects"
-        >
-          {scoped ? (
-            <ProjectIcon name={projects.current.name} size={20} />
-          ) : (
-            <Icon name="layers" size={18} />
-          )}
-          <span className="clip">{scoped ? projects.current.name : "All Projects"}</span>
-          <Icon name="chevron-down" size={14} />
-        </button>
-        <span className="fill" />
-        {windows && (
-          <div className="wc-window-controls row">
-            {captions.map(([action, label, path]) => (
-              <button key={action} data-window-action={action} data-tip aria-label={label}>
-                <svg viewBox="0 0 10 10" aria-hidden="true">
-                  <path d={path} />
-                </svg>
-              </button>
-            ))}
-          </div>
-        )}
-      </header>
-      <ProjectPicker projects={projects} width={Math.max(240, sidebarWidth - 14)} />
-    </>
+    <header className="wc-titlebar row">
+      {windows && <span className="wc-mark" role="img" aria-label="W Code" />}
+      <ApplicationMenu menus={menus} />
+      <span className="fill" />
+      {windows && (
+        <div className="wc-window-controls row">
+          {captions.map(([action, label, path]) => (
+            <button key={action} data-window-action={action} data-tip aria-label={label}>
+              <svg viewBox="0 0 10 10" aria-hidden="true">
+                <path d={path} />
+              </svg>
+            </button>
+          ))}
+        </div>
+      )}
+    </header>
   );
 }
 
@@ -277,10 +247,13 @@ export function ActivityRail({
   panel,
   toggle,
   tools,
+  thread,
 }: {
   panel: Panel | null;
   toggle: (name: Panel) => void;
   tools: NavigationTools;
+  /** Without a selected thread there is no workspace to show files, search or changes for. */
+  thread: boolean;
 }) {
   function control([name, label, icon]: (typeof panels)[number]) {
     return (
@@ -290,6 +263,7 @@ export function ActivityRail({
         aria-label={label}
         aria-expanded={panel === name}
         className={panel === name ? "selected" : ""}
+        disabled={!thread && name !== "Settings"}
         onClick={() => toggle(name)}
       >
         <Icon name={icon} />

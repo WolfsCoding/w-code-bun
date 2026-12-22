@@ -48,12 +48,16 @@ export async function fixture() {
     "Build the activity feed",
     "Refine dark mode",
     "Organize project tags",
-  ].map((title, i) => ({
-    ...createThread("codex"),
-    title,
-    pinned: i === 0,
-    updated: Date.now() - (i === 0 ? 300000 : i * 2000),
-  }));
+  ].map((title, i) => {
+    // Builds before the project list saved threads without a project.
+    const { project: _, ...thread } = createThread("codex", { project: "" });
+    return {
+      ...thread,
+      title,
+      pinned: i === 0,
+      updated: Date.now() - (i === 0 ? 300000 : i * 2000),
+    };
+  });
   const t = threads[0];
   t.active = "src/search.ts";
   t.tabs = [t.active, "src/project.ts"];
@@ -73,7 +77,7 @@ export async function fixture() {
       text: "An empty query returns the first ten projects in their original order. You can change that with the \u0060limit\u0060 option.",
     },
   ];
-  const state: State = {
+  const state: Omit<State, "threads"> & { threads: typeof threads } = {
     threads,
     current: t.id,
     installed: [],

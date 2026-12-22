@@ -75,15 +75,21 @@ async function windowDemo(name: string, via: "palette" | "menu") {
     } else if (path.startsWith("/api/")) {
       const values: Record<string, unknown> = {
         init: {
-          root: "/demo/" + name,
-          name,
+          projects: [{ id: "/demo/" + name, root: "/demo/" + name, name }],
+          startProject: "/demo/" + name,
           windows: false,
           desktop: true,
-          state: null,
+          state: {
+            threads: [],
+            current: null,
+            installed: [],
+            theme: "midnight",
+            fontSize: 13,
+            wordWrap: false,
+          },
           providers: { codex: false, claude: false },
         },
         git: { branch: "main", changes: [] },
-        recentProjects: [],
         list: [],
         persist: true,
         windowTitle: true,

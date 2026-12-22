@@ -5,7 +5,7 @@ import { updateGroups } from "../../../packages/editor/groups";
 
 function splitThread() {
   const path = "src/shared.ts";
-  const t = { ...createThread("codex"), tabs: ["other.ts", path], active: path };
+  const t = { ...createThread("codex", { project: "/project" }), tabs: ["other.ts", path], active: path };
   return { ...t, ...updateGroups(t, { type: "split", id: "main", newId: "right" }) };
 }
 
@@ -63,7 +63,7 @@ test("folder rename migrates both groups' selections, pins and preview, deletion
 
 test("previews reuse a clean slot, preserve pinned tabs and never replace dirty buffers", () => {
   const t = {
-    ...createThread("codex"),
+    ...createThread("codex", { project: "/project" }),
     tabs: ["pinned", "preview"],
     preview: "preview",
     active: "preview",
@@ -76,7 +76,7 @@ test("previews reuse a clean slot, preserve pinned tabs and never replace dirty 
 test("renaming and removing folders reconciles every thread, respecting path boundaries", () => {
   const tabs = ["SRC/a", "src/sub/b", "src-old/b"];
   const threads = tabs.map((active) => ({
-    ...createThread("codex"),
+    ...createThread("codex", { project: "/project" }),
     tabs,
     active,
     preview: "src/sub/b",

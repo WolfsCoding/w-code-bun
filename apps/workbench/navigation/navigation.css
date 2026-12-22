@@ -29,24 +29,6 @@
 .wc-titlebar .wc-hamburger {
   width: 38px;
 }
-.wc-titlebar .wc-workspace svg {
-  flex: none;
-}
-.wc-titlebar .wc-workspace svg:last-child {
-  opacity: 0.75;
-}
-.wc-titlebar .wc-workspace {
-  flex: 0 1 auto;
-  min-width: 0;
-  margin-left: 4px;
-  padding: 0 7px;
-}
-.wc-workspace .clip {
-  max-width: 20vw;
-}
-.wc-titlebar .wc-menubar:has(.wc-headings) + .wc-workspace {
-  display: none;
-}
 .wc-titlebar .wc-window-controls {
   margin-left: 12px;
   flex: none;
@@ -94,8 +76,7 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
 .wc-headings button[aria-expanded="true"] {
   background: var(--hover);
 }
-.wc-menu,
-.wc-projects {
+.wc-menu {
   position: fixed;
   z-index: 45;
   top: 39px;
@@ -131,81 +112,6 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
 }
 .workbench .wc-menu button:is(:hover, :focus) {
   background: var(--active);
-}
-.wc-projects:popover-open {
-  inset: 48px auto auto 11px;
-  margin: 0;
-  background: var(--raised);
-  display: flex;
-  flex-direction: column;
-  max-width: calc(100vw - 22px);
-  max-height: calc(100dvh - 56px);
-}
-.wc-projects button {
-  color: var(--muted);
-  min-width: 24px;
-  min-height: 24px;
-  gap: 7px;
-  padding: 4px;
-  flex-shrink: 0;
-}
-.wc-projects .wc-choice {
-  gap: 1px;
-  border-radius: 5px;
-}
-.wc-choice:hover {
-  background: var(--hover);
-}
-.wc-choice[data-nested] {
-  margin-left: 24px;
-}
-.wc-choice[data-drop] {
-  outline: 1px solid var(--blue);
-  outline-offset: -1px;
-}
-.wc-pick[draggable="true"] {
-  cursor: grab;
-}
-.wc-projects .wc-pick {
-  justify-content: flex-start;
-  color: var(--fg);
-  padding: 7px 5px;
-}
-.wc-pick small {
-  margin-left: auto;
-  font-size: 11px;
-}
-.wc-pick svg {
-  flex: none;
-}
-.wc-pick svg:last-child {
-  color: var(--blue);
-  visibility: hidden;
-}
-.wc-projects .wc-pick[aria-pressed="true"] {
-  background: var(--active);
-}
-.wc-pick[aria-pressed="true"] svg:last-child {
-  visibility: visible;
-}
-.wc-projects :is(.wc-all, .wc-add) {
-  width: 100%;
-  justify-content: flex-start;
-  padding: 7px;
-}
-.wc-projects .wc-all {
-  color: var(--blue);
-  font-weight: 500;
-}
-.wc-projects .wc-add {
-  position: relative;
-  margin-top: 9px;
-}
-.wc-projects .wc-add::before {
-  content: "";
-  position: absolute;
-  inset: -5px 0 auto;
-  border-top: 1px solid var(--input-edge);
 }
 .wc-thread-tools {
   display: flex;
@@ -249,11 +155,6 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
   }
   .wc-titlebar .wc-window-controls button {
     width: 34px;
-  }
-}
-@media (max-width: 335px) {
-  .wc-titlebar:has(.wc-window-controls) .wc-workspace .clip {
-    display: none;
   }
 }
 /* Go to File rows, measured from W Code's quick input at 1550x824. W Code centers the box

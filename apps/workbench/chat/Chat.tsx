@@ -27,7 +27,7 @@ import {
 } from "lucide-react";
 import type { Info, Thread, Attachment, WireEvent } from "../../../packages/protocol";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
-import { call } from "../api";
+import { useWorkspace } from "../workspace";
 import { Palette, type Action, type WorkbenchDialog } from "../dialogs";
 import {
   keptSession,
@@ -88,6 +88,7 @@ const forkActions = {
 type Picker = "model" | "attach" | "permissions";
 
 export function Chat(props: ChatProps) {
+  const ws = useWorkspace();
   const { thread: t, info, patch, send, status, menu, cancel, requests, respond, editorText } = props;
   const preferences = usePreferences();
   const [picker, pick] = useState<Picker>();
@@ -118,7 +119,7 @@ export function Chat(props: ChatProps) {
     try {
       if (action !== "fork") working();
       const { thread, status } = latest.current;
-      const rows = pickerRows(thread, await call("turns", thread.id), action, !!status[thread.id]);
+      const rows = pickerRows(thread, await ws.call("turns", thread.id), action, !!status[thread.id]);
       if (!rows.length)
         throw Error(
           action === "fork"
@@ -160,13 +161,13 @@ export function Chat(props: ChatProps) {
     try {
       working();
       const { thread, info } = latest.current;
-      const target = rewindTarget(thread, index, await call("turns", thread.id));
+      const target = rewindTarget(thread, index, await ws.call("turns", thread.id));
       if (!target) throw Error("Only messages sent from this thread can be rewound.");
-      const changes = await Promise.all(target.turns.map((id) => call("turnChanges", thread.id, id)));
+      const changes = await Promise.all(target.turns.map((id) => ws.call("turnChanges", thread.id, id)));
       const files = restorablePaths(changes.flat());
       const kept: WireEvent[] = [];
       for (let after = 0; keptSession(thread) && target.kept?.status === "completed";) {
-        const page = await call("turnEvents", thread.id, target.kept.id, after);
+        const page = await ws.call("turnEvents", thread.id, target.kept.id, after);
         for (const { event } of page)
           if (event.type === "session" || event.type === "end") kept.push(event);
         if (page.length < 500) break;
@@ -180,7 +181,7 @@ export function Chat(props: ChatProps) {
           throw Error("The conversation changed. Select the message again.");
         const open = restoreFiles && files.find((path) => now.unsaved?.(path));
         if (open) throw Error("Save or discard unsaved changes in " + open + " first.");
-        const result = await call("rewindThread", thread.id, target.turn, restoreFiles, {
+        const result = await ws.call("rewindThread", thread.id, target.turn, restoreFiles, {
           turns: target.turns,
           sessionId: keptSession(now.thread),
         }).catch((error) => {
@@ -192,7 +193,7 @@ export function Chat(props: ChatProps) {
         if (restoreFiles) now.onFilesRestored?.(result.removed);
         warn("");
       };
-      const copy = rewindCopy(thread, target, edit, files.length, info.name, resumes);
+      const copy = rewindCopy(thread, target, edit, files.length, ws.name, resumes);
       show({
         title: copy.title,
         description: copy.description,
@@ -206,13 +207,13 @@ export function Chat(props: ChatProps) {
   }
   const actions = useMemo(
     () => ({
-      root: info.root,
+      root: ws.root,
       open: (path: string, line?: number) => latest.current.open(path, line),
       fork: (through?: number) => latest.current.fork(through),
       onReviewTurn: props.onReviewTurn ? (id: string) => latest.current.onReviewTurn?.(id) : undefined,
       rewind: t.settled ? undefined : (index: number, edit: boolean) => void rewind(index, edit),
     }),
-    [info.root, !!props.onReviewTurn, t.settled],
+    [ws.root, !!props.onReviewTurn, t.settled],
   );
   const reuse = useCallback((text: string, before?: number) => {
     const { thread, patch } = latest.current;
@@ -320,7 +321,7 @@ export function Chat(props: ChatProps) {
         const text =
           item.path === t.active && editorText !== undefined
             ? editorText
-            : (await call("read", item.path)).text;
+            : (await ws.call("read", item.path)).text;
         add([{ name: item.path, text }]);
       } catch (e) {
         warn(String(e));
@@ -358,8 +359,8 @@ export function Chat(props: ChatProps) {
       style={{ "--chat-size": preferences.chatFontSize + "px" } as CSSProperties}
     >
       <div className="row chat-head">
-        <span className="badge">{(info.name[0] + info.name.slice(-1)).toUpperCase()}</span>
-        <span className="clip project">{info.name}</span>
+        <span className="badge">{(ws.name[0] + ws.name.slice(-1)).toUpperCase()}</span>
+        <span className="clip project">{ws.name}</span>
         <span className="slash">/</span>
         <strong className="clip fill">{t.title}</strong>
         {pending && (
@@ -396,7 +397,7 @@ export function Chat(props: ChatProps) {
         <div className="chat-compose">
           {draft && (
             <div className="chat-intro">
-              <h1>What should we build in {info.name}?</h1>
+              <h1>What should we build in {ws.name}?</h1>
               <button
                 onClick={() => {
                   patch({ plan: !t.plan });

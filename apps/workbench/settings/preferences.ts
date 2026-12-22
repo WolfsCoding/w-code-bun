@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Info, State } from "../../../packages/protocol";
+import type { Info, PreferenceSnapshot, State } from "../../../packages/protocol";
 import {
   applyPatch,
   resolvePreferences,
@@ -10,8 +10,11 @@ import {
 import { resolveLook, type Look } from "../../../packages/themes";
 import { call } from "../api";
 
-export function withLegacyDefaults(info: Info, state: State): StoredPreferences {
-  const device = info.preferences?.device ?? {};
+export function withLegacyDefaults(
+  preferences: PreferenceSnapshot | undefined,
+  state: State,
+): PreferenceSnapshot {
+  const device = preferences?.device ?? {};
   // Until a theme is chosen here, keep the one an older build saved with the project.
   const chosen = ["mode", "lightTheme", "darkTheme"].some((key) => Object.hasOwn(device, key));
   return {
@@ -24,36 +27,57 @@ export function withLegacyDefaults(info: Info, state: State): StoredPreferences 
       wordWrap: state.wordWrap,
       ...device,
     },
-    project: info.preferences?.project ?? {},
+    projects: preferences?.projects ?? {},
+  };
+}
+
+type Write = { scope: Scope; patch: PreferencePatch; project?: string };
+function applyWrite(snapshot: PreferenceSnapshot, { scope, patch, project }: Write): PreferenceSnapshot {
+  if (scope === "device")
+    return { ...snapshot, device: applyPatch(pair(snapshot), scope, patch).device };
+  if (project === undefined) return snapshot;
+  const next = applyPatch(pair(snapshot, project), scope, patch).project;
+  return { ...snapshot, projects: { ...snapshot.projects, [project]: next } };
+}
+function pair(snapshot: PreferenceSnapshot, project?: string): StoredPreferences {
+  return {
+    device: snapshot.device,
+    project: (project !== undefined && snapshot.projects[project]) || {},
   };
 }
 
 // Serialize writes and replay pending edits on the last acknowledged snapshot.
+// `project` is the project of the selected thread. Its overrides apply while it is selected.
 export function useSettings(
   info: Info,
   state: State,
   change: (patch: Partial<State>) => void,
   report: (error: unknown) => void,
+  project?: string,
 ) {
-  const [stored, setStored] = useState(() => withLegacyDefaults(info, state));
-  const saved = useRef(stored);
-  const pending = useRef<{ scope: Scope; patch: PreferencePatch }[]>([]);
+  const [snapshot, setSnapshot] = useState(() => withLegacyDefaults(info.preferences, state));
+  const saved = useRef(snapshot);
+  const pending = useRef<Write[]>([]);
   const [failure, setFailure] = useState("");
   const [open, setOpen] = useState(false);
   const [light, setLight] = useState(() => matchMedia("(prefers-color-scheme: light)").matches);
-  const preferences = useMemo(() => resolvePreferences(stored), [stored]);
+  // The project the settings dialog edits. It starts as the selected thread's project.
+  const [chosen, choose] = useState<string>();
+  const edited = chosen ?? project;
+  const stored = useMemo(() => pair(snapshot, edited), [snapshot, edited]);
+  const preferences = useMemo(() => resolvePreferences(pair(snapshot, project)), [snapshot, project]);
   const [preview, setPreview] = useState<Look | null>(null);
   const { mode, customThemes } = preferences;
   const appearance = mode === "system" ? (light ? "light" : "dark") : mode;
   const themeId = preferences[`${appearance}Theme`];
-  const chosen = useMemo(
+  const resolved = useMemo(
     () => resolveLook(themeId, appearance, customThemes),
     [themeId, appearance, customThemes],
   );
-  const look = preview ?? chosen;
+  const look = preview ?? resolved;
   const theme = look.base;
   useEffect(() => {
-    // A second project window can change device preferences while this one is inactive.
+    // Another window on this profile can change preferences while this one is inactive.
     let active = true;
     async function refresh() {
       const before = saved.current;
@@ -61,8 +85,8 @@ export function useSettings(
       try {
         const latest = await call("preferences");
         if (!active || before !== saved.current || pending.current.length) return;
-        saved.current = withLegacyDefaults({ ...info, preferences: latest }, state);
-        setStored(saved.current);
+        saved.current = withLegacyDefaults(latest, state);
+        setSnapshot(saved.current);
       } catch (error) {
         if (active) report(error);
       }
@@ -88,30 +112,51 @@ export function useSettings(
       change({ theme, fontSize: preferences.fontSize, wordWrap: preferences.wordWrap });
   }, [theme, preferences.fontSize, preferences.wordWrap]);
   function write(scope: Scope, patch: PreferencePatch) {
+    if (scope === "project" && edited === undefined) return;
     setFailure("");
-    setStored((current) => applyPatch(current, scope, patch));
+    const item: Write = { scope, patch, project: scope === "project" ? edited : undefined };
+    setSnapshot((current) => applyWrite(current, item));
     const queue = pending.current;
-    queue.push({ scope, patch });
+    queue.push(item);
     if (queue.length === 1) void flush();
   }
   async function flush() {
     const queue = pending.current;
     while (queue.length) {
-      const { scope, patch } = queue[0];
+      const { scope, patch, project } = queue[0];
       try {
-        const result = await call("preferences", scope, patch);
-        saved.current = withLegacyDefaults({ ...info, preferences: result }, state);
+        // An undefined argument would arrive as null and name a project.
+        const result = await (project === undefined
+          ? call("preferences", scope, patch)
+          : call("preferences", scope, patch, project));
+        saved.current = withLegacyDefaults(result, state);
       } catch (error) {
         setFailure("Could not save settings. " + String(error));
         report(error);
       }
       queue.shift();
-      setStored(
-        queue.reduce((current, item) => applyPatch(current, item.scope, item.patch), saved.current),
-      );
+      setSnapshot(queue.reduce(applyWrite, saved.current));
     }
   }
-  return { stored, preferences, appearance, look, setPreview, write, open, setOpen, failure };
+  return {
+    /** What the settings dialog shows: the device values and the edited project's overrides. */
+    stored,
+    preferences,
+    /** The settings a thread of this project starts with. */
+    preferencesOf: (id?: string) => resolvePreferences(pair(snapshot, id)),
+    appearance,
+    look,
+    setPreview,
+    write,
+    open,
+    setOpen(value: boolean) {
+      choose(undefined);
+      setOpen(value);
+    },
+    failure,
+    edited,
+    choose,
+  };
 }
 export type SettingsController = ReturnType<typeof useSettings>;
 

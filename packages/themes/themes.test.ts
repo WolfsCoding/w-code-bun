@@ -153,8 +153,8 @@ test("new IDs avoid built-in and saved themes", () => {
 
 test("windows save custom themes one by one, and the host refuses anything but plain colors", () => {
   using db = new Database(":memory:");
-  const first = preferenceStore(db, "A", "A");
-  const second = preferenceStore(db, "B", "B");
+  const first = preferenceStore(db, (root) => root);
+  const second = preferenceStore(db, (root) => root);
   const night: ThemeEntry = { id: "night", name: "Night", dark: rosewood.dark! };
   first.update("device", { customThemes: { rosewood }, lightTheme: "rosewood" });
   second.update("device", { customThemes: { night } });

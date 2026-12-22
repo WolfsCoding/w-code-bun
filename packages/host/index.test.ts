@@ -11,9 +11,11 @@ import { appendReplyText, type ReplyText } from "../protocol/transcript";
 
 let project: Awaited<ReturnType<typeof fixture>>;
 let host: ReturnType<typeof startHost>;
+let root: string;
 const assets = resolve(import.meta.dir, "../../examples/frontend");
 beforeEach(async () => {
   project = await fixture();
+  root = await realpath(project.root);
   host = startHost({
     ...project,
     assets,
@@ -52,16 +54,47 @@ test("rejects foreign requests, invalid credentials, inherited methods and asset
   expect((await api("init", [], host, { authorization: "wrong" })).status).toBe(403);
   expect((await api("toString")).status).toBe(400);
   expect(() => assetPath(assets, "../../package.json")).toThrow();
-  expect((await api("read", ["../state.sqlite"])).status).toBe(400);
+  expect((await api("read", [root, "../state.sqlite"])).status).toBe(400);
+});
+test("refuses every folder that is not a listed project or one of its worktrees", async () => {
+  // Outside a repository the lookup of a foreign folder returns while Git still runs in the
+  // project, and Windows then refuses to remove the fixture.
+  expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(0);
+  expect((await api("read", [root, "src/project.ts"])).ok).toBeTrue();
+  for (const workspace of [project.profile, resolve(root, "src"), "orbit", "", null, "src/project.ts"]) {
+    const refused = await api("read", [workspace, "src/project.ts"]);
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toBe("Unknown workspace");
+  }
+  expect((await api("read", "src/project.ts")).status).toBe(400);
+  const job = { provider: "codex", access: "read-only", id: "outside", prompt: "hi" };
+  for (const workspace of [undefined, project.profile]) {
+    expect((await api("run", { ...job, workspace })).status).toBe(400);
+    expect((await api("follow", { workspace, id: "outside", turnId: "a" })).status).toBe(400);
+  }
+  expect(await (await api("turns", [root, "outside"])).json()).toEqual([]);
 });
 test("custom frontend state is isolated on the same workspace", async () => {
-  const other = startHost({ ...project, assets, stateKey: JSON.stringify([project.root, assets]) });
+  const other = startHost({ ...project, assets, frontend: assets });
   try {
     const info = (await (await api("init")).json()) as Info;
-    expect(info.state?.threads.length).toBe(5);
-    expect(((await (await api("init", [], other)).json()) as Info).state).toBeNull();
-    await api("persist", [{ ...info.state, theme: "light" }], other);
-    expect(((await (await api("init")).json()) as Info).state?.theme).toBe("midnight");
+    expect(info.state.threads.length).toBe(5);
+    expect(info.state.threads.every((thread) => thread.project === info.projects[0].id)).toBeTrue();
+    const custom = (await (await api("init", [], other)).json()) as Info;
+    expect(custom.projects).toEqual(info.projects);
+    expect(custom.state.threads).toEqual([]);
+    await api(
+      "persist",
+      [
+        { ...info.state, threads: info.state.threads.slice(0, 2), theme: "light" },
+        custom.projects.map((item) => item.id),
+      ],
+      other,
+    );
+    expect(await (await api("init", [], other)).json()).toMatchObject({
+      state: { theme: "light", threads: [{}, {}] },
+    });
+    expect(((await (await api("init")).json()) as Info).state).toEqual(info.state);
   } finally {
     other.close();
   }
@@ -70,15 +103,15 @@ test("Explorer only passes validated, existing workspace entries to desktop reve
   const revealed: string[] = [];
   const desktop = startHost({ ...project, assets, revealEntry: (path) => revealed.push(path) });
   try {
-    expect((await api("revealEntry", ["src"], desktop)).ok).toBeTrue();
-    expect((await api("revealEntry", ["../state.sqlite"], desktop)).status).toBe(400);
-    expect((await api("revealEntry", ["missing"], desktop)).status).toBe(400);
-    expect(revealed).toEqual([resolve(project.root, "src")]);
+    expect((await api("revealEntry", [root, "src"], desktop)).ok).toBeTrue();
+    expect((await api("revealEntry", [root, "../state.sqlite"], desktop)).status).toBe(400);
+    expect((await api("revealEntry", [root, "missing"], desktop)).status).toBe(400);
+    expect(revealed).toEqual([resolve(root, "src")]);
     expect(
       (
         await api(
           "changeEntry",
-          [{ kind: "delete", path: "../state.sqlite", directory: false }],
+          [root, { kind: "delete", path: "../state.sqlite", directory: false }],
           desktop,
         )
       ).status,
@@ -87,51 +120,53 @@ test("Explorer only passes validated, existing workspace entries to desktop reve
     desktop.close();
   }
 });
-test("only the bundled desktop can list and activate saved local projects", async () => {
-  const opened: unknown[] = [];
-  const openRecent = (root: string, create: boolean) => opened.push([root, create]);
+test("the start folder joins the list and is reported once, and a custom frontend keeps its own list", async () => {
+  const opened: string[] = [];
   const folder = resolve(project.profile, "atlas");
   await mkdir(folder);
-  const desktop = startHost({ ...project, assets, root: folder, openRecent, newThread: true });
-  const custom = startHost({
+  const atlas = { id: expect.any(String), root: await realpath(folder), name: "atlas" };
+  const orbit = { id: expect.any(String), root, name: "orbit" };
+  const desktop = startHost({
     ...project,
     assets,
     root: folder,
-    openRecent,
-    stateKey: JSON.stringify([folder, assets]),
+    chooseFolder: async () => undefined,
+    openFrontend: async (target) => opened.push(target) > 0,
+    openBuiltin: () => opened.push("builtin") > 0,
   });
+  const custom = startHost({ ...project, assets, root: folder, frontend: assets });
   try {
-    const root = await realpath(project.root);
-    expect((await (await api("init", [], desktop)).json()).newThread).toBeTrue();
-    expect((await (await api("init", [], desktop)).json()).newThread).toBeFalse();
-    const info = (await (await api("init")).json()) as Info;
-    info.state!.threads[0].settled = true;
-    info.state!.threads[0].createdAt = 1;
-    await api("persist", [info.state]);
-    await api("persist", [info.state], custom);
-    expect(await (await api("recentProjects", [], desktop)).json()).toEqual([
-      {
-        name: "orbit",
-        root,
-        count: 4,
-        createdAt: 1,
-        updatedAt: Math.max(...info.state!.threads.map((t) => t.updated)),
-      },
-    ]);
-    for (const target of [host, custom]) {
-      expect(await (await api("recentProjects", [], target)).json()).toEqual([]);
-      expect((await api("openRecent", [root, false], target)).status).toBe(400);
-    }
-    expect((await api("openRecent", [project.profile, false], desktop)).status).toBe(400);
-    expect((await api("openRecent", [root, true], desktop)).ok).toBeTrue();
-    expect(opened).toEqual([[root, true]]);
+    const first: Info = await (await api("init", [], desktop)).json();
+    expect(first.projects).toEqual([orbit, atlas]);
+    expect(first.startProject).toBe(first.projects[1].id);
+    expect(first.desktop).toBeTrue();
+    expect(first.state.threads).toHaveLength(5);
+    const again: Info = await (await api("init", [], desktop)).json();
+    expect(again.startProject).toBeUndefined();
+    expect(again.projects).toEqual(first.projects);
+    const plain: Info = await (await api("init")).json();
+    expect(plain).toMatchObject({ desktop: false, startProject: plain.projects[0].id });
+    expect(plain.projects).toEqual(first.projects);
+    const own: Info = await (await api("init", [], custom)).json();
+    expect(own.projects).toEqual([atlas]);
+    expect(own.state.threads).toEqual([]);
+    expect(await (await api("removeProject", [own.projects[0].id], custom)).json()).toBeTrue();
+    expect(await (await api("projects", [], custom)).json()).toEqual([]);
+    expect(await (await api("projects")).json()).toEqual(first.projects);
+
+    expect(await (await api("openFrontend", [atlas.root], desktop)).json()).toBeTrue();
+    expect(await (await api("openBuiltin", [], desktop)).json()).toBeTrue();
+    expect(opened).toEqual([atlas.root, "builtin"]);
+    expect(await (await api("openFrontend", [root])).json()).toBeFalse();
+    expect(await (await api("openBuiltin")).json()).toBeFalse();
+    expect(opened).toHaveLength(2);
   } finally {
     custom.close();
     desktop.close();
   }
 });
 test("runs separate threads, blocks duplicate turns and cancels one stream", async () => {
-  const job = { provider: "codex", access: "read-only", id: "a", prompt: "stop" };
+  const job = { workspace: root, provider: "codex", access: "read-only", id: "a", prompt: "stop" };
   const a = await api("run", job);
   expect((await api("run", job)).status).toBe(400);
   await expect((await api("run", { ...job, id: "b", prompt: "finished" })).text()).resolves.toContain(
@@ -158,7 +193,7 @@ test("provider JSONL, live text, follow and reopened journals agree on the final
     { provider: "claude", text: "Next\n\nblock", prior: { stepIndex: 0, text: "First second" } },
   ];
   for (const { provider, text, prior } of examples) {
-    const key = { id: provider, turnId: "messages" };
+    const key = { workspace: root, id: provider, turnId: "messages" };
     const stream = await (
       await api("run", { ...key, provider, access: "read-only", prompt: "hi", userText: "hi" })
     ).text();
@@ -174,7 +209,8 @@ test("provider JSONL, live text, follow and reopened journals agree on the final
   host = startHost({ ...project, assets });
   const info: Info = await (await api("init")).json();
   for (const { provider, text, prior } of examples) {
-    const thread = info.state!.threads.find((t) => t.id === provider)!;
+    const thread = info.state.threads.find((t) => t.id === provider)!;
+    expect(thread.project).toBe(info.projects[0].id);
     expect(thread.messages.at(-1)).toMatchObject({
       role: "assistant",
       text,
@@ -206,7 +242,7 @@ test("initialization suspended across shutdown stops before reading the closed d
   }
 });
 test("closing the workspace delivers the recorded interruption to a reconnected client", async () => {
-  const ids = { id: "shutdown", turnId: "active" };
+  const ids = { workspace: root, id: "shutdown", turnId: "active" };
   const original = await api("run", { ...ids, provider: "codex", access: "read-only", prompt: "stop" });
   const follower = await api("follow", ids);
   const received = Promise.all([follower.text(), original.text()]);
@@ -233,6 +269,7 @@ test("a detached browser does not stop a turn, explicit stop captures its writes
   const path = "src/search.ts";
   const original = await Bun.file(resolve(cwd, path)).text();
   const run = await api("run", {
+    workspace: root,
     id: "detach",
     turnId: "write",
     provider: "codex",
@@ -245,8 +282,8 @@ test("a detached browser does not stop a turn, explicit stop captures its writes
   await reader.cancel();
   await Bun.write(resolve(cwd, path), "Stopped change");
   const info: Info = await (await api("init")).json();
-  expect(info.activeTurns?.map((t) => t.id)).toEqual(["write"]);
-  const follow = { id: "detach", turnId: "write" };
+  expect(info.activeTurns).toMatchObject([{ id: "write", thread: "detach", workspace: root }]);
+  const follow = { workspace: root, id: "detach", turnId: "write" };
   expect((await api("follow", follow, host, { authorization: "wrong" })).status).toBe(403);
   expect((await api("follow", { ...follow, id: "wrong" })).status).toBe(400);
   const first = await api("follow", follow);
@@ -266,19 +303,20 @@ test("a detached browser does not stop a turn, explicit stop captures its writes
   expect(events[1].startedAt).toBe(info.activeTurns![0].started);
   expect(events[1].finishedAt).toBeGreaterThanOrEqual(events[1].startedAt);
   expect(await (await api("follow", follow)).text()).toBe(received);
-  const [change] = await (await api("turnChanges", ["detach", "write"])).json();
+  const [change] = await (await api("turnChanges", [root, "detach", "write"])).json();
   expect(change.before).toBe(original);
   expect(change.after).toBe("Stopped change");
-  expect((await api("restoreFile", ["detach", "write", path])).status).toBe(400);
+  expect((await api("restoreFile", [root, "detach", "write", path])).status).toBe(400);
   expect(await Bun.file(resolve(cwd, path)).text()).toBe("Stopped change");
-  expect((await api("restoreCheckpoint", ["detach", "write", path, "before"])).ok).toBeTrue();
+  expect((await api("restoreCheckpoint", [root, "detach", "write", path, "before"])).ok).toBeTrue();
   expect(await Bun.file(resolve(cwd, path)).text()).toBe(original);
-  expect((await (await api("turnChanges", ["detach", "write"])).json())[0].restored).toBeTrue();
-  expect((await api("restoreCheckpoint", ["detach", "write", path, "after"])).ok).toBeTrue();
+  expect((await (await api("turnChanges", [root, "detach", "write"])).json())[0].restored).toBeTrue();
+  expect((await api("restoreCheckpoint", [root, "detach", "write", path, "after"])).ok).toBeTrue();
   expect(await Bun.file(resolve(cwd, path)).text()).toBe("Stopped change");
 });
 test("first-turn preparation checks the actual checkout and prevents provider launch after replacement", async () => {
   const job = {
+    workspace: root,
     id: "fresh",
     turnId: "a",
     prepareWorkspace: true,
@@ -322,6 +360,7 @@ test("cancelling while reading the initial checkpoint records cancellation witho
   });
   try {
     const request = api("run", {
+      workspace: root,
       id: "preflight",
       turnId: "initial",
       provider: "codex",
@@ -359,17 +398,25 @@ test("a rewound Claude thread resumes at the kept assistant message and stays re
     emit({ type: "cursor", value: "head-" + calls.length });
   };
   host = startHost({ ...project, assets, run });
-  const job = { id: "rewind", provider: "claude", access: "read-only", prompt: "hi", userText: "hi" };
+  const job = {
+    workspace: root,
+    id: "rewind",
+    provider: "claude",
+    access: "read-only",
+    prompt: "hi",
+    userText: "hi",
+  };
   const send = async (turnId: string, session: object) => {
     const stream = await (await api("run", { ...job, ...session, turnId })).text();
     expect(stream).not.toContain("cursor");
-    expect(await (await api("follow", { id: job.id, turnId })).text()).toBe(stream);
+    expect(await (await api("follow", { workspace: root, id: job.id, turnId })).text()).toBe(stream);
     return JSON.parse(stream.trim().split("\n").at(-1)!);
   };
   expect(await send("one", {})).toMatchObject({ type: "end", messageRecorded: true });
   await send("two", { sessionId: "sess-1" });
   await send("three", { sessionId: "sess-1" });
-  const rewind = async (...args: unknown[]) => (await api("rewindThread", [job.id, ...args])).json();
+  const rewind = async (...args: unknown[]) =>
+    (await api("rewindThread", [root, job.id, ...args])).json();
   expect(await rewind("two", false, { turns: ["two", "three"], sessionId: "sess-1" })).toEqual({
     removed: [],
     resumeSessionAt: "head-1",
@@ -401,9 +448,9 @@ test("a rewound Claude thread resumes at the kept assistant message and stays re
   await host.close();
   host = startHost({ ...project, assets });
   const info: Info = await (await api("init")).json();
-  const thread = info.state!.threads.find((t) => t.id === job.id)!;
+  const thread = info.state.threads.find((t) => t.id === job.id)!;
   expect(thread.messages.flatMap((m) => (m.role === "user" ? m.turnId : []))).toEqual(["five", "six"]);
-  const turns: { id: string; status: string }[] = await (await api("turns", [job.id])).json();
+  const turns: { id: string; status: string }[] = await (await api("turns", [root, job.id])).json();
   expect(turns.filter((turn) => turn.status === "rolled_back").map((turn) => turn.id)).toEqual([
     "last",
     "four",
@@ -426,22 +473,25 @@ test("a turn runs in a permission mode or read-only, and saved threads leave the
   try {
     const modes = ["approval-required", "auto-accept-edits", "auto", "full-access", "read-only"];
     for (const access of modes) {
-      const job = { id: access, provider: "claude", prompt: "hi", access };
+      const job = { workspace: root, id: access, provider: "claude", prompt: "hi", access };
       expect(await (await api("run", job, other)).text()).toContain('"end"');
     }
     expect(seen).toEqual(modes);
     for (const access of ["workspace-write", "bypassPermissions", undefined]) {
-      const job = { id: "retired", provider: "claude", prompt: "hi", access };
+      const job = { workspace: root, id: "retired", provider: "claude", prompt: "hi", access };
       expect((await api("run", job, other)).status).toBe(400);
     }
     const info = (await (await api("init", [], other)).json()) as Info;
-    const saved = info.state!.threads;
+    const loaded = info.projects.map((item) => item.id);
+    // The turns above left threads of their own. These are the saved ones.
+    const saved = info.state.threads.filter((thread) => !modes.includes(thread.id));
     Object.assign(saved[0], { provider: "codex", access: "workspace-write" });
     Object.assign(saved[1], { provider: "claude", access: "workspace-write" });
     Object.assign(saved[2], { provider: "codex", access: "read-only" });
-    await api("persist", [info.state], other);
+    await api("persist", [info.state, loaded], other);
     const reopened = (await (await api("init", [], other)).json()) as Info;
-    expect(reopened.state!.threads.slice(0, 4).map((thread) => thread.access)).toEqual([
+    const again = saved.map((old) => reopened.state.threads.find((thread) => thread.id === old.id)!);
+    expect(again.slice(0, 4).map((thread) => thread.access)).toEqual([
       "auto-accept-edits",
       "approval-required",
       "approval-required",
@@ -449,8 +499,12 @@ test("a turn runs in a permission mode or read-only, and saved threads leave the
     ]);
     expect((await api("preferences", ["device", { defaultAccess: "auto" }], other)).ok).toBeTrue();
     expect(
-      (await api("preferences", ["project", { defaultAccess: "approval-required" }], other)).ok,
+      (await api("preferences", ["project", { defaultAccess: "approval-required" }, loaded[0]], other))
+        .ok,
     ).toBeTrue();
+    expect(
+      (await api("preferences", ["project", { defaultAccess: "auto" }, "/not-listed"], other)).status,
+    ).toBe(400);
     expect((await api("preferences", ["device", { defaultAccess: "read-only" }], other)).status).toBe(
       400,
     );

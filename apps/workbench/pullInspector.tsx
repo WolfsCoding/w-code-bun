@@ -22,7 +22,7 @@ import {
 } from "../../packages/pulls/model";
 import type { PullProps } from "./pulls";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./pullControls";
-import { call } from "./api";
+import { useWorkspace } from "./workspace";
 import { usePreferences } from "./settings/context";
 
 function Content({ text }: { text: string }) {
@@ -148,6 +148,7 @@ function Timeline({ item }: { item: PullDetail }) {
   );
 }
 function Files({ item }: { item: PullDetail }) {
+  const ws = useWorkspace();
   const [files, append] = useState<PullFile[]>([]);
   const [page, load] = useState({ number: 1 });
   const [loading, busy] = useState(true);
@@ -158,7 +159,7 @@ function Files({ item }: { item: PullDetail }) {
     let current = true;
     busy(true);
     fail("");
-    call("pullFiles", { repository: item.repository, number: item.number }, page.number)
+    ws.call("pullFiles", { repository: item.repository, number: item.number }, page.number)
       .then((rows) => {
         if (!current) return;
         append((prev) => [...prev, ...rows]);
@@ -316,6 +317,7 @@ function ThreadActions({ item, props }: { item: PullDetail; props: PullProps }) 
 
 type Props = PullProps & { target: PullRef; revision: number; back: () => void };
 export function PullInspector(props: Props) {
+  const ws = useWorkspace();
   const { target, revision, back } = props;
   const [item, show] = useState<PullDetail>();
   const [error, fail] = useState("");
@@ -347,7 +349,7 @@ export function PullInspector(props: Props) {
     let current = true;
     busy(true);
     fail("");
-    call("pull", { repository: target.repository, number: target.number })
+    ws.call("pull", { repository: target.repository, number: target.number })
       .then((data) => {
         if (current) show(data);
       })

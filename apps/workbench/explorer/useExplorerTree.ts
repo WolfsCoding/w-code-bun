@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useFileTree, useFileTreeSearch } from "@pierre/trees/react";
 import type { GitStatus, GitStatusEntry, FileTreeVisibleRow } from "@pierre/trees";
 import type { ExplorerEntry, Repo } from "../../../packages/protocol";
-import { call } from "../api";
+import { useWorkspace } from "../workspace";
 import { W_PIERRE_ICONS } from "./icons";
 import { PIERRE_TREE_UNSAFE_CSS } from "./theme";
 
@@ -36,6 +36,7 @@ export function useExplorerTree(
   open: (path: string) => void,
   repo: Repo,
 ) {
+  const ws = useWorkspace();
   const storage = "wcode.explorer." + root;
   const [expanded] = useState(() => new Set(restored(storage)));
   const [listings] = useState(() => new Map<string, ExplorerEntry[]>());
@@ -137,7 +138,7 @@ export function useExplorerTree(
     const running = loading.get(dir);
     if (running) return running;
     if (!force && listings.has(dir)) return Promise.resolve();
-    const request = call("explore", bare(dir))
+    const request = ws.call("explore", bare(dir))
       .then((entries) => {
         if (loading.get(dir) !== request || (dir && !model.getItem(dir))) return;
         const paths = entries.map(treePath);
@@ -265,7 +266,7 @@ export function useExplorerTree(
     if (!value) return;
     let live = true;
     const timer = setTimeout(() => {
-      void call("findPaths", value)
+      void ws.call("findPaths", value)
         .then(({ entries, truncated }) => {
           if (!live) return;
           const paths = new Set(entries.map(treePath));

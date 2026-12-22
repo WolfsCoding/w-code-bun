@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -40,7 +41,7 @@ import type {
   SearchResults,
 } from "../../packages/protocol/search";
 import { withBufferMatches, type SearchBuffers } from "../../packages/workspace/searchText";
-import { call } from "./api";
+import { useWorkspace } from "./workspace";
 import { ConfirmDialog } from "./dialogs";
 import {
   DirtyFileError,
@@ -111,14 +112,19 @@ function Filters({
   value,
   set,
   changed,
+  shown,
 }: {
   value: typeof defaults;
   set: (filters: typeof defaults) => void;
   changed: boolean;
+  /** Whether the search panel is on screen. */
+  shown: boolean;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [expanded, expand] = useState(false);
+  // Every thread keeps its own search panel mounted, so ids are per panel.
+  const id = useId();
   const count = [
     value.include,
     value.exclude,
@@ -136,84 +142,88 @@ function Filters({
         data-tip="Filters"
         aria-label={count ? "Filters (" + count + " active)" : "Filters"}
         aria-haspopup="dialog"
-        aria-expanded={expanded}
-        popoverTarget="search-filters"
+        aria-expanded={shown && expanded}
+        popoverTarget={id}
       >
         <Funnel />
         <span>Filters</span>
         {count > 0 && <b>{count}</b>}
       </button>
-      <div
-        ref={box}
-        id="search-filters"
-        role="dialog"
-        aria-label="File Filters"
-        popover="auto"
-        onToggle={(e) => {
-          expand(e.newState === "open");
-          if (e.newState === "open") input.current?.focus();
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" && e.target instanceof HTMLInputElement) box.current?.hidePopover();
-        }}
-      >
-        <div className="row">
-          <strong className="fill">File Filters</strong>
-          <button
-            onClick={() => {
-              set(defaults);
-              input.current?.focus();
-            }}
-          >
-            Reset
-          </button>
-        </div>
-        <div>
-          <label htmlFor="search-include">Files to include</label>
-          <div className="search-field">
-            <input
-              id="search-include"
-              ref={input}
-              placeholder="e.g. *.ts, src/**/include"
-              value={value.include}
-              onChange={(e) => change({ include: e.target.value })}
-            />
-            <Toggle
-              title="Search only in Open Editors"
-              active={value.openOnly}
-              onClick={() => change({ openOnly: !value.openOnly })}
+      {/* Chromium crashes on a layout change while a hidden panel holds this popover. */}
+      {shown && (
+        <div
+          ref={box}
+          id={id}
+          className="search-filter-menu"
+          role="dialog"
+          aria-label="File Filters"
+          popover="auto"
+          onToggle={(e) => {
+            expand(e.newState === "open");
+            if (e.newState === "open") input.current?.focus();
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && e.target instanceof HTMLInputElement) box.current?.hidePopover();
+          }}
+        >
+          <div className="row">
+            <strong className="fill">File Filters</strong>
+            <button
+              onClick={() => {
+                set(defaults);
+                input.current?.focus();
+              }}
             >
-              <Files />
-            </Toggle>
-            <Toggle
-              title="Search only in Changed Files (Source Control)"
-              disabled={!changed && !value.changedOnly}
-              active={value.changedOnly}
-              onClick={() => change({ changedOnly: !value.changedOnly })}
-            >
-              <GitBranch />
-            </Toggle>
+              Reset
+            </button>
+          </div>
+          <div>
+            <label htmlFor={id + "include"}>Files to include</label>
+            <div className="search-field">
+              <input
+                id={id + "include"}
+                ref={input}
+                placeholder="e.g. *.ts, src/**/include"
+                value={value.include}
+                onChange={(e) => change({ include: e.target.value })}
+              />
+              <Toggle
+                title="Search only in Open Editors"
+                active={value.openOnly}
+                onClick={() => change({ openOnly: !value.openOnly })}
+              >
+                <Files />
+              </Toggle>
+              <Toggle
+                title="Search only in Changed Files (Source Control)"
+                disabled={!changed && !value.changedOnly}
+                active={value.changedOnly}
+                onClick={() => change({ changedOnly: !value.changedOnly })}
+              >
+                <GitBranch />
+              </Toggle>
+            </div>
+          </div>
+          <div>
+            <label htmlFor={id + "exclude"}>Files to exclude</label>
+            <div className="search-field">
+              <input
+                id={id + "exclude"}
+                placeholder="e.g. *.ts, src/**/exclude"
+                value={value.exclude}
+                onChange={(e) => change({ exclude: e.target.value })}
+              />
+              <Toggle
+                title="Use Exclude Settings and Ignore Files"
+                active={value.useIgnore}
+                onClick={() => change({ useIgnore: !value.useIgnore })}
+              >
+                <ListFilter />
+              </Toggle>
+            </div>
           </div>
         </div>
-        <div>
-          <label htmlFor="search-exclude">Files to exclude</label>
-          <div className="search-field">
-            <input
-              id="search-exclude"
-              placeholder="e.g. *.ts, src/**/exclude"
-              value={value.exclude}
-              onChange={(e) => change({ exclude: e.target.value })}
-            />
-            <Toggle
-              title="Use Exclude Settings and Ignore Files"
-              active={value.useIgnore}
-              onClick={() => change({ useIgnore: !value.useIgnore })}
-            >
-              <ListFilter />
-            </Toggle>
-          </div>
-        </div>
-      </div>
+      )}
     </>
   );
 }
@@ -267,6 +277,7 @@ export function SearchView({
   open,
   icon: FileIcon,
 }: Props) {
+  const ws = useWorkspace();
   const input = useRef<HTMLTextAreaElement>(null);
   const replaceInput = useRef<HTMLTextAreaElement>(null);
   const container = useRef<HTMLDivElement>(null);
@@ -378,7 +389,7 @@ export function SearchView({
     }
     let active = true;
     const timer = setTimeout(() => {
-      call("searchContents", request)
+      ws.call("searchContents", request)
         .then((result) => {
           if (active) {
             setAnswer({ key, result });
@@ -453,7 +464,7 @@ export function SearchView({
     warn(null);
     notify("");
     try {
-      const changed = await replaceMatches(files, call, {
+      const changed = await replaceMatches(files, ws.call, {
         buffers: () => latest.current.buffers,
         apply: (edits) => latest.current.applySearchEdits(edits),
       });
@@ -481,7 +492,7 @@ export function SearchView({
     if (
       e.nativeEvent.isComposing ||
       targets.length ||
-      (e.target as HTMLElement).closest("#search-filters")
+      (e.target as HTMLElement).closest(".search-filter-menu")
     )
       return;
     const key = e.key.toLowerCase();
@@ -591,7 +602,7 @@ export function SearchView({
             ref={input}
             rows={1}
             placeholder="Search"
-            aria-label={"Search in " + info.name}
+            aria-label={"Search in " + ws.name}
             spellCheck={false}
             value={options.query}
             onChange={(e) => update({ query: e.target.value })}
@@ -631,7 +642,7 @@ export function SearchView({
           <Replace />
           <span>Replace</span>
         </button>
-        <Filters value={filters} set={setFilters} changed={!!repo.changes.length} />
+        <Filters value={filters} set={setFilters} changed={!!repo.changes.length} shown={visible} />
         {replacing && (
           <>
             <div className="search-field search-replacement">

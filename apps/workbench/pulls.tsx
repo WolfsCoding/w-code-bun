@@ -27,7 +27,7 @@ import {
   type PullRef,
 } from "../../packages/pulls/model";
 import type { State, Thread } from "../../packages/protocol";
-import { call } from "./api";
+import { useWorkspace } from "./workspace";
 import { Select } from "./ui/Select";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./pullControls";
 import { PullInspector } from "./pullInspector";
@@ -52,6 +52,7 @@ const sorts = [
 ] as const;
 
 export function PullRequests(props: PullProps) {
+  const ws = useWorkspace();
   const { target, choose, thread, state, change, sidebar } = props;
   useEffect(() => {
     const narrow = matchMedia("(max-width: 850px)");
@@ -92,7 +93,7 @@ export function PullRequests(props: PullProps) {
     fail("");
     const timer = setTimeout(
       () => {
-        call("pulls", filters, request.after)
+        ws.call("pulls", filters, request.after)
           .then((next) => {
             if (!current) return;
             repository.current = next.repository;

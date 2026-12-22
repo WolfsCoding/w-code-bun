@@ -3,7 +3,7 @@ import { useMemo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, History, RotateCcw, X } from "lucide-react";
 import type { TurnSummary, TurnChange, TurnEvent } from "../../packages/protocol";
 import { Modal, ConfirmDialog, type Confirmation } from "./dialogs";
-import { call } from "./api";
+import { useWorkspace } from "./workspace";
 import { usePreferences } from "./settings/context";
 import { clock, dateTime } from "./time";
 import { Select } from "./ui/Select";
@@ -149,6 +149,7 @@ export function SaveConflict({
   done,
   close,
 }: Common & { conflict: Conflict; done: (value: Disk) => void }) {
+  const ws = useWorkspace();
   const { path, local } = conflict;
   const [disk, setDisk] = useState(conflict.disk);
   const [confirm, ask] = useState<Confirmation>();
@@ -162,13 +163,13 @@ export function SaveConflict({
       destructive: true,
       confirmLabel: overwrite ? "Overwrite" : "Discard edits",
       onConfirm: async () => {
-        const current = await call("read", path);
+        const current = await ws.call("read", path);
         if (current.version !== disk.version) {
           setDisk(current);
           setNotice("The file changed again. Review the latest version before continuing.");
           return;
         }
-        done(overwrite ? { text: local, ...(await call("save", path, local, disk.version)) } : current);
+        done(overwrite ? { text: local, ...(await ws.call("save", path, local, disk.version)) } : current);
       },
     });
   }
@@ -228,6 +229,7 @@ export function TurnReview({
   dirty: (path: string) => boolean;
   refreshed: (removed: string[]) => void;
 }) {
+  const ws = useWorkspace();
   const { timeFormat } = usePreferences();
   const [turns, list] = useState<TurnSummary[]>();
   const [id, select] = useState(selected);
@@ -254,7 +256,7 @@ export function TurnReview({
   ).length;
   useEffect(() => {
     let live = true;
-    call("turns", thread)
+    ws.call("turns", thread)
       .then((rows) => {
         if (live) {
           list(rows);
@@ -274,14 +276,14 @@ export function TurnReview({
     setNotice("");
     setError("");
     async function read() {
-      const rows = await call("turnChanges", thread, id);
+      const rows = await ws.call("turnChanges", thread, id);
       if (!live) return;
       changes(rows);
       pick(rows[0]?.path ?? "");
       let cursor = 0;
       const activity: TurnEvent[] = [];
       while (live) {
-        const page = await call("turnEvents", thread, id, cursor);
+        const page = await ws.call("turnEvents", thread, id, cursor);
         for (const row of page) {
           cursor = row.sequence;
           if (row.event.type !== "text") activity.push(row);
@@ -304,7 +306,7 @@ export function TurnReview({
     setMatched(undefined);
     if (!file || file.restored || file.pendingRestore) return;
     let active = true;
-    call("previewCheckpoint", thread, id, file.path, "before")
+    ws.call("previewCheckpoint", thread, id, file.path, "before")
       .then((writes) => {
         if (active && !writes.length) setMatched(file);
       })
@@ -328,8 +330,8 @@ export function TurnReview({
       confirmLabel: "Forget attempt",
       initialFocus: "cancel",
       onConfirm: async () => {
-        await call("forgetPendingRestore", thread, id, path);
-        changes(await call("turnChanges", thread, id));
+        await ws.call("forgetPendingRestore", thread, id, path);
+        changes(await ws.call("turnChanges", thread, id));
         setError("");
         setNotice("Forgot the interrupted restore. No files changed.");
       },
@@ -345,7 +347,7 @@ export function TurnReview({
     setNotice("");
     let writes: string[];
     try {
-      writes = await call("previewCheckpoint", thread, id, all ? null : path, target);
+      writes = await ws.call("previewCheckpoint", thread, id, all ? null : path, target);
     } catch (e) {
       if (request === previewRequest.current) setError(e instanceof Error ? e.message : String(e));
       return;
@@ -410,8 +412,8 @@ export function TurnReview({
           (f) => (pending.has(f.path) || f.pendingRestore || undo) && dirty(f.path),
         );
         if (conflict) throw Error("Save or discard unsaved changes in " + conflict.path + " first.");
-        await call("restoreCheckpoint", thread, id, all ? null : path, target, writes, attempts);
-        const rows = await call("turnChanges", thread, id);
+        await ws.call("restoreCheckpoint", thread, id, all ? null : path, target, writes, attempts);
+        const rows = await ws.call("turnChanges", thread, id);
         changes(rows);
         const result = writes.length
           ? (undo ? "Undid restore for " : "Restored ") + subject

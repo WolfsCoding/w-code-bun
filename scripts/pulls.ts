@@ -158,7 +158,7 @@ try {
   }
   let failed = false;
   await page.route("**/api/pulls", async (route) => {
-    const [filters, after] = route.request().postDataJSON() as [PullFilters, string | null];
+    const [, filters, after] = route.request().postDataJSON() as [string, PullFilters, string | null];
     if (after && !failed) {
       failed = true;
       return route.fulfill({ status: 400, body: "Failed to load more." });
@@ -182,7 +182,7 @@ try {
   });
   let detailFailure = false;
   await page.route("**/api/pull", async (route) => {
-    const [{ number, repository: requestedRepo }] = route.request().postDataJSON();
+    const [, { number, repository: requestedRepo }] = route.request().postDataJSON();
     assert.equal(requestedRepo, repository);
     if (detailFailure)
       return route.fulfill({

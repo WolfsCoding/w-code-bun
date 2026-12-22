@@ -7,7 +7,7 @@ import {
   type IssueRef,
 } from "../../../packages/issues/types";
 import type { State } from "../../../packages/protocol";
-import { call } from "../api";
+import { useWorkspace } from "../workspace";
 import { usePreferences } from "../settings/context";
 import { age } from "../state";
 import { dateTime } from "../time";
@@ -30,6 +30,7 @@ function append(page: IssuePage, more: IssuePage) {
   return { ...more, rows: [...page.rows, ...more.rows.filter((r) => !seen.has(r.number))] };
 }
 export function IssuesPage({ state, change, select, issue, selectIssue, close }: Props) {
+  const ws = useWorkspace();
   const { timeFormat } = usePreferences();
   const prefs = state.issuePreferences ?? { filters: defaultFilters, views: [] };
   const save = (patch: Partial<IssuePreferences>) =>
@@ -41,7 +42,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
   const frame = useRef<HTMLDivElement>(null);
   const filters = { ...prefs.filters, q: query };
   const list = useRead(JSON.stringify(filters), async () => ({
-    ...(await call("issueList", filters)),
+    ...(await ws.call("issueList", filters)),
     pages: 1,
   }));
   const { data, busy, error } = list;
@@ -50,7 +51,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
     if (!data?.next) return;
     const cursor = data.next;
     void list.run(
-      async () => ({ ...append(data, await call("issueList", filters, cursor)), pages: data.pages + 1 }),
+      async () => ({ ...append(data, await ws.call("issueList", filters, cursor)), pages: data.pages + 1 }),
       "more",
     );
   }
@@ -62,11 +63,11 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
   }
   function refresh() {
     void list.run(async () => {
-      let fresh = await call("issueList", filters);
+      let fresh = await ws.call("issueList", filters);
       // Replay loaded pages on refresh without letting old continuations overwrite them.
       let pages = 1;
       for (; pages < (data?.pages ?? 1) && fresh.next; pages++)
-        fresh = append(fresh, await call("issueList", filters, fresh.next));
+        fresh = append(fresh, await ws.call("issueList", filters, fresh.next));
       return { ...fresh, pages };
     });
   }

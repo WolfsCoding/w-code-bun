@@ -1,15 +1,27 @@
 import { test, expect, beforeEach, afterEach } from "bun:test";
-import { rename, rm, symlink } from "node:fs/promises";
+import { mkdir, realpath, rename, rm, symlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fixture } from "../../scripts/fixture";
 import { startHost } from "./index";
 
 let project: Awaited<ReturnType<typeof fixture>>;
 let host: ReturnType<typeof startHost>;
+let root: string;
 const assets = resolve(import.meta.dir, "../../examples/frontend");
+const windows = process.platform === "win32";
+function api(method: string, args: unknown[] = [], target = host) {
+  return fetch(target.origin + "/api/" + method, {
+    method: "POST",
+    headers: { origin: target.origin, authorization: "Bearer " + new URL(target.url).hash.slice(1) },
+    body: JSON.stringify(args),
+  });
+}
 beforeEach(async () => {
   project = await fixture();
+  root = await realpath(project.root);
   host = startHost({ ...project, assets, terminal: true });
+  // A shell only starts in a folder the host has open.
+  expect((await api("init")).ok).toBeTrue();
 });
 afterEach(async () => {
   host.close();
@@ -36,8 +48,9 @@ function connect(target = host, origin = target.origin) {
   const open = (extra: object = {}) =>
     send({
       type: "open",
-      profile: "PowerShell",
+      profile: windows ? "PowerShell" : "Shell",
       token: new URL(target.url).hash.slice(1),
+      cwd: root,
       cols: 120,
       rows: 20,
       ...extra,
@@ -61,14 +74,21 @@ test("rejects foreign origins and hosts without built-in terminal access", async
     other.close();
   }
 });
-test("rejects foreign capabilities, invalid sizes, disallowed profiles and unauthenticated input", async () => {
+test("rejects foreign capabilities, invalid sizes, disallowed profiles, unknown folders and unauthenticated input", async () => {
   const other = startHost({ ...project, assets, terminal: true });
+  const unlisted = resolve(project.profile, "atlas");
+  await mkdir(unlisted);
   try {
     for (const invalid of [
       { token: new URL(other.url).hash.slice(1) },
       { cols: -1 },
       { rows: 1.5 },
       { profile: "fake.exe" },
+      { cwd: undefined },
+      { cwd: ".." },
+      { cwd: resolve(root, "src") },
+      { cwd: project.profile },
+      { cwd: await realpath(unlisted) },
       { type: "input", data: "" },
     ]) {
       const client = connect();
@@ -77,19 +97,23 @@ test("rejects foreign capabilities, invalid sizes, disallowed profiles and unaut
       expect(await client.closed).toBe(1008);
       expect(client.output()).toBe("");
     }
+    // The other host has not opened the project yet.
+    const early = connect(other);
+    expect(await early.opened).toBeTrue();
+    early.open();
+    expect(await early.closed).toBe(1008);
   } finally {
     other.close();
   }
 });
 
-const windows = process.platform === "win32";
 test("refuses a project root replaced by a link after startup", async () => {
   const moved = project.root + "-moved";
   await rename(project.root, moved);
   await symlink(moved, project.root, windows ? "junction" : "dir");
   const client = connect();
   expect(await client.opened).toBeTrue();
-  client.open({ profile: windows ? "PowerShell" : "Shell" });
+  client.open();
   expect(await client.closed).toBe(1008);
   expect(client.output()).toBe("");
 });
@@ -112,7 +136,7 @@ test.if(windows)(
     for (let i = 0; i < 2; i++) {
       const client = connect();
       expect(await client.opened).toBeTrue();
-      client.open({ cwd: ".." });
+      client.open();
       await until(() => client.output().includes("orbit>"));
       client.send({ type: "resize", cols: 110, rows: 18 });
       client.send({
@@ -142,6 +166,39 @@ test.if(windows)(
     await until(() => !running(b.pid));
     await Bun.sleep(350);
     expect(running(nested)).toBeFalse();
+  },
+  20000,
+);
+test.if(windows)(
+  "removing a project ends its shells and leaves the shells of other projects running",
+  async () => {
+    const folder = resolve(project.profile, "atlas");
+    await mkdir(folder);
+    const added = await (await api("addProject", [folder])).json();
+    const shell = async (cwd: string, prompt: string) => {
+      const client = connect();
+      expect(await client.opened).toBeTrue();
+      client.open({ cwd });
+      await until(() => client.output().includes(prompt));
+      client.send({ type: "input", data: 'Write-Output ("shell={0};end" -f $PID)\r' });
+      const pattern = /shell=(\d+);end/;
+      await until(() => pattern.test(client.output()));
+      return { client, pid: Number(pattern.exec(client.output())![1]) };
+    };
+    const kept = await shell(root, "orbit>");
+    const removed = await shell(added.project.root, "atlas>");
+    expect(await (await api("removeProject", [added.project.id])).json()).toBeTrue();
+    expect(await removed.client.closed).toBe(1001);
+    await until(() => !running(removed.pid));
+    expect(running(kept.pid)).toBeTrue();
+    expect(kept.client.ws.readyState).toBe(WebSocket.OPEN);
+    const late = connect();
+    expect(await late.opened).toBeTrue();
+    late.open({ cwd: added.project.root });
+    expect(await late.closed).toBe(1008);
+    host.close();
+    expect(await kept.client.closed).toBe(1001);
+    await until(() => !running(kept.pid));
   },
   20000,
 );

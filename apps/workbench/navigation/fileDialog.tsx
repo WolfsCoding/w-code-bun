@@ -1,10 +1,11 @@
-import { call } from "../api";
+import type { Workspace } from "../workspace";
 import type { Dialog, Pick, Picked } from "../dialogs";
 import { FileIcon } from "../explorer/FileIcon";
 import { filePicks, splitRange } from "./quickOpen";
 
 type Open = (path: string, line?: number, column?: number) => void;
 type Options = {
+  ws: Workspace;
   value?: string;
   recent: string[];
   open: Open;
@@ -14,9 +15,9 @@ type Options = {
 
 // W Code's Go to File, scoped to the current thread's checkout. The listing is read
 // once per opening, like W Code's per-picker file query cache.
-export function fileDialog({ value, recent, open, openToSide, commands }: Options): Dialog {
+export function fileDialog({ ws, value, recent, open, openToSide, commands }: Options): Dialog {
   let files: { paths: string[]; truncated: boolean; error?: string } | undefined;
-  const loading = call("files").then(
+  const loading = ws.call("files").then(
     (result) => (files = result),
     (error: Error) => (files = { paths: [], truncated: false, error: error.message }),
   );

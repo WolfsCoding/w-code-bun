@@ -2,19 +2,26 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { createThread, initial } from "../../state";
 import { Sidebar } from "../Sidebar";
-import type { Info, State } from "../../../../packages/protocol";
+import type { Info, Project, State } from "../../../../packages/protocol";
 import type { SidebarPreferences } from "../model";
 
+const list: Project[] = ["orbit", "comet"].map((name) => ({ id: "/" + name, root: "/" + name, name }));
 const info: Info = {
-  name: "orbit",
-  root: "/orbit",
-  state: null,
+  projects: list,
+  state: {
+    threads: [],
+    current: null,
+    installed: [],
+    theme: "midnight",
+    fontSize: 13,
+    wordWrap: false,
+  },
   desktop: true,
   windows: true,
   providers: { codex: true, claude: false },
 };
 const threads = ["Pinned", "Newest", "Latest", "Busy", "Past"].map((title, i) => ({
-  ...createThread("codex"),
+  ...createThread("codex", { project: title === "Latest" ? "/comet" : "/orbit" }),
   title,
   id: title,
   createdAt: title === "Newest" ? 5 : i,
@@ -34,6 +41,8 @@ function Harness() {
   });
   return (
     <div className="workbench" data-theme="midnight">
+      <button onClick={() => update((s) => ({ ...s, projectScope: ["/comet"] }))}>Only comet</button>
+      <button onClick={() => update((s) => ({ ...s, projectScope: undefined }))}>All projects</button>
       <button
         onClick={() =>
           configure({
@@ -54,10 +63,20 @@ function Harness() {
         {...{ info, state, preferences, update }}
         status={{ Busy: "Working" }}
         select={(current) => update((s) => ({ ...s, current }))}
-        onProjects={(options) => {
-          document.body.dataset.picker = JSON.stringify(options);
+        projects={{
+          list,
+          scope: state.projectScope,
+          setScope: (projectScope) => update((s) => ({ ...s, projectScope })),
+          add: () => {
+            document.body.dataset.added = "yes";
+          },
+          remove: (id) => {
+            document.body.dataset.removed = id;
+          },
+          newThread: (project) => {
+            document.body.dataset.started = project ?? "";
+          },
         }}
-        create={() => {}}
         fork={() => {}}
         openPullRequests={() => {}}
         openIssues={() => {}}

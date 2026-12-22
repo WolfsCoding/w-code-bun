@@ -3,7 +3,7 @@ import {
   Archive,
   ArchiveRestore,
   ChevronRight,
-  FolderInput,
+  FolderPlus,
   PanelTop,
   RefreshCw,
   Search,
@@ -11,16 +11,17 @@ import {
 } from "lucide-react";
 import { version } from "../../../package.json";
 import { resolvePreferences } from "../../../packages/preferences";
-import type { Info, SourceControlStatus, State, Thread } from "../../../packages/protocol";
+import type { Info, Project, SourceControlStatus, State, Thread } from "../../../packages/protocol";
 import codeOss from "../../../licenses/code-oss.txt" with { type: "text" };
 import codicons from "../../../licenses/codicons.txt" with { type: "text" };
 import inter from "../../../licenses/inter.txt" with { type: "text" };
 import t3code from "../../../licenses/t3code.txt" with { type: "text" };
 import xterm from "../../../licenses/xterm.txt" with { type: "text" };
 import xtermFit from "../../../licenses/xterm-fit.txt" with { type: "text" };
-import { call } from "../api";
+import { call, callIn } from "../api";
 import { ConfirmDialog } from "../dialogs";
 import { dateTime } from "../time";
+import type { ProjectActions } from "../workspace";
 import { Advanced, FieldControl, Group, ModelInput, Row, Switch, type ControlProps } from "./Controls";
 import { applies, background, folderRows, healthCheck, type Page } from "./catalog";
 
@@ -124,13 +125,15 @@ function Licenses() {
 
 type ArchiveProps = {
   state: State;
+  projects: Project[];
   format: Parameters<typeof dateTime>[1];
   ask: boolean;
   restore: (id: string) => void;
   remove: (id: string) => Promise<void>;
   report: (error: unknown) => void;
 };
-function ArchivedThreads({ state, format, ask, restore, remove, report }: ArchiveProps) {
+function ArchivedThreads({ state, projects, format, ask, restore, remove, report }: ArchiveProps) {
+  const names = new Map(projects.map((project) => [project.id, project.name]));
   const [query, search] = useState("");
   const [deleting, confirm] = useState<Thread>();
   const archived = state.threads
@@ -166,6 +169,7 @@ function ArchivedThreads({ state, format, ask, restore, remove, report }: Archiv
                   id={t.id}
                   title={t.title}
                   description={
+                    (names.has(t.project) ? names.get(t.project) + " · " : "") +
                     "Archived " +
                     dateTime(t.archivedAt!, format) +
                     (t.createdAt ? " · Created " + dateTime(t.createdAt, format) : "")
@@ -212,6 +216,9 @@ function ArchivedThreads({ state, format, ask, restore, remove, report }: Archiv
 type Props = ControlProps & {
   page: Page;
   info: Info;
+  /** The project whose overrides the scoped pages edit. */
+  project?: Project;
+  projects: ProjectActions;
   state: State;
   /** The setting a search result asked for. */
   target?: string;
@@ -222,7 +229,20 @@ type Props = ControlProps & {
   go: (page: Page) => void;
 };
 export function LocalPages(props: Props) {
-  const { controller, scope, page, info, state, target, restore, remove, detected, go } = props;
+  const {
+    controller,
+    scope,
+    page,
+    info,
+    project,
+    projects,
+    state,
+    target,
+    restore,
+    remove,
+    detected,
+    go,
+  } = props;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const { stored, write } = controller;
@@ -238,9 +258,9 @@ export function LocalPages(props: Props) {
       setBusy(false);
     }
   }
-  function launch(target: "workspace" | "frontend") {
+  function openFrontend(root: string) {
     setMessage("");
-    call("open", target).catch((error) => setMessage(String(error)));
+    callIn(root, "openFrontend").catch((error) => setMessage(String(error)));
   }
   const refresh = (
     <button data-tip aria-label="Refresh provider status" disabled={busy} onClick={check}>
@@ -284,14 +304,18 @@ export function LocalPages(props: Props) {
   const folders = !!state.threadbar?.folders;
   return (
     <>
-      {page === "General" && info.desktop && (
+      {page === "General" && info.desktop && project && (
         <Group title="Desktop">
           <Row
             id="frontend"
             title="Custom frontend"
-            description="Choose a trusted folder containing a built index.html. It will have access to this project and your agents."
+            description={
+              "Choose a trusted folder containing a built index.html. It will have access to " +
+              project.name +
+              " and your agents."
+            }
           >
-            <button className="pref-action" onClick={() => launch("frontend")}>
+            <button className="pref-action" onClick={() => openFrontend(project.root)}>
               <PanelTop />
               Open custom frontend…
             </button>
@@ -318,14 +342,27 @@ export function LocalPages(props: Props) {
         </Group>
       )}
       {page === "Projects" && (
-        <Group title="Current project" hideTitle>
-          <Row id="project" title={info.name} description={info.root}>
-            {info.desktop && (
-              <button className="pref-action" onClick={() => launch("workspace")}>
-                <FolderInput />
-                Open project in new window
+        <Group title="Projects" hideTitle>
+          {projects.list.map((item) => (
+            <Row key={item.id} id={"project-" + item.id} title={item.name} description={item.root}>
+              <button
+                data-tip="Remove from the list"
+                aria-label={"Remove " + item.name}
+                onClick={() => projects.remove(item.id)}
+              >
+                <Trash2 />
               </button>
-            )}
+            </Row>
+          ))}
+          <Row
+            id="project"
+            title="Add a project"
+            description="Its folder joins the list. Every thread works in the folder of its project."
+          >
+            <button className="pref-action" onClick={projects.add}>
+              <FolderPlus />
+              Add Project…
+            </button>
           </Row>
           <Row
             id="project-settings"
@@ -403,6 +440,7 @@ export function LocalPages(props: Props) {
       {page === "Archive" && (
         <ArchivedThreads
           {...{ state, restore, remove }}
+          projects={projects.list}
           format={prefs.timeFormat}
           ask={prefs.confirmDelete}
           report={(error) => setMessage(error instanceof Error ? error.message : String(error))}

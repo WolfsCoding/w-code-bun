@@ -4,41 +4,49 @@ import { join, resolve } from "node:path";
 import { worktreeFixture } from "../../scripts/worktreeFixture";
 import { watchFrontend } from "../../apps/desktop/frontendReload";
 import { startHost } from "./index";
-import { startWebWorkbench } from "./webWorkbench";
 import { resolveWorktree, worktrees } from "../workspace/worktrees";
-import type { Info, WorktreeCatalog } from "../protocol";
+import type { Info, Thread, WorktreeCatalog } from "../protocol";
 
 const assets = resolve(import.meta.dir, "../../examples/frontend");
 let project: Awaited<ReturnType<typeof worktreeFixture>>;
+let root: string;
 beforeEach(async () => {
   project = await worktreeFixture();
+  root = await realpath(project.root);
 });
 afterEach(async () => {
   await rm(project.profile, { recursive: true, force: true, maxRetries: 3 });
 });
 
-function api(url: string, method: string, body: unknown = [], token = new URL(url).hash.slice(1)) {
-  const { origin } = new URL(url);
-  return fetch(origin + "/api/" + method, {
+type Host = ReturnType<typeof startHost>;
+function api(host: Host, method: string, body: unknown = []) {
+  return fetch(host.origin + "/api/" + method, {
     method: "POST",
-    headers: { origin, authorization: "Bearer " + token },
+    headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
     body: JSON.stringify(body),
   });
 }
+async function call<T>(host: Host, method: string, body: unknown = []) {
+  const response = await api(host, method, body);
+  if (!response.ok) throw Error(await response.text());
+  return (await response.json()) as T;
+}
 
-test("isolates web checkout capabilities, saved state, file contents and provider cwd", async () => {
-  const { root, database } = project;
-  const web = startWebWorkbench({
-    root,
-    database,
-    assets,
-    run: async ({ cwd }, emit) => {
-      emit({ type: "text", value: cwd });
-    },
-  });
+test("a checkout is another workspace of the same host with its own files, Git state, provider cwd and threads", async () => {
+  const { database, git, profile } = project;
+  const start = () =>
+    startHost({
+      root,
+      database,
+      assets,
+      run: async ({ cwd }, emit) => {
+        emit({ type: "text", value: cwd });
+      },
+    });
+  let host = start();
   try {
     await Bun.write(join(root, "README.md"), "root only");
-    const catalog = (await (await api(web.url, "worktrees")).json()) as WorktreeCatalog;
+    const catalog = await call<WorktreeCatalog>(host, "worktrees", [root]);
     expect(catalog.trees.map((item) => item.branch).sort()).toEqual([
       "feature/activity-feed",
       "fix/search-index",
@@ -50,42 +58,90 @@ test("isolates web checkout capabilities, saved state, file contents and provide
       branch: "w/tags",
       ...catalog.bases.find((b) => b.ref === "release")!,
     };
-    const created = await api(web.url, "openWorktree", [request]);
-    if (!created.ok) throw Error(await created.text());
-    const { url } = (await created.json()) as { url: string };
-    expect(new URL(url).origin).not.toBe(new URL(web.url).origin);
-    expect((await api(url, "init", [], new URL(web.url).hash.slice(1))).status).toBe(403);
-    const child = (await (await api(url, "init")).json()) as Info;
-    expect(child.root).toBe(await realpath(child.root));
-    expect(child.state).toBeNull();
-    expect(await (await api(url, "read", ["README.md"])).text()).toContain("# Orbit");
-    expect(await (await api(url, "git")).json()).toMatchObject({ branch: "w/tags" });
-    expect(project.git("rev-parse", "w/tags")).toBe(project.git("rev-parse", "release"));
-    expect(project.git("rev-parse", "w/tags")).not.toBe(project.git("rev-parse", "main"));
-    const original = (await (await api(web.url, "init")).json()) as Info;
-    await api(url, "persist", [{ ...original.state, theme: "light" }]);
-    expect(await (await api(web.url, "init")).json()).toMatchObject({ state: { theme: "midnight" } });
-    expect(await (await api(url, "init")).json()).toMatchObject({ state: { theme: "light" } });
-    for (const [target, cwd] of [
-      [url, child.root],
-      [web.url, original.root],
+    const opened = await call<{ root: string }>(host, "openWorktree", [root, request]);
+    expect(opened).toEqual({ root: await realpath(opened.root) });
+    expect(opened.root).not.toBe(root);
+    const text = async (workspace: string) =>
+      (await call<{ text: string }>(host, "read", [workspace, "README.md"])).text;
+    expect(await text(opened.root)).toContain("# Orbit");
+    expect(await text(root)).toBe("root only");
+    expect(await call(host, "git", [opened.root])).toMatchObject({ branch: "w/tags" });
+    expect(await call(host, "git", [root])).toMatchObject({ branch: "main" });
+    expect(git("rev-parse", "w/tags")).toBe(git("rev-parse", "release"));
+    expect(git("rev-parse", "w/tags")).not.toBe(git("rev-parse", "main"));
+
+    const info = await call<Info>(host, "init");
+    const loaded = info.projects.map((item) => item.id);
+    const thread: Thread = {
+      ...info.state.threads[1],
+      id: "in-checkout",
+      worktree: opened.root,
+      messages: [],
+    };
+    const recovery = {
+      [root]: { "README.md": { text: "project draft", saved: "", version: "0" } },
+      [opened.root]: { "README.md": { text: "checkout draft", saved: "", version: "0" } },
+    };
+    await call(host, "persist", [
+      { ...info.state, threads: [thread, ...info.state.threads], recovery },
+      loaded,
+    ]);
+    for (const [id, workspace] of [
+      [thread.id, opened.root],
+      ["in-project", root],
     ]) {
-      const response = await api(target, "run", {
+      const response = await api(host, "run", {
+        workspace,
         provider: "codex",
-        id: "a",
+        id,
+        turnId: "cwd",
         prompt: "fixture",
+        userText: "fixture",
         access: "read-only",
       });
-      expect(await response.text()).toContain(JSON.stringify(cwd));
+      expect(await response.text()).toContain(JSON.stringify(workspace));
     }
-    const reopen = await api(url, "openWorktree", [{ kind: "open", path: original.root }]);
-    expect(await reopen.json()).toEqual({ url: web.url });
-    expect(project.git("branch", "--show-current")).toBe("main");
+    const turns = (workspace: string, id: string) => call<unknown[]>(host, "turns", [workspace, id]);
+    expect(await turns(opened.root, thread.id)).toHaveLength(1);
+    expect(await turns(root, thread.id)).toHaveLength(0);
+    expect(await turns(opened.root, "in-project")).toHaveLength(0);
+
+    expect(await call(host, "openWorktree", [opened.root, { kind: "open", path: root }])).toEqual({
+      root,
+    });
+    expect(git("branch", "--show-current")).toBe("main");
     expect(await Bun.file(join(root, "README.md")).text()).toBe("root only");
+
+    // A later session finds the checkout through the thread that names it.
+    await host.close();
+    host = start();
+    expect(await call(host, "git", [opened.root])).toMatchObject({ branch: "w/tags" });
+    const reopened = await call<Info>(host, "init");
+    const saved = (id: string) => reopened.state.threads.find((item) => item.id === id)!;
+    expect(reopened.state.recovery).toEqual(recovery);
+    expect(saved(thread.id)).toMatchObject({
+      project: thread.project,
+      worktree: opened.root,
+      messages: [{ role: "user", text: "fixture" }, { text: opened.root }],
+    });
+    expect(saved("in-project").worktree).toBeUndefined();
+    expect(saved("in-project").messages[1].text).toBe(root);
+
+    const elsewhere = join(profile, "elsewhere");
+    await mkdir(elsewhere);
+    git("-C", elsewhere, "init", "-b", "main");
+    for (const workspace of [profile, elsewhere, join(root, "src"), opened.root + "-missing"]) {
+      const refused = await api(host, "read", [workspace, "README.md"]);
+      expect(refused.status).toBe(400);
+      expect(await refused.text()).toBe("Unknown workspace");
+    }
+    expect(await call(host, "removeProject", [thread.project])).toBeTrue();
+    for (const workspace of [opened.root, root])
+      expect((await api(host, "read", [workspace, "README.md"])).status).toBe(400);
   } finally {
-    web.close();
+    await host.close();
   }
-}, 20000);
+}, 30000);
 
 test("reports per-checkout clean, modified, locked and missing states without dirtying the root", async () => {
   const { root, git, profile } = project;
@@ -111,19 +167,20 @@ test("reports per-checkout clean, modified, locked and missing states without di
 }, 20000);
 
 test("requires explicit reviewed context, links only its origin and never clones source state", async () => {
-  const { root, database, git } = project;
-  const web = startWebWorkbench({ root, database, assets });
+  const { database, git } = project;
+  const host = startHost({ root, database, assets });
   try {
-    const source = ((await (await api(web.url, "init")).json()) as Info).state!;
+    const { state: source, projects } = await call<Info>(host, "init");
+    const loaded = projects.map((item) => item.id);
     const thread = source.threads[0];
     thread.sessionId = "sensitiveSession";
     thread.access = "auto-accept-edits";
     thread.draft = "private draft";
     thread.messages.push({ role: "assistant", text: "private response" });
-    source.recovery = { "notes.md": { text: "sensitive changes", saved: "", version: "0" } };
-    await api(web.url, "persist", [source]);
-    const read = async () =>
-      (await (await api(web.url, "worktrees", [thread.id])).json()) as WorktreeCatalog;
+    source.recovery = { [root]: { "notes.md": { text: "sensitive changes", saved: "", version: "0" } } };
+    await call(host, "persist", [source, loaded]);
+    const read = (id = thread.id, workspace = root) =>
+      call<WorktreeCatalog>(host, "worktrees", [workspace, id]);
     const { bases, context } = await read();
     expect(context).toEqual({ thread: thread.id, text: "What happens when the query is empty?" });
     const request = { kind: "create", branch: "w/context", ...bases[0] };
@@ -131,23 +188,27 @@ test("requires explicit reviewed context, links only its origin and never clones
       { ...context, text: "forged" },
       { ...context, thread: source.threads[1].id },
     ]) {
-      expect((await api(web.url, "openWorktree", [{ ...request, context: bad }])).status).toBe(400);
+      expect((await api(host, "openWorktree", [root, { ...request, context: bad }])).status).toBe(400);
     }
     expect(git("branch", "--list", "w/context")).toBe("");
-    const created = await api(web.url, "openWorktree", [{ ...request, context }]);
-    const { url } = (await created.json()) as { url: string };
-    const child = (await (await api(url, "init")).json()) as Info;
-    expect(child.state).toBeNull();
-    expect(child.worktreeDraft).toBe(context!.text);
-    expect(JSON.stringify(child)).not.toMatch(
-      /sensitiveSession|auto-accept-edits|sensitive changes|private response|private draft/,
+    const opened = await call<{ root: string; draft?: string }>(host, "openWorktree", [
+      root,
+      { ...request, context },
+    ]);
+    expect(opened).toEqual({ root: await realpath(opened.root), draft: context!.text });
+    expect(await call(host, "git", [opened.root])).toMatchObject({ branch: "w/context" });
+    expect((await read()).trees.find((item) => item.path === opened.root)?.link).toBe(
+      "From this thread",
     );
-    expect((await read()).trees.find((item) => item.path === child.root)?.link).toBe("From this thread");
-    const other = (await (
-      await api(web.url, "worktrees", [source.threads[1].id])
-    ).json()) as WorktreeCatalog;
-    expect(other.trees.find((item) => item.path === child.root)?.link).toBeUndefined();
-    expect(((await (await api(web.url, "init")).json()) as Info).state).toEqual(source);
+    const other = await read(source.threads[1].id);
+    expect(other.trees.find((item) => item.path === opened.root)?.link).toBeUndefined();
+    const inside = await read(thread.id, opened.root);
+    expect(inside.trees.find((item) => item.path === root)?.link).toBe("Source checkout");
+    expect(inside.trees.find((item) => item.path === opened.root)?.current).toBeTrue();
+    // The checkout starts without threads or unsaved text. Only the reviewed request went with it.
+    const after = await call<Info>(host, "init");
+    expect(after.state).toEqual(source);
+    expect(after.activeTurns).toEqual([]);
     for (const text of [
       "my password is private",
       "sensitiveSession",
@@ -158,15 +219,15 @@ test("requires explicit reviewed context, links only its origin and never clones
       "session id is redacted",
     ]) {
       thread.messages.push({ role: "user", text });
-      await api(web.url, "persist", [source]);
+      await call(host, "persist", [source, loaded]);
       expect((await read()).context).toBeUndefined();
     }
     expect(
-      (await api(web.url, "openWorktree", [{ ...request, branch: "w/stale", context }])).status,
+      (await api(host, "openWorktree", [root, { ...request, branch: "w/stale", context }])).status,
     ).toBe(400);
     expect(git("branch", "--list", "w/stale")).toBe("");
   } finally {
-    web.close();
+    await host.close();
   }
 }, 30000);
 
@@ -196,15 +257,21 @@ test("rejects foreign paths, subfolders, stale commits, invalid branches and lin
   expect(git("branch", "--list", "w/test")).toBe("");
 }, 20000);
 
-test("custom frontend cannot enumerate or open worktrees", async () => {
-  const custom = startHost({ ...project, assets, stateKey: "custom", openWorktree: () => ({}) });
+test("custom frontend cannot enumerate, open or work in worktrees", async () => {
+  const custom = startHost({ ...project, assets, frontend: "custom" });
   try {
-    expect((await api(custom.url, "worktrees")).status).toBe(400);
-    expect((await api(custom.url, "openWorktree", [{ kind: "open", path: project.root }])).status).toBe(
-      400,
+    expect((await call<Info>(custom, "init")).worktrees).toBeFalse();
+    expect((await call<{ text: string }>(custom, "read", [root, "README.md"])).text).toContain(
+      "# Orbit",
     );
+    expect((await api(custom, "worktrees", [root])).status).toBe(400);
+    expect((await api(custom, "openWorktree", [root, { kind: "open", path: root }])).status).toBe(400);
+    const checkout = await realpath(join(project.profile, "Activity feed"));
+    const refused = await api(custom, "read", [checkout, "README.md"]);
+    expect(refused.status).toBe(400);
+    expect(await refused.text()).toBe("Unknown workspace");
   } finally {
-    custom.close();
+    await custom.close();
   }
 });
 

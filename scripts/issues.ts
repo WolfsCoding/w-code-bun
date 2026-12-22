@@ -112,7 +112,7 @@ try {
     await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
   };
   await page.route("**/api/issue*", async (route) => {
-    const [a, b] = route.request().postDataJSON();
+    const [, a, b] = route.request().postDataJSON();
     const method = route.request().url().split("/").at(-1);
     if (mode === "auth")
       return route.fulfill({ status: 400, body: "Sign in to GitHub with gh auth login, then retry." });
@@ -279,7 +279,7 @@ try {
   mode = "delayMore";
   await button("Refresh issues").click();
   const started = page.waitForRequest(
-    (r) => r.url().endsWith("/issueList") && r.postDataJSON()[1] === "next",
+    (r) => r.url().endsWith("/issueList") && r.postDataJSON()[2] === "next",
   );
   await button("Load more").click();
   await started;

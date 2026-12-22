@@ -50,7 +50,7 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   const requests: Record<string, unknown>[] = [];
   page.on("request", (request) => {
-    if (request.url().endsWith("/api/gitAction")) requests.push(request.postDataJSON()[0]);
+    if (request.url().endsWith("/api/gitAction")) requests.push(request.postDataJSON()[1]);
   });
   const capture = async (name: string, held = false) => {
     if (!process.argv[2]) return;

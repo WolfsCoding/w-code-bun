@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleCheck, CircleDot, CircleSlash, RotateCw } from "lucide-react";
 import type { IssueLabel, IssueRow, IssueOptions } from "../../../packages/issues/types";
-import { call } from "../api";
+import { useWorkspace } from "../workspace";
 
 // Keep successful data on retry and let only the current request publish a result.
 export function useRead<T>(key: string, read: () => Promise<T>) {
@@ -166,8 +166,9 @@ export function Candidates({
   selected: string[];
   onPick: (value: string, options: IssueOptions) => void;
 }) {
+  const ws = useWorkspace();
   const [q, setQ] = useState("");
-  const { data, error, refresh } = useRead(repository, () => call("issueOptions", repository));
+  const { data, error, refresh } = useRead(repository, () => ws.call("issueOptions", repository));
   const labels = kind === "labels";
   const names = data ? (labels ? data.labels.map((l) => l.name) : data.assignees) : [];
   const options = Array.from(new Set([...selected, ...names])).filter((n) =>

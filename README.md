@@ -2,7 +2,7 @@
 
 W Midnight is the default theme. **Settings → Appearance** has the theme library, with separate choices for light and dark. Themes you create or import (W Code, T3 Code or VS Code theme JSON) are saved on this device.
 
-A local coding workbench built with Bun, Electrobun, React and a custom code editor. Each project opens in its own window. Each conversation keeps its open tabs, draft and provider session.
+A local coding workbench built with Bun, Electrobun, React and a custom code editor. One window holds all your projects. Each thread belongs to a project and is a workspace of its own, with its files, search, changes, tabs, terminals, draft and provider session.
 
 ![W Code Bun in the native Windows WebView2 window](docs/desktop.png)
 
@@ -15,18 +15,26 @@ bun install --frozen-lockfile
 bun run start
 ```
 
-Pass a folder to edit another project, for example `bun run start "C:\code\orbit"`. You can also choose a folder from the project name in the title bar. Launching the compiled app directly opens a folder picker. `bun run build` puts a Windows development build in `build/dev-win-x64/WCodeBun-dev`. Keep its `bin` and `Resources` directories together.
+The app opens with the projects you added before. Pass a folder to add it and start there, for example `bun run start "C:\code\orbit"`. `bun run build` puts a Windows development build in `build/dev-win-x64/WCodeBun-dev`. Keep its `bin` and `Resources` directories together.
 
-For browser development, `bun run web` starts the same workbench with a loopback-only host and separate storage. Open the private URL printed in your terminal. Anyone who obtains that URL can run commands as your user. Use one browser tab per project. This mode is for local use.
+For browser development, `bun run web` starts the same workbench with a loopback-only host and separate storage. It takes the same optional folder. Open the private URL printed in your terminal. Anyone who obtains that URL can run commands as your user. Use one browser tab at a time. This mode is for local use.
 
-Press **Ctrl+J** to open the [integrated terminal](docs/terminal.md). Each thread keeps its own shell tabs while the window is open. The agent's permission mode does not restrict your terminal commands.
+## Projects and threads
+
+A project is a folder. Add one with **File → Add Project…** (**Ctrl+O**) and take one off the list with **File → Remove Project…**. Removing a project leaves its files on disk and keeps its threads, which return when you add the folder again. The browser entry point has no folder dialog, so it asks for the full path.
+
+Every thread belongs to one project and works in that project's folder. The sidebar lists the threads of all projects and each row names its project. Selecting a thread switches the whole workbench to it: Explorer, Search, Source Control, Pull Requests, Issues, the status bar, the terminal and the agent. Each thread keeps its own editor groups and tabs, terminals, search query and results, and open diff. Terminals keep running while you work in another thread. Agents in different projects can run at the same time, and a restore or rewind only waits for turns in its own project.
+
+**Ctrl+N** starts a thread in the project of the selected thread. **File → New Thread in…** picks the project. With no thread selected, Explorer, Search, Source Control and the terminal are out of reach until you select or start one. **Manage Worktrees** in the status bar opens a Git worktree of the project as the workspace of a thread of that project.
+
+Press **Ctrl+J** to open the [integrated terminal](docs/terminal.md). It starts in the folder of the selected thread. The agent's permission mode does not restrict your terminal commands.
 
 ## Work with agents
 
 Install and sign in to the Codex or Claude Code CLI, then launch the app with the executable on PATH. The editor works without either provider. Settings reports executable discovery only. Your provider determines which models and reasoning levels you can use. Sending prompts uses your provider account and may incur costs.
 
 - Pick a provider, model and reasoning level in the composer. Enter sends and Shift+Enter inserts a newline. The paperclip includes the active editor contents, including unsaved edits.
-- **Permissions** in the composer (**Ctrl+Shift+A**) sets how much a thread may do without asking. New threads start in **Full access**. Change that under **Settings → Threads → Permissions**, per device or per project. Use trusted projects and review diffs, since provider CLIs control enforcement and all threads share the working tree.
+- **Permissions** in the composer (**Ctrl+Shift+A**) sets how much a thread may do without asking. New threads start in **Full access**. Change that under **Settings → Threads → Permissions**, per device or per project. Use trusted projects and review diffs, since provider CLIs control enforcement and the threads of a project share its working tree.
 
   | Mode | Claude | Codex |
   | --- | --- | --- |
@@ -57,7 +65,7 @@ If a restore was interrupted, select a marked file in **Turn history**. Choose *
 
 History, checkpoints, settings, extensions and unsaved recovery buffers are stored in SQLite under `~/.w-code-bun`. These files contain plaintext project data. If a save conflicts, compare the editor text with the current disk version before choosing which to keep. Search Commands for **Open unsaved file** to find buffers across threads. Recovery is debounced, so save important edits before quitting. Files must be UTF-8 text up to 1 MiB.
 
-Editor Find remembers Match case, Match whole word, Use Regular Expression and Preserve Case for the project. Each split keeps its own options until you switch files. When you return from Issues or Pull Requests, both splits keep their queries. The active split reloads the project options and clears Find in Selection. The other split keeps its scope if the file is unchanged. Find and Replace text clears on reload.
+Editor Find remembers Match case, Match whole word, Use Regular Expression and Preserve Case across projects. Each split keeps its own options until you switch files. When you return from Issues or Pull Requests, both splits keep their queries. The active split reloads the saved options and clears Find in Selection. The other split keeps its scope if the file is unchanged. Find and Replace text clears on reload.
 
 In Source Control, open a working file to compare its changes. Full-file previews start at the first change. Use **Auto**, **Stacked** or **Split** to choose the layout. **Wrap split lines** affects the current comparison. If the file is also open in the editor, its wrap choice can survive switching previews while that buffer remains open.
 
@@ -71,7 +79,7 @@ In a single-file Git preview, use **Ctrl+Left/Right** to move by word or **Page 
 
 Git previews are read-only. **Ctrl+S** is blocked while a preview is open. Close the preview to return to the source selection and save any edits. For a single text file, the footer shows indentation from the staged version or the working file being compared. Working files also show their encoding and line endings.
 
-Search includes unsaved text from open files across threads when the file is readable, within the project and under the 1 MiB limit. Unsaved matches are computed in the workbench. Use the arrow keys to select a result and Enter to reveal the match. Filters accept comma-separated globs, such as `src/**/*.{ts,tsx}, docs`. By default Search honors `.gitignore` and `.ignore` and skips common dependency and build folders. Results are limited to 500 matching lines, 100 per file and 10,000 occurrences. Narrow a truncated search before replacing all.
+Search covers the folder of the selected thread. It includes unsaved text from files open in any thread of that folder when the file is readable and under the 1 MiB limit. Unsaved matches are computed in the workbench. Use the arrow keys to select a result and Enter to reveal the match. Filters accept comma-separated globs, such as `src/**/*.{ts,tsx}, docs`. By default Search honors `.gitignore` and `.ignore` and skips common dependency and build folders. Results are limited to 500 matching lines, 100 per file and 10,000 occurrences. Narrow a truncated search before replacing all.
 
 Replace previews edits and supports regular expression captures such as `$1`. Click a highlight or use the arrow keys to select a match, then choose **Replace occurrence**. On lines with multiple matches, the counter cycles through them. File and project actions ask for confirmation.
 
@@ -106,7 +114,7 @@ Right-click a tab to pin it or use More Editor Actions to join split groups. Eac
 
 Choose **View → Extensions** from the application menu or press **Ctrl+Shift+X** to install, run and uninstall the four bundled extensions. To add your own agent command, use **Import JSON** and choose [the example manifest](examples/explain.json). Imported commands put a prompt into the composer. Inspect it before sending. The store is local, with no executable third-party plugins or remote marketplace.
 
-Under **Settings**, choose **Open custom frontend** and select [examples/frontend](examples/frontend). The desktop host checks the built folder, asks for trust and opens it in a separate window. Custom frontends have workspace and agent access. Their saved UI state is separate. Only grant access to trusted builds.
+Under **Settings**, choose **Open custom frontend** and select [examples/frontend](examples/frontend). The desktop host checks the built folder, asks for trust and opens it in a separate window on the project of the selected thread. Custom frontends have workspace and agent access. Each keeps its own project list, threads and settings. Only grant access to trusted builds.
 
 [Architecture and protocol](docs/architecture.md) · [Screenshot comparison](docs/verification.md) · [Sources and notices](NOTICE.md)
 

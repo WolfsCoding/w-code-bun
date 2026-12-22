@@ -69,9 +69,10 @@ page.on("pageerror", (e) => {
   if (e.message !== "Canceled") errors.push(e.message);
 });
 page.setDefaultTimeout(4000);
-const tree = page.locator(".explorer");
+// Each visited thread keeps its own Explorer. Only the selected thread's one is shown.
+const tree = page.locator(".explorer:visible");
 const row = (path: string) => tree.locator('[data-item-path="' + path + '"]').first();
-const title = (name: string) => tip(page, name);
+const title = (name: string) => tip(page, name).filter({ visible: true });
 const menu = (name: string) => page.getByRole("menuitem", { name, exact: true });
 const search = tree.getByRole("searchbox");
 const groups = page.getByRole("region", { name: "Editor group" });
@@ -191,7 +192,11 @@ try {
   await input("src/utils/token.ts").fill(source);
   await page.keyboard.press("Control+s");
   await page.locator(".tab.active .dot").waitFor({ state: "detached" });
-  assert.equal(await Bun.file(join(project.root, "src/utils/token.ts")).text(), source);
+  // A new file takes the platform's line ending.
+  assert.equal(
+    await Bun.file(join(project.root, "src/utils/token.ts")).text(),
+    process.platform === "win32" ? source.replaceAll("\n", "\r\n") : source,
+  );
   await title("Split Editor Right").click();
   await input("src/utils/token.ts").nth(1).waitFor();
   await page.keyboard.press("Control+n");
@@ -229,7 +234,7 @@ try {
   await page.getByRole("button", { name: "Improve project search", exact: true }).click();
   await input("src/utils/tokenize.ts").nth(1).waitFor();
   assert.equal(await title("src/utils/tokenize.ts").count(), 2);
-  await title("Explorer").click();
+  // The thread comes back with the panel it had: its own Explorer, which followed the rename.
   await row("src/utils/tokenize.ts").focus();
   await page.keyboard.press("Delete");
   await page.getByRole("button", { name: "Delete", exact: true }).click();

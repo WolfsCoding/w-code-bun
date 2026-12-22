@@ -1,5 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
-import { buffers, editDirtyBuffers } from "./bufferEdits";
+import { buffersOf, editDirtyBuffers } from "./bufferEdits";
+
+const buffers = buffersOf();
 import { caret, TextBuffer } from "./model";
 
 afterEach(() => {

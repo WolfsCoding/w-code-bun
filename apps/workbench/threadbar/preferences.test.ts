@@ -43,20 +43,29 @@ test("sidebar responds to device preferences, local overrides and modal shortcut
     expect(await button("Issues").count()).toBe(0);
     expect(await active()).toEqual(["Newest", "Busy", "Latest"]);
     expect(await page.locator(".tb-group").count()).toBe(0);
-    await menu("Select Projects…");
-    expect(await page.locator("body").getAttribute("data-picker")).toBe(
-      JSON.stringify({ projectOrder: "created_at", projectGrouping: false }),
-    );
+    await menu("Add Project…");
+    expect(await page.locator("body").getAttribute("data-added")).toBe("yes");
+    await menu("Project Folders");
+    const folders = page.locator(".tb-group .tb-toggle");
+    expect(await folders.locator(".clip").allTextContents()).toEqual(["orbit", "comet"]);
+    expect(await folders.locator(".tb-total").allTextContents()).toEqual(["2", "1"]);
+    await page.getByLabel("Project options").nth(1).click();
+    await page.getByText("New Thread in comet", { exact: true }).click();
+    expect(await page.locator("body").getAttribute("data-started")).toBe("/comet");
+    await page.getByLabel("Project options").nth(1).click();
+    await page.getByText("Remove comet", { exact: true }).click();
+    expect(await page.locator("body").getAttribute("data-removed")).toBe("/comet");
+    await menu("Project Folders");
+    await button("Only comet").click();
+    expect(await active()).toEqual(["Latest"]);
+    expect(await row("Pinned").count()).toBe(0);
+    await button("All projects").click();
     await menu("Sort by Last Activity");
     expect(await active()).toEqual(["Latest", "Newest", "Busy"]);
     await button("Change settings").click();
     expect(await page.locator(".tb-nav, .tb-group").count()).toBe(0);
     expect(await row("Busy").getAttribute("data-section")).toBe("Working");
     expect(await active()).toEqual(["Latest", "Newest"]);
-    await menu("Select Projects…");
-    expect(await page.locator("body").getAttribute("data-picker")).toBe(
-      JSON.stringify({ projectOrder: "manual", projectGrouping: true }),
-    );
     await menu("Use Project Order");
     expect(await active()).toEqual(["Newest", "Latest"]);
     await button("Pinned").click({ button: "right" });

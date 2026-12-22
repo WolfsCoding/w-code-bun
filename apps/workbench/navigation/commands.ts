@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { Panel } from "../state";
-import type { Thread } from "../../../packages/protocol";
-import type { Projects } from "./projects";
+import type { Project, Thread } from "../../../packages/protocol";
+import type { ProjectActions } from "../workspace";
 
 export type Action = [label: string, run: () => void, hint?: string];
 export type NavigationTools = {
@@ -35,10 +35,14 @@ export function projectUsage(threads: Thread[], select: (id: string) => void): A
   });
 }
 
-export function useThreadHistory(threads: Thread[], current: string, select: (id: string) => void) {
-  const [history, setHistory] = useState({ ids: [current], at: 0 });
+export function useThreadHistory(
+  threads: Thread[],
+  current: string | null,
+  select: (id: string) => void,
+) {
+  const [history, setHistory] = useState({ ids: current === null ? [] : [current], at: 0 });
   const { ids, at } = history;
-  if (ids[at] !== current) {
+  if (current !== null && ids[at] !== current) {
     const next = [...ids.slice(0, at + 1), current].slice(-100);
     setHistory({ ids: next, at: next.length - 1 });
   }
@@ -55,37 +59,46 @@ export function useThreadHistory(threads: Thread[], current: string, select: (id
 }
 
 type Options = {
-  projects: Projects;
+  projects: ProjectActions;
+  /** Asks which project, then runs with it. */
+  pick: (title: string, run: (project: Project) => void) => void;
   tools: NavigationTools;
-  create: () => void;
-  threadMenu: () => void;
+  /** What needs a selected thread. Absent while none is selected. */
+  thread?: {
+    menu: () => void;
+    newFile: () => void;
+    goToFile: () => void;
+    goToLine?: () => void;
+    editor?: { save: () => void; close: () => void; run: (command: string) => void };
+  };
   switchThread: () => void;
   view: (panel: Panel) => void;
   toggleLeft: () => void;
   toggleRight: () => void;
   history: ReturnType<typeof useThreadHistory>;
-  newFile: () => void;
-  goToLine?: () => void;
-  editor?: { save: () => void; close: () => void; run: (command: string) => void };
   commands: () => void;
-  goToFile: () => void;
   shortcuts: () => void;
 };
 export function navigationMenus(o: Options): Menu[] {
-  const { projects, tools, editor, history, view } = o;
-  const file: Action[] = [
-    ["New File…", o.newFile],
-    ["Select Projects…", projects.chooseProject, "Ctrl+O"],
-  ];
-  if (projects.add) file.push(["Add Project…", projects.add]);
+  const { projects, tools, thread, history, view } = o;
+  const editor = thread?.editor;
+  const some = projects.list.length > 0;
+  const threads: Action[] = [["New Thread", () => projects.newThread(), "Ctrl+N"]];
+  if (some)
+    threads.push([
+      "New Thread in…",
+      () => o.pick("New thread in project", (p) => projects.newThread(p.id)),
+    ]);
+  const file: Action[] = [];
+  if (thread) file.push(["New File…", thread.newFile]);
+  file.push(["Add Project…", projects.add, "Ctrl+O"]);
+  if (some)
+    file.push(["Remove Project…", () => o.pick("Remove project", (p) => projects.remove(p.id))]);
   const menus: Menu[] = [
     {
       label: "File",
       groups: [
-        [
-          ["New Thread", o.create, "Ctrl+N"],
-          ["New Thread in…", projects.newThreadIn],
-        ],
+        threads,
         file,
         ...(editor
           ? [
@@ -119,22 +132,23 @@ export function navigationMenus(o: Options): Menu[] {
       { label: "Selection", groups: [[action("Select All", "editor.action.selectAll", "Ctrl+A")]] },
     );
   }
-  const panels: Action[] = [
-    ["Conversation", () => view("Threads")],
-    ["Thread Files", () => view("Explorer"), "Ctrl+Shift+E"],
-    ["Search in Files", () => view("Search"), "Ctrl+Shift+F"],
-    ["Git Changes", () => view("Source Control"), "Ctrl+Shift+G"],
-    ["Extensions", () => view("Extensions"), "Ctrl+Shift+X"],
-  ];
+  const panels: Action[] = thread
+    ? [
+        ["Conversation", () => view("Threads")],
+        ["Thread Files", () => view("Explorer"), "Ctrl+Shift+E"],
+        ["Search in Files", () => view("Search"), "Ctrl+Shift+F"],
+        ["Git Changes", () => view("Source Control"), "Ctrl+Shift+G"],
+      ]
+    : [];
+  panels.push(["Extensions", () => view("Extensions"), "Ctrl+Shift+X"]);
   if (tools.connect) panels.push(["W Connect", tools.connect]);
   if (tools.usage) panels.push(["Provider Usage", tools.usage.run, "Ctrl+U"]);
+  const find: Action[] = [["Command Palette…", o.commands, "Ctrl+Shift+P"]];
+  if (thread) find.push(["Go to File…", thread.goToFile, "Ctrl+P"]);
   menus.push({
     label: "View",
     groups: [
-      [
-        ["Command Palette…", o.commands, "Ctrl+Shift+P"],
-        ["Go to File…", o.goToFile, "Ctrl+P"],
-      ],
+      find,
       [
         ["Toggle Thread Sidebar", o.toggleLeft, "Ctrl+B"],
         ["Toggle Side Panel", o.toggleRight, "Ctrl+Alt+B"],
@@ -145,8 +159,9 @@ export function navigationMenus(o: Options): Menu[] {
   const go: Action[] = [];
   if (history.back) go.push(["Back", history.back, "Ctrl+["]);
   if (history.forward) go.push(["Forward", history.forward, "Ctrl+]"]);
-  go.push(["Switch Thread…", o.switchThread], ["Thread Actions…", o.threadMenu]);
-  const goToLine = o.goToLine ?? (editor && (() => editor.run("editor.action.gotoLine")));
+  go.push(["Switch Thread…", o.switchThread]);
+  if (thread) go.push(["Thread Actions…", thread.menu]);
+  const goToLine = thread?.goToLine ?? (editor && (() => editor.run("editor.action.gotoLine")));
   if (goToLine) go.push(["Go to Line…", goToLine, "Ctrl+G"]);
   menus.push({ label: "Go", groups: [go] });
   if (tools.terminal)

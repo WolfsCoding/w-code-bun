@@ -1,10 +1,17 @@
 import type { Info, Thread, State, Provider } from "../../packages/protocol";
-import { defaults, freshThreadDefaults, resolvePreferences } from "../../packages/preferences";
+import { defaults } from "../../packages/preferences";
 
-export function createThread(provider: Provider, parent?: Thread): Thread {
+/** `home` is the project the thread belongs to, with the worktree it works in if it has one. */
+export function createThread(
+  provider: Provider,
+  home: Pick<Thread, "project" | "worktree">,
+  parent?: Thread,
+): Thread {
   const now = Date.now();
   return {
     id: crypto.randomUUID(),
+    project: home.project,
+    ...(home.worktree ? { worktree: home.worktree } : {}),
     title: parent ? "Fork · " + parent.title : "New thread",
     parent: parent?.id,
     provider,
@@ -22,25 +29,12 @@ export function createThread(provider: Provider, parent?: Thread): Thread {
   };
 }
 export function initial(info: Info): State {
-  if (info.state) {
-    // Older builds stored "dark" even when the user had never chosen a theme.
-    const { installed, theme } = info.state;
-    return {
-      ...info.state,
-      installed: installed.filter((id) => id !== "midnight"),
-      theme: theme === "dark" && !installed.includes("dark-2026") ? "midnight" : theme,
-    };
-  }
-  const thread = createThread(info.providers.codex ? "codex" : "claude");
-  if (info.preferences)
-    Object.assign(thread, freshThreadDefaults(thread, resolvePreferences(info.preferences)));
+  // Older builds stored "dark" even when the user had never chosen a theme.
+  const { installed, theme } = info.state;
   return {
-    threads: [thread],
-    current: thread.id,
-    installed: [],
-    theme: "midnight",
-    fontSize: 13,
-    wordWrap: false,
+    ...info.state,
+    installed: installed.filter((id) => id !== "midnight"),
+    theme: theme === "dark" && !installed.includes("dark-2026") ? "midnight" : theme,
   };
 }
 

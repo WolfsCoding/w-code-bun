@@ -67,16 +67,11 @@ async function projectWithHistory() {
 /** Changes a setting on every page, sees what it does, reloads and finds it still set. */
 export async function everyPage(browser: Browser, shots?: string) {
   const project = await projectWithHistory();
-  const opened: string[] = [];
   let finish = () => {};
   const host = startHost({
     ...project,
     assets: resolve("dist"),
     terminal: true,
-    openWorktree: (path) => {
-      opened.push(path);
-      return {};
-    },
     run: async (_, emit) => {
       emit({
         type: "tool",
@@ -316,13 +311,15 @@ export async function everyPage(browser: Browser, shots?: string) {
     const branch = page.getByLabel("New branch", { exact: true });
     assert.equal(await branch.inputValue(), "team/");
     await branch.fill("team/tags");
-    await Promise.all([
+    const [created] = await Promise.all([
       page.waitForResponse((r) => r.url().endsWith("/api/openWorktree") && r.ok()),
       page.getByRole("button", { name: "Create and Open" }).click(),
     ]);
-    assert(opened[0].startsWith(join(folder, "orbit")), opened[0]);
+    // The new worktree opens as the workspace of a thread in this window.
+    const { root } = (await created.json()) as { root: string };
+    assert(root.startsWith(join(folder, "orbit")), root);
     assert.equal(project.git("rev-parse", "team/tags"), project.ahead);
-    await title("Close worktrees").click();
+    await page.locator("footer").getByText("team/tags").waitFor();
 
     await settings("Labs");
     await flip("Boring sidebar");

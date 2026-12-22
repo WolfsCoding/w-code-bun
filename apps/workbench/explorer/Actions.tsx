@@ -16,7 +16,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { call } from "../api";
+import { useWorkspace, type Workspace } from "../workspace";
 import type { Info } from "../../../packages/protocol";
 import { bare, parent } from "./useExplorerTree";
 import { mention, type PathChange } from "./tabs";
@@ -41,8 +41,8 @@ type Props = {
   error: (e: unknown) => void;
 };
 type Item = [LucideIcon, string, () => void, string?];
-async function download(path: string) {
-  const { text } = await call("read", path);
+async function download(ws: Workspace, path: string) {
+  const { text } = await ws.call("read", path);
   const link = document.createElement("a");
   link.href = URL.createObjectURL(new Blob([text], { type: "text/plain;charset=utf-8" }));
   link.download = path.split("/").at(-1)!;
@@ -50,6 +50,7 @@ async function download(path: string) {
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 export function Actions({ action, show, info, actions, refresh, error }: Props) {
+  const ws = useWorkspace();
   const box = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const { kind, path } = action;
@@ -76,7 +77,7 @@ export function Actions({ action, show, info, actions, refresh, error }: Props) 
       const buffer = actions.buffer(name);
       if (buffer !== undefined) setText(buffer);
       else
-        void call("read", name)
+        void ws.call("read", name)
           .then((file) => setText(file.text))
           .catch((e) => setFailure(e.message));
     }
@@ -88,13 +89,13 @@ export function Actions({ action, show, info, actions, refresh, error }: Props) 
     items.push([ExternalLink, "Open in new tab", () => actions.open(name)]);
     if (/\.(md|mdx|markdown|mdown|mkd)$/i.test(name))
       items.push([FileText, "Open preview", () => show({ kind: "Open preview", path })]);
-    if (!info.desktop) items.push([Download, "Download", () => void download(name).catch(error)]);
+    if (!info.desktop) items.push([Download, "Download", () => void download(ws, name).catch(error)]);
   }
   if (info.desktop && name)
     items.push([
       FolderSearch,
       info.windows ? "Reveal in File Explorer" : "Reveal in folder",
-      () => void call("revealEntry", name).catch(error),
+      () => void ws.call("revealEntry", name).catch(error),
     ]);
   if (items.length) items.push(null);
   items.push(
@@ -104,8 +105,8 @@ export function Actions({ action, show, info, actions, refresh, error }: Props) 
   if (name) {
     const copy = (value: string) => void navigator.clipboard.writeText(value).catch(error);
     const absolute =
-      info.root.replace(/[\\/]$/, "") +
-      (info.root.includes("\\") ? "\\" + name.replaceAll("/", "\\") : "/" + name);
+      ws.root.replace(/[\\/]$/, "") +
+      (ws.root.includes("\\") ? "\\" + name.replaceAll("/", "\\") : "/" + name);
     items.push(
       null,
       [Copy, "Copy path", () => copy(absolute)],
@@ -125,10 +126,10 @@ export function Actions({ action, show, info, actions, refresh, error }: Props) 
     try {
       const value = input.current?.value ?? "";
       if (kind === "New file") {
-        await call("save", value, "", null);
+        await ws.call("save", value, "", null);
         actions.open(value);
       } else if (kind === "New folder") {
-        await call("changeEntry", { kind: "mkdir", path: value });
+        await ws.call("changeEntry", { kind: "mkdir", path: value });
       } else if (kind === "Rename") {
         if (name !== value)
           await actions.mutate({ kind: "rename", path: name, to: value, directory: folder });
@@ -239,7 +240,7 @@ export function Actions({ action, show, info, actions, refresh, error }: Props) 
             </p>
           ) : (
             <label>
-              Path relative to {info.name}
+              Path relative to {ws.name}
               <input
                 ref={input}
                 aria-label="Workspace path"

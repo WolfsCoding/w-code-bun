@@ -16,7 +16,7 @@ const turn = (id: string, status: TurnSummary["status"] = "completed") =>
   ({ id, status }) as TurnSummary;
 function conversation(provider: Thread["provider"] = "claude"): Thread {
   return {
-    ...createThread(provider),
+    ...createThread(provider, { project: "/project" }),
     title: "Search",
     sessionId: "session",
     draft: "Unsent",

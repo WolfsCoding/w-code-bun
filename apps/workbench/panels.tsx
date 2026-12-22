@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw, Search, FlaskConical, Braces, ScanEye, Eraser } from "lucide-react";
 import { available, parseExtension, type Extension } from "../../packages/extensions";
-import type { Info, State, Repo } from "../../packages/protocol";
-import { call } from "./api";
+import type { Info, State, Repo, Thread } from "../../packages/protocol";
 import { SearchView } from "./search";
 import type { ApplySearchEdits } from "./searchReplace";
 import type { SearchBuffers } from "../../packages/workspace/searchText";
@@ -15,12 +14,17 @@ import type { ExplorerActions } from "./explorer/Actions";
 import { FileIcon } from "./explorer/FileIcon";
 export { FileIcon };
 
-type Props = {
+type GlobalProps = {
   panel: Panel;
-  searchRequest: { replace: boolean };
-  info: Info;
   state: State;
   change: (patch: Partial<State>) => void;
+  activate: (ext: Extension) => void;
+  error: (e: unknown) => void;
+};
+type Props = GlobalProps & {
+  thread: Thread;
+  searchRequest: { replace: boolean };
+  info: Info;
   open: (path: string, line?: number, column?: number, length?: number) => void;
   explorer: ExplorerActions;
   repo: Repo;
@@ -32,10 +36,8 @@ type Props = {
   review: Review | null;
   setReview: (review: Review | null) => void;
   revision: number;
-  activate: (ext: Extension) => void;
-  error: (e: unknown) => void;
 };
-function Store({ state, change, activate, error }: Props) {
+function Store({ state, change, activate, error }: GlobalProps) {
   async function importManifest(file: File) {
     try {
       if (file.size > 16384) throw Error("Manifest exceeds 16 KiB");
@@ -138,6 +140,7 @@ function Store({ state, change, activate, error }: Props) {
     </>
   );
 }
+/** The panels of one thread. Each works in that thread's workspace. */
 export function Panels(props: Props) {
   const { panel, info, refresh, state } = props;
   if (panel === "Explorer")
@@ -146,7 +149,7 @@ export function Panels(props: Props) {
         info={info}
         theme={state.theme}
         repo={props.repo}
-        active={state.threads.find((t) => t.id === state.current)?.active ?? ""}
+        active={props.thread.active}
         visible={props.visible}
         revision={props.revision}
         refresh={refresh}
@@ -156,6 +159,11 @@ export function Panels(props: Props) {
     );
   if (panel === "Search") return <SearchView {...props} icon={FileIcon} />;
   if (panel === "Source Control") return <Changes {...props} FileIcon={FileIcon} />;
+  return <GlobalPanel {...props} />;
+}
+/** The panels that need no thread. */
+export function GlobalPanel(props: GlobalProps) {
+  const { panel } = props;
   if (panel === "W Connect") return <ConnectPanel />;
   return (
     <>

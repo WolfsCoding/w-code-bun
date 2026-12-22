@@ -33,7 +33,9 @@ export function useChatRuns(
   state: State,
   set: Dispatch<SetStateAction<State>>,
   patch: Patch,
-  refresh: () => void,
+  /** The root of a thread's workspace. Undefined once its project has left the list. */
+  rootOf: (thread: Thread) => string | undefined,
+  refresh: (root: string) => void,
   report: (error: unknown) => void,
   alert: (id: string, message: string) => void,
   running: ActiveTurn[] = [],
@@ -43,12 +45,14 @@ export function useChatRuns(
   const active = useRef(new Set<string>());
   // Promotion is intentionally in memory. Persisted queues require explicit resume on reload.
   const advance = useRef(new Set<string>());
-  useEffect(() => {
-    for (const turn of running) {
-      const thread = state.threads.find((t) => t.id === turn.thread);
+  // Subscribes to turns the host is still running. No prompt is sent again.
+  function follow(turns: ActiveTurn[], threads: Thread[]) {
+    for (const turn of turns) {
+      const thread = threads.find((t) => t.id === turn.thread);
       if (thread) void launch(thread, { id: turn.id, text: turn.userText }, false, turn);
     }
-  }, []);
+  }
+  useEffect(() => follow(running, state.threads), []);
   async function launch(
     thread: Thread,
     draft: FollowUp,
@@ -57,7 +61,8 @@ export function useChatRuns(
     readOnly = false,
   ) {
     const { id, provider, model, effort } = thread;
-    if (active.current.has(id) || (thread.settled && !resume)) return;
+    const workspace = resume?.workspace ?? rootOf(thread);
+    if (!workspace || active.current.has(id) || (thread.settled && !resume)) return;
     const turnId = resume?.id ?? crypto.randomUUID();
     const access = resume?.access ?? (draft.plan || readOnly ? "read-only" : thread.access);
     const sessionId = access === thread.access ? thread.sessionId : undefined;
@@ -124,6 +129,7 @@ export function useChatRuns(
       const terminal = await run(
         {
           id,
+          workspace,
           turnId,
           provider,
           model,
@@ -240,7 +246,7 @@ export function useChatRuns(
       }));
       alert(id, thread.title + (failure ? " failed" : " finished"));
       working("");
-      refresh();
+      refresh(workspace);
     }
   }
   useEffect(() => {
@@ -268,7 +274,7 @@ export function useChatRuns(
       void launch(t, draft, queued);
       return;
     }
-    const other = createThread(t.provider === "codex" ? "claude" : "codex", t);
+    const other = createThread(t.provider === "codex" ? "claude" : "codex", t, t);
     other.model = "";
     other.title = "Compare · " + titleSeed(draft.text);
     set((s) => ({ ...s, threads: [other, ...s.threads] }));
@@ -284,5 +290,5 @@ export function useChatRuns(
       report(error);
     }
   }
-  return { status, requests, send, respond };
+  return { status, requests, send, respond, follow };
 }

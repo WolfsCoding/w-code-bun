@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { Workspace } from "./index";
 import { withBufferMatches } from "./searchText";
 import { previewMatches, replaceMatches } from "../../apps/workbench/searchReplace";
-import type { call } from "../../apps/workbench/api";
+type Request = Parameters<typeof replaceMatches>[1];
 
 let root: string, ws: Workspace;
 beforeEach(() => {
@@ -15,7 +15,7 @@ beforeEach(() => {
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 const write = (path: string, text = "orbit") => ws.save(path, text, null);
 const request = ((method: "read" | "save", path: string, text: string, version: string) =>
-  method === "read" ? ws.read(path) : ws.save(path, text, version)) as typeof call;
+  method === "read" ? ws.read(path) : ws.save(path, text, version)) as Request;
 const closed = {
   buffers: () => ({}),
   apply: () => {
@@ -155,7 +155,7 @@ test("mixed confirmations reject stale or saved buffers, including edits during 
     if (method !== "read") throw Error("Unexpected save");
     buffers.b.text += "!";
     return ws.read(path);
-  }) as typeof call;
+  }) as Request;
   await expect(replaceMatches(targets, race, editor)).rejects.toThrow("Unsaved");
   expect((await ws.read("a")).text).toBe("orbit");
   expect((await ws.read("b")).text).toBe("orbit");
@@ -266,7 +266,7 @@ test("a conflict during save stops the batch and reports earlier writes", async 
     if (method === "read") return ws.read(path);
     if (path === "b") writeFileSync(join(root, path), "external");
     return ws.save(path, text, version);
-  }) as typeof call;
+  }) as Request;
   await expect(replaceMatches(groups, race, closed)).rejects.toThrow("Updated 1 file");
   expect((await ws.read("a")).text).toBe("atlas");
   expect((await ws.read("b")).text).toBe("external");

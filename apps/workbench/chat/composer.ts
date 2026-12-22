@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Preferences } from "../../../packages/preferences";
 import type { Attachment } from "../../../packages/protocol";
-import { call } from "../api";
+import { useWorkspace } from "../workspace";
 
 export function shouldSend(shortcut: Preferences["sendShortcut"], text: string, modifier: boolean) {
   return (
@@ -65,6 +65,7 @@ export type Suggestion = { name: string; path?: string; hint?: string; directory
 
 /** Skills carry a path, which tells them apart from commands in the / list. */
 export function useSuggestions(token: string, tabs: string[], skillsWithCommands: boolean) {
+  const ws = useWorkspace();
   const [items, set] = useState<Suggestion[]>([]);
   const kind = token[0];
   const query = token.slice(1).toLowerCase();
@@ -73,7 +74,7 @@ export function useSuggestions(token: string, tabs: string[], skillsWithCommands
     let active = true;
     set([]);
     if (kind === "@") {
-      call("list", directory)
+      ws.call("list", directory)
         .then((files) => {
           const paths = new Map<string, Suggestion>(
             tabs.map((path) => [path, { name: path, path, hint: "Open" }]),
@@ -87,7 +88,7 @@ export function useSuggestions(token: string, tabs: string[], skillsWithCommands
     }
     if (kind === "$" || (kind === "/" && skillsWithCommands)) {
       Promise.all(
-        [".agents/skills", ".claude/skills"].map((dir) => call("list", dir).catch(() => [])),
+        [".agents/skills", ".claude/skills"].map((dir) => ws.call("list", dir).catch(() => [])),
       ).then((groups) => {
         if (active)
           set(
