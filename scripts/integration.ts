@@ -102,11 +102,11 @@ try {
   await checkStyle(".tab.active", "background-color", "rgb(44, 65, 101)");
   const composer = page.getByLabel("Message agent");
   await composer.fill("Draft for visual verification");
-  await checkStyle(".submit:enabled", "background-color", "rgb(96, 69, 255)");
+  await checkStyle(".submit:enabled", "background-color", "rgb(53, 116, 204)");
   await checkMixedColor(".composer:focus-within", "border-top-color", [223, 225, 229, 23]);
   await checkStyle(".submit:enabled", "color", "rgb(255, 255, 255)");
   await page.locator(".submit:enabled").hover();
-  await checkStyle(".submit:enabled", "background-color", "rgb(115, 90, 255)");
+  await checkStyle(".submit:enabled", "background-color", "rgb(47, 102, 180)");
   await composer.fill("");
   await lines.click();
   await page.keyboard.press("Control+Home");

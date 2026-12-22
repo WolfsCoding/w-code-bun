@@ -5,7 +5,6 @@ import {
   flatten,
   fromOklch,
   isDark,
-  mix,
   muted,
   parseColor,
   readable,
@@ -309,7 +308,6 @@ export const roleGroups: { title: string; fields: RoleField[] }[] = [
       { role: "focus", label: "Links and focus" },
       { role: "accentSurface", label: "Selection" },
       { role: "toolbarControlHover", label: "Hover" },
-      { role: "messageAction", label: "Send button" },
       { role: "messageSurface", label: "Message bubble" },
       { role: "codeBackground", label: "Code surface" },
     ],
@@ -358,12 +356,6 @@ export function editColor(colors: Colors, role: Role, value: string): Colors {
       return { ...next, accentForeground: toHex(textOn(solid)) };
     case "textMuted":
       return { ...next, placeholder: hex };
-    case "messageAction":
-      return {
-        ...next,
-        messageActionForeground: toHex(textOn(solid)),
-        messageActionHover: toHex(mix(solid, textOn(solid), 0.12)),
-      };
     case "messageSurface":
       return { ...next, messageForeground: toHex(textOn(solid)) };
     case "sidebar":

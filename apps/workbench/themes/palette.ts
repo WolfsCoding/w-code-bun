@@ -2,7 +2,16 @@ import type { ITheme } from "@xterm/xterm";
 import type { CSSProperties } from "react";
 import type { Theme } from "../../../packages/protocol";
 import { roles, type AnsiKey, type Look, type Palette, type SyntaxKey } from "../../../packages/themes";
-import { contrast, flatten, isDark, parseColor, readable, toHex } from "../../../packages/themes/color";
+import {
+  contrast,
+  flatten,
+  isDark,
+  mix,
+  parseColor,
+  readable,
+  textOn,
+  toHex,
+} from "../../../packages/themes/color";
 import "./palette.css";
 
 // Editor token kinds, the theme keys that color them, and the dark and light editor defaults.
@@ -56,9 +65,12 @@ export function paletteVars({ palette }: Look): CSSProperties {
   const canvas = hex(colors.canvas);
   const frame = flatten(hex(colors.chrome), canvas);
   const dark = isDark(canvas);
+  const label = hex(colors.accentForeground);
   const vars: [string, string][] = [
     ...roles.map((role): [string, string] => [role, colors[role]]),
     ...syntaxVars(palette),
+    // Away from the label's color, so a hovered button is never harder to read.
+    ["accent-hover", toHex(mix(flatten(hex(colors.accent), canvas), textOn(label), 0.12))],
     ["link", toHex(readable(hex(colors.focus), canvas, 4.5))],
     ["link-foreground", isDark(hex(colors.focus)) ? "#ffffff" : "#101c2b"],
     ["positive", toHex(readable(hex(dark ? "#82d6ae" : "#227344"), canvas, 4.5))],

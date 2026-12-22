@@ -177,14 +177,11 @@
   background: color-mix(in srgb, var(--negative) 22%, transparent);
 }
 .workbench .wc-confirm-actions .wc-primary {
-  background: var(--send);
+  background: var(--button);
   border-color: transparent;
-  color: var(--on-send, white);
+  color: var(--on-button, white);
 }
 .workbench .wc-confirm-actions .wc-primary:is(:hover, :focus) {
-  background: var(--chat-send-hover, #7058ff);
-}
-.workbench[data-theme="light"] .wc-confirm-actions .wc-primary:is(:hover, :focus) {
   background: var(--button-hover);
 }
 .wc-palette[open] {

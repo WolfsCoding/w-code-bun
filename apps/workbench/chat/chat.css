@@ -589,8 +589,8 @@
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 .agent-chat .compose-tools button.submit {
-  background: var(--chat-send, #6045ff);
-  color: var(--on-send, white);
+  background: var(--button);
+  color: var(--on-button, white);
   opacity: 1;
 }
 .agent-chat .compose-tools button.submit {
@@ -605,8 +605,8 @@
   opacity: 1;
 }
 .workbench .agent-chat .compose-tools button.submit:not(:disabled):hover {
-  background: var(--chat-send-hover, #735aff) !important;
-  color: var(--on-send, white) !important;
+  background: var(--button-hover) !important;
+  color: var(--on-button, white) !important;
 }
 .agent-chat .chat-context {
   padding: 6px 4px 0;

@@ -29,14 +29,12 @@ body,
   --blue: #75aaff;
   --hover: #34363a;
   --button: #3574cc;
-  --button-hover: #3d7edb;
+  --button-hover: #2f66b4;
   --positive: #82d6ae;
   --negative: #f38d92;
   --thread-active: rgb(255 255 255 / 11%);
   --thread-hover: rgb(255 255 255 / 8%);
   --thread-secondary: color-mix(in srgb, var(--fg) 58%, var(--surface));
-  --send: #6045ff;
-  --send-hover: #735aff;
   /* wc-threads applies glassOpacity at runtime, over the editor surface. */
   --composer: color-mix(in srgb, var(--raised) var(--glass-opacity, 80%), transparent);
   --composer-edge: rgb(255 255 255 / 5%);
@@ -63,8 +61,6 @@ body,
   --thread-active: var(--active);
   --thread-hover: rgb(0 0 0 / 8%);
   --thread-secondary: var(--muted);
-  --send: var(--button);
-  --send-hover: var(--button-hover);
   --positive: #227344;
   --negative: #ad3137;
   --surface: #fff;
@@ -532,8 +528,8 @@ main {
   border-radius: 50%;
   width: 30px;
   height: 30px;
-  background: var(--send);
-  color: var(--on-send, white);
+  background: var(--button);
+  color: var(--on-button, white);
 }
 .workbench .submit:disabled {
   background: var(--raised);
@@ -541,8 +537,8 @@ main {
   opacity: 1;
 }
 .workbench .submit:not(:disabled):hover {
-  background: var(--send-hover);
-  color: var(--on-send, white);
+  background: var(--button-hover);
+  color: var(--on-button, white);
 }
 .access {
   justify-content: flex-end;
