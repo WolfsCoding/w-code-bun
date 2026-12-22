@@ -19,6 +19,7 @@ import {
 } from "../../../packages/themes";
 import type { ImportedTheme } from "../../../packages/themes/files";
 import { Modal } from "../dialogs";
+import { ColorPicker } from "../ui/ColorPicker";
 
 export type Draft = { name: string; mode: Appearance } & Partial<Record<Appearance, Palette>>;
 
@@ -30,21 +31,26 @@ const simpleFields: RoleField[] = [
 function ColorField({
   label,
   value,
+  swatches,
   change,
+  open,
 }: {
   label: string;
   value: string;
+  swatches: string[];
   change: (hex: string) => void;
+  open: () => () => void;
 }) {
   const [text, setText] = useState<string>();
   return (
     <div className="theme-color">
       <span>{label}</span>
-      <input
-        type="color"
-        aria-label={label + " color"}
+      <ColorPicker
+        label={label}
         value={value.slice(0, 7)}
-        onChange={(e) => change(e.target.value + value.slice(7))}
+        swatches={swatches}
+        onChange={(hex) => change(hex + value.slice(7))}
+        onOpen={open}
       />
       <input
         aria-label={label}
@@ -86,6 +92,9 @@ export function ThemeEditor({
   const palette = draft[mode]!;
   const other = mode === "light" ? "dark" : "light";
   const groups = advanced ? roleGroups : [{ title: "", fields: simpleFields }];
+  const swatches = groups.flatMap(({ fields }) =>
+    fields.map(({ role }) => palette.colors[role].slice(0, 7)),
+  );
 
   useEffect(() => preview(paletteLook(palette)), [palette]);
   useEffect(() => () => preview(null), []);
@@ -172,7 +181,10 @@ export function ThemeEditor({
                   key={mode + role}
                   label={label}
                   value={palette.colors[role]}
+                  swatches={swatches}
                   change={(value) => edit(role, value)}
+                  // One pick can move many colors, so Escape brings back the whole draft.
+                  open={() => () => setDraft(draft)}
                 />
               ))}
             </fieldset>

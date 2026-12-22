@@ -336,7 +336,7 @@
   color: var(--muted);
   font-size: 12px;
 }
-.workbench .theme-editor input:not([type="checkbox"], [type="color"]) {
+.workbench .theme-editor input:not([type="checkbox"], [type="range"]) {
   height: 30px;
   min-height: 30px;
   padding: 4px 8px;
@@ -392,22 +392,6 @@
 .workbench .theme-color input:last-child {
   font-family: Consolas, monospace;
   font-size: 12px;
-}
-.workbench .theme-color input[type="color"] {
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  border: 1px solid var(--input-edge);
-  border-radius: 7px;
-  overflow: hidden;
-  background: none;
-  cursor: pointer;
-}
-.theme-color input::-webkit-color-swatch-wrapper {
-  padding: 0;
-}
-.theme-color input::-webkit-color-swatch {
-  border: 0;
 }
 .theme-advanced {
   display: flex;

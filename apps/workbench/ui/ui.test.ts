@@ -23,6 +23,8 @@ beforeAll(async () => {
 }, 30000);
 beforeEach(async () => {
   await page.mouse.move(200, 300);
+  // Chromium refuses pointer capture in a document rewritten after the mouse touched it.
+  await page.goto("about:blank");
   await page.setContent('<!doctype html><div id="root"></div>');
   await page.addStyleTag({ path: join(import.meta.dir, "../style.css") });
   await page.addStyleTag({ content: assets.css });
@@ -140,28 +142,126 @@ test("a suggestion field filters, picks and accepts other text", async () => {
   expect(await page.getByRole("option").count()).toBe(0);
 });
 
-test("no element in the app uses a native tooltip or select", async () => {
+const swatch = () => button("Accent color");
+const picker = () => page.getByRole("dialog", { name: "Accent color" });
+const square = () => page.getByRole("slider", { name: "Accent saturation and brightness" });
+const hue = () => page.getByRole("slider", { name: "Accent hue" });
+const hex = () => page.getByRole("textbox", { name: "Accent hex" });
+const picked = () => page.locator("output").innerText();
+const focused = (target: ReturnType<typeof page.locator>) =>
+  target.evaluate((node) => node === document.activeElement);
+
+test("a color picker moves with the arrow keys, keeps on Enter and restores on Escape", async () => {
+  await swatch().press("Enter");
+  expect(await focused(square())).toBe(true);
+  // #336699 is hue 210, saturation 67%, brightness 60%.
+  expect(await square().getAttribute("aria-valuetext")).toBe("Saturation 67%, brightness 60%");
+  await press("Shift+ArrowUp");
+  await press("Shift+ArrowLeft");
+  expect(await square().getAttribute("aria-valuetext")).toBe("Saturation 57%, brightness 70%");
+  await hue().focus();
+  await press("ArrowRight");
+  expect(await hue().inputValue()).toBe("211");
+  const kept = await picked();
+  expect(kept).toBe(await hex().inputValue());
+  expect(kept).not.toBe("#336699");
+  // Enter confirms the color, not the form around it.
+  await press("Enter");
+  expect(await picker().count()).toBe(0);
+  expect(await picked()).toBe(kept);
+  expect(await focused(swatch())).toBe(true);
+  await press("Enter");
+  await press("ArrowDown");
+  await press("ArrowRight");
+  expect(await picked()).not.toBe(kept);
+  await press("Escape");
+  expect(await picker().count()).toBe(0);
+  expect(await picked()).toBe(kept);
+});
+
+test("a color picker applies a typed hex and its swatches, and keeps the hue of a gray", async () => {
+  await swatch().click();
+  await hex().fill("00ff0");
+  expect(await hex().getAttribute("aria-invalid")).toBe("true");
+  expect(await picked()).toBe("#336699");
+  await hex().fill("00ff00");
+  expect(await picked()).toBe("#00ff00");
+  expect(await hue().inputValue()).toBe("120");
+  await square().focus();
+  for (let i = 0; i < 10; i++) await press("Shift+ArrowLeft");
+  expect(await picked()).toBe("#ffffff");
+  expect(await hue().inputValue()).toBe("120");
+  const swatches = picker().getByRole("button");
+  expect(await swatches.count()).toBe(2);
+  await button("#ff0000").focus();
+  await press("Enter");
+  expect(await picker().count()).toBe(0);
+  expect(await picked()).toBe("#ff0000");
+});
+
+test("a color picker follows the mouse past its edge and a finger", async () => {
+  await swatch().click();
+  const box = (await square().boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  expect(await square().getAttribute("aria-valuetext")).toBe("Saturation 50%, brightness 50%");
+  await page.mouse.move(box.x + box.width + 60, box.y - 40);
+  expect(await square().getAttribute("aria-valuetext")).toBe("Saturation 100%, brightness 100%");
+  await page.mouse.up();
+  await page.mouse.move(box.x + 5, box.y + 5);
+  expect(await picked()).toBe("#0080ff");
+  const touch = await page.context().newCDPSession(page);
+  const point = (x: number, y: number) => ({ x: box.x + box.width * x, y: box.y + box.height * y });
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", points: { x: number; y: number }[]) =>
+    touch.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+  await send("touchStart", [point(0.5, 0.5)]);
+  await send("touchMove", [point(0.5, 0.75)]);
+  await send("touchMove", [point(0, 1)]);
+  await send("touchEnd", []);
+  await touch.detach();
+  expect(await picked()).toBe("#000000");
+  await page.mouse.click(400, 300);
+  expect(await picker().count()).toBe(0);
+  expect(await picked()).toBe("#000000");
+});
+
+function nativeControls(path: string, text: string) {
+  const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const found: string[] = [];
+  (function visit(node: ts.Node) {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const tag = node.tagName.getText();
+      const attributes = node.attributes.properties;
+      const titled = attributes.some((item) => item.name?.getText() === "title");
+      const color = attributes.some((item) => /^type=\{?["'`]color["'`]\}?$/.test(item.getText()));
+      if (
+        /^(select|datalist)$/.test(tag) ||
+        (/^[a-z]/.test(tag) && titled) ||
+        (tag === "input" && color)
+      )
+        found.push(path + ":" + (source.getLineAndCharacterOfPosition(node.getStart()).line + 1));
+    }
+    ts.forEachChild(node, visit);
+  })(source);
+  return found;
+}
+
+test("no element in the app uses a native tooltip, select or color picker", async () => {
+  const banned = `<>
+    <input type="color" />
+    <input type={"color"} value="#fff" />
+    <select />
+    <i title="Tip" />
+    <input type="text" />
+    <Modal title="Fine" />
+  </>`;
+  expect(nativeControls("a.tsx", banned)).toEqual(["a.tsx:2", "a.tsx:3", "a.tsx:4", "a.tsx:5"]);
   const native: string[] = [];
   for (const folder of ["apps", "packages"]) {
     const root = join(import.meta.dir, "../../..", folder);
     for await (const path of new Bun.Glob("**/*.tsx").scan(root)) {
       if (path.replaceAll("\\", "/") === "workbench/test/ui.tsx") continue;
-      const source = ts.createSourceFile(
-        path,
-        await Bun.file(join(root, path)).text(),
-        ts.ScriptTarget.Latest,
-        true,
-        ts.ScriptKind.TSX,
-      );
-      (function visit(node: ts.Node) {
-        if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
-          const tag = node.tagName.getText();
-          const titled = node.attributes.properties.some((item) => item.name?.getText() === "title");
-          if (/^(select|datalist)$/.test(tag) || (/^[a-z]/.test(tag) && titled))
-            native.push(path + ":" + (source.getLineAndCharacterOfPosition(node.pos).line + 1));
-        }
-        ts.forEachChild(node, visit);
-      })(source);
+      native.push(...nativeControls(path, await Bun.file(join(root, path)).text()));
     }
   }
   expect(native).toEqual([]);

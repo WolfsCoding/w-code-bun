@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { ColorPicker } from "../ui/ColorPicker";
 import { Select, SuggestInput } from "../ui/Select";
 import { Tooltip } from "../ui/Tooltip";
 import "../dialogs.css";
@@ -11,6 +12,8 @@ const fruits = ["Apple", "Banana", "Blueberry", "Cherry"].map(
 function App() {
   const [fruit, setFruit] = useState("banana");
   const [model, setModel] = useState("");
+  const [color, setColor] = useState("#336699");
+  const [saved, save] = useState(false);
   return (
     <div className="workbench" data-theme="midnight">
       <div className="row">
@@ -34,6 +37,22 @@ function App() {
         suggestions={["opus", "sonnet", "sol"]}
         onValue={setModel}
       />
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          save(true);
+        }}
+      >
+        <ColorPicker
+          label="Accent"
+          value={color}
+          swatches={["#336699", "#ff0000", "#336699"]}
+          onChange={setColor}
+          onOpen={() => () => setColor(color)}
+        />
+        <output>{color + (saved ? " saved" : "")}</output>
+      </form>
       <Tooltip />
     </div>
   );

@@ -134,8 +134,22 @@ try {
   await field("Background").fill("#1c1214");
   await field("Accent").fill("#e0607c");
   await shot("editor-simple");
+  // The picker offers the editor's own colors. Escape closes only the picker and undoes the pick.
+  const picker = page.getByRole("dialog", { name: "Background color" });
+  await page.getByRole("button", { name: "Background color", exact: true }).click();
+  await shot("editor-picker");
+  await picker.getByRole("button", { name: "#e0607c", exact: true }).click();
+  await painted({ editor: "#e0607c" });
+  await page.keyboard.press("Escape");
+  await picker.waitFor({ state: "detached" });
+  await painted({ editor: "#1c1214" });
+  assert.equal(await field("Accent").inputValue(), "#e0607c");
   await page.getByRole("checkbox", { name: "Set each color" }).check();
-  await field("Sidebar background").fill("#2a1418");
+  // Enter keeps the color and leaves the form open.
+  await page.getByRole("button", { name: "Sidebar background color", exact: true }).click();
+  await field("Sidebar background hex").fill("2a1418");
+  await page.keyboard.press("Enter");
+  assert.equal(await field("Sidebar background").inputValue(), "#2a1418");
   await field("Accent").fill("not a color");
   assert.equal(await field("Accent").getAttribute("aria-invalid"), "true");
   await shot("editor-advanced");
