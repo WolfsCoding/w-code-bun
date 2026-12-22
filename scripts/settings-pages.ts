@@ -235,7 +235,7 @@ export async function everyPage(browser: Browser, shots?: string) {
     // This thread has no open files, so its chat fills the window. New ones follow it.
     await thread(kept).click();
     await title("New Thread").click();
-    await page.locator('.chat-bars[data-level="high"]').waitFor();
+    await page.getByRole("img", { name: "High effort" }).waitFor();
     assert.equal(await page.title(), "New thread - W Code Bun");
     assert((await page.locator(".agent-chat .composer").boundingBox())!.width > 900);
     await page.getByLabel("Message agent").fill("Trim the query");
