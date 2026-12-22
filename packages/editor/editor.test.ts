@@ -1325,6 +1325,10 @@ test("selecting wrapped text keeps every painted character in place", async () =
       }),
     );
   await page.locator(".we-sel").waitFor({ state: "detached" });
+  // Typing the long line scrolled sideways, and the code layer drops that offset a frame after wrap turns on.
+  await page.waitForFunction(
+    () => parseFloat(document.querySelector<HTMLElement>(".we-code")!.style.left) === 0,
+  );
   const before = await painted();
   expect(new Set(before[0].tops).size).toBeGreaterThan(1);
   await press("Control+a");
