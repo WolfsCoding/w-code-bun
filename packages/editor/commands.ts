@@ -158,13 +158,15 @@ function comment(
   const blank = first.every((i) => i < 0);
   const skip = (i: number) => !blank && first[i] < 0;
   const ends = lines.map((line) => line.trimEnd().length);
+  // A line that holds two block comments is not one comment to unwrap.
+  const wrapped = (inner: string) =>
+    inner.endsWith(closer) && (!closer || inner.indexOf(closer) === inner.length - closer.length);
   const remove =
     !blank &&
     lines.every(
       (line, i) =>
         skip(i) ||
-        (line.startsWith(marker, first[i]) &&
-          line.slice(first[i] + marker.length, ends[i]).endsWith(closer)),
+        (line.startsWith(marker, first[i]) && wrapped(line.slice(first[i] + marker.length, ends[i]))),
     );
   const at = lines.map((line, i) => (first[i] < 0 ? line.length : first[i]));
   if (!remove) {

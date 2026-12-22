@@ -74,17 +74,11 @@ function documentation(parts?: TS.SymbolDisplayPart[], tags?: TS.JSDocTagInfo[])
 }
 
 const workspaces = new Map<string, Workspace>();
+// The client decides which workspaces to keep, as it has to send their open files again.
 function workspaceOf({ root, hostRoot, caseSensitive, files }: Request["workspace"]) {
   let workspace = workspaces.get(root);
-  workspaces.delete(root);
-  workspace ??= new Workspace(root, hostRoot, files, caseSensitive);
-  workspaces.set(root, workspace);
-  // The least recently used workspace gives its programs back.
-  if (workspaces.size > 3) {
-    const [oldest, idle] = workspaces.entries().next().value!;
-    idle.dispose();
-    workspaces.delete(oldest);
-  }
+  if (!workspace)
+    workspaces.set(root, (workspace = new Workspace(root, hostRoot, files, caseSensitive)));
   return workspace;
 }
 
@@ -315,9 +309,11 @@ const handlers: Handlers = {
       let file = files.get(fileName);
       if (!file) files.set(fileName, (file = { path: fileName, edits: [] }));
       const end = textSpan.start + textSpan.length;
+      // A file read from disk may write a line break as two characters. The editor counts one.
+      const start = textSpan.start - (content.slice(0, textSpan.start).split("\r\n").length - 1);
       file.edits.push({
-        start: textSpan.start,
-        end,
+        start,
+        end: start + textSpan.length,
         text: prefixText + request.name + suffixText,
         expect: content.slice(textSpan.start, end),
       });
@@ -329,6 +325,10 @@ const handlers: Handlers = {
 };
 
 export function answer(request: Request): Reply {
+  for (const root of request.forget ?? []) {
+    workspaces.get(root)?.dispose();
+    workspaces.delete(root);
+  }
   const workspace = workspaceOf(request.workspace);
   workspace.update(request.changes);
   const { id, path, kind } = request;

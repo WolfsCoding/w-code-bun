@@ -39,19 +39,21 @@ async function ask<K extends keyof Calls>(
 ): Promise<Calls[K]["result"] | undefined> {
   const source = doc.buffers.get(doc.path);
   if (signal.aborted || !source || !workers()) return;
+  // The text the request was made for. Its positions mean nothing in a later one.
+  const text = source.text;
+  const { tabSize, unit } = source.indentation;
   const current = (session ??= start());
   try {
     const worker = await current;
     if (signal.aborted || current !== session) return;
     const id = ++sequence;
     const reply = new Promise<unknown>((resolve) => waiting.set(id, resolve));
-    const { tabSize, unit } = source.indentation;
     worker.postMessage({
       ...call,
       kind,
       id,
       language,
-      text: source.text,
+      text,
       format: { tabSize, spaces: unit !== "\t" },
     } as Request);
     const result = await reply;

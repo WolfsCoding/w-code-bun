@@ -25,5 +25,7 @@ test("a language with block comments only wraps each line, and unwraps it again"
   expect(toggle("a { }", "x.css").text).toBe("/* a { } */");
   expect(toggle("/*a { }*/", "x.css").text).toBe("a { }");
   expect(toggle("/* */", "x.css").text).toBe("");
+  // Two comments on a line are not one comment to unwrap.
+  expect(toggle("/* a */ b /* c */", "x.css").text).toBe("/* /* a */ b /* c */ */");
   expect(toggle("", "x.css", 0, 0)).toMatchObject({ text: "/*  */", selection: caret(3) });
 });

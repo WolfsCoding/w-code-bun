@@ -66,6 +66,7 @@ const files: Record<string, string> = {
     'import { pad } from "left";\nimport { helper } from "./util";\nBun.version.toUpperCase();\npad("a", 2);\nhelper(1);\nmissing();\n',
   "src/util.ts": "export function helper(n: number) {\n  return n * 2;\n}\n",
   "src/other.ts": "",
+  "src/crlf.ts": 'import { helper } from "./util";\r\n\r\nhelper(3);\r\n',
   "src/fix.ts": "",
   "src/unused.ts": "",
   "loose/plain.js": "const sample = { total: 14 };\nsample.total.toUpperCase();\n",
@@ -187,10 +188,17 @@ test("rename lists every file and the text each edit replaces", () => {
   expect(ask("renameAt", "src/util.ts", { position })).toMatchObject({ name: "helper" });
   const edits = ask("rename", "src/util.ts", { position, name: "double" })!;
   expect(edits.map((file) => file.path.slice(dir.length + 1)).sort()).toEqual([
+    "src/crlf.ts",
     "src/main.ts",
     "src/util.ts",
   ]);
   expect(edits.flatMap((file) => file.edits).every((e) => e.expect === "helper")).toBe(true);
+  // Offsets count a line break as one character, also in a file that writes two.
+  const crlf = edits.find((file) => file.path.endsWith("crlf.ts"))!;
+  expect(crlf.edits.map((e) => [e.start, e.end])).toEqual([
+    [9, 15],
+    [34, 40],
+  ]);
   // Renaming an imported name where it is used keeps the name it was exported with.
   const use = files["src/main.ts"].indexOf("helper(1)");
   const local = ask("rename", "src/main.ts", { position: use, name: "double" })!;
@@ -242,6 +250,25 @@ test("without the workspace's files only open files exist and missing imports ar
   expect(
     offline("/src/main.ts", undefined, [[root + "/src/project.ts", project]]).map((p) => p.code),
   ).toEqual(["ts(2322)"]);
+});
+
+test("a workspace the client gave up keeps none of its open files", () => {
+  const root = "/gone";
+  const check = (extra: { changes?: Request["changes"]; forget?: string[] }) =>
+    answer({
+      kind: "check",
+      id: ++id,
+      path: root + "/a.ts",
+      workspace: { root, hostRoot: "", caseSensitive: true },
+      changes: [],
+      format: { tabSize: 2, spaces: true },
+      ...extra,
+    }).result as Calls["check"]["result"] | undefined;
+  const changes: Request["changes"] = [[root + "/a.ts", "export const a: number = 'x';\n"]];
+  expect(check({ changes })).toHaveLength(1);
+  expect(check({})).toHaveLength(1);
+  expect(check({ forget: [root] })).toBeUndefined();
+  expect(check({ changes })).toHaveLength(1);
 });
 
 test("the host serves links inside the workspace and nothing outside it", () => {

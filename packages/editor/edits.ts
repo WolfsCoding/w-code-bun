@@ -36,16 +36,14 @@ export function applyEdits(text: string, edits: TextEdit[], selection: Selection
 }
 
 /**
- * Applies the edits of a file to its text. Their offsets may count a line break as one
- * character, as the editor does, or as the file writes it. Returns undefined when the text
- * is not the one the edits were made for.
+ * Applies the edits of a file to its text. Their offsets count every line break as one
+ * character, as the editor does, and the file keeps the breaks it has. Returns undefined
+ * when the text is not the one the edits were made for.
  */
 export function editFile(text: string, edits: FileEdits["edits"]) {
-  const fits = (candidate: string) =>
-    edits.every((edit) => candidate.slice(edit.start, edit.end) === edit.expect);
-  if (fits(text)) return applyEdits(text, edits, caret(0))?.text;
   const plain = normalize(text);
-  if (plain === text || !fits(plain)) return;
+  if (!edits.every((edit) => plain.slice(edit.start, edit.end) === edit.expect)) return;
   const after = applyEdits(plain, edits, caret(0))?.text;
-  return after === undefined ? undefined : modelText(after, detectEol(text, true));
+  if (after === undefined || plain === text) return after;
+  return modelText(after, detectEol(text, true));
 }

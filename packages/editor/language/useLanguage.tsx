@@ -304,9 +304,7 @@ export function useLanguage(
   function accept({ item, from, to }: Row) {
     if (!session) return;
     const before = buffer.text;
-    const insert = item.insert ?? item.label;
-    const mark = insert.indexOf("$0");
-    const body = mark < 0 ? insert : insert.replace("$0", "");
+    const body = item.insert ?? item.label;
     // What else an item brings, such as its import, lies before the word, where typing
     // since the answer has moved nothing.
     const limit = Math.min(from, session.start);
@@ -321,7 +319,8 @@ export function useLanguage(
     );
     close();
     if (!change) return;
-    if (mark >= 0) change.selection = caret(change.selection.end - (body.length - mark));
+    if (item.caret !== undefined)
+      change.selection = caret(change.selection.end - (body.length - item.caret));
     editing.apply(change);
     if (item.retrigger) complete();
     void pending?.promise.then((value) => {
@@ -457,13 +456,13 @@ export function useLanguage(
     if (!reply) return;
     const failed = (message: string) => setNote({ at: start, message });
     if (!reply.value) return failed("This cannot be renamed");
+    // This file changes at once, while it is still the text the answer was made for.
+    const mine = reply.value.find((file) => file.path === doc.path);
+    const change = mine && applyEdits(target.text, mine.edits, selected());
+    if (change) editing.apply(change);
     const others = reply.value.filter((file) => file.path !== doc.path);
     if (others.length && !(await editing.edit(others)))
-      return failed("Could not rename in " + others.length + " other files");
-    const mine = reply.value.find((file) => file.path === doc.path);
-    const change =
-      mine && buffer.text === target.text && applyEdits(target.text, mine.edits, selected());
-    if (change) editing.apply(change);
+      failed("Could not rename in " + others.length + " other files");
   }
 
   function dismiss() {

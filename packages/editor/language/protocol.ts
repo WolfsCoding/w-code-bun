@@ -48,8 +48,10 @@ export type Completion = {
   sort?: string;
   /** The text matched against what was typed. Defaults to the label. */
   filter?: string;
-  /** Inserted in place of the label. `$0` marks where the caret lands. */
+  /** Inserted in place of the label. */
   insert?: string;
+  /** Where the caret lands in the inserted text. Defaults to its end. */
+  caret?: number;
   /** Replaced by the insertion. Defaults to the word left of the caret. */
   range?: Range;
   /** Typing one of these accepts the item first. */

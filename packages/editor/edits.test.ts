@@ -29,13 +29,12 @@ test("edits that overlap or reach past the text are refused", () => {
   expect(applyEdits("abc", [{ start: 1, end: 9, text: "" }], caret(0))).toBeUndefined();
 });
 
-test("a file's edits apply to the text they expect, however its line breaks are counted", () => {
+test("a file's edits count a line break as one character and keep the breaks of the file", () => {
   const edits = [{ start: 4, end: 7, text: "four", expect: "two" }];
   expect(editFile("one\ntwo\n", edits)).toBe("one\nfour\n");
-  // The service saw this file through an editor, which counts every break as one character.
   expect(editFile("one\r\ntwo\r\n", edits)).toBe("one\r\nfour\r\n");
-  expect(editFile("one\r\ntwo\r\n", [{ start: 5, end: 8, text: "four", expect: "two" }])).toBe(
-    "one\r\nfour\r\n",
-  );
   expect(editFile("one\ntoo\n", edits)).toBeUndefined();
+  // Counted as the file writes its breaks, the same name would be found one word early.
+  const name = [{ start: 9, end: 13, text: "leaf", expect: "node" }];
+  expect(editFile("a\r\nb\r\nnode.node\r\n", name)).toBe("a\r\nb\r\nnode.leaf\r\n");
 });

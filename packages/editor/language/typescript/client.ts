@@ -22,6 +22,8 @@ function local(doc: Doc, file: string) {
 
 type Task = {
   doc: Doc;
+  // The text the request was made for. Its positions mean nothing in a later one.
+  text: string | undefined;
   call: { kind: keyof Calls };
   signal: AbortSignal;
   done: (result: unknown) => void;
@@ -31,7 +33,7 @@ let sequence = 0;
 let running: Task | undefined;
 let finish: ((reply: Reply) => void) | undefined;
 const queue: Task[] = [];
-// The text the worker holds of each open file, by workspace root.
+// The text the worker holds of each open file, by workspace root, the root used last at the end.
 const sent = new Map<string, Map<string, string>>();
 let seen = filesEpoch();
 let idle: number | undefined;
@@ -68,8 +70,9 @@ function changes(root: string, doc: Doc, source: string) {
     remaining -= text.length;
     open.set(absolute(root, name), text);
   }
-  let known = sent.get(root);
-  if (!known) sent.set(root, (known = new Map()));
+  const known = sent.get(root) ?? new Map<string, string>();
+  sent.delete(root);
+  sent.set(root, known);
   const changed: Request["changes"] = [];
   for (const name of known.keys())
     if (!open.has(name)) {
@@ -101,8 +104,12 @@ async function pump() {
     const worker = await current;
     const { doc } = task;
     const source = doc.buffers.get(doc.path);
-    if (!task.signal.aborted && current === session && source) {
+    if (!task.signal.aborted && current === session && source && task.text !== undefined) {
       const root = rootOf(doc.workspace);
+      const changed = changes(root, doc, task.text);
+      // The worker keeps the programs of the three workspaces used last.
+      const forget = [...sent.keys()].slice(0, -3);
+      for (const old of forget) sent.delete(old);
       const request = {
         ...task.call,
         id: ++sequence,
@@ -113,7 +120,8 @@ async function pump() {
           caseSensitive: !/^[a-z]:|\\/i.test(doc.workspace) && !navigator.platform.startsWith("Mac"),
           files: doc.workspace ? projectFiles() : undefined,
         },
-        changes: changes(root, doc, source.text),
+        changes: changed,
+        forget,
         format: {
           tabSize: source.indentation.tabSize,
           spaces: source.indentation.unit !== "\t",
@@ -153,6 +161,7 @@ function ask<K extends keyof Calls>(
   return new Promise((resolve) => {
     queue.push({
       doc,
+      text: doc.buffers.get(doc.path)?.text,
       call: { ...call, kind },
       signal,
       done: resolve as (result: unknown) => void,

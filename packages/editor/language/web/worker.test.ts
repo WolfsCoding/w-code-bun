@@ -17,11 +17,11 @@ const formatted = async (language: WebLanguage, text: string) =>
   applyEdits(text, (await ask("format", language, text)) ?? [], caret(0))?.text;
 
 test("a snippet becomes text with the caret on its first stop", () => {
-  expect(plain('class="$1"')).toBe('class="$0"');
-  expect(plain("rgb(${1:red} ${2:green})$0")).toBe("rgb($0 )");
-  expect(plain("color: $0;")).toBe("color: $0;");
-  expect(plain("${2|a,b|} \\$1 \\}")).toBe("$0 $1 }");
-  expect(plain("plain")).toBe("plain");
+  expect(plain('class="$1"')).toEqual({ text: 'class=""', caret: 7 });
+  expect(plain("rgb(${1:red} ${2:green})$0")).toEqual({ text: "rgb( )", caret: 4 });
+  expect(plain("color: $0;")).toEqual({ text: "color: ;", caret: 7 });
+  expect(plain("${2|a,b|} \\$1 \\}")).toEqual({ text: " $1 }", caret: 0 });
+  expect(plain("plain")).toEqual({ text: "plain", caret: undefined });
 });
 
 test("CSS completes properties and values, explains them and reports mistakes", async () => {
@@ -29,7 +29,9 @@ test("CSS completes properties and values, explains them and reports mistakes", 
   const color = properties?.items.find((item) => item.label === "background-color");
   expect(color).toMatchObject({
     kind: "property",
-    insert: "background-color: $0;",
+    insert: "background-color: ;",
+    caret: 18,
+    retrigger: true,
     range: { start: 4, end: 10 },
     data: { documentation: expect.stringContaining("background color") },
   });
@@ -63,6 +65,7 @@ test("CSS completes properties and values, explains them and reports mistakes", 
     },
   ]);
   expect(await formatted("css", "a{color:red}")).toBe("a {\n  color: red\n}");
+  expect(await formatted("css", "a{color:red}\n")).toBe("a {\n  color: red\n}\n");
 });
 
 test("HTML completes tags and attributes, closes tags and pairs them", async () => {
@@ -76,7 +79,12 @@ test("HTML completes tags and attributes, closes tags and pairs them", async () 
   const href = (await ask("complete", "html", "<a hr|></a>"))?.items.find(
     (item) => item.label === "href",
   );
-  expect(href).toMatchObject({ kind: "attribute", insert: 'href="$0"', range: { start: 3, end: 5 } });
+  expect(href).toMatchObject({
+    kind: "attribute",
+    insert: 'href=""',
+    caret: 6,
+    range: { start: 3, end: 5 },
+  });
   expect(labels(await ask("complete", "html", "<p></|"))).toContain("/p");
   expect(await ask("closeTag", "html", "<section>|")).toBe("</section>");
   expect(await ask("closeTag", "html", "<br>|")).toBeUndefined();
@@ -86,6 +94,7 @@ test("HTML completes tags and attributes, closes tags and pairs them", async () 
   ]);
   expect((await ask("hover", "html", "<bu|tton></button>"))?.documentation).toContain("button");
   expect(await formatted("html", "<ul><li>a</li></ul>")).toBe("<ul>\n  <li>a</li>\n</ul>");
+  expect(await formatted("html", "<ul><li>a</li></ul>\n")).toBe("<ul>\n  <li>a</li>\n</ul>\n");
 });
 
 test("a style sheet inside a page gets the CSS service at its own offsets", async () => {
@@ -114,4 +123,10 @@ test("JSON reports syntax, and comments only where the format has none", async (
     expect.objectContaining({ start: 7, end: 8, message: "Value expected", severity: "error" }),
   ]);
   expect(await formatted("json", '{"a":[1,2]}')).toBe('{\n  "a": [\n    1,\n    2\n  ]\n}');
+  // Text that looks like a tab stop is inserted as it is.
+  const again = await ask("complete", "json", '[{"k":"x$0y"},{"k":|}]');
+  expect(again?.items.find((item) => item.label === '"x$0y"')).toMatchObject({
+    insert: '"x$0y"',
+    caret: undefined,
+  });
 });

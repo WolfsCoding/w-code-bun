@@ -42,6 +42,8 @@ export type Request = Call & {
   };
   /** Open files whose text changed since the last request. Null closes one. */
   changes: [path: string, text: string | null][];
+  /** Roots of workspaces to drop, with their open files and programs. */
+  forget?: string[];
   format: FormatOptions;
   /** Look at the disk now, not at the next interval. */
   refresh?: boolean;

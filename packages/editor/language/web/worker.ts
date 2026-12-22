@@ -50,7 +50,8 @@ const styles: Mode = {
   complete: (doc, at) => css.doComplete(doc, at, css.parseStylesheet(doc)),
   hover: (doc, at) => css.doHover(doc, at, css.parseStylesheet(doc)),
   highlights: (doc, at) => css.findDocumentHighlights(doc, at, css.parseStylesheet(doc)),
-  format: (doc, options) => css.format(doc, undefined, options),
+  format: (doc, options) =>
+    css.format(doc, undefined, { ...options, insertFinalNewline: doc.getText().endsWith("\n") }),
 };
 const markup: Mode = {
   name: "html",
@@ -59,7 +60,8 @@ const markup: Mode = {
   complete: (doc, at) => html.doComplete(doc, at, html.parseHTMLDocument(doc)),
   hover: (doc, at) => html.doHover(doc, at, html.parseHTMLDocument(doc)),
   highlights: (doc, at) => html.findDocumentHighlights(doc, at, html.parseHTMLDocument(doc)),
-  format: (doc, options) => html.format(doc, undefined, options),
+  format: (doc, options) =>
+    html.format(doc, undefined, { ...options, endWithNewline: doc.getText().endsWith("\n") }),
   closeTag: (doc, at) => html.doTagComplete(doc, at, html.parseHTMLDocument(doc)),
 };
 const data = (comments: "ignore" | "error"): Mode => ({
@@ -128,13 +130,16 @@ export function plain(snippet: string) {
     const number = Number(bare ?? braced);
     if (number && (!first || number < first)) first = number;
   }
-  let placed = false;
-  return snippet.replace(stop, (_, escaped?: string, bare?: string, braced?: string) => {
-    if (escaped) return escaped;
-    if (placed || Number(bare ?? braced) !== first) return "";
-    placed = true;
-    return "$0";
-  });
+  let text = "";
+  let caret: number | undefined;
+  let last = 0;
+  for (const match of snippet.matchAll(stop)) {
+    const [whole, escaped, bare, braced] = match;
+    text += snippet.slice(last, match.index) + (escaped ?? "");
+    if (!escaped && caret === undefined && Number(bare ?? braced) === first) caret = text.length;
+    last = match.index + whole.length;
+  }
+  return { text: text + snippet.slice(last), caret };
 }
 
 const words = (
@@ -193,6 +198,7 @@ export async function answer(request: Request) {
             if (seen.has(item.label + "\0" + insert)) return [];
             seen.add(item.label + "\0" + insert);
             const documentation = words(item.documentation);
+            const snippet = item.insertTextFormat === InsertTextFormat.Snippet && plain(insert);
             return [
               {
                 label: item.label,
@@ -200,7 +206,8 @@ export async function answer(request: Request) {
                 detail: item.detail,
                 sort: item.sortText,
                 filter: item.filterText,
-                insert: item.insertTextFormat === InsertTextFormat.Snippet ? plain(insert) : insert,
+                insert: snippet ? snippet.text : insert,
+                caret: snippet ? snippet.caret : undefined,
                 range: edit && range("range" in edit ? edit.range : edit.replace),
                 deprecated: item.tags?.includes(1) || undefined,
                 retrigger: item.command?.command === "editor.action.triggerSuggest" || undefined,
@@ -231,8 +238,10 @@ export async function answer(request: Request) {
       return mode
         .format(doc, options(request.format))
         .map((edit) => ({ ...range(edit.range), text: edit.newText }));
-    case "closeTag":
-      return mode.closeTag?.(doc, at!)?.replace("$0", "") || undefined;
+    case "closeTag": {
+      const tag = mode.closeTag?.(doc, at!);
+      return tag ? plain(tag).text : undefined;
+    }
   }
 }
 
