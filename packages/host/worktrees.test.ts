@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { Database } from "bun:sqlite";
 import { mkdir, realpath, rename, rm, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { worktreeFixture } from "../../scripts/worktreeFixture";
@@ -419,5 +420,72 @@ test("a project is not removed while its thread runs in a checkout that is a pro
     expect((await api(host, "git", [checkout])).status).toBe(400);
   } finally {
     await host.close();
+  }
+}, 30000);
+
+test("a thread is deleted with its turns when its checkout or its project folder is gone", async () => {
+  const { database, git } = project;
+  const checkout = await realpath(join(project.profile, "Activity feed"));
+  const run: NonNullable<Parameters<typeof startHost>[0]["run"]> = async (input, emit) => {
+    emit({ type: "text", value: "started" });
+    if (input.prompt === "wait")
+      await new Promise<void>((done) =>
+        input.signal.addEventListener("abort", () => done(), { once: true }),
+      );
+  };
+  const job = (workspace: string, id: string, prompt: string) => ({
+    workspace,
+    provider: "codex",
+    id,
+    turnId: id + "-turn",
+    prompt,
+    userText: prompt,
+    access: "read-only",
+  });
+  const turns = () => {
+    using db = new Database(database, { readonly: true });
+    return db.query("SELECT thread FROM turns ORDER BY thread").values().flat();
+  };
+  let host = startHost({ root, database, assets, run });
+  try {
+    const info = await call<Info>(host, "init");
+    await call(host, "openWorktree", [root, { kind: "open", path: checkout }]);
+    const saved = info.state.threads[0];
+    const threads: Thread[] = [
+      { ...saved, id: "in-checkout", worktree: checkout },
+      { ...saved, id: "in-project" },
+    ];
+    await call(host, "persist", [{ ...info.state, threads }, [info.projects[0].id]]);
+    for (const thread of threads)
+      expect(await (await api(host, "run", job(rootOf(thread), thread.id, "go"))).text()).toContain(
+        '"end"',
+      );
+    const busy = await api(host, "run", job(root, "busy", "wait"));
+    const reader = busy.body!.getReader();
+    await reader.read();
+    const refused = await api(host, "forgetThread", [root, "busy"]);
+    expect([refused.status, await refused.text()]).toEqual([
+      400,
+      "Stop this thread before deleting it.",
+    ]);
+    expect(await call(host, "cancel", ["busy"])).toBeTrue();
+    while (!(await reader.read()).done);
+    expect(await call(host, "forgetThread", [root, "busy"])).toBeTrue();
+    expect(turns()).toEqual(["in-checkout", "in-project"]);
+    await host.close();
+
+    git("worktree", "remove", "--force", checkout);
+    await rename(root, root + "-moved");
+    host = startHost({ database, assets });
+    const reopened = await call<Info>(host, "init");
+    expect(reopened.state.threads.map((thread) => thread.id)).toEqual(["in-checkout", "in-project"]);
+    for (const thread of reopened.state.threads)
+      expect(await call(host, "forgetThread", [rootOf(thread), thread.id])).toBeTrue();
+    expect(turns()).toEqual([]);
+  } finally {
+    await host.close();
+  }
+  function rootOf(thread: Thread) {
+    return thread.worktree ?? root;
   }
 }, 30000);

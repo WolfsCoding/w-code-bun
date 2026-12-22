@@ -460,7 +460,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   async function removeThread(id: string) {
     const thread = state.threads.find((x) => x.id === id);
     const root = thread && rootOf(thread);
-    if (root) await callIn(root, "forgetThread", id);
+    if (root) await call("forgetThread", root, id);
     set((s) => ({
       ...s,
       threads: s.threads

@@ -26,7 +26,7 @@ import type {
   WireEvent,
   WorkspaceMethods,
 } from "../protocol";
-import { history } from "./history";
+import { forgetTurns, history } from "./history";
 import { changes, snapshot } from "./checkpoints";
 
 export type HostOptions = {
@@ -355,11 +355,6 @@ export function startHost(options: HostOptions) {
     pulls: async (at, filters, after) => pulls(await github(at.root), filters, after),
     pull: async (at, ref) => pull(await github(at.root), ref),
     pullFiles: async (at, ref, page) => pullFiles(await github(at.root), ref, page),
-    forgetThread(at, id) {
-      if (jobs.has(id)) throw Error("Stop this thread before deleting it.");
-      at.journal.forget(id);
-      return true;
-    },
     async fetchRemote(at) {
       await fetchRemote(at.root);
       return at.workspace.git();
@@ -481,6 +476,13 @@ export function startHost(options: HostOptions) {
         store.write(state, loaded);
         for (const at of checkouts.values()) at.journal.acknowledge(state.threads);
       })();
+      return true;
+    },
+    // The thread's folder can be gone, so this never opens the checkout.
+    async forgetThread(root, id) {
+      if (typeof root !== "string" || typeof id !== "string") throw Error("Unknown workspace");
+      if (jobs.has(id)) throw Error("Stop this thread before deleting it.");
+      forgetTurns(db, store.scope(root), id);
       return true;
     },
     async respond(id, requestId, reply) {

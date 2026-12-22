@@ -362,6 +362,8 @@ try {
       sideThread,
       titled("Main thread", { project: inOrbit }),
       titled("Checkout thread", { project: inSide }),
+      // Archived, and its worktree was removed since.
+      titled("Gone thread", { project: inOrbit, worktree: side + "-gone" }, { archivedAt: 1 }),
     ],
     recovery: { [side]: { "src/project.ts": { ...disk, text: unsaved, saved: disk.text } } },
   };
@@ -403,9 +405,21 @@ try {
   assert.equal(await code.inputValue(), unsaved);
   await at.shot("09-worktree-project");
 
+  // A thread whose folder is gone can still be deleted.
+  await second.keyboard.press("Control+,");
+  const preferences = second.getByRole("dialog", { name: "Settings" });
+  await preferences.getByRole("button", { name: "Archive", exact: true }).click();
+  await preferences.getByRole("button", { name: "Delete Gone thread", exact: true }).click();
+  await second
+    .getByRole("alertdialog", { name: "Delete thread?" })
+    .getByRole("button", { name: "Delete", exact: true })
+    .click();
+  await preferences.getByText("No archived threads", { exact: true }).waitFor();
+  await preferences.getByRole("button", { name: "Close", exact: true }).click();
+
   assert.deepEqual(errors, []);
   console.log(
-    "Projects passed: saved project without a folder, add, per-thread files, search, changes, diff, tabs and shells, agents in two projects, no thread selected, remove, re-add, reload, permission defaults per project, an empty profile and a worktree that is also a project.",
+    "Projects passed: saved project without a folder, add, per-thread files, search, changes, diff, tabs and shells, agents in two projects, no thread selected, remove, re-add, reload, permission defaults per project, an empty profile, a worktree that is also a project and deleting a thread whose folder is gone.",
   );
 } finally {
   await browser.close();
