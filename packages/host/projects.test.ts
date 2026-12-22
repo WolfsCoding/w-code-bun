@@ -677,6 +677,7 @@ test("a project keeps the name and icon it is given, and takes its folder's back
     [{ icon: { kind: "monogram", text: "ABC", color: "teal" } }, "Invalid project icon"],
     [{ icon: { kind: "emoji", emoji: "rocket" } }, "Invalid project icon"],
     [{ icon: { kind: "file", path: "notes.md" } }, "Invalid project icon"],
+    [{ pinned: "yes" }, "Invalid project pin"],
   ] as const)
     expect(await refusal(host, "updateProject", [pb.id, patch])).toBe(reason);
   expect(await refusal(host, "updateProject", [join(profile, "gone"), { name: "Gone" }])).toBe(
@@ -690,7 +691,17 @@ test("a project keeps the name and icon it is given, and takes its folder's back
   expect(await call(next, "removeProject", [pb.id])).toBeTrue();
   expect(await call(next, "addProject", [b])).toMatchObject({ project: named, threads: [{ id: "tb" }] });
 
+  // One field changes at a time and the others stay.
+  expect(await call(next, "updateProject", [pb.id, { pinned: true }])).toEqual({
+    ...named,
+    pinned: true,
+  });
   expect(await call(next, "updateProject", [pb.id, { icon: null }])).toEqual({
+    ...pb,
+    name: named.name,
+    pinned: true,
+  });
+  expect(await call(next, "updateProject", [pb.id, { pinned: false }])).toEqual({
     ...pb,
     name: named.name,
   });

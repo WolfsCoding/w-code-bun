@@ -88,6 +88,16 @@ export function toggleScope(scope: readonly string[] | undefined, id: string) {
   return current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
 }
 
+/** Pins the selected thread, or the highlighted project while a list of projects is open. */
+export const pinShortcut = "Ctrl+Alt+Shift+P";
+export const isPinShortcut = (
+  e: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "key" | "code">,
+) =>
+  (e.ctrlKey || e.metaKey) &&
+  e.altKey &&
+  e.shiftKey &&
+  (e.key.toLowerCase() === "p" || e.code === "KeyP");
+
 const folded = (text: string) => text.normalize("NFC").toLowerCase();
 
 /** Projects whose name contains `query`, or whose folder does when `paths` is set. */

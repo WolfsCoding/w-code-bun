@@ -460,12 +460,13 @@ export function startHost(options: HostOptions) {
     },
     async updateProject(id, patch) {
       if (!patch || typeof patch !== "object") throw Error("Invalid project settings");
-      const { name, icon } = patch;
+      const { name, icon, pinned } = patch;
       if (name !== undefined && (typeof name !== "string" || name.length > 200))
         throw Error("Enter a shorter project name.");
       const parsed = icon == null ? icon : parseProjectIcon(icon);
       if (icon != null && !parsed) throw Error("Invalid project icon");
-      const project = store.update(id, { name, icon: parsed });
+      if (pinned !== undefined && typeof pinned !== "boolean") throw Error("Invalid project pin");
+      const project = store.update(id, { name, icon: parsed, pinned });
       if (!project) throw Error("Unknown project");
       return project;
     },

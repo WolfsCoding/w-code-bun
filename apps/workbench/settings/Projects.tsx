@@ -8,7 +8,7 @@ import { imageDialog } from "../projects/imageDialog";
 import { folderName, iconSummary } from "../projects/model";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import type { ProjectActions } from "../workspace";
-import { Group, Row, TextInput } from "./Controls";
+import { Group, Row, Switch, TextInput } from "./Controls";
 import type { Page } from "./catalog";
 
 function ProjectPanel({
@@ -62,6 +62,13 @@ function ProjectPanel({
           >
             Choose file
           </button>
+        </Row>
+        <Row
+          id="project-pin"
+          title="Pin"
+          description="Pinned projects come first in the sidebar and in project pickers."
+        >
+          <Switch title="Pin project" value={!!project.pinned} update={(pinned) => update({ pinned })} />
         </Row>
       </Group>
       {picker === "icon" ? (

@@ -5,7 +5,9 @@ import {
   iconDraft,
   iconSummary,
   matchGlyphs,
+  keepOrder,
   matchImages,
+  orderProjects,
   tileText,
 } from "./model";
 
@@ -73,4 +75,18 @@ test("only images are offered as an icon file, nearest the root first", () => {
   expect(matchImages(paths, "logo")).toEqual(["public/Logo.SVG", "docs/img/logo.png"]);
   expect(matchImages(paths, "logo", 1)).toEqual(["public/Logo.SVG"]);
   expect(matchImages(paths, "app")).toEqual([]);
+});
+
+test("pinned projects come first, and an open list keeps its order when a pin changes", () => {
+  const ids = (list: { id: string }[]) => list.map((item) => item.id);
+  const list = [
+    { id: "a" },
+    { id: "b", pinned: true as const },
+    { id: "c" },
+    { id: "d", pinned: true as const },
+  ];
+  expect(ids(orderProjects(list))).toEqual(["b", "d", "a", "c"]);
+  const order = ["a", "b", "c"];
+  expect(ids(keepOrder(orderProjects(list), order))).toEqual(["a", "b", "c", "d"]);
+  expect(ids(keepOrder([{ id: "c" }, { id: "a" }], order))).toEqual(["a", "c"]);
 });

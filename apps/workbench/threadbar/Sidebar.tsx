@@ -29,7 +29,9 @@ import {
   finishRun,
   inScope,
   inverse,
+  isPinShortcut,
   linkedPull,
+  pinShortcut,
   placement,
   projectRows,
   reorder,
@@ -62,7 +64,6 @@ type Props = {
 type Shelf = "Pinned" | "Active" | "Settled" | "Archived";
 const verbs = { Pinned: "Pinned", Active: "Moved to active", Settled: "Settled", Archived: "Archived" };
 const initialLimit = 10;
-const pinShortcut = "Ctrl+Alt+Shift+P";
 
 export function Sidebar({
   info,
@@ -391,7 +392,7 @@ export function Sidebar({
       const t = current === null ? undefined : byId.get(current);
       // Both upstreams use Mod+Shift+P. Navigation owns that chord here.
       if (e.altKey) {
-        if (!t || !e.shiftKey || (key !== "p" && e.code !== "KeyP")) return;
+        if (!t || !isPinShortcut(e)) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         if (!e.repeat) move([t.id], t.pinned ? "Active" : "Pinned");

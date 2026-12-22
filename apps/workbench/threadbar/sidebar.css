@@ -547,6 +547,17 @@
   height: 14px;
   color: inherit;
 }
+/* A pin always shows on a pinned project, and turns into Unpin under the pointer. */
+.threadbar .tb-picker .tb-pick-pin[data-pinned] {
+  visibility: visible;
+}
+.tb-pick-pin:not(:hover) > .lucide-pin-off,
+.tb-pick-pin[data-pinned]:hover > .lucide-pin {
+  display: none;
+}
+.tb-pick-list > [role="option"] > .tb-pick-action + .tb-pick-action {
+  margin-left: -6px;
+}
 .wc-popover.tb-thread-picker {
   width: min(352px, 100vw - 8px);
 }

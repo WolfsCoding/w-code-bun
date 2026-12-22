@@ -2,6 +2,7 @@ import {
   firstEmoji,
   imageType,
   monogramText,
+  type Project,
   type ProjectColor,
   type ProjectIcon,
 } from "../../../packages/protocol/project";
@@ -72,4 +73,19 @@ export function matchImages(paths: readonly string[], query: string, limit = 50)
     .filter((path) => imageType(path) && words.every((word) => path.toLowerCase().includes(word)))
     .sort((a, b) => a.split("/").length - b.split("/").length || a.localeCompare(b))
     .slice(0, limit);
+}
+
+/** Pinned projects first, each part in the order the projects were added. */
+export const orderProjects = <P extends Pick<Project, "pinned">>(projects: readonly P[]) => [
+  ...projects.filter((project) => project.pinned),
+  ...projects.filter((project) => !project.pinned),
+];
+
+/** Sorts `items` as `order` lists their ids. Items it does not list follow in their own order. */
+export function keepOrder<T extends { id: string }>(items: readonly T[], order: readonly string[]) {
+  const rank = (item: T) => {
+    const index = order.indexOf(item.id);
+    return index < 0 ? order.length : index;
+  };
+  return [...items].sort((a, b) => rank(a) - rank(b));
 }

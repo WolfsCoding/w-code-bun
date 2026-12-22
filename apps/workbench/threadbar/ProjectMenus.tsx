@@ -1,6 +1,6 @@
 // The project filter follows T3 Code's SidebarProjectScopeMenu, the picker its "New thread in..."
 // palette view, and the button its SidebarThreadHeader.
-import { useId, useLayoutEffect, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import {
   ArrowDown,
@@ -9,22 +9,51 @@ import {
   Folder,
   FolderMinus,
   FolderPlus,
+  Pin,
+  PinOff,
   Search,
   SquarePen,
 } from "lucide-react";
+import type { Project } from "../../../packages/protocol";
 import { Popover } from "../popover";
-import type { ProjectActions } from "../workspace";
-import { matchProjects, newThreadProject, pickerProjects, toggleScope } from "./model";
+import { keepOrder } from "../projects/model";
 import { ProjectIcon } from "../projects/ProjectIcon";
+import type { ProjectActions } from "../workspace";
+import {
+  isPinShortcut,
+  matchProjects,
+  newThreadProject,
+  pickerProjects,
+  pinShortcut,
+  toggleScope,
+} from "./model";
 
 const PAGE = 8;
 const ADD = "add-project";
 const ALL = "all";
 
-type Row = { id: string; selected?: boolean; content: ReactNode };
+type Row = { id: string; selected?: boolean; content: ReactNode; project?: Project };
+
+// A button on a row. The search field keeps the focus and has a shortcut for each of them.
+function RowAction({ run, ...rest }: { run: () => void } & ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-hidden
+      {...rest}
+      className={"tb-pick-action " + (rest.className ?? "")}
+      onClick={(e) => {
+        e.stopPropagation();
+        run();
+      }}
+    />
+  );
+}
 
 // Focus stays in the search field, which names the highlighted row with aria-activedescendant.
 function Picker(props: {
+  projects: ProjectActions;
   anchor: HTMLElement;
   label: string;
   className?: string;
@@ -40,7 +69,10 @@ function Picker(props: {
   const id = useId();
   const [query, setQuery] = useState("");
   const [active, move] = useState(props.start);
-  const rows = props.rows(query);
+  // A pin moves its row the next time the popup opens, not under the pointer.
+  const [order] = useState(() => props.rows("").map((row) => row.id));
+  const rows = keepOrder(props.rows(query), order);
+  const togglePin = ({ id, pinned }: Project) => props.projects.update(id, { pinned: !pinned });
   const index = Math.max(
     0,
     rows.findIndex((row) => row.id === active),
@@ -82,7 +114,14 @@ function Picker(props: {
               move(undefined);
             }}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+              if (e.nativeEvent.isComposing) return;
+              const project = rows[index]?.project;
+              if (project && isPinShortcut(e)) {
+                e.preventDefault();
+                if (!e.repeat) togglePin(project);
+                return;
+              }
+              if (e.ctrlKey || e.metaKey || e.altKey) return;
               const last = rows.length - 1;
               const steps: Record<string, number | undefined> = {
                 ArrowDown: index >= last ? 0 : index + 1,
@@ -124,6 +163,18 @@ function Picker(props: {
               onClick={(e) => props.pick(row.id, e.shiftKey)}
             >
               {row.content}
+              {row.project && (
+                <RowAction
+                  className="tb-pick-pin"
+                  data-pinned={row.project.pinned}
+                  data-tip={(row.project.pinned ? "Unpin " : "Pin ") + row.project.name}
+                  aria-keyshortcuts={pinShortcut.replace("Ctrl", "Control")}
+                  run={() => togglePin(row.project!)}
+                >
+                  <Pin />
+                  {row.project.pinned && <PinOff />}
+                </RowAction>
+              )}
             </div>
           ))}
         </div>
@@ -198,6 +249,7 @@ export function ProjectScopeMenu({
       const selected = scope.includes(project.id);
       return {
         id: project.id,
+        project,
         selected,
         content: (
           <>
@@ -205,20 +257,15 @@ export function ProjectScopeMenu({
               <ProjectIcon project={project} />
             </Marked>
             <span className="clip fill">{project.name}</span>
-            <button
-              type="button"
-              className="tb-pick-action"
-              tabIndex={-1}
-              aria-hidden
+            <RowAction
               data-tip={"Remove " + project.name}
-              onClick={(e) => {
-                e.stopPropagation();
+              run={() => {
                 flushSync(close);
                 projects.remove(project.id);
               }}
             >
               <FolderMinus />
-            </button>
+            </RowAction>
           </>
         ),
       };
@@ -249,6 +296,7 @@ export function ProjectScopeMenu({
       </button>
       {anchor && (
         <Picker
+          projects={projects}
           anchor={anchor}
           label="Projects"
           multiple
@@ -310,6 +358,7 @@ export function NewThreadButton({
       </button>
       {anchor && (
         <Picker
+          projects={projects}
           anchor={anchor}
           label="New thread in"
           className="tb-thread-picker"
@@ -317,10 +366,11 @@ export function NewThreadButton({
           rows={(query) =>
             matchProjects(pickerProjects(list, current), query, true).map((project) => ({
               id: project.id,
+              project,
               content: (
                 <>
                   <ProjectIcon project={project} />
-                  <span className="tb-pick-text">
+                  <span className="tb-pick-text fill">
                     <span className="clip">{project.name}</span>
                     <small className="clip">
                       {project.id === current && "Current · "}

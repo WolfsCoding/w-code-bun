@@ -23,6 +23,7 @@ import type {
   State,
   Repo,
 } from "../../packages/protocol";
+import { orderProjects } from "./projects/model";
 import { ProjectIcon } from "./projects/ProjectIcon";
 import { initial, createThread, language, nameOf, positionLabel, type Panel } from "./state";
 import { Chat, type ChatHandle } from "./chat/Chat";
@@ -348,7 +349,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     }
   }
   const projectActions: ProjectActions = {
-    list: projects,
+    list: orderProjects(projects),
     scope: state.projectScope?.length ? state.projectScope : undefined,
     setScope: (ids) => change({ projectScope: ids?.length ? ids : undefined }),
     add: addProject,

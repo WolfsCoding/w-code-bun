@@ -35,9 +35,11 @@ export type Project = {
   /** The name the user gave it, or the folder's name. */
   name: string;
   icon?: ProjectIcon;
+  /** Pinned projects come first wherever projects are listed. */
+  pinned?: true;
 };
 /** An empty name puts the folder's name back, and a null icon the one found in the folder. */
-export type ProjectPatch = { name?: string; icon?: ProjectIcon | null };
+export type ProjectPatch = { name?: string; icon?: ProjectIcon | null; pinned?: boolean };
 
 export const imageTypes: Record<string, string> = {
   svg: "image/svg+xml",

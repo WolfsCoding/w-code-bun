@@ -149,6 +149,7 @@ export function projectStore(db: Database, frontend?: string) {
         ...kept,
         name: name && name !== folder(root) ? name : undefined,
         icon: patch.icon === undefined ? kept.icon : (patch.icon ?? undefined),
+        pinned: (patch.pinned ?? kept.pinned) || undefined,
       };
       const data = JSON.stringify(details);
       if (data === "{}") dropDetails.run(owner, root);

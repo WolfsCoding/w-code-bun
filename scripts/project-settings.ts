@@ -1,6 +1,6 @@
 // Run after build:web. Gives two projects a name and an icon, and finds both kept after a
 // reload. Screenshots go to the folder given, or artifacts/project-settings.
-import { chromium } from "playwright";
+import { chromium, type Locator } from "playwright";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
@@ -148,6 +148,44 @@ try {
   const option = page.getByRole("option", { name: "Orbit Search", exact: true });
   await option.locator('.pj-icon[data-kind="glyph"]').waitFor();
   await page.keyboard.press("Escape");
+
+  // A pin from the popup's row moves the project up the next time the popup opens.
+  const pinned = (menu: Locator) => menu.locator(".tb-pick-pin[data-pinned]");
+  await scopeButton.click();
+  await rows.filter({ hasText: "comet" }).hover();
+  await scopeMenu.locator('[data-tip="Pin comet"]').click();
+  await pinned(scopeMenu).waitFor();
+  assert.deepEqual(await names(), ["Add project", "All projects", "Orbit Search", "comet"]);
+  await shot("scope-popup");
+  await page.keyboard.press("Escape");
+  await scopeButton.click();
+  assert.deepEqual(await names(), ["Add project", "All projects", "comet", "Orbit Search"]);
+  await page.keyboard.press("Escape");
+  await reload();
+  await scopeButton.click();
+  assert.deepEqual(await names(), ["Add project", "All projects", "comet", "Orbit Search"]);
+  await page.keyboard.press("Escape");
+  // The sidebar's folders follow. The selected thread's project still leads New thread in.
+  await bar.getByRole("button", { name: "Improve project search", exact: true }).click();
+  await bar.locator(".tb-list").click({ button: "right", position: { x: 100, y: 500 } });
+  await page.getByText("Project Folders").click();
+  assert.deepEqual(await bar.locator(".tb-group .tb-toggle > .clip").allTextContents(), [
+    "comet",
+    "Orbit Search",
+  ]);
+  await bar.locator(".tb-list").click({ button: "right", position: { x: 100, y: 500 } });
+  await page.getByText("Project Folders").click();
+  await create.click();
+  assert.match((await names())[0], /^Orbit Search/);
+  // The thread pin shortcut pins the highlighted project, not the selected thread.
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Control+Alt+Shift+p");
+  await pinned(threadPicker).waitFor({ state: "detached" });
+  await page.keyboard.press("Control+Alt+Shift+p");
+  await pinned(threadPicker).waitFor();
+  await shot("thread-popup");
+  await page.keyboard.press("Escape");
+  assert.equal(await bar.locator("[data-thread] .lucide-pin").count(), 1, "the thread's own pin");
 
   // Resetting puts back the folder name and the automatic icon.
   await openProjects();
