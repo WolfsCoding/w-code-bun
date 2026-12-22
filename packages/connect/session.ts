@@ -22,9 +22,9 @@ type Saved = { issuer: string; client: string; profile: Session };
 /** The address Clerk's production instance returns a browser sign-in to. */
 export const callbackUrl = "w-code://w-code.wc-threads/clerk-callback";
 export type BrowserCallback = {
-  /** False while another app owns the address above. */
+  /** False while the system sends the address above to another app. */
   available: () => boolean;
-  /** Routes the address above to POST /callback on this port. Returns its release, if it could. */
+  /** Sends the address above to POST /callback on this port until released. Returns the release, if it could. */
   listen: (port: number) => (() => void) | undefined;
   open: (url: string) => void | Promise<void>;
 };

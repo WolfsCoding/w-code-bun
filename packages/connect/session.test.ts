@@ -1,6 +1,9 @@
 import { Database } from "bun:sqlite";
 import { afterEach, expect, test } from "bun:test";
-import { resolve } from "node:path";
+import { writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { production, publishableKey, requestClerk } from "./clerk";
 import { createConnect } from "./index";
 import { relayReader } from "./relay";
@@ -59,6 +62,15 @@ const open: { close: () => Promise<void> }[] = [];
 afterEach(async () => {
   await Promise.all(open.splice(0).map((item) => item.close()));
 });
+/** The file a waiting sign-in keeps its port in, and the forwarder Windows starts for a link. */
+async function forwarder() {
+  const dir = await mkdtemp(join(tmpdir(), "wcb-forwarder-"));
+  open.push({ close: () => rm(dir, { recursive: true, force: true }) });
+  const waiting = join(dir, "waiting");
+  const forward = (...link: string[]) =>
+    Bun.spawn([process.execPath, resolve(assets, "account/callback.js"), waiting, ...link]).exited;
+  return { waiting, forward };
+}
 function account(options: Partial<AccountOptions> = {}) {
   const value = createAccount({ secrets: memorySecrets(), assets, ...options });
   open.push(value);
@@ -236,12 +248,14 @@ test("a browser sign-in returns only through the outstanding attempt", async () 
   const browser = Promise.withResolvers<void>();
   let free = false;
   let listening = 0;
+  const { waiting, forward } = await forwarder();
   const { origin, page } = account({
     callback: {
       available: () => free,
       listen(port) {
         expect("http://127.0.0.1:" + port).toBe(origin);
         listening++;
+        writeFileSync(waiting, String(port));
         return () => listening--;
       },
       open(url) {
@@ -270,7 +284,7 @@ test("a browser sign-in returns only through the outstanding attempt", async () 
 
   const redirect: string = await (await page("redirect")).json();
   expect(redirect).toStartWith(callbackUrl + "?__clerk_oauth_attempt=");
-  const waiting = page("open", provider);
+  const signedIn = page("open", provider);
   await browser.promise;
   expect(opened).toEqual([provider]);
   expect(listening).toBe(1);
@@ -280,17 +294,50 @@ test("a browser sign-in returns only through the outstanding attempt", async () 
   expect((await back(callbackUrl + "?__clerk_oauth_attempt=" + crypto.randomUUID())).status).toBe(403);
   expect((await back(returned, { origin: "https://evil.example" })).status).toBe(403);
   expect((await back(returned + "#fragment")).status).toBe(403);
-  // Windows starts this forwarder for the link. It posts to the port it was registered with.
-  const forwarder = Bun.spawn([
-    process.execPath,
-    resolve(assets, "account/callback.js"),
-    new URL(origin).port,
-    returned,
-  ]);
-  expect(await (await waiting).json()).toEqual({ callbackUrl: returned });
-  expect(await forwarder.exited).toBe(0);
+  // Windows starts the forwarder for the link. It posts to the port the sign-in left for it.
+  const forwarded = forward(returned);
+  expect(await (await signedIn).json()).toEqual({ callbackUrl: returned });
+  expect(await forwarded).toBe(0);
   expect(listening).toBe(0);
   expect((await back(returned)).status).toBe(403);
+});
+
+test("the forwarder hands over only the return link of a waiting sign-in", async () => {
+  const received: string[] = [];
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(req) {
+      received.push(await req.text());
+      return new Response(null, { status: 204 });
+    },
+  });
+  open.push({ close: () => server.stop(true) });
+  const { waiting, forward } = await forwarder();
+  const link = callbackUrl + "?__clerk_oauth_attempt=" + crypto.randomUUID();
+  const returned = link + "&rotating_token_nonce=nonce&__clerk_status=verified";
+
+  // Windows starts it for every w-code: link, also when no sign-in waits.
+  expect(await forward(returned)).toBe(0);
+  expect(received).toEqual([]);
+
+  writeFileSync(waiting, String(server.port));
+  const refused = [
+    "w-code://w-code.wc-threads/open?__clerk_oauth_attempt=1",
+    "w-code://other.extension/clerk-callback?__clerk_oauth_attempt=1",
+    callbackUrl,
+    callbackUrl + "?rotating_token_nonce=nonce",
+    returned + "&folder=C%3A%5C",
+    returned + "&__clerk_oauth_attempt=2",
+    returned + "#fragment",
+  ];
+  expect(await Promise.all(refused.map((bad) => forward(bad)))).toEqual(refused.map(() => 0));
+  // A quote in a link ends the argument Windows passes, so the rest arrives as more arguments.
+  expect(await forward(returned, "--eval")).toBe(0);
+  expect(received).toEqual([]);
+
+  expect(await forward(returned)).toBe(0);
+  expect(received).toEqual([returned]);
 });
 
 test("without a browser callback the page is told so", async () => {

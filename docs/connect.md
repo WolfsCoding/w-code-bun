@@ -31,7 +31,13 @@ The Clerk client token stays on the host. It is stored in the operating system's
 
 ### Email, GitHub, Google and Discord
 
-Email sign-in works everywhere. The GitHub, Google and Discord buttons need a return trip through the system browser, and the Clerk instance only returns to `w-code://w-code.wc-threads/clerk-callback`. On Windows the app claims `w-code:` links for the length of one sign-in, with a volatile registry key that Windows discards at logoff, and removes it afterwards. It never replaces a registration that another app owns. When W Code or anything else already handles `w-code:` links, and on macOS and Linux, the three buttons are hidden and the form says to use your email address.
+Email sign-in works everywhere. The GitHub, Google and Discord buttons need a return trip through the system browser, and the Clerk instance only returns to `w-code://w-code.wc-threads/clerk-callback`.
+
+On Windows the app owns `w-code:` links. Each start, and each browser sign-in, registers the scheme for the current user under `HKCU\Software\Classes\w-code` and replaces whatever another app, such as W Code, left there. The registration stays when the app closes. `reg query HKCU\Software\Classes\w-code /s` shows it, and `reg delete HKCU\Software\Classes\w-code /f` removes it until the next start.
+
+Windows starts a small forwarder (`apps/account/callback.js`) for every `w-code:` link, whether or not the app is running. It accepts only the sign-in's return address with Clerk's own parameters. While a sign-in waits, the app keeps its account server's port in `connect-callback` in the profile directory, and the forwarder posts the link there. Any other link, and any link while no sign-in waits, is dropped. A second window never starts.
+
+After registering, the app asks Windows which command a `w-code:` link runs. A default app chosen for the scheme in Windows (`UserChoice`) outranks the registration, and the app never edits that choice. In that case, and on macOS and Linux, the three buttons are hidden and the form says to use your email address.
 
 ### What the account shows
 
@@ -41,7 +47,7 @@ The host asks Clerk for a relay token (JWT template `w-relay`), keeps it for at 
 
 ### Not available
 
-Registering this computer with the relay, account changes from the panel, SSH, pairing links, remote thread execution, mobile registration, network exposure and managed tunnels. Registration needs a device key in the credential store, an authenticated local W runtime, and the relay's link challenge and proof-of-possession token exchange. There is no device-code sign-in, so a computer where `w-code:` links are taken has email only.
+Registering this computer with the relay, account changes from the panel, SSH, pairing links, remote thread execution, mobile registration, network exposure and managed tunnels. Registration needs a device key in the credential store, an authenticated local W runtime, and the relay's link challenge and proof-of-possession token exchange. There is no device-code sign-in, so a computer where Windows sends `w-code:` links elsewhere has email only.
 
 A custom host can supply its own account through `startHost`'s `connect.account`: a `reader()` that returns a session-bound, read-only `RelayReader`, and optionally `signIn` and `signOut`. Without `signIn` the button is not shown.
 
@@ -53,8 +59,8 @@ With Playwright Chromium installed, run `bun run build:web`, then:
 
 - `bun scripts/connect-demo.ts` drives linking and the account page with synthetic data. It serves the built workbench in memory, launches no server and touches no account.
 - `bun scripts/connect-signin.ts` loads the real Clerk form from the network inside the app, then checks the signed-in UI, restart and sign-out with a made-up session against a fake Clerk and relay. It types no credentials.
-- `WCB_VERIFY_BUILD=1 bun run build`, then `WCB_VERIFY_BUILD=1 bun scripts/connect-signin.ts --native` does the same in the WebView2 window with a temporary profile and the real credential store. It removes its entry when done.
-- `bun scripts/connect-callback.ts` checks, on Windows, that a claimed link reaches the account server and that the claim is removed. It uses a made-up scheme, never `w-code:`.
+- `WCB_VERIFY_BUILD=1 bun run build`, then `WCB_VERIFY_BUILD=1 bun scripts/connect-signin.ts --native` does the same in the WebView2 window with a temporary profile and the real credential store. It removes its entry when done. A run with `WCB_VERIFY=1` never registers `w-code:`, so it shows email only.
+- `bun scripts/connect-callback.ts` checks, on Windows, that a free scheme and one another app registered both become the app's, that Windows hands a waiting sign-in its link, and that every other link is dropped. It uses made-up schemes, never `w-code:`, and removes them.
 
 Screenshots go to `artifacts/connect`. None of these perform a real sign-in.
 
