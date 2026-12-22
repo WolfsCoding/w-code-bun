@@ -366,12 +366,20 @@ try {
   assert.deepEqual(await listed(), ["comet"], "the filter after a reload");
   assert.equal(await filter.getAttribute("aria-label"), "Projects: comet");
 
-  // New Thread starts in the one project in scope, though the selected thread is orbit's.
+  // Ctrl+N stays inside the filter, though the selected thread is orbit's.
+  let comets = await rowsOf("comet");
+  await page.keyboard.press("Control+n");
+  await page.getByText(/^What should we build in/).waitFor();
+  await ui.footer("comet").waitFor();
+  assert.equal(await rowsOf("comet"), ++comets);
+  await page.keyboard.press("Control+[");
+  await ui.footer("orbit").waitFor();
+
+  // So does New Thread, which starts in the one project in scope.
   const hint = "New Thread\nNew thread in current project: Shift+click (Ctrl+N)";
   assert.equal(await create.getAttribute("data-tip"), hint);
   await create.hover();
   await page.locator(".wc-tooltip:popover-open").getByText("Shift+click (Ctrl+N)").waitFor();
-  let comets = await rowsOf("comet");
   await create.click();
   await ui.footer("comet").waitFor();
   assert.equal(await rowsOf("comet"), ++comets);

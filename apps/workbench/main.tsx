@@ -223,9 +223,13 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     const scoped = state.projectScope?.length
       ? projects.filter((project) => state.projectScope!.includes(project.id))
       : projects;
+    const listed = scoped.length ? scoped : projects;
+    // A sidebar that hides the selected thread's project would hide the new thread too.
     const target =
       home ??
-      (workspace ? selected : (scoped[0] ?? projects[0]) && { project: (scoped[0] ?? projects[0]).id });
+      (workspace && listed.some((project) => project.id === selected.project)
+        ? selected
+        : listed[0] && { project: listed[0].id });
     if (!target) return addProject();
     const source = workspace ? selected : state.threads[0];
     const next = createThread(source?.provider ?? "codex", target);
