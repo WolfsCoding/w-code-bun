@@ -1,0 +1,291 @@
+// Run after build:web. One window works on two projects: every thread has its own files,
+// search, changes, tabs and shells. Screenshots go to the folder given, or artifacts/projects.
+import { chromium, type Page } from "playwright";
+import { existsSync } from "node:fs";
+import { mkdir, realpath, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import assert from "node:assert/strict";
+import { fixture } from "./fixture";
+import { startHost } from "../packages/host";
+import { runAgentWith } from "../packages/agents";
+
+const shots = resolve(process.argv[2] ?? "artifacts/projects");
+await mkdir(shots, { recursive: true });
+const project = await fixture();
+const orbit = await realpath(project.root);
+const comet = join(await realpath(project.profile), "comet");
+await mkdir(join(comet, "lib"), { recursive: true });
+await Bun.write(join(comet, "README.md"), "# Comet\n");
+await Bun.write(join(comet, "lib/rocket.ts"), "export const launchWindow = 3;\n");
+const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
+function git(cwd: string, ...args: string[]) {
+  const settings = ["user.name=Test", "user.email=test@example.invalid", "commit.gpgSign=false"];
+  const result = Bun.spawnSync(
+    ["git", ...settings.flatMap((item) => ["-c", item]), "-c", "core.autocrlf=false", ...args],
+    { cwd, env },
+  );
+  assert.equal(result.exitCode, 0, result.stderr.toString());
+}
+for (const root of [orbit, comet]) {
+  git(root, "init", "-qb", "main");
+  git(root, "add", ".");
+  git(root, "commit", "-qm", "Fixture");
+}
+await Bun.write(join(orbit, "src/project.ts"), "export interface Project { name: string }\n");
+await Bun.write(join(comet, "lib/rocket.ts"), "export const launchWindow = 5;\n");
+
+const runs: { cwd: string; prompt: string }[] = [];
+const agent: NonNullable<Parameters<typeof startHost>[0]["run"]> = (input, emit) => {
+  runs.push({ cwd: input.cwd, prompt: input.prompt });
+  return runAgentWith(input, emit, [
+    process.execPath,
+    resolve("packages/agents/fixtures/fake-cli.ts"),
+    input.provider,
+    input.prompt.endsWith("hold") ? "hang" : "ok",
+  ]);
+};
+// No folder is named at start: the saved projects open, and nothing asks for a folder.
+const host = startHost({
+  database: project.database,
+  assets: resolve("dist"),
+  terminal: true,
+  run: agent,
+});
+const empty = startHost({ database: join(project.profile, "empty.sqlite"), assets: resolve("dist") });
+const browser = await chromium.launch();
+const errors: string[] = [];
+async function open(url: string) {
+  const page = await browser.newPage({ viewport: { width: 1450, height: 850 } });
+  page.setDefaultTimeout(6000);
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/api/init", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), providers: { codex: true, claude: true } },
+    });
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(url);
+  return page;
+}
+function parts(page: Page) {
+  const bar = page.locator(".threadbar");
+  const rail = page.getByRole("navigation", { name: "Thread Tools" });
+  const shell = page.locator(".term-session:visible textarea:focus");
+  return {
+    thread: (name: string) => bar.getByRole("button", { name, exact: true }),
+    row: (name: string) => bar.locator("[data-thread]").filter({ hasText: name }),
+    tool: (name: string) => rail.getByRole("button", { name, exact: true }),
+    footer: (name: string) => page.locator("footer").getByRole("button", { name, exact: true }),
+    file: (path: string) => page.locator('.explorer:visible [data-item-path="' + path + '"]'),
+    // A tab's name is followed by its git status when the file has changes.
+    tabs: async () =>
+      (await page.locator(".editor-pane .tab > button:first-child").allInnerTexts()).map(
+        (text) => text.split("\n")[0].trim(),
+      ),
+    status: page.locator(".search-status:visible"),
+    change: (path: string) => page.getByRole("button", { name: "Show Changes " + path, exact: true }),
+    panel: page.locator(".panel-view:visible"),
+    terminal: page.locator(".term-panel"),
+    composer: page.getByLabel("Message agent"),
+    idle: page.getByRole("region", { name: "No thread selected" }),
+    async command(line: string) {
+      await shell.waitFor();
+      await page.keyboard.insertText(line);
+      await page.keyboard.press("Enter");
+    },
+    // Rows wrap long paths, and the text content joins them again.
+    printed: (text: string) =>
+      page.waitForFunction(
+        (text) =>
+          Array.from(document.querySelectorAll(".term-session .xterm-rows")).some(
+            (rows) =>
+              rows.getClientRects().length &&
+              rows.textContent?.replaceAll("\u00a0", " ").toLowerCase().includes(text),
+          ),
+        text.toLowerCase(),
+      ),
+    async shot(name: string) {
+      await page.mouse.move(2, 2);
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
+    },
+  };
+}
+try {
+  const page = await open(host.url);
+  const ui = parts(page);
+  const editor = page.getByRole("textbox", { name: /Code editor/ });
+  const first = "Improve project search";
+
+  // The profile was written by a build with one project per window. Its folder is now a
+  // project, its threads are listed, and the thread it had open is selected.
+  await ui.thread(first).waitFor();
+  await ui.footer("orbit").waitFor();
+  assert.equal(await page.locator(".threadbar [data-thread]").count(), 5);
+  assert.deepEqual(await ui.tabs(), ["search.ts", "project.ts"]);
+  assert.equal(await page.locator(".wc-titlebar .wc-workspace").count(), 0, "project selector");
+  assert.equal(await page.getByRole("button", { name: "Select Projects" }).count(), 0);
+  await ui.shot("01-saved-project");
+
+  // Add a second project. Its first thread is selected and works in the new folder.
+  await page.keyboard.press("Control+o");
+  const folder = page.getByRole("textbox", { name: "Add project", exact: true });
+  await folder.fill(comet);
+  await folder.press("Enter");
+  await ui.footer("comet").waitFor();
+  await page.locator(".tab").filter({ hasText: "README.md" }).waitFor();
+  assert.match(await ui.row("New thread").innerText(), /comet/);
+  assert.match(await ui.row(first).innerText(), /orbit/);
+  await ui.tool("Thread Files").click();
+  await ui.file("lib/").click();
+  await ui.file("lib/rocket.ts").click();
+  await page.locator(".tab").filter({ hasText: "rocket.ts" }).waitFor();
+  assert.equal(await ui.file("src/").count(), 0, "orbit files in comet's explorer");
+  await ui.tool("Search in Files").click();
+  await page.getByLabel("Search in comet").fill("launchWindow");
+  await page.getByLabel("Search in comet").press("Enter");
+  await ui.status.getByText("1 result in 1 file").waitFor();
+  await ui.tool("Git Changes").click();
+  await ui.change("lib/rocket.ts").waitFor();
+  assert.equal(await ui.change("src/project.ts").count(), 0, "orbit changes in comet");
+  // Opening a first terminal beside all three panels used to crash the page.
+  await ui.tool("Thread Terminal").click();
+  await ui.command('cd lib; echo "cwd=$PWD"');
+  await ui.printed("cwd=" + join(comet, "lib"));
+  await ui.shot("02-second-project");
+
+  // The first thread still has its own project, tabs and panels, and no terminal yet.
+  await ui.thread(first).click();
+  await ui.footer("orbit").waitFor();
+  assert.deepEqual(await ui.tabs(), ["search.ts", "project.ts"]);
+  await ui.terminal.waitFor({ state: "hidden" });
+  await ui.tool("Thread Files").click();
+  await ui.file("src/").waitFor();
+  assert.equal(await ui.file("lib/").count(), 0, "comet files in orbit's explorer");
+  await ui.tool("Thread Terminal").click();
+  await ui.command('echo "cwd=$PWD"');
+  await ui.printed("cwd=" + orbit);
+  await ui.tool("Search in Files").click();
+  await page.getByLabel("Search in orbit").fill("launchWindow");
+  await page.getByLabel("Search in orbit").press("Enter");
+  await ui.status.getByText("No results found.").waitFor();
+  await page.getByLabel("Search in orbit").fill("SearchOptions");
+  await ui.status.getByText(/results in 1 file/).waitFor();
+  await ui.tool("Git Changes").click();
+  await ui.change("src/project.ts").waitFor();
+  assert.equal(await ui.change("lib/rocket.ts").count(), 0, "comet changes in orbit");
+  await ui.change("src/project.ts").click();
+  await page.getByLabel("Changes preview").waitFor();
+  await ui.shot("03-first-project");
+
+  // Coming back, the second thread is as it was left: panel, query and results, tabs, and
+  // the same shell, still in the folder it moved to.
+  await ui.thread("New thread").click();
+  await ui.footer("comet").waitFor();
+  await ui.change("lib/rocket.ts").waitFor();
+  assert.equal(await page.getByLabel("Changes preview").count(), 0, "orbit's diff in comet");
+  assert.deepEqual(await ui.tabs(), ["README.md", "rocket.ts"]);
+  assert.match(await editor.inputValue(), /launchWindow = 5/);
+  await ui.tool("Search in Files").click();
+  assert.equal(await page.getByLabel("Search in comet").inputValue(), "launchWindow");
+  await ui.status.getByText("1 result in 1 file").waitFor();
+  await ui.terminal.waitFor();
+  await page.locator(".term-session:visible .xterm-helper-textarea").focus();
+  await ui.command('echo "again=$PWD"');
+  await ui.printed("again=" + join(comet, "lib"));
+  await ui.shot("04-second-project-again");
+
+  // And so is the first: its diff, its query and its shell.
+  await ui.thread(first).click();
+  await ui.footer("orbit").waitFor();
+  await page.getByLabel("Changes preview").waitFor();
+  await ui.change("src/project.ts").waitFor();
+  await ui.printed("cwd=" + orbit);
+  await ui.tool("Search in Files").click();
+  assert.equal(await page.getByLabel("Search in orbit").inputValue(), "SearchOptions");
+  await ui.status.getByText(/results in 1 file/).waitFor();
+
+  // Agents run in both projects at once, each in its own folder.
+  await ui.tool("Conversation").click();
+  await ui.composer.fill("orbit hold");
+  await page.getByRole("button", { name: "Send message", exact: true }).click();
+  await page.getByRole("button", { name: "Stop agent", exact: true }).waitFor();
+  await ui.thread("New thread").click();
+  await ui.tool("Conversation").click();
+  await ui.composer.fill("comet go");
+  await page.getByRole("button", { name: "Send message", exact: true }).click();
+  await page.locator(".answer").filter({ hasText: "prompt=" }).waitFor();
+  await ui.shot("05-agents-in-both");
+  await ui.thread(first).click();
+  await page.getByRole("button", { name: "Stop agent", exact: true }).click();
+  await page.getByText("Stopped", { exact: true }).waitFor();
+  const ran = (suffix: string) => runs.find((run) => run.prompt.endsWith(suffix))?.cwd;
+  assert.equal(ran("orbit hold"), orbit);
+  assert.equal(ran("comet go"), comet);
+
+  // Removing the selected thread's project leaves no thread selected. Nothing of a workspace
+  // is reachable then, by button or by shortcut. The folder itself is untouched.
+  await ui.thread("comet go").click();
+  await ui.footer("comet").waitFor();
+  await page.keyboard.press("Control+Shift+p");
+  await page.getByRole("combobox", { name: "Type a command" }).fill("Remove Project");
+  await page.keyboard.press("Enter");
+  await page.getByRole("combobox", { name: "Remove project" }).fill("comet");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Remove project", exact: true }).click();
+  await ui.idle.getByText("No thread selected").waitFor();
+  await ui.thread("comet go").waitFor({ state: "detached" });
+  await ui.thread(first).waitFor();
+  for (const name of ["Thread Files", "Search in Files", "Git Changes"])
+    assert(await ui.tool(name).isDisabled(), name + " without a thread");
+  assert.equal(await ui.tool("Thread Terminal").count(), 0);
+  for (const keys of ["Control+Shift+e", "Control+Shift+f", "Control+Shift+g", "Control+j", "Control+p"])
+    await page.keyboard.press(keys);
+  await ui.idle.getByText("No thread selected").waitFor();
+  assert.equal(await ui.panel.count(), 0, "a panel without a thread");
+  assert.equal(await page.locator(".term-panel:visible").count(), 0, "a terminal without a thread");
+  assert.equal(await page.locator("dialog[open]").count(), 0, "a dialog without a thread");
+  assert.equal(await page.locator("footer button").count(), 0);
+  assert(existsSync(join(comet, "lib/rocket.ts")));
+  await ui.shot("06-no-thread");
+
+  // Adding the folder again brings its thread back, with the conversation.
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      response.request().postDataJSON()[1].includes(comet),
+  );
+  await ui.idle.getByRole("button", { name: /Add Project/ }).click();
+  await folder.fill(comet);
+  await folder.press("Enter");
+  await ui.footer("comet").waitFor();
+  await page.locator(".answer").filter({ hasText: "prompt=" }).waitFor();
+  assert.deepEqual(await ui.tabs(), ["README.md", "rocket.ts"]);
+  await saved;
+  await page.reload();
+  await ui.footer("comet").waitFor();
+  await ui.thread(first).waitFor();
+  await ui.shot("07-project-back");
+
+  // A new profile starts with no projects and no threads.
+  const blank = await open(empty.url);
+  const start = parts(blank);
+  await start.idle.getByText("No thread selected").waitFor();
+  await blank.getByText("No projects yet.").waitFor();
+  assert.equal(await start.idle.getByRole("button", { name: /New Thread/ }).count(), 0);
+  await start.idle.getByRole("button", { name: /Add Project/ }).waitFor();
+  for (const name of ["Thread Files", "Search in Files", "Git Changes"])
+    assert(await start.tool(name).isDisabled(), name + " without a project");
+  await start.shot("08-no-projects");
+
+  assert.deepEqual(errors, []);
+  console.log(
+    "Projects passed: saved project without a folder, add, per-thread files, search, changes, diff, tabs and shells, agents in two projects, no thread selected, remove, re-add, reload and an empty profile.",
+  );
+} finally {
+  await browser.close();
+  await Promise.all([host.close(), empty.close()]);
+  await rm(project.profile, { recursive: true, force: true }).catch(() => {});
+}

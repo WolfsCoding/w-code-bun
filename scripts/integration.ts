@@ -165,7 +165,7 @@ try {
     .getByText("Agent changed this file", { exact: false })
     .first()
     .waitFor();
-  const custom = startHost({ ...project, assets: resolve("examples/frontend"), stateKey: "local-test" });
+  const custom = startHost({ ...project, assets: resolve("examples/frontend"), frontend: "local-test" });
   try {
     await page.goto(custom.url);
     await page.getByRole("heading", { name: "orbit" }).waitFor();

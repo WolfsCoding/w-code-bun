@@ -159,7 +159,7 @@ try {
   await groupFind(0).fill("Project");
   const loading = Promise.withResolvers<void>();
   await page.route("**/api/read", async (route) => {
-    if (route.request().postDataJSON()[0] === "src/project.ts") await loading.promise;
+    if (route.request().postDataJSON()[1] === "src/project.ts") await loading.promise;
     await route.continue();
   });
   try {

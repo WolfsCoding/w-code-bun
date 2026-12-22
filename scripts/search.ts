@@ -195,7 +195,7 @@ try {
     const sizes = await page.locator(".search-controls").evaluate((n) => ({
       fits: n.scrollWidth <= n.clientWidth,
       heights: Array.from(n.children)
-        .filter((el) => el.id !== "search-filters")
+        .filter((el) => !el.classList.contains("search-filter-menu"))
         .map((el) => el.getBoundingClientRect().height),
     }));
     assert(sizes.fits, JSON.stringify({ width, sizes }));
@@ -209,7 +209,7 @@ try {
   const saves: string[] = [];
   page.on("request", (request) => {
     if (request.url().endsWith("/api/searchContents")) searchRequests.push(request.postData()!);
-    if (request.url().endsWith("/api/save")) saves.push(request.postDataJSON()[0]);
+    if (request.url().endsWith("/api/save")) saves.push(request.postDataJSON()[1]);
   });
   const prefix = '// unsaved\nconst draftMarker = "Workspace";\n';
   await page.route(
@@ -220,15 +220,17 @@ try {
       const path = "src/search.ts";
       const saved = await read(path);
       info.state.recovery = {
-        [path]: {
-          saved,
-          text: prefix + saved.replaceAll("SearchOptions", "PendingOptions"),
-          version: "recovered",
-        },
-        "cache/index.ts": {
-          saved: "project",
-          text: "// ignored snapshot draftMarker",
-          version: "ignored",
+        [info.projects[0].root]: {
+          [path]: {
+            saved,
+            text: prefix + saved.replaceAll("SearchOptions", "PendingOptions"),
+            version: "recovered",
+          },
+          "cache/index.ts": {
+            saved: "project",
+            text: "// ignored snapshot draftMarker",
+            version: "ignored",
+          },
         },
       };
       info.state.threads[1].tabs = [path, "cache/index.ts"];
@@ -388,10 +390,9 @@ try {
   const persisted = page.waitForResponse(
     (response) =>
       response.url().endsWith("/api/persist") &&
-      response
-        .request()
-        .postDataJSON()[0]
-        .recovery?.["src/tags.ts"]?.text.startsWith("// unsaved suffix team\n"),
+      Object.values<Record<string, { text: string }>>(
+        response.request().postDataJSON()[0].recovery ?? {},
+      )[0]?.["src/tags.ts"]?.text.startsWith("// unsaved suffix team\n"),
   );
   await all.click();
   await confirm.getByRole("button", { name: "Replace", exact: true }).click();
