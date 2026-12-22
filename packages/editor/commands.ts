@@ -151,7 +151,8 @@ function comment(
 ) {
   // A language without a line comment wraps each line in its block comment instead.
   const comments = languageOf(path)?.comments;
-  const [marker, closer] = comments?.line || !comments?.block ? [comments?.line ?? "//", ""] : comments.block;
+  const [marker, closer] =
+    comments?.line || !comments?.block ? [comments?.line ?? "//", ""] : comments.block;
   const lines = block.split("\n");
   const first = lines.map((line) => line.search(/[^\t ]/));
   const blank = first.every((i) => i < 0);

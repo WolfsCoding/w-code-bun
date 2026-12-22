@@ -118,11 +118,7 @@ const handlers: Handlers = {
         end: Math.min(source.length, start + Math.max(1, d.length ?? 0)),
         code: "ts(" + d.code + ")",
         message: ts.flattenDiagnosticMessageText(d.messageText, "\n").slice(0, 1500),
-        severity: hint
-          ? "hint"
-          : d.category === ts.DiagnosticCategory.Warning
-            ? "warning"
-            : "error",
+        severity: hint ? "hint" : d.category === ts.DiagnosticCategory.Warning ? "warning" : "error",
         ...(d.reportsUnnecessary ? { unused: true } : {}),
         ...(d.reportsDeprecated ? { deprecated: true } : {}),
       });

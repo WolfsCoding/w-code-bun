@@ -22,8 +22,7 @@ export function fuzzy(typed: string, word: string): { score: number; marks: numb
   const have = word.toLowerCase();
   if (have.startsWith(want))
     return {
-      score:
-        1000 + (word.startsWith(typed) ? 100 : 0) + (word.length === typed.length ? 50 : 0),
+      score: 1000 + (word.startsWith(typed) ? 100 : 0) + (word.length === typed.length ? 50 : 0),
       marks: Array.from(want, (_, i) => i),
     };
   search: for (let first = 0; first < have.length; first++) {

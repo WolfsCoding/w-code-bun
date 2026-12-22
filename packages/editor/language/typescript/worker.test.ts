@@ -151,10 +151,11 @@ test("completions rank what was typed and import what they need", () => {
   expect(item).toMatchObject({ kind: "function", detail: "./util" });
   const detail = ask("resolve", "src/other.ts", { position: 3, data: item.data }, text)!;
   expect(detail.signature).toContain("function helper(n: number): number");
-  expect(detail.edits).toEqual([
-    { start: 0, end: 0, text: 'import { helper } from "./util";\n\n' },
-  ]);
-  const members = ask("complete", "src/main.ts", { position: at("src/main.ts", "toUpperCase"), trigger: "." })!;
+  expect(detail.edits).toEqual([{ start: 0, end: 0, text: 'import { helper } from "./util";\n\n' }]);
+  const members = ask("complete", "src/main.ts", {
+    position: at("src/main.ts", "toUpperCase"),
+    trigger: ".",
+  })!;
   expect(members.items.map((item) => item.label)).toContain("toUpperCase");
   const others = members.items.filter((item) => item.kind !== "method" && item.kind !== "property");
   // A member with a symbol for a name replaces the dot, so the dot is part of what it matches.

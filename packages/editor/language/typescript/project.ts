@@ -97,8 +97,7 @@ export class Workspace {
       if (text === null) this.overlays.delete(key);
       else this.overlays.set(key, { path, text, version: ++revision });
     }
-    if (resolution)
-      for (const project of this.projects.values()) project.service.cleanupSemanticCache();
+    if (resolution) for (const project of this.projects.values()) project.service.cleanupSemanticCache();
     if (changes.length) revision++;
   }
   dispose() {
@@ -238,7 +237,8 @@ export class Workspace {
       const options = config?.options ?? inferred();
       const service = ts.createLanguageService(
         {
-          getCurrentDirectory: () => (config ? config.path.slice(0, config.path.lastIndexOf("/")) : this.root),
+          getCurrentDirectory: () =>
+            config ? config.path.slice(0, config.path.lastIndexOf("/")) : this.root,
           getCompilationSettings: () => options,
           getDefaultLibFileName: (options) => LIB + ts.getDefaultLibFileName(options),
           getScriptFileNames: () =>
