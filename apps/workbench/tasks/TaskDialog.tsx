@@ -229,7 +229,8 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
                 <TriangleAlert />
                 <span>
                   Full access runs commands and changes files without asking. Nobody is watching when a
-                  scheduled run starts, so only use it for a prompt you would run unattended.
+                  scheduled run starts, so only use it for a prompt you would run unattended. The run
+                  also gets the MCP servers that are on for this project.
                 </span>
               </p>
             ) : (

@@ -165,7 +165,7 @@ try {
   };
   await pick("orbit");
   assert.equal(await mode1.getAttribute("value"), "full-access");
-  await warning.waitFor();
+  await warning.getByText("gets the MCP servers that are on for this project").waitFor();
   await dialog.getByRole("button", { name: "Add task", exact: true }).click();
   await dialog.getByRole("alert").getByText("Enter a name.").waitFor();
   await dialog.getByLabel("Name", { exact: true }).fill("Morning digest");
