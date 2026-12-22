@@ -8,6 +8,10 @@ export function desktopAccount(profile: string, web: string) {
   return createAccount({
     secrets: osSecrets(profile),
     assets: web,
-    callback: browserCallback(join(web, "account", "callback.js")),
+    // A verify run must leave the user's w-code: links alone.
+    callback:
+      process.env.WCB_VERIFY === "1"
+        ? undefined
+        : browserCallback(join(web, "account", "callback.js"), join(profile, "connect-callback")),
   });
 }

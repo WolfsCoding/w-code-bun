@@ -3,7 +3,6 @@ import { mkdir, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { chromium, type Browser, type Page } from "playwright";
-import { browserCallback } from "../packages/connect/browser";
 import { production } from "../packages/connect/clerk";
 import { memorySecrets, osSecrets } from "../packages/connect/secrets";
 import { createAccount } from "../packages/connect/session";
@@ -165,10 +164,8 @@ try {
     try {
       await launch(async (page) => {
         await signInButton(page).waitFor();
-        // The real app claims w-code: links only if no other app on this computer owns them.
-        const free = !!browserCallback("")?.available();
-        console.log(free ? "w-code: links are free here." : "w-code: links are taken here: email only.");
-        await signInForm(page, "native-signin-form", free);
+        // A verify run leaves the user's w-code: links alone, so it has email only.
+        await signInForm(page, "native-signin-form", false);
       });
       // A made-up session in the real credential store, then two fresh processes.
       await store.set(saved);
@@ -203,7 +200,7 @@ try {
         },
       };
     };
-    // As on a computer where w-code: links are free. Nothing is registered and no browser opens.
+    // As on a computer where w-code: links are the app's. Nothing is registered and no browser opens.
     const callback = { available: () => true, listen: () => undefined, open() {} };
     const account = (secrets = memorySecrets()) =>
       createAccount({ secrets, assets, callback, request: fake });

@@ -47,14 +47,14 @@ function fail(message: string) {
 const failures: Record<string, string> = {
   provider_unavailable: "This sign-in method isn’t configured. Use your email address instead.",
   callback_unavailable:
-    "W Connect couldn’t receive browser links. Another app may be handling w-code: links. Use your email address instead.",
+    "W Connect couldn’t receive browser links. Windows sends w-code: links to another app. Use your email address instead.",
 };
 
 // GitHub, Google and Discord return through a w-code: link, which only some hosts can receive.
 const emailOnly = {
   ready: "",
   taken:
-    "Sign-in with GitHub, Google or Discord is unavailable because another app handles w-code: links on this computer. Use your email address.",
+    "Sign-in with GitHub, Google or Discord is unavailable because Windows sends w-code: links to another app on this computer. Use your email address.",
   none: "Sign-in with GitHub, Google or Discord isn’t available on this system. Use your email address.",
 };
 
