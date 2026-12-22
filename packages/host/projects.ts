@@ -8,7 +8,7 @@ type Recovery = NonNullable<State["recovery"]>[string];
 // row still carries the fields those builds require.
 type ProjectRow = Pick<State, "installed" | "theme" | "fontSize" | "wordWrap"> & {
   threads: Thread[];
-  current: string;
+  current: string | null;
   recovery?: Recovery;
 };
 type LegacyRow = Omit<State, "threads" | "recovery" | "current"> & {
@@ -174,19 +174,21 @@ export function projectStore(db: Database, frontend?: string) {
         if (!loaded.includes(item.id)) continue;
         const key = scope(item.root);
         const mine = threads.filter((thread) => thread.project === item.id);
-        if (!mine.length) {
+        const unsaved = Object.keys(recovery[item.root] ?? {}).length ? recovery[item.root] : undefined;
+        if (!mine.length && !unsaved) {
           if (written.delete(key)) dropRow.run(key);
           continue;
         }
-        const current = (
-          mine.find((thread) => thread.id === state.current) ??
-          mine.find((thread) => thread.id === selectedIn.get(key)) ??
-          mine[0]
-        ).id;
-        selectedIn.set(key, current);
+        const current =
+          (
+            mine.find((thread) => thread.id === state.current) ??
+            mine.find((thread) => thread.id === selectedIn.get(key)) ??
+            mine.at(0)
+          )?.id ?? null;
+        if (current) selectedIn.set(key, current);
         const data: ProjectRow = {
           threads: mine,
-          ...(recovery[item.root] ? { recovery: recovery[item.root] } : {}),
+          ...(unsaved ? { recovery: unsaved } : {}),
           current,
           installed: state.installed,
           theme: state.theme,

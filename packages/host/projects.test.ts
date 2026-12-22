@@ -567,3 +567,20 @@ test("a profile is free again when the app that held it was killed", async () =>
   await crashed.exited;
   expect((await call<Info>(start(), "init")).projects).toMatchObject([{ root: a }]);
 }, 20000);
+
+test("a project keeps its unsaved text when its last thread is deleted", async () => {
+  const { host, a, pa, state, loaded } = await pair();
+  await call(host, "persist", [state, loaded]);
+  await call(host, "persist", [{ ...state, threads: state.threads.slice(1), current: "tb" }, loaded]);
+  expect(row(a)).toMatchObject({ threads: [], recovery: { "notes.md": unsaved("alpha draft") } });
+  await host.close();
+  const next = start();
+  expect((await call<Info>(next, "init")).state).toMatchObject({
+    threads: [{ id: "tb" }],
+    recovery: state.recovery,
+  });
+  // Without threads and without unsaved text there is nothing left to keep.
+  const { [a]: _, ...rest } = state.recovery!;
+  await call(next, "persist", [{ ...state, threads: state.threads.slice(1), recovery: rest }, loaded]);
+  expect(rows().map(([root]) => root)).not.toContain(pa.root);
+});
