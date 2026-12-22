@@ -190,7 +190,11 @@ try {
   await input("src/utils/token.ts").fill(source);
   await page.keyboard.press("Control+s");
   await page.locator(".tab.active .dot").waitFor({ state: "detached" });
-  assert.equal(await Bun.file(join(project.root, "src/utils/token.ts")).text(), source);
+  // A new file takes the platform's line ending.
+  assert.equal(
+    await Bun.file(join(project.root, "src/utils/token.ts")).text(),
+    process.platform === "win32" ? source.replaceAll("\n", "\r\n") : source,
+  );
   await title("Split Editor Right").click();
   await input("src/utils/token.ts").nth(1).waitFor();
   await page.keyboard.press("Control+n");
