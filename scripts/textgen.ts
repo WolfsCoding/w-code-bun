@@ -255,9 +255,12 @@ try {
   await page.locator(".chat-log").getByText("Search ignores case now.").waitFor();
   assert.equal(calls.length, before);
 
-  // The Usage page counts them as text, never as turns.
-  await bar.getByRole("button", { name: "Usage", exact: true }).click();
-  const usage = page.getByRole("region", { name: "Usage", exact: true });
+  // The Usage dialog counts them as text, never as turns.
+  await page
+    .getByRole("navigation", { name: "Thread Tools" })
+    .getByRole("button", { name: /^Usage/ })
+    .click();
+  const usage = page.getByRole("dialog", { name: "Usage", exact: true });
   await usage.locator(".us-sub").getByText("0 turns · 0 threads").waitFor();
   await usage.getByRole("button", { name: "Thread", exact: true }).click();
   await usage.getByRole("row", { name: /Thread titles 4 texts/ }).waitFor();
