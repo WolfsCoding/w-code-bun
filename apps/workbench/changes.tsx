@@ -166,11 +166,12 @@ export function Changes({
             <span className="changes-count">{files.length}</span>
           </button>
           <div className="changes-actions row">
-            <button title="View All Changes" onClick={() => preview(scope)}>
+            <button data-tip aria-label="View All Changes" onClick={() => preview(scope)}>
               <Files />
             </button>
             <button
-              title={action + " All Changes"}
+              data-tip
+              aria-label={action + " All Changes"}
               disabled={blocked || files.some((f) => !!f.unavailable)}
               onClick={() =>
                 change(
@@ -196,7 +197,7 @@ export function Changes({
               >
                 <button
                   className="fill"
-                  title={unavailable || (from ? from + " → " + path : path)}
+                  data-tip={unavailable || (from ? from + " → " + path : path)}
                   aria-label={"Show Changes " + path}
                   onClick={() => preview(scope, path)}
                 >
@@ -211,7 +212,8 @@ export function Changes({
                 <div className="changes-actions row">
                   {!deleted && status !== "D" && !unavailable && (
                     <button
-                      title="Open File"
+                      data-tip
+                      aria-label="Open File"
                       onClick={() => {
                         maximize(false);
                         open(path);
@@ -221,7 +223,7 @@ export function Changes({
                     </button>
                   )}
                   <button
-                    title={unavailable || action + " Changes"}
+                    data-tip={unavailable || action + " Changes"}
                     aria-label={action + " " + path}
                     disabled={blocked || !!unavailable}
                     onClick={() => change(scope, [path])}
@@ -251,18 +253,20 @@ export function Changes({
         <span className="fill" />
         {checkout && (
           <button
-            title="Git Actions"
+            data-tip
+            aria-label="Git Actions"
             aria-expanded={popup === "actions"}
             onClick={() => show("actions")}
           >
             <GitBranch />
           </button>
         )}
-        <button title="Refresh" disabled={busy} onClick={() => void refresh()}>
+        <button data-tip aria-label="Refresh" disabled={busy} onClick={() => void refresh()}>
           <RefreshCw />
         </button>
         <button
-          title={maximized ? "Restore Panel" : "Maximize Panel"}
+          data-tip
+          aria-label={maximized ? "Restore Panel" : "Maximize Panel"}
           onClick={() => maximize(!maximized)}
         >
           {maximized ? <Minimize /> : <Maximize />}
@@ -274,11 +278,11 @@ export function Changes({
         <>
           <div className="changes-repo row">
             <BookMarked />
-            <span className="clip fill" title={ws.name}>
+            <span className="clip fill" data-tip={ws.name}>
               {ws.name}
             </span>
             <GitBranch />
-            <span className="clip" title={branch}>
+            <span className="clip" data-tip={branch}>
               {branch === "(detached)" ? "Detached HEAD" : branch}
             </span>
             {(checkout.ahead > 0 || checkout.behind > 0) && (
@@ -313,7 +317,7 @@ export function Changes({
               <div className="row changes-submit">
                 <button
                   disabled={!canCommit}
-                  title={
+                  data-tip={
                     checkout.staged.length ? "Commit Staged Changes" : "Stage changes before committing."
                   }
                   onClick={commit}
@@ -322,7 +326,8 @@ export function Changes({
                   Commit
                 </button>
                 <button
-                  title="Commit Actions"
+                  data-tip
+                  aria-label="Commit Actions"
                   disabled={busy}
                   aria-expanded={popup === "commit"}
                   onClick={() => show("commit")}
@@ -332,7 +337,8 @@ export function Changes({
               </div>
               <span className="fill" />
               <button
-                title="Draft message from staged filenames"
+                data-tip
+                aria-label="Draft message from staged filenames"
                 disabled={blocked || !checkout.staged.length || !!draft.message.trim()}
                 onClick={() => {
                   update({ message: suggestMessage(checkout.staged) });
@@ -342,7 +348,8 @@ export function Changes({
                 <Sparkles />
               </button>
               <button
-                title="Commit Settings"
+                data-tip
+                aria-label="Commit Settings"
                 aria-expanded={popup === "settings"}
                 className={Object.values(draft.options).some(Boolean) ? "configured" : ""}
                 disabled={busy}
@@ -455,7 +462,7 @@ export function Changes({
                 >
                   <div className="row">
                     <strong className="fill">{actions[popup]} Selected Files</strong>
-                    <button title="Cancel" onClick={() => show(null)}>
+                    <button data-tip aria-label="Cancel" onClick={() => show(null)}>
                       <X />
                     </button>
                   </div>
@@ -474,7 +481,7 @@ export function Changes({
                             )
                           }
                         />
-                        <span className="clip" title={file.path}>
+                        <span className="clip" data-tip={file.path}>
                           {file.path}
                         </span>
                       </label>

@@ -1,4 +1,5 @@
 import { appendReplyText, titleSeed, completedText, type ReplyText } from "../protocol/transcript";
+import { savedAccess } from "../agents/access";
 import { changes, snapshot, type Snapshot } from "./checkpoints";
 import type { Database } from "bun:sqlite";
 import type { Job, Message, Thread, TurnEvent, TurnChange, TurnSummary, WireEvent } from "../protocol";
@@ -330,6 +331,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
   // Brings the saved threads of this checkout up to date with its journal. A turn whose
   // thread was never saved gets a thread that belongs to `owner`.
   function recover(threads: Thread[], owner: Pick<Thread, "project" | "worktree">) {
+    for (const thread of threads) thread.access = savedAccess(thread.access, thread.provider);
     for (const turn of pending.all(scope)) {
       let thread = threads.find((t) => t.id === turn.thread);
       if (!thread) {
@@ -337,7 +339,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           ...owner,
           id: turn.thread,
           provider: turn.provider,
-          access: "read-only",
+          access: "approval-required",
           model: "",
           title: titleSeed(turn.userText),
           messages: [],
@@ -658,6 +660,23 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           ? { resumeSessionAt: head.cursor }
           : {}),
       };
+    },
+    // A deleted thread keeps no transcript, prompt or checkpoint contents.
+    forget(thread: string) {
+      if (active.has(thread)) throw Error("Stop this thread before deleting it.");
+      db.transaction(() => {
+        for (const table of [
+          "turnEvents",
+          "turnBaselines",
+          "turnChanges",
+          "restoredFiles",
+          "restoreIntents",
+          "checkpointModes",
+          "turnCursors",
+          "turns",
+        ])
+          db.run(`DELETE FROM ${table} WHERE scope=? AND thread=?`, [scope, thread]);
+      })();
     },
   };
   return journal;

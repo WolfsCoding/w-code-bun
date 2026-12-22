@@ -3,6 +3,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium, type Locator } from "playwright";
 import { fixture } from "./fixture";
+import { tip } from "./ui";
 import { startHost } from "../packages/host";
 
 const project = await fixture();
@@ -30,7 +31,7 @@ try {
       "Expected focus on " + target,
     );
   };
-  const title = (text: string) => page.getByTitle(text, { exact: true });
+  const title = (text: string) => tip(page, text);
   await page.goto(host.url);
   await page.locator(".we-input").first().waitFor();
   await page.evaluate(() => document.fonts.ready);
@@ -45,9 +46,10 @@ try {
     await selected.evaluate((node) => getComputedStyle(node).backgroundColor),
     "rgb(38, 62, 99)",
   );
-  assert.equal(
+  // rgb(30, 31, 34) at the default glass opacity.
+  assert.match(
     await palette.evaluate((node) => getComputedStyle(node).backgroundColor),
-    "rgb(30, 31, 34)",
+    /^color\(srgb 0\.1176\d* 0\.1215\d* 0\.1333\d* \/ 0\.8\)$/,
   );
   await shot("palette");
   await press("End");

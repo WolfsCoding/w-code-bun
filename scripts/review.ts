@@ -4,6 +4,7 @@ import { rm, mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
+import { choose, tip } from "./ui";
 import { startHost } from "../packages/host";
 const project = await fixture();
 const shots = process.argv[2];
@@ -33,7 +34,7 @@ const host = startHost({
   ...project,
   assets: resolve("dist"),
   run: async (input, emit) => {
-    assert.equal(input.access, "workspace-write");
+    assert.equal(input.access, "full-access");
     emit({ type: "status", value: "reasoning" });
     emit({ type: "status", value: "reasoning" });
     await Bun.write(shared, rewrite("newValue"));
@@ -84,13 +85,10 @@ try {
     });
   });
   await page.goto(host.url);
-  const title = (name: string) => page.getByTitle(name, { exact: true });
+  const title = (name: string) => tip(page, name);
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
-  await title("Permissions").click();
-  await page.getByRole("button", { name: /Workspace write/ }).click();
   await page.getByLabel("Message agent").fill("Increase the default limit and document normalization.");
   await title("Send message").click();
-  await click("Allow once");
   await page.getByText("Updated the search defaults.", { exact: true }).waitFor();
   await page.locator(".chat-log article").last().hover();
   await title("Review turn").last().click();
@@ -124,9 +122,9 @@ try {
   assert.deepEqual(numbers, ["12", "13"]);
   await capture("history");
   const nav = page.locator(".review-navigation");
-  await nav.getByTitle("Next change").click();
+  await nav.getByLabel("Next change").click();
   await nav.getByText("1 of 2").waitFor();
-  await nav.getByTitle("Previous change").click();
+  await nav.getByLabel("Previous change").click();
   await nav.getByText("2 of 2").waitFor();
   assert.equal(await comparison.locator("[aria-current=true]").count(), 2);
   await comparison
@@ -144,7 +142,7 @@ try {
   });
   await capture("expanded");
   const filePicker = page.getByLabel("Changed file");
-  await filePicker.selectOption("src/second.ts");
+  await choose(filePicker, "src/second.ts");
   const folds = comparison.first().getByRole("button", { name: /unchanged lines/ });
   assert.equal(await folds.count(), 2);
   await folds.first().click();
@@ -169,18 +167,18 @@ try {
     Array.from(document.querySelectorAll(".review-comparison pre")).every((p) => p.scrollLeft === 0),
   );
   await capture("large-rewrite");
-  await filePicker.selectOption("src/third.ts");
+  await choose(filePicker, "src/third.ts");
   assert.equal(await folds.count(), 2);
   for (const pane of await comparison.all()) {
     assert.equal(await pane.locator("mark").count(), 150);
     assert.ok(!(await pane.locator("mark").allTextContents()).some((text) => text.includes("}")));
   }
-  await nav.getByTitle("Next change").click();
+  await nav.getByLabel("Next change").click();
   await nav.getByText("1 of 150").waitFor();
   await capture("repeated-context");
-  await filePicker.selectOption("src/spread.ts");
+  await choose(filePicker, "src/spread.ts");
   assert.equal(await folds.count(), 0);
-  await nav.getByTitle("Previous change").click();
+  await nav.getByLabel("Previous change").click();
   await nav.getByText("600 of 600").waitFor();
   for (const pane of await comparison.all()) {
     assert.equal(await pane.locator("mark").count(), 600);
@@ -189,7 +187,7 @@ try {
       await pane.evaluate(
         (p) =>
           p.scrollHeight > p.clientHeight &&
-          getComputedStyle(p, "::-webkit-scrollbar").width === "8px" &&
+          getComputedStyle(p, "::-webkit-scrollbar").width === "6px" &&
           getComputedStyle(p, "::-webkit-scrollbar-button").display === "none",
       ),
     );
@@ -198,7 +196,7 @@ try {
   // An external revert predates Restore. It must not be adopted by Undo.
   await Bun.write(shared, rewrite("oldValue"));
   const existing = await Bun.file(shared).stat();
-  await filePicker.selectOption("src/utility.ts");
+  await choose(filePicker, "src/utility.ts");
   for (const pane of await comparison.all()) {
     assert.ok(
       await pane.evaluate(
@@ -231,7 +229,7 @@ try {
   await page.keyboard.press("Enter");
   await click("Restore remaining files");
   await page.getByText("All remaining files already match their versions before this turn.").waitFor();
-  await filePicker.selectOption("src/third.ts");
+  await choose(filePicker, "src/third.ts");
   const alreadyMatches = page.getByText("This file already matches its version before this turn.");
   await alreadyMatches.waitFor();
   await click("Check again");
@@ -269,8 +267,10 @@ try {
   await page.getByRole("combobox").fill("Turn history");
   await page.keyboard.press("Enter");
   await page.getByText(/An interrupted restore needs review/).waitFor();
-  assert.equal(await filePicker.locator("option").filter({ hasText: "interrupted restore" }).count(), 2);
-  await filePicker.selectOption("src/third.ts");
+  await filePicker.click();
+  assert.equal(await page.getByRole("option").filter({ hasText: "interrupted restore" }).count(), 2);
+  await page.keyboard.press("Escape");
+  await choose(filePicker, "src/third.ts");
   await page.getByText(/Restore was interrupted/).waitFor();
   await capture("interrupted-restore");
   await click("Restore all files");
@@ -287,7 +287,7 @@ try {
   await capture("forget-attempt");
   await confirm.getByRole("button", { name: "Forget attempt" }).click();
   await page.getByText(/Forgot the interrupted restore/).waitFor();
-  await filePicker.selectOption("src/utility.ts");
+  await choose(filePicker, "src/utility.ts");
   await click("Resume restore");
   await confirm
     .getByRole("heading", { name: "Add 1 file to Undo without changing disk contents?" })
@@ -303,7 +303,7 @@ try {
   await page.getByText("Undid restore for 1 recorded file").waitFor();
   assert.equal(await Bun.file(created).text(), "export const active = true;\r\n");
   assert.equal((await Bun.file(shared).stat()).mtimeMs, existing.mtimeMs);
-  await filePicker.selectOption("src/utility.ts");
+  await choose(filePicker, "src/utility.ts");
   await click("Restore file");
   await confirm.getByRole("button", { name: "Restore file" }).click();
   await page.getByText("Restored src/utility.ts").waitFor();
@@ -327,7 +327,7 @@ try {
   await confirm.getByRole("button", { name: "Undo all restores" }).click();
   await page.getByText("Undid restore for 4 recorded files").waitFor();
   assert.equal((await Bun.file(shared).stat()).mtimeMs, existing.mtimeMs);
-  await filePicker.selectOption("src/search.ts");
+  await choose(filePicker, "src/search.ts");
   assert.notEqual(await Bun.file(file).text(), before);
   await click("Restore file");
   await page.getByRole("alertdialog").getByRole("button", { name: "Restore file" }).click();

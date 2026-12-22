@@ -1,9 +1,16 @@
 import { codexStep, claudeStep, type ToolStep } from "./activity";
-import { permission, type AgentRequest, type AgentReply, type ControlRequest } from "./requests";
+import {
+  permission,
+  CLAUDE_COMMAND_TOOLS,
+  CLAUDE_EDIT_TOOLS,
+  type AgentRequest,
+  type AgentReply,
+  type ControlRequest,
+} from "./requests";
 import { prepareInput } from "./media";
-export type { AgentRequest, AgentReply, ToolStep };
+import type { Access, RunAccess } from "./access";
+export type { AgentRequest, AgentReply, ToolStep, Access, RunAccess };
 export type Provider = "codex" | "claude";
-export type Access = "read-only" | "workspace-write";
 export type AgentEvent =
   | { type: "text"; value: string; startsMessage?: true; commentary?: true }
   | { type: "status" | "session" | "resolved" | "cursor"; value: string }
@@ -22,22 +29,39 @@ export type RunInput = {
   signal: AbortSignal;
   images?: string[];
   ask?: (request: AgentRequest) => Promise<AgentReply>;
-  access: Access;
+  access: RunAccess;
 };
 type Emit = (event: AgentEvent) => void;
 
 const SAFE_TOKEN = /^[\w][\w.:@/\[\]-]*$/;
 const CLAUDE_READ_TOOLS = ["Read", "Grep", "Glob", "LS"];
-const CLAUDE_WRITE_TOOLS = [...CLAUDE_READ_TOOLS, "Edit", "MultiEdit", "Write", "NotebookEdit"];
+// `codex exec` has nobody to ask: a request for the user is rejected at once. So the modes
+// that would ask run with `never`, and only Auto keeps requests, sent to Codex's own reviewer.
+const CODEX_ACCESS: Record<RunAccess, string[]> = {
+  "read-only": ["sandbox_mode=read-only", "approval_policy=never"],
+  "approval-required": ["sandbox_mode=read-only", "approval_policy=never"],
+  "auto-accept-edits": ["sandbox_mode=workspace-write", "approval_policy=never"],
+  auto: ["sandbox_mode=workspace-write", "approval_policy=on-request", "approvals_reviewer=auto_review"],
+  "full-access": ["sandbox_mode=danger-full-access", "approval_policy=never"],
+};
+// Restricted mode refuses bypassPermissions, so Full access allows every tool instead.
+const CLAUDE_MODE: Record<RunAccess, string> = {
+  "read-only": "manual",
+  "approval-required": "manual",
+  "auto-accept-edits": "acceptEdits",
+  auto: "auto",
+  "full-access": "manual",
+};
 
-export function buildArgs(input: RunInput): string[] {
+export function buildArgs(input: RunInput, platform = process.platform): string[] {
   for (const value of [input.model, input.sessionId, input.resumeSessionAt]) {
     if (value !== undefined && !SAFE_TOKEN.test(value)) throw new Error(`Unsafe argument: ${value}`);
   }
   if (input.effort && !["low", "medium", "high"].includes(input.effort)) throw Error("Invalid effort");
   const model = input.model ? ["--model", input.model] : [];
   if (input.provider === "codex") {
-    // `exec resume` rejects -s on some versions; the config key works for both forms.
+    const access = CODEX_ACCESS[input.access];
+    // `exec resume` rejects -s on some versions; the config keys work for both forms.
     const common = [
       "--json",
       "--skip-git-repo-check",
@@ -46,8 +70,12 @@ export function buildArgs(input: RunInput): string[] {
       "features.plugins=false",
       "-c",
       "features.hooks=false",
-      "-c",
-      `sandbox_mode=${input.access}`,
+      ...access.flatMap((setting) => ["-c", setting]),
+      // Without the user's config, Codex on Windows has no sandbox that can write and
+      // runs a workspace-write turn read-only.
+      ...(platform === "win32" && access[0] === "sandbox_mode=workspace-write"
+        ? ["-c", "windows.sandbox=unelevated"]
+        : []),
       ...(input.effort ? ["-c", `model_reasoning_effort="${input.effort}"`] : []),
       ...model,
     ];
@@ -55,7 +83,10 @@ export function buildArgs(input: RunInput): string[] {
       ? ["exec", "resume", ...common, input.sessionId, "-"]
       : ["exec", ...common, "-"];
   }
-  const tools = input.access === "read-only" ? CLAUDE_READ_TOOLS : CLAUDE_WRITE_TOOLS;
+  const tools =
+    input.access === "read-only"
+      ? CLAUDE_READ_TOOLS
+      : [...CLAUDE_READ_TOOLS, ...CLAUDE_EDIT_TOOLS, ...CLAUDE_COMMAND_TOOLS];
   return [
     "-p",
     "--output-format",
@@ -68,10 +99,13 @@ export function buildArgs(input: RunInput): string[] {
     "--tools",
     (input.ask ? [...tools, "AskUserQuestion"] : tools).join(","),
     "--permission-mode",
-    input.ask ? "manual" : "dontAsk",
-    ...(input.ask ? ["--permission-prompts", "host", "--permission-prompt-tool", "stdio"] : []),
+    CLAUDE_MODE[input.access],
+    // With nobody to answer, Claude denies whatever the mode would ask about.
+    ...(input.ask
+      ? ["--permission-prompts", "host", "--permission-prompt-tool", "stdio"]
+      : ["--permission-prompts", "none"]),
     "--allowedTools",
-    (input.ask ? CLAUDE_READ_TOOLS : tools).join(","),
+    (input.access === "full-access" ? tools : CLAUDE_READ_TOOLS).join(","),
     ...(input.effort ? ["--effort", input.effort] : []),
     ...model,
     ...(input.sessionId ? ["--resume", input.sessionId] : []),

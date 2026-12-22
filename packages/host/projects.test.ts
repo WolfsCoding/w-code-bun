@@ -77,7 +77,7 @@ const legacyThread = (id: string): LegacyThread => ({
   title: id,
   provider: "codex",
   model: "",
-  access: "read-only",
+  access: "approval-required",
   settled: false,
   pinned: false,
   updated: 1,
@@ -395,7 +395,7 @@ test("saving leaves the rows of projects that are not loaded, and a removed proj
 test("turns run in two projects at once with their own cwd, and only a project's own turns block its restores and rewinds", async () => {
   const { host, a, b } = await pair({ run: waiting });
   expect(Bun.spawnSync(["git", "init", "-q"], { cwd: a }).exitCode).toBe(0);
-  const wrote = await begin(host, job(a, "ta", "write", { access: "workspace-write" }));
+  const wrote = await begin(host, job(a, "ta", "write", { access: "auto-accept-edits" }));
   expect(wrote.first + (await wrote.rest())).toContain('"type":"end"');
   expect(await notes(a)).toBe("agent\n");
   const reviewed = [a, "ta", "ta-write"];

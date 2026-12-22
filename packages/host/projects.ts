@@ -45,9 +45,7 @@ export function projectStore(db: Database, frontend?: string) {
   const loadRow = db.query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?");
   const saveRow = db.query("INSERT OR REPLACE INTO projects VALUES (?,?)");
   const dropRow = db.query("DELETE FROM projects WHERE root=?");
-  const loadShared = db.query<{ data: string }, [string]>(
-    "SELECT data FROM workbench WHERE frontend=?",
-  );
+  const loadShared = db.query<{ data: string }, [string]>("SELECT data FROM workbench WHERE frontend=?");
   const saveShared = db.query("INSERT OR REPLACE INTO workbench VALUES (?,?)");
   const listed = db.query<{ root: string }, [string]>(
     "SELECT root FROM projectList WHERE frontend=? ORDER BY position",
@@ -100,7 +98,8 @@ export function projectStore(db: Database, frontend?: string) {
       const { threads: _, recovery: __, ...rest }: LegacyRow = JSON.parse(data);
       if (!migrated.length) shared = { ...rest, current: rest.current ?? null };
       for (const id of rest.installed ?? []) installed.add(id);
-      for (const extension of rest.local ?? []) if (!local.has(extension.id)) local.set(extension.id, extension);
+      for (const extension of rest.local ?? [])
+        if (!local.has(extension.id)) local.set(extension.id, extension);
       enlist.run(owner, root);
       migrated.push(root);
     }
@@ -123,7 +122,8 @@ export function projectStore(db: Database, frontend?: string) {
       return list().find((item) => item.id === id);
     },
     add(folder: string) {
-      if (typeof folder !== "string" || !isAbsolute(folder)) throw Error("Enter the full path of a folder.");
+      if (typeof folder !== "string" || !isAbsolute(folder))
+        throw Error("Enter the full path of a folder.");
       let root: string;
       try {
         root = realpathSync(folder);

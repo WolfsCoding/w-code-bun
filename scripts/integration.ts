@@ -3,6 +3,7 @@ import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
+import { choose, tip } from "./ui";
 import { startHost } from "../packages/host";
 import { runAgentWith } from "../packages/agents";
 
@@ -35,7 +36,7 @@ try {
   });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto(host.url);
-  const title = (name: string) => page.getByTitle(name, { exact: true });
+  const title = (name: string) => tip(page, name);
   const lines = page.getByRole("textbox", { name: /Code editor/ });
   await page.locator('.workbench[data-theme="midnight"]').waitFor();
   // Compare rendered colors to W Midnight and wc-threads, including interactive states.
@@ -124,7 +125,7 @@ try {
   const input = page.getByLabel("Message agent");
   assert((await input.inputValue()).includes("src/search.ts"));
   await title("Select agent and model").click();
-  await page.getByLabel("Reasoning effort").selectOption("high");
+  await choose(page.getByLabel("Reasoning effort"), "high");
   await page.keyboard.press("Escape");
   await input.fill("compare test");
   await title("Ask both agents in parallel (read-only)").click();

@@ -174,7 +174,7 @@ test("requires explicit reviewed context, links only its origin and never clones
     const loaded = projects.map((item) => item.id);
     const thread = source.threads[0];
     thread.sessionId = "sensitiveSession";
-    thread.access = "workspace-write";
+    thread.access = "auto-accept-edits";
     thread.draft = "private draft";
     thread.messages.push({ role: "assistant", text: "private response" });
     source.recovery = { [root]: { "notes.md": { text: "sensitive changes", saved: "", version: "0" } } };
@@ -301,3 +301,74 @@ test("rebuild reload follows index replacements but ignores missing builds, unre
   await Bun.sleep(700);
   expect(count).toBe(1);
 }, 10000);
+
+const options = { worktreeFolder: "", worktreeFromRemote: false, worktreeSubmodules: "none" } as const;
+async function request(branch: string, ref = "main") {
+  const base = (await worktrees(project.root)).bases.find((b) => b.ref === ref)!;
+  return { kind: "create", branch, ...base } as const;
+}
+test("creates worktrees in the chosen folder and refuses a relative one", async () => {
+  const worktreeFolder = join(project.profile, "Elsewhere");
+  const path = await resolveWorktree(project.root, await request("w/there"), {
+    ...options,
+    worktreeFolder,
+  });
+  expect(path.startsWith(join(await realpath(worktreeFolder), "orbit"))).toBeTrue();
+  const relative = resolveWorktree(project.root, await request("w/relative"), {
+    ...options,
+    worktreeFolder: "trees",
+  });
+  await expect(relative).rejects.toThrow("full path");
+  expect(project.git("branch", "--list", "w/relative")).toBe("");
+});
+test("starts from the remote branch when asked, and locally when the remote has none", async () => {
+  const { root, git, profile } = project;
+  const local = git("rev-parse", "main");
+  git("clone", "--bare", "--quiet", root, join(profile, "origin.git"));
+  git("remote", "add", "origin", join(profile, "origin.git"));
+  git("checkout", "--quiet", "-b", "ahead");
+  git("commit", "--allow-empty", "-m", "Only on the remote");
+  git("push", "--quiet", "origin", "ahead:main");
+  git("checkout", "--quiet", "main");
+  const remote = { ...options, worktreeFromRemote: true };
+  await resolveWorktree(root, await request("w/local"), options);
+  await resolveWorktree(root, await request("w/remote"), remote);
+  expect(git("rev-parse", "w/local")).toBe(local);
+  expect(git("rev-parse", "w/remote")).toBe(git("rev-parse", "ahead"));
+  expect(git("rev-parse", "main")).toBe(local);
+  git("branch", "unpublished", "release");
+  await resolveWorktree(root, await request("w/unpublished", "unpublished"), remote);
+  expect(git("rev-parse", "w/unpublished")).toBe(git("rev-parse", "release"));
+  git("remote", "set-url", "origin", join(profile, "gone.git"));
+  const offline = resolveWorktree(root, await request("w/offline"), remote);
+  await expect(offline).rejects.toThrow("Could not fetch main from origin");
+  expect(git("branch", "--list", "w/offline")).toBe("");
+});
+test("fills submodules only when asked", async () => {
+  const { root, git, profile } = project;
+  const library = join(profile, "library.git");
+  git("clone", "--bare", "--quiet", root, library);
+  git("-C", library, "update-server-info");
+  using server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(request) {
+      const file = Bun.file(join(profile, new URL(request.url).pathname));
+      return (await file.exists()) ? new Response(file) : new Response(null, { status: 404 });
+    },
+  });
+  await Bun.write(
+    join(root, ".gitmodules"),
+    `[submodule "library"]\n\tpath = library\n\turl = ${server.url}library.git\n`,
+  );
+  git("add", ".gitmodules");
+  git("update-index", "--add", "--cacheinfo", "160000," + git("rev-parse", "main") + ",library");
+  git("commit", "-m", "Library");
+  const empty = await resolveWorktree(root, await request("w/empty"), options);
+  expect(await Bun.file(join(empty, "library/README.md")).exists()).toBeFalse();
+  const filled = await resolveWorktree(root, await request("w/filled"), {
+    ...options,
+    worktreeSubmodules: "top-level",
+  });
+  expect(await Bun.file(join(filled, "library/README.md")).text()).toContain("# Orbit");
+});

@@ -5,6 +5,8 @@ import { chromium } from "playwright";
 import { startHost } from "../packages/host";
 import { defaults } from "../packages/preferences";
 import { fixture } from "./fixture";
+import { everyPage } from "./settings-pages";
+import { choose } from "./ui";
 
 // Run after build:web. No personal workspace, provider invocations or native dialogs.
 const project = await fixture();
@@ -45,6 +47,10 @@ try {
       assert.equal(actual, size + "px", selector);
     }
   }
+  async function checkSizes(code: number, chat: number) {
+    assert.equal(await label("Monospace font size").getAttribute("value"), String(code));
+    assert.equal(await label("Interface font size").getAttribute("value"), String(chat));
+  }
   async function checkTheme(theme: "light" | "midnight") {
     const color = theme === "light" ? "rgb(255, 255, 255)" : "rgb(25, 26, 28)";
     await page
@@ -69,7 +75,7 @@ try {
   };
   await checkTheme("midnight");
   await checkFonts(defaults.fontSize, defaults.chatFontSize);
-  await page.getByTitle("Settings", { exact: true }).click();
+  await page.getByLabel("Settings", { exact: true }).click();
   await dialog.waitFor();
   await shot("settings");
   await button("General").focus();
@@ -90,9 +96,7 @@ try {
   ]);
   assert.deepEqual(opened, ["frontend"]);
   await button("Appearance").click();
-  assert.equal(await label("Editor font size").inputValue(), String(defaults.fontSize));
-  assert.equal(await label("Chat font size").inputValue(), String(defaults.chatFontSize));
-  await shot("appearance");
+  await checkSizes(defaults.fontSize, defaults.chatFontSize);
   await button("Light").click();
   await checkTheme("light");
   await button("System").click();
@@ -102,9 +106,8 @@ try {
   await button("Dark").click();
   await checkTheme("midnight");
   await label("Word wrap").click();
-  await label("Editor font size").press("ArrowRight");
-  await label("Chat font size").press("ArrowRight");
-  await label("Chat font size").press("ArrowRight");
+  await choose(label("Monospace font size"), String(editorSize));
+  await choose(label("Interface font size"), String(chatSize));
   await checkFonts(editorSize, chatSize);
   assert.equal(await editor.getAttribute("wrap"), "soft");
   await dialog.locator(".pref-scroll").evaluate((el) => (el.scrollTop = 0));
@@ -117,18 +120,18 @@ try {
   await press("Enter");
   await label("Codex default model").waitFor();
   await press("Escape");
-  await label("Project scope").selectOption("project");
+  await choose(label("Project scope"), "project");
   await label("Codex default model").fill("--invalid");
   await label("Codex default model").press("Enter");
   await dialog.getByRole("alert").waitFor();
   await label("Codex default model").fill("demo-model");
   await label("Codex default model").press("Enter");
   await shot("providers");
-  await label("Project scope").selectOption("device");
+  await choose(label("Project scope"), "device");
   assert.equal(await label("Codex default model").inputValue(), "");
-  await label("Project scope").selectOption("project");
+  await choose(label("Project scope"), "project");
   assert.equal(await label("Codex default model").inputValue(), "demo-model");
-  await button("Hotkeys").click();
+  await button("Keybindings").click();
   await button("Edit shortcut for New thread").click();
   await press("F8");
   await dialog.getByRole("alert").filter({ hasText: "Include Ctrl or Command" }).waitFor();
@@ -163,29 +166,29 @@ try {
   await press("Control+,");
   await button("Appearance").click();
   assert.equal(await label("Word wrap").getAttribute("aria-checked"), "true");
-  assert.equal(await label("Editor font size").inputValue(), String(editorSize));
-  assert.equal(await label("Chat font size").inputValue(), String(chatSize));
+  await checkSizes(editorSize, chatSize);
   assert.equal(await button("Light").getAttribute("aria-pressed"), "true");
   await button("General").click();
-  await button("Restore device defaults").click();
   await button("Restore defaults").click();
+  const confirm = dialog.getByRole("alertdialog", { name: "Restore defaults" });
+  assert.match(await confirm.innerText(), /Colors & themes.*Interface font/s);
+  await confirm.getByRole("button", { name: "Restore defaults" }).click();
   await checkTheme("midnight");
   await checkFonts(defaults.fontSize, defaults.chatFontSize);
   assert.equal(await editor.getAttribute("wrap"), "off");
   assert.equal(await button("Navigation entries").innerText(), "3 of 3 on");
   await button("Providers").click();
-  await label("Project scope").selectOption("project");
+  await choose(label("Project scope"), "project");
   assert.equal(await label("Codex default model").inputValue(), "demo-model");
   await button("Reset Codex").click();
   assert.equal(await label("Codex default model").inputValue(), "");
-  await button("Hotkeys").click();
+  await button("Keybindings").click();
   const shortcut = button("Edit shortcut for New thread");
   assert.equal(await shortcut.innerText(), "Ctrl + Shift + J");
   await button("Reset New thread").click();
   assert.equal(await shortcut.innerText(), "Ctrl + N");
   await button("Appearance").click();
-  assert.equal(await label("Editor font size").inputValue(), String(defaults.fontSize));
-  assert.equal(await label("Chat font size").inputValue(), String(defaults.chatFontSize));
+  await checkSizes(defaults.fontSize, defaults.chatFontSize);
   await page.setViewportSize({ width: 390, height: 750 });
   await shot("compact");
   await press("/");
@@ -196,8 +199,9 @@ try {
   await press("Escape");
   await dialog.waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);
+  await everyPage(browser, process.env.WCB_SETTINGS_SHOTS);
   console.log(
-    "Settings, search, custom frontend callback, appearance, scopes, keybindings, new threads, persistence, restore and compact layout passed.",
+    "Every page, settings, search, custom frontend callback, appearance, scopes, keybindings, new threads, persistence, restore and compact layout passed.",
   );
 } finally {
   await browser.close();

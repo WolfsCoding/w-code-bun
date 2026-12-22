@@ -2,18 +2,6 @@
   animation: none !important;
   transition: none !important;
 }
-.workbench[data-diff-colors="orange-blue"] .diff .plus {
-  color: #549ce8;
-  background: #448cff16;
-}
-.workbench[data-diff-colors="orange-blue"] .diff .minus {
-  color: #d78134;
-  background: #ff884416;
-}
-.workbench[data-wrap-diff="false"] .diff {
-  white-space: pre;
-  overflow: auto;
-}
 .pref-modal {
   --inset: 40px;
   --line: color-mix(in srgb, var(--fg) 10%, transparent);
@@ -31,7 +19,7 @@
   background: var(--bg);
   color: var(--fg);
   font:
-    14px/20px Inter,
+    14px/20px var(--font-ui, Inter),
     "Segoe UI",
     sans-serif;
   letter-spacing: -0.14px;
@@ -47,7 +35,6 @@
   --card: #202123;
   --control: #2b2d30;
   --line: #ffffff1a;
-  --fg: #dfe1e5;
 }
 .pref-modal::backdrop {
   background: #0008;
@@ -92,7 +79,7 @@
   color: var(--negative);
   padding: 8px 16px;
 }
-.pref-modal :is(input, select):focus-visible {
+.pref-modal input:focus-visible {
   outline: 1px solid var(--blue);
   outline-offset: 1px;
 }
@@ -276,6 +263,50 @@
 .pref-group > * + * {
   border-top: 1px solid var(--line);
 }
+.pref-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.pref-colors {
+  display: grid;
+  gap: 32px;
+}
+.pref-group .pref-advanced {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 10px 16px;
+  font-size: 13px;
+  color: var(--muted);
+  border-radius: 0 0 11px 11px;
+}
+.pref-advanced[aria-expanded="true"] {
+  border-radius: 0;
+}
+.pref-modal :is(.pref-advanced, .pref-licenses summary) svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.15s;
+}
+.pref-advanced[aria-expanded="true"] svg,
+.pref-licenses [open] > summary svg {
+  transform: rotate(90deg);
+}
+.pref-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 48px 16px;
+  text-align: center;
+}
+.pref-empty > * + * {
+  border: none;
+}
+.pref-empty svg {
+  color: var(--muted);
+}
 .pref-row {
   display: flex;
   align-items: center;
@@ -293,6 +324,57 @@
   width: 20px;
   padding: 2px;
   color: var(--muted);
+}
+.pref-tall {
+  flex-wrap: wrap;
+  row-gap: 12px;
+}
+.pref-tall > div:nth-child(n + 2) {
+  flex-basis: 100%;
+}
+.pref-stack,
+.pref-snooze {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.pref-stack {
+  justify-items: end;
+}
+.pref-snooze .pref-control {
+  flex-wrap: wrap;
+}
+.pref-snooze .pref-choice .wc-select {
+  min-width: 124px;
+}
+.pref-modal .pref-control input[type="time"] {
+  width: 124px;
+}
+.pref-unit {
+  color: var(--muted);
+}
+.pref-licenses {
+  min-width: 0;
+}
+.pref-licenses summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  font-size: 13px;
+  cursor: pointer;
+  list-style: none;
+}
+.pref-licenses pre {
+  max-height: 260px;
+  overflow: auto;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  user-select: text;
+  background: var(--control);
+  border-radius: 8px;
 }
 .pref-links {
   position: relative;
@@ -349,7 +431,7 @@
 }
 .pref-control output {
   font:
-    12px/18px Consolas,
+    12px/18px var(--font-mono, Consolas),
     monospace;
   padding: 4px 8px;
   min-width: 48px;
@@ -392,19 +474,7 @@
   max-width: 100%;
   min-width: 0;
 }
-.pref-choice svg {
-  position: absolute;
-  top: 50%;
-  right: 9px;
-  transform: translateY(-50%);
-  pointer-events: none;
-  color: var(--muted);
-}
-.pref-choice option {
-  background: var(--menu);
-  color: var(--fg);
-}
-.pref-choice select,
+.pref-choice .wc-select,
 .pref-control input:not([type="range"]),
 .pref-modal .pref-action,
 .pref-filter {
@@ -418,14 +488,10 @@
   max-width: 100%;
   min-height: 30px;
 }
-.pref-choice select {
-  appearance: none;
-  padding-right: 30px;
+.pref-choice .wc-select {
   min-width: 176px;
-  cursor: pointer;
-  text-overflow: ellipsis;
 }
-.pref-control select,
+.pref-control .wc-select,
 .pref-links button.pref-action {
   height: 28px;
   min-height: 28px;
@@ -433,14 +499,14 @@
   padding-block: 2px;
   font-weight: 450;
 }
-#pref-notificationMode select {
+#pref-notificationMode .wc-select {
   width: 224px;
 }
 .pref-control input:not([type="range"]) {
   width: 210px;
 }
 .pref-filter {
-  margin: 0;
+  margin: 0 0 12px;
   height: 36px;
   color: var(--muted);
 }
@@ -455,7 +521,7 @@
 .pref-scope {
   padding: 0 16px;
 }
-.pref-scope select {
+.pref-scope .wc-select {
   min-width: 0;
   max-width: 230px;
 }
@@ -486,170 +552,6 @@
 }
 .pref-modal .brand {
   width: 32px;
-}
-.pref-schemes,
-.pref-themes {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-}
-.pref-themes {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-}
-.pref-schemes button,
-.pref-themes button {
-  padding: 8px;
-  flex-direction: column;
-  border-radius: 12px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted);
-}
-.pref-themes button {
-  flex-direction: row;
-  gap: 16px;
-  font-size: 14px;
-  min-height: 88px;
-  padding: 12px 20px;
-  color: var(--fg);
-}
-.pref-themes svg {
-  margin-left: auto;
-  color: var(--muted);
-}
-.pref-modal button[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 2px var(--blue);
-  color: var(--fg);
-  border-color: transparent;
-  background: color-mix(in srgb, var(--active) 30%, var(--card));
-}
-.pref-frame {
-  width: 100%;
-  height: 140px;
-  position: relative;
-  overflow: hidden;
-  border-radius: 6px;
-  border: 1px solid #80808040;
-}
-.pref-sample {
-  position: absolute;
-  inset: 0;
-  --canvas: #26282c;
-  --side: #191a1c;
-  --accent: #3574cc;
-  --line: #80808040;
-  background: linear-gradient(to right, var(--side) 22%, var(--canvas) 22%);
-}
-.pref-sample.light {
-  --canvas: #f4f4f5;
-  --side: white;
-  --accent: #2368a1;
-}
-.pref-sample + .pref-sample {
-  clip-path: inset(0 0 0 50%);
-}
-.pref-sample i {
-  position: absolute;
-  display: block;
-  background: var(--line);
-  border-radius: 6px;
-}
-.pref-sample i:nth-child(-n + 4) {
-  left: 3%;
-  width: 16%;
-  height: 7%;
-}
-.pref-sample i:nth-child(1) {
-  top: 8%;
-  background: var(--canvas);
-  border: 1px solid var(--line);
-}
-.pref-sample i:nth-child(2) {
-  top: 22%;
-  background: var(--accent);
-  opacity: 0.65;
-}
-.pref-sample i:nth-child(3) {
-  top: 32%;
-}
-.pref-sample i:nth-child(4) {
-  top: 42%;
-  opacity: 0.6;
-}
-.pref-sample i:nth-child(5) {
-  right: 28%;
-  top: 11%;
-  height: 9%;
-  width: 24%;
-}
-.pref-sample i:nth-child(6) {
-  left: 27%;
-  top: 28%;
-  height: 5%;
-  width: 34%;
-}
-.pref-sample i:nth-child(7) {
-  left: 27%;
-  top: 38%;
-  height: 5%;
-  width: 26%;
-}
-.pref-sample i:nth-child(8) {
-  bottom: 8%;
-  left: 26%;
-  right: 6%;
-  height: 15%;
-  border: 1px solid var(--line);
-  background:
-    radial-gradient(circle at 93% 50%, var(--accent) 5px, transparent 6px),
-    linear-gradient(var(--line), var(--line)) 6% 50% / 34% 26% no-repeat,
-    var(--side);
-}
-.pref-sample i:nth-child(9) {
-  right: 5%;
-  top: 8%;
-  height: 46%;
-  width: 20%;
-  border: 1px solid var(--line);
-  box-shadow: 0 2px 5px #0002;
-  background:
-    linear-gradient(var(--line), var(--line)) center 20% / 60% 6% no-repeat,
-    linear-gradient(var(--line), var(--line)) center 50% / 60% 6% no-repeat,
-    linear-gradient(var(--line), var(--line)) center 80% / 60% 6% no-repeat,
-    var(--side);
-}
-.pref-swatches {
-  display: flex;
-  isolation: isolate;
-  --swatch: #26282c;
-  --accent: #3574cc;
-  --fg: #dfe1e5;
-}
-.pref-swatches.light {
-  --swatch: #fff;
-  --accent: #2368a1;
-  --fg: #262626;
-}
-.pref-swatches.dark {
-  --swatch: #191a1b;
-  --accent: #48a0c7;
-  --fg: #bfbfbf;
-}
-.pref-swatches i {
-  width: 25px;
-  height: 25px;
-  border: 1px solid #80808066;
-  border-radius: 50%;
-  background: var(--swatch);
-}
-.pref-swatches i + i {
-  margin-left: -7px;
-  background: var(--accent);
-}
-.pref-swatches i:last-child {
-  background: var(--fg);
 }
 .pref-confirm {
   position: absolute;
@@ -729,22 +631,10 @@
     gap: 12px;
     padding: 12px;
   }
-  .pref-schemes {
-    gap: 5px;
-  }
-  .pref-schemes button {
-    padding: 5px;
-  }
-  .pref-frame {
-    height: 76px;
-  }
   .pref-heading {
     padding: 0 12px;
   }
-  .pref-themes button {
-    min-height: 60px;
-  }
-  .pref-choice select {
+  .pref-choice .wc-select {
     min-width: 0;
     width: 100%;
   }
@@ -758,7 +648,7 @@
   .pref-control .pref-action {
     height: auto;
   }
-  .pref-scope select {
+  .pref-scope .wc-select {
     max-width: 100%;
   }
 }

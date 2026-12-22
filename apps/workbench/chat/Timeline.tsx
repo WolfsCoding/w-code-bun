@@ -15,6 +15,10 @@ import {
 } from "lucide-react";
 import type { Message, Thread } from "../../../packages/protocol";
 import type { ToolStep } from "../../../packages/agents";
+import { pullReference } from "../../../packages/pulls/model";
+import { usePreferences } from "../settings/context";
+import { clock } from "../time";
+import { isPending, shownWork, streamedMessage } from "./display";
 import { sentHere } from "./rewind";
 import {
   completedSections,
@@ -48,7 +52,8 @@ function Copy({ text, title = "Copy message" }: { text: string; title?: string }
   }, [state]);
   return (
     <button
-      title={state || title}
+      data-tip
+      aria-label={state || title}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
@@ -64,7 +69,8 @@ function Copy({ text, title = "Copy message" }: { text: string; title?: string }
 }
 function CodeBlock({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLPreElement>(null);
-  const [wrap, toggle] = useState(false);
+  const { wordWrap } = usePreferences();
+  const [wrap = wordWrap, toggle] = useState<boolean>();
   const [text, set] = useState("");
   useLayoutEffect(() => set(ref.current?.textContent ?? ""), [children]);
   return (
@@ -196,7 +202,7 @@ function Step(props: StepProps) {
   const title = step.status === "interrupted" ? "Interrupted" : grouped ? step.status : undefined;
   if (!details)
     return (
-      <div className={"chat-step " + rowClass} data-status={step.status} title={title ?? step.output}>
+      <div className={"chat-step " + rowClass} data-status={step.status} data-tip={title ?? step.output}>
         {label}
       </div>
     );
@@ -209,7 +215,7 @@ function Step(props: StepProps) {
         if (!event.currentTarget.open) setShowOutput(false);
       }}
     >
-      <summary className={rowClass} title={title}>
+      <summary className={rowClass} data-tip={title}>
         {label}
       </summary>
       <pre>{details}</pre>
@@ -217,7 +223,7 @@ function Step(props: StepProps) {
         <button
           type="button"
           className="chat-command-output"
-          title={outputLabel}
+          data-tip
           aria-label={outputLabel}
           aria-expanded={showOutput}
           onClick={() => setShowOutput(!showOutput)}
@@ -293,6 +299,7 @@ function ToolGroup({
 
 function MessageBody({ text, actions, work }: { text: string; actions: Actions; work?: boolean }) {
   const { root, open } = actions;
+  const { openPullsInApp } = usePreferences();
   return (
     <div className={work ? "chat-markdown" : "answer chat-markdown"}>
       <Markdown
@@ -301,12 +308,23 @@ function MessageBody({ text, actions, work }: { text: string; actions: Actions; 
           pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
           img: ({ alt }) => <span>{alt}</span>,
           a: ({ children, href }) => {
-            if (href && /^https?:\/\//i.test(href))
+            if (href && /^https?:\/\//i.test(href)) {
+              const pull = openPullsInApp && pullReference(href);
               return (
-                <a target="_blank" rel="noopener noreferrer" href={href}>
+                <a
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  href={href}
+                  onClick={(e) => {
+                    if (!pull || e.ctrlKey || e.metaKey || e.shiftKey) return;
+                    e.preventDefault();
+                    window.dispatchEvent(new CustomEvent("wcb:open-pulls", { detail: pull }));
+                  }}
+                >
                   {children}
                 </a>
               );
+            }
             let raw = href ?? "";
             try {
               raw = decodeURIComponent(raw);
@@ -353,9 +371,11 @@ function Work({
 }) {
   // Provider markers belong to turn history. A user stop is itself a work item.
   const { answerStepIndex } = message;
+  const { toolCalls } = usePreferences();
   // Keep the user's choice when a live batch moves under the completed work fold.
   const expanded = useRef(new Set<string>());
-  function workList(items: WorkItem[], notice?: ReactNode, key?: string) {
+  function workList(all: WorkItem[], notice?: ReactNode, key?: string) {
+    const items = shownWork(all, toolCalls);
     return items.length || notice ? (
       <div key={key} className="chat-work-list">
         {groupSteps(items, !busy && !fold).map((batch, i) =>
@@ -373,7 +393,7 @@ function Work({
       </div>
     ) : null;
   }
-  if (busy === "Needs approval" || busy === "Waiting for input") return workList(items);
+  if (isPending(busy)) return workList(items);
   if (busy)
     return (
       <>
@@ -390,19 +410,21 @@ function Work({
   return sections.map((section, i) => {
     const key = "section-" + i;
     if (!section.fold) return workList(section.items, undefined, key);
+    const notice = i === sections.length - 1 ? stop : null;
+    if (!notice && !shownWork(section.items, toolCalls).length) return null;
     return (
       <details key={key} className="chat-work">
         <summary>
           {duration ? "Worked for " + duration : "Worked"}
           <ChevronRight />
         </summary>
-        {workList(section.items, i === sections.length - 1 ? stop : null)}
+        {workList(section.items, notice)}
       </details>
     );
   });
 }
 const Row = memo(function Row({
-  m,
+  m: message,
   index,
   busy,
   fold,
@@ -421,6 +443,9 @@ const Row = memo(function Row({
   reuse: (text: string, before?: number) => void;
 }) {
   const { root, open, onReviewTurn } = actions;
+  const preferences = usePreferences();
+  const { toolCalls } = preferences;
+  const m = streamedMessage(message, busy, preferences);
   const [expand, toggle] = useState(false);
   const changes = new Map(
     m.steps
@@ -436,7 +461,7 @@ const Row = memo(function Row({
         <WorkIcon name={stopped ? "tool" : "failed"} />
         <span>{stopped ? "Stopped" : "Failed"}</span>
         <span className="fill">{stopped ? "Stopped by user" : message.text}</span>
-        <button onClick={() => reuse("", at)} title="Restore prompt">
+        <button onClick={() => reuse("", at)} data-tip aria-label="Restore prompt">
           <RotateCcw />
         </button>
       </div>
@@ -446,14 +471,18 @@ const Row = memo(function Row({
   const stopped = terminal && isUserStop(terminal);
   const notice = terminal && errorRow(terminal, index + 1);
   const user = m.role === "user";
-  const pending = busy === "Needs approval" || busy === "Waiting for input";
+  const pending = isPending(busy);
   const inlineAnswer =
     !!m.text &&
+    toolCalls !== "zen" &&
     (!!busy || !fold) &&
     m.answerStepIndex !== undefined &&
     (m.answerStepIndex < (m.steps?.length ?? 0) || m.answerWorkIndex !== undefined);
   const items = orderedWork(m, inlineAnswer);
-  const { liveIds, thinking } = liveActivity(items, busy, !!m.text && !inlineAnswer);
+  const activity = liveActivity(items, busy, !!m.text && !inlineAnswer);
+  const { liveIds } = activity;
+  const thinking =
+    activity.thinking || (liveIds.size > 0 && (toolCalls === "hideAll" || toolCalls === "zen"));
   const stepsOnly = (!busy || pending) && !m.text && items.length && !changes.size;
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (
@@ -487,7 +516,7 @@ const Row = memo(function Row({
       ) : (
         m.text && !inlineAnswer && <MessageBody actions={actions} text={m.text} />
       )}
-      {changes.size > 0 && (
+      {changes.size > 0 && toolCalls !== "zen" && (
         <details className="chat-changes" open>
           <summary>
             {changes.size} file{changes.size !== 1 ? "s" : ""} changed
@@ -516,42 +545,46 @@ const Row = memo(function Row({
       )}
       {!busy && (
         <div className="chat-meta">
-          {m.createdAt && (
-            <time>
-              {new Date(m.createdAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}
-            </time>
-          )}
+          {m.createdAt && <time>{clock(m.createdAt, preferences.timeFormat)}</time>}
           {m.usage && (
-            <span title={m.usage.input + " input · " + m.usage.output + " output"}>
+            <span data-tip={m.usage.input + " input · " + m.usage.output + " output"}>
               {(m.usage.input + m.usage.output).toLocaleString()} tokens
             </span>
           )}
           {m.text && <Copy text={m.text} />}
           {user ? (
             <>
-              <button title="Use in draft" onClick={() => reuse(m.text)}>
+              <button data-tip aria-label="Use in draft" onClick={() => reuse(m.text)}>
                 <RotateCcw />
               </button>
               {rewindable && actions.rewind && (
                 <>
                   {m.text.trim() && (
-                    <button title="Edit from Here" onClick={() => actions.rewind!(index, true)}>
+                    <button
+                      data-tip
+                      aria-label="Edit from Here"
+                      onClick={() => actions.rewind!(index, true)}
+                    >
                       <Pencil />
                     </button>
                   )}
-                  <button title="Rewind Conversation" onClick={() => actions.rewind!(index, false)}>
+                  <button
+                    data-tip
+                    aria-label="Rewind Conversation"
+                    onClick={() => actions.rewind!(index, false)}
+                  >
                     <Rewind />
                   </button>
                 </>
               )}
             </>
           ) : (
-            <button title="Fork from here" onClick={() => actions.fork(index)}>
+            <button data-tip aria-label="Fork from here" onClick={() => actions.fork(index)}>
               <GitFork />
             </button>
           )}
           {review && (
-            <button title="Review turn" onClick={review}>
+            <button data-tip aria-label="Review turn" onClick={review}>
               <PanelRightOpen />
             </button>
           )}
@@ -566,19 +599,31 @@ export function Timeline({
   busy,
   actions,
   reuse,
-  atEnd,
 }: {
   thread: Thread;
   busy: string;
   actions: Actions;
   reuse: (text: string, before?: number) => void;
-  atEnd: boolean;
 }) {
+  const { openAtLastMessage } = usePreferences();
   const log = useRef<HTMLDivElement>(null);
-  const pinned = useRef(atEnd || !thread.messages.length);
-  const [away, setAway] = useState(!pinned.current);
-  const [count, show] = useState(atEnd ? 80 : Infinity);
+  const pinned = useRef(true);
+  const [away, setAway] = useState(false);
+  const [count, show] = useState(80);
   const start = Math.max(0, thread.messages.length - count);
+  useLayoutEffect(() => {
+    const el = log.current!;
+    const sent = openAtLastMessage && Array.from(el.querySelectorAll(".chat-user")).at(-1);
+    if (!sent) return;
+    el.scrollTop += sent.getBoundingClientRect().top - el.getBoundingClientRect().top;
+    updatePosition(el);
+  }, []);
+  const prompts = thread.messages.filter((m) => m.role === "user").length;
+  const sent = useRef(prompts);
+  useLayoutEffect(() => {
+    if (prompts > sent.current) bottom();
+    sent.current = prompts;
+  }, [prompts]);
   const visible = transcriptRows(thread.messages, start);
   function updatePosition(el: HTMLDivElement) {
     pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 36;
@@ -614,6 +659,7 @@ export function Timeline({
         className="chat-log scroll"
         ref={log}
         role="log"
+        aria-live="off"
         aria-label="Conversation"
         onScroll={(e) => updatePosition(e.currentTarget)}
       >
@@ -644,7 +690,7 @@ export function Timeline({
         ))}
       </div>
       {away && (
-        <button className="chat-bottom" title="Scroll to bottom" onClick={bottom}>
+        <button className="chat-bottom" data-tip aria-label="Scroll to bottom" onClick={bottom}>
           <WorkIcon name="bottom" />
         </button>
       )}

@@ -9,7 +9,7 @@ export const label = (tab: Tab) => (tab.number === 1 ? "Local" : "Local (" + tab
 
 // A drawer of shells per thread. New shells start in `cwd`, the selected thread's workspace
 // root. Without a selected thread there is no drawer, while other threads' shells keep running.
-export function useTerminal(info: Info, thread?: string, cwd?: string) {
+export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?: string) {
   const profiles = info.terminalProfiles ?? [];
   const [drawers, set] = useState(new Map<string, Drawer>());
   const drawer = (thread !== undefined && drawers.get(thread)) || empty;
@@ -17,9 +17,13 @@ export function useTerminal(info: Info, thread?: string, cwd?: string) {
   const current = tabs.find((tab) => tab.id === drawer.active);
   const previous = useRef<HTMLElement | null>(null);
   const [focus, requestFocus] = useState(0);
-  const [closing, confirmClose] = useState<Tab | null>(null);
+  const [closing, setClosing] = useState<Tab | null>(null);
+  function confirmClose(tab: Tab) {
+    if (confirms) setClosing(tab);
+    else close(tab);
+  }
   function cancelClose() {
-    confirmClose(null);
+    setClosing(null);
     requestFocus((n) => n + 1);
   }
   function update(patch: Partial<Drawer>) {
@@ -82,7 +86,7 @@ export function useTerminal(info: Info, thread?: string, cwd?: string) {
     requestFocus((n) => n + 1);
   }
   function close(tab: Tab) {
-    confirmClose(null);
+    setClosing(null);
     const owner = drawer.panes.find((p) => p.tabs.includes(tab));
     const panes = drawer.panes
       .map((p) => {

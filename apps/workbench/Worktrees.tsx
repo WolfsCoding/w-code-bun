@@ -11,21 +11,26 @@ import {
   Search,
   X,
 } from "lucide-react";
+import type { Preferences } from "../../packages/preferences";
 import type { Worktree, WorktreeCatalog, WorktreeRequest } from "../../packages/protocol";
 import { useWorkspace } from "./workspace";
+import { Select } from "./ui/Select";
 import "./worktrees.css";
 
 export function Worktrees({
   thread,
   open,
+  preferences: { branchPrefix, worktreeFromRemote },
   close,
 }: {
   thread: string;
   /** Starts a thread that works in the worktree at `root`. */
   open: (root: string, draft?: string) => void;
+  preferences: Pick<Preferences, "branchPrefix" | "worktreeFromRemote">;
   close: () => void;
 }) {
   const ws = useWorkspace();
+  const prefix = branchPrefix && branchPrefix.replace(/\/+$/, "") + "/";
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [catalog, setCatalog] = useState<WorktreeCatalog>();
@@ -34,7 +39,7 @@ export function Worktrees({
   const [query, search] = useState("");
   const [index, highlight] = useState(0);
   const [creating, create] = useState(false);
-  const [branch, setBranch] = useState("");
+  const [branch, setBranch] = useState(prefix);
   const [base, setBase] = useState("");
   const [copyContext, setCopyContext] = useState(false);
   const selectedBase = catalog?.bases.find((item) => item.ref === base);
@@ -122,17 +127,22 @@ export function Worktrees({
       <div className="wt-content">
         <div className="row wt-title">
           {creating && (
-            <button title="Back to worktrees" disabled={!!busy} onClick={() => switchMode(false)}>
+            <button
+              data-tip
+              aria-label="Back to worktrees"
+              disabled={!!busy}
+              onClick={() => switchMode(false)}
+            >
               <ArrowLeft />
             </button>
           )}
           <strong id="worktrees-title" className="fill">
             {creating ? "New Worktree" : "Manage Worktrees"}
           </strong>
-          <button title="Refresh worktrees" disabled={!!busy} onClick={refresh}>
+          <button data-tip aria-label="Refresh worktrees" disabled={!!busy} onClick={refresh}>
             <RefreshCw />
           </button>
-          <button title="Close worktrees" disabled={!!busy} onClick={close}>
+          <button data-tip aria-label="Close worktrees" disabled={!!busy} onClick={close}>
             <X />
           </button>
         </div>
@@ -153,19 +163,18 @@ export function Worktrees({
               Base branch
               <div className="row wt-field">
                 <GitBranch />
-                <select
-                  aria-label="Base branch"
+                <Select
+                  label="Base branch"
                   value={base}
                   disabled={!!busy}
-                  onChange={(event) => setBase(event.target.value)}
-                >
-                  {catalog?.bases.map((item) => (
-                    <option key={item.ref} value={item.ref}>
-                      {item.ref}
-                    </option>
-                  ))}
-                </select>
-                <code>{selectedBase?.commit.slice(0, 8)}</code>
+                  onChange={setBase}
+                  options={catalog?.bases.map((item) => [item.ref, item.ref]) ?? []}
+                />
+                {worktreeFromRemote ? (
+                  <small>Latest from remote</small>
+                ) : (
+                  <code>{selectedBase?.commit.slice(0, 8)}</code>
+                )}
               </div>
             </label>
             <label>
@@ -201,9 +210,7 @@ export function Worktrees({
                   />
                   Copy this request to a local draft
                 </label>
-                <small>
-                  Check for secrets first. The read-only draft stays local until you send it.
-                </small>
+                <small>Check for secrets first. The draft stays local until you send it.</small>
               </section>
             )}
             <div className="row wt-actions">
@@ -213,7 +220,7 @@ export function Worktrees({
               <button
                 type="submit"
                 className="wt-primary"
-                disabled={!!busy || !branch.trim() || !selectedBase}
+                disabled={!!busy || !branch.trim() || branch === prefix || !selectedBase}
               >
                 Create and Open
               </button>
@@ -261,7 +268,7 @@ export function Worktrees({
                     id={i >= 0 ? "wt-" + i : undefined}
                     disabled={!!busy || i < 0}
                     className="wt-tree"
-                    title={tree.path}
+                    data-tip={tree.path}
                     onMouseMove={() => {
                       if (i >= 0) highlight(i);
                     }}

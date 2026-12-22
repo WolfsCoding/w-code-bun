@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Search, X } from "lucide-react";
-import { groups, searchSettings, sections, type Page, type Result } from "./catalog";
+import { groups, searchSettings, sections, type Context, type Page, type Result } from "./catalog";
+import { ConnectAccount } from "../connect/SignIn";
 
-type Props = { page: Page; desktop: boolean; go: (page: Page, id?: string) => void };
-export function Navigation({ page, desktop, go }: Props) {
+type Props = { page: Page; context: Context; go: (page: Page, id?: string) => void };
+export function Navigation({ page, context, go }: Props) {
   const input = useRef<HTMLInputElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
   const [query, setQuery] = useState("");
   const [compact, expand] = useState(false);
   const [index, highlight] = useState(0);
   const searching = !!query.trim();
-  const results = searching ? searchSettings(query, desktop) : [];
+  const results = searching ? searchSettings(query, context) : [];
   function search(text: string) {
     setQuery(text);
     highlight(0);
@@ -170,18 +171,17 @@ export function Navigation({ page, desktop, go }: Props) {
           <p role="status">No settings found</p>
         )
       ) : (
-        groups.map(([group, pages]) => (
-          <div key={group} role="group" aria-label={group}>
-            {group !== "More" && <h3>{group}</h3>}
+        groups.map(({ label, hidden, pages }) => (
+          <div key={label} role="group" aria-label={label}>
+            {!hidden && <h3>{label}</h3>}
             {pages.map((section) => {
               const Icon = sections[section];
-              const label = section === "Keybindings" ? "Hotkeys" : section;
               return (
                 <button
                   key={section}
-                  aria-label={label}
+                  aria-label={section}
                   data-section=""
-                  title={section}
+                  data-tip={section}
                   aria-current={page === section ? "page" : undefined}
                   onClick={() => {
                     go(section);
@@ -189,13 +189,16 @@ export function Navigation({ page, desktop, go }: Props) {
                   }}
                 >
                   <Icon />
-                  <span className="clip">{label}</span>
+                  <span className="clip">{section}</span>
                 </button>
               );
             })}
           </div>
         ))
       )}
+      <div className="wc-account-slot">
+        <ConnectAccount label />
+      </div>
     </nav>
   );
 }

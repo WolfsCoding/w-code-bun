@@ -3,6 +3,7 @@ import { mkdir, rm, unlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
+import { tip } from "./ui";
 import { startHost } from "../packages/host";
 
 // Run after build:web. Pass a directory to record the disposable Orbit checkout.
@@ -36,7 +37,7 @@ try {
     if (e.message !== "Canceled") failures.push(e.message);
   });
   page.setDefaultTimeout(5000);
-  const title = (name: string) => page.getByTitle(name, { exact: true });
+  const title = (name: string) => tip(page, name);
   const group = (name: string) => page.locator("section").and(page.getByLabel(name, { exact: true }));
   const index = group("Staged Changes"),
     work = group("Changes");
@@ -81,7 +82,7 @@ try {
   await unlink(join(root, "src/legacy.ts"));
   await write("README.md", "# Orbit\n\nSearch by project name or tag.\n");
   await write("tests/search.test.ts", "import { test, expect } from 'bun:test';\n");
-  await page.locator(".changes").getByTitle("Refresh").click();
+  await page.locator(".changes").getByLabel("Refresh").click();
   await index.waitFor();
   await work.waitFor();
   assert.equal(await index.locator(".changes-count").textContent(), "3");
@@ -116,7 +117,7 @@ try {
   await title("Stacked diff view").click();
   await capture("working-tree");
   await work.locator(".changes-group").hover();
-  await work.getByTitle("View All Changes").click();
+  await work.getByLabel("View All Changes").click();
   await diff.getByText("export const searchLimit", { exact: false }).waitFor();
   assert.equal(await diff.locator("article").count(), 4);
   await capture("review-all");
@@ -150,7 +151,7 @@ try {
   assert(git("log", "-1", "--format=%B").includes("Signed-off-by: Example"));
   assert.equal(await message.inputValue(), "");
   await write("src/search.ts", source + "// external\n");
-  await page.locator(".changes").getByTitle("Refresh").click();
+  await page.locator(".changes").getByLabel("Refresh").click();
   await work.locator(file("src/search.ts")).waitFor();
   await write("src/search.ts", source + "// external edit after refresh\n");
   await work.locator(file("src/search.ts")).hover();
@@ -167,7 +168,7 @@ try {
   assert.equal(git("diff", "--cached"), "");
   await work.locator(file("src/search.ts")).click();
   await diff.getByText("Unsaved editor changes", { exact: false }).waitFor();
-  await diff.getByTitle("Open File").click();
+  await diff.getByLabel("Open File").click();
   await diff.waitFor({ state: "detached" });
   await page.locator(".dot").waitFor();
   assert.deepEqual(failures, []);

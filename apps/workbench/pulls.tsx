@@ -28,6 +28,7 @@ import {
 } from "../../packages/pulls/model";
 import type { State, Thread } from "../../packages/protocol";
 import { useWorkspace } from "./workspace";
+import { Select } from "./ui/Select";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./pullControls";
 import { PullInspector } from "./pullInspector";
 import "./pulls.css";
@@ -154,7 +155,8 @@ export function PullRequests(props: PullProps) {
                   <Glyph item={link} />#{link.number} {link.title}
                 </button>
                 <button
-                  title={"Unlink #" + link.number}
+                  data-tip
+                  aria-label={"Unlink #" + link.number}
                   onClick={() =>
                     props.patch((t) => ({
                       pullRequests: t.pullRequests?.filter((other) => !samePull(link, other)),
@@ -167,7 +169,7 @@ export function PullRequests(props: PullProps) {
             ))}
             {!linked.length && <p>No linked pull requests. Browse the project to link one.</p>}
           </Menu>
-          <button title="Close pull requests" onClick={() => choose(undefined)}>
+          <button data-tip aria-label="Close pull requests" onClick={() => choose(undefined)}>
             <X />
           </button>
         </div>
@@ -182,7 +184,7 @@ export function PullRequests(props: PullProps) {
                   maxLength={256}
                   placeholder={target ? "Search pull requests" : "Search pull requests, or label:bug"}
                   aria-label="Search pull requests"
-                  title="Press Enter on a number or GitHub pull request URL to open it"
+                  data-tip="Press Enter on a number or GitHub pull request URL to open it"
                   value={filters.search}
                   onChange={(e) => update({ search: e.target.value })}
                   onKeyDown={(e) => {
@@ -202,7 +204,7 @@ export function PullRequests(props: PullProps) {
                   }}
                 />
                 {filters.search && (
-                  <button title="Clear search" onClick={() => update({ search: "" })}>
+                  <button data-tip aria-label="Clear search" onClick={() => update({ search: "" })}>
                     <X />
                   </button>
                 )}
@@ -241,28 +243,30 @@ export function PullRequests(props: PullProps) {
               >
                 <label>
                   State
-                  <select
+                  <Select
+                    label="State"
                     value={filters.state}
-                    onChange={(e) => update({ state: e.target.value as PullFilters["state"] })}
-                  >
-                    <option value="open">Open</option>
-                    <option value="closed">Closed</option>
-                    <option value="merged">Merged</option>
-                    <option value="all">All</option>
-                  </select>
+                    onChange={(state) => update({ state })}
+                    options={[
+                      ["open", "Open"],
+                      ["closed", "Closed"],
+                      ["merged", "Merged"],
+                      ["all", "All"],
+                    ]}
+                  />
                 </label>
                 <label>
                   Involvement
-                  <select
+                  <Select
+                    label="Involvement"
                     value={filters.involvement}
-                    onChange={(e) =>
-                      update({ involvement: e.target.value as PullFilters["involvement"] })
-                    }
-                  >
-                    <option value="all">Everyone</option>
-                    <option value="authored">Opened by me</option>
-                    <option value="reviewing">Review requested</option>
-                  </select>
+                    onChange={(involvement) => update({ involvement })}
+                    options={[
+                      ["all", "Everyone"],
+                      ["authored", "Opened by me"],
+                      ["reviewing", "Review requested"],
+                    ]}
+                  />
                 </label>
                 <button onClick={() => update(defaults)}>Reset Filters</button>
               </Menu>
@@ -282,7 +286,8 @@ export function PullRequests(props: PullProps) {
                       {v.name}
                     </button>
                     <button
-                      title={"Delete View " + v.name}
+                      data-tip
+                      aria-label={"Delete View " + v.name}
                       onClick={() => change({ pullViews: views.filter((x) => x !== v) })}
                     >
                       <Trash2 />
@@ -317,7 +322,8 @@ export function PullRequests(props: PullProps) {
               </Menu>
               <button
                 className="pr-icon"
-                title="Refresh pull requests"
+                data-tip
+                aria-label="Refresh pull requests"
                 disabled={loading}
                 onClick={() => {
                   load({ after: null });
@@ -343,7 +349,7 @@ export function PullRequests(props: PullProps) {
                   <Glyph item={item} />
                   <span className="fill">
                     <span className="pr-heading">
-                      <span dir="auto" className="clip" title={item.title}>
+                      <span dir="auto" className="clip" data-tip={item.title}>
                         {item.title}
                       </span>
                       <code>#{item.number}</code>

@@ -1,38 +1,40 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { Info, PreferenceSnapshot, State, Theme } from "../../../packages/protocol";
+import type { Info, PreferenceSnapshot, State } from "../../../packages/protocol";
 import {
   applyPatch,
   resolvePreferences,
   type StoredPreferences,
   type PreferencePatch,
   type Scope,
-  type Preferences,
 } from "../../../packages/preferences";
+import { resolveLook, type Look } from "../../../packages/themes";
 import { call } from "../api";
 
 export function withLegacyDefaults(
   preferences: PreferenceSnapshot | undefined,
   state: State,
 ): PreferenceSnapshot {
+  const device = preferences?.device ?? {};
+  // Until a theme is chosen here, keep the one an older build saved with the project.
+  const chosen = ["mode", "lightTheme", "darkTheme"].some((key) => Object.hasOwn(device, key));
   return {
     device: {
-      mode: state.theme === "light" ? "light" : "dark",
-      darkTheme: state.theme === "dark" ? "dark" : "midnight",
+      ...(!chosen && {
+        mode: state.theme === "light" ? "light" : "dark",
+        darkTheme: state.theme === "dark" ? "dark" : "midnight",
+      }),
       fontSize: state.fontSize,
       wordWrap: state.wordWrap,
-      ...preferences?.device,
+      ...device,
     },
     projects: preferences?.projects ?? {},
   };
 }
-export function effectiveTheme(prefs: Preferences, light: boolean, installed: string[]): Theme {
-  if (prefs.mode === "light" || (prefs.mode === "system" && light)) return "light";
-  return prefs.darkTheme === "dark" && installed.includes("dark-2026") ? "dark" : "midnight";
-}
 
 type Write = { scope: Scope; patch: PreferencePatch; project?: string };
 function applyWrite(snapshot: PreferenceSnapshot, { scope, patch, project }: Write): PreferenceSnapshot {
-  if (scope === "device") return { ...snapshot, device: applyPatch(pair(snapshot), scope, patch).device };
+  if (scope === "device")
+    return { ...snapshot, device: applyPatch(pair(snapshot), scope, patch).device };
   if (project === undefined) return snapshot;
   const next = applyPatch(pair(snapshot, project), scope, patch).project;
   return { ...snapshot, projects: { ...snapshot.projects, [project]: next } };
@@ -59,9 +61,21 @@ export function useSettings(
   const [failure, setFailure] = useState("");
   const [open, setOpen] = useState(false);
   const [light, setLight] = useState(() => matchMedia("(prefers-color-scheme: light)").matches);
-  const stored = useMemo(() => pair(snapshot, project), [snapshot, project]);
-  const preferences = useMemo(() => resolvePreferences(stored), [stored]);
-  const theme = effectiveTheme(preferences, light, state.installed);
+  // The project the settings dialog edits. It starts as the selected thread's project.
+  const [chosen, choose] = useState<string>();
+  const edited = chosen ?? project;
+  const stored = useMemo(() => pair(snapshot, edited), [snapshot, edited]);
+  const preferences = useMemo(() => resolvePreferences(pair(snapshot, project)), [snapshot, project]);
+  const [preview, setPreview] = useState<Look | null>(null);
+  const { mode, customThemes } = preferences;
+  const appearance = mode === "system" ? (light ? "light" : "dark") : mode;
+  const themeId = preferences[`${appearance}Theme`];
+  const resolved = useMemo(
+    () => resolveLook(themeId, appearance, customThemes),
+    [themeId, appearance, customThemes],
+  );
+  const look = preview ?? resolved;
+  const theme = look.base;
   useEffect(() => {
     // Another window on this profile can change preferences while this one is inactive.
     let active = true;
@@ -98,9 +112,9 @@ export function useSettings(
       change({ theme, fontSize: preferences.fontSize, wordWrap: preferences.wordWrap });
   }, [theme, preferences.fontSize, preferences.wordWrap]);
   function write(scope: Scope, patch: PreferencePatch) {
-    if (scope === "project" && project === undefined) return;
+    if (scope === "project" && edited === undefined) return;
     setFailure("");
-    const item: Write = { scope, patch, project: scope === "project" ? project : undefined };
+    const item: Write = { scope, patch, project: scope === "project" ? edited : undefined };
     setSnapshot((current) => applyWrite(current, item));
     const queue = pending.current;
     queue.push(item);
@@ -121,10 +135,25 @@ export function useSettings(
       setSnapshot(queue.reduce(applyWrite, saved.current));
     }
   }
-  function applyTheme(theme: Theme) {
-    write("device", theme === "light" ? { mode: "light" } : { mode: "dark", darkTheme: theme });
-  }
-  return { stored, preferences, theme, write, applyTheme, open, setOpen, failure };
+  return {
+    /** What the settings dialog shows: the device values and the edited project's overrides. */
+    stored,
+    preferences,
+    /** The settings a thread of this project starts with. */
+    preferencesOf: (id?: string) => resolvePreferences(pair(snapshot, id)),
+    appearance,
+    look,
+    setPreview,
+    write,
+    open,
+    setOpen(value: boolean) {
+      choose(undefined);
+      setOpen(value);
+    },
+    failure,
+    edited,
+    choose,
+  };
 }
 export type SettingsController = ReturnType<typeof useSettings>;
 

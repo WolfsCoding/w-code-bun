@@ -17,8 +17,11 @@ import {
   Search,
   SquarePen,
 } from "lucide-react";
+import { defaults } from "../../../packages/preferences";
+import { snoozeOptions } from "../../../packages/preferences/snooze";
 import type { Info, Project, State, Thread } from "../../../packages/protocol";
 import { ConfirmDialog } from "../dialogs";
+import { clock } from "../time";
 import type { ProjectActions } from "../workspace";
 import { Menu, type MenuItem, type MenuState } from "./Menu";
 import {
@@ -30,7 +33,6 @@ import {
   projectRows,
   reorder,
   sections,
-  snoozeOptions,
   type Edit,
   type Preferences,
   type Row,
@@ -87,7 +89,13 @@ export function Sidebar({
       threads: s.threads.map((t) => (finished.includes(t.id) ? finishRun(t) : t)),
     }));
   }, [status, update]);
-  const { projectOrder = "updated_at", hiddenNavigationEntries = [] } = preferences;
+  const {
+    projectOrder = "updated_at",
+    hiddenNavigationEntries = [],
+    snoozePresets = defaults.snoozePresets,
+    timeFormat,
+  } = preferences;
+  const snoozes = () => snoozeOptions(new Date(), snoozePresets, (time) => clock(time, timeFormat));
   const prefs = {
     ...local,
     sort: local.sort ?? projectOrder,
@@ -244,7 +252,7 @@ export function Sidebar({
       const presets = () =>
         show({
           ...point,
-          items: snoozeOptions(new Date()).map(([label, until]) => ({
+          items: snoozes().map(([label, until]) => ({
             label,
             run: () => edit(ids, { snoozedUntil: until }, "Snoozed"),
           })),
@@ -261,7 +269,7 @@ export function Sidebar({
           run: () => move(ids, t.pinned ? "Active" : "Pinned"),
         });
         if (!ids.some((id) => status[id])) {
-          if (!t.settled)
+          if (!t.settled && (sleeping || snoozes().length))
             items.push(
               sleeping
                 ? { label: "Wake Thread", run: () => move(ids, "Wake") }
@@ -307,8 +315,7 @@ export function Sidebar({
       },
       { label: "Add Project…", run: projects.add },
     );
-    if (project)
-      items.push({ label: "Remove " + project.name, run: () => projects.remove(project.id) });
+    if (project) items.push({ label: "Remove " + project.name, run: () => projects.remove(project.id) });
     items.push(
       {
         label: "Project Folders",
@@ -457,6 +464,9 @@ export function Sidebar({
         busy={!!status[t.id]}
         selected={selection.includes(t.id)}
         compact={!!grouped(section)}
+        details={!grouped(section) || !!preferences.twoLineFolderRows}
+        snoozable={snoozes().length > 0}
+        timeFormat={timeFormat}
         renaming={renaming === t.id}
         rename={(title) => {
           rename(undefined);
@@ -498,7 +508,8 @@ export function Sidebar({
             <span className="tb-total">{all.length}</span>
           </button>
           <button
-            title="Project options"
+            data-tip
+            aria-label="Project options"
             onClick={(e) => options(e, undefined, false, project)}
             onContextMenu={(e) => options(e, undefined, false, project)}
           >
@@ -506,9 +517,7 @@ export function Sidebar({
           </button>
         </div>
         <div className="tb-members">
-          {all
-            .filter(({ thread }) => thread.id === current || isOpen(project.id))
-            .map(renderRow)}
+          {all.filter(({ thread }) => thread.id === current || isOpen(project.id)).map(renderRow)}
         </div>
       </div>
     );
@@ -517,8 +526,7 @@ export function Sidebar({
     const count = rows(section).length;
     const zone = dragging.length > 0 && (section === "Pinned" || section === "Active");
     const folders = grouped(section) && listed.length > 0;
-    if (!count && !zone && !folders && !(section === "Settled" && !searching && !empty))
-      return null;
+    if (!count && !zone && !folders && !(section === "Settled" && !searching && !empty)) return null;
     const display = shown(section);
     const more = Math.min(25, count - display.length);
     return (
@@ -580,7 +588,8 @@ export function Sidebar({
       <div className="tb-header row">
         <div className="tb-search row fill">
           <button
-            title="Find Thread"
+            data-tip
+            aria-label="Find Thread"
             onClick={() => {
               input.current?.focus();
               input.current?.select();
@@ -609,7 +618,7 @@ export function Sidebar({
             }}
           />
         </div>
-        <button title="New Thread" onClick={() => startThread()}>
+        <button data-tip aria-label="New Thread" onClick={() => startThread()}>
           <SquarePen />
         </button>
       </div>

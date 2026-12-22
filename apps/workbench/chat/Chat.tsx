@@ -13,7 +13,6 @@ import { flushSync } from "react-dom";
 import {
   ArchiveRestore,
   ArrowUp,
-  ChevronDown,
   Ellipsis,
   FileCode,
   Folder,
@@ -21,10 +20,8 @@ import {
   GitCompareArrows,
   GitFork,
   ListPlus,
-  LockKeyhole,
   Monitor,
   Paperclip,
-  ShieldAlert,
   Square,
   X,
 } from "lucide-react";
@@ -43,14 +40,16 @@ import {
 } from "./rewind";
 import { Timeline } from "./Timeline";
 import { display, Logo, ModelPicker, names, Permissions, Queue, Request } from "./Controls";
+import { permissionModes } from "./permissions";
 import {
-  type Preferences,
   type Suggestion,
   shouldSend,
   checkAttachments,
   readAttachment,
+  shrinkImage,
   useSuggestions,
 } from "./composer";
+import { usePreferences } from "../settings/context";
 import "./chat.css";
 
 type ChatProps = {
@@ -69,7 +68,6 @@ type ChatProps = {
   open: (path: string, line?: number) => void;
   requests: AgentRequest[];
   respond: (id: string, answer: AgentReply) => Promise<void>;
-  preferences?: Preferences;
   onReviewTurn?: (turnId: string) => void;
   /** Whether a workspace file has unsaved editor changes. */
   unsaved?: (path: string) => boolean;
@@ -87,23 +85,12 @@ const forkActions = {
   rewind: "Rewind Conversation",
   fork: "Fork from Response",
 };
-type Picker = "model" | "attach" | "permissions" | "confirm" | "resume";
+type Picker = "model" | "attach" | "permissions";
 
 export function Chat(props: ChatProps) {
   const ws = useWorkspace();
-  const {
-    thread: t,
-    info,
-    patch,
-    send,
-    status,
-    menu,
-    cancel,
-    requests,
-    respond,
-    editorText,
-    preferences,
-  } = props;
+  const { thread: t, info, patch, send, status, menu, cancel, requests, respond, editorText } = props;
+  const preferences = usePreferences();
   const [picker, pick] = useState<Picker>();
   const [reading, load] = useState(false);
   const [error, warn] = useState("");
@@ -234,7 +221,7 @@ export function Chat(props: ChatProps) {
     patch({ draft: [thread.draft, content].filter(Boolean).join("\n\n") });
     input.current?.focus();
   }, []);
-  const suggestions = useSuggestions(token, t.tabs);
+  const suggestions = useSuggestions(token, t.tabs, preferences.skillsInSlashMenu);
   const busy = status[t.id];
   const request = requests[0];
   const pending = !!request;
@@ -248,10 +235,17 @@ export function Chat(props: ChatProps) {
     }
     wasPending.current = pending;
   }, [pending]);
+  const shownStatus = request
+    ? request.questions?.length
+      ? "Waiting for input"
+      : "Needs approval"
+    : busy;
   const draft = t.messages.length === 0 && !t.settled;
+  const showContext = draft || preferences.composerContext;
   const queued = !!busy || !!t.queue?.length;
   const valid = !!t.draft.trim() && info.providers[t.provider] && !reading;
   const attachments = t.attachments ?? [];
+  const permission = permissionModes[t.access];
   function close() {
     pick(undefined);
     suggest("");
@@ -259,14 +253,6 @@ export function Chat(props: ChatProps) {
   }
   function submit(resume = false) {
     if (pending || (resume ? busy || !t.queue?.length : !valid)) return;
-    if (
-      t.access === "workspace-write" &&
-      (resume || !queued) &&
-      !(resume ? t.queue?.[0]?.plan : t.plan)
-    ) {
-      pick(resume ? "resume" : "confirm");
-      return;
-    }
     close();
     warn("");
     send(false, resume);
@@ -277,10 +263,14 @@ export function Chat(props: ChatProps) {
     warn("");
     close();
   }
-  async function upload(files: File[]) {
-    if (reading || !files.length) return;
+  async function upload(picked: File[]) {
+    if (reading || !picked.length) return;
     load(true);
     try {
+      const files =
+        preferences.resizeImages && picked.length <= 12
+          ? await Promise.all(picked.map(shrinkImage))
+          : picked;
       if (files.length > 12 || files.reduce((sum, f) => sum + f.size, 0) > 6000000)
         throw Error("Choose up to 12 files and 6 MB.");
       add(await Promise.all(files.map(readAttachment)));
@@ -291,7 +281,8 @@ export function Chat(props: ChatProps) {
     }
   }
   async function complete(item: Suggestion) {
-    const kind = token[0];
+    // A skill picked from the / list goes in the way $ would add it.
+    const kind = token[0] === "/" && item.path ? "$" : token[0];
     const before = t.draft.slice(0, cursor.current - token.length);
     const after = t.draft.slice(cursor.current);
     const prefix = before + (kind === "/" ? "" : kind + item.name + (item.directory ? "" : " "));
@@ -312,7 +303,7 @@ export function Chat(props: ChatProps) {
         case "model":
         case "permissions":
           if (!queued) pick(item.name);
-          else warn("Finish queued turns before changing providers or access.");
+          else warn("Finish queued turns before changing providers or permissions.");
           break;
         case "actions":
           menu();
@@ -346,15 +337,17 @@ export function Chat(props: ChatProps) {
         e.preventDefault();
         close();
       }
+      const key = e.key.toLowerCase();
+      // Ctrl+Shift+A is T3 Code's composer.mode shortcut.
       if (
         (e.ctrlKey || e.metaKey) &&
         e.shiftKey &&
-        e.key.toLowerCase() === "m" &&
+        (key === "m" || key === "a") &&
         !queued &&
         !t.settled
       ) {
         e.preventDefault();
-        pick("model");
+        pick(key === "m" ? "model" : "permissions");
       }
     }
     window.addEventListener("keydown", keys);
@@ -363,7 +356,7 @@ export function Chat(props: ChatProps) {
   return (
     <div
       className={"agent-chat" + (draft ? " draft" : "")}
-      style={{ "--chat-size": (preferences?.chatFontSize ?? 13) + "px" } as CSSProperties}
+      style={{ "--chat-size": preferences.chatFontSize + "px" } as CSSProperties}
     >
       <div className="row chat-head">
         <span className="badge">{(ws.name[0] + ws.name.slice(-1)).toUpperCase()}</span>
@@ -371,19 +364,20 @@ export function Chat(props: ChatProps) {
         <span className="slash">/</span>
         <strong className="clip fill">{t.title}</strong>
         {pending && (
-          <button title="Stop agent" onClick={cancel}>
+          <button data-tip aria-label="Stop agent" onClick={cancel}>
             <Square fill="currentColor" />
           </button>
         )}
         <button
-          title="Thread actions"
+          data-tip
+          aria-label="Thread actions"
           onClick={menu}
           aria-haspopup="menu"
           aria-expanded={!!props.menuOpen}
         >
           <Ellipsis />
         </button>
-        <button title="Fork thread with context" onClick={() => props.fork()}>
+        <button data-tip aria-label="Fork thread with context" onClick={() => props.fork()}>
           <GitFork />
         </button>
       </div>
@@ -393,15 +387,7 @@ export function Chat(props: ChatProps) {
           Go to parent thread
         </button>
       )}
-      {!draft && (
-        <Timeline
-          thread={t}
-          busy={request ? (request.questions?.length ? "Waiting for input" : "Needs approval") : busy}
-          actions={actions}
-          reuse={reuse}
-          atEnd={preferences?.openAtLastMessage ?? true}
-        />
-      )}
+      {!draft && <Timeline thread={t} busy={shownStatus} actions={actions} reuse={reuse} />}
       {t.settled ? (
         <button className="restore" onClick={() => patch({ settled: false })}>
           <ArchiveRestore />
@@ -478,7 +464,7 @@ export function Chat(props: ChatProps) {
                     onClick={() => complete(item)}
                   >
                     <span className="clip">
-                      {token[0]}
+                      {token[0] === "/" && item.path ? "$" : token[0]}
                       {item.name}
                     </span>
                     <small className="clip">{item.hint}</small>
@@ -490,7 +476,7 @@ export function Chat(props: ChatProps) {
               <div className="chat-files scroll">
                 {attachments.map((file, i) => (
                   <button
-                    title={"Remove attachment · " + file.name}
+                    data-tip={"Remove attachment · " + file.name}
                     key={i}
                     disabled={reading}
                     onClick={() => patch({ attachments: attachments.filter((_, idx) => idx !== i) })}
@@ -548,7 +534,7 @@ export function Chat(props: ChatProps) {
                 if (
                   e.key === "Enter" &&
                   !e.shiftKey &&
-                  shouldSend(preferences?.sendShortcut, t.draft, e.ctrlKey || e.metaKey)
+                  shouldSend(preferences.sendShortcut, t.draft, e.ctrlKey || e.metaKey)
                 ) {
                   e.preventDefault();
                   if (!e.repeat && !picker) submit();
@@ -556,7 +542,12 @@ export function Chat(props: ChatProps) {
               }}
             />
             <div className="row compose-tools">
-              <button title="Attach files" disabled={reading} onClick={() => pick("attach")}>
+              <button
+                data-tip
+                aria-label="Attach files"
+                disabled={reading}
+                onClick={() => pick("attach")}
+              >
                 <Paperclip />
               </button>
               {draft && (
@@ -565,19 +556,18 @@ export function Chat(props: ChatProps) {
                   Local
                 </span>
               )}
-              {t.plan && (
-                <button
-                  className="plan-chip"
-                  title="Exit plan mode"
-                  onClick={() => patch({ plan: false })}
-                >
-                  Plan
-                  <X />
-                </button>
-              )}
+              <button
+                className="plan-chip"
+                aria-pressed={!!t.plan}
+                data-tip={t.plan ? "Exit plan mode" : "Plan before making changes"}
+                onClick={() => patch({ plan: !t.plan })}
+              >
+                Plan
+                {t.plan && <X />}
+              </button>
               <span className="fill" />
               <button
-                title="Select agent and model"
+                data-tip="Select agent and model"
                 aria-expanded={picker === "model"}
                 className="model"
                 disabled={queued}
@@ -585,11 +575,26 @@ export function Chat(props: ChatProps) {
               >
                 <Logo id={t.provider} />
                 <span className="clip">{display(t)}</span>
-                {t.effort && <span className="chat-effort">{t.effort}</span>}
+                {t.effort &&
+                  (preferences.effortDisplay === "bars" ? (
+                    <span
+                      className="chat-bars"
+                      role="img"
+                      aria-label={t.effort + " effort"}
+                      data-level={t.effort}
+                    >
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                  ) : (
+                    <span className="chat-effort">{t.effort}</span>
+                  ))}
               </button>
               {!busy && (
                 <button
-                  title="Ask both agents in parallel (read-only)"
+                  data-tip
+                  aria-label="Ask both agents in parallel (read-only)"
                   disabled={!valid || queued || !info.providers.claude || !info.providers.codex}
                   onClick={() => send(true)}
                 >
@@ -599,7 +604,8 @@ export function Chat(props: ChatProps) {
               {(!busy || !!t.draft.trim()) && (
                 <button
                   className="submit"
-                  title={queued ? "Queue message" : "Send message"}
+                  data-tip
+                  aria-label={queued ? "Queue message" : "Send message"}
                   disabled={!valid}
                   onClick={() => submit()}
                 >
@@ -607,7 +613,7 @@ export function Chat(props: ChatProps) {
                 </button>
               )}
               {busy && !pending && (
-                <button className="submit" title="Stop agent" onClick={cancel}>
+                <button className="submit" data-tip aria-label="Stop agent" onClick={cancel}>
                   <Square fill="currentColor" />
                 </button>
               )}
@@ -619,11 +625,11 @@ export function Chat(props: ChatProps) {
                   <ModelPicker t={t} patch={patch} close={close} info={info} />
                 ) : picker === "permissions" ? (
                   <Permissions t={t} patch={patch} close={close} />
-                ) : picker === "attach" ? (
+                ) : (
                   <div className="popup chat-attach">
                     <button
                       className="item"
-                      title="Attach active editor contents"
+                      data-tip="Attach active editor contents"
                       disabled={editorText === undefined}
                       onClick={() => {
                         try {
@@ -651,46 +657,18 @@ export function Chat(props: ChatProps) {
                       />
                     </label>
                   </div>
-                ) : (
-                  <div
-                    role="alertdialog"
-                    aria-label="Confirm workspace write"
-                    className="popup chat-confirmation"
-                  >
-                    <strong>Allow changes in {ws.name}?</strong>
-                    <p>
-                      {names[t.provider]} can edit files during this turn.{" "}
-                      {t.provider === "codex"
-                        ? "Commands may run in the workspace sandbox."
-                        : "Claude will request approval for edits."}
-                    </p>
-                    <div className="row">
-                      <button onClick={close} autoFocus>
-                        Cancel
-                      </button>
-                      <button
-                        className="chat-confirm"
-                        onClick={() => {
-                          close();
-                          send(false, picker === "resume");
-                        }}
-                      >
-                        Allow once
-                      </button>
-                    </div>
-                  </div>
                 )}
               </>
             )}
           </div>
           <div className="row chat-context" hidden={pending}>
-            {draft && (
+            {showContext && (
               <span className="row chat-local">
                 <Folder />
                 Current checkout
               </span>
             )}
-            {draft && props.branch && (
+            {showContext && props.branch && (
               <span className="row clip">
                 <GitBranch />
                 {props.branch}
@@ -698,23 +676,17 @@ export function Chat(props: ChatProps) {
             )}
             <span className="fill" />
             <button
-              title="Permissions"
+              className="chat-permission"
+              data-tip="Permissions"
+              aria-keyshortcuts="Control+Shift+A"
+              aria-label={"Permissions: " + permission.label}
+              aria-haspopup="menu"
               aria-expanded={picker === "permissions"}
               disabled={queued}
               onClick={() => pick("permissions")}
             >
-              {t.plan || t.access === "read-only" ? (
-                <>
-                  <LockKeyhole />
-                  Read only
-                </>
-              ) : (
-                <>
-                  <ShieldAlert />
-                  Workspace write
-                </>
-              )}
-              <ChevronDown />
+              <permission.icon aria-hidden="true" />
+              {permission.label}
             </button>
           </div>
         </div>

@@ -9,6 +9,7 @@ import { claudeStep, codexStep } from "../packages/agents/activity";
 import { permission, type AgentQuestion } from "../packages/agents/requests";
 import { workDuration } from "../apps/workbench/chat/work";
 import { fixture } from "./fixture";
+import { tip } from "./ui";
 import type { Job, State, Message } from "../packages/protocol";
 
 const project = await fixture();
@@ -337,7 +338,7 @@ const options: HostOptions = {
       emit({ type: "text", commentary: true, value: "Checking options." });
       await pause();
       assert.equal(input.provider, "claude");
-      assert.equal(input.access, "read-only");
+      assert.equal(input.access, "full-access");
       const questions: AgentQuestion[] = [
         {
           header: "Fields",
@@ -509,9 +510,10 @@ try {
     calls.push(route.request().postDataJSON());
     await route.continue();
   });
-  const title = (name: string) => page.getByTitle(name, { exact: true });
+  const title = (name: string) => tip(page, name);
   const txt = (name: string) => page.getByText(name, { exact: true });
   const input = page.getByLabel("Message agent");
+  const permissions = title("Permissions");
   const chat = page.locator(".agent-chat");
   const timer = chat.getByRole("timer");
   const thinking = chat.getByText("Thinking", { exact: true });
@@ -524,7 +526,7 @@ try {
     await error.waitFor();
     await error.scrollIntoViewIfNeeded();
     const stopped = chat.locator(".chat-agent").filter({ hasText: "Checking the search tests." }).last();
-    await stopped.getByTitle("Interrupted").waitFor();
+    await tip(stopped, "Interrupted").waitFor();
     await chat.getByText("Stopped by user", { exact: true }).waitFor();
     assert.equal(await stopped.locator(".chat-work,.spin").count(), 0);
     assert.equal(await timer.count(), 0);
@@ -711,14 +713,17 @@ try {
   await title("Claude Code").click();
   await capture("models");
   await txt("Opus 5.5").click();
-  await title("Permissions").click();
-  await page.getByRole("button", { name: /Workspace write/ }).click();
+  // The reloads below restore the last saved snapshot, so the switch has to be in one first.
+  const switched = page.waitForResponse((res) => {
+    if (!res.url().endsWith("/api/persist")) return false;
+    const state: State = res.request().postDataJSON()[0];
+    return state.threads.find((t) => t.id === state.current)?.access === "approval-required";
+  });
+  await permissions.click();
+  await page.getByRole("menuitemradio", { name: "Supervised", exact: true }).click();
+  await switched;
   await input.fill("Review the update");
   await send.click();
-  await txt("Cancel").click();
-  assert.equal(calls.length, 4);
-  await send.click();
-  await txt("Allow once").click();
   const questions = chat.getByRole("group", { name: "Agent questions", exact: true });
   const submitAnswers = questions.getByRole("button", { name: "Submit answers" });
   async function checkQuestions() {
@@ -800,7 +805,7 @@ try {
     assert.deepEqual(await approval.locator("button").allTextContents(), ["Approve", "Decline"]);
     assert.equal(await approval.locator("pre").textContent(), detail);
     assert.equal(await input.isVisible(), false);
-    assert.equal(await title("Permissions").isVisible(), false);
+    assert.equal(await permissions.isVisible(), false);
     assert.equal(await title("Stop agent").isVisible(), true);
     assert.equal(await timer.count(), 0);
     assert.equal(await thinking.count(), 0);
@@ -818,16 +823,16 @@ try {
   await input.waitFor();
   await title("Stop agent").waitFor({ state: "detached" });
   await capture("changes");
-  assert.equal(calls[4].access, "workspace-write");
+  assert.equal(calls[4].access, "approval-required");
   assert.equal(calls[4].sessionId, undefined);
   assert.equal(calls[4].provider, "claude");
-  const rewindActions = chat.locator(".chat-user").getByTitle(/^(Edit from Here|Rewind Conversation)$/);
+  const rewindActions = chat.locator(".chat-user").getByLabel(/^(Edit from Here|Rewind Conversation)$/);
   assert.equal(await rewindActions.count(), 2 * (await chat.locator(".chat-user").count()));
   await title("Fork from here").first().click();
   await txt("Go to parent thread").waitFor();
   assert.equal(await chat.locator(".chat-user").count(), 1);
   // Only the journal of the parent can rewind the message this fork inherited.
-  assert.equal(await chat.locator(".chat-user").getByTitle("Use in draft").count(), 1);
+  assert.equal(await chat.locator(".chat-user").getByLabel("Use in draft").count(), 1);
   assert.equal(await rewindActions.count(), 0);
   await page.keyboard.press("Control+n");
   function savedReply(state: State, text: string): Message | undefined {
@@ -1130,7 +1135,7 @@ try {
   await page.setViewportSize({ width: 1550, height: 1080 });
   await capture("older-interruptions");
   await stopped.locator(".chat-work > summary").click();
-  await stopped.getByTitle("Interrupted").waitFor();
+  await tip(stopped, "Interrupted").waitFor();
   await stopped.getByText("Stopped by user").waitFor();
 
   // Match the W Code interrupted-command capture with the same Orbit transcript.
@@ -1189,14 +1194,14 @@ try {
   assert.equal(await metaOpacity(), "0");
   await failedReply.hover();
   assert.equal(await metaOpacity(), "1");
-  await failedReply.getByTitle("Fork from here").click({ trial: true });
-  await failedReply.getByTitle("Review turn").click({ trial: true });
+  await failedReply.getByLabel("Fork from here").click({ trial: true });
+  await failedReply.getByLabel("Review turn").click({ trial: true });
   await commandRows.nth(2).click();
   await failedReply.getByRole("button", { name: "Show command output" }).click();
   await chat.locator(".chat-step pre").filter({ hasText: assertion }).waitFor();
   await commandRows.nth(2).click();
   await commandRows.last().hover();
-  await commandRows.last().getByTitle("Restore prompt").click();
+  await commandRows.last().getByLabel("Restore prompt").click();
   assert.equal(await input.inputValue(), failCommand);
   await page.setViewportSize({ width: 540, height: 650 });
   assert(await chat.evaluate((n) => n.scrollWidth === n.clientWidth));
@@ -1325,10 +1330,10 @@ try {
   assert.deepEqual(await historyPosition(), scrolled);
   await title("Scroll to bottom").click();
   await title("Scroll to bottom").waitFor({ state: "hidden" });
-  await stopped.getByTitle("Restore prompt").click();
+  await stopped.getByLabel("Restore prompt").click();
   assert.equal(await input.inputValue(), stopCommand);
   await input.fill("");
-  await partial.getByTitle("Restore prompt").click();
+  await partial.getByLabel("Restore prompt").click();
   assert.equal(await input.inputValue(), failCommand);
 
   // Match W Code's two-second command, five-second result wait and failed read.
@@ -1944,6 +1949,8 @@ try {
   // Each response is bound to the current request. A consent does not carry
   // forward to the next request, even within a single turn.
   await page.keyboard.press("Control+n");
+  await permissions.click();
+  await page.getByRole("menuitemradio", { name: "Supervised", exact: true }).click();
   await input.fill(consentPrompt);
   await input.press("Enter");
   await running.getByText("Waiting for a choice.", { exact: true }).waitFor();
@@ -1959,7 +1966,7 @@ try {
   await input.waitFor();
   assert.deepEqual(decisions, [true, false]);
   assert.equal(await input.inputValue(), "Keep this unsent draft");
-  assert.equal(calls.at(-1)?.access, "read-only");
+  assert.equal(calls.at(-1)?.access, "approval-required");
   await title("Stop agent").waitFor({ state: "detached" });
   await input.fill(cancelPrompt);
   await input.press("Enter");
@@ -1995,7 +2002,7 @@ try {
       const names = questions.getByRole("checkbox", { name: "Names" });
       assert.equal(await names.getAttribute("aria-description"), "Match project names");
       assert.equal(
-        await questions.locator("label").first().getAttribute("title"),
+        await questions.locator("label").first().getAttribute("data-tip"),
         "Match project names",
       );
       await names.press("Space");
@@ -2083,7 +2090,6 @@ try {
       const failed = await failures.count();
       await input.fill(text);
       await input.press("Enter");
-      await txt("Allow once").click();
       if (text === rewindExit || text === rewindTool) await failures.nth(failed).waitFor();
       else await chat.getByText(reply, { exact: true }).waitFor();
       if (text !== rewindHold) await title("Stop agent").waitFor({ state: "detached" });
@@ -2093,7 +2099,7 @@ try {
       const row = userRow(text);
       await row.scrollIntoViewIfNeeded();
       await row.hover();
-      await row.getByTitle(action, { exact: true }).click();
+      await row.getByLabel(action, { exact: true }).click();
       await page.getByRole("alertdialog", { name: heading(turns), exact: true }).waitFor();
     }
     await page.keyboard.press("Control+n");
@@ -2101,8 +2107,6 @@ try {
     await title("Claude Code").click();
     // The new thread already shows this model in its header.
     await page.getByRole("dialog", { name: "Models" }).getByText("Opus 5.5", { exact: true }).click();
-    await title("Permissions").click();
-    await page.getByRole("button", { name: /Workspace write/ }).click();
     for (const [text] of rewindTurns.slice(0, 4)) await rewindSend(text);
     assert.deepEqual(resumeArgs(1), []);
     for (const request of [2, 3, 4])
@@ -2110,7 +2114,7 @@ try {
 
     // A running turn refuses the rewind without opening the confirmation.
     await userRow(startNotes).hover();
-    await userRow(startNotes).getByTitle("Rewind Conversation", { exact: true }).click();
+    await userRow(startNotes).getByLabel("Rewind Conversation", { exact: true }).click();
     const refusal = chat
       .getByRole("alert")
       .filter({ hasText: "Finish or stop pending turns before rewinding." });
@@ -2130,7 +2134,7 @@ try {
       (
         await userRow(startNotes)
           .locator(".chat-meta button")
-          .evaluateAll((nodes) => nodes.map((node) => (node as HTMLElement).title))
+          .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")))
       ).slice(-3),
       ["Use in draft", "Edit from Here", "Rewind Conversation"],
     );
@@ -2278,9 +2282,9 @@ try {
         await page.getByRole("combobox").fill("Turn history");
         await page.keyboard.press("Enter");
       }
-      const option = turnPicker.locator("option").filter({ hasText: text });
-      await turnPicker.selectOption((await option.getAttribute("value"))!);
-      return (await option.textContent())!;
+      await turnPicker.click();
+      await page.getByRole("option").filter({ hasText: text }).click();
+      return await turnPicker.innerText();
     }
     assert.match(await pickTurn(tagType), / · rewound$/);
     await turnHistory.getByText(/^claude · rewound · /).waitFor();

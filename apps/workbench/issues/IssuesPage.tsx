@@ -8,7 +8,9 @@ import {
 } from "../../../packages/issues/types";
 import type { State } from "../../../packages/protocol";
 import { useWorkspace } from "../workspace";
+import { usePreferences } from "../settings/context";
 import { age } from "../state";
+import { dateTime } from "../time";
 import { Actor, Failure, Glyph, Label, useRead } from "./common";
 import { IssueControls } from "./IssueFilters";
 import { IssueDetailPanel } from "./IssueDetailPanel";
@@ -29,6 +31,7 @@ function append(page: IssuePage, more: IssuePage) {
 }
 export function IssuesPage({ state, change, select, issue, selectIssue, close }: Props) {
   const ws = useWorkspace();
+  const { timeFormat } = usePreferences();
   const prefs = state.issuePreferences ?? { filters: defaultFilters, views: [] };
   const save = (patch: Partial<IssuePreferences>) =>
     change({ issuePreferences: { ...prefs, ...patch } });
@@ -88,13 +91,14 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
     <div ref={frame} className={"issues-page fill" + (open ? " is-split" : "")}>
       <div className="is-list pane fill">
         <div className="is-header row">
-          <button aria-label="Back to workspace" title="Back to workspace" onClick={close}>
+          <button aria-label="Back to workspace" data-tip onClick={close}>
             <ArrowLeft />
           </button>
           <strong className="fill">Issues</strong>
           <button
             aria-label="Toggle right panel"
-            title={issue ? "Toggle right panel (Ctrl+Alt+B)" : "Select an issue first"}
+            data-tip={issue ? "Toggle right panel" : "Select an issue first"}
+            aria-keyshortcuts="Control+Alt+B"
             disabled={!issue}
             aria-pressed={open}
             onClick={() => toggle(!expanded)}
@@ -113,7 +117,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
               <button
                 className="is-tool"
                 aria-label="Refresh issues"
-                title="Refresh issues"
+                data-tip
                 disabled={busy === "read"}
                 onClick={refresh}
               >
@@ -124,7 +128,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
             {!data && !error && <p role="status">Loading issues…</p>}
             {data && (
               <>
-                <div className="is-tracker row" title={data.repository}>
+                <div className="is-tracker row" data-tip={data.repository}>
                   <BookMarked />
                   GitHub · github.com · 1 project
                 </div>
@@ -144,7 +148,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
                       <Glyph row={row} />
                       <span className="fill">
                         <span className="is-first row">
-                          <span dir="auto" className="is-subject clip" title={row.title}>
+                          <span dir="auto" className="is-subject clip" data-tip={row.title}>
                             {row.title}
                           </span>
                           <code>#{row.number}</code>
@@ -168,7 +172,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
                             ))}
                             {row.labels.length > 3 && "+" + (row.labels.length - 3)}
                           </span>
-                          <time title={new Date(row.updatedAt).toLocaleString()}>
+                          <time data-tip={dateTime(row.updatedAt, timeFormat)}>
                             {age(Date.parse(row.updatedAt))}
                           </time>
                         </span>
@@ -205,7 +209,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
           />
           <div className="is-detail pane fill">
             <div className="is-header row">
-              <button title="Back to issues" aria-label="Back to issues" onClick={() => toggle(false)}>
+              <button data-tip aria-label="Back to issues" onClick={() => toggle(false)}>
                 <ArrowLeft />
               </button>
               <div className="is-tabs row fill">

@@ -4,6 +4,7 @@ import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { startHost } from "../packages/host";
 import { fixture } from "./fixture";
+import { tip } from "./ui";
 
 // Run after build:web. The optional argument receives screenshots of the disposable checkout.
 const project = await fixture();
@@ -87,7 +88,7 @@ try {
   const unstage = preview.getByRole("button", { name: "Unstage Hunk", exact: true });
   await page.goto(host.url);
   await page.locator(".we-input").first().waitFor();
-  await page.getByTitle("Source Control", { exact: true }).click();
+  await tip(page, "Source Control").click();
   await choose("Changes", "README.md");
   await preview.getByText("# Orbit", { exact: true }).waitFor();
   assert.equal(await stage.count(), 0);
@@ -165,13 +166,13 @@ try {
   await capture("stage-hunks");
   // Measure the preview, not the browser viewport. A long unchanged line
   // makes it possible to measure the original and modified sides separately.
-  const refresh = () => page.locator(".changes").getByTitle("Refresh", { exact: true }).click();
+  const refresh = () => page.locator(".changes").getByLabel("Refresh", { exact: true }).click();
   const long = preview
     .locator(".patch-row")
     .filter({ hasText: "abcdefghijklmnopqrstuvwxyz" })
     .locator(".patch-text");
-  const chooseMode = (mode: string) => preview.getByTitle(mode + " diff view", { exact: true }).click();
-  const closeDiff = () => preview.getByTitle("Close diff").click();
+  const chooseMode = (mode: string) => tip(preview, mode + " diff view").click();
+  const closeDiff = () => preview.getByLabel("Close diff").click();
   const assertLayout = async (target: number, split: boolean, offsets: number[][], shot: string) => {
     const current = await preview.evaluate((el) => el.clientWidth);
     if (target !== current) {
@@ -409,7 +410,7 @@ try {
   await choose("Changes");
   await assertLayout(660, false, [[5, 73]], "switch-a-660");
   await assertLayout(1200, true, [[], [5, 75]], "switch-a-wide");
-  const wrapButton = preview.getByTitle("Wrap split lines");
+  const wrapButton = preview.getByLabel("Wrap split lines");
   const switchFile = async (path: string, wrap: boolean, shot: string) => {
     await choose("Changes", path);
     await preview
@@ -572,7 +573,7 @@ try {
   await manual.check();
   assert(await manual.isChecked());
   await assertReveal(13, 316, 296);
-  await preview.getByTitle("Clear selection").click();
+  await preview.getByLabel("Clear selection").click();
   await assertReveal(13, 316, 296);
   await refresh();
   await assertReveal(13, 316, 296);
@@ -614,7 +615,7 @@ try {
   await choose("Changes");
   await stacked.getByText("// Match names and tags.").waitFor();
   await capture("whole-lines-stacked-reopen");
-  await preview.getByTitle("Split diff view").click();
+  await preview.getByLabel("Split diff view").click();
   assert.deepEqual(await fills(), [...Array(4).fill("rgb(107, 53, 50)"), wholeAdded, wholeAdded]);
   await assertReveal(14, 0, 360);
   await capture("whole-lines-split");
@@ -630,7 +631,7 @@ try {
   await assertReveal(14, 100, 296);
   await capture("whole-lines-short-reopen");
   await page.setViewportSize({ width: 1550, height: 824 });
-  await preview.getByTitle("Stacked diff view").click();
+  await preview.getByLabel("Stacked diff view").click();
   assert.equal(await disk.text(), oneSided);
   assert.equal(index(), original);
   assert.equal(requests.length, 0);
@@ -649,7 +650,7 @@ try {
   await preview.getByText("No remaining changes", { exact: false }).waitFor();
   assert.equal(index(), both);
   await choose("Staged Changes");
-  await preview.getByTitle("Split diff view").click();
+  await preview.getByLabel("Split diff view").click();
   await unstage.nth(1).waitFor();
   const columns = preview.locator(".patch-code.split");
   assert((await columns.locator(".patch-line:last-child .patch-break").count()) > 0);
@@ -704,14 +705,14 @@ try {
   const stageLines = preview.getByRole("button", { name: "Stage Selected Lines", exact: true });
   const unstageLines = preview.getByRole("button", { name: "Unstage Selected Lines", exact: true });
   await Bun.write(disk, adjacent);
-  await page.locator(".changes").getByTitle("Refresh", { exact: true }).click();
+  await page.locator(".changes").getByLabel("Refresh", { exact: true }).click();
   await preview.getByText("toLocaleLowerCase()", { exact: false }).waitFor();
   assert.equal(await stage.count(), 1);
-  await preview.getByTitle("Stacked diff view").click();
+  await preview.getByLabel("Stacked diff view").click();
   await line("removed", 12).click();
   await line("added", 13).click({ modifiers: ["Shift"] });
   assert.equal(await preview.getByRole("checkbox", { checked: true }).count(), 4);
-  await preview.getByTitle("Clear selection").click();
+  await preview.getByLabel("Clear selection").click();
   assert.equal(await preview.getByRole("checkbox", { checked: true }).count(), 0);
   await line("removed", 12).check();
   await line("added", 12).check();
@@ -731,7 +732,7 @@ try {
   assert.equal(index(), adjacent);
   await choose("Staged Changes");
   await line("removed", 13).check();
-  await preview.getByTitle("Split diff view").click();
+  await preview.getByLabel("Split diff view").click();
   assert(await line("removed", 13).isChecked());
   await line("added", 13).click({ modifiers: ["Shift"] });
   assert.equal(await preview.getByRole("checkbox", { checked: true }).count(), 2);
@@ -777,13 +778,13 @@ try {
     .replace("if (!term)", "if (!term.length)")
     .replace("project.name.toLowerCase()", "project.name.trim().toLowerCase()");
   await Bun.write(disk, multi);
-  await page.locator(".changes").getByTitle("Refresh", { exact: true }).click();
+  await page.locator(".changes").getByLabel("Refresh", { exact: true }).click();
   await preview.getByText("!term.length", { exact: false }).waitFor();
-  await preview.getByTitle("Stacked diff view").click();
+  await preview.getByLabel("Stacked diff view").click();
   await line("removed", 13).check();
   await line("added", 26).click({ modifiers: ["Shift"] });
   assert.equal(await preview.getByRole("checkbox", { checked: true }).count(), 8);
-  await preview.getByTitle("Clear selection").click();
+  await preview.getByLabel("Clear selection").click();
   const selectPair = async (n: number) => {
     await line("removed", n).check();
     await line("added", n).check();
@@ -801,11 +802,11 @@ try {
   await capture("partial-across-hunks");
   await choose("Staged Changes");
   await selectPair(13);
-  await preview.getByTitle("Split diff view").click();
+  await preview.getByLabel("Split diff view").click();
   await selectPair(26);
   await preview.getByText("4 selected · 2 hunks").waitFor();
   await capture("unstage-across-hunks");
-  await preview.getByTitle("Wrap split lines").click();
+  await preview.getByLabel("Wrap split lines").click();
   const pane = preview.locator(".patch-code.split");
   const measure = () =>
     pane.evaluate((node) => {
@@ -870,7 +871,7 @@ try {
   await preview.getByText("// changed after selecting", { exact: false }).waitFor();
   assert.equal(index(), first);
   assert.equal(await disk.text(), external);
-  await preview.getByTitle("Close diff").click();
+  await preview.getByLabel("Close diff").click();
   await page.locator(".we-input").first().click();
   await page.keyboard.press("Control+Home");
   await page.keyboard.type("// unsaved");
@@ -1016,7 +1017,7 @@ try {
     await page.getByText("Ln 120, Col 12 (1 selected)", { exact: true }).waitFor();
     await page.keyboard.press("Shift+ArrowLeft");
     assert.equal(await footerPosition(), "120:11");
-    await page.getByTitle("Go to Line/Column (Ctrl+G)").click();
+    await page.locator('[data-tip="Go to Line/Column"]').click();
     await jump("45", "45:1");
     await page.keyboard.press("Control+Shift+p");
     const palette = page.getByRole("combobox", { name: "Type a command" });
@@ -1118,7 +1119,10 @@ try {
   const plain = [" if (ok) {", " \trun();", " }", "  "];
   assert.deepEqual(await texts(), plain);
   assert.equal(await preview.locator(".patch-added").innerText(), "+0");
-  assert.match((await hiddenHunk.getAttribute("title"))!, /^Whitespace changes in this hunk are hidden/);
+  assert.match(
+    (await hiddenHunk.getAttribute("data-tip"))!,
+    /^Whitespace changes in this hunk are hidden/,
+  );
   assert.equal(await footerPosition(), "1:1");
   assert.equal(await whitespace.getAttribute("aria-pressed"), "false");
   assert.deepEqual([await stage.count(), await boxes.count()], [0, 0]);
@@ -1131,7 +1135,7 @@ try {
   // The two shown lines are Git lines. The line-ending pairs around them stay hidden.
   assert.deepEqual([await stage.count(), await boxes.count(), await hiddenHunk.count()], [0, 2, 1]);
   assert.match(
-    (await hiddenHunk.getAttribute("title"))!,
+    (await hiddenHunk.getAttribute("data-tip"))!,
     /^Line ending changes in this hunk are hidden/,
   );
   await whitespace.evaluate((el) => Promise.all(el.getAnimations().map((a) => a.finished)));
@@ -1265,10 +1269,13 @@ try {
   assert.deepEqual([await stage.count(), await boxes.count(), await hiddenHunk.count()], [1, 5, 1]);
   assert.equal(await preview.getByLabel("Select added line 8", { exact: true }).count(), 0);
   // The line without a checkbox says why, and the hint is not the whitespace toggle's glyph.
-  const unstageable = preview.locator(".patch-line[title]");
+  const unstageable = preview.locator(".patch-line[data-tip]");
   assert.equal(await unstageable.count(), 1);
   assert.equal(await unstageable.locator(".patch-text").textContent(), "  }");
-  assert.match((await unstageable.getAttribute("title"))!, /^Git records this change on another line/);
+  assert.match(
+    (await unstageable.getAttribute("data-tip"))!,
+    /^Git records this change on another line/,
+  );
   assert.deepEqual(
     [
       await hiddenHunk.locator("svg.lucide-eye-off").count(),

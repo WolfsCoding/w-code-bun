@@ -205,7 +205,7 @@ export function Actions({ action, show, info, actions, refresh, error }: Props) 
         <div>
           <div className="row">
             <strong className="fill clip">{name}</strong>
-            <button title="Close preview" onClick={() => show(null)}>
+            <button data-tip aria-label="Close preview" onClick={() => show(null)}>
               <X />
             </button>
           </div>

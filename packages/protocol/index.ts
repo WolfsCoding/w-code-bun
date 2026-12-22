@@ -1,9 +1,9 @@
 import type { SearchOptions, SearchResults } from "./search";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
-import type { Access, Provider, AgentEvent, AgentReply, ToolStep } from "../agents";
+import type { Access, RunAccess, Provider, AgentEvent, AgentReply, ToolStep } from "../agents";
 import type { PullDetail, PullFile, PullFilters, PullLink, PullPage, PullRef } from "../pulls/model";
-export type { Access, Provider, AgentEvent };
+export type { Access, RunAccess, Provider, AgentEvent };
 export type Attachment = { name: string; text?: string; image?: string };
 export type FollowUp = { id: string; text: string; attachments?: Attachment[]; plan?: boolean };
 export type ProviderStatus = "running" | "done" | "reasoning";
@@ -48,6 +48,10 @@ export type Thread = {
   pinned: boolean;
   createdAt?: number;
   settledAt?: number;
+  /** The value of updated when inactivity settled this thread. Reopening it then sticks. */
+  autoSettled?: number;
+  /** Side panel width in pixels, while threads keep their own. */
+  panelWidth?: number;
   archivedAt?: number;
   snoozedUntil?: number;
   unread?: boolean;
@@ -65,6 +69,7 @@ export type Thread = {
   queueHeld?: boolean;
   plan?: boolean;
 };
+/** The stylesheet a look builds on. Library themes add a palette on top. */
 export type Theme = "dark" | "light" | "midnight";
 export type State = {
   findOptions?: Partial<import("../editor/search").FindOptions>;
@@ -109,6 +114,8 @@ export type Repo = {
     unstaged: GitEntry[];
   };
 };
+/** Installed versions, and the GitHub login. Never a token. */
+export type SourceControlStatus = { git?: string; gh?: string; account?: string };
 export type CommitOptions = {
   author?: string;
   signOff?: boolean;
@@ -187,10 +194,11 @@ export type Info = {
 };
 export type Job = Pick<
   Thread,
-  "id" | "provider" | "model" | "effort" | "access" | "sessionId" | "resumeSessionAt"
+  "id" | "provider" | "model" | "effort" | "sessionId" | "resumeSessionAt"
 > & {
   /** The root of the thread's workspace. */
   workspace: string;
+  access: RunAccess;
   prompt: string;
   userText?: string;
   prepareWorkspace?: boolean;
@@ -212,7 +220,7 @@ export type TurnSummary = {
   id: string;
   started: number;
   provider: Provider;
-  access: Access;
+  access: RunAccess;
   userText: string;
   status: "running" | "completed" | "interrupted" | "failed" | "rolled_back";
   coverage: string;
@@ -279,6 +287,9 @@ export type WorkspaceMethods = IssueMethods & {
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;
   pullFiles: (ref: PullRef, page: number) => PullFile[];
+  /** Drops the saved turns and checkpoints of a deleted thread. */
+  forgetThread: (id: string) => boolean;
+  fetchRemote: () => Repo;
   /** Opens a custom frontend for this workspace's project. */
   openFrontend: () => boolean;
 };
@@ -305,6 +316,9 @@ export type Methods = {
   persist: (state: State, projects: string[]) => boolean;
   /** Shows the built-in workbench window. */
   openBuiltin: () => boolean;
+  checkProviders: () => Info["providers"];
+  sourceControl: () => SourceControlStatus;
+  windowTitle: (title: string) => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
   cancel: (id: string) => boolean;
 };

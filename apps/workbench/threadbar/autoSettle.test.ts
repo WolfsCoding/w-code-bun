@@ -1,0 +1,71 @@
+import { expect, test } from "bun:test";
+import type { State, Thread } from "../../../packages/protocol";
+import { createThread } from "../state";
+import { finishedPulls, settleInactive } from "./autoSettle";
+import { placement } from "./model";
+
+const day = 86_400_000;
+const now = 100 * day;
+const link = (state: "open" | "closed" | "merged") => ({
+  repository: "test/repo",
+  number: 1,
+  title: "Test",
+  url: "https://github.com/test/repo/pull/1",
+  state,
+  draft: false,
+});
+const thread = (id: string, patch: Partial<Thread> = {}): Thread => ({
+  ...createThread("codex", { project: "/orbit" }),
+  id,
+  updated: now - 8 * day,
+  messages: [{ role: "user", text: "Hello" }],
+  ...patch,
+});
+const stateOf = (threads: Thread[]) => ({ current: "open", threads }) as State;
+const settled = (state: State) => state.threads.filter((t) => t.settled).map((t) => t.id);
+const week = { days: 7, keepPulls: false };
+
+test("inactivity settles only quiet threads nobody is using", () => {
+  const threads = [
+    thread("open"),
+    thread("quiet"),
+    thread("recent", { updated: now - 6 * day }),
+    thread("pinned", { pinned: true }),
+    thread("asleep", { snoozedUntil: now + day }),
+    thread("running"),
+    thread("empty", { messages: [] }),
+    thread("drafted", { draft: "Next" }),
+    thread("queued", { queue: [{ id: "q", text: "Next" }] }),
+    thread("pull", { pullRequests: [link("open")] }),
+  ];
+  const run = { running: "Working…" };
+  expect(settled(settleInactive(stateOf(threads), run, week, now))).toEqual(["quiet", "pull"]);
+  expect(settled(settleInactive(stateOf(threads), run, { ...week, keepPulls: true }, now))).toEqual([
+    "quiet",
+  ]);
+  const recent = stateOf([threads[2]]);
+  expect(settleInactive(recent, {}, week, now)).toBe(recent);
+});
+
+test("a thread reopened after settling stays open until it is used again", () => {
+  const byHand = thread("a", { settled: true });
+  const once = settleInactive(stateOf([byHand, thread("b")]), {}, week, now);
+  const reopened = stateOf(once.threads.map((t) => ({ ...t, ...placement("Active", now) })));
+  expect(settled(settleInactive(reopened, {}, week, now + 30 * day))).toEqual([]);
+  const used = stateOf(reopened.threads.map((t) => ({ ...t, updated: now })));
+  expect(settled(settleInactive(used, {}, week, now + 7 * day))).toEqual(["a", "b"]);
+});
+
+test("a thread is finished once, when its last open pull request closes and it is idle", () => {
+  const open = new Set<string>();
+  const two = (state: "open" | "merged") => [
+    thread("a", { pullRequests: [link("merged"), { ...link(state), number: 2 }] }),
+  ];
+  expect(finishedPulls([thread("old", { pullRequests: [link("merged")] })], {}, open)).toEqual([]);
+  expect(finishedPulls(two("open"), {}, open)).toEqual([]);
+  expect(finishedPulls(two("merged"), { a: "Working…" }, open)).toEqual([]);
+  expect(finishedPulls(two("merged"), {}, open)).toEqual(["a"]);
+  expect(finishedPulls(two("merged"), {}, open)).toEqual([]);
+  finishedPulls(two("open"), {}, open);
+  expect(finishedPulls([thread("a")], {}, open)).toEqual([]);
+});

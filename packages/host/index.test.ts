@@ -273,7 +273,7 @@ test("a detached browser does not stop a turn, explicit stop captures its writes
     id: "detach",
     turnId: "write",
     provider: "codex",
-    access: "workspace-write",
+    access: "full-access",
     prompt: "stop",
     userText: "change",
   });
@@ -364,7 +364,7 @@ test("cancelling while reading the initial checkpoint records cancellation witho
       id: "preflight",
       turnId: "initial",
       provider: "codex",
-      access: "workspace-write",
+      access: "full-access",
       prepareWorkspace: true,
       prompt: "answer",
     });
@@ -459,4 +459,56 @@ test("a rewound Claude thread resumes at the kept assistant message and stays re
     "two",
     "one",
   ]);
+});
+test("a turn runs in a permission mode or read-only, and saved threads leave the retired modes", async () => {
+  const seen: string[] = [];
+  const other = startHost({
+    ...project,
+    assets,
+    run: async (input, emit) => {
+      seen.push(input.access);
+      emit({ type: "text", value: "ok" });
+    },
+  });
+  try {
+    const modes = ["approval-required", "auto-accept-edits", "auto", "full-access", "read-only"];
+    for (const access of modes) {
+      const job = { workspace: root, id: access, provider: "claude", prompt: "hi", access };
+      expect(await (await api("run", job, other)).text()).toContain('"end"');
+    }
+    expect(seen).toEqual(modes);
+    for (const access of ["workspace-write", "bypassPermissions", undefined]) {
+      const job = { workspace: root, id: "retired", provider: "claude", prompt: "hi", access };
+      expect((await api("run", job, other)).status).toBe(400);
+    }
+    const info = (await (await api("init", [], other)).json()) as Info;
+    const loaded = info.projects.map((item) => item.id);
+    // The turns above left threads of their own. These are the saved ones.
+    const saved = info.state.threads.filter((thread) => !modes.includes(thread.id));
+    Object.assign(saved[0], { provider: "codex", access: "workspace-write" });
+    Object.assign(saved[1], { provider: "claude", access: "workspace-write" });
+    Object.assign(saved[2], { provider: "codex", access: "read-only" });
+    await api("persist", [info.state, loaded], other);
+    const reopened = (await (await api("init", [], other)).json()) as Info;
+    const again = saved.map((old) => reopened.state.threads.find((thread) => thread.id === old.id)!);
+    expect(again.slice(0, 4).map((thread) => thread.access)).toEqual([
+      "auto-accept-edits",
+      "approval-required",
+      "approval-required",
+      "full-access",
+    ]);
+    expect((await api("preferences", ["device", { defaultAccess: "auto" }], other)).ok).toBeTrue();
+    expect(
+      (await api("preferences", ["project", { defaultAccess: "approval-required" }, loaded[0]], other))
+        .ok,
+    ).toBeTrue();
+    expect(
+      (await api("preferences", ["project", { defaultAccess: "auto" }, "/not-listed"], other)).status,
+    ).toBe(400);
+    expect((await api("preferences", ["device", { defaultAccess: "read-only" }], other)).status).toBe(
+      400,
+    );
+  } finally {
+    other.close();
+  }
 });

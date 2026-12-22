@@ -30,7 +30,7 @@
 }
 .we-message {
   font:
-    13px/1.45 Inter,
+    13px/1.45 var(--font-ui, Inter),
     "Segoe UI",
     sans-serif;
 }

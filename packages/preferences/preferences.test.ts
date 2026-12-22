@@ -72,14 +72,75 @@ test("new threads inherit matching defaults without carrying models between prov
   expect(freshThreadDefaults(thread, defaults).model).toBe("example");
   expect(
     freshThreadDefaults(thread, { ...defaults, defaultProvider: "codex", reuseTabs: false }),
-  ).toEqual({ provider: "codex", model: "", effort: undefined, tabs: [], active: "" });
+  ).toEqual({
+    provider: "codex",
+    access: "full-access",
+    model: "",
+    effort: undefined,
+    tabs: [],
+    active: "",
+  });
   const prefs = { ...defaults, claudeModel: "custom", effort: "medium" as const };
   expect(freshThreadDefaults(thread, prefs)).toMatchObject({ model: "custom", effort: "medium" });
 });
+test("new threads take the default permissions, a project can override them, and a fork keeps its parent's", () => {
+  using db = new Database(":memory:");
+  const store = preferenceStore(db, (root) => root);
+  const home = { project: "A" };
+  const fresh = (project = "A") =>
+    freshThreadDefaults(createThread("codex", home), resolvePreferences(store.read(project))).access;
+  expect(createThread("codex", home).access).toBe("full-access");
+  expect(fresh()).toBe("full-access");
+  store.update("device", { defaultAccess: "auto" });
+  expect(fresh()).toBe("auto");
+  store.update("project", { defaultAccess: "approval-required" }, "A");
+  expect(fresh()).toBe("approval-required");
+  // Another project keeps the default for all projects.
+  expect(fresh("B")).toBe("auto");
+  expect(() => store.update("device", { defaultAccess: "read-only" as "auto" })).toThrow();
+  const parent = { ...createThread("claude", home), access: "auto-accept-edits" as const };
+  expect(createThread("claude", home, parent).access).toBe("auto-accept-edits");
+  const web = { desktop: false, mac: false, preferences: defaults };
+  expect(searchSettings("permissions supervised", web)[0].id).toBe("defaultAccess");
+});
 test("setting search matches sections, descriptions and aliases and hides desktop-only actions", () => {
-  expect(searchSettings("CODEX openai", false)[0].id).toBe("codexModel");
-  expect(searchSettings("editor wrap", false)[0].id).toBe("wordWrap");
-  expect(searchSettings("keyboard shortcut", false).length).toBeGreaterThan(1);
-  expect(searchSettings("custom frontend", false)).toEqual([]);
-  expect(searchSettings("custom frontend", true)[0].id).toBe("frontend");
+  const web = { desktop: false, mac: false, preferences: defaults };
+  expect(searchSettings("CODEX openai", web)[0].id).toBe("codexModel");
+  expect(searchSettings("editor wrap", web)[0].id).toBe("wordWrap");
+  expect(searchSettings("keyboard shortcut", web).length).toBeGreaterThan(1);
+  expect(searchSettings("custom frontend", web)).toEqual([]);
+  expect(searchSettings("custom frontend", { ...web, desktop: true })[0].id).toBe("frontend");
+});
+test("setting search only offers rows that are on screen", () => {
+  const web = { desktop: false, mac: false, preferences: defaults };
+  expect(searchSettings("days of inactivity", web)).toEqual([]);
+  const preferences = { ...defaults, autoSettleInactive: true };
+  expect(searchSettings("days of inactivity", { ...web, preferences })[0].id).toBe("autoSettleDays");
+});
+test("the host refuses values no control can produce", () => {
+  using db = new Database(":memory:");
+  const prefs = preferenceStore(db, (root) => root);
+  const wrong: Record<string, unknown>[] = [
+    { glassOpacity: 101 },
+    { autoSettleDays: 0 },
+    { gitFetchSeconds: 1.5 },
+    { providerCheckSeconds: -1 },
+    { timeFormat: "swatch" },
+    { diffFiles: true },
+    { keepAwake: "yes" },
+    { interfaceFont: 'x"; } body { display: none' },
+    { hiddenNavigationEntries: ["settings"] },
+    { snoozePresets: [{ kind: "never" }] },
+    { unknownSetting: true },
+  ];
+  for (const patch of wrong)
+    expect(() => prefs.update("device", patch), JSON.stringify(patch)).toThrow();
+  expect(prefs.read().device).toEqual({});
+  prefs.update("device", { autoSettleDays: 3, timeFormat: "24-hour" });
+  prefs.update("project", { autoSettleInactive: true }, "A");
+  expect(resolvePreferences(prefs.read("A"))).toMatchObject({
+    autoSettleDays: 3,
+    autoSettleInactive: true,
+    timeFormat: "24-hour",
+  });
 });

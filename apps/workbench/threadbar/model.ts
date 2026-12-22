@@ -1,6 +1,8 @@
 // Placement follows wc-threads/src/inbox.ts and navigation.ts. See licenses/code-oss.txt.
 import type { State, Thread } from "../../../packages/protocol";
+import type { SnoozePreset } from "../../../packages/preferences/snooze";
 import { isUserStop } from "../chat/work";
+import type { TimeFormat } from "../time";
 
 export const sections = ["Pinned", "Active", "Working", "Snoozed", "Settled", "Archived"] as const;
 export type Section = (typeof sections)[number];
@@ -13,6 +15,9 @@ export type SidebarPreferences = {
   workingSection?: boolean;
   confirmUnpin?: boolean;
   confirmArchive?: boolean;
+  snoozePresets?: SnoozePreset[];
+  timeFormat?: TimeFormat;
+  twoLineFolderRows?: boolean;
 };
 type RowPreferences = {
   folders?: boolean;
@@ -158,18 +163,4 @@ export function inverse(threads: Thread[], edits: Map<string, Edit>) {
       );
   }
   return previous;
-}
-
-export function snoozeOptions(now: Date) {
-  const day = (offset: number, hour: number) =>
-    new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset, hour).getTime();
-  const monday = 8 - (now.getDay() || 7);
-  const items: [string, number][] = [
-    ["In 1 hour", +now + 3600000],
-    ["In 3 hours", +now + 10800000],
-    ["This evening", day(0, 18)],
-    ["Tomorrow", day(1, 9)],
-  ];
-  if (monday > 1) items.push(["Next week", day(monday, 9)]);
-  return items.filter(([, time]) => time > +now);
 }

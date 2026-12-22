@@ -23,9 +23,6 @@ export function installWindowControls(win: BrowserWindow, origin: string, icon: 
     LoadImageW: { args: ["ptr", "ptr", "u32", "i32", "i32", "u32"], returns: "ptr" },
     SendMessageW: { args: ["ptr", "u32", "usize", "ptr"], returns: "usize" },
     DestroyIcon: { args: ["ptr"], returns: "i32" },
-    GetCursorPos: { args: ["ptr"], returns: "i32" },
-    GetAsyncKeyState: { args: ["i32"], returns: "i16" },
-    PostMessageW: { args: ["ptr", "u32", "usize", "usize"], returns: "i32" },
   });
   const ui = user.symbols;
   const file = Buffer.from(icon + "\0", "utf16le");
@@ -69,15 +66,6 @@ export function installWindowControls(win: BrowserWindow, origin: string, icon: 
       case "close":
         win.close();
         break;
-      case "drag": {
-        const point = new Int32Array(2);
-        if (ui.GetAsyncKeyState(1) < 0 && ui.GetCursorPos(ptr(point))) {
-          // Let Windows handle snapping, dragging a maximized window and multiple monitors.
-          const position = ((point[0] & 0xffff) | (point[1] << 16)) >>> 0;
-          ui.PostMessageW(hwnd, 0xa1 /* WM_NCLBUTTONDOWN */, 2 /* HTCAPTION */, position);
-        }
-        break;
-      }
     }
   }
   electrobunEventEmitter.on(channel, onAction);
@@ -90,28 +78,9 @@ export function installWindowControls(win: BrowserWindow, origin: string, icon: 
 			if (window !== window.top || location.origin !== ${JSON.stringify(origin)}) return;
 			const send = window.__electrobunSendToHost;
 			const action = action => send({ key: ${JSON.stringify(key)}, action });
-			const header = target => target.closest(".wc-titlebar") &&
-				!target.closest("button, a, input, .menubar, .wc-window-controls");
 			document.addEventListener("click", event => {
 				const control = event.target.closest(".wc-window-controls button");
 				if (event.isTrusted && control) action(control.dataset.windowAction);
-			}, true);
-			document.addEventListener("dblclick", event => {
-				if (event.isTrusted && event.button === 0 && header(event.target)) {
-					action(document.documentElement.classList.contains("wc-maximized") ? "restore" : "maximize");
-				}
-			}, true);
-			let start;
-			document.addEventListener("mousedown", event => {
-				start = event.isTrusted && event.button === 0 && header(event.target) ? event : undefined;
-			}, true);
-			document.addEventListener("mousemove", event => {
-				if (!start || !event.isTrusted) return;
-				if (!(event.buttons & 1)) start = undefined;
-				else if (Math.hypot(event.screenX - start.screenX, event.screenY - start.screenY) >= 3) {
-					start = undefined;
-					action("drag");
-				}
 			}, true);
 		})()`);
   });

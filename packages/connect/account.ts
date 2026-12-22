@@ -1,5 +1,14 @@
-import type { AccountView } from "./types";
+import type { AccountView, ConnectSnapshot } from "./types";
 import { validLabel } from "./descriptor";
+
+/** The signed-in account of this process. Each session gets its own reader. */
+export type AccountSource = {
+  /** Origin of the account page the workbench frames for sign-in. */
+  origin?: string;
+  reader: () => RelayReader | undefined;
+  signIn?: () => NonNullable<ConnectSnapshot["signIn"]>;
+  signOut?: () => Promise<void>;
+};
 
 // A trusted host owns authentication and supplies a session-scoped, read-only relay.
 // Never pass relay responses, endpoint URLs, host keys or account identifiers to the UI.

@@ -1,6 +1,6 @@
 /* Scoped to the W Code chat lane. Layout and metrics follow wc-threads/media/chat.css. */
 .agent-chat {
-  --lane: min(672px, 100% - 24px);
+  --lane: min(var(--chat-width, 672px), 100% - 24px);
   --chat-rule: color-mix(in srgb, var(--fg) 10%, transparent);
   --chat-widget: var(--raised);
   --chat-muted: color-mix(in srgb, var(--fg) 25%, #999);
@@ -10,7 +10,7 @@
   height: 100%;
   min-height: 0;
   font:
-    13px/1.55 Inter,
+    13px/1.55 var(--font-ui, Inter),
     "Segoe UI",
     sans-serif;
   letter-spacing: normal;
@@ -169,7 +169,7 @@
   font-weight: 600;
 }
 .chat-agent .chat-markdown :not(pre) > code {
-  font-family: Consolas, "Courier New", monospace;
+  font-family: var(--font-mono, Consolas, "Courier New", monospace);
   padding: 0.1em 0.35em;
   font-size: 0.85em;
   background: color-mix(in srgb, currentColor 10%, transparent);
@@ -345,7 +345,7 @@
 }
 .chat-log .chat-step pre {
   font: inherit;
-  font-family: Consolas, "Courier New", monospace;
+  font-family: var(--font-mono, Consolas, "Courier New", monospace);
 }
 .chat-step[open]:has(> .chat-command-output) {
   position: relative;
@@ -389,7 +389,7 @@
   width: 100%;
   justify-content: space-between;
   padding: 6px 12px;
-  font-family: Consolas, monospace;
+  font-family: var(--font-mono, Consolas, monospace);
 }
 .chat-log .chat-changes small {
   color: var(--positive);
@@ -490,7 +490,7 @@
   position: relative;
   padding: 12px 7px 7px;
   border-radius: 15px;
-  background: color-mix(in srgb, var(--raised) 80%, transparent);
+  background: var(--composer);
   border: 1px solid var(--composer-edge);
   box-shadow:
     inset 0 1px #ffffff08,
@@ -504,7 +504,7 @@
 }
 .workbench .agent-chat .composer textarea {
   font:
-    14px/1.625 Inter,
+    var(--prompt-size, 14px) / 1.625 var(--font-prompt, Inter),
     "Segoe UI",
     sans-serif;
   min-height: 43px;
@@ -551,18 +551,50 @@
   color: var(--chat-muted);
   text-transform: capitalize;
 }
+.chat-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 11px;
+}
+.chat-bars i {
+  width: 3px;
+  height: 100%;
+  border-radius: 1px;
+  background: currentColor;
+}
+.chat-bars i:first-child {
+  height: 45%;
+}
+.chat-bars i:nth-child(2) {
+  height: 72%;
+}
+.chat-bars[data-level="low"] i + i,
+.chat-bars[data-level="medium"] i:last-child {
+  opacity: 0.25;
+}
+.chat-announcer {
+  position: fixed;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
 .agent-chat .compose-tools .plan-chip {
   padding-inline: 8px;
   height: 24px;
   border-radius: 12px;
-  color: var(--blue);
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: var(--chat-muted);
   font-size: 12px;
 }
-.agent-chat .compose-tools button.submit,
-.agent-chat button.chat-confirm {
-  background: #6045ff;
-  color: white;
+.agent-chat .compose-tools .plan-chip[aria-pressed="true"] {
+  color: var(--blue);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.agent-chat .compose-tools button.submit {
+  background: var(--chat-send, #6045ff);
+  color: var(--on-send, white);
   opacity: 1;
 }
 .agent-chat .compose-tools button.submit {
@@ -576,10 +608,9 @@
   color: var(--muted);
   opacity: 1;
 }
-.workbench .agent-chat .compose-tools button.submit:not(:disabled):hover,
-.agent-chat button.chat-confirm:not(:disabled):hover {
-  background: #735aff !important;
-  color: white !important;
+.workbench .agent-chat .compose-tools button.submit:not(:disabled):hover {
+  background: var(--chat-send-hover, #735aff) !important;
+  color: var(--on-send, white) !important;
 }
 .agent-chat .chat-context {
   padding: 6px 4px 0;
@@ -601,8 +632,11 @@
   height: 13px;
 }
 .agent-chat .chat-context button {
-  height: 28px;
+  height: 24px;
+  min-height: 0;
   flex: none;
+  padding-inline: 7px;
+  gap: 6px;
 }
 .agent-chat .chat-context button svg.lucide {
   width: 12px;
@@ -670,7 +704,7 @@
   user-select: text;
   margin: 1em 0;
   font: inherit;
-  font-family: monospace;
+  font-family: var(--font-mono, monospace);
 }
 .chat-approval-actions {
   display: flex;
@@ -685,13 +719,13 @@
   font: inherit;
 }
 .chat-approval-actions button:first-child {
-  color: white;
+  color: var(--on-button, white);
   font-weight: 600;
   background: var(--button);
 }
 .chat-approval-actions button:first-child:not(:disabled):hover {
   background: var(--button-hover);
-  color: white;
+  color: var(--on-button, white);
 }
 .chat-approval-actions button:not(:disabled):hover {
   color: var(--fg);
@@ -752,8 +786,7 @@
   height: 13px;
 }
 .agent-chat .chat-attach,
-.agent-chat .chat-permissions,
-.agent-chat .chat-confirmation {
+.agent-chat .chat-permissions {
   position: absolute;
   bottom: 40px;
   left: 6px;
@@ -761,20 +794,63 @@
   max-height: 40vh;
   overflow: auto;
 }
-.agent-chat .chat-permissions,
-.agent-chat .chat-confirmation {
+/* Measurements of T3 Code's ComposerPermissionsSection: 18rem wide, opening up from its trigger. */
+.agent-chat .chat-permissions {
+  display: grid;
+  gap: 6px;
   left: auto;
   right: 4px;
-  bottom: 0;
-  width: min(280px, 98%);
-  padding: 10px;
+  bottom: 4px;
+  width: min(288px, 98%);
+  padding: 10px 12px;
 }
-.chat-confirmation .row {
-  justify-content: flex-end;
-}
-.chat-permissions small {
-  display: block;
+.chat-permissions-title {
   color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.chat-permission-modes {
+  display: flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+.workbench .chat-permission-modes button {
+  flex: 1;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+  color: var(--muted);
+}
+.workbench .chat-permission-modes button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.workbench .chat-permission-modes button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.workbench .chat-permission-modes button[aria-checked="true"] {
+  background: color-mix(in srgb, var(--fg) 13%, transparent);
+  color: var(--fg);
+}
+.chat-permission-modes svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.chat-permission-shown {
+  display: grid;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.chat-permission-shown .current {
+  color: var(--fg);
+}
+/* Two lines stay reserved so the popup does not shift while modes are previewed. */
+.chat-permission-shown small {
+  min-height: 32px;
+  font-size: 12px;
+  line-height: 16px;
 }
 .chat-attach label {
   display: flex;
@@ -815,8 +891,7 @@
   margin-bottom: 4px;
 }
 .chat-providers button[aria-pressed="true"] {
-  background: var(--hover);
-  box-shadow: inset -2px 0 var(--blue);
+  background: var(--active);
 }
 .chat-providers img.provider {
   width: 20px;
@@ -855,10 +930,7 @@
 .chat-models .chat-traits small {
   margin: 12px;
 }
-.chat-models .chat-traits select {
-  background: var(--raised);
-  padding: 6px;
-  border-radius: 6px;
+.chat-models .chat-traits .wc-select {
   margin-inline: 10px;
 }
 .chat-models .model-footer {

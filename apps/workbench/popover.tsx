@@ -16,9 +16,15 @@ type Placement = {
 
 // Measure in viewport coordinates. Native popovers escape clipping and stacking
 // contexts while retaining the workbench theme and the modal's focus scope.
-function place(node: HTMLElement, anchor: Anchor, side: Placement["side"], align: Placement["align"]) {
+export function place(
+  node: HTMLElement,
+  anchor: Anchor,
+  side: Placement["side"],
+  align: Placement["align"],
+) {
   const box =
     anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : new DOMRect(anchor.x, anchor.y);
+  node.style.setProperty("--anchor-width", box.width + "px");
   const gap = anchor instanceof HTMLElement ? 4 : 0;
   const { offsetWidth: width, offsetHeight: height } = node;
   const clamp = (n: number, limit: number) => Math.max(4, Math.min(n, limit - 4));
@@ -43,7 +49,8 @@ function place(node: HTMLElement, anchor: Anchor, side: Placement["side"], align
 
 type PopoverProps = Placement & {
   children: ReactNode;
-  role?: "dialog" | "menu";
+  id?: string;
+  role?: "dialog" | "menu" | "listbox";
   initialFocus?: "surface" | "first" | "none";
   nested?: boolean;
 };
@@ -56,6 +63,7 @@ export function Popover({
   onClose,
   className = "",
   children,
+  id,
   role = "dialog",
   onKeyDown,
   initialFocus = "first",
@@ -112,6 +120,7 @@ export function Popover({
   return (
     <div
       ref={surface}
+      id={id}
       popover="manual"
       role={role}
       aria-label={label}

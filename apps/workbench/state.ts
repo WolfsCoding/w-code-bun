@@ -1,4 +1,5 @@
 import type { Info, Thread, State, Provider } from "../../packages/protocol";
+import { defaults } from "../../packages/preferences";
 
 /** `home` is the project the thread belongs to, with the worktree it works in if it has one. */
 export function createThread(
@@ -16,7 +17,7 @@ export function createThread(
     provider,
     effort: parent?.effort,
     model: parent?.model ?? "",
-    access: "read-only",
+    access: parent?.access ?? defaults.defaultAccess,
     messages: parent?.messages.slice() ?? [],
     pinned: false,
     tabs: parent?.tabs ?? [],

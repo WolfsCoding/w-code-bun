@@ -3,30 +3,49 @@ import { Monitor, Undo2, X } from "lucide-react";
 import {
   defaults,
   resolvePreferences,
-  projectKeys,
+  sameValue,
   type Scope,
   type Preferences,
 } from "../../../packages/preferences";
-import type { Info, Project, State } from "../../../packages/protocol";
+import type { Info, State } from "../../../packages/protocol";
+import type { ProjectActions } from "../workspace";
 import { Appearance } from "./Appearance";
-import { Choice, FieldControl, Group } from "./Controls";
+import { Advanced, Choice, FieldControl, fieldKeys, Group } from "./Controls";
 import { Keybindings } from "./Keybindings";
 import { LocalPages } from "./LocalPages";
 import { Navigation } from "./Navigation";
-import { fields, scoped, type Page } from "./catalog";
+import { allFields, applies, pages, scoped, type Context, type Page } from "./catalog";
 import type { SettingsController } from "./preferences";
 import "./settings.css";
+
+const mac = navigator.platform.startsWith("Mac");
+// What a thread starts with, and shortcuts, have their own resets. Saved themes are the user's work.
+const kept = new Set<keyof Preferences>([
+  "customThemes",
+  "defaultProvider",
+  "defaultAccess",
+  "codexModel",
+  "claudeModel",
+  "effort",
+  "reuseModel",
+  "reuseTabs",
+  "bindings",
+]);
+const restorable = (Object.keys(defaults) as (keyof Preferences)[]).filter((key) => !kept.has(key));
 
 type Props = {
   controller: SettingsController;
   info: Info;
-  /** The project of the selected thread. Project overrides apply to it. */
-  project?: Project;
+  projects: ProjectActions;
   state: State;
   detected: (providers: Info["providers"]) => void;
   restore: (id: string) => void;
+  remove: (id: string) => Promise<void>;
+  setFolders: (folders: boolean) => void;
 };
-export function Settings({ controller, info, project, state, detected, restore }: Props) {
+export function Settings({ controller, info, projects, state, ...actions }: Props) {
+  // The project whose overrides the scoped pages edit: the selected thread's, or a chosen one.
+  const project = projects.list.find((item) => item.id === controller.edited);
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const backdrop = useRef(false);
@@ -36,14 +55,15 @@ export function Settings({ controller, info, project, state, detected, restore }
   const [confirm, setConfirm] = useState(false);
   const [sectionKey, remount] = useState(0);
   const device = resolvePreferences(controller.stored, "device");
-  const deviceKeys = (Object.keys(defaults) as (keyof Preferences)[]).filter(
-    (key) => !projectKeys.has(key),
-  );
-  const changed = deviceKeys.filter((key) =>
-    key === "hiddenNavigationEntries"
-      ? device.hiddenNavigationEntries.length > 0
-      : device[key] !== defaults[key],
-  );
+  const changed = restorable.filter((key) => !sameValue(device[key], defaults[key]));
+  const changedTitles = [
+    ...(changed.some((key) => ["mode", "lightTheme", "darkTheme"].includes(key))
+      ? ["Colors & themes"]
+      : []),
+    ...allFields
+      .filter((field) => fieldKeys(field).some((key) => changed.includes(key)))
+      .map((field) => field.title),
+  ];
   function close() {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     dialog.current?.close();
@@ -63,7 +83,7 @@ export function Settings({ controller, info, project, state, detected, restore }
     const row = document.getElementById("pref-" + target.id);
     if (!row) return;
     row.scrollIntoView({ block: "center" });
-    if (!dialog.current?.querySelector("input[role=combobox]:focus")) row.focus({ preventScroll: true });
+    if (!dialog.current?.querySelector(".pref-search input:focus")) row.focus({ preventScroll: true });
     const animation = row.animate(
       [{ backgroundColor: "var(--active)" }, { backgroundColor: "transparent" }],
       { duration: controller.preferences.reducedMotion ? 0 : 1500 },
@@ -71,14 +91,24 @@ export function Settings({ controller, info, project, state, detected, restore }
     return () => animation.cancel();
   }, [target]);
   function go(next: Page, id?: string) {
-    if (document.activeElement instanceof HTMLInputElement && document.activeElement.role !== "combobox")
+    if (
+      document.activeElement instanceof HTMLInputElement &&
+      !document.activeElement.closest(".pref-search")
+    )
       document.activeElement.blur();
-    if (next === "Keybindings" && id) remount((i) => i + 1);
+    // A result can be behind a filter or a closed fold. Both start from the target.
+    if (id) remount((i) => i + 1);
     setPage(next);
     reveal({ id });
   }
-  const showScope = scoped.has(page) && !!project;
-  const selected = showScope ? scope : "device";
+  const showScope = scoped.has(page) && projects.list.length > 0;
+  const selected = showScope && project ? scope : "device";
+  const context: Context = {
+    desktop: info.desktop,
+    mac,
+    scope: selected,
+    preferences: resolvePreferences(controller.stored, selected),
+  };
   return (
     <dialog
       ref={dialog}
@@ -110,24 +140,23 @@ export function Settings({ controller, info, project, state, detected, restore }
       }}
     >
       <div className="pref-shell" inert={confirm}>
-        <Navigation page={page} desktop={info.desktop} go={go} />
+        <Navigation page={page} context={context} go={go} />
         <div className="pref-main">
           <div className="pref-header">
             <div className="pref-crumb" aria-label="Settings breadcrumb">
-              <span>Settings</span>/
-              <strong className="clip">{page === "Keybindings" ? "Hotkeys" : page}</strong>
+              <span>Settings</span>/<strong className="clip">{page}</strong>
             </div>
             {page === "General" && (
               <button
                 disabled={!changed.length}
-                aria-label="Restore device defaults"
+                aria-label="Restore defaults"
                 onClick={() => setConfirm(true)}
               >
                 <Undo2 />
-                <span>Restore device defaults</span>
+                <span>Restore defaults</span>
               </button>
             )}
-            <button title="Close (Esc)" aria-label="Close" onClick={close}>
+            <button data-tip aria-label="Close" aria-keyshortcuts="Escape" onClick={close}>
               <X />
             </button>
           </div>
@@ -139,9 +168,15 @@ export function Settings({ controller, info, project, state, detected, restore }
                   Applying settings for{" "}
                   <Choice
                     title="Project scope"
-                    options={{ device: "All projects", project: project?.name ?? "" }}
-                    value={scope}
-                    select={(value) => setScope(value as Scope)}
+                    options={{
+                      device: "All projects",
+                      ...Object.fromEntries(projects.list.map((item) => [item.id, item.name])),
+                    }}
+                    value={selected === "project" && project ? project.id : "device"}
+                    select={(value) => {
+                      if (value !== "device") controller.choose(value);
+                      setScope(value === "device" ? "device" : "project");
+                    }}
                   />
                   on{" "}
                   <span>
@@ -149,22 +184,35 @@ export function Settings({ controller, info, project, state, detected, restore }
                   </span>
                 </div>
               )}
-              {page === "Appearance" && <Appearance {...{ controller, state }} />}
-              {Object.entries(fields[page] ?? {}).map(([title, items]) => (
-                <Group title={title} key={title}>
-                  {items.map((field) => (
-                    <FieldControl
-                      key={field.id}
-                      field={field}
-                      controller={controller}
-                      scope={selected}
-                    />
-                  ))}
-                </Group>
-              ))}
+              {page === "Appearance" && (
+                <section className="pref-colors">
+                  <h2 className="pref-hidden">Colors & themes</h2>
+                  <Appearance controller={controller} desktop={info.desktop} />
+                </section>
+              )}
+              {pages[page]?.map(({ title, hideTitle, fields, advanced = [] }) => {
+                const shown = fields.filter((field) => applies(field, context));
+                const more = advanced.filter((field) => applies(field, context));
+                const row = (field: (typeof fields)[number]) => (
+                  <FieldControl key={field.title} {...{ field, controller }} scope={selected} />
+                );
+                return (
+                  shown.length + more.length > 0 && (
+                    <Group key={title} {...{ title, hideTitle }}>
+                      {shown.map(row)}
+                      {more.length > 0 && (
+                        <Advanced open={more.some((field) => field.id === target.id)}>
+                          {more.map(row)}
+                        </Advanced>
+                      )}
+                    </Group>
+                  )
+                );
+              })}
               {page === "Keybindings" && <Keybindings controller={controller} scope={selected} />}
               <LocalPages
-                {...{ controller, info, project, state, detected, restore, page, go }}
+                {...{ controller, info, project, projects, state, page, go, ...actions }}
+                target={target.id}
                 scope={selected}
               />
             </div>
@@ -173,11 +221,11 @@ export function Settings({ controller, info, project, state, detected, restore }
       </div>
       {confirm && (
         <div className="pref-confirm">
-          <div role="alertdialog" aria-modal="true" aria-label="Restore device defaults">
-            <h2>Restore device defaults?</h2>
+          <div role="alertdialog" aria-modal="true" aria-label="Restore defaults">
+            <h2>Restore defaults?</h2>
             <p>
-              This resets {changed.length} device {changed.length === 1 ? "preference" : "preferences"}.
-              Your project overrides, provider settings and keybindings will stay the same.
+              This resets {changedTitles.join(", ")}. Your project overrides, new thread defaults and
+              keybindings stay the same.
             </p>
             <div className="row">
               <button autoFocus onClick={() => setConfirm(false)}>
@@ -188,7 +236,7 @@ export function Settings({ controller, info, project, state, detected, restore }
                 onClick={() => {
                   controller.write(
                     "device",
-                    Object.fromEntries(deviceKeys.map((key) => [key, defaults[key]])),
+                    Object.fromEntries(changed.map((key) => [key, defaults[key]])),
                   );
                   setConfirm(false);
                 }}

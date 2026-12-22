@@ -7,7 +7,7 @@ export type Action = [label: string, run: () => void, hint?: string];
 export type NavigationTools = {
   terminal?: { run: () => void; active: boolean };
   connect?: () => void;
-  usage?: { run: () => void; percent?: number };
+  usage?: { run: () => void; percent?: number; hidden?: boolean };
 };
 export type Menu = { label: string; groups: Action[][] };
 

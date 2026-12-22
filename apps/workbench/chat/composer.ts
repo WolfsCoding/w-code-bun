@@ -1,17 +1,9 @@
 import { useEffect, useState } from "react";
+import type { Preferences } from "../../../packages/preferences";
 import type { Attachment } from "../../../packages/protocol";
 import { useWorkspace } from "../workspace";
 
-export type Preferences = {
-  chatFontSize: number;
-  openAtLastMessage: boolean;
-  sendShortcut: "enter" | "mod-enter" | "mod-enter-multiline";
-};
-export function shouldSend(
-  shortcut: Preferences["sendShortcut"] = "enter",
-  text: string,
-  modifier: boolean,
-) {
+export function shouldSend(shortcut: Preferences["sendShortcut"], text: string, modifier: boolean) {
   return (
     modifier || shortcut === "enter" || (shortcut === "mod-enter-multiline" && !text.includes("\n"))
   );
@@ -22,6 +14,23 @@ export function checkAttachments(files: Attachment[]) {
   if (files.reduce((size, f) => size + (f.image?.length ?? 0) + (f.text?.length ?? 0), 0) > 6000000)
     throw Error("Attachments exceed 6 MB.");
   return files;
+}
+const maxEdge = 2000;
+/** Scales a large picture down. A GIF stays as it is, since a canvas would drop its animation. */
+export async function shrinkImage(file: File) {
+  if (!/^image\/(jpeg|png|webp)$/.test(file.type)) return file;
+  const image = await createImageBitmap(file);
+  try {
+    const scale = maxEdge / Math.max(image.width, image.height);
+    if (scale >= 1) return file;
+    const size = (edge: number) => Math.max(1, Math.round(edge * scale));
+    const canvas = new OffscreenCanvas(size(image.width), size(image.height));
+    canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const blob = await canvas.convertToBlob({ type: file.type, quality: 0.9 });
+    return new File([blob], file.name, { type: file.type });
+  } finally {
+    image.close();
+  }
 }
 export async function readAttachment(file: File): Promise<Attachment> {
   if (!file.size || file.size > 2 * 1024 * 1024) throw Error("Attach non-empty files up to 2 MiB each.");
@@ -49,12 +58,13 @@ const commands = [
   ["model", "Switch response model"],
   ["attach", "Attach files"],
   ["actions", "Browse thread actions"],
-  ["permissions", "Choose access"],
+  ["permissions", "Choose permissions"],
   ["fork", "Fork thread with context"],
 ];
 export type Suggestion = { name: string; path?: string; hint?: string; directory?: boolean };
 
-export function useSuggestions(token: string, tabs: string[]) {
+/** Skills carry a path, which tells them apart from commands in the / list. */
+export function useSuggestions(token: string, tabs: string[], skillsWithCommands: boolean) {
   const ws = useWorkspace();
   const [items, set] = useState<Suggestion[]>([]);
   const kind = token[0];
@@ -76,7 +86,7 @@ export function useSuggestions(token: string, tabs: string[]) {
         })
         .catch(() => {});
     }
-    if (kind === "$") {
+    if (kind === "$" || (kind === "/" && skillsWithCommands)) {
       Promise.all(
         [".agents/skills", ".claude/skills"].map((dir) => ws.call("list", dir).catch(() => [])),
       ).then((groups) => {
@@ -92,7 +102,8 @@ export function useSuggestions(token: string, tabs: string[]) {
     return () => {
       active = false;
     };
-  }, [kind, directory, tabs]);
-  const list: Suggestion[] = kind === "/" ? commands.map(([name, hint]) => ({ name, hint })) : items;
+  }, [kind, directory, tabs, skillsWithCommands]);
+  const list: Suggestion[] =
+    kind === "/" ? [...commands.map(([name, hint]) => ({ name, hint })), ...items] : items;
   return list.filter((item) => item.name.toLowerCase().includes(query)).slice(0, 40);
 }

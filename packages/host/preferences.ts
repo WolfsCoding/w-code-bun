@@ -1,54 +1,86 @@
 import type { Database } from "bun:sqlite";
+import { isAccess } from "../agents/access";
 import {
   applyPatch,
   commands,
   defaults,
+  fontPattern,
   modelPattern,
   projectKeys,
+  ranges,
   type Preferences,
   type PreferencePatch,
   type Scope,
   type StoredPreferences,
 } from "../preferences";
+import { validSnoozePresets } from "../preferences/snooze";
+import { isCustomTheme, isThemeId, maxCustomThemes } from "../themes";
+
+const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
+  mode: ["dark", "light", "system"],
+  chatWidth: ["comfortable", "wide", "full"],
+  effortDisplay: ["word", "bars"],
+  notificationMode: ["off", "notifications", "sound", "notifications-and-sound"],
+  projectOrder: ["updated_at", "created_at", "manual"],
+  startSidebar: ["auto", "open", "closed"],
+  timeFormat: ["locale", "12-hour", "24-hour"],
+  sendShortcut: ["enter", "mod-enter", "mod-enter-multiline"],
+  toolCalls: ["showAll", "hideSuccessful", "hideAll", "zen"],
+  announcements: ["status", "messages", "everything"],
+  diffLayout: ["auto", "stacked", "split"],
+  diffFiles: ["expanded", "collapsed"],
+  diffColors: ["red-green", "orange-blue"],
+  defaultProvider: ["last", "codex", "claude"],
+  effort: ["", "low", "medium", "high"],
+  streaming: ["live", "paragraph", "turn"],
+  worktreeSubmodules: ["none", "top-level", "recursive"],
+};
+const text = (value: unknown, limit: number): value is string =>
+  typeof value === "string" && value.length <= limit && !/[\0-\x1f\x7f]/.test(value);
 
 function valid(key: keyof Preferences, value: unknown) {
+  if (key === "customThemes")
+    return (
+      !!value &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      Object.entries(value).every(
+        ([id, theme]) => isThemeId(id) && (theme === null || (isCustomTheme(theme) && theme.id === id)),
+      )
+    );
   if (value === null) return true;
+  if (choices[key]) return (choices[key] as readonly unknown[]).includes(value);
+  if (key in ranges) {
+    const [min, max] = ranges[key as keyof typeof ranges];
+    return typeof value === "number" && Number.isInteger(value) && value >= min && value <= max;
+  }
   switch (key) {
-    case "notificationMode":
-      return (
-        value === "off" ||
-        value === "notifications" ||
-        value === "sound" ||
-        value === "notifications-and-sound"
-      );
     case "hiddenNavigationEntries":
       return (
         Array.isArray(value) &&
         value.length <= 3 &&
         value.every((id) => ["pullRequests", "issues", "usage"].includes(id))
       );
-    case "projectOrder":
-      return value === "updated_at" || value === "created_at" || value === "manual";
-    case "startSidebar":
-      return value === "auto" || value === "open" || value === "closed";
+    case "lightTheme":
     case "darkTheme":
-      return value === "midnight" || value === "dark";
-    case "mode":
-      return value === "dark" || value === "light" || value === "system";
-    case "defaultProvider":
-      return value === "last" || value === "codex" || value === "claude";
-    case "effort":
-      return value === "" || value === "low" || value === "medium" || value === "high";
-    case "sendShortcut":
-      return value === "enter" || value === "mod-enter" || value === "mod-enter-multiline";
-    case "diffColors":
-      return value === "red-green" || value === "orange-blue";
-    case "fontSize":
-    case "chatFontSize":
-      return typeof value === "number" && Number.isInteger(value) && value >= 11 && value <= 24;
+      return isThemeId(value);
+    case "defaultAccess":
+      return isAccess(value);
     case "claudeModel":
     case "codexModel":
       return typeof value === "string" && (!value || modelPattern.test(value));
+    case "interfaceFont":
+    case "promptFont":
+    case "codeFont":
+    case "terminalFont":
+      return typeof value === "string" && (!value || fontPattern.test(value));
+    case "addProjectFolder":
+    case "worktreeFolder":
+      return text(value, 1000);
+    case "branchPrefix":
+      return text(value, 100) && !/^-|\s/.test(value);
+    case "snoozePresets":
+      return validSnoozePresets(value);
     case "bindings":
       return (
         value &&
@@ -96,6 +128,8 @@ export function preferenceStore(db: Database, scope: (root: string) => string, f
         throw Error("Invalid preference: " + key);
     }
     const next = applyPatch(read(root), target, patch);
+    if (Object.keys(next.device.customThemes ?? {}).length > maxCustomThemes)
+      throw Error(`You can keep up to ${maxCustomThemes} custom themes. Remove one first.`);
     save.run(target === "device" ? device : project(root!), JSON.stringify(next[target]));
   });
   return { read, update };

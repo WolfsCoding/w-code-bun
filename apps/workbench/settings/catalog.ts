@@ -2,6 +2,9 @@ import {
   Archive,
   Bot,
   FileDiff,
+  FlaskConical,
+  FolderTree,
+  GitBranch,
   Info,
   Keyboard,
   MessageSquareText,
@@ -12,7 +15,14 @@ import {
   Settings2,
   Wrench,
 } from "lucide-react";
-import { commands, type Preferences } from "../../../packages/preferences";
+import {
+  commands,
+  projectKeys,
+  type NumericKey,
+  type Preferences,
+  type Scope,
+} from "../../../packages/preferences";
+import { permissionLabels } from "../chat/permissions";
 
 export const sections = {
   General: Settings2,
@@ -23,194 +33,727 @@ export const sections = {
   Providers: Bot,
   Threads: MessagesSquare,
   Projects: PanelsTopLeft,
+  "Source control & issues": GitBranch,
+  Worktrees: FolderTree,
   Environments: Server,
   Maintenance: Wrench,
+  Labs: FlaskConical,
   About: Info,
   Archive: Archive,
 };
 export type Page = keyof typeof sections;
-export const groups: [string, Page[]][] = [
-  ["Preferences", ["General", "Appearance", "Keybindings"]],
-  ["Conversations", ["Chat", "Threads", "Archive"]],
-  ["Agents", ["Providers"]],
-  ["Projects & Git", ["Projects", "Diffs & pull requests"]],
-  ["Connections", ["Environments"]],
-  ["More", ["Maintenance", "About"]],
+/** Groups and order follow T3 Code. A hidden label is still the group's accessible name. */
+export const groups: { label: string; hidden?: true; pages: Page[] }[] = [
+  {
+    label: "Preferences",
+    hidden: true,
+    pages: ["General", "Appearance", "Chat", "Diffs & pull requests", "Keybindings"],
+  },
+  { label: "Agents", pages: ["Providers", "Threads"] },
+  { label: "Code", pages: ["Projects", "Source control & issues", "Worktrees"] },
+  { label: "Connections", pages: ["Environments"] },
+  { label: "More", hidden: true, pages: ["Maintenance", "Labs", "About", "Archive"] },
 ];
-export const scoped = new Set<Page>(["Providers", "Threads", "Keybindings"]);
-export type Field = {
-  id: keyof Preferences;
+export const scoped = new Set<Page>(["Providers", "Threads", "Worktrees", "Keybindings"]);
+
+/** What decides whether a row applies: the app it runs in and the settings being edited. */
+export type Context = { desktop: boolean; mac: boolean; scope: Scope; preferences: Preferences };
+type Base = {
   title: string;
   description: string;
-  options?: Record<string, string>;
+  terms?: string;
+  when?: (context: Context) => boolean;
 };
-export const fields: Partial<Record<Page, Record<string, Field[]>>> = {
-  General: {
-    Notifications: [
-      {
-        id: "notificationMode",
-        title: "Thread notifications",
-        description:
-          "System alerts when a thread finishes or fails while W Code is in the background. Applies to this device while W Code is open.",
-        options: {
-          off: "Off",
-          notifications: "Notifications only",
-          sound: "Sound only",
-          "notifications-and-sound": "Notifications with sound",
-        },
-      },
-      {
-        id: "notifications",
-        title: "In-app notifications",
-        description: "Show a toast when another thread finishes or fails while this app has focus.",
-      },
-    ],
-    Sidebar: [
-      {
-        id: "hiddenNavigationEntries",
-        title: "Navigation entries",
-        description:
-          "Choose which links appear in the sidebar. Settings always stays visible. Saved on this device.",
-      },
-      {
-        id: "projectGrouping",
-        title: "Project grouping",
-        description: "Combine matching repositories across environments.",
-      },
-      {
-        id: "projectOrder",
-        title: "Project order",
-        description: "Order of projects in the sidebar project picker and command palette.",
-        options: { updated_at: "Last user message", created_at: "Created at", manual: "Manual" },
-      },
-      {
-        id: "workingSection",
-        title: "Working section",
-        description:
-          "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. Folder view keeps them in their project.",
-      },
-    ],
-    Confirmations: [
-      {
-        id: "confirmUnpin",
-        title: "Unpin confirmation",
-        description: "Ask before unpinning a thread from the pinned section.",
-      },
-      {
-        id: "confirmArchive",
-        title: "Archive confirmation",
-        description: "Ask before moving a thread to the archive.",
-      },
-    ],
-    Display: [
-      {
-        id: "startSidebar",
-        title: "Thread sidebar",
-        description: "Choose whether the sidebar opens at startup. Automatic follows the window width.",
-        options: { auto: "Automatic", open: "Open", closed: "Closed" },
-      },
-      {
-        id: "reducedMotion",
-        title: "Reduce motion",
-        description: "Disable transitions and animations in the workbench.",
-      },
-    ],
-  },
-  Appearance: {
-    Typography: [
-      {
-        id: "fontSize",
-        title: "Editor font size",
-        description: "Set the text size for code in the editor.",
-      },
-      {
-        id: "chatFontSize",
-        title: "Chat font size",
-        description: "Set the text size for messages in a thread.",
-      },
-    ],
-    Editor: [
-      { id: "wordWrap", title: "Word wrap", description: "Wrap long lines to fit the editor width." },
-    ],
-  },
-  Chat: {
-    Composer: [
-      {
-        id: "sendShortcut",
-        title: "Send shortcut",
-        description: "Choose when Enter sends a prompt or inserts a new line.",
-        options: {
-          enter: "Enter",
-          "mod-enter-multiline": "Ctrl + Enter for multiline prompts",
-          "mod-enter": "Ctrl + Enter always",
-        },
-      },
-    ],
-    "Opening threads": [
-      {
-        id: "openAtLastMessage",
-        title: "Open threads at your last message",
-        description:
-          "Show your last message at the top with the reply below it, instead of jumping to the end.",
-      },
-    ],
-  },
-  "Diffs & pull requests": {
-    Diffs: [
-      {
-        id: "diffColors",
-        title: "Diff colors",
-        description: "Choose colors for additions and deletions.",
-        options: { "red-green": "Red and green", "orange-blue": "Orange and blue" },
-      },
-      {
-        id: "wrapDiff",
-        title: "Word wrap in diffs",
-        description: "Wrap long lines in the source control diff viewer.",
-      },
-    ],
-  },
-  Threads: {
-    "New threads": [
-      {
-        id: "defaultProvider",
-        title: "Default provider",
-        description: "Choose which local agent to use when you start a thread.",
-        options: { last: "Last used", codex: "Codex", claude: "Claude Code" },
-      },
-      {
-        id: "effort",
-        title: "Reasoning effort",
-        description: "Override the reasoning level for new threads.",
-        options: { "": "Default", low: "Low", medium: "Medium", high: "High" },
-      },
-      {
-        id: "reuseModel",
-        title: "Reuse model and effort",
-        description: "Keep the current model and effort when no defaults are set for the same provider.",
-      },
-      {
-        id: "reuseTabs",
-        title: "Keep editor tabs",
-        description: "Bring the current files into each new thread.",
-      },
-    ],
-  },
+type Of<T> = { [K in keyof Preferences]: Preferences[K] extends T ? K : never }[keyof Preferences];
+export type FontKey = "interfaceFont" | "promptFont" | "codeFont" | "terminalFont";
+export type TextKey = "addProjectFolder" | "worktreeFolder" | "branchPrefix";
+export type Field = Base &
+  (
+    | { kind: "switch"; id: Of<boolean> }
+    | { kind: "choice"; id: Of<string>; options: Record<string, string> }
+    | { kind: "slider"; id: NumericKey; step: number; unit: string; zero?: string }
+    | { kind: "number"; id: NumericKey; unit: string }
+    | { kind: "text"; id: TextKey; placeholder: string }
+    | { kind: "font"; id: FontKey; size: NumericKey; placeholder: string }
+    | { kind: "entries"; id: "hiddenNavigationEntries" }
+    | { kind: "snooze"; id: "snoozePresets" }
+    | { kind: "model"; id: "defaultProvider" }
+  );
+export type Section = {
+  title: string;
+  hideTitle?: true;
+  fields: Field[];
+  /** Rows behind the closed Advanced button at the bottom of the card. */
+  advanced?: Field[];
 };
-export type Result = { page: Page; id: string; title: string; terms?: string };
-const searchItems: Result[] = Object.entries(fields).flatMap(([page, groups]) =>
-  Object.entries(groups).flatMap(([group, items]) =>
-    items.map((field) => ({
-      page: page as Page,
-      id: field.id,
-      title: field.title,
-      terms: [group, field.description, ...Object.values(field.options ?? {})].join(" "),
-    })),
+
+const monospace = 'Consolas, "Cascadia Mono"';
+const separate = ({ preferences }: Context) => preferences.separateFonts;
+export const pages: Partial<Record<Page, Section[]>> = {
+  General: [
+    {
+      title: "Notifications",
+      fields: [
+        {
+          kind: "choice",
+          id: "notificationMode",
+          title: "Thread notifications",
+          description:
+            "System alerts when a thread finishes, fails or needs you while W Code is in the background. Applies to this device while W Code is open.",
+          options: {
+            off: "Off",
+            notifications: "Notifications only",
+            sound: "Sound only",
+            "notifications-and-sound": "Notifications with sound",
+          },
+        },
+        {
+          kind: "switch",
+          id: "notifications",
+          title: "In-app notifications",
+          description:
+            "Show a toast when another thread finishes, fails or needs you while this app has focus.",
+        },
+      ],
+    },
+    {
+      title: "Sidebar",
+      fields: [
+        {
+          kind: "entries",
+          id: "hiddenNavigationEntries",
+          title: "Navigation entries",
+          description:
+            "Choose which links appear in the sidebar and activity bar. Settings always stays visible. Saved on this device.",
+          terms: "pull requests issues usage links",
+        },
+        {
+          kind: "switch",
+          id: "projectGrouping",
+          title: "Project grouping",
+          description: "Combine matching repositories across environments.",
+        },
+        {
+          kind: "choice",
+          id: "projectOrder",
+          title: "Project order",
+          description: "Order of projects in the sidebar project picker and command palette.",
+          options: {
+            updated_at: "Last user message",
+            created_at: "Created at",
+            manual: "Manual",
+          },
+        },
+        {
+          kind: "switch",
+          id: "workingSection",
+          title: "Working section",
+          description:
+            "Fold working and monitoring threads into a Working section. They return to the top of the inbox when they need you. Folder view keeps them in their project.",
+        },
+        {
+          kind: "choice",
+          id: "startSidebar",
+          title: "Thread sidebar",
+          description:
+            "Choose whether the sidebar opens at startup. Automatic follows the window width.",
+          options: { auto: "Automatic", open: "Open", closed: "Closed" },
+        },
+      ],
+    },
+    {
+      title: "Confirmations",
+      fields: [
+        {
+          kind: "switch",
+          id: "confirmUnpin",
+          title: "Unpin confirmation",
+          description: "Ask before unpinning a thread from the pinned section.",
+        },
+        {
+          kind: "switch",
+          id: "confirmArchive",
+          title: "Archive confirmation",
+          description: "Ask before moving a thread to the archive.",
+        },
+        {
+          kind: "switch",
+          id: "confirmDelete",
+          title: "Delete confirmation",
+          description: "Ask before deleting a thread and its history.",
+        },
+        {
+          kind: "switch",
+          id: "confirmTerminalClose",
+          title: "Terminal close confirmation",
+          description: "Ask before closing a terminal and stopping its process.",
+        },
+      ],
+    },
+    {
+      title: "Display",
+      fields: [
+        {
+          kind: "choice",
+          id: "timeFormat",
+          title: "Time format",
+          description: "System default follows your browser or OS clock preference.",
+          terms: "clock timestamp 12-hour 24-hour",
+          options: { locale: "System default", "12-hour": "12-hour", "24-hour": "24-hour" },
+        },
+        {
+          kind: "switch",
+          id: "reducedMotion",
+          title: "Reduce motion",
+          description: "Disable transitions and animations in the workbench.",
+        },
+      ],
+    },
+  ],
+  Appearance: [
+    {
+      title: "Interface",
+      fields: [
+        {
+          kind: "slider",
+          id: "contrast",
+          title: "Contrast",
+          description: "Adjust the contrast of colors and borders across the interface.",
+          step: 5,
+          unit: "%",
+        },
+        {
+          kind: "slider",
+          id: "glassOpacity",
+          title: "Glass opacity",
+          description: "Higher values make menus, dialogs, and the composer more solid.",
+          terms: "transparency blur",
+          step: 5,
+          unit: "%",
+        },
+        {
+          kind: "switch",
+          id: "sharedPanelWidth",
+          title: "Shared panel width",
+          description:
+            "Use one right panel width in every thread. When off, each thread keeps its own width.",
+          terms: "side panel resize size",
+        },
+        {
+          kind: "choice",
+          id: "chatWidth",
+          title: "Chat width",
+          description: "Set how wide messages and the composer can grow on large screens.",
+          options: { comfortable: "Comfortable (default)", wide: "Wide", full: "Full" },
+        },
+        {
+          kind: "choice",
+          id: "effortDisplay",
+          title: "Effort display",
+          description: "Show reasoning effort in the composer as its name, such as High, or as bars.",
+          terms: "thinking graph level",
+          options: { word: "Word (default)", bars: "Bars" },
+        },
+      ],
+      advanced: [
+        {
+          kind: "slider",
+          id: "panelAnimations",
+          title: "Panel animations",
+          description: "Set how fast panels open.",
+          step: 25,
+          unit: " ms",
+          zero: "Off",
+        },
+        {
+          kind: "switch",
+          id: "composerContext",
+          title: "Composer context",
+          description: "Keep the checkout and branch below the composer after a thread starts.",
+          terms: "worktree branch",
+        },
+      ],
+    },
+    {
+      title: "Typography",
+      fields: [
+        {
+          kind: "font",
+          id: "interfaceFont",
+          size: "chatFontSize",
+          title: "Interface font",
+          description: "Font for the app and size of messages in a thread.",
+          terms: "typography family size system sans chat",
+          placeholder: "Inter",
+        },
+        {
+          kind: "font",
+          id: "codeFont",
+          size: "fontSize",
+          title: "Monospace font",
+          description: "Code blocks, diffs, the editor, and the terminal.",
+          terms: "typography family size code",
+          placeholder: monospace,
+          when: (context) => !separate(context),
+        },
+        {
+          kind: "font",
+          id: "promptFont",
+          size: "promptFontSize",
+          title: "Prompt font",
+          description: "Text you type in the composer.",
+          terms: "typography family size input",
+          placeholder: "Interface font",
+          when: separate,
+        },
+        {
+          kind: "font",
+          id: "codeFont",
+          size: "fontSize",
+          title: "Code font",
+          description: "Code blocks, diffs, and the editor.",
+          terms: "typography family size monospace",
+          placeholder: monospace,
+          when: separate,
+        },
+        {
+          kind: "font",
+          id: "terminalFont",
+          size: "terminalFontSize",
+          title: "Terminal font",
+          description: "Terminal output and input.",
+          terms: "typography family size monospace",
+          placeholder: "Cascadia Mono",
+          when: separate,
+        },
+        {
+          kind: "switch",
+          id: "wordWrap",
+          title: "Word wrap",
+          description: "Wrap long lines in code blocks and the editor by default.",
+          terms: "long lines file previews",
+        },
+      ],
+      advanced: [
+        {
+          kind: "switch",
+          id: "separateFonts",
+          title: "Separate fonts",
+          description:
+            "Set the prompt, code, and terminal fonts separately instead of one monospace font.",
+          terms: "typography individually",
+        },
+        {
+          kind: "switch",
+          id: "fontSmoothing",
+          title: "Font smoothing",
+          description: "Use thinner, grayscale text rendering.",
+          terms: "typography anti aliasing macos",
+          when: ({ mac }) => mac,
+        },
+      ],
+    },
+  ],
+  Chat: [
+    {
+      title: "Composer",
+      fields: [
+        {
+          kind: "choice",
+          id: "sendShortcut",
+          title: "Send shortcut",
+          description: "Choose when Enter sends a prompt or inserts a new line.",
+          options: {
+            enter: "Enter",
+            "mod-enter-multiline": "Ctrl + Enter for multiline prompts",
+            "mod-enter": "Ctrl + Enter always",
+          },
+        },
+        {
+          kind: "switch",
+          id: "resizeImages",
+          title: "Resize image attachments",
+          description:
+            "Scale attached images to at most 2000px on the longest edge. When off, images are sent at their original size.",
+          terms: "scale compress screenshot",
+        },
+      ],
+      advanced: [
+        {
+          kind: "switch",
+          id: "skillsInSlashMenu",
+          title: "Show skills in slash menu",
+          description: "List project skills next to commands when you type /. $ always lists them.",
+        },
+      ],
+    },
+    {
+      title: "Opening threads",
+      fields: [
+        {
+          kind: "switch",
+          id: "openAtLastMessage",
+          title: "Open threads at your last message",
+          description:
+            "Show your last message at the top with the reply below it, instead of jumping to the end.",
+        },
+      ],
+    },
+    {
+      title: "Activity",
+      fields: [
+        {
+          kind: "choice",
+          id: "toolCalls",
+          title: "Tool calls in chat",
+          description:
+            "Hide the commands, edits, and searches agents run. Hide successful keeps failures. Zen shows only final answers. Approvals, questions, and errors always show.",
+          options: {
+            showAll: "Show all",
+            hideSuccessful: "Hide successful",
+            hideAll: "Hide all",
+            zen: "Zen",
+          },
+        },
+      ],
+    },
+    {
+      title: "Screen reader",
+      fields: [
+        {
+          kind: "choice",
+          id: "announcements",
+          title: "Screen reader announcements",
+          description:
+            "What a screen reader hears from the open thread: a turn starting, needing you, and ending. Status and messages adds what the agent writes before its last message. Everything adds each step.",
+          terms: "accessibility nvda voiceover aria",
+          options: {
+            status: "Status",
+            messages: "Status and messages",
+            everything: "Everything",
+          },
+        },
+        {
+          kind: "switch",
+          id: "announceTitle",
+          title: "Screen reader window title",
+          description:
+            "Start the window title with the thread's status, like Needs approval, and its name.",
+          terms: "accessibility",
+        },
+      ],
+    },
+  ],
+  "Diffs & pull requests": [
+    {
+      title: "Diffs",
+      fields: [
+        {
+          kind: "choice",
+          id: "diffLayout",
+          title: "Diff layout",
+          description: "Choose how the diff panel shows both sides. Its toolbar changes this too.",
+          options: { auto: "Automatic", stacked: "Stacked", split: "Split" },
+        },
+        {
+          kind: "switch",
+          id: "hideWhitespace",
+          title: "Hide whitespace changes",
+          description:
+            "Ignore edits to whitespace at the start and end of lines in the diff of a file. Its toolbar changes this too.",
+        },
+        {
+          kind: "choice",
+          id: "diffFiles",
+          title: "Default diff file state",
+          description:
+            "Choose whether files start expanded or collapsed when a diff or pull request lists them.",
+          options: { expanded: "Expanded", collapsed: "Collapsed" },
+        },
+        {
+          kind: "choice",
+          id: "diffColors",
+          title: "Diff colors",
+          description: "Choose colors for additions and deletions.",
+          terms: "color blind accessibility",
+          options: { "red-green": "Red & green (default)", "orange-blue": "Blue & orange" },
+        },
+        {
+          kind: "switch",
+          id: "wrapDiff",
+          title: "Word wrap in diffs",
+          description: "Wrap long lines in both sides of a split diff by default.",
+        },
+      ],
+    },
+    {
+      title: "Pull requests",
+      fields: [
+        {
+          kind: "switch",
+          id: "openPullsInApp",
+          title: "Open pull requests in W Code",
+          description:
+            "Open GitHub pull request links from a thread on the Pull Requests page instead of your browser.",
+        },
+      ],
+    },
+  ],
+  Threads: [
+    {
+      title: "New projects",
+      fields: [
+        {
+          kind: "text",
+          id: "addProjectFolder",
+          title: "Add project starts in",
+          description: "Leave empty to start in the current project folder.",
+          placeholder: "~/",
+          when: ({ desktop }) => desktop,
+        },
+      ],
+    },
+    {
+      title: "New threads",
+      fields: [
+        {
+          kind: "model",
+          id: "defaultProvider",
+          title: "Model",
+          description:
+            "Agent, model and reasoning effort for new threads. Last used follows the open thread.",
+          terms: "default provider codex claude reasoning effort",
+        },
+        {
+          kind: "choice",
+          id: "defaultAccess",
+          title: "Permissions",
+          description: "Default permissions for new threads. Projects can override them.",
+          options: permissionLabels,
+        },
+        {
+          kind: "switch",
+          id: "reuseModel",
+          title: "Reuse model and effort",
+          description:
+            "Keep the current model and effort when no defaults are set for the same provider.",
+        },
+        {
+          kind: "switch",
+          id: "reuseTabs",
+          title: "Keep editor tabs",
+          description: "Bring the current files into each new thread.",
+        },
+      ],
+    },
+    {
+      title: "Snooze",
+      fields: [
+        {
+          kind: "snooze",
+          id: "snoozePresets",
+          title: "Snooze options",
+          description:
+            "Choices in every snooze menu, listed soonest first. Weekdays mean the next one after today.",
+          terms: "presets wake later remind",
+        },
+      ],
+    },
+    {
+      title: "Auto-settle",
+      fields: [
+        {
+          kind: "switch",
+          id: "autoSettleMerged",
+          title: "Auto-settle merged threads",
+          description: "Settle a thread when its linked pull requests merge or close.",
+          terms: "pull request",
+        },
+        {
+          kind: "switch",
+          id: "autoSettleInactive",
+          title: "Auto-settle inactive threads",
+          description: "Sidebar threads with no activity for a while settle automatically.",
+        },
+        {
+          kind: "number",
+          id: "autoSettleDays",
+          title: "Days of inactivity",
+          description: "How long a thread stays idle before it settles.",
+          unit: "days",
+          when: ({ preferences }) => preferences.autoSettleInactive,
+        },
+        {
+          kind: "switch",
+          id: "autoSettleKeepPulls",
+          title: "Keep threads with a pull request",
+          description: "Inactivity does not settle threads with an open pull request.",
+          when: ({ preferences }) => preferences.autoSettleInactive,
+        },
+      ],
+    },
+    {
+      title: "Text generation",
+      fields: [
+        {
+          kind: "choice",
+          id: "streaming",
+          title: "Response streaming",
+          description: "Choose how a reply appears while the agent writes it.",
+          options: {
+            live: "Show text as it arrives",
+            paragraph: "Show finished paragraphs",
+            turn: "Wait for the full response",
+          },
+        },
+      ],
+    },
+  ],
+  Worktrees: [
+    {
+      title: "Creation",
+      fields: [
+        {
+          kind: "text",
+          id: "worktreeFolder",
+          title: "Worktree location",
+          description:
+            "Folder where new worktrees are created, on any drive, such as D:\\worktrees or ~/worktrees. Existing worktrees stay where they are. Leave empty to use a folder next to the project.",
+          placeholder: "Next to the project",
+        },
+        {
+          kind: "switch",
+          id: "worktreeFromRemote",
+          title: "Start from remote",
+          description:
+            "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
+          terms: "origin fetch upstream",
+        },
+      ],
+      advanced: [
+        {
+          kind: "choice",
+          id: "worktreeSubmodules",
+          title: "Submodules",
+          description: "How new worktrees populate git submodules.",
+          options: { none: "Skip", "top-level": "Top level only", recursive: "Recursive" },
+        },
+      ],
+    },
+    {
+      title: "Branches",
+      fields: [
+        {
+          kind: "text",
+          id: "branchPrefix",
+          title: "Branch prefix",
+          description:
+            "Starts the name of each new worktree branch. For example, w or w/ begins with w/. Leave empty for no prefix.",
+          terms: "worktree branch naming",
+          placeholder: "No prefix",
+        },
+      ],
+    },
+  ],
+};
+export const healthCheck: Field = {
+  kind: "number",
+  id: "providerCheckSeconds",
+  title: "Health check interval",
+  description: "Refresh provider status in the background. Set to 0 to disable.",
+  unit: "seconds",
+};
+export const background: Field[] = [
+  {
+    kind: "switch",
+    id: "keepAwake",
+    title: "Keep awake while agents work",
+    description:
+      "Stop the computer from going to sleep while agents are working, and let it sleep once they finish. Closing a laptop lid still puts it to sleep.",
+    terms: "sleep power caffeine",
+  },
+  {
+    kind: "number",
+    id: "gitFetchSeconds",
+    title: "Git fetch interval",
+    description:
+      "Fetch the current branch’s remote in the background to keep ahead and behind counts fresh. Set to 0 to disable.",
+    unit: "seconds",
+  },
+];
+export const folderRows: Field = {
+  kind: "switch",
+  id: "twoLineFolderRows",
+  title: "Two-line folder rows",
+  description: "Show folder threads on two lines: the title, then its project details.",
+};
+
+export const allFields: Field[] = [
+  ...Object.values(pages).flatMap((page) =>
+    page.flatMap(({ fields, advanced = [] }) => [...fields, ...advanced]),
   ),
-);
-searchItems.push(
+  healthCheck,
+  ...background,
+  folderRows,
+];
+
+/** Whether a row belongs on the page for the current app and scope. */
+export function applies(field: Field, context: Context) {
+  return (context.scope === "device" || projectKeys.has(field.id)) && (field.when?.(context) ?? true);
+}
+
+/** Bindings under the headings T3 Code uses. */
+export const bindingGroups = {
+  Navigation: [
+    "settings",
+    "palette",
+    "quickOpen",
+    "sidebar",
+    "search",
+    "explorer",
+    "extensions",
+    "changes",
+    "panel",
+  ],
+  Threads: ["newThread"],
+  Other: ["save"],
+} as const satisfies Record<string, (keyof typeof commands)[]>;
+
+export type Result = {
+  page: Page;
+  id: string;
+  title: string;
+  terms?: string;
+  when?: Base["when"];
+};
+const result = (page: Page, group: string, field: Field): Result => ({
+  page,
+  id: field.id,
+  title: field.title,
+  when: field.when,
+  terms: [
+    group,
+    field.description,
+    field.terms,
+    ...("options" in field ? Object.values(field.options) : []),
+  ].join(" "),
+});
+const searchItems: Result[] = [
+  ...Object.entries(pages).flatMap(([page, groups]) =>
+    groups.flatMap(({ title, fields, advanced = [] }) =>
+      [...fields, ...advanced].map((field) => result(page as Page, title, field)),
+    ),
+  ),
+  result("Providers", "Advanced", healthCheck),
+  ...background.map((field) => result("Maintenance", "Background activity", field)),
+  result("Labs", "Labs", folderRows),
   { page: "Appearance", id: "mode", title: "Color scheme", terms: "system light dark" },
-  { page: "Appearance", id: "darkTheme", title: "Themes", terms: "color palette midnight dark light" },
+  {
+    page: "Appearance",
+    id: "darkTheme",
+    title: "Themes",
+    terms: "color palette midnight dark light create edit import export vs code",
+  },
   { page: "Providers", id: "codexModel", title: "Codex", terms: "openai model CLI default" },
   { page: "Providers", id: "claudeModel", title: "Claude Code", terms: "anthropic model CLI default" },
   ...Object.entries(commands).map(([id, [title, shortcut]]) => ({
@@ -220,28 +763,46 @@ searchItems.push(
     terms: "keyboard hotkeys shortcuts " + shortcut,
   })),
   { page: "Projects", id: "project", title: "Current project", terms: "open folder workspace" },
+  {
+    page: "Source control & issues",
+    id: "git",
+    title: "Git",
+    terms: "version control installed rescan",
+  },
+  {
+    page: "Source control & issues",
+    id: "github",
+    title: "GitHub",
+    terms: "gh CLI account sign in issues pull requests rescan",
+  },
   { page: "Environments", id: "local", title: "Local environment", terms: "machine providers" },
   { page: "Maintenance", id: "diagnostics", title: "Diagnostics", terms: "status refresh CLI" },
-  { page: "About", id: "about", title: "About W Code", terms: "version" },
-  { page: "Archive", id: "archive", title: "Archived threads", terms: "restore settled" },
-);
-export function searchSettings(query: string, desktop: boolean) {
+  {
+    page: "Labs",
+    id: "folders",
+    title: "Boring sidebar",
+    terms: "group threads into project folders",
+  },
+  { page: "About", id: "about", title: "Version", terms: "about W Code" },
+  { page: "About", id: "licenses", title: "Open source licenses", terms: "legal notices" },
+  { page: "Archive", id: "archive", title: "Archived threads", terms: "restore delete" },
+  {
+    page: "General",
+    id: "frontend",
+    title: "Open custom frontend…",
+    terms: "desktop index.html",
+    when: ({ desktop }) => desktop,
+  },
+];
+export function searchSettings(query: string, context: Omit<Context, "scope">) {
   const words = query.trim().toLowerCase().split(/\s+/);
-  const items = desktop
-    ? [
-        ...searchItems,
-        {
-          page: "General" as const,
-          id: "frontend",
-          title: "Open custom frontend…",
-          terms: "desktop index.html",
-        },
-      ]
-    : searchItems;
-  return items
+  return searchItems
     .filter((item) => {
       const text = [item.title, item.page, item.terms].join(" ").toLowerCase();
-      return words.every((word) => text.includes(word));
+      return (
+        words.every((word) => text.includes(word)) &&
+        (item.when?.({ ...context, scope: "device" }) ?? true)
+      );
     })
     .sort(
       (a, b) =>

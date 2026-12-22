@@ -1,14 +1,5 @@
 import { useEffect, useState } from "react";
-import {
-  RefreshCw,
-  Search,
-  Paintbrush,
-  FlaskConical,
-  Braces,
-  ScanEye,
-  Eraser,
-
-} from "lucide-react";
+import { RefreshCw, Search, FlaskConical, Braces, ScanEye, Eraser } from "lucide-react";
 import { available, parseExtension, type Extension } from "../../packages/extensions";
 import type { Info, State, Repo, Thread } from "../../packages/protocol";
 import { SearchView } from "./search";
@@ -61,6 +52,7 @@ function Store({ state, change, activate, error }: GlobalProps) {
   }
   const [q, set] = useState("");
   const [filter, setFilter] = useState(false);
+  const installedCount = available(state).filter((ext) => state.installed.includes(ext.id)).length;
   const extensions = available(state).filter(
     (ext) =>
       (!filter || state.installed.includes(ext.id)) &&
@@ -73,9 +65,6 @@ function Store({ state, change, activate, error }: GlobalProps) {
     change({
       installed,
       local: remove ? state.local?.filter((e) => e.id !== ext.id) : state.local,
-      ...(ext.kind === "Theme" && (!remove || state.theme === ext.theme)
-        ? { theme: remove ? "midnight" : ext.theme }
-        : {}),
     });
   }
   return (
@@ -94,7 +83,7 @@ function Store({ state, change, activate, error }: GlobalProps) {
           Browse
         </button>
         <button className={filter ? "selected" : ""} onClick={() => setFilter(true)}>
-          Installed · {state.installed.length}
+          Installed · {installedCount}
         </button>
         <span className="fill" />
         <label className="import">
@@ -114,7 +103,6 @@ function Store({ state, change, activate, error }: GlobalProps) {
       {extensions.map((ext) => {
         const installed = state.installed.includes(ext.id);
         const icons: Record<string, typeof ScanEye> = {
-          "dark-2026": Paintbrush,
           json: Braces,
           review: ScanEye,
           tests: FlaskConical,
@@ -134,9 +122,7 @@ function Store({ state, change, activate, error }: GlobalProps) {
                   {ext.kind} · {ext.id.startsWith("local.") ? "Local" : "W Code"}
                 </small>
                 <span className="fill" />
-                {installed && (
-                  <button onClick={() => activate(ext)}>{ext.kind === "Theme" ? "Apply" : "Run"}</button>
-                )}
+                {installed && <button onClick={() => activate(ext)}>Run</button>}
                 <button className={installed ? "" : "primary"} onClick={() => install(ext, installed)}>
                   {installed ? "Uninstall" : "Install"}
                 </button>
@@ -148,7 +134,7 @@ function Store({ state, change, activate, error }: GlobalProps) {
       {!extensions.length && (
         <p className="muted">{q ? "No matching extensions" : "No extensions installed"}</p>
       )}
-      {!!state.installed.length && (
+      {!!installedCount && (
         <p className="muted">Installed commands are available in the command palette (Ctrl+Shift+P).</p>
       )}
     </>
@@ -185,9 +171,7 @@ export function GlobalPanel(props: GlobalProps) {
         {panel === "Extensions" ? "Extension Store" : panel}
         <span className="fill" />
       </div>
-      <div className="scroll panel-body">
-        {panel === "Extensions" && <Store {...props} />}
-      </div>
+      <div className="scroll panel-body">{panel === "Extensions" && <Store {...props} />}</div>
     </>
   );
 }

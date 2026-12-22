@@ -27,6 +27,7 @@ import {
   WrapText,
   X,
 } from "lucide-react";
+import type { PreferencePatch, Preferences } from "../../packages/preferences";
 import type { GitEntry, GitScope, Repo } from "../../packages/protocol";
 import { detectEol, detectIndentation } from "../../packages/editor/model";
 import { hunkId, textHunks } from "../../packages/workspace/git-hunks";
@@ -75,7 +76,6 @@ type HunkControl = {
   ) => void;
 };
 type ScrollPosition = { top: number; line?: number; offset: number };
-type ViewMode = "auto" | "stacked" | "split";
 // W Code hides leading and trailing whitespace differences by default. The
 // raw rows are the Git patch, the only view that stages a whole hunk while
 // the other one hides an edit in it.
@@ -85,27 +85,9 @@ type Whitespace = {
   setShow: (show: boolean) => void;
   setRaw: (raw: boolean) => void;
 };
-const modeKey = "wc.changes.diffLayout";
-const whitespaceKey = "wc.changes.whitespace";
-function savedWhitespace() {
-  try {
-    return localStorage.getItem(whitespaceKey) === "show";
-  } catch {
-    return false;
-  }
-}
 // W Code stores manual wrapping on the live text model. A working tree
 // buffer open in an ordinary tab can outlive the preview that toggled it.
 const bufferWrap = new WeakMap<object, boolean>();
-function savedMode(): ViewMode {
-  try {
-    const mode = localStorage.getItem(modeKey);
-    if (mode === "stacked" || mode === "split") return mode;
-  } catch {
-    // Storage can be disabled in an embedded webview.
-  }
-  return "auto";
-}
 type LineControl = {
   selection?: Selection;
   disabled: boolean;
@@ -121,6 +103,8 @@ type Props = {
   onPositionChange?: (position: DiffPosition | null) => void;
   onMetadataChange?: (metadata: DiffMetadata | null) => void;
   goToRef?: RefObject<GoToDiff | null>;
+  preferences: Pick<Preferences, "diffLayout" | "hideWhitespace" | "diffFiles" | "wrapDiff">;
+  save: (patch: PreferencePatch) => void;
 };
 
 // CSS-generated line breaks keep copied text and Git line numbers intact.
@@ -216,7 +200,7 @@ const Cell = memo(function Cell({
       data-selected={selected}
       data-whole={whole}
       // Only W Code's alignment marks this line, so it has no checkbox.
-      title={
+      data-tip={
         control && !change && line.sign !== " "
           ? "Git records this change on another line. Show the raw Git patch to stage it."
           : undefined
@@ -228,7 +212,7 @@ const Cell = memo(function Cell({
           <input
             type="checkbox"
             aria-label={label}
-            title={label + " · Shift-click to select a range in this file"}
+            data-tip={label + " · Shift-click to select a range in this file"}
             checked={!!selected}
             disabled={control.disabled}
             onChange={(event) => control.toggle(change, (event.nativeEvent as MouseEvent).shiftKey)}
@@ -285,8 +269,12 @@ function FilePatch({
   setCaret,
   goToRef,
   onMetadataChange,
+  collapsed,
+  collapse,
 }: Pick<Props, "open" | "dirty" | "goToRef" | "onMetadataChange"> &
   HunkControl & {
+    collapsed: boolean;
+    collapse: (collapsed: boolean) => void;
     entry: GitEntry;
     scope: GitScope;
     split: boolean;
@@ -299,7 +287,6 @@ function FilePatch({
     setCaret?: Dispatch<SetStateAction<Caret | undefined>>;
   }) {
   const ws = useWorkspace();
-  const [collapsed, collapse] = useState(false);
   const [patch, setPatch] = useState("");
   const [context, setContext] = useState<string>();
   const [tabSize, setTabSize] = useState(() => detectIndentation("", entry.path).tabSize);
@@ -470,7 +457,7 @@ function FilePatch({
         <button
           className="patch-hidden"
           aria-label="Hidden changes in this hunk"
-          title={
+          data-tip={
             (trimmed.hidden && trimmed.hunks.get(index)
               ? trimmed.hidden + " changes in this hunk are hidden."
               : "This hunk is shown differently from the Git patch.") +
@@ -487,7 +474,7 @@ function FilePatch({
       <button
         aria-label={action}
         disabled={disabled || !!selection}
-        title={
+        data-tip={
           dirty(path)
             ? "Save edits before changing this hunk."
             : selection
@@ -618,7 +605,7 @@ function FilePatch({
       <div className="row patch-file-title">
         <button className="fill" aria-expanded={!collapsed} onClick={() => collapse(!collapsed)}>
           {collapsed ? <ChevronRight /> : <ChevronDown />}
-          <span className="clip" title={path}>
+          <span className="clip" data-tip={path}>
             {from && from + " → "}
             {path}
             {single && (staged ? " (Index)" : " (Working Tree)")}
@@ -631,7 +618,11 @@ function FilePatch({
           )}
         </button>
         {!deleted && !unavailable && (
-          <button title="Open File" onClick={() => open(path, first?.right?.next ?? first?.left?.next)}>
+          <button
+            data-tip
+            aria-label="Open File"
+            onClick={() => open(path, first?.right?.next ?? first?.left?.next)}
+          >
             <FileSymlink />
           </button>
         )}
@@ -645,7 +636,12 @@ function FilePatch({
               {staged ? <Minus /> : <Plus />}
               {staged ? "Unstage Selected Lines" : "Stage Selected Lines"}
             </button>
-            <button title="Clear selection" disabled={pending} onClick={() => select(undefined)}>
+            <button
+              data-tip
+              aria-label="Clear selection"
+              disabled={pending}
+              onClick={() => select(undefined)}
+            >
               <X />
             </button>
           </div>
@@ -653,7 +649,7 @@ function FilePatch({
         {whitespace && trimmed && !collapsed && (
           <button
             className="patch-raw"
-            title={
+            data-tip={
               raw
                 ? "Hide whitespace and line ending changes again"
                 : (trimmed.hidden
@@ -670,7 +666,8 @@ function FilePatch({
           <button
             aria-pressed={show}
             disabled={raw}
-            title="Show Leading/Trailing Whitespace Differences"
+            data-tip
+            aria-label="Show Leading/Trailing Whitespace Differences"
             onClick={() => whitespace.setShow(!show)}
           >
             <Pilcrow />
@@ -772,16 +769,14 @@ function FilePatch({
 }
 
 export function ChangesDiff(props: Props) {
-  const [mode, setMode] = useState(savedMode);
   const [pending, setPending] = useState(false);
-  const [showWhitespace, setShowWhitespace] = useState(savedWhitespace);
   // Only a different comparison gets fresh resize history and navigation.
-  // Keep the user's view mode and any pending index action across switches.
+  // Keep any pending index action across switches.
   return (
     <Comparison
       key={JSON.stringify([props.review.scope, props.review.path])}
       {...props}
-      {...{ mode, setMode, pending, setPending, showWhitespace, setShowWhitespace }}
+      {...{ pending, setPending }}
     />
   );
 }
@@ -796,19 +791,13 @@ function Comparison({
   onPositionChange,
   onMetadataChange,
   goToRef,
-  mode,
-  setMode,
+  preferences: { diffLayout: mode, hideWhitespace, diffFiles, wrapDiff },
+  save,
   pending,
   setPending,
-  showWhitespace,
-  setShowWhitespace,
 }: Props & {
-  mode: ViewMode;
-  setMode: (mode: ViewMode) => void;
   pending: boolean;
   setPending: (pending: boolean) => void;
-  showWhitespace: boolean;
-  setShowWhitespace: (show: boolean) => void;
 }) {
   const ws = useWorkspace();
   const preview = useRef<HTMLDivElement>(null);
@@ -821,8 +810,8 @@ function Comparison({
   const split = mode === "split" || (mode === "auto" && layout === "wide");
   // W Code turns off both wrap overrides when the original editor is hidden.
   // Restoring it leaves the second override off until the next diff opens.
-  const wrapOriginal = wrapSplit ?? !wasStacked;
-  const wrapModified = wrapSplit ?? true;
+  const wrapOriginal = wrapSplit ?? (wrapDiff && !wasStacked);
+  const wrapModified = wrapSplit ?? wrapDiff;
   useLayoutEffect(() => {
     if (mode !== "auto") return;
     setLayout(undefined);
@@ -833,30 +822,20 @@ function Comparison({
   useLayoutEffect(() => {
     if (mode === "stacked" || (mode === "auto" && layout && !split)) setWasStacked(true);
   }, [mode, layout, split]);
-  function chooseMode(value: ViewMode) {
+  function chooseMode(value: Preferences["diffLayout"]) {
     if (value === "auto" && layout === "temporary") setLayout("wide");
-    setMode(value);
-    try {
-      localStorage.setItem(modeKey, value);
-    } catch {
-      // Keep the choice in this preview even without persistent storage.
-    }
+    save({ diffLayout: value });
   }
+  // FilePatch remounts on every refresh, so its fold lives here.
+  const [folds, setFolds] = useState<Record<string, boolean>>({});
   const { scope, path } = review;
   // FilePatch remounts after every stage. Stay on the raw patch meanwhile.
   const [raw, setRaw] = useState(false);
   const whitespace: Whitespace = {
-    show: showWhitespace,
+    show: !hideWhitespace,
     raw,
     setRaw,
-    setShow(show) {
-      setShowWhitespace(show);
-      try {
-        localStorage.setItem(whitespaceKey, show ? "show" : "ignore");
-      } catch {
-        // Keep the choice in this window even without persistent storage.
-      }
-    },
+    setShow: (show) => save({ hideWhitespace: !show }),
   };
   // A refresh replaces FilePatch but retains the current scroll anchor.
   const position = useRef<ScrollPosition>(null);
@@ -928,21 +907,23 @@ function Comparison({
     <>
       <button
         aria-pressed={mode === "auto"}
-        title="Automatic diff view"
+        data-tip="Automatic diff view"
         onClick={() => chooseMode("auto")}
       >
         Auto
       </button>
       <button
         aria-pressed={mode === "stacked"}
-        title="Stacked diff view"
+        data-tip
+        aria-label="Stacked diff view"
         onClick={() => chooseMode("stacked")}
       >
         <Rows2 />
       </button>
       <button
         aria-pressed={mode === "split"}
-        title="Split diff view"
+        data-tip
+        aria-label="Split diff view"
         onClick={() => chooseMode("split")}
       >
         <Columns2 />
@@ -950,7 +931,8 @@ function Comparison({
       {split && (
         <button
           aria-pressed={wrapModified}
-          title="Wrap split lines"
+          data-tip
+          aria-label="Wrap split lines"
           onClick={() => {
             if (review.buffer) bufferWrap.set(review.buffer, !wrapModified);
             setWrapSplit(!wrapModified);
@@ -959,7 +941,7 @@ function Comparison({
           <WrapText />
         </button>
       )}
-      <button title="Close diff" onClick={close}>
+      <button data-tip aria-label="Close diff" onClick={close}>
         <X />
       </button>
     </>
@@ -988,6 +970,8 @@ function Comparison({
           <FilePatch
             key={JSON.stringify([revision, repo.checkout?.revision, entry.path])}
             {...{ entry, scope, split, wrapOriginal, wrapModified, open, dirty, pending }}
+            collapsed={folds[entry.path] ?? (!path && diffFiles === "collapsed")}
+            collapse={(value) => setFolds((old) => ({ ...old, [entry.path]: value }))}
             position={path ? position : undefined}
             caret={caret}
             setCaret={path ? setCaret : undefined}

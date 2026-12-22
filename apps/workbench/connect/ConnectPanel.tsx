@@ -13,6 +13,7 @@ import {
 import { call } from "../api";
 import type { ConnectAction, ConnectSnapshot } from "../../../packages/connect/types";
 import { Account, AddEnvironment, Environments, Sharing, type Page } from "./Connections";
+import { setSignIn } from "./SignIn";
 import "./connect.css";
 
 const pages = [
@@ -47,6 +48,7 @@ export function ConnectPanel() {
       const snapshot = await call("connect", action);
       if (id !== revision.current) return false;
       setData(snapshot);
+      setSignIn(snapshot.signIn);
       setDisconnected(false);
       return true;
     } catch (err) {
@@ -135,12 +137,12 @@ export function ConnectPanel() {
     </nav>
   );
   const back = page === "Add environment" && (
-    <button title="Back" onClick={() => go("Environments")}>
+    <button data-tip aria-label="Back" onClick={() => go("Environments")}>
       <ArrowLeft />
     </button>
   );
   const refresh = (
-    <button title="Refresh" disabled={busy} onClick={() => run({ type: "refresh" })}>
+    <button data-tip aria-label="Refresh" disabled={busy} onClick={() => run({ type: "refresh" })}>
       <RefreshCw />
     </button>
   );
@@ -150,7 +152,7 @@ export function ConnectPanel() {
         <Cloud />W Connect
         <span className="fill" />
         {refresh}
-        <button title="Expand W Connect" onClick={() => expand(true)}>
+        <button data-tip aria-label="Expand W Connect" onClick={() => expand(true)}>
           <Expand />
         </button>
       </div>
@@ -185,7 +187,7 @@ export function ConnectPanel() {
               {page}
               <span className="fill" />
               {refresh}
-              <button title="Close" onClick={() => modal.current?.close()}>
+              <button data-tip aria-label="Close" onClick={() => modal.current?.close()}>
                 <X />
               </button>
             </header>

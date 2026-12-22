@@ -40,20 +40,32 @@ if (mode === "messages") {
   process.exit(0);
 }
 
-if (mode === "requests") {
-  const input = { file_path: "src/search.ts", old_string: "left", new_string: "right" };
+if (mode === "requests" || mode === "command") {
+  const command = mode === "command";
+  const name = command ? "Bash" : "Edit";
+  const input = command
+    ? { command: "bun test" }
+    : { file_path: "src/search.ts", old_string: "left", new_string: "right" };
+  const flag = (name: string) => args[args.indexOf(name) + 1] ?? "";
+  // Like Claude, run an allowed tool, or an edit in acceptEdits, without asking.
+  const unprompted =
+    flag("--allowedTools").split(",").includes(name) ||
+    (!command && flag("--permission-mode") === "acceptEdits");
   out({
     type: "assistant",
-    message: { content: [{ type: "tool_use", id: "edit", name: "Edit", input }] },
+    message: { content: [{ type: "tool_use", id: "edit", name, input }] },
   });
-  out({
-    type: "control_request",
-    request_id: "edit-1",
-    request: { subtype: "can_use_tool", tool_name: "Edit", input },
-  });
-  const response = JSON.parse((await lines.next()).value).response;
-  if (response.request_id !== "edit-1") throw Error("Wrong request id");
-  const denied = response.response.behavior !== "allow";
+  let denied = false;
+  if (!unprompted) {
+    out({
+      type: "control_request",
+      request_id: "edit-1",
+      request: { subtype: "can_use_tool", tool_name: name, input },
+    });
+    const response = JSON.parse((await lines.next()).value).response;
+    if (response.request_id !== "edit-1") throw Error("Wrong request id");
+    denied = response.response.behavior !== "allow";
+  }
   out({
     type: "user",
     message: {

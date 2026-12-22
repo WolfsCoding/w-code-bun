@@ -4,6 +4,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
+import { tip } from "./ui";
 import { startHost } from "../packages/host";
 
 const project = await fixture();
@@ -30,7 +31,7 @@ try {
     "# Orbit\n\nA project directory for your team.\n\nSearch by project name or tag.\n",
   );
   await page.goto(host.url);
-  const byTitle = (title: string) => page.getByTitle(title, { exact: true });
+  const byTitle = (title: string) => tip(page, title);
   const search = page.getByLabel("Search in orbit");
   const results = page.locator(".search-results");
   const status = page.locator(".search-status");
@@ -56,7 +57,7 @@ try {
   await search.fill("project");
   await byTitle("Match whole word").click();
   await status.getByText("17 results in 4 files").waitFor();
-  const searchFile = results.locator('.search-group:has([title="src/search.ts"])');
+  const searchFile = results.locator('.search-group:has([data-tip="src/search.ts"])');
   const inSearchFile = (await read("src/search.ts")).match(/\bproject\b/gi)!.length;
   assert.equal(await searchFile.locator("b").last().innerText(), String(inSearchFile));
   assert.equal(await results.locator("mark").count(), 17);
@@ -97,7 +98,7 @@ try {
   await expectSelection("interface Project");
   await shot("selection");
   await search.fill("project");
-  const imports = results.locator('.result[title^="src/search.ts:1 "]');
+  const imports = results.locator('.result[data-tip^="src/search.ts:1 "]');
   await imports.locator("mark").last().click();
   await expectSelection("project");
   await imports.locator("mark").first().click();
@@ -130,7 +131,7 @@ try {
   await shot("confirm");
   await confirm.getByText("Cancel").click();
   await searchFile.hover();
-  await searchFile.getByTitle("Replace All in File").click();
+  await searchFile.getByLabel("Replace All in File").click();
   await confirm
     .getByText("Replace " + inSearchFile + " occurrences across 1 file", { exact: false })
     .waitFor();
@@ -171,7 +172,7 @@ try {
   await expectSelection("orbitMatch");
   await pairLine.getByText("2/2").waitFor();
   await shot("occurrence");
-  await pairLine.getByTitle("Replace occurrence").click();
+  await pairLine.getByLabel("Replace occurrence").click();
   await status.getByText(/Replaced 1 occurrence/).waitFor();
   assert.equal(await read(pair), "const pair = [orbitMatch, target];\r\n");
   await status.getByText(/1 result in 1 file/).waitFor();
@@ -180,7 +181,7 @@ try {
   await status.getByText("2 results in 1 file").waitFor();
   await field.press("ArrowDown");
   await pairLine.getByText("2/2").waitFor();
-  await pairLine.getByTitle("Next occurrence on this line").click();
+  await tip(pairLine, "Next occurrence on this line").click();
   await pairLine.getByText("1/2").waitFor();
   await field.press("Control+Shift+1");
   await status.getByText(/Replaced 1 occurrence/).waitFor();
@@ -253,7 +254,7 @@ try {
   await status.getByText("No results found.").waitFor();
   await search.fill("draftMarker");
   await status.getByText("1 result in 1 file").waitFor();
-  await results.locator('[title^="src/search.ts:2 "]').waitFor();
+  await results.locator('[data-tip^="src/search.ts:2 "]').waitFor();
   await byTitle("Filters").click();
   await byTitle("Search only in Open Editors").click();
   await status.getByText("1 result in 1 file").waitFor();
@@ -268,10 +269,10 @@ try {
   await search.fill("workspace");
   await byTitle("Toggle Replace").click();
   await field.fill("team");
-  const otherHit = results.locator('.search-line:has([title^="src/search.ts:"])').nth(1);
+  const otherHit = results.locator('.search-line:has([data-tip^="src/search.ts:"])').nth(1);
   await otherHit.hover();
-  const dismissedTitle = await otherHit.locator(".result").getAttribute("title");
-  await otherHit.getByTitle("Dismiss result").click();
+  const dismissedTitle = await otherHit.locator(".result").getAttribute("data-tip");
+  await otherHit.getByLabel("Dismiss result").click();
   await all.click();
   await confirm.waitFor();
   await write("src/tags.ts", (await read("src/tags.ts")) + "// conflict\n");
@@ -289,7 +290,7 @@ try {
   await search.fill("draftMarker");
   await field.fill("recoveredMarker");
   await status.getByText("1 result in 1 file").waitFor();
-  await results.getByTitle("Replace occurrence").click();
+  await results.getByLabel("Replace occurrence").click();
   await status.getByText(/Replaced 1 occurrence/).waitFor();
   assert.equal(await editor.inputValue(), await read("src/tags.ts"));
   await search.fill("recoveredMarker");
@@ -331,16 +332,16 @@ try {
   await field.fill("team");
   await status.getByText("2 results in 2 files").waitFor();
   const scans = searchRequests.length;
-  const firstRow = results.locator('.search-line:has([title^="src/search.ts:1 "])');
+  const firstRow = results.locator('.search-line:has([data-tip^="src/search.ts:1 "])');
   await firstRow.hover();
-  await firstRow.getByTitle("Dismiss result").click();
+  await firstRow.getByLabel("Dismiss result").click();
   await status.getByText("1 result in 1 file").waitFor();
   await editor.press("Control+End");
   await page.keyboard.type("// local edit");
   await page.waitForTimeout(300);
   assert.equal(searchRequests.length, scans);
   assert.equal(await firstRow.count(), 0, "dismissed dirty hit returned after an unrelated edit");
-  await results.locator('[title^="src/tags.ts:1 "]').waitFor();
+  await results.locator('[data-tip^="src/tags.ts:1 "]').waitFor();
   await shot("dismissed");
   // Simulate another editor updating this buffer while the modal owns keyboard focus.
   await all.click();
@@ -372,9 +373,9 @@ try {
   await status.getByText("2 results in 2 files").waitFor();
   await firstRow.waitFor();
   const refreshed = searchRequests.length;
-  const tagsFile = results.locator('.search-group:has([title="src/tags.ts"])');
-  await tagsFile.getByTitle("src/tags.ts", { exact: true }).hover();
-  await tagsFile.getByTitle("Dismiss file").click();
+  const tagsFile = results.locator('.search-group:has([data-tip="src/tags.ts"])');
+  await tip(tagsFile, "src/tags.ts").hover();
+  await tagsFile.getByLabel("Dismiss file").click();
   await status.getByText("1 result in 1 file").waitFor();
   await editor.press("Control+End");
   await page.keyboard.type(" here");

@@ -27,7 +27,10 @@ import { available, type Extension } from "../../packages/extensions";
 import type { AddedProject, Info, Project, Thread, State, Repo } from "../../packages/protocol";
 import { initial, createThread, language, nameOf, positionLabel, type Panel } from "./state";
 import { Chat, type ChatHandle } from "./chat/Chat";
+import { Announcer } from "./chat/Announcer";
+import { isPending } from "./chat/display";
 import { useChatRuns } from "./chat/useChatRuns";
+import { useAutoSettle } from "./threadbar/useAutoSettle";
 import { Sidebar } from "./threadbar/Sidebar";
 import { placement } from "./threadbar/model";
 import { GlobalPanel, Panels } from "./panels";
@@ -42,7 +45,10 @@ import { Worktrees } from "./Worktrees";
 import { IssuesPage } from "./issues/IssuesPage";
 import type { IssueRef } from "../../packages/issues/types";
 import { Settings as SettingsDialog } from "./settings/Settings";
+import { appearance } from "./settings/look";
+import { PreferencesContext } from "./settings/context";
 import { chord, useSettings } from "./settings/preferences";
+import { paletteVars } from "./themes/palette";
 import { threadAlert } from "./settings/notifications";
 import {
   binding,
@@ -60,6 +66,7 @@ import {
 } from "./navigation/commands";
 import { fileDialog } from "./navigation/fileDialog";
 import { TurnReview, SaveConflict, type Conflict } from "./Review";
+import { Tooltip } from "./ui/Tooltip";
 import { PullRequests } from "./pulls";
 import type { PullLink, PullRef } from "../../packages/pulls/model";
 import { WorkspaceContext, workspaceOf, type ProjectActions, type Workspace } from "./workspace";
@@ -120,7 +127,6 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const workspace = selected && workspaceOf(selected, projects);
   const at = workspace ? selected.id : "";
   const panel = panels[at] ?? "Threads";
-  const terminal = useTerminal(info, workspace && selected.id, workspace?.root);
   const requestedLine = useRef<{
     thread: string;
     path: string;
@@ -132,15 +138,17 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const change = (patch: Partial<State>) => set((s) => ({ ...s, ...patch }));
   const settings = useSettings(info, state, change, report, workspace?.project);
   const { preferences } = settings;
+  const terminal = useTerminal(
+    info,
+    preferences.confirmTerminalClose,
+    workspace && selected.id,
+    workspace?.root,
+  );
   const activeThread = useRef({ id: at, preferences });
   activeThread.current = { id: at, preferences };
   const hint = (id: CommandId) => binding(preferences, id);
   const rootOf = (thread: Home) =>
     thread.worktree ?? projects.find((project) => project.id === thread.project)?.root;
-  function panelChange(patch: Partial<State>) {
-    if (patch.theme) settings.applyTheme(patch.theme);
-    change(patch);
-  }
   function patch(p: Partial<Thread> | ((thread: Thread) => Partial<Thread>), id = at) {
     set((s) => ({
       ...s,
@@ -164,9 +172,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       return;
     }
     if (name !== "Threads")
-      remember((old) =>
-        old[id]?.includes(name) ? old : { ...old, [id]: [...(old[id] ?? []), name] },
-      );
+      remember((old) => (old[id]?.includes(name) ? old : { ...old, [id]: [...(old[id] ?? []), name] }));
     rightPane(true);
   }
   function select(id: string) {
@@ -214,13 +220,17 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     const scoped = state.projectScope?.length
       ? projects.filter((project) => state.projectScope!.includes(project.id))
       : projects;
-    const target = home ?? (workspace ? selected : (scoped[0] ?? projects[0]) && { project: (scoped[0] ?? projects[0]).id });
+    const target =
+      home ??
+      (workspace ? selected : (scoped[0] ?? projects[0]) && { project: (scoped[0] ?? projects[0]).id });
     if (!target) return addProject();
     const source = workspace ? selected : state.threads[0];
     const next = createThread(source?.provider ?? "codex", target);
-    Object.assign(next, freshThreadDefaults(source ?? next, preferences));
+    // The thread starts with its own project's defaults, permissions included.
+    const defaults = settings.preferencesOf(target.project);
+    Object.assign(next, freshThreadDefaults(source ?? next, defaults));
     if (!source || rootOf(source) !== rootOf(next)) Object.assign(next, { tabs: [], active: "" });
-    else if (preferences.reuseTabs) {
+    else if (defaults.reuseTabs) {
       next.editorGroups = source.editorGroups;
       next.activeGroup = source.activeGroup;
     }
@@ -243,7 +253,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       .filter((x) => x.project === project.id && rootOf(x) === root && !x.archivedAt)
       .sort((a, b) => b.updated - a.updated)[0];
     if (existing && draft === undefined) select(existing.id);
-    else newThread(home, draft === undefined ? undefined : { draft, access: "read-only" });
+    else newThread(home, draft === undefined ? undefined : { draft, access: "approval-required" });
   }
   function adopt({ project, threads, recovery, activeTurns }: AddedProject) {
     const known = new Set(state.threads.map((x) => x.id));
@@ -302,9 +312,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     set((s) => ({
       ...s,
       threads: s.threads.filter((x) => x.project !== project.id),
-      current: s.threads.some((x) => x.id === s.current && x.project !== project.id)
-        ? s.current
-        : null,
+      current: s.threads.some((x) => x.id === s.current && x.project !== project.id) ? s.current : null,
       projectScope: s.projectScope?.filter((id) => id !== project.id),
     }));
     // The project's unsaved text stays in its saved row and returns with it.
@@ -351,6 +359,38 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   useEffect(() => {
     if (workspace) void refresh(workspace.root);
   }, [workspace?.root]);
+  const { providerCheckSeconds, gitFetchSeconds } = preferences;
+  useEffect(() => {
+    if (!providerCheckSeconds) return;
+    const check = () => void call("checkProviders").then(detected, () => {});
+    const timer = setInterval(check, providerCheckSeconds * 1000);
+    return () => clearInterval(timer);
+  }, [providerCheckSeconds]);
+  const fetchRoot = workspace && repos[workspace.root]?.branch ? workspace.root : undefined;
+  useEffect(() => {
+    if (!gitFetchSeconds || !fetchRoot) return;
+    const root = fetchRoot;
+    let active = true;
+    let fetching = false;
+    async function fetchRemote() {
+      if (fetching) return;
+      fetching = true;
+      const request = gitRequest.current[root];
+      // Being offline is not worth a notice. The next round tries again.
+      const next = await callIn(root, "fetchRemote").catch(() => undefined);
+      fetching = false;
+      if (next && active && request === gitRequest.current[root])
+        setRepos((old) =>
+          JSON.stringify(old[root]) === JSON.stringify(next) ? old : { ...old, [root]: next },
+        );
+    }
+    void fetchRemote();
+    const timer = setInterval(fetchRemote, gitFetchSeconds * 1000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [gitFetchSeconds, fetchRoot]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => notify(""), 4800);
@@ -386,8 +426,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     rootOf,
     (root) => void refresh(root),
     report,
-    (id, title, failed) => {
-      const message = title + (failed ? " failed" : " finished");
+    (id, message) => {
       const current = activeThread.current;
       if (document.hasFocus()) {
         if (current.preferences.notifications && current.id !== id) notify(message);
@@ -401,6 +440,32 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     },
     info.activeTurns,
   );
+  useAutoSettle(state, set, status, preferences, rootOf);
+  const activity = workspace ? status[selected.id] : undefined;
+  const windowTitle = [
+    ...(preferences.announceTitle && workspace
+      ? [activity && (isPending(activity) ? activity : "Working"), selected.title]
+      : []),
+    "W Code Bun",
+  ]
+    .filter(Boolean)
+    .join(" - ");
+  useEffect(() => {
+    document.title = windowTitle;
+    if (info.desktop) call("windowTitle", windowTitle).catch(report);
+  }, [windowTitle]);
+  async function removeThread(id: string) {
+    const thread = state.threads.find((x) => x.id === id);
+    const root = thread && rootOf(thread);
+    if (root) await callIn(root, "forgetThread", id);
+    set((s) => ({
+      ...s,
+      threads: s.threads
+        .filter((x) => x.id !== id)
+        .map((x) => (x.parent === id ? { ...x, parent: undefined } : x)),
+      current: s.current === id ? null : s.current,
+    }));
+  }
   const history = useThreadHistory(state.threads, state.current, select);
   useEffect(() => {
     // The app was started on a folder. Stay on the saved thread when it is in that project.
@@ -471,7 +536,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         show({
           title: "Save changes to " + nameOf(path) + "?",
           description:
-            "Discarding changes to " + path + " removes your edits" + (shared ? " in all threads." : "."),
+            "Discarding changes to " +
+            path +
+            " removes your edits" +
+            (shared ? " in all threads." : "."),
           cancelLabel: "Keep editing",
           confirmLabel: "Discard edits",
           destructive: true,
@@ -562,10 +630,6 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       });
     }
     function activate(ext: Extension) {
-      if (ext.kind === "Theme") {
-        settings.applyTheme(ext.theme);
-        return;
-      }
       if (!file) {
         notify("Open a file first");
         return;
@@ -620,6 +684,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     function pullDraft(link: PullLink, draft: string) {
       start({
         ...createThread(thread.provider, thread),
+        access: settings.preferencesOf(thread.project).defaultAccess,
         model: thread.model,
         effort: thread.effort,
         tabs: thread.tabs,
@@ -794,8 +859,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                     patch(placement(t.settled ? "Active" : "Settled", Date.now()), t.id);
                     if (!t.settled) {
                       const other = state.threads.find(
-                        (x) =>
-                          x.id !== t.id && x.project === t.project && !x.settled && !x.archivedAt,
+                        (x) => x.id !== t.id && x.project === t.project && !x.settled && !x.archivedAt,
                       );
                       other ? select(other.id) : change({ current: null });
                     }
@@ -830,11 +894,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const names = Object.fromEntries(projects.map((project) => [project.id, project.name]));
   const tools: NavigationTools = {
     terminal:
-      s && terminal.profiles.length
-        ? { run: terminal.toggle, active: terminal.drawer.open }
-        : undefined,
+      s && terminal.profiles.length ? { run: terminal.toggle, active: terminal.drawer.open } : undefined,
     connect: () => view("W Connect"),
     usage: {
+      hidden: preferences.hiddenNavigationEntries.includes("usage"),
       run: () => show({ title: "Provider usage", items: projectUsage(state.threads, select) }),
     },
   };
@@ -930,13 +993,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       );
       if (hasWorktrees) items.push(["Manage Worktrees", () => showWorktrees(true), "Ctrl+Shift+L"]);
     }
-    for (const ext of available(state))
-      if (state.installed.includes(ext.id) && (s || ext.kind === "Theme"))
-        items.push([
-          "command" in ext ? ext.command : ext.name,
-          () => (s ? s.activate(ext) : ext.kind === "Theme" && settings.applyTheme(ext.theme)),
-          "Extension",
-        ]);
+    if (s)
+      for (const ext of available(state))
+        if (state.installed.includes(ext.id))
+          items.push([ext.command, () => s.activate(ext), "Extension"]);
     for (const thread of state.threads)
       if (!thread.settled) items.push([thread.title, () => select(thread.id), "Thread"]);
     if (s?.file && !s.review)
@@ -1032,6 +1092,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     window.addEventListener("keydown", keys, true);
     return () => window.removeEventListener("keydown", keys, true);
   });
+  const panelWidth = Math.min(
+    (!preferences.sharedPanelWidth && s?.thread.panelWidth) || widths[1],
+    innerWidth * 0.48,
+  );
   function divider(index: number) {
     return (
       <div
@@ -1042,8 +1106,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         onPointerMove={(e) => {
           if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
           const value = index === 0 ? e.clientX - 4 : innerWidth - e.clientX - 42;
+          const width = Math.min(innerWidth * 0.48, Math.max(index === 0 ? 195 : 300, value));
+          if (index === 1 && s && !preferences.sharedPanelWidth) return patch({ panelWidth: width });
           const next = widths.slice();
-          next[index] = Math.min(innerWidth * 0.48, Math.max(index === 0 ? 195 : 300, value));
+          next[index] = width;
           resize(next);
         }}
       />
@@ -1059,15 +1125,15 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     return ws ? [{ names, owner: id === at && s ? s : session(thread, ws) }] : [];
   });
   const unsaved = s && conflict?.thread === at ? conflict.conflict : undefined;
-  return (
+  const { style, ...attributes } = appearance(preferences);
+  const workbench = (
     <WorkspaceContext.Provider value={workspace ?? null}>
       <div
         className="workbench"
-        data-theme={settings.theme}
-        data-reduced-motion={preferences.reducedMotion}
-        data-diff-colors={preferences.diffColors}
-        data-wrap-diff={preferences.wrapDiff}
-        style={{ "--chat-font-size": preferences.chatFontSize + "px" } as React.CSSProperties}
+        data-theme={settings.look.base}
+        data-palette={settings.look.palette && ""}
+        {...attributes}
+        style={{ ...style, ...paletteVars(settings.look) }}
       >
         <Titlebar windows={info.windows} menus={menus} />
         <main className={terminal.drawer.open ? "fill term-layout" : "fill"}>
@@ -1114,6 +1180,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                         revision={s.revision}
                         open={s.open}
                         dirty={s.dirty}
+                        preferences={preferences}
+                        save={(patch) => settings.write("device", patch)}
                         onPositionChange={setReviewPosition}
                         onMetadataChange={setReviewMetadata}
                         goToRef={goToDiff}
@@ -1176,13 +1244,13 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           {sideShown && !fullChat && divider(1)}
           <aside
             className={fullChat ? "pane right full-chat" : "pane right"}
-            style={sideShown ? (fullChat ? undefined : { width: widths[1] }) : { display: "none" }}
+            style={sideShown ? (fullChat ? undefined : { width: panelWidth }) : { display: "none" }}
           >
             {s && sideShown && panel === "Threads" && (
               <Chat
                 ref={chat}
                 key={s.thread.id}
-                {...{ info, thread: s.thread, status, patch, preferences }}
+                {...{ info, thread: s.thread, status, patch }}
                 open={s.open}
                 requests={requests[s.thread.id] ?? []}
                 respond={(id, answer) => respond(s.thread.id, id, answer)}
@@ -1224,8 +1292,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                         revision={owner.revision}
                         activate={owner.activate}
                         explorer={owner.explorer}
-                        {...{ info, state, visible }}
-                        change={panelChange}
+                        {...{ info, state, change, visible }}
                         error={report}
                       />
                     </div>
@@ -1238,14 +1305,14 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 <GlobalPanel
                   panel={panel}
                   state={state}
-                  change={panelChange}
-                  activate={(ext) => ext.kind === "Theme" && settings.applyTheme(ext.theme)}
+                  change={change}
+                  activate={() => notify("Select a thread first")}
                   error={report}
                 />
               </div>
             )}
           </aside>
-          <TerminalPanel terminal={terminal} theme={state.theme} />
+          <TerminalPanel terminal={terminal} look={settings.look} />
           <ActivityRail
             panel={right ? panel : null}
             tools={tools}
@@ -1255,7 +1322,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         </main>
         <footer className="row">
           {s && (
-            <button title={s.ws.root} onClick={() => view("Explorer")}>
+            <button data-tip={s.ws.root} onClick={() => view("Explorer")}>
               <FolderOpen />
               {s.ws.name}
             </button>
@@ -1268,14 +1335,22 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             </button>
           )}
           {hasWorktrees && (
-            <button title="Manage Worktrees (Ctrl+Shift+L)" onClick={() => showWorktrees(true)}>
+            <button
+              data-tip="Manage Worktrees"
+              aria-keyshortcuts="Control+Shift+L"
+              onClick={() => showWorktrees(true)}
+            >
               <GitFork /> Worktrees
             </button>
           )}
           <span className="fill" />
           {s?.review
             ? reviewPosition && (
-                <button onClick={goToReviewLine} title="Go to Line/Column (Ctrl+G)">
+                <button
+                  onClick={goToReviewLine}
+                  data-tip="Go to Line/Column"
+                  aria-keyshortcuts="Control+G"
+                >
                   {positionLabel(reviewPosition.line, reviewPosition.column, reviewPosition.selected)}
                 </button>
               )
@@ -1291,15 +1366,14 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           {metadata && <span>{metadata.indentation}</span>}
           {statusPath && <span>{"{} " + language(statusPath)}</span>}
         </footer>
+        {s && <Announcer key={s.thread.id} busy={activity ?? ""} messages={s.thread.messages} />}
         {s && historyId !== undefined && (
           <TurnReview
             thread={s.thread.id}
             selected={historyId}
             close={() => reviewTurn(undefined)}
             dirty={(path) =>
-              Object.keys(s.files).some(
-                (open) => s.pathKey(open) === s.pathKey(path) && s.dirty(open),
-              )
+              Object.keys(s.files).some((open) => s.pathKey(open) === s.pathKey(path) && s.dirty(open))
             }
             refreshed={s.checkpointChanged}
           />
@@ -1322,6 +1396,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             key={s.thread.id}
             thread={s.thread.id}
             open={(root, draft) => openWorktree(s.thread, root, draft)}
+            preferences={preferences}
             close={() => showWorktrees(false)}
           />
         )}
@@ -1336,8 +1411,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           <SettingsDialog
             controller={settings}
             {...{ info, state, detected }}
-            project={projects.find((project) => project.id === workspace?.project)}
+            projects={projectActions}
             restore={(id) => patch(placement("Active", Date.now()), id)}
+            remove={removeThread}
+            setFolders={(folders) => change({ threadbar: { ...state.threadbar, folders } })}
           />
         )}
         {notice && (
@@ -1346,9 +1423,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             <X />
           </button>
         )}
+        <Tooltip />
       </div>
     </WorkspaceContext.Provider>
   );
+  return <PreferencesContext value={preferences}>{workbench}</PreferencesContext>;
 }
 const root = createRoot(document.getElementById("root")!);
 call("init")

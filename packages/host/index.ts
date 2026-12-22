@@ -5,14 +5,17 @@ import { createConnect, type WindowDirectory } from "../connect";
 import { realpathSync, statSync } from "node:fs";
 import { join, relative, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
-import { resolveWorktree, worktrees } from "../workspace/worktrees";
+import { fetchRemote, resolveWorktree, worktrees } from "../workspace/worktrees";
 import { issueMethods } from "../issues";
 import { terminalServer, profiles } from "./terminal";
+import { keepAwake } from "./awake";
 import { preferenceStore } from "./preferences";
+import { resolvePreferences } from "../preferences";
 import { projectStore } from "./projects";
-import { github } from "../github";
+import { github, sourceControl } from "../github";
 import { pulls, pull, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
+import { isRunAccess } from "../agents/access";
 import type {
   ActiveTurn,
   AddedProject,
@@ -30,7 +33,7 @@ export type HostOptions = {
   connect?: {
     directory?: WindowDirectory;
     ports?: string;
-    account?: import("../connect/account").RelayReader;
+    account?: import("../connect/account").AccountSource;
   };
   terminal?: boolean;
   /** A folder to add to the project list and report as the project to start in. */
@@ -41,10 +44,14 @@ export type HostOptions = {
   revealEntry?: (absolutePath: string) => void;
   /** Names a custom frontend. It keeps its own project list, threads and preferences. */
   frontend?: string;
-  /** The native folder dialog. With one, a frontend cannot add a folder by typing its path. */
-  chooseFolder?: () => Promise<string | undefined>;
+  /**
+   * The native folder dialog. With one, a frontend cannot add a folder by typing its path.
+   * startIn is the saved folder where Add Project begins, or empty for the default.
+   */
+  chooseFolder?: (startIn: string) => Promise<string | undefined>;
   openFrontend?: (root: string) => Promise<boolean>;
   openBuiltin?: () => boolean;
+  setTitle?: (title: string) => void;
   run?: typeof runAgent;
 };
 
@@ -166,7 +173,8 @@ export function startHost(options: HostOptions) {
       projects.map((project) => [project.root, { project: project.id }]),
     );
     for (const thread of threads)
-      if (thread.worktree) owners.set(thread.worktree, { project: thread.project, worktree: thread.worktree });
+      if (thread.worktree)
+        owners.set(thread.worktree, { project: thread.project, worktree: thread.worktree });
     const activeTurns: ActiveTurn[] = [];
     for (const [root, belongs] of owners) {
       let at: Checkout;
@@ -190,6 +198,15 @@ export function startHost(options: HostOptions) {
   const replies = new Map<string, ReturnType<typeof createReplies>>();
   const writers = new Set<(event: WireEvent) => void>();
   const jobs = new Map<string, { stop: AbortController; root: string }>();
+  let releaseAwake: (() => void) | undefined;
+  function syncAwake() {
+    const wanted = !stopping && jobs.size > 0 && resolvePreferences(preferences.read()).keepAwake;
+    if (wanted) releaseAwake ??= keepAwake();
+    else {
+      releaseAwake?.();
+      releaseAwake = undefined;
+    }
+  }
   // Routes were saved per project folder when each folder had its own host.
   const connectKey = options.frontend ?? "workbench";
   if (store.migrated.length && db.query("SELECT 1 FROM sqlite_master WHERE name='connect_routes'").get())
@@ -204,6 +221,7 @@ export function startHost(options: HostOptions) {
       ...options.connect,
       activity: () => jobs.size,
     });
+  const accountOrigin = options.connect?.account?.origin;
   const token = crypto.randomUUID();
   const catalog = new Map<string, ReturnType<typeof discoverModels>>();
   const terminals = terminalServer((root) => checkouts.has(root), token);
@@ -283,7 +301,11 @@ export function startHost(options: HostOptions) {
       const reviewed = context && worktreeContext(context.thread);
       if (context !== undefined && (!reviewed || reviewed.text !== context.text))
         throw Error("The request changed or is unavailable. Refresh and review the context again.");
-      const root = await resolveWorktree(at.root, request);
+      const root = await resolveWorktree(
+        at.root,
+        request,
+        resolvePreferences(preferences.read(store.find(project)?.root)),
+      );
       requireOpen();
       if (!store.find(project)) throw Error("Unknown workspace");
       if (reviewed)
@@ -303,6 +325,15 @@ export function startHost(options: HostOptions) {
     pulls: async (at, filters, after) => pulls(await github(at.root), filters, after),
     pull: async (at, ref) => pull(await github(at.root), ref),
     pullFiles: async (at, ref, page) => pullFiles(await github(at.root), ref, page),
+    forgetThread(at, id) {
+      if (jobs.has(id)) throw Error("Stop this thread before deleting it.");
+      at.journal.forget(id);
+      return true;
+    },
+    async fetchRemote(at) {
+      await fetchRemote(at.root);
+      return at.workspace.git();
+    },
     async openFrontend(at) {
       const project = store.find(owner(at.root) ?? "");
       return (project && (await options.openFrontend?.(project.root))) ?? false;
@@ -332,8 +363,16 @@ export function startHost(options: HostOptions) {
         const project = id === undefined ? undefined : store.find(id);
         if (id !== undefined && !project) throw Error("Unknown project");
         preferences.update(scope, patch, project?.root);
+        syncAwake();
       }
       return preferenceSnapshot();
+    },
+    checkProviders: availableProviders,
+    sourceControl,
+    async windowTitle(title) {
+      if (typeof title !== "string") throw Error("Invalid title");
+      options.setTitle?.(title.slice(0, 300));
+      return !!options.setTitle;
     },
     async models(provider) {
       if (options.run || !["codex", "claude"].includes(provider)) return [];
@@ -349,7 +388,10 @@ export function startHost(options: HostOptions) {
     },
     async addProject(path) {
       let folder: string | undefined;
-      if (options.chooseFolder) folder = await options.chooseFolder();
+      if (options.chooseFolder)
+        folder = await options.chooseFolder(
+          resolvePreferences(preferences.read(), "device").addProjectFolder,
+        );
       else if (typeof path === "string") folder = path;
       else throw Error("Enter the full path of a folder.");
       requireOpen();
@@ -395,7 +437,8 @@ export function startHost(options: HostOptions) {
       };
     },
     async persist(state, loaded) {
-      if (!state || !Array.isArray(state.threads) || !Array.isArray(loaded)) throw Error("Invalid state");
+      if (!state || !Array.isArray(state.threads) || !Array.isArray(loaded))
+        throw Error("Invalid state");
       db.transaction(() => {
         store.write(state, loaded);
         for (const at of checkouts.values()) at.journal.acknowledge(state.threads);
@@ -426,7 +469,7 @@ export function startHost(options: HostOptions) {
       typeof prompt !== "string" ||
       !prompt.trim() ||
       !["codex", "claude"].includes(provider) ||
-      !["read-only", "workspace-write"].includes(access)
+      !isRunAccess(access)
     )
       throw Error("Invalid job");
     const at = await checkout(body.workspace);
@@ -435,6 +478,7 @@ export function startHost(options: HostOptions) {
     const turn = at.journal.start(body);
     const job = new AbortController();
     jobs.set(id, { stop: job, root });
+    syncAwake();
     let closed = false;
     let finish: (event: WireEvent) => void;
     const stream = new ReadableStream<Uint8Array>({
@@ -493,7 +537,7 @@ export function startHost(options: HostOptions) {
               await at.recovered;
               job.signal.throwIfAborted();
               at.validate();
-              if (access === "workspace-write") {
+              if (access !== "read-only") {
                 const baseline = await capture();
                 job.signal.throwIfAborted();
                 // Directory identity may change while reading the baseline.
@@ -567,6 +611,7 @@ export function startHost(options: HostOptions) {
             channel.close();
             replies.delete(id);
             jobs.delete(id);
+            syncAwake();
           });
       },
       cancel() {
@@ -608,8 +653,12 @@ export function startHost(options: HostOptions) {
               "X-Content-Type-Options": "nosniff",
               "Referrer-Policy": "same-origin",
               "Content-Security-Policy":
-                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
-                (options.terminal ? `; connect-src 'self' ws://${host}` : ""),
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
+                (options.terminal ? `; connect-src 'self' ws://${host}` : "") +
+                // The W Connect account page and the signed-in avatar. Clerk never runs here.
+                (accountOrigin
+                  ? `; img-src 'self' data: blob: https://img.clerk.com; frame-src ${accountOrigin}`
+                  : "; img-src 'self' data: blob:"),
             },
           });
         } catch {
@@ -636,7 +685,9 @@ export function startHost(options: HostOptions) {
         if (Object.hasOwn(scoped, method)) {
           const [root, ...rest] = args;
           const at = await checkout(root);
-          return Response.json(await Reflect.apply(scoped[method as keyof typeof scoped], scoped, [at, ...rest]));
+          return Response.json(
+            await Reflect.apply(scoped[method as keyof typeof scoped], scoped, [at, ...rest]),
+          );
         }
         if (!Object.hasOwn(methods, method)) throw Error("Unknown method");
         const result = await Reflect.apply(methods[method as keyof typeof methods], methods, args);
@@ -664,6 +715,7 @@ export function startHost(options: HostOptions) {
       db.close();
       // Let connected clients receive their terminal event before closing sockets.
       stopping = server.stop();
+      syncAwake();
       const force = setTimeout(() => void server.stop(true), 1500);
       force.unref();
       void stopping.finally(() => clearTimeout(force));

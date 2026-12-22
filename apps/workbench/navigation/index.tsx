@@ -150,7 +150,7 @@ function ApplicationMenu({ menus }: { menus: Menu[] }) {
           className="wc-hamburger"
           aria-label="Application Menu"
           aria-haspopup="menu"
-          title="Menu"
+          data-tip="Menu"
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => open(0)}
         >
@@ -224,7 +224,7 @@ export function Titlebar({ windows, menus }: { windows: boolean; menus: Menu[] }
       {windows && (
         <div className="wc-window-controls row">
           {captions.map(([action, label, path]) => (
-            <button key={action} data-window-action={action} title={label} aria-label={label}>
+            <button key={action} data-window-action={action} data-tip aria-label={label}>
               <svg viewBox="0 0 10 10" aria-hidden="true">
                 <path d={path} />
               </svg>
@@ -259,7 +259,7 @@ export function ActivityRail({
     return (
       <button
         key={name}
-        title={name}
+        data-tip={name}
         aria-label={label}
         aria-expanded={panel === name}
         className={panel === name ? "selected" : ""}
@@ -276,7 +276,8 @@ export function ActivityRail({
       <div className="fill" />
       {tools.terminal && (
         <button
-          title="Thread Terminal"
+          data-tip
+          aria-label="Thread Terminal"
           aria-expanded={tools.terminal.active}
           onClick={tools.terminal.run}
         >
@@ -284,8 +285,8 @@ export function ActivityRail({
         </button>
       )}
       {panels.slice(4).map(control)}
-      {tools.usage && (
-        <button title="Provider Usage" aria-haspopup="dialog" onClick={tools.usage.run}>
+      {tools.usage && !tools.usage.hidden && (
+        <button data-tip aria-label="Provider Usage" aria-haspopup="dialog" onClick={tools.usage.run}>
           <span
             className="wc-usage"
             style={{

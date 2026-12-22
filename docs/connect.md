@@ -15,14 +15,47 @@ The bundled desktop and browser hosts accept an optional comma-separated list of
 
 The workbench stores the public ID, service, label, address and pin/pause preferences in a separate SQLite table per workspace. Removing a port from the allowlist hides that route and stops checks. **Remove environment** deletes the saved entry. The open panel refreshes runtime state every 30 seconds. **Reconnect** checks the original service and environment ID. A changed identity needs review and removal before a replacement can be saved. A public descriptor establishes reachability only.
 
-## Services and limits
+## Sign in
 
-The default build has no signed-in cloud account. A trusted host can supply a session-bound, read-only `RelayReader` via `startHost`'s `connect.account`. It must enforce authorization, timeouts and session invalidation. The UI shows projected registration, tunnel usage, machine request and mobile notification data. A listing grants no access. The demo supplies synthetic responses.
+**Sign in to W Connect** is at the bottom of the settings sidebar and on the **Account** page of the W Connect panel. It opens Clerk's sign-in form, which also offers sign-up. Once signed in, the button becomes your avatar with a menu: **Manage account** and **Sign out**. The session survives a restart.
 
-Full W Connect requires a configured identity provider (Clerk), trusted relay, secure device-key and session storage, device-bound grants, and an authenticated W runtime. Sign-in, account mutations, SSH, pairing links, remote thread execution, mobile registration, network exposure and managed tunnels are unavailable here. Tailscale HTTPS would also need Tailscale Serve and MagicDNS.
+The account is the same one W Code uses: the public Clerk instance `clerk.connect.poyixq.app` and the relay `relay.poyixq.app`. Both are fixed in `packages/connect/clerk.ts`. The app holds no secret key.
 
-## Verify without opening a port
+### How it works
 
-Run `bun test packages/connect`, `bun run check`, `bun run build:web`, then `bun scripts/connect-demo.ts` with Playwright Chromium installed. The demo intercepts browser requests, serves the built workbench in memory and drives two isolated pages against the same directory with in-memory SQLite. It writes screenshots to `artifacts/connect` or the supplied output directory. It does not launch a server, reach a real runtime or touch an account.
+Clerk never runs in the workbench document. The host starts a second loopback server on its own random port, the account server, which serves one small page (`apps/account`). The workbench shows that page in a frame inside a dialog. The frame is a different origin, so the page cannot reach the workbench, its bridge or its storage, and the workbench only receives three messages from it: signed in or out, its height, and close.
 
-The layout and local interactions adapt W Code's desktop `settingsPages/connections.ts`, `access.ts`, `remotePage.css` and `threadSettingsDialog.css`. The descriptor and account projections follow W Code's `remoteProtocol.ts`, `wcConnectDiscovery.ts`, `wcConnectPages.ts` and T3's environment contracts. See the [Code - OSS](../licenses/code-oss.txt) and [T3](../licenses/t3code.txt) notices.
+Clerk refuses API calls from a loopback origin, so the page sends every Clerk request to the account server, which forwards it in Clerk's native mode: no cookies, no `Origin`, and the client token in the `Authorization` header. The account server only forwards `/v1/` paths on the Clerk origin. Its API needs a per-process capability that only the frame URL carries.
+
+The Clerk client token stays on the host. It is stored in the operating system's credential store through `Bun.secrets` (Windows Credential Manager, macOS Keychain, libsecret), one entry per profile directory, together with the session ID, name, email and picture URL. Nothing about the account is written to SQLite or to page storage. W Code keeps the same token in VS Code's SecretStorage.
+
+### Email, GitHub, Google and Discord
+
+Email sign-in works everywhere. The GitHub, Google and Discord buttons need a return trip through the system browser, and the Clerk instance only returns to `w-code://w-code.wc-threads/clerk-callback`. On Windows the app claims `w-code:` links for the length of one sign-in, with a volatile registry key that Windows discards at logoff, and removes it afterwards. It never replaces a registration that another app owns. When W Code or anything else already handles `w-code:` links, and on macOS and Linux, the three buttons are hidden and the form says to use your email address.
+
+### What the account shows
+
+The host asks Clerk for a relay token (JWT template `w-relay`), keeps it for at most 20 seconds, and reads three lists from the relay: environments, mobile clients and pending machine requests. The **Account** page shows them next to managed tunnel usage. All of it is read-only and a listing grants no access. If the relay cannot be read, the page shows the error and **Try again**; the session is kept.
+
+**Sign out** ends the Clerk client, deletes the stored entry and drops the account data from the panel.
+
+### Not available
+
+Registering this computer with the relay, account changes from the panel, SSH, pairing links, remote thread execution, mobile registration, network exposure and managed tunnels. Registration needs a device key in the credential store, an authenticated local W runtime, and the relay's link challenge and proof-of-possession token exchange. There is no device-code sign-in, so a computer where `w-code:` links are taken has email only.
+
+A custom host can supply its own account through `startHost`'s `connect.account`: a `reader()` that returns a session-bound, read-only `RelayReader`, and optionally `signIn` and `signOut`. Without `signIn` the button is not shown.
+
+## Verify
+
+Run `bun run check` and `bun test packages/connect`. The tests run the account server against a fake Clerk and a fake relay.
+
+With Playwright Chromium installed, run `bun run build:web`, then:
+
+- `bun scripts/connect-demo.ts` drives linking and the account page with synthetic data. It serves the built workbench in memory, launches no server and touches no account.
+- `bun scripts/connect-signin.ts` loads the real Clerk form from the network inside the app, then checks the signed-in UI, restart and sign-out with a made-up session against a fake Clerk and relay. It types no credentials.
+- `WCB_VERIFY_BUILD=1 bun run build`, then `WCB_VERIFY_BUILD=1 bun scripts/connect-signin.ts --native` does the same in the WebView2 window with a temporary profile and the real credential store. It removes its entry when done.
+- `bun scripts/connect-callback.ts` checks, on Windows, that a claimed link reaches the account server and that the claim is removed. It uses a made-up scheme, never `w-code:`.
+
+Screenshots go to `artifacts/connect`. None of these perform a real sign-in.
+
+The layout and local interactions adapt W Code's desktop `settingsPages/connections.ts`, `access.ts`, `remotePage.css` and `threadSettingsDialog.css`. The descriptor and account projections follow W Code's `remoteProtocol.ts`, `wcConnectDiscovery.ts`, `wcConnectPages.ts` and T3's environment contracts. The sign-in follows W Code's `wcClerk.ts`, `wcConnectAuth.ts` and `desktopClerk.ts`. See the [Code - OSS](../licenses/code-oss.txt) and [T3](../licenses/t3code.txt) notices.

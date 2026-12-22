@@ -60,7 +60,7 @@ test("relay view excludes private fields, expired requests and prior account dat
       { reported: { hostName: "expired" }, status: "pending", expiresAt: "2000-01-01" },
     ],
   };
-  const { connect } = createConnect(db, "demo", { ...options, account });
+  const { connect } = createConnect(db, "demo", { ...options, account: { reader: () => account } });
   const ready = await connect({ type: "refresh" });
   expect(ready.account).toMatchObject({ phase: "ready", name: "Demo", requests: [] });
   expect(ready.machines).toEqual([]);
