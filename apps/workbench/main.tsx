@@ -256,7 +256,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     if (existing && draft === undefined) select(existing.id);
     else newThread(home, draft === undefined ? undefined : { draft, access: "approval-required" });
   }
-  function adopt({ project, threads, recovery, activeTurns }: AddedProject) {
+  function adopt({ project, threads, preferences: overrides, recovery, activeTurns }: AddedProject) {
+    if (overrides) settings.adopt(project.id, overrides);
     const known = new Set(state.threads.map((x) => x.id));
     const returned = threads.filter((x) => !known.has(x.id));
     set((s) => ({ ...s, threads: [...returned, ...s.threads] }));
@@ -284,7 +285,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     try {
       const added = await call("addProject", path);
       if (!added) return;
-      setProjects(await call("projects"));
+      // Only this project: the host may already list another one whose threads are on their way.
+      setProjects((list) =>
+        list.some((item) => item.id === added.project.id) ? list : [...list, added.project],
+      );
       adopt(added);
     } catch (error) {
       report(error);
@@ -309,6 +313,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       return report(error);
     }
     const kept = latestState.current.threads.filter((x) => x.project !== project.id);
+    sent.current.delete(project.id);
     setProjects((list) => list.filter((item) => item.id !== project.id));
     set((s) => ({
       ...s,
@@ -316,8 +321,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       current: s.threads.some((x) => x.id === s.current && x.project !== project.id) ? s.current : null,
       projectScope: s.projectScope?.filter((id) => id !== project.id),
     }));
-    // The project's unsaved text stays in its saved row and returns with it.
-    setBuffers(({ [project.root]: _, ...rest }) => rest);
+    // The project's unsaved text stays in its saved row and returns with it. A thread of
+    // another project can work in this folder as a worktree, and then keeps the text.
+    if (!kept.some((x) => rootOf(x) === project.root))
+      setBuffers(({ [project.root]: _, ...rest }) => rest);
     terminal.keep(new Set(kept.map((x) => x.id)));
   }
   function removeProject(id: string) {
@@ -398,6 +405,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     return () => clearTimeout(timer);
   }, [notice]);
   const writes = useRef(Promise.resolve());
+  // What the host last got: each project's part under its id, the state they share under "".
+  const sent = useRef(new Map<string, string>());
   function save() {
     const recovery = Object.fromEntries(
       Object.entries(latestBuffers.current)
@@ -407,10 +416,33 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         ])
         .filter(([, files]) => Object.keys(files).length),
     );
-    const loaded = projects.map((project) => project.id);
-    const saved = { ...latestState.current, recovery };
+    const { threads, ...shared } = { ...latestState.current, recovery };
+    const { current, installed, theme, fontSize, wordWrap } = shared;
+    // A project's threads go in a request of their own, so the host's size limit applies to
+    // each project. A project is sent again only when what its saved row holds has changed.
+    const changed = projects
+      .map((project) => {
+        const mine = threads.filter((thread) => thread.project === project.id);
+        const selected = mine.some((thread) => thread.id === current) && current;
+        const row = [mine, recovery[project.root], selected, installed, theme, fontSize, wordWrap];
+        return { id: project.id, loaded: [project.id], threads: mine, json: JSON.stringify(row) };
+      })
+      .filter((part) => sent.current.get(part.id) !== part.json);
+    // The shared state travels with every request. It goes alone when no project changed.
+    const rest = JSON.stringify(shared);
+    if (!changed.length && sent.current.get("") !== rest)
+      changed.push({ id: "", loaded: [], threads: [], json: rest });
+    for (const part of changed) sent.current.set(part.id, part.json);
+    if (changed.length) sent.current.set("", rest);
     writes.current = writes.current.then(async () => {
-      await call("persist", saved, loaded);
+      try {
+        for (const part of changed)
+          await call("persist", { ...shared, threads: part.threads }, part.loaded);
+      } catch (error) {
+        for (const part of changed) sent.current.delete(part.id);
+        sent.current.delete("");
+        throw error;
+      }
     });
     const done = writes.current;
     writes.current = done.catch(report);
@@ -458,7 +490,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   async function removeThread(id: string) {
     const thread = state.threads.find((x) => x.id === id);
     const root = thread && rootOf(thread);
-    if (root) await callIn(root, "forgetThread", id);
+    if (root) await call("forgetThread", root, id);
     set((s) => ({
       ...s,
       threads: s.threads

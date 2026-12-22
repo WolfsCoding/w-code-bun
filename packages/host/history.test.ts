@@ -5,7 +5,7 @@ import { lstatSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { fixture } from "../../scripts/fixture";
 import { Workspace } from "../workspace";
-import { history } from "./history";
+import { forgetTurns, history } from "./history";
 import { snapshot, changes } from "./checkpoints";
 import type { Thread, Job } from "../protocol";
 
@@ -783,10 +783,8 @@ test("forgetting a thread leaves none of its text in the database and keeps othe
   const log = history(db, project.root, workspace);
   await editingTurns(log);
   const other = { ...job, id: threads[1].id, turnId: "other-1" };
-  const turn = log.start(other);
-  expect(() => log.forget(other.id)).toThrow("Stop this thread");
-  turn.finish({ type: "end", value: "" }, "completed", "", []);
-  log.forget(job.id);
+  log.start(other).finish({ type: "end", value: "" }, "completed", "", []);
+  forgetTurns(db, project.root, job.id);
   expect(log.turns(job.id)).toEqual([]);
   expect(log.turnEvents(job.id, "turn-1")).toEqual([]);
   expect(log.turnChanges(job.id, "turn-1")).toEqual([]);

@@ -20,8 +20,8 @@ export function useAutoSettle(
     autoSettleDays: days,
     autoSettleKeepPulls: keepPulls,
   } = preferences;
-  const latest = useRef({ threads: state.threads, status });
-  latest.current = { threads: state.threads, status };
+  const latest = useRef({ threads: state.threads, status, rootOf });
+  latest.current = { threads: state.threads, status, rootOf };
   const open = useRef(new Set<string>());
   useEffect(() => {
     const done = finishedPulls(state.threads, status, open.current);
@@ -49,7 +49,7 @@ export function useAutoSettle(
       const links = latest.current.threads
         .filter((t) => !t.settled)
         .flatMap((t) => {
-          const root = rootOf(t);
+          const root = latest.current.rootOf(t);
           return root ? (t.pullRequests ?? []).map((link) => ({ link, root })) : [];
         })
         .filter(({ link }) => link.state === "open");

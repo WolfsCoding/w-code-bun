@@ -142,8 +142,20 @@ export function useSettings(
     /** What the settings dialog shows: the device values and the edited project's overrides. */
     stored,
     preferences,
-    /** The settings a thread of this project starts with. */
-    preferencesOf: (id?: string) => resolvePreferences(pair(snapshot, id)),
+    /** Takes the saved overrides of a project that was added after the app started. */
+    adopt(id: string, overrides: StoredPreferences["project"]) {
+      saved.current = {
+        ...saved.current,
+        projects: { ...saved.current.projects, [id]: overrides },
+      };
+      setSnapshot(pending.current.reduce(applyWrite, saved.current));
+    },
+    /**
+     * The settings a thread of this project starts with. It reads the latest values, so it
+     * holds for a project adopted in the same event.
+     */
+    preferencesOf: (id?: string) =>
+      resolvePreferences(pair(pending.current.reduce(applyWrite, saved.current), id)),
     appearance,
     look,
     setPreview,

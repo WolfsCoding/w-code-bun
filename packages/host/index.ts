@@ -28,7 +28,7 @@ import type {
   WireEvent,
   WorkspaceMethods,
 } from "../protocol";
-import { history } from "./history";
+import { forgetTurns, history } from "./history";
 import { changes, snapshot } from "./checkpoints";
 
 export type HostOptions = {
@@ -67,9 +67,39 @@ export function assetPath(dir: string, path: string) {
   return resolved;
 }
 
+export class ProfileInUse extends Error {
+  constructor() {
+    super("W Code Bun is already running with this profile. Use the window that is open.");
+  }
+}
+// Every host loads and saves the rows of all projects, so one process works on a database at
+// a time. The operating system drops the lock when that process ends, however it ends.
+const locks = new Map<string, { file: Database; hosts: number }>();
+function lockDatabase(database: string) {
+  let lock = locks.get(database);
+  if (!lock) {
+    const file = new Database(database + ".lock", { create: true });
+    try {
+      file.run("BEGIN EXCLUSIVE");
+    } catch {
+      file.close();
+      throw new ProfileInUse();
+    }
+    locks.set(database, (lock = { file, hosts: 0 }));
+  }
+  const held = lock;
+  held.hosts++;
+  return () => {
+    if (--held.hosts) return;
+    locks.delete(database);
+    held.file.close();
+  };
+}
+
 export function startHost(options: HostOptions) {
   const assets = realpathSync(options.assets);
   assetPath(assets, "index.html");
+  const unlock = lockDatabase(options.database);
   const db = new Database(options.database, { create: true });
   const store = projectStore(db, options.frontend);
   const preferences = preferenceStore(db, store.scope, options.frontend);
@@ -331,11 +361,6 @@ export function startHost(options: HostOptions) {
     pulls: async (at, filters, after) => pulls(await github(at.root), filters, after),
     pull: async (at, ref) => pull(await github(at.root), ref),
     pullFiles: async (at, ref, page) => pullFiles(await github(at.root), ref, page),
-    forgetThread(at, id) {
-      if (jobs.has(id)) throw Error("Stop this thread before deleting it.");
-      at.journal.forget(id);
-      return true;
-    },
     async fetchRemote(at) {
       await fetchRemote(at.root);
       return at.workspace.git();
@@ -350,6 +375,7 @@ export function startHost(options: HostOptions) {
     return restore([project], threads).then((activeTurns) => ({
       project,
       threads,
+      preferences: preferences.read(project.root).project,
       recovery: recovery && { [project.root]: recovery },
       activeTurns,
     }));
@@ -413,10 +439,15 @@ export function startHost(options: HostOptions) {
     async removeProject(id) {
       const project = store.find(id);
       if (!project) return false;
-      const roots = [...checkouts.keys()].filter((root) => owner(root) === id);
-      if ([...jobs.values()].some((job) => roots.includes(job.root)))
+      const owned = [...checkouts.keys()].filter((root) => owner(root) === id);
+      const { threads } = store.read();
+      const mine = new Set(threads.filter((thread) => thread.project === id).map((thread) => thread.id));
+      if ([...jobs].some(([thread, job]) => mine.has(thread) || owned.includes(job.root)))
         throw Error("Stop the running threads in " + project.name + " first.");
       store.remove(id);
+      // A worktree can be a project of its own and the workspace of another project's thread.
+      const used = new Set(threads.filter((thread) => !mine.has(thread.id)).map(rootOf));
+      const roots = owned.filter((root) => !used.has(root));
       terminals.close(roots);
       for (const root of roots) {
         checkouts.get(root)?.search?.abort();
@@ -459,6 +490,13 @@ export function startHost(options: HostOptions) {
         store.write(state, loaded);
         for (const at of checkouts.values()) at.journal.acknowledge(state.threads);
       })();
+      return true;
+    },
+    // The thread's folder can be gone, so this never opens the checkout.
+    async forgetThread(root, id) {
+      if (typeof root !== "string" || typeof id !== "string") throw Error("Unknown workspace");
+      if (jobs.has(id)) throw Error("Stop this thread before deleting it.");
+      forgetTurns(db, store.scope(root), id);
       return true;
     },
     async respond(id, requestId, reply) {
@@ -740,6 +778,7 @@ export function startHost(options: HostOptions) {
         for (const finish of writers) finish(interruption);
       }
       db.close();
+      unlock();
       // Let connected clients receive their terminal event before closing sockets.
       stopping = server.stop();
       syncAwake();

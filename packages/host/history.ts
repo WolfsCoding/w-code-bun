@@ -8,8 +8,7 @@ import type { Workspace } from "../workspace";
 type Row = TurnSummary & { thread: string; session: string | null };
 type RecordRow = { sequence: number; time: number; payload: string };
 
-// One journal per checkout. Its scope names the checkout and the frontend that owns the turns.
-export function history(db: Database, scope: string, workspace: Workspace) {
+function createTables(db: Database) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS turns(
       scope TEXT NOT NULL, thread TEXT NOT NULL, id TEXT NOT NULL,
@@ -43,6 +42,29 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,cursor TEXT NOT NULL,
       PRIMARY KEY(scope,thread,id));
   `);
+}
+
+/** A deleted thread keeps no transcript, prompt or checkpoint contents. Its folder can be gone. */
+export function forgetTurns(db: Database, scope: string, thread: string) {
+  createTables(db);
+  db.transaction(() => {
+    for (const table of [
+      "turnEvents",
+      "turnBaselines",
+      "turnChanges",
+      "restoredFiles",
+      "restoreIntents",
+      "checkpointModes",
+      "turnCursors",
+      "turns",
+    ])
+      db.run(`DELETE FROM ${table} WHERE scope=? AND thread=?`, [scope, thread]);
+  })();
+}
+
+// One journal per checkout. Its scope names the checkout and the frontend that owns the turns.
+export function history(db: Database, scope: string, workspace: Workspace) {
+  createTables(db);
   const recordStage = db.query("INSERT INTO checkpointStages VALUES(?,?,?,?,?,?,?,?)");
   const clearStage = db.query("DELETE FROM checkpointStages WHERE scope=? AND name=?");
   // Recover before gathering another baseline. A concurrent host may be writing
@@ -660,23 +682,6 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           ? { resumeSessionAt: head.cursor }
           : {}),
       };
-    },
-    // A deleted thread keeps no transcript, prompt or checkpoint contents.
-    forget(thread: string) {
-      if (active.has(thread)) throw Error("Stop this thread before deleting it.");
-      db.transaction(() => {
-        for (const table of [
-          "turnEvents",
-          "turnBaselines",
-          "turnChanges",
-          "restoredFiles",
-          "restoreIntents",
-          "checkpointModes",
-          "turnCursors",
-          "turns",
-        ])
-          db.run(`DELETE FROM ${table} WHERE scope=? AND thread=?`, [scope, thread]);
-      })();
     },
   };
   return journal;

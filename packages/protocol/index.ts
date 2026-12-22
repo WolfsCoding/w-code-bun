@@ -194,6 +194,8 @@ export type PreferenceSnapshot = Pick<StoredPreferences, "device"> & {
 export type AddedProject = {
   project: Project;
   threads: Thread[];
+  /** The overrides saved for this project. */
+  preferences?: StoredPreferences["project"];
   recovery?: State["recovery"];
   activeTurns?: ActiveTurn[];
 };
@@ -306,8 +308,6 @@ export type WorkspaceMethods = IssueMethods & {
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;
   pullFiles: (ref: PullRef, page: number) => PullFile[];
-  /** Drops the saved turns and checkpoints of a deleted thread. */
-  forgetThread: (id: string) => boolean;
   fetchRemote: () => Repo;
   /** Opens a custom frontend for this workspace's project. */
   openFrontend: () => boolean;
@@ -333,6 +333,11 @@ export type Methods = {
   models: (provider: Provider) => import("../agents/catalog").Model[];
   /** `projects` lists the projects whose threads this state holds. Others keep theirs. */
   persist: (state: State, projects: string[]) => boolean;
+  /**
+   * Drops the saved turns and checkpoints of a deleted thread. `workspace` is the root the
+   * thread worked in. Its folder can be gone.
+   */
+  forgetThread: (workspace: string, id: string) => boolean;
   /** Shows the built-in workbench window. */
   openBuiltin: () => boolean;
   checkProviders: () => Info["providers"];

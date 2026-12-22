@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { copyFile, mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, realpath, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Workspace } from "../workspace";
@@ -136,12 +136,14 @@ test("a profile from an older build becomes the project list and keeps every row
   const info = await call<Info>(host, "init");
   expect(info.projects).toEqual([
     { id: expect.any(String), root: orbit, name: "orbit" },
+    { id: expect.any(String), root: gone, name: "gone" },
     { id: expect.any(String), root: atlas, name: "atlas" },
   ]);
   expect(info.startProject).toBeUndefined();
-  const [first, second] = info.projects;
+  const [first, missing, second] = info.projects;
   expect(info.state.threads.map((item) => [item.id, item.project])).toEqual([
     ["o1", first.id],
+    ["g1", missing.id],
     ["a1", second.id],
     ["a2", second.id],
   ]);
@@ -159,11 +161,12 @@ test("a profile from an older build becomes the project list and keeps every row
         [atlas, "route of " + atlas],
         [gone, "route of " + gone],
         ["workbench", "route of " + atlas],
+        ["workbench", "route of " + gone],
       ].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
     );
   }
 
-  const loaded = info.projects.map((item) => item.id);
+  const loaded = [first.id, second.id];
   expect(await call(host, "persist", [info.state, loaded])).toBeTrue();
   const saved = Object.fromEntries(rows());
   expect(Object.keys(saved).sort()).toEqual([atlas, gone, orbit, custom].sort());
@@ -190,10 +193,10 @@ test("a profile from an older build becomes the project list and keeps every row
   await host.close();
   host = start();
   const reopened = await call<Info>(host, "init");
-  expect(reopened.projects).toEqual([first]);
+  expect(reopened.projects).toEqual([first, missing]);
   expect(reopened.state).toEqual({
     ...info.state,
-    threads: info.state.threads.filter((item) => item.project === first.id),
+    threads: info.state.threads.filter((item) => item.project !== second.id),
     recovery: {},
   });
   expect(Object.fromEntries(rows())).toEqual(saved);
@@ -245,6 +248,7 @@ test("each project reads, saves and searches its own folder and keeps its own th
   expect(added).toEqual({
     project: { id: expect.any(String), root: b, name: "beta" },
     threads: [],
+    preferences: {},
     activeTurns: [],
   });
   expect(await call(host, "addProject", [b])).toEqual(added);
@@ -521,4 +525,135 @@ test("with a folder dialog Add Project ignores a typed path, and without one it 
     root: a,
     name: "alpha",
   });
+});
+
+// Another process on the same database, as a second start of the app would be.
+function elsewhere(root: string) {
+  const options = JSON.stringify({ database, assets, root });
+  return Bun.spawn(
+    [
+      process.execPath,
+      "-e",
+      `import { startHost } from ${JSON.stringify(resolve(import.meta.dir, "index.ts"))};
+      try {
+        startHost(${options});
+        console.log("started");
+      } catch (error) {
+        console.log(error.message);
+        process.exit(1);
+      }`,
+    ],
+    { stdout: "pipe", stderr: "inherit" },
+  );
+}
+const said = async (app: ReturnType<typeof elsewhere>) =>
+  new TextDecoder().decode((await app.stdout.getReader().read()).value);
+
+test("a second app on the same profile refuses to start and leaves the first one's work alone", async () => {
+  const [a, b] = [await folder("alpha"), await folder("beta")];
+  const host = start({ root: a, run: waiting });
+  const { projects } = await call<Info>(host, "init");
+  const turn = await begin(host, job(a, "ta", "wait"));
+  const second = elsewhere(b);
+  expect(await said(second)).toContain("already running with this profile");
+  expect(await second.exited).toBe(1);
+  expect(await call(host, "projects")).toEqual(projects);
+  expect(await call<TurnSummary[]>(host, "turns", [a, "ta"])).toMatchObject([{ status: "running" }]);
+  expect(await call(host, "cancel", ["ta"])).toBeTrue();
+  expect(await turn.rest()).toContain("Stopped");
+}, 20000);
+
+test("a profile is free again when the app that held it was killed", async () => {
+  const a = await folder("alpha");
+  const crashed = elsewhere(a);
+  expect(await said(crashed)).toContain("started");
+  crashed.kill("SIGKILL");
+  await crashed.exited;
+  expect((await call<Info>(start(), "init")).projects).toMatchObject([{ root: a }]);
+}, 20000);
+
+test("a project keeps its unsaved text when its last thread is deleted", async () => {
+  const { host, a, pa, state, loaded } = await pair();
+  await call(host, "persist", [state, loaded]);
+  await call(host, "persist", [{ ...state, threads: state.threads.slice(1), current: "tb" }, loaded]);
+  expect(row(a)).toMatchObject({ threads: [], recovery: { "notes.md": unsaved("alpha draft") } });
+  await host.close();
+  const next = start();
+  expect((await call<Info>(next, "init")).state).toMatchObject({
+    threads: [{ id: "tb" }],
+    recovery: state.recovery,
+  });
+  // Without threads and without unsaved text there is nothing left to keep.
+  const { [a]: _, ...rest } = state.recovery!;
+  await call(next, "persist", [{ ...state, threads: state.threads.slice(1), recovery: rest }, loaded]);
+  expect(rows().map(([root]) => root)).not.toContain(pa.root);
+});
+
+// A profile as a build with one project per window left it: one thread under each folder.
+function olderProfile(threads: Record<string, string>) {
+  using db = new Database(database);
+  db.run("CREATE TABLE projects(root TEXT PRIMARY KEY, data TEXT NOT NULL)");
+  for (const [root, id] of Object.entries(threads))
+    db.run("INSERT INTO projects VALUES (?,?)", [
+      root,
+      JSON.stringify({
+        threads: [legacyThread(id)],
+        current: id,
+        installed: [],
+        theme: "midnight",
+        fontSize: 13,
+        wordWrap: false,
+      }),
+    ]);
+}
+
+test("a folder that is offline when an older profile is first read is listed, and works once it is back", async () => {
+  const [a, b] = [await folder("alpha"), await folder("beta")];
+  olderProfile({ [a]: "ta", [b]: "tb" });
+  await rename(b, b + "-offline");
+  const host = start();
+  const info = await call<Info>(host, "init");
+  expect(info.projects).toMatchObject([{ root: b }, { root: a }]);
+  expect(info.state.threads.map((item) => item.id)).toEqual(["tb", "ta"]);
+  expect(await refusal(host, "read", [b, "notes.md"])).toBe("Project folder is unavailable: " + b);
+  await rename(b + "-offline", b);
+  expect(await call(host, "read", [b, "notes.md"])).toMatchObject({ text: "beta\n" });
+});
+
+const windows = process.platform === "win32";
+test.skipIf(!windows)("on Windows a folder typed in another case is the same project", async () => {
+  const a = await folder("Alpha");
+  const host = start({ root: a });
+  const { projects } = await call<Info>(host, "init");
+  expect(projects).toMatchObject([{ root: a, name: "Alpha" }]);
+  for (const path of [a.toLowerCase(), a.toUpperCase(), a + "\\"])
+    expect(await call(host, "addProject", [path])).toMatchObject({ project: projects[0] });
+  expect(await call(host, "projects")).toEqual(projects);
+});
+
+test.skipIf(!windows)(
+  "on Windows a folder an older build saved in another case stays one project with its threads",
+  async () => {
+    const a = await folder("Alpha");
+    const typed = a.toLowerCase();
+    olderProfile({ [typed]: "ta" });
+    const host = start();
+    const { projects } = await call<Info>(host, "init");
+    expect(projects).toMatchObject([{ root: typed }]);
+    expect(await call(host, "addProject", [a])).toMatchObject({
+      project: projects[0],
+      threads: [{ id: "ta" }],
+    });
+    expect(await call(host, "projects")).toEqual(projects);
+    expect(await call(host, "read", [typed, "notes.md"])).toMatchObject({ text: "Alpha\n" });
+  },
+);
+
+test("a project that is added again comes back with the preferences saved for it", async () => {
+  const { host, b, pb } = await pair();
+  const supervised = { defaultAccess: "approval-required" } as const;
+  await call(host, "preferences", ["project", supervised, pb.id]);
+  expect(await call(host, "removeProject", [pb.id])).toBeTrue();
+  expect((await call<PreferenceSnapshot>(host, "preferences")).projects).not.toHaveProperty(pb.id);
+  expect(await call(host, "addProject", [b])).toMatchObject({ project: pb, preferences: supervised });
 });

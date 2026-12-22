@@ -8,7 +8,7 @@ type Recovery = NonNullable<State["recovery"]>[string];
 // row still carries the fields those builds require.
 type ProjectRow = Pick<State, "installed" | "theme" | "fontSize" | "wordWrap"> & {
   threads: Thread[];
-  current: string;
+  current: string | null;
   recovery?: Recovery;
 };
 type LegacyRow = Omit<State, "threads" | "recovery" | "current"> & {
@@ -19,14 +19,6 @@ type LegacyRow = Omit<State, "threads" | "recovery" | "current"> & {
 type Shared = Omit<State, "threads">;
 
 const fresh: Shared = { current: null, installed: [], theme: "midnight", fontSize: 13, wordWrap: false };
-
-function directory(path: string) {
-  try {
-    return realpathSync(path) === path && statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
 
 /**
  * The project list and the saved threads of one frontend. A custom frontend names itself and
@@ -77,8 +69,9 @@ export function projectStore(db: Database, frontend?: string) {
   const tagged = (target: Project, threads: LegacyRow["threads"]): Thread[] =>
     threads.map((thread) => ({ ...thread, project: target.id }));
 
-  // Builds with one project per window saved a State under each folder they opened. Folders
-  // that still exist become the project list, newest first. Their rows are read in place.
+  // Builds with one project per window saved a State under each folder they opened. Those
+  // folders become the project list, newest first, and their rows are read in place. This
+  // runs once, so a folder that is missing or offline right now is listed too.
   const migrated: string[] = [];
   db.transaction(() => {
     if (loadShared.get(owner)) return;
@@ -101,7 +94,7 @@ export function projectStore(db: Database, frontend?: string) {
           continue;
         }
       }
-      if (!isAbsolute(root) || !directory(root)) continue;
+      if (!isAbsolute(root)) continue;
       const { threads: _, recovery: __, ...rest }: LegacyRow = JSON.parse(data);
       if (!migrated.length) shared = { ...rest, current: rest.current ?? null };
       for (const id of rest.installed ?? []) installed.add(id);
@@ -133,11 +126,21 @@ export function projectStore(db: Database, frontend?: string) {
         throw Error("Enter the full path of a folder.");
       let root: string;
       try {
-        root = realpathSync(folder);
+        // The native call returns the name as the disk has it, whatever case was typed.
+        root = realpathSync.native(folder);
         if (!statSync(root).isDirectory()) throw Error();
       } catch {
         throw Error("Folder not found: " + folder);
       }
+      // An older build may have saved this folder in the case it was typed in.
+      const known = list().find((item) => {
+        try {
+          return realpathSync.native(item.root) === root;
+        } catch {
+          return false;
+        }
+      });
+      if (known) return known;
       enlist.run(owner, root);
       return project(root);
     },
@@ -174,19 +177,21 @@ export function projectStore(db: Database, frontend?: string) {
         if (!loaded.includes(item.id)) continue;
         const key = scope(item.root);
         const mine = threads.filter((thread) => thread.project === item.id);
-        if (!mine.length) {
+        const unsaved = Object.keys(recovery[item.root] ?? {}).length ? recovery[item.root] : undefined;
+        if (!mine.length && !unsaved) {
           if (written.delete(key)) dropRow.run(key);
           continue;
         }
-        const current = (
-          mine.find((thread) => thread.id === state.current) ??
-          mine.find((thread) => thread.id === selectedIn.get(key)) ??
-          mine[0]
-        ).id;
-        selectedIn.set(key, current);
+        const current =
+          (
+            mine.find((thread) => thread.id === state.current) ??
+            mine.find((thread) => thread.id === selectedIn.get(key)) ??
+            mine.at(0)
+          )?.id ?? null;
+        if (current) selectedIn.set(key, current);
         const data: ProjectRow = {
           threads: mine,
-          ...(recovery[item.root] ? { recovery: recovery[item.root] } : {}),
+          ...(unsaved ? { recovery: unsaved } : {}),
           current,
           installed: state.installed,
           theme: state.theme,
