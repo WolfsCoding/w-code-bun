@@ -23,7 +23,7 @@ import type {
   State,
   Repo,
 } from "../../packages/protocol";
-import { orderProjects } from "./projects/model";
+import { isFixedShortcut, orderProjects } from "./projects/model";
 import { ProjectIcon } from "./projects/ProjectIcon";
 import { initial, createThread, language, nameOf, positionLabel, type Panel } from "./state";
 import { Chat, type ChatHandle } from "./chat/Chat";
@@ -1126,12 +1126,14 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         panel: () => rightPane(!right),
       };
       const id = (Object.keys(bindings) as CommandId[]).find((id) => hint(id) === key);
-      const action = actions.find((item) => item.shortcut === key);
+      const action = actions.find((item) => item.shortcut === key && !isFixedShortcut(key));
       if (id) {
         e.preventDefault();
         e.stopPropagation();
         shortcuts[id]();
       } else if (action) {
+        // The tooltip is a popover too. It holds no keys and is still closing here.
+        if (dialog || document.querySelector(":popover-open:not([role=tooltip])")) return;
         e.preventDefault();
         e.stopPropagation();
         if (!e.repeat) terminal.run(action);

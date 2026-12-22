@@ -14,13 +14,13 @@ import {
 } from "./model";
 
 test("an action needs a name, a command and a shortcut nothing else has", () => {
-  const dev = { id: "a", name: "Dev", command: "bun dev", icon: "play", shortcut: "Ctrl+D" } as const;
+  const dev = { id: "a", name: "Dev", command: "bun dev", icon: "play", shortcut: "Ctrl+E" } as const;
   const check = { id: "b", name: "Check", command: "bun run check", icon: "test" } as const;
   expect(actionProblem(check, [dev], undefined)).toBeUndefined();
   expect(actionProblem({ ...check, name: " " }, [dev], undefined)).toBe("Enter a name.");
   expect(actionProblem({ ...check, command: "" }, [dev], undefined)).toBe("Enter a command.");
-  expect(actionProblem({ ...check, shortcut: "Ctrl+D" }, [dev], undefined)).toBe(
-    "Ctrl+D is already assigned to Dev.",
+  expect(actionProblem({ ...check, shortcut: "Ctrl+E" }, [dev], undefined)).toBe(
+    "Ctrl+E is already assigned to Dev.",
   );
   expect(actionProblem({ ...check, shortcut: "Ctrl+P" }, [dev], "Go to file")).toBe(
     "Ctrl+P is already assigned to Go to file.",
@@ -32,6 +32,18 @@ test("an action needs a name, a command and a shortcut nothing else has", () => 
     { ...dev, name: "Serve" },
     check,
   ]);
+});
+
+test("an action cannot take a shortcut the app or a text field handles itself", () => {
+  const action = { id: "a", name: "Dev", command: "bun dev", icon: "play" } as const;
+  const fixed =
+    "C V X A Z Y F J 1 9 Enter ` K O U [ ] Shift+L Shift+H Shift+S Shift+~ Shift+Enter Alt+Shift+P";
+  for (const keys of fixed.split(" "))
+    expect(actionProblem({ ...action, shortcut: "Ctrl+" + keys }, [], undefined)).toBe(
+      "Ctrl+" + keys + " is built in and cannot be assigned.",
+    );
+  for (const keys of ["Alt+T", "Shift+T", "R", "0", "F5"])
+    expect(actionProblem({ ...action, shortcut: "Ctrl+" + keys }, [], undefined)).toBeUndefined();
 });
 
 test("a project is named after its folder until it is given a name", () => {

@@ -369,6 +369,16 @@ try {
   await field("Shortcut").press("Control+p");
   await action.getByRole("button", { name: "Save action" }).click();
   await action.getByText("Ctrl+P is already assigned to Go to file.").waitFor();
+  // The app and its text fields keep their own shortcuts.
+  for (const [keys, shown] of [
+    ["Control+v", "Ctrl+V"],
+    ["Control+j", "Ctrl+J"],
+    ["Control+Shift+h", "Ctrl+Shift+H"],
+  ]) {
+    await field("Shortcut").press(keys);
+    await action.getByRole("button", { name: "Save action" }).click();
+    await action.getByText(shown + " is built in and cannot be assigned.").waitFor();
+  }
   await field("Shortcut").press("Control+Alt+w");
   await shot("action-editor");
   await action.getByRole("button", { name: "Save action" }).click();
@@ -387,6 +397,15 @@ try {
   await reload();
   await thread.click();
   await page.getByLabel("Message agent").click();
+  // An open popup keeps its keys. A tooltip under the pointer does not.
+  await create.click();
+  await threadPicker.waitFor();
+  await page.keyboard.press("Control+Alt+w");
+  await page.keyboard.press("Escape");
+  await threadPicker.waitFor({ state: "detached" });
+  assert.equal(await terminals.getByText("Where am I", { exact: true }).count(), 0);
+  await head.getByRole("button", { name: "Run Where am I", exact: true }).hover();
+  await page.locator(".wc-tooltip:popover-open").waitFor();
   await runs(() => page.keyboard.press("Control+Alt+w"), orbit);
   await head.getByRole("button", { name: "Project actions", exact: true }).click();
   const menu = page.getByRole("menu", { name: "Project actions", exact: true });
@@ -407,6 +426,23 @@ try {
   await setting("Edit Here").waitFor();
   await closeSettings();
   await runs(() => head.getByRole("button", { name: "Run Here", exact: true }).click(), comet);
+
+  // A shortcut saved before the editor refused it leaves the text field alone.
+  const own = { id: "all", name: "Everything", command: "exit", icon: "play", shortcut: "Ctrl+A" };
+  const update = await fetch(host.origin + "/api/updateProject", {
+    method: "POST",
+    headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
+    body: JSON.stringify([comet, { actions: [own] }]),
+  });
+  assert(update.ok);
+  await reload();
+  await head.getByRole("button", { name: "Run Everything", exact: true }).waitFor();
+  const composer = page.getByLabel("Message agent");
+  await composer.fill("old");
+  await composer.press("Control+a");
+  await page.keyboard.type("new");
+  assert.equal(await composer.inputValue(), "new");
+  await composer.fill("");
 
   // Deleting asks first.
   await openProjects();
