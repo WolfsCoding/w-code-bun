@@ -33,6 +33,7 @@ import { useChatRuns } from "./chat/useChatRuns";
 import { firstMessage } from "./chat/titles";
 import { useTitles } from "./chat/useTitles";
 import { useAutoSettle } from "./threadbar/useAutoSettle";
+import { useTaskEvents } from "./tasks/useTaskEvents";
 import { Sidebar } from "./threadbar/Sidebar";
 import { placement } from "./threadbar/model";
 import { GlobalPanel, Panels } from "./panels";
@@ -515,6 +516,14 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     info.activeTurns,
   );
   useAutoSettle(state, set, status, preferences, rootOf);
+  // The host starts a scheduled run and keeps its thread until a saved state holds it.
+  const taskVersion = useTaskEvents((threads, turns) => {
+    const known = new Set(latestState.current.threads.map((x) => x.id));
+    const created = threads.filter((x) => !known.has(x.id) && rootOf(x));
+    if (!created.length) return;
+    set((s) => ({ ...s, threads: [...created, ...s.threads] }));
+    follow(turns, created);
+  });
   const activity = workspace ? status[selected.id] : undefined;
   const windowTitle = [
     ...(preferences.announceTitle && workspace
@@ -1528,6 +1537,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             restore={(id) => patch(placement("Active", Date.now()), id)}
             remove={removeThread}
             setFolders={(folders) => change({ threadbar: { ...state.threadbar, folders } })}
+            taskVersion={taskVersion}
+            openThread={select}
           />
         )}
         {notice && (

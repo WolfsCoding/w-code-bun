@@ -2,6 +2,7 @@ import type { SearchOptions, SearchResults } from "./search";
 import type { Project, ProjectPatch } from "./project";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
+import type { TaskList, TaskSettings } from "../tasks";
 import type {
   Access,
   RunAccess,
@@ -93,6 +94,8 @@ export type Thread = {
   queue?: FollowUp[];
   queueHeld?: boolean;
   plan?: boolean;
+  /** The name of the scheduled task that started this thread. */
+  scheduled?: string;
 };
 /** The stylesheet a look builds on. Library themes add a palette on top. */
 export type Theme = "dark" | "light" | "midnight";
@@ -393,6 +396,18 @@ export type Methods = {
   saveMcpServer: (server: McpServerInput) => McpServerEntry[];
   enableMcpServer: (id: string, enabled: boolean) => McpServerEntry[];
   removeMcpServer: (id: string) => McpServerEntry[];
+  tasks: () => TaskList;
+  /** Saves a new scheduled task, or the one with this id. */
+  saveTask: (task: TaskSettings, id?: string) => TaskList;
+  removeTask: (id: string) => TaskList;
+  /** Runs a task once, now, whether or not it is on. Its schedule stays as it is. */
+  runTask: (id: string) => TaskList;
+  pauseTasks: (paused: boolean) => TaskList;
+  /**
+   * Answers once tasks or their runs changed after version `seen`, with the threads that runs
+   * created and no saved state holds yet.
+   */
+  taskEvents: (seen: number) => { version: number; threads: Thread[]; activeTurns: ActiveTurn[] };
   windowTitle: (title: string) => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
   /**

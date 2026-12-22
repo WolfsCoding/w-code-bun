@@ -1,0 +1,133 @@
+// Browser-safe: the workbench imports this file directly.
+// The model follows T3 Code's scheduledTasks/Schedule.ts.
+
+/** A wall-clock time in the user's time zone. */
+export type TimeOfDay = { hour: number; minute: number };
+/** When a scheduled task runs. Weekdays count from Sunday as 0. */
+export type Schedule =
+  | { kind: "once"; at: number }
+  | { kind: "interval"; minutes: number }
+  | { kind: "daily"; time: TimeOfDay }
+  | { kind: "weekly"; time: TimeOfDay; days: number[] };
+
+export const minIntervalMinutes = 1;
+export const maxIntervalMinutes = 525600;
+/** A daily or weekly run that is later than this was missed and is not made up. */
+export const graceMs = 10 * 60000;
+
+const MINUTE = 60000;
+const DAY = 86400000;
+const whole = (value: unknown, min: number, max: number): value is number =>
+  Number.isInteger(value) && (value as number) >= min && (value as number) <= max;
+
+function parseTime(value: unknown): TimeOfDay | undefined {
+  const { hour, minute } = (value ?? {}) as Partial<Record<keyof TimeOfDay, unknown>>;
+  return whole(hour, 0, 23) && whole(minute, 0, 59) ? { hour, minute } : undefined;
+}
+/** The schedule in `value`, with its weekdays in order. Undefined when it is not one. */
+export function parseSchedule(value: unknown): Schedule | undefined {
+  if (!value || typeof value !== "object") return;
+  const { kind, at, minutes, time, days } = value as Record<string, unknown>;
+  if (kind === "once") return whole(at, 0, 8.64e15) ? { kind, at } : undefined;
+  if (kind === "interval")
+    return whole(minutes, minIntervalMinutes, maxIntervalMinutes) ? { kind, minutes } : undefined;
+  const parsed = parseTime(time);
+  if (!parsed) return;
+  if (kind === "daily") return { kind, time: parsed };
+  if (kind !== "weekly" || !Array.isArray(days) || !days.length) return;
+  if (!days.every((day) => whole(day, 0, 6))) return;
+  return { kind, time: parsed, days: [...new Set<number>(days)].sort((a, b) => a - b) };
+}
+/** Whether two parsed schedules ask for the same runs. */
+export const sameSchedule = (a: Schedule, b: Schedule) => JSON.stringify(a) === JSON.stringify(b);
+
+type Wall = TimeOfDay & { year: number; month: number; day: number };
+const formats = new Map<string, Intl.DateTimeFormat>();
+/** What the clocks in `zone` show at `time`. */
+export function wallClock(time: number, zone: string): Wall & { second: number } {
+  let format = formats.get(zone);
+  if (!format) {
+    format = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+    });
+    formats.set(zone, format);
+  }
+  const parts = Object.fromEntries(format.formatToParts(time).map((part) => [part.type, +part.value]));
+  const { year, month, day, hour, minute, second } = parts;
+  return { year, month, day, hour, minute, second };
+}
+function offsetAt(time: number, zone: string) {
+  const { year, month, day, hour, minute, second } = wallClock(time, zone);
+  return Date.UTC(year, month - 1, day, hour, minute, second) - Math.floor(time / 1000) * 1000;
+}
+/**
+ * The moment the clocks in `zone` show `wall`. An hour that repeats when clocks go back counts
+ * the first time. A time that clocks skip when they go forward moves on by the skipped hour.
+ */
+export function wallTime(wall: Wall, zone: string) {
+  const naive = Date.UTC(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute);
+  const before = offsetAt(naive - DAY, zone);
+  const real = [naive - before, naive - offsetAt(naive + DAY, zone)].filter(
+    (time) => offsetAt(time, zone) === naive - time,
+  );
+  return real.length ? Math.min(...real) : naive - before;
+}
+
+/**
+ * The first run after `after`, or null when there is none. An interval counts elapsed time
+ * from `after`. Daily and weekly runs keep their wall-clock time across clock changes.
+ */
+export function nextRun(schedule: Schedule, after: number, zone: string): number | null {
+  if (schedule.kind === "once") return schedule.at > after ? schedule.at : null;
+  if (schedule.kind === "interval") return after + schedule.minutes * MINUTE;
+  const from = wallClock(after, zone);
+  for (let offset = 0; offset <= 7; offset++) {
+    const date = new Date(Date.UTC(from.year, from.month - 1, from.day + offset));
+    if (schedule.kind === "weekly" && !schedule.days.includes(date.getUTCDay())) continue;
+    const time = wallTime(
+      {
+        year: date.getUTCFullYear(),
+        month: date.getUTCMonth() + 1,
+        day: date.getUTCDate(),
+        ...schedule.time,
+      },
+      zone,
+    );
+    if (time > after) return time;
+  }
+  return null;
+}
+
+export type Due =
+  | { kind: "wait"; next: number | null }
+  /** `slot` is the run the schedule asked for. `cursor` settles the schedule once it is handled. */
+  | { kind: "run" | "missed"; slot: number; cursor: number };
+/**
+ * What a schedule owes at `now`. `cursor` is the time up to which it is settled: when the task
+ * was saved or switched on, or its last handled run. However long the app was closed and
+ * whatever the clock did, one call owes at most one run:
+ * - a one-off whose time passed runs late,
+ * - an interval runs once and goes back to its rhythm, without the runs in between,
+ * - a daily or weekly run more than ten minutes late is missed, unless a later one is on time.
+ */
+export function due(schedule: Schedule, cursor: number, now: number, zone: string): Due {
+  const next = nextRun(schedule, cursor, zone);
+  if (next === null || next > now) return { kind: "wait", next };
+  if (schedule.kind === "once") return { kind: "run", slot: next, cursor: next };
+  if (schedule.kind === "interval") {
+    const every = schedule.minutes * MINUTE;
+    return { kind: "run", slot: next, cursor: next + Math.floor((now - next) / every) * every };
+  }
+  if (now - next <= graceMs) return { kind: "run", slot: next, cursor: now };
+  const onTime = nextRun(schedule, now - graceMs - 1, zone);
+  return onTime !== null && onTime <= now
+    ? { kind: "run", slot: onTime, cursor: now }
+    : { kind: "missed", slot: next, cursor: now };
+}

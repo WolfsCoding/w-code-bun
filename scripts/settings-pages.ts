@@ -17,6 +17,7 @@ const pages = [
   "Providers",
   "Threads",
   "MCP servers",
+  "Scheduled tasks",
   "Projects",
   "Source control & issues",
   "Worktrees",

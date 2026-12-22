@@ -1,0 +1,145 @@
+/* The Scheduled tasks page of Settings. */
+.pref-modal .pref-row .st-status {
+  margin-top: 2px;
+}
+.st-runs {
+  flex-basis: 100%;
+}
+.st-runs ul {
+  display: grid;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.st-runs li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 30px;
+  padding: 2px 8px 2px 20px;
+  border-radius: 7px;
+  color: var(--muted);
+  user-select: text;
+}
+.st-runs li:hover {
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+}
+.st-runs li > :first-child {
+  flex: none;
+  width: 132px;
+}
+.st-outcome {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+}
+[data-outcome="skipped"] > .st-outcome,
+[data-outcome="interrupted"] > .st-outcome,
+[data-outcome="stopped"] > .st-outcome {
+  color: var(--muted);
+}
+[data-outcome="failed"] > .st-outcome {
+  color: var(--negative);
+}
+[data-outcome="completed"] > .st-outcome {
+  color: var(--positive);
+}
+.pref-modal .st-runs .pref-action {
+  flex: none;
+  height: 24px;
+  min-height: 24px;
+  font-size: 12px;
+}
+
+/* The task dialog. Its header and footer are the confirmation dialog's. */
+.st-dialog[open] {
+  width: min(560px, 92vw);
+}
+.st-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.st-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.st-dialog :is(input[type="text"], textarea) {
+  width: 100%;
+  padding: 4px 10px;
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+  background: var(--raised);
+  color: var(--fg);
+  font-size: 13px;
+}
+.st-dialog input[type="text"] {
+  height: 32px;
+}
+.st-dialog textarea {
+  display: block;
+  min-height: 84px;
+  padding: 8px 10px;
+  line-height: 18px;
+  resize: vertical;
+}
+.st-dialog .wc-select {
+  height: 32px;
+  border-radius: 7px;
+}
+.st-when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.st-dialog .st-when input[type="text"] {
+  width: 72px;
+}
+.st-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.workbench .st-days > button {
+  min-width: 46px;
+  min-height: 28px;
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+  color: var(--muted);
+}
+.workbench .st-days > button[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--fg);
+}
+.workbench .st-dialog :is(.st-note, .st-warning) {
+  margin: 0;
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--muted);
+}
+.workbench .st-dialog .st-warning {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--negative) 12%, transparent);
+  color: var(--fg);
+}
+.workbench .st-warning svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  color: var(--negative);
+}
+@media (width < 520px) {
+  .st-pair {
+    grid-template-columns: 1fr;
+  }
+}

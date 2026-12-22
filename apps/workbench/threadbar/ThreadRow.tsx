@@ -2,6 +2,7 @@ import { useState, type MouseEvent, type DragEvent } from "react";
 import {
   Archive,
   Bell,
+  CalendarClock,
   Check,
   CircleAlert,
   CircleCheck,
@@ -152,6 +153,7 @@ export function ThreadRow(p: Props) {
             t.model,
             row.label,
             p.parent && "Fork of " + p.parent,
+            t.scheduled !== undefined && "Started by a schedule",
             p.titling && "Writing a title",
           ]
             .filter(Boolean)
@@ -160,6 +162,7 @@ export function ThreadRow(p: Props) {
             t.title,
             name + " · " + provider + (t.model ? " · " + t.model : ""),
             p.parent && "Fork of " + p.parent,
+            t.scheduled !== undefined && "Started by the scheduled task “" + t.scheduled + "”",
             dateTime(t.updated, timeFormat),
           ]
             .filter(Boolean)
@@ -187,6 +190,7 @@ export function ThreadRow(p: Props) {
               </>
             )}
             {p.parent && <GitFork aria-label="Fork" />}
+            {t.scheduled !== undefined && <CalendarClock aria-label="Started by a schedule" />}
             {draft && <SquarePen aria-label="Unsent draft" className="tb-draft-icon" />}
             <Time {...{ row, now, timeFormat }} />
           </span>
