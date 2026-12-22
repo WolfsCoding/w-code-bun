@@ -89,9 +89,11 @@ type Frame = Record<string, unknown>;
 // Starts the CLI, writes requests and hands every JSON line to `read` until it returns a value.
 async function ask<T>(
   executable: string[],
+  signal: AbortSignal | undefined,
   first: Frame,
   read: (frame: Frame, send: (frame: Frame) => void) => T | undefined,
 ): Promise<T> {
+  signal?.throwIfAborted();
   const [binary, ...args] = executable;
   const child = Bun.spawn(commandFor(binary, args), {
     cwd: tmpdir(),
@@ -103,7 +105,9 @@ async function ask<T>(
     child.stdin.write(JSON.stringify(frame) + "\n");
     void child.stdin.flush();
   };
-  const timer = setTimeout(() => stopProcess(child), 20000);
+  const stop = () => stopProcess(child);
+  const timer = setTimeout(stop, 20000);
+  signal?.addEventListener("abort", stop, { once: true });
   try {
     send(first);
     const decoder = new TextDecoder();
@@ -128,18 +132,19 @@ async function ask<T>(
     throw Error("No answer");
   } finally {
     clearTimeout(timer);
-    stopProcess(child);
+    signal?.removeEventListener("abort", stop);
+    stop();
   }
 }
 
 // `codex app-server` speaks JSON-RPC. Reading the limits asks the backend and runs no model.
-function codexLimits(binary: string) {
+function codexLimits(executable: string[], signal?: AbortSignal) {
   const hello = {
     id: 1,
     method: "initialize",
     params: { clientInfo: { name: "w-code-bun", title: "W Code Bun", version: "0" } },
   };
-  return ask([binary, "app-server"], hello, (frame, send) => {
+  return ask([...executable, "app-server"], signal, hello, (frame, send) => {
     if (frame.id === 1) {
       send({ method: "initialized" });
       send({ id: 2, method: "account/rateLimits/read" });
@@ -150,20 +155,23 @@ function codexLimits(binary: string) {
   });
 }
 
-// The control request the Claude CLI answers for its own /usage. No message is sent.
-function claudeLimits(binary: string) {
+// The control request the Claude CLI answers for its own /usage. No message is sent, and
+// restricted as in a turn, the CLI runs none of the user's hooks.
+function claudeLimits(executable: string[], signal?: AbortSignal) {
   return ask(
     [
-      binary,
+      ...executable,
       "-p",
       "--input-format",
       "stream-json",
       "--output-format",
       "stream-json",
       "--verbose",
+      "--restricted",
       "--strict-mcp-config",
       "--disable-slash-commands",
     ],
+    signal,
     { type: "control_request", request_id: "usage", request: { subtype: "get_usage" } },
     (frame) => {
       if (frame.type !== "control_response") return;
@@ -175,15 +183,18 @@ function claudeLimits(binary: string) {
 }
 
 const names = { codex: "Codex", claude: "Claude Code" };
-export async function readLimits(): Promise<ProviderLimits[]> {
+export async function readLimitsWith(
+  find: (provider: Provider) => string[] | undefined,
+  signal?: AbortSignal,
+): Promise<ProviderLimits[]> {
   const readers = { codex: codexLimits, claude: claudeLimits };
   const installed = (["codex", "claude"] as const).flatMap((provider) => {
-    const binary = Bun.which(provider);
-    return binary ? [{ provider, binary }] : [];
+    const executable = find(provider);
+    return executable ? [{ provider, executable }] : [];
   });
   return Promise.all(
-    installed.map(async ({ provider, binary }): Promise<ProviderLimits> => {
-      const windows = await readers[provider](binary).catch(() => undefined);
+    installed.map(async ({ provider, executable }): Promise<ProviderLimits> => {
+      const windows = await readers[provider](executable, signal).catch(() => undefined);
       const checkedAt = Date.now();
       if (windows === undefined)
         return {
@@ -196,4 +207,11 @@ export async function readLimits(): Promise<ProviderLimits[]> {
       return { provider, checkedAt, windows };
     }),
   );
+}
+
+export function readLimits(signal?: AbortSignal) {
+  return readLimitsWith((provider) => {
+    const binary = Bun.which(provider);
+    return binary ? [binary] : undefined;
+  }, signal);
 }

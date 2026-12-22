@@ -2,6 +2,24 @@
 const [provider, mode, ...args] = process.argv.slice(2);
 const interactive = args.includes("--input-format");
 const lines = console[Symbol.asyncIterator]();
+if (mode === "silent") await new Promise(() => setInterval(() => {}, 1000));
+if (mode === "limits") {
+  const ask = JSON.parse((await lines.next()).value);
+  const flags = ["--restricted", "--strict-mcp-config", "--disable-slash-commands"];
+  // Without these a real CLI could run the user's hooks, MCP servers or skills.
+  const ok = ask.request.subtype === "get_usage" && flags.every((flag) => args.includes(flag));
+  const response = {
+    rate_limits_available: true,
+    rate_limits: { five_hour: { utilization: 41, resets_at: null }, seven_day: null },
+  };
+  console.log(
+    JSON.stringify({
+      type: "control_response",
+      response: ok ? { subtype: "success", response } : { subtype: "error" },
+    }),
+  );
+  process.exit(0);
+}
 const prompt = interactive
   ? JSON.parse((await lines.next()).value).message.content.at(-1).text
   : await new Response(Bun.stdin.stream()).text();

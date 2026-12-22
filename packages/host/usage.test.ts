@@ -4,6 +4,7 @@ import { realpath, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fixture } from "../../scripts/fixture";
 import { runAgentWith } from "../agents";
+import { readLimitsWith } from "../agents/limits";
 import { Workspace } from "../workspace";
 import { history } from "./history";
 import { startHost } from "./index";
@@ -333,4 +334,27 @@ test("a turn whose usage cannot be recorded still ends with its answer", async (
     logged.mockRestore();
     await host.close();
   }
+});
+
+test("closing the app stops a limits CLI that has not answered", async () => {
+  const started = Promise.withResolvers<{ read: ReturnType<typeof readLimitsWith> }>();
+  const host = startHost({
+    ...project,
+    assets,
+    run: async () => {},
+    limits(signal) {
+      const read = readLimitsWith(
+        (provider) => (provider === "claude" ? [process.execPath, fake, provider, "silent"] : undefined),
+        signal,
+      );
+      started.resolve({ read });
+      return read;
+    },
+  });
+  const request = client(host)("usageLimits").catch(() => {});
+  const { read } = await started.promise;
+  await host.close();
+  // The read ends when the CLI's output does. Left alone, the CLI has 20 seconds.
+  expect(await read).toMatchObject([{ provider: "claude", error: expect.any(String) }]);
+  await request;
 });

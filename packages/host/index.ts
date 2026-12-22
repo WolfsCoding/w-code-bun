@@ -107,6 +107,7 @@ export function startHost(options: HostOptions) {
   const preferences = preferenceStore(db, store.scope, options.frontend);
   const ledger = usageLedger(db, options.frontend);
   let limits: ReturnType<typeof readLimits> | undefined;
+  const limitsStop = new AbortController();
   // Worktree threads live in the built-in workbench's project list.
   const worktreeSupport = options.frontend === undefined;
   db.run(
@@ -426,7 +427,7 @@ export function startHost(options: HostOptions) {
     },
     usageLimits() {
       const read = options.limits ?? (options.run ? async () => [] : readLimits);
-      return (limits ??= read().finally(() => (limits = undefined)));
+      return (limits ??= read(limitsStop.signal).finally(() => (limits = undefined)));
     },
     sourceControl,
     async windowTitle(title) {
@@ -828,6 +829,7 @@ export function startHost(options: HostOptions) {
       if (stopping) return stopping;
       connections?.close();
       terminals.close();
+      limitsStop.abort();
       for (const job of jobs.values()) job.stop.abort();
       for (const at of checkouts.values()) {
         at.search?.abort();
