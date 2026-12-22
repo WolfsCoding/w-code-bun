@@ -235,6 +235,12 @@ function Tokens({
               " tokens from older turns have no date. They count in All time only."}
         </p>
       )}
+      {summary.uncached && (
+        <p className="us-note">
+          Claude Code turns from older builds are counted without their cached input, which those builds
+          did not save.
+        </p>
+      )}
       <section>
         <h3>Totals</h3>
         <dl className="us-metrics">

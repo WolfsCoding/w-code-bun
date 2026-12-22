@@ -50,6 +50,8 @@ export type Summary = {
   }[];
   /** Tokens of turns without a time. They count in All time and in no other range. */
   undated: number;
+  /** Counts a Claude turn of a build that saved its input without the cached part. */
+  uncached: boolean;
 };
 
 /**
@@ -154,11 +156,15 @@ export function summarize(
   const perProject = new Map<string | undefined, Summary["projects"][number]>();
   const perThread = new Map<string, Summary["projects"][number]["threads"][number]>();
   let undated = 0;
+  let uncached = false;
   for (const entry of matching) {
     const tokens = entry.input + entry.output;
     if (entry.time === undefined) undated += tokens;
     if (range !== "all" && (entry.time === undefined || entry.time < first)) continue;
     add(totals, entry);
+    // Those builds saved no model either. Later ones always have it from Claude.
+    if (entry.provider === "claude" && !entry.model && !entry.cachedInput && !entry.cacheWrite)
+      uncached = true;
     const bucket = entry.time === undefined ? undefined : at.get(startOf(entry.time, resolution));
     if (bucket) {
       bucket.total += tokens;
@@ -206,6 +212,7 @@ export function summarize(
     models: [...perModel.values()].sort(byTotal),
     projects,
     undated,
+    uncached,
   };
 }
 

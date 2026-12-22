@@ -158,7 +158,13 @@ if (provider === "codex") {
   process.stdout.write(`${line.slice(10)}\n`);
   out(
     mode === "fail"
-      ? { type: "result", subtype: "error_during_execution", is_error: true, result: "denied" }
+      ? {
+          type: "result",
+          subtype: "error_during_execution",
+          is_error: true,
+          result: "denied",
+          usage: { input_tokens: 30, cache_read_input_tokens: 500, output_tokens: 20 },
+        }
       : {
           type: "result",
           subtype: "success",

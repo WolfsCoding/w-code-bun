@@ -160,6 +160,15 @@ test("saved messages count where the host has no record, once, and without a dat
   expect(all.projects[0].threads).toMatchObject([{ id: "old", total: 120, turns: 3 }]);
 });
 
+test("a Claude turn saved without its cached input is pointed out where it counts", () => {
+  const old = record({ thread: "b", provider: "claude", model: "", time: at(12) });
+  const options = { now, threads, projects };
+  expect(summarize([...ledger, old], { ...options, range: "30" }).uncached).toBeTrue();
+  expect(summarize([...ledger, old], { ...options, range: "7" }).uncached).toBeFalse();
+  // A Codex turn without a model was counted whole.
+  expect(view("30").uncached).toBeFalse();
+});
+
 test("token types split input by cache and output by reasoning", () => {
   const { totals } = view("7");
   expect(tokenTypes(totals)).toEqual([
