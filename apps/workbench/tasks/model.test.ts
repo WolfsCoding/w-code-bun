@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import { defaults } from "../../../packages/preferences";
-import type { TaskSettings } from "../../../packages/tasks";
+import { tasksUnavailable, type TaskSettings } from "../../../packages/tasks";
 import {
   daysIn,
   draftOf,
+  followTasks,
   newDraft,
   relativeLabel,
   runLabel,
@@ -88,6 +89,44 @@ test("a draft says what is missing before it is saved", () => {
   expect(settingsOf({ ...draft, kind: "interval", every: "15", unit: "minutes" }, "UTC")).toMatchObject({
     schedule: { kind: "interval", minutes: 15 },
   });
+});
+
+test("a failed call is made again and loses no run; only a host without tasks ends the listening", async () => {
+  const answers = [1, Error("Failed to fetch"), 3, Error(tasksUnavailable), 9];
+  const asked: number[] = [];
+  const got: number[] = [];
+  let pauses = 0;
+  await followTasks(
+    async (seen) => {
+      asked.push(seen);
+      const answer = answers.shift()!;
+      if (answer instanceof Error) throw answer;
+      return { version: answer, threads: [], activeTurns: [] };
+    },
+    (events) => got.push(events.version),
+    async () => void pauses++,
+    () => true,
+  );
+  // The call after the failure asks from the same version, so what happened meanwhile arrives.
+  expect(asked).toEqual([0, 1, 1, 3]);
+  expect(got).toEqual([1, 3]);
+  expect(pauses).toBe(1);
+
+  // A window that closed asks no more, also not after a failure.
+  let live = true;
+  const failing = async () => {
+    asked.push(-1);
+    live = false;
+    throw Error("Failed to fetch");
+  };
+  await followTasks(
+    failing,
+    () => got.push(-1),
+    async () => void pauses++,
+    () => live,
+  );
+  expect(asked.at(-1)).toBe(-1);
+  expect(got).toEqual([1, 3]);
 });
 
 test("schedules, times and runs read in plain words", () => {

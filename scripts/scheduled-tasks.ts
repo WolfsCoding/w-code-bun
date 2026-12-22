@@ -210,9 +210,27 @@ try {
   assert.equal(await runs("Morning digest").getByRole("listitem").count(), 1);
   await shot("04-page-dark");
 
+  // One call for the scheduler's news fails. Pausing answers the call that was waiting, and the
+  // page's next one is the one cut off. It asks again, so the next run's thread still shows up.
+  const cut = Promise.withResolvers<void>();
+  await page.route(
+    "**/api/taskEvents",
+    async (route) => {
+      await route.abort();
+      cut.resolve();
+    },
+    { times: 1 },
+  );
+  await settings.getByLabel("Pause all scheduled tasks", { exact: true }).click();
+  await status("Morning digest", "Paused");
+  await cut.promise;
+  await settings.getByLabel("Pause all scheduled tasks", { exact: true }).click();
+  await status("Morning digest", "Next run Tue, Mar 3, 9:30 AM");
+
   // Run now starts another thread at once and leaves the schedule alone.
   await button("Run Morning digest now").click();
   await runs("Morning digest").getByText("Run by hand. Completed").waitFor();
+  await rows("Morning digest").nth(1).waitFor();
   assert.equal(await rows("Morning digest").count(), 2);
   assert.equal(turns.length, 2);
   await status("Morning digest", "Next run Tue, Mar 3, 9:30 AM");

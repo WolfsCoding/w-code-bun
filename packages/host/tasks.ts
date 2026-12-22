@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { statSync } from "node:fs";
 import type { Job, Project, Thread, WireEvent } from "../protocol";
-import { parseTask, type TaskList, type TaskRun, type TaskSettings } from "../tasks";
+import { parseTask, tasksUnavailable, type TaskList, type TaskRun, type TaskSettings } from "../tasks";
 import { due, nextRun, sameSchedule } from "../tasks/schedule";
 
 export type TaskClock = {
@@ -64,7 +64,7 @@ export async function lastEvent(response: Response): Promise<Ending> {
 }
 
 const refuse = async (): Promise<never> => {
-  throw Error("Scheduled tasks need the built-in workbench.");
+  throw Error(tasksUnavailable);
 };
 const unavailable = {
   methods: { tasks: refuse, saveTask: refuse, removeTask: refuse, runTask: refuse, pauseTasks: refuse },
