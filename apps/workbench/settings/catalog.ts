@@ -711,6 +711,7 @@ export const bindingGroups = {
     "sidebar",
     "search",
     "explorer",
+    "hiddenFiles",
     "extensions",
     "changes",
     "panel",

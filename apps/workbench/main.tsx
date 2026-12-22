@@ -153,6 +153,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const activeThread = useRef({ id: at, preferences });
   activeThread.current = { id: at, preferences };
   const hint = (id: CommandId) => binding(preferences, id);
+  const toggleHiddenFiles = () =>
+    settings.write("device", { showHiddenFiles: !preferences.showHiddenFiles });
   const rootOf = (thread: Home) =>
     thread.worktree ?? projects.find((project) => project.id === thread.project)?.root;
   function patch(p: Partial<Thread> | ((thread: Thread) => Partial<Thread>), id = at) {
@@ -1159,6 +1161,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         save: () => s?.save(),
         search: () => view("Search"),
         explorer: () => view("Explorer"),
+        hiddenFiles: toggleHiddenFiles,
         extensions: () => view("Extensions"),
         settings: () => view("Settings"),
         changes: () => view("Source Control"),
@@ -1416,6 +1419,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                         revision={owner.revision}
                         activate={owner.activate}
                         explorer={owner.explorer}
+                        toggleHiddenFiles={toggleHiddenFiles}
                         {...{ info, state, change, visible }}
                         error={report}
                       />

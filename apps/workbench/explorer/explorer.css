@@ -67,7 +67,7 @@
 .explorer-menu {
   color: var(--fg);
   font: inherit;
-  width: 218px;
+  width: 250px;
   max-height: 85vh;
   position: fixed;
   margin: 0;
@@ -82,7 +82,7 @@
 .explorer-menu .item svg {
   color: var(--muted);
 }
-.explorer-menu .item:last-child:has(kbd) {
+.explorer-menu .item:has(.lucide-trash-2) {
   color: var(--negative);
 }
 .explorer-form form {

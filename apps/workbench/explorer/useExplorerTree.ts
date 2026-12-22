@@ -35,6 +35,7 @@ export function useExplorerTree(
   revealId: number,
   open: (path: string) => void,
   repo: Repo,
+  showHidden: boolean,
 ) {
   const ws = useWorkspace();
   const storage = "wcode.explorer." + root;
@@ -60,9 +61,9 @@ export function useExplorerTree(
   const dragging = useRef<readonly string[]>([]);
   const selected = useRef("");
   const follow = useRef("");
-  const latest = useRef({ open, active });
+  const latest = useRef({ open, active, showHidden });
   const [folderChanges] = useState(() => new Map<string, GitStatus>());
-  latest.current = { open, active };
+  latest.current = { open, active, showHidden };
   const searching = Boolean(query.trim());
   const options = {
     paths: [],
@@ -139,8 +140,12 @@ export function useExplorerTree(
     if (running) return running;
     if (!force && listings.has(dir)) return Promise.resolve();
     const request = ws.call("explore", bare(dir))
-      .then((entries) => {
+      .then((listed) => {
         if (loading.get(dir) !== request || (dir && !model.getItem(dir))) return;
+        // The tree keeps the first render's callbacks, so read the current choice.
+        const entries = latest.current.showHidden
+          ? listed
+          : listed.filter((e) => !e.name.startsWith("."));
         const paths = entries.map(treePath);
         const current = new Set(paths);
         const previouslyIgnored: string[] = [];
@@ -201,7 +206,7 @@ export function useExplorerTree(
     return () => {
       loading.clear();
     };
-  }, [revision]);
+  }, [revision, showHidden]);
 
   // The split editor dispatches tab clicks directly. Clicking the current tab leaves
   // both the active path and the workbench open() counter unchanged.
@@ -266,7 +271,7 @@ export function useExplorerTree(
     if (!value) return;
     let live = true;
     const timer = setTimeout(() => {
-      void ws.call("findPaths", value)
+      void ws.call("findPaths", value, showHidden)
         .then(({ entries, truncated }) => {
           if (!live) return;
           const paths = new Set(entries.map(treePath));
@@ -292,7 +297,7 @@ export function useExplorerTree(
       live = false;
       clearTimeout(timer);
     };
-  }, [query, revision]);
+  }, [query, revision, showHidden]);
 
   const directories = [...listings.values()].flatMap((entries) =>
     entries.filter((e) => e.directory && !e.ignored).map(treePath),

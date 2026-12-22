@@ -27,6 +27,7 @@ type Props = GlobalProps & {
   info: Info;
   open: (path: string, line?: number, column?: number, length?: number) => void;
   explorer: ExplorerActions;
+  toggleHiddenFiles: () => void;
   repo: Repo;
   refresh: () => Promise<void>;
   visible: boolean;
@@ -154,6 +155,7 @@ export function Panels(props: Props) {
         revision={props.revision}
         refresh={refresh}
         actions={props.explorer}
+        toggleHidden={props.toggleHiddenFiles}
         error={props.error}
       />
     );

@@ -17,6 +17,7 @@ export const commands = {
   save: ["Save file", "Ctrl+S"],
   search: ["Search project", "Ctrl+Shift+F"],
   explorer: ["File explorer", "Ctrl+Shift+E"],
+  hiddenFiles: ["Toggle hidden files", "Ctrl+Alt+H"],
   extensions: ["Extensions", "Ctrl+Shift+X"],
   changes: ["Source control", "Ctrl+Shift+G"],
   panel: ["Toggle side panel", "Ctrl+Alt+B"],
@@ -48,6 +49,7 @@ export type Preferences = {
   notifications: boolean;
   notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
   hiddenNavigationEntries: string[];
+  showHiddenFiles: boolean;
   projectGrouping: boolean;
   projectOrder: "updated_at" | "created_at" | "manual";
   workingSection: boolean;
@@ -120,6 +122,7 @@ export const defaults: Preferences = {
   wordWrap: false,
   notificationMode: "off",
   hiddenNavigationEntries: [],
+  showHiddenFiles: true,
   projectGrouping: true,
   projectOrder: "updated_at",
   workingSection: true,

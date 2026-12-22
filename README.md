@@ -93,6 +93,7 @@ For files with unsaved edits, Replace updates the editor buffer. Use Undo in eac
 | Ctrl+N                  | New thread                                                    |
 | Ctrl+B                  | Toggle thread list                                            |
 | Ctrl+Shift+E / F / X    | Explorer / search / extensions                                |
+| Ctrl+Alt+H              | Show or hide files and folders whose name starts with a dot   |
 | Ctrl+Shift+H            | Replace in files                                              |
 | Ctrl+S                  | Save                                                          |
 | Ctrl+G / F / H          | Go to line and optional column / find / replace in the editor |
