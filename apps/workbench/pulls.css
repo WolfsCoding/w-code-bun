@@ -17,7 +17,7 @@
   flex-grow: 0;
 }
 .pulls .pr-divider {
-  border-left: 1px solid var(--edge);
+  border-right: 1px solid var(--edge);
 }
 .pulls .pr-narrow {
   display: none;
@@ -67,19 +67,18 @@
 .pulls .pr-tools {
   gap: 8px;
   flex-wrap: wrap;
-  font-size: 14px;
+  font-size: 13px;
   margin-bottom: 16px;
 }
 .pr-tools > button,
 .pr-search,
 .pr-menu :is(input, .wc-select) {
-  border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
-  border-radius: 8px;
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
   height: 32px;
 }
 .pr-tools > button {
-  font-weight: 500;
-  padding: 0 11px;
+  padding: 0 10px;
 }
 .pr-tools > button.pr-icon {
   width: 32px;
@@ -88,7 +87,6 @@
 .pr-search {
   flex: 1 1 156px;
   padding: 0 6px 0 10px;
-  background: color-mix(in srgb, var(--fg) 3%, transparent);
 }
 .pr-search input {
   height: 100%;
@@ -120,15 +118,28 @@
   display: grid;
   grid-template-columns: 37% 1fr;
   align-items: center;
-  padding: 4px;
+  padding: 4px 4px 4px 8px;
 }
 .pr-menu :is(input, .wc-select) {
   padding: 4px 8px;
   min-width: 0;
-  background: var(--menu);
+  background: none;
+}
+.pr-menu > input {
+  margin-bottom: 4px;
+}
+.pulls .pr-menu button {
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 400;
+}
+.workbench .pr-menu > button {
+  justify-content: flex-start;
 }
 .pr-menu form {
   gap: 4px;
+}
+.pr-menu .row + form {
   padding-top: 4px;
 }
 .pr-menu form button {
@@ -142,7 +153,7 @@
   overflow-wrap: anywhere;
 }
 .pr-choices {
-  max-height: 138px;
+  max-height: 140px;
 }
 .pulls .pr-row {
   width: 100%;
@@ -153,7 +164,7 @@
   overflow-wrap: anywhere;
 }
 .pulls .pr-row[aria-current] {
-  background: var(--thread-active);
+  background: var(--active);
 }
 .pr-row > .pr-signal {
   align-self: flex-start;
