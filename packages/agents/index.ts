@@ -8,6 +8,7 @@ import {
   type ControlRequest,
 } from "./requests";
 import { claudeMessage, prepareInput } from "./media";
+import { prepareServers, redactEvents, type ServersForTurn } from "./mcp";
 import type { Access, RunAccess } from "./access";
 import { addUsage, claudeUsage, codexUsage, type TokenUsage } from "./usage";
 export type { AgentRequest, AgentReply, ToolStep, Access, RunAccess, TokenUsage };
@@ -36,6 +37,7 @@ export type RunInput = {
    */
   steering?: (steer?: Steer) => void;
   access: RunAccess;
+  mcp?: ServersForTurn;
 };
 /** False when the turn no longer reads messages. */
 export type Steer = (prompt: string, images?: string[]) => boolean;
@@ -289,15 +291,35 @@ export function stopProcess(child: { pid: number; exitCode: number | null; kill:
 }
 
 export async function runAgentWith(input: RunInput, emit: Emit, executable: string[]): Promise<void> {
+  if (!input.mcp) return runCli(input, emit, executable);
+  const mcp = await prepareServers(input, buildArgs(input), input.mcp);
+  const events = redactEvents(input.mcp, emit);
+  try {
+    await runCli(input, events.send, executable, mcp);
+  } catch (error) {
+    throw new Error(mcp.redact(error instanceof Error ? error.message : String(error)));
+  } finally {
+    events.end();
+    await mcp.clean();
+  }
+}
+
+async function runCli(
+  input: RunInput,
+  emit: Emit,
+  executable: string[],
+  mcp?: Awaited<ReturnType<typeof prepareServers>>,
+): Promise<void> {
   if (input.signal.aborted) throw new Error("Aborted");
   const [binary, ...prefix] = executable;
   if (!binary) throw new Error(`${input.provider} CLI not found`);
-  const args = buildArgs(input);
+  const args = mcp?.args ?? buildArgs(input);
   const { prompt, clean } = await prepareInput(input, binary, args);
   try {
     input.signal.throwIfAborted();
     const child = Bun.spawn(commandFor(binary, [...prefix, ...args]), {
       cwd: input.cwd,
+      env: { ...process.env, ...mcp?.env },
       stdin: "pipe",
       stdout: "pipe",
       stderr: "pipe",
@@ -358,6 +380,11 @@ export async function runAgentWith(input: RunInput, emit: Emit, executable: stri
             });
           return;
         }
+        const send = (line: string) => {
+          child.stdin.write(line);
+          void child.stdin.flush();
+        };
+        if (mcp?.frame(parsed, interactive ? send : undefined)) return;
         if (interactive && frame.type === "result") {
           // Claude counts the messages it took in too late for this turn. Each gets a turn
           // and a result of its own, so only the last result ends the run.
@@ -396,6 +423,7 @@ export async function runAgentWith(input: RunInput, emit: Emit, executable: stri
       handle(buffer + decoder.decode());
       const exitCode = await child.exited;
       if (input.signal.aborted) throw new Error("Aborted");
+      if (mcp && input.provider === "codex") mcp.log(await stderr);
       if (state.error) throw new Error(state.error);
       if (exitCode !== 0) {
         const detail = (await stderr).trim().split("\n").slice(-5).join("\n");

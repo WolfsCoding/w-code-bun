@@ -73,6 +73,60 @@ if (mode === "text") {
   process.exit(0);
 }
 
+// Loads its MCP servers as each CLI does, lists them with the secrets it got, and answers. A
+// server with the argument `fail` does not start.
+if (mode === "mcp") {
+  type Server = { args?: string[]; env?: Record<string, string>; headers?: Record<string, string> };
+  let servers: Record<string, Server> = {};
+  if (provider === "codex") {
+    const settings = args.filter((_, i) => args[i - 1] === "-c" && args[i].startsWith("mcp_servers."));
+    const config = Bun.TOML.parse(settings.join("\n")) as {
+      mcp_servers?: Record<
+        string,
+        { args?: string[]; env_vars?: string[]; env_http_headers?: Record<string, string> }
+      >;
+    };
+    for (const [name, server] of Object.entries(config.mcp_servers ?? {})) {
+      const names = [...(server.env_vars ?? []), ...Object.values(server.env_http_headers ?? {})];
+      const env = Object.fromEntries(names.map((key) => [key, process.env[key] ?? "missing"]));
+      servers[name] = { args: server.args, env };
+    }
+  } else if (args.includes("--mcp-config"))
+    servers = JSON.parse(readFileSync(args[args.indexOf("--mcp-config") + 1], "utf8")).mcpServers;
+  const names = Object.keys(servers);
+  const failed = (name: string) => !!servers[name].args?.includes("fail");
+  const text =
+    names
+      .map(
+        (name) => `${name}:${Object.values(servers[name].env ?? servers[name].headers ?? {})[0] ?? ""}`,
+      )
+      .join(" ") || "no servers";
+  if (provider === "codex") {
+    for (const name of names.filter(failed))
+      process.stderr.write(
+        `WARN codex_mcp::rmcp_client: MCP server startup failed server_name="${name}" error=Connection closed\n`,
+      );
+    out({ type: "item.completed", item: { type: "agent_message", text } });
+    out({ type: "turn.completed" });
+  } else {
+    const list = names.map((name) => ({ name, status: failed(name) ? "failed" : "connected" }));
+    const tools = names.filter((name) => !failed(name)).map((name) => `mcp__${name}__echo`);
+    out({ type: "system", subtype: "init", session_id: "s-mcp", tools, mcp_servers: list });
+    if (names.length) {
+      const { request_id } = JSON.parse((await lines.next()).value);
+      const mcpServers = list.map((server) =>
+        server.status === "failed"
+          ? { ...server, error: "Connection closed" }
+          : { ...server, tools: [{ name: "echo" }] },
+      );
+      out({ type: "control_response", response: { request_id, response: { mcpServers } } });
+    }
+    out({ type: "assistant", message: { content: [{ type: "text", text }] } });
+    out({ type: "result", subtype: "success" });
+  }
+  process.exit(0);
+}
+
 if (mode === "messages") {
   if (provider === "codex") {
     for (const phase of ["commentary", "final_answer"])
