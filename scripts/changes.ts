@@ -48,7 +48,7 @@ try {
   const index = group("Staged Changes"),
     work = group("Changes");
   const file = (path: string) => page.getByRole("button", { name: "Show Changes " + path, exact: true });
-  const message = page.getByLabel("Commit Message");
+  const message = page.getByLabel("Commit Message", { exact: true });
   const capture = async (name: string) => {
     if (!shots) return;
     await page.evaluate(() => document.fonts.ready);

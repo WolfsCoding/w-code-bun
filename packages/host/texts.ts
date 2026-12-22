@@ -11,7 +11,8 @@ type Job<Key extends string> = {
   /** The provider the thread uses. Settings can name another one. */
   provider: Provider;
   settings: Settings;
-  prompt: string;
+  /** Reads what is sent. A call can be cancelled while it does. */
+  prompt: () => string | Promise<string>;
   keys: readonly Key[];
 };
 type Spent = { kind: TextKind; thread: string; provider: Provider; model: string };
@@ -41,10 +42,12 @@ export function textWriter(
       const key = kind + ":" + thread;
       running.set(key, stop);
       try {
+        const text = await prompt();
+        stop.signal.throwIfAborted();
         return await generate({
           provider,
           model,
-          prompt,
+          prompt: text,
           keys,
           timeout: kind === "title" ? 45_000 : 180_000,
           signal: stop.signal,

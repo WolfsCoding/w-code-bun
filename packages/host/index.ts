@@ -388,12 +388,13 @@ export function startHost(options: HostOptions) {
         thread,
         provider,
         settings,
-        prompt: titlePrompt({
-          message,
-          previous,
-          project: store.find(owner(at.root) ?? "")?.name,
-          instructions: settings.titleInstructions,
-        }),
+        prompt: () =>
+          titlePrompt({
+            message,
+            previous,
+            project: store.find(owner(at.root) ?? "")?.name,
+            instructions: settings.titleInstructions,
+          }),
         keys: ["title"],
       });
       const clean = cleanTitle(title);
@@ -402,26 +403,29 @@ export function startHost(options: HostOptions) {
     },
     async generateCommitMessage(at, thread, provider) {
       const settings = settingsAt(at);
-      const { files, skipped, ...changes } = await at.workspace.commitChanges(PATCH_LIMIT);
-      if (!files.length)
-        throw Error(
-          skipped.length
-            ? "Every changed file may hold secrets, so none was sent."
-            : "There are no changes to describe.",
-        );
       const style = settings.commitStyle;
+      let skipped: string[] = [];
       const answer = await texts.write({
         kind: "commit",
         thread,
         provider,
         settings,
-        prompt: commitPrompt({
-          ...changes,
-          files,
-          style,
-          recent: style === "repository" ? await at.workspace.recentSubjects() : [],
-          instructions: settings.commitInstructions,
-        }),
+        async prompt() {
+          const changes = await at.workspace.commitChanges(PATCH_LIMIT);
+          skipped = changes.skipped;
+          if (!changes.files.length)
+            throw Error(
+              skipped.length
+                ? "Every changed file may hold secrets, so none was sent."
+                : "There are no changes to describe.",
+            );
+          return commitPrompt({
+            ...changes,
+            style,
+            recent: style === "repository" ? await at.workspace.recentSubjects() : [],
+            instructions: settings.commitInstructions,
+          });
+        },
         keys: ["subject", "body"],
       });
       const message = cleanCommit(answer);

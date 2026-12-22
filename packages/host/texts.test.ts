@@ -115,6 +115,7 @@ test("a commit message describes the change and commits nothing", async () => {
   await asked.promise;
   expect(await api("cancelCommitMessage", root, "a")).toBeTrue();
   expect(await stopped).toStartWith("Error:");
+  expect(calls.at(-1)!.signal.aborted).toBeTrue();
 });
 
 test("a failing CLI, a second request, a deleted thread and a closing app all end the call", async () => {

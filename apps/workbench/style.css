@@ -467,7 +467,7 @@ main {
   }
 }
 /* A model is writing this title. Without motion the text is only muted. */
-.workbench .titling {
+.workbench .pane .titling {
   color: transparent;
   background: linear-gradient(100deg, var(--muted) 42%, var(--fg) 50%, var(--muted) 58%) 100% 0 / 300%
     100%;
