@@ -117,6 +117,9 @@ test("clicking an option inside a label picks it and stays closed", async () => 
   const box = (await list.boundingBox())!;
   expect(box.y).toBe(Math.round(trigger.y + trigger.height + 4));
   expect(box.width).toBeGreaterThanOrEqual(trigger.width);
+  const text = list.locator("[role=option] > :last-child");
+  const starts = await text.evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().x));
+  expect(new Set(starts).size).toBe(1);
   await list.getByRole("option", { name: "Apple" }).click();
   expect(await fruit().innerText()).toBe("Apple");
   expect(await list.count()).toBe(0);

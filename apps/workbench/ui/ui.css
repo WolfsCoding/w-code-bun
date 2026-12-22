@@ -66,8 +66,9 @@
 .wc-options-list > [data-active] {
   background: var(--active);
 }
-.wc-options-list .wc-check-space {
+.workbench .wc-options-list > [role="option"] > :first-child {
   flex: none;
+  width: 16px;
 }
 @media (prefers-reduced-motion: no-preference) {
   .wc-tooltip:popover-open:not([data-instant="true"]) {

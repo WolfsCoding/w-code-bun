@@ -106,6 +106,7 @@ main.term-layout {
   position: absolute;
   inset: 0;
   background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 8px;
   container-type: inline-size;
 }
@@ -206,7 +207,7 @@ main.term-layout {
   position: absolute;
   inset: 41px 0 0;
   overflow: hidden;
-  border-radius: 0 0 8px 8px;
+  border-radius: 0 0 7px 7px;
 }
 .term-screen {
   position: absolute;

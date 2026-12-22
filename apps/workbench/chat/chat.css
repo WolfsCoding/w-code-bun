@@ -815,8 +815,7 @@
   margin-bottom: 4px;
 }
 .chat-providers button[aria-pressed="true"] {
-  background: var(--hover);
-  box-shadow: inset -2px 0 var(--blue);
+  background: var(--active);
 }
 .chat-providers img.provider {
   width: 20px;
