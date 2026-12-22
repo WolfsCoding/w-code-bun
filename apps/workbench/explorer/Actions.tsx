@@ -77,7 +77,8 @@ export function Actions({ action, show, info, actions, refresh, error }: Props) 
       const buffer = actions.buffer(name);
       if (buffer !== undefined) setText(buffer);
       else
-        void ws.call("read", name)
+        void ws
+          .call("read", name)
           .then((file) => setText(file.text))
           .catch((e) => setFailure(e.message));
     }
@@ -150,8 +151,9 @@ export function Actions({ action, show, info, actions, refresh, error }: Props) 
       ref={box}
       aria-label={menu ? "File actions" : kind}
       className={
-        "popup explorer-dialog " +
-        (menu ? "explorer-menu" : kind === "Open preview" ? "explorer-markdown" : "")
+        menu
+          ? "popup explorer-menu"
+          : "wc-modal " + (kind === "Open preview" ? "explorer-markdown" : "wc-confirm explorer-form")
       }
       onCancel={(e) => {
         e.preventDefault();
@@ -232,34 +234,35 @@ export function Actions({ action, show, info, actions, refresh, error }: Props) 
             void submit();
           }}
         >
-          <strong>{kind === "Delete" ? "Delete " + (folder ? "folder" : "file") + "?" : kind}</strong>
-          {kind === "Delete" ? (
-            <p>
-              This will permanently delete <b>{name}</b>.{" "}
-              {folder && "Only empty folders can be deleted."}
-            </p>
-          ) : (
-            <label>
-              Path relative to {ws.name}
-              <input
-                ref={input}
-                aria-label="Workspace path"
-                defaultValue={initial}
-                spellCheck={false}
-                required
-                disabled={busy}
-              />
-            </label>
-          )}
-          {failure && <div role="alert">{failure}</div>}
-          <div className="row">
-            <span className="fill" />
+          <div className="wc-confirm-copy">
+            <h2>{kind === "Delete" ? "Delete " + (folder ? "folder" : "file") + "?" : kind}</h2>
+            {kind === "Delete" ? (
+              <p>
+                This will permanently delete <b>{name}</b>.{" "}
+                {folder && "Only empty folders can be deleted."}
+              </p>
+            ) : (
+              <label>
+                Path relative to {ws.name}
+                <input
+                  ref={input}
+                  aria-label="Workspace path"
+                  defaultValue={initial}
+                  spellCheck={false}
+                  required
+                  disabled={busy}
+                />
+              </label>
+            )}
+            {failure && <p role="alert">{failure}</p>}
+          </div>
+          <div className="wc-confirm-actions">
             <button type="button" disabled={busy} onClick={() => show(null)}>
               Cancel
             </button>
             <button
               type="submit"
-              className={kind === "Delete" ? "explorer-delete" : "primary"}
+              className={kind === "Delete" ? "wc-danger" : "wc-primary"}
               disabled={busy}
             >
               {kind.startsWith("New") ? "Create" : kind}
