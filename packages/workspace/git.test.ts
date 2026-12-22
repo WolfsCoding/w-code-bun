@@ -420,3 +420,51 @@ test("commit checks fail closed and retain the index", async () => {
   );
   expect((await checkout()).staged).toHaveLength(2);
 });
+
+test("a commit message sees the staged changes, or every change when nothing is staged", async () => {
+  write("a.ts", "one\n");
+  write("gone.ts", "old\n");
+  git("add", ".");
+  git("commit", "-m", "Add the first file");
+  write("a.ts", "two\n");
+  write("new.ts", "fresh\n");
+  unlinkSync(join(root, "gone.ts"));
+  const every = await ws.commitChanges(40_000);
+  expect(every).toMatchObject({ branch: "local", files: ["M a.ts", "D gone.ts", "A new.ts"] });
+  for (const text of ["-one", "+two", "-old", "+fresh"]) expect(every.patch).toContain(text);
+  git("add", "a.ts");
+  write("a.ts", "three\n");
+  const staged = await ws.commitChanges(40_000);
+  expect(staged.files).toEqual(["M a.ts"]);
+  expect(staged.patch).toContain("+two");
+  expect(staged.patch).not.toContain("three");
+  expect(await ws.recentSubjects()).toEqual(["Add the first file"]);
+});
+
+test("secrets files and binary contents never reach the patch, staged or not", async () => {
+  write(".env", "TOKEN=hunter2\n");
+  write("server.key", "hunter2\n");
+  write("logo.bin", "a\0hunter2");
+  write("a.ts", "ok\n");
+  for (const stage of [false, true]) {
+    if (stage) git("add", ".");
+    const changes = await ws.commitChanges(40_000);
+    expect(changes.skipped).toEqual([".env", "server.key"]);
+    expect(changes.files).toEqual(["A a.ts", "A logo.bin (binary)"]);
+    expect(changes.patch).toContain("+ok");
+    expect(changes.patch).not.toContain("hunter2");
+  }
+  git("commit", "-m", "Add files");
+  // A renamed secret is still one, whatever its new name is.
+  git("mv", ".env", "notes.txt");
+  expect(await ws.commitChanges(40_000)).toMatchObject({ files: [], patch: "", skipped: ["notes.txt"] });
+  expect(await ws.recentSubjects()).toEqual(["Add files"]);
+});
+
+test("files past the size limit are listed without being read", async () => {
+  for (let i = 10; i < 30; i++) write(i + ".txt", "x".repeat(500) + "\n");
+  const { files, patch } = await ws.commitChanges(1000);
+  expect(files).toHaveLength(20);
+  expect(patch).toContain("10.txt");
+  expect(patch).not.toContain("29.txt");
+});

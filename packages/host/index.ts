@@ -19,7 +19,7 @@ import { pulls, pull, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
 import { readLimits } from "../agents/limits";
 import { generateText, TextError } from "../agents/textGeneration";
-import { cleanTitle, titlePrompt } from "../agents/textPrompts";
+import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from "../agents/textPrompts";
 import { textWriter } from "./texts";
 import { usageLedger } from "./usage";
 import { isRunAccess } from "../agents/access";
@@ -62,7 +62,7 @@ export type HostOptions = {
   run?: typeof runAgent;
   /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
   limits?: typeof readLimits;
-  /** Writes titles. A host with its own `run` calls no model for them unless it passes this. */
+  /** Writes titles and commit messages. A host with its own `run` calls no model for them unless it passes this. */
   generate?: typeof generateText;
 };
 
@@ -393,6 +393,35 @@ export function startHost(options: HostOptions) {
       if (!clean) throw new TextError("The model gave no usable title.");
       return clean;
     },
+    async generateCommitMessage(at, thread, provider) {
+      const settings = settingsAt(at);
+      const { files, skipped, ...changes } = await at.workspace.commitChanges(PATCH_LIMIT);
+      if (!files.length)
+        throw Error(
+          skipped.length
+            ? "Every changed file may hold secrets, so none was sent."
+            : "There are no changes to describe.",
+        );
+      const style = settings.commitStyle;
+      const answer = await texts.write({
+        kind: "commit",
+        thread,
+        provider,
+        settings,
+        prompt: commitPrompt({
+          ...changes,
+          files,
+          style,
+          recent: style === "repository" ? await at.workspace.recentSubjects() : [],
+          instructions: settings.commitInstructions,
+        }),
+        keys: ["subject", "body"],
+      });
+      const message = cleanCommit(answer);
+      if (!message) throw new TextError("The model gave no usable message.");
+      return { message, skipped };
+    },
+    cancelCommitMessage: (_, thread) => texts.cancel("commit", thread),
     pulls: async (at, filters, after) => pulls(await github(at.root), filters, after),
     pull: async (at, ref) => pull(await github(at.root), ref),
     pullFiles: async (at, ref, page) => pullFiles(await github(at.root), ref, page),

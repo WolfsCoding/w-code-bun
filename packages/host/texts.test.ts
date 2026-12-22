@@ -81,6 +81,36 @@ test("settings pick the provider, the model and the instructions, and a project 
   expect(await api("preferences", "device", { titleInstructions: "a\0b" })).toStartWith("Error:");
 });
 
+test("a commit message describes the change and commits nothing", async () => {
+  const commit = () => api("generateCommitMessage", root, "a", "codex");
+  expect(await commit()).toBe("Error: This folder is not a Git repository.");
+  const git = (...args: string[]) => {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/.test(key)));
+    expect(Bun.spawnSync(["git", ...args], { cwd: root, env }).exitCode).toBe(0);
+  };
+  git("init", "-b", "main");
+  await Bun.write(root + "/.env", "TOKEN=hunter2\n");
+  expect(await commit()).toEqual({
+    message: "Ignore case in project search\n\n- Trim the query first",
+    skipped: [".env"],
+  });
+  expect(calls[0].prompt).toContain("export function searchProjects");
+  expect(calls[0].prompt).not.toContain("hunter2");
+  git("add", ".env");
+  expect(await commit()).toContain("may hold secrets");
+  expect(calls).toHaveLength(1);
+  const { checkout } = await api("git", root);
+  expect(checkout.head).toBe("");
+  git("reset", "-q");
+
+  mode = "hang";
+  asked = Promise.withResolvers();
+  const stopped = commit();
+  await asked.promise;
+  expect(await api("cancelCommitMessage", root, "a")).toBeTrue();
+  expect(await stopped).toStartWith("Error:");
+});
+
 test("a failing CLI, a second request, a deleted thread and a closing app all end the call", async () => {
   mode = "crash";
   expect(await title()).toBe("Error: Codex: boom");

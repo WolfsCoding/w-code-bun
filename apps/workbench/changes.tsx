@@ -8,6 +8,7 @@ import {
   FileSymlink,
   GitBranch,
   GitCompare,
+  LoaderCircle,
   Maximize,
   Minimize,
   Minus,
@@ -17,12 +18,21 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import type { CommitOptions, GitAction, GitEntry, GitScope, Info, Repo } from "../../packages/protocol";
+import type {
+  CommitOptions,
+  GitAction,
+  GitEntry,
+  GitScope,
+  Info,
+  Repo,
+  Thread,
+} from "../../packages/protocol";
 import { useWorkspace } from "./workspace";
 import type { Review } from "./changes-diff";
 import "./changes.css";
 
 type Props = {
+  thread: Thread;
   FileIcon: ComponentType<{ path: string }>;
   repo: Repo;
   info: Info;
@@ -45,25 +55,8 @@ const settings = {
 };
 const drafts = new Map<string, { message: string; options: CommitOptions }>();
 
-// Keep draft generation local. Never send the index to a provider.
-function suggestMessage(files: GitEntry[]) {
-  const verbs: Record<string, string> = { A: "Add", D: "Remove", R: "Rename", M: "Update" };
-  const verb = files.every((file) => file.status === files[0].status)
-    ? (verbs[files[0].status] ?? "Update")
-    : "Update";
-  const names = files.map((file) => file.path.split("/").at(-1)).join(", ");
-  if (names.length <= 60 && files.length <= 3) return verb + " " + names;
-  return (
-    verb +
-    " " +
-    files.length +
-    (files.length === 1 ? " file" : " files") +
-    "\n\n" +
-    files.map((file) => "- " + file.status + " " + file.path).join("\n")
-  );
-}
-
 export function Changes({
+  thread,
   repo,
   info,
   visible,
@@ -84,12 +77,36 @@ export function Changes({
   const [popup, show] = useState<"actions" | "settings" | "commit" | GitScope | null>(null);
   const [selection, select] = useState<string[]>([]);
   const input = useRef<HTMLTextAreaElement>(null);
+  const stopped = useRef(false);
   const key = JSON.stringify([ws.root, branch]);
   const draft = drafts.get(key) ?? { message: "", options: {} };
   const [, redraw] = useState(0);
+  const [writing, write] = useState(false);
+  const [note, tell] = useState("");
   function update(patch: Partial<typeof draft>) {
     drafts.set(key, { ...draft, ...patch });
     redraw((n) => n + 1);
+  }
+  async function generate() {
+    write(true);
+    tell("");
+    try {
+      const { message, skipped } = await ws.call("generateCommitMessage", thread.id, thread.provider);
+      // Whatever was typed meanwhile stays.
+      const latest = drafts.get(key) ?? draft;
+      if (stopped.current || latest.message.trim()) return;
+      drafts.set(key, { ...latest, message });
+      if (skipped.length) tell("Not sent, because the name suggests secrets: " + skipped.join(", "));
+    } catch (e) {
+      if (!stopped.current) tell(e instanceof Error ? e.message : String(e));
+    } finally {
+      stopped.current = false;
+      write(false);
+    }
+  }
+  function stop() {
+    stopped.current = true;
+    ws.call("cancelCommitMessage", thread.id).catch(error);
   }
   useEffect(() => {
     if (!visible) {
@@ -123,6 +140,8 @@ export function Changes({
       return;
     }
     show(null);
+    // A message for changes that are being committed would arrive too late.
+    if (action.kind === "commit" && writing) stop();
     setBusy(true);
     try {
       await ws.call("gitAction", action);
@@ -303,9 +322,12 @@ export function Changes({
               ref={input}
               aria-label="Commit Message"
               disabled={busy}
-              placeholder="Commit message (Ctrl+Enter)"
+              placeholder={writing ? "Writing a message…" : "Commit message (Ctrl+Enter)"}
               value={draft.message}
-              onChange={(e) => update({ message: e.target.value })}
+              onChange={(e) => {
+                tell("");
+                update({ message: e.target.value });
+              }}
               onKeyDown={(e) => {
                 if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.nativeEvent.isComposing) {
                   e.preventDefault();
@@ -313,6 +335,11 @@ export function Changes({
                 }
               }}
             />
+            {note && (
+              <p className="muted" role="status">
+                {note}
+              </p>
+            )}
             <div className="row">
               <div className="row changes-submit">
                 <button
@@ -338,14 +365,11 @@ export function Changes({
               <span className="fill" />
               <button
                 data-tip
-                aria-label="Draft message from staged filenames"
-                disabled={blocked || !checkout.staged.length || !!draft.message.trim()}
-                onClick={() => {
-                  update({ message: suggestMessage(checkout.staged) });
-                  input.current?.focus();
-                }}
+                aria-label={writing ? "Stop generating" : "Generate commit message"}
+                disabled={!writing && (blocked || !repo.changes.length || !!draft.message.trim())}
+                onClick={writing ? stop : generate}
               >
-                <Sparkles />
+                {writing ? <LoaderCircle className="spin" /> : <Sparkles />}
               </button>
               <button
                 data-tip

@@ -315,6 +315,12 @@ export type WorkspaceMethods = IssueMethods & {
     message: string;
     previous?: string;
   }) => string;
+  /**
+   * Writes a commit message for the staged changes, or for every change when nothing is staged.
+   * It commits nothing. `skipped` names the files that may hold secrets and were not sent.
+   */
+  generateCommitMessage: (thread: string, provider: Provider) => { message: string; skipped: string[] };
+  cancelCommitMessage: (thread: string) => boolean;
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;
   pullFiles: (ref: PullRef, page: number) => PullFile[];

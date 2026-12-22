@@ -91,6 +91,8 @@ export type Preferences = {
   claudeTextModel: string;
   generateTitles: boolean;
   titleInstructions: string;
+  commitStyle: "repository" | "conventional" | "custom";
+  commitInstructions: string;
   worktreeFolder: string;
   worktreeFromRemote: boolean;
   worktreeSubmodules: "none" | "top-level" | "recursive";
@@ -176,6 +178,8 @@ export const defaults: Preferences = {
   claudeTextModel: "",
   generateTitles: true,
   titleInstructions: "",
+  commitStyle: "repository",
+  commitInstructions: "",
   worktreeFolder: "",
   worktreeFromRemote: false,
   worktreeSubmodules: "none",
@@ -222,6 +226,8 @@ export const projectKeys = new Set<keyof Preferences>([
   "claudeTextModel",
   "generateTitles",
   "titleInstructions",
+  "commitStyle",
+  "commitInstructions",
   "worktreeFromRemote",
   "worktreeSubmodules",
   "branchPrefix",

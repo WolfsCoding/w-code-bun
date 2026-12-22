@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { cleanTitle, limitMessage, limitSection, titlePrompt } from "./textPrompts";
+import {
+  cleanCommit,
+  cleanTitle,
+  commitPrompt,
+  limitMessage,
+  limitSection,
+  PATCH_LIMIT,
+  titlePrompt,
+} from "./textPrompts";
 
 test("a title is one short line without quotes or trailing punctuation", () => {
   expect(cleanTitle('"Case-insensitive search."\nSecond line')).toBe("Case-insensitive search");
@@ -34,4 +42,38 @@ test("long text is cut without leaving half an emoji", () => {
   expect(message).toEndWith("end");
   expect(message).toContain("[Content truncated]");
   expect(message.isWellFormed()).toBeTrue();
+});
+
+const change = { branch: "main", files: ["M a.ts"], patch: "+two", recent: ["fix: trim tags"] };
+
+test("the commit prompt follows the chosen style and holds nothing but the change", () => {
+  const own = commitPrompt({ ...change, style: "repository", instructions: "Rhyme." });
+  expect(own).toContain("Recent commit subjects:\nfix: trim tags");
+  expect(own).not.toContain("Rhyme.");
+  expect(own).toEndWith("Branch: main\n\nChanged files:\nM a.ts\n\nPatch:\n+two");
+  const first = commitPrompt({ ...change, recent: [], style: "repository" });
+  expect(first).not.toContain("Additional instructions:");
+  const conventional = commitPrompt({ ...change, style: "conventional" });
+  expect(conventional).toContain("Use Conventional Commits");
+  expect(conventional).not.toContain("trim tags");
+  expect(commitPrompt({ ...change, style: "custom", instructions: " Rhyme. " })).toContain(
+    "Additional instructions:\nRhyme.\n",
+  );
+});
+
+test("a large change is trimmed before it is sent", () => {
+  const files = Array.from({ length: 2000 }, (_, i) => "M src/file" + i + ".ts");
+  const prompt = commitPrompt({ ...change, files, patch: "x".repeat(200_000), style: "conventional" });
+  expect(prompt.length).toBeLessThan(PATCH_LIMIT + 8_000);
+  expect(prompt).toEndWith("x\n\n[truncated]");
+  expect(prompt).not.toContain("file1999.ts");
+});
+
+test("a commit message has a short subject and an optional body", () => {
+  expect(cleanCommit({ subject: " Ignore case in search.\nmore", body: "" })).toBe(
+    "Ignore case in search",
+  );
+  expect(cleanCommit({ subject: "Trim", body: "\n- one\n- two\n" })).toBe("Trim\n\n- one\n- two");
+  expect(cleanCommit({ subject: "word ".repeat(40), body: "" })!.length).toBeLessThanOrEqual(72);
+  expect(cleanCommit({ subject: " . ", body: "text" })).toBeUndefined();
 });

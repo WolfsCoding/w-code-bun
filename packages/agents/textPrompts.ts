@@ -71,6 +71,48 @@ export function titlePrompt(input: {
   ].join("\n");
 }
 
+export const PATCH_LIMIT = 40_000;
+export type CommitStyle = "repository" | "conventional" | "custom";
+// Adapted from T3 Code's commit message prompt.
+export function commitPrompt(input: {
+  branch: string;
+  files: string[];
+  patch: string;
+  /** Subjects of earlier commits, for the repository's own style. */
+  recent: string[];
+  style: CommitStyle;
+  instructions?: string;
+}) {
+  const style = {
+    repository: input.recent.length
+      ? "Follow the style of the recent commit subjects below. They are examples, not part of this change."
+      : "",
+    conventional:
+      "Use Conventional Commits for the subject. Prefer the narrowest accurate type and include a scope only when it is obvious from the diff. Start the description after the colon with a lowercase word.",
+    custom: input.instructions,
+  }[input.style];
+  return [
+    "You write concise git commit messages.",
+    "Return a JSON object with keys: subject, body.",
+    "Rules:",
+    "- subject must be imperative, <= 72 chars, and no trailing period",
+    "- body can be empty string or short bullet points",
+    "- capture the primary user-visible or developer-visible change",
+    ...instructions("Additional instructions:", style),
+    ...(input.style === "repository" && input.recent.length
+      ? ["", "Recent commit subjects:", limitSection(input.recent.join("\n"), 3_000)]
+      : []),
+    "",
+    "Branch: " + (input.branch || "(detached)"),
+    "",
+    "Changed files:",
+    limitSection(input.files.join("\n"), 6_000),
+    "",
+    "Patch:",
+    limitSection(input.patch, PATCH_LIMIT),
+  ].join("\n");
+}
+
 const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 function graphemes(value: string, limit: number) {
   let result = "";
@@ -92,4 +134,12 @@ export function cleanTitle(raw: string) {
     .trim();
   if (!title || /^(title|new thread)$/i.test(title)) return;
   return title.length <= 120 ? title : graphemes(title, 117) + "...";
+}
+
+/** A subject of at most 72 characters and the body, if any. Undefined without a subject. */
+export function cleanCommit({ subject, body }: { subject: string; body: string }) {
+  const line = subject.trim().split(/\r?\n/, 1)[0].replace(/\.+$/, "").trim();
+  if (!line) return;
+  const rest = body.replaceAll("\0", "").trim();
+  return graphemes(line, 72) + (rest ? "\n\n" + limitSection(rest, 4_000) : "");
 }

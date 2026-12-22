@@ -2,6 +2,7 @@ import { existsSync, lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import type { GitAction, GitEntry, GitScope, Repo } from "../protocol";
 import { hunkId, isolatedHunk, selectedPatch, textHunks } from "./git-hunks";
+import { looksSecret } from "./secrets";
 
 async function gitBytes(root: string, args: string[], input?: string, allowDifferences = false) {
   // A host launched by Git must never inherit a different index or working tree.
@@ -172,6 +173,67 @@ export async function gitDiff(root: string, path: string, scope?: GitScope, from
     return git(root, [...diffArgs, "--no-index", "--", "/dev/null", path], undefined, true);
   }
   return git(root, [...(scope ? patchArgs : [...diffArgs, "HEAD"]), "--", path]);
+}
+
+export type CommitChanges = {
+  branch: string;
+  /** One line per file, without the skipped ones. */
+  files: string[];
+  patch: string;
+  /** Files left out because their name suggests keys or passwords. */
+  skipped: string[];
+};
+/**
+ * What a commit message describes: the staged changes, or every change when nothing is staged.
+ * Files are read one by one and by path, so a skipped file's contents never enter the patch.
+ */
+export async function commitChanges(
+  root: string,
+  validate: Validate,
+  limit: number,
+): Promise<CommitChanges> {
+  const { branch, checkout } = await gitStatus(root, validate);
+  if (!checkout) throw Error("This folder is not a Git repository.");
+  const staged = checkout.staged.length > 0;
+  const entries = staged ? checkout.staged : checkout.unstaged;
+  const secret = (entry: GitEntry) => looksSecret(entry.path) || looksSecret(entry.from ?? "");
+  const shown = entries.filter((entry) => !secret(entry) && !entry.unavailable);
+  async function diff({ path, from, status }: GitEntry) {
+    try {
+      if (staged) return await gitDiff(root, path, "staged", from);
+      return status === "?"
+        ? await git(root, [...diffArgs, "--no-index", "--", "/dev/null", path], undefined, true)
+        : await git(root, [...patchArgs, "--", path]);
+    } catch {
+      return;
+    }
+  }
+  const files: string[] = [];
+  let patch = "";
+  for (let i = 0; i < shown.length; i += 8) {
+    const batch = shown.slice(i, i + 8);
+    const texts = patch.length < limit ? await Promise.all(batch.map(diff)) : [];
+    for (const [index, { path, from, status }] of batch.entries()) {
+      const text = texts[index];
+      const binary = !!text && /^(Binary files .* differ|GIT binary patch)$/m.test(text);
+      if (text && !binary) patch += text;
+      files.push(
+        (status === "?" ? "A" : status) +
+          " " +
+          (from ? from + " -> " : "") +
+          path +
+          (binary ? " (binary)" : ""),
+      );
+    }
+  }
+  return { branch, files, patch, skipped: entries.filter(secret).map((entry) => entry.path) };
+}
+
+/** The subjects of the latest commits, as examples of how this repository writes them. */
+export async function recentSubjects(root: string) {
+  const log = ["log", "-n", "20", "--no-merges", "--no-show-signature", "--encoding=UTF-8"];
+  const text = await git(root, [...log, "--pretty=format:%s"]).catch(() => "");
+  return text.split("\n").filter(Boolean);
 }
 
 const pending = [

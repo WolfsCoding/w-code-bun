@@ -34,6 +34,7 @@ const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
   effort: ["", "low", "medium", "high"],
   streaming: ["live", "paragraph", "turn"],
   textProvider: ["thread", "codex", "claude"],
+  commitStyle: ["repository", "conventional", "custom"],
   worktreeSubmodules: ["none", "top-level", "recursive"],
 };
 const text = (value: unknown, limit: number): value is string =>
@@ -82,6 +83,7 @@ function valid(key: keyof Preferences, value: unknown) {
       return text(value, 1000);
     case "branchPrefix":
       return text(value, 100) && !/^-|\s/.test(value);
+    case "commitInstructions":
     case "titleInstructions":
       return typeof value === "string" && value.length <= 4000 && !/[^\P{Cc}\n\t]/u.test(value);
     case "snoozePresets":
