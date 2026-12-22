@@ -37,6 +37,8 @@ export type Project = {
   icon?: ProjectIcon;
   /** Pinned projects come first wherever projects are listed. */
   pinned?: true;
+  /** An archived project is hidden with its threads until it is restored. */
+  archived?: true;
 };
 /** An empty name puts the folder's name back, and a null icon the one found in the folder. */
 export type ProjectPatch = { name?: string; icon?: ProjectIcon | null; pinned?: boolean };

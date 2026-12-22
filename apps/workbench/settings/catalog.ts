@@ -766,7 +766,7 @@ const searchItems: Result[] = [
     page: "Projects",
     id: "project",
     title: "Projects",
-    terms: "add open folder workspace name icon favicon pin remove",
+    terms: "add open folder workspace name icon favicon pin archive restore remove",
   },
   {
     page: "Source control & issues",

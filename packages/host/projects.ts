@@ -69,6 +69,7 @@ export function projectStore(db: Database, frontend?: string) {
       .all(owner)
       .map((row) => project(row.root, row.details === null ? undefined : JSON.parse(row.details)));
   const find = (id: string) => list().find((item) => item.id === id);
+  const open = () => list().filter((item) => !item.archived);
 
   // The saved rows as last read or written, so a save only touches the projects that changed.
   const written = new Map<string, string>();
@@ -136,11 +137,16 @@ export function projectStore(db: Database, frontend?: string) {
   return {
     scope,
     list,
+    /**
+     * The projects that are not archived. An archived one is still listed, but its folder is
+     * closed and its row is neither read nor written until it is restored.
+     */
+    open,
     /** Folders that became projects when this start read a profile from an older build. */
     migrated,
     find,
     /** Changes what the user set on a listed project. */
-    update(id: string, patch: ProjectPatch) {
+    update(id: string, patch: ProjectPatch & { archived?: boolean }) {
       const current = find(id);
       if (!current) return;
       const { id: _, root, ...kept } = current;
@@ -150,6 +156,7 @@ export function projectStore(db: Database, frontend?: string) {
         name: name && name !== folder(root) ? name : undefined,
         icon: patch.icon === undefined ? kept.icon : (patch.icon ?? undefined),
         pinned: (patch.pinned ?? kept.pinned) || undefined,
+        archived: (patch.archived ?? kept.archived) || undefined,
       };
       const data = JSON.stringify(details);
       if (data === "{}") dropDetails.run(owner, root);
@@ -175,9 +182,9 @@ export function projectStore(db: Database, frontend?: string) {
           return false;
         }
       });
-      if (known) return known;
-      enlist.run(owner, root);
-      return find(root)!;
+      if (!known) enlist.run(owner, root);
+      // Adding a folder asks for its threads, so an archived project comes back.
+      return this.update(known?.id ?? root, { archived: false })!;
     },
     remove(id: string) {
       return delist.run(owner, id).changes > 0;
@@ -195,7 +202,7 @@ export function projectStore(db: Database, frontend?: string) {
       const shared: Shared = JSON.parse(loadShared.get(owner)!.data);
       const threads: Thread[] = [];
       const recovery = { ...shared.recovery };
-      for (const item of list()) {
+      for (const item of open()) {
         const data = row(item.root);
         if (!data) continue;
         threads.push(...tagged(item, data.threads));
@@ -207,7 +214,7 @@ export function projectStore(db: Database, frontend?: string) {
     write(state: State, loaded: string[]) {
       const { threads, recovery = {}, ...shared } = state;
       const elsewhere = { ...recovery };
-      for (const item of list()) {
+      for (const item of open()) {
         delete elsewhere[item.root];
         if (!loaded.includes(item.id)) continue;
         const key = scope(item.root);

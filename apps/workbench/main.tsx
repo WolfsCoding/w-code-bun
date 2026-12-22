@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { TerminalPanel, useTerminal } from "./terminal";
 import { createRoot } from "react-dom/client";
 import { GitBranch, GitFork, X, FolderPlus, Command, FilePlus2, Files, SquarePen } from "lucide-react";
@@ -83,7 +83,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [state, set] = useState(() => initial(info));
   const latestState = useRef(state);
   latestState.current = state;
-  const [projects, setProjects] = useState(info.projects);
+  const [everyProject, setProjects] = useState(info.projects);
+  // An archived project is only seen in Settings. Its threads are not loaded and never saved.
+  const projects = useMemo(() => everyProject.filter((project) => !project.archived), [everyProject]);
   // Everything below that is keyed by thread is that thread's own: which panel it shows, the
   // panels it has opened, its search request and its open diff. The key "" is no thread.
   const [panels, setPanels] = useState<Record<string, Panel>>({});
@@ -256,13 +258,17 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     if (existing && draft === undefined) select(existing.id);
     else newThread(home, draft === undefined ? undefined : { draft, access: "approval-required" });
   }
-  function adopt({ project, threads, preferences: overrides, recovery, activeTurns }: AddedProject) {
+  function load({ project, threads, preferences: overrides, recovery, activeTurns }: AddedProject) {
     if (overrides) settings.adopt(project.id, overrides);
     const known = new Set(state.threads.map((x) => x.id));
     const returned = threads.filter((x) => !known.has(x.id));
     set((s) => ({ ...s, threads: [...returned, ...s.threads] }));
     if (recovery) setBuffers((old) => ({ ...recovery, ...old }));
     if (activeTurns?.length) follow(activeTurns, threads);
+  }
+  function adopt(added: AddedProject) {
+    load(added);
+    const { project, threads } = added;
     const latest = threads.filter((x) => !x.archivedAt).sort((a, b) => b.updated - a.updated)[0];
     if (latest) {
       change({ current: latest.id });
@@ -287,7 +293,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       if (!added) return;
       // Only this project: the host may already list another one whose threads are on their way.
       setProjects((list) =>
-        list.some((item) => item.id === added.project.id) ? list : [...list, added.project],
+        list.some((item) => item.id === added.project.id)
+          ? list.map((item) => (item.id === added.project.id ? added.project : item))
+          : [...list, added.project],
       );
       adopt(added);
     } catch (error) {
@@ -305,16 +313,13 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         submit: (path) => void attach(path.trim()),
       });
   }
-  async function detach(project: Project) {
-    try {
-      await save();
-      await call("removeProject", project.id);
-    } catch (error) {
-      return report(error);
-    }
+  // `leave` tells the host, and returns the project when it stays on the list as an archived one.
+  async function detach(project: Project, leave: () => Promise<Project | void>) {
+    await save();
+    const archived = await leave();
     const kept = latestState.current.threads.filter((x) => x.project !== project.id);
     sent.current.delete(project.id);
-    setProjects((list) => list.filter((item) => item.id !== project.id));
+    setProjects((list) => list.flatMap((item) => (item.id === project.id ? (archived ?? []) : item)));
     set((s) => ({
       ...s,
       threads: s.threads.filter((x) => x.project !== project.id),
@@ -328,7 +333,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     terminal.keep(new Set(kept.map((x) => x.id)));
   }
   function removeProject(id: string) {
-    const project = projects.find((item) => item.id === id);
+    const project = everyProject.find((item) => item.id === id);
     if (!project) return;
     show({
       title: "Remove " + project.name + "?",
@@ -336,8 +341,17 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         "Its threads leave the sidebar. The files stay on disk, and adding the folder again brings the threads back.",
       confirmLabel: "Remove project",
       destructive: true,
-      onConfirm: () => void detach(project),
+      onConfirm: () => detach(project, async () => void (await call("removeProject", id))),
     });
+  }
+  async function archiveProject(id: string) {
+    const project = projects.find((item) => item.id === id);
+    if (project) await detach(project, () => call("archiveProject", id));
+  }
+  async function restoreProject(id: string) {
+    const added = await call("restoreProject", id);
+    setProjects((list) => list.map((item) => (item.id === id ? added.project : item)));
+    load(added);
   }
   // The list changes once the host has saved, so an icon is never read before it is there.
   async function updateProject(id: string, patch: ProjectPatch) {
@@ -350,10 +364,13 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   }
   const projectActions: ProjectActions = {
     list: orderProjects(projects),
+    archived: everyProject.filter((project) => project.archived),
     scope: state.projectScope?.length ? state.projectScope : undefined,
     setScope: (ids) => change({ projectScope: ids?.length ? ids : undefined }),
     add: addProject,
     remove: removeProject,
+    archive: archiveProject,
+    restore: restoreProject,
     update: (id, patch) => void updateProject(id, patch),
     settings: settings.openProject,
     newThread: (project) => void newThread(project === undefined ? undefined : { project }),

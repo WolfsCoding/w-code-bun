@@ -1,5 +1,5 @@
-// Run after build:web. Gives two projects a name and an icon, and finds both kept after a
-// reload. Screenshots go to the folder given, or artifacts/project-settings.
+// Run after build:web. Names two projects, gives them icons, pins, archives, restores and
+// removes them. Screenshots go to the folder given, or artifacts/project-settings.
 import { chromium, type Locator } from "playwright";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -24,7 +24,10 @@ const host = startHost({
   assets: resolve("dist"),
   terminal: true,
   run: async (input, emit) => {
-    emit({ type: "text", value: "Reply to " + input.prompt });
+    emit({ type: "text", value: "Comparing the two folders." });
+    if (input.prompt.endsWith("hold"))
+      await new Promise((done) => input.signal.addEventListener("abort", done, { once: true }));
+    input.signal.throwIfAborted();
   },
 });
 const browser = await chromium.launch();
@@ -273,7 +276,91 @@ try {
   await folder.press("Enter");
   await setting("Settings for Orbit Search").waitFor();
   await closeSettings();
-  await bar.getByRole("button", { name: "Improve project search", exact: true }).waitFor();
+
+  // Archiving waits for running threads, and says so on the page.
+  const thread = bar.getByRole("button", { name: "Improve project search", exact: true });
+  const orbits = bar.locator(".tb-heading > .clip", { hasText: "Orbit Search" });
+  await thread.click();
+  await page.getByLabel("Message agent").fill("please hold");
+  await page.keyboard.press("Enter");
+  await page.getByText("Comparing the two folders.").waitFor();
+  await openProjects();
+  await setting("Archive Orbit Search").click();
+  await dialog.getByText("Stop the running threads in Orbit Search first.").waitFor();
+  await closeSettings();
+  await page.getByRole("button", { name: "Stop agent", exact: true }).click();
+  await page.getByText("Stopped", { exact: true }).waitFor();
+  // Unsaved text in an editor is part of what is kept.
+  await page.locator(".tab").filter({ hasText: "project.ts" }).locator("button").first().click();
+  const editor = page.getByRole("textbox", { name: /Code editor/ });
+  await editor.click();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type("// kept");
+
+  // An archived project leaves the sidebar, both popups and New Thread, also after a reload.
+  await openProjects();
+  await setting("Settings for Orbit Search").click();
+  await setting("Archive project").click();
+  await setting("Restore project").waitFor();
+  await shot("project-panel-archived");
+  await setting("All projects").click();
+  const archived = dialog.locator("section").filter({
+    has: page.getByRole("heading", { name: "Archived", exact: true }),
+  });
+  assert.deepEqual(await archived.locator(".pj-row h3").allTextContents(), ["Orbit Search"]);
+  await shot("projects-archived");
+  await closeSettings();
+  for (const step of ["before", "after"]) {
+    if (step === "after") await reload();
+    assert.equal(await orbits.count(), 0, step + " reload: thread rows");
+    await scopeButton.click();
+    await scopeMenu.waitFor();
+    assert.deepEqual(await names(), ["Add project", "All projects", "comet"]);
+    await page.keyboard.press("Escape");
+    // One project is left, so New Thread asks for none.
+    await create.click();
+    await page.getByText(/^What should we build in/).waitFor();
+    assert.equal(await threadPicker.count(), 0);
+    await footer.getByRole("button", { name: "comet", exact: true }).waitFor();
+  }
+
+  // Restoring brings back the threads, the conversation and the unsaved text.
+  await openProjects();
+  await setting("Restore Orbit Search").click();
+  await archived.waitFor({ state: "detached" });
+  await closeSettings();
+  await footer.getByRole("button", { name: "comet", exact: true }).waitFor();
+  assert.equal(await orbits.count(), 5);
+  for (const step of ["before", "after"]) {
+    if (step === "after") await reload();
+    await thread.click();
+    await page.getByText("What happens when the query is empty?", { exact: true }).waitFor();
+    await page.getByText("Comparing the two folders.").waitFor();
+    await page.locator(".tab").filter({ hasText: "project.ts" }).locator("button").first().click();
+    await page.locator(".tab").filter({ hasText: "project.ts" }).locator(".dot").waitFor();
+    assert.match(await editor.inputValue(), /^\/\/ kept/);
+  }
+
+  // The same pages in a light theme.
+  await openProjects();
+  await setting("Appearance").click();
+  await setting("Light").click();
+  await page.locator('.workbench[data-theme="light"]').waitFor();
+  await openProjects();
+  await shot("light-projects");
+  await setting("Settings for Orbit Search").click();
+  await shot("light-project-panel");
+  await setting("Choose icon").click();
+  await shot("light-icon-picker");
+  await page.keyboard.press("Escape");
+  await closeSettings();
+  await scopeButton.click();
+  await rows.filter({ hasText: "comet" }).hover();
+  await shot("light-scope-popup");
+  await page.keyboard.press("Escape");
+  await create.click();
+  await shot("light-thread-popup");
+  await page.keyboard.press("Escape");
 
   assert.deepEqual(errors, []);
   console.log("Project settings passed. Screenshots: " + shots);

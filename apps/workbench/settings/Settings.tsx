@@ -56,7 +56,8 @@ export function Settings({ controller, info, projects, state, ...actions }: Prop
   const [confirm, setConfirm] = useState(false);
   const [sectionKey, remount] = useState(0);
   const [panel, openPanel] = useState(controller.startProject);
-  if (panel !== undefined && !projects.list.some((item) => item.id === panel)) openPanel(undefined);
+  if (panel !== undefined && ![...projects.list, ...projects.archived].some((item) => item.id === panel))
+    openPanel(undefined);
   const device = resolvePreferences(controller.stored, "device");
   const changed = restorable.filter((key) => !sameValue(device[key], defaults[key]));
   const changedTitles = [

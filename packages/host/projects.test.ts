@@ -798,3 +798,64 @@ test("a project's image is its picked file or the favicon in its folder, and nev
   await Bun.write(join(a, "huge.png"), new Uint8Array(1024 * 1024 + 1));
   expect(await image(pa.id, "huge.png")).toBeNull();
 });
+
+test("an archived project keeps its row and files untouched and comes back with its threads", async () => {
+  const { host, a, b, pa, pb, state, loaded } = await pair({ run: waiting });
+  await call(host, "persist", [state, loaded]);
+  await call(host, "updateProject", [pb.id, { name: "Beta Station", pinned: true }]);
+  const beta = Object.fromEntries(rows())[b];
+  const named: Project = { ...pb, name: "Beta Station", pinned: true };
+
+  const turn = await begin(host, job(b, "tb", "wait"));
+  expect(await refusal(host, "archiveProject", [pb.id])).toBe(
+    "Stop the running threads in Beta Station first.",
+  );
+  expect(await call(host, "projects")).toEqual([pa, named]);
+  await call(host, "cancel", ["tb"]);
+  await turn.rest();
+  expect(await refusal(host, "archiveProject", [join(profile, "gone")])).toBe("Unknown project");
+  expect(await call(host, "archiveProject", [pb.id])).toEqual({ ...named, archived: true });
+
+  // It stays on the list without its threads, and its folder is closed.
+  const without = await call<Info>(host, "init");
+  expect(without.projects).toEqual([pa, { ...named, archived: true }]);
+  expect(without.state.threads.map((item) => item.id)).toEqual(["ta"]);
+  expect(without.state.recovery).toEqual({ [a]: { "notes.md": unsaved("alpha draft") } });
+  expect(await refusal(host, "read", [b, "notes.md"])).toBe("Unknown workspace");
+  expect(await refusal(host, "run", job(b, "tb", "again"))).toBe("Unknown workspace");
+  // A window that has not heard of it yet saves the project with no threads, or with old ones.
+  await call(host, "persist", [{ ...without.state, recovery: {} }, loaded]);
+  await call(host, "persist", [{ ...state, threads: [thread("other", pb)] }, loaded]);
+  expect(Object.fromEntries(rows())[b]).toBe(beta);
+  // Its name, icon and pin can still change.
+  expect(await call(host, "updateProject", [pb.id, { pinned: false }])).toEqual({
+    ...pb,
+    name: "Beta Station",
+    archived: true,
+  });
+
+  await host.close();
+  const next = start({ run: waiting });
+  expect((await call<Info>(next, "init")).state.threads.map((item) => item.id)).not.toContain("tb");
+  const back = await call<AddedProject>(next, "restoreProject", [pb.id]);
+  expect(back).toMatchObject({
+    project: { ...pb, name: "Beta Station" },
+    threads: [
+      { id: "tb", project: pb.id, messages: [{ text: "wait" }, { text: b }, { text: "Stopped" }] },
+    ],
+    recovery: { [b]: { "notes.md": unsaved("beta draft") } },
+  });
+  expect(back.project.archived).toBeUndefined();
+  expect((await call<Info>(next, "init")).state.threads.map((item) => item.id)).toContain("tb");
+  expect(await call(next, "read", [b, "notes.md"])).toMatchObject({ text: "beta\n" });
+  expect(await refusal(next, "restoreProject", [join(profile, "gone")])).toBe("Unknown project");
+
+  // Adding the folder of an archived project restores it too, also after it was removed.
+  await call(next, "archiveProject", [pb.id]);
+  expect((await call<AddedProject>(next, "addProject", [b])).project).toEqual(back.project);
+  await call(next, "archiveProject", [pb.id]);
+  expect(await call(next, "removeProject", [pb.id])).toBeTrue();
+  expect((await call<AddedProject>(next, "addProject", [b])).threads.map((item) => item.id)).toEqual([
+    "tb",
+  ]);
+});

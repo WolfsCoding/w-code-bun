@@ -1,6 +1,15 @@
 // The page follows T3 Code's ProjectsSettings, and the panel its ProjectSettingsPanel.
 import { useState } from "react";
-import { ArrowLeft, FolderPlus, Pin, PinOff, Settings, Trash2 } from "lucide-react";
+import {
+  Archive,
+  ArchiveRestore,
+  ArrowLeft,
+  FolderPlus,
+  Pin,
+  PinOff,
+  Settings,
+  Trash2,
+} from "lucide-react";
 import type { Project } from "../../../packages/protocol";
 import { Palette, type Dialog } from "../dialogs";
 import { IconPicker } from "../projects/IconPicker";
@@ -15,10 +24,12 @@ type PanelProps = {
   project: Project;
   projects: ProjectActions;
   back: () => void;
+  /** Archives the project, or restores it when it is archived. */
+  toggleArchive: () => void;
   /** Opens a page with this project as its scope. */
   override: (page: Page) => void;
 };
-function ProjectPanel({ project, projects, back, override }: PanelProps) {
+function ProjectPanel({ project, projects, back, toggleArchive, override }: PanelProps) {
   const [picker, pick] = useState<"icon" | Dialog>();
   const update = (patch: Parameters<ProjectActions["update"]>[1]) => projects.update(project.id, patch);
   return (
@@ -53,14 +64,17 @@ function ProjectPanel({ project, projects, back, override }: PanelProps) {
           <button className="pref-action" onClick={() => pick("icon")}>
             Choose icon
           </button>
-          <button
-            className="pref-action"
-            onClick={() =>
-              pick(imageDialog(project, (path) => update({ icon: { kind: "file", path } })))
-            }
-          >
-            Choose file
-          </button>
+          {/* The files of an archived project cannot be listed. */}
+          {!project.archived && (
+            <button
+              className="pref-action"
+              onClick={() =>
+                pick(imageDialog(project, (path) => update({ icon: { kind: "file", path } })))
+              }
+            >
+              Choose file
+            </button>
+          )}
         </Row>
         <Row
           id="project-pin"
@@ -69,20 +83,36 @@ function ProjectPanel({ project, projects, back, override }: PanelProps) {
         >
           <Switch title="Pin project" value={!!project.pinned} update={(pinned) => update({ pinned })} />
         </Row>
-      </Group>
-      <Group title="Settings">
         <Row
-          id="project-settings"
-          title="Project overrides"
-          description="These pages open with this project selected. What you set there replaces the defaults for all projects."
+          id="project-archive"
+          title="Archive"
+          description={
+            project.archived
+              ? "This project and its threads are hidden. Restoring it brings them back."
+              : "Hides the project and its threads. Everything is kept, and you can restore it here."
+          }
         >
-          {Array.from(scoped, (page) => (
-            <button key={page} className="pref-action" onClick={() => override(page)}>
-              {page}
-            </button>
-          ))}
+          <button className="pref-action" onClick={toggleArchive}>
+            {project.archived ? <ArchiveRestore /> : <Archive />}
+            {project.archived ? "Restore project" : "Archive project"}
+          </button>
         </Row>
       </Group>
+      {!project.archived && (
+        <Group title="Settings">
+          <Row
+            id="project-settings"
+            title="Project overrides"
+            description="These pages open with this project selected. What you set there replaces the defaults for all projects."
+          >
+            {Array.from(scoped, (page) => (
+              <button key={page} className="pref-action" onClick={() => override(page)}>
+                {page}
+              </button>
+            ))}
+          </Row>
+        </Group>
+      )}
       <Group title="Danger">
         <Row
           id="project-remove"
@@ -114,62 +144,90 @@ type Props = {
 export function ProjectsPage({ projects, selected, select, override }: Props) {
   // A pin moves its row the next time the page opens, not under the pointer.
   const [order] = useState(() => projects.list.map((item) => item.id));
-  const project = projects.list.find((item) => item.id === selected);
-  if (project)
-    return (
-      <ProjectPanel
-        key={project.id}
-        {...{ project, projects }}
-        back={() => select(undefined)}
-        override={(page) => override(project.id, page)}
-      />
+  const [failure, setFailure] = useState("");
+  const project = [...projects.list, ...projects.archived].find((item) => item.id === selected);
+  function toggleArchive({ id, archived }: Project) {
+    setFailure("");
+    (archived ? projects.restore(id) : projects.archive(id)).catch((error: Error) =>
+      setFailure(error.message),
     );
-  return (
-    <Group title="Projects" hideTitle>
-      {keepOrder(projects.list, order).map((item) => (
-        <div key={item.id} id={"pref-project-" + item.id} tabIndex={-1} className="pref-row">
-          <div className="pj-row">
-            <ProjectIcon project={item} className="pj-large" />
-            <div>
-              <h3>{item.name}</h3>
-              <p>{item.root}</p>
-            </div>
-          </div>
-          <div className="pref-control pj-controls">
-            <button
-              data-tip
-              aria-label={(item.pinned ? "Unpin " : "Pin ") + item.name}
-              onClick={() => projects.update(item.id, { pinned: !item.pinned })}
-            >
-              {item.pinned ? <PinOff /> : <Pin />}
-            </button>
-            <button
-              data-tip="Project settings"
-              aria-label={"Settings for " + item.name}
-              onClick={() => select(item.id)}
-            >
-              <Settings />
-            </button>
-            <button
-              data-tip="Remove from the list"
-              aria-label={"Remove " + item.name}
-              onClick={() => projects.remove(item.id)}
-            >
-              <Trash2 />
-            </button>
-          </div>
+  }
+  function open(id?: string) {
+    setFailure("");
+    select(id);
+  }
+  const row = (item: Project) => (
+    <div key={item.id} id={"pref-project-" + item.id} tabIndex={-1} className="pref-row">
+      <div className="pj-row">
+        <ProjectIcon project={item} className="pj-large" />
+        <div>
+          <h3>{item.name}</h3>
+          <p>{item.root}</p>
         </div>
-      ))}
-      <Row
-        id="project"
-        title="Add a project"
-        description="Its folder joins the list. Every thread works in the folder of its project."
-      >
-        <button className="pref-action" onClick={projects.add}>
-          <FolderPlus />
-          Add Project…
+      </div>
+      <div className="pref-control pj-controls">
+        {!item.archived && (
+          <button
+            data-tip
+            aria-label={(item.pinned ? "Unpin " : "Pin ") + item.name}
+            onClick={() => projects.update(item.id, { pinned: !item.pinned })}
+          >
+            {item.pinned ? <PinOff /> : <Pin />}
+          </button>
+        )}
+        <button
+          data-tip="Project settings"
+          aria-label={"Settings for " + item.name}
+          onClick={() => open(item.id)}
+        >
+          <Settings />
         </button>
-      </Row>
-    </Group>
+        <button
+          data-tip
+          aria-label={(item.archived ? "Restore " : "Archive ") + item.name}
+          onClick={() => toggleArchive(item)}
+        >
+          {item.archived ? <ArchiveRestore /> : <Archive />}
+        </button>
+        <button
+          data-tip="Remove from the list"
+          aria-label={"Remove " + item.name}
+          onClick={() => projects.remove(item.id)}
+        >
+          <Trash2 />
+        </button>
+      </div>
+    </div>
+  );
+  return (
+    <>
+      {failure && <p role="alert">{failure}</p>}
+      {project ? (
+        <ProjectPanel
+          key={project.id}
+          {...{ project, projects }}
+          back={() => open()}
+          toggleArchive={() => toggleArchive(project)}
+          override={(page) => override(project.id, page)}
+        />
+      ) : (
+        <>
+          <Group title="Projects" hideTitle>
+            {keepOrder(projects.list, order).map(row)}
+            <Row
+              id="project"
+              title="Add a project"
+              description="Its folder joins the list. Every thread works in the folder of its project."
+            >
+              <button className="pref-action" onClick={projects.add}>
+                <FolderPlus />
+                Add Project…
+              </button>
+            </Row>
+          </Group>
+          {projects.archived.length > 0 && <Group title="Archived">{projects.archived.map(row)}</Group>}
+        </>
+      )}
+    </>
   );
 }

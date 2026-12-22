@@ -329,6 +329,9 @@ export type Methods = {
   addProject: (path?: string) => AddedProject | null;
   /** Takes the project off the list. Its files and saved threads stay. */
   removeProject: (id: string) => boolean;
+  /** Hides the project and its threads. Both stay saved. */
+  archiveProject: (id: string) => Project;
+  restoreProject: (id: string) => AddedProject;
   /** Changes a project's name or icon. */
   updateProject: (id: string, patch: ProjectPatch) => Project;
   /**

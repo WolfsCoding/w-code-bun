@@ -26,6 +26,7 @@ export type Workspace = {
 /** What the shell offers for managing projects. Menus and popups build on this. */
 export type ProjectActions = {
   list: Project[];
+  archived: Project[];
   /** Projects whose threads the sidebar lists. Undefined lists every project. */
   scope?: string[];
   setScope: (ids?: string[]) => void;
@@ -33,6 +34,9 @@ export type ProjectActions = {
   add: () => void;
   /** Takes a project off the list. Its files and its saved threads stay. */
   remove: (id: string) => void;
+  /** Hides a project with its threads. Rejects while one of them runs. */
+  archive: (id: string) => Promise<void>;
+  restore: (id: string) => Promise<void>;
   update: (id: string, patch: ProjectPatch) => void;
   /** Opens Settings at the project's panel. */
   settings: (id: string) => void;
