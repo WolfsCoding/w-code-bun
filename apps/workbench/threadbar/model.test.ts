@@ -1,6 +1,17 @@
 import { expect, test } from "bun:test";
 import { createThread } from "../state";
-import { finishRun, inScope, inverse, placement, projectRows, reorder } from "./model";
+import {
+  finishRun,
+  inScope,
+  inverse,
+  matchProjects,
+  newThreadProject,
+  pickerProjects,
+  placement,
+  projectRows,
+  reorder,
+  toggleScope,
+} from "./model";
 
 const names = { "/orbit": "orbit", "/comet": "comet" };
 const thread = (n: number) => ({
@@ -123,6 +134,43 @@ test("each thread is found by its own project's name, and a scope lists only its
   expect(ids(["/orbit", "/comet"])).toEqual(["1", "2"]);
   expect(ids([])).toEqual(["1", "2"]);
   expect(ids()).toEqual(["1", "2"]);
+});
+test("the project filter toggles, searches by name, and the picker lists the current project first", () => {
+  const projects = ["orbit", "comet", "Café"].map((name) => ({
+    id: "/" + name,
+    root: "/code/" + name,
+    name,
+  }));
+  const ids = (list: { id: string }[]) => list.map((project) => project.id);
+  expect(toggleScope(undefined, "/orbit")).toEqual(["/orbit"]);
+  expect(toggleScope(["/orbit"], "/comet")).toEqual(["/orbit", "/comet"]);
+  expect(toggleScope(["/orbit", "/comet"], "/orbit")).toEqual(["/comet"]);
+  expect(ids(matchProjects(projects, " "))).toEqual(["/orbit", "/comet", "/Café"]);
+  expect(ids(matchProjects(projects, " OM "))).toEqual(["/comet"]);
+  // A decomposed accent, as macOS folder names carry it, matches the composed one.
+  expect(ids(matchProjects(projects, "cafe\u0301"))).toEqual(["/Café"]);
+  expect(ids(matchProjects(projects, "code"))).toEqual([]);
+  expect(ids(matchProjects(projects, "code/c", true))).toEqual(["/comet", "/Café"]);
+  expect(ids(pickerProjects(projects, "/comet"))).toEqual(["/comet", "/orbit", "/Café"]);
+  expect(ids(pickerProjects(projects, "/gone"))).toEqual(ids(projects));
+});
+test("New Thread starts in the one project in scope, asks among several, and Shift keeps the current one", () => {
+  const projects = [{ id: "/orbit" }, { id: "/comet" }];
+  const target = (input: { shift?: boolean; scope?: string[]; current?: string; only?: boolean }) =>
+    newThreadProject({
+      shift: !!input.shift,
+      projects: input.only ? projects.slice(0, 1) : projects,
+      scope: input.scope,
+      current: input.current,
+    });
+  expect(target({ scope: ["/comet"], current: "/orbit" })).toBe("/comet");
+  expect(target({ current: "/orbit" })).toBe(null);
+  expect(target({ scope: ["/orbit", "/comet"], current: "/orbit" })).toBe(null);
+  expect(target({ scope: ["/gone"], current: "/orbit" })).toBe(null);
+  expect(target({ shift: true, scope: ["/comet"], current: "/orbit" })).toBe("/orbit");
+  expect(target({ shift: true })).toBe(null);
+  expect(target({ only: true })).toBe("/orbit");
+  expect(target({ only: true, shift: true, current: "/gone" })).toBe("/orbit");
 });
 test("the terminal flag distinguishes a provider saying Stopped from user and legacy stops", () => {
   const error = { role: "error", text: "Stopped" } as const;

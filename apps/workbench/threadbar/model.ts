@@ -1,5 +1,5 @@
 // Placement follows wc-threads/src/inbox.ts and navigation.ts. See licenses/code-oss.txt.
-import type { State, Thread } from "../../../packages/protocol";
+import type { Project, State, Thread } from "../../../packages/protocol";
 import type { SnoozePreset } from "../../../packages/preferences/snooze";
 import { isUserStop } from "../chat/work";
 import type { TimeFormat } from "../time";
@@ -18,6 +18,7 @@ export type SidebarPreferences = {
   snoozePresets?: SnoozePreset[];
   timeFormat?: TimeFormat;
   twoLineFolderRows?: boolean;
+  bindings?: { newThread?: string };
 };
 type RowPreferences = {
   folders?: boolean;
@@ -79,6 +80,53 @@ function describe(thread: Thread, status: string, separateWorking: boolean, now:
 /** The threads of the projects in `scope`. Without a scope, or with an empty one, all of them. */
 export function inScope(threads: Thread[], scope?: readonly string[]) {
   return scope?.length ? threads.filter((thread) => scope.includes(thread.project)) : threads;
+}
+
+/** `scope` with `id` added, or taken out when it is already there. */
+export function toggleScope(scope: readonly string[] | undefined, id: string) {
+  const current = scope ?? [];
+  return current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+}
+
+const folded = (text: string) => text.normalize("NFC").toLowerCase();
+
+/** Projects whose name contains `query`, or whose folder does when `paths` is set. */
+export function matchProjects<P extends Pick<Project, "name" | "root">>(
+  projects: readonly P[],
+  query: string,
+  paths = false,
+) {
+  const term = folded(query.trim());
+  if (!term) return [...projects];
+  return projects.filter(
+    (project) => folded(project.name).includes(term) || (paths && folded(project.root).includes(term)),
+  );
+}
+
+/** What the project picker lists: the selected thread's project first. */
+export function pickerProjects<P extends Pick<Project, "id">>(projects: readonly P[], current?: string) {
+  const first = projects.find((project) => project.id === current);
+  return first ? [first, ...projects.filter((project) => project !== first)] : [...projects];
+}
+
+/**
+ * The project the header's New Thread starts in, or null when the user has to pick one.
+ * A sidebar filtered to one project already says where the thread belongs. Shift asks for
+ * the selected thread's project.
+ */
+export function newThreadProject(input: {
+  shift: boolean;
+  projects: readonly Pick<Project, "id">[];
+  scope?: readonly string[];
+  /** The selected thread's project. */
+  current?: string;
+}) {
+  const { shift, projects, scope = [], current } = input;
+  const scoped = projects.filter((project) => scope.includes(project.id));
+  if (!shift && scoped.length === 1) return scoped[0].id;
+  const only = projects.length === 1 ? projects[0].id : null;
+  if (!shift && !only) return null;
+  return projects.find((project) => project.id === current)?.id ?? only;
 }
 
 export function projectRows(

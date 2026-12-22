@@ -25,7 +25,9 @@ A project is a folder. Add one with **File → Add Project…** (**Ctrl+O**) and
 
 Every thread belongs to one project and works in that project's folder. The sidebar lists the threads of all projects and each row names its project. Selecting a thread switches the whole workbench to it: Explorer, Search, Source Control, Pull Requests, Issues, the status bar, the terminal and the agent. Each thread keeps its own editor groups and tabs, terminals, search query and results, and open diff. Terminals keep running while you work in another thread. Agents in different projects can run at the same time, and a restore or rewind only waits for turns in its own project.
 
-**Ctrl+N** starts a thread in the project of the selected thread. **File → New Thread in…** picks the project. With no thread selected, Explorer, Search, Source Control and the terminal are out of reach until you select or start one. **Manage Worktrees** in the status bar opens a Git worktree of the project as the workspace of a thread of that project.
+The **Projects** button beside the sidebar search filters the list. Pick one project to list only its threads, Shift+click or Shift+Enter to add or drop a project, and **All projects** to list everything again. The filter is kept across restarts. The same popup adds a project and, with the button on a project's row, removes one.
+
+**Ctrl+N** starts a thread in the project of the selected thread. **File → New Thread in…** picks the project. **New Thread** in the sidebar starts one in the filtered project. With several projects and no single one filtered, it asks for the project, and Shift+click starts one in the project of the selected thread. With no thread selected, Explorer, Search, Source Control and the terminal are out of reach until you select or start one. **Manage Worktrees** in the status bar opens a Git worktree of the project as the workspace of a thread of that project.
 
 Press **Ctrl+J** to open the [integrated terminal](docs/terminal.md). It starts in the folder of the selected thread. The agent's permission mode does not restrict your terminal commands.
 

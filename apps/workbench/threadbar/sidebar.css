@@ -442,6 +442,206 @@
   color: var(--muted);
   font-size: 11px;
 }
+/* Sizes follow T3 Code's project scope menu and its "New thread in..." palette view. */
+.tb-header > button {
+  width: 28px;
+}
+.tb-scope-pair {
+  display: flex;
+}
+.tb-scope-pair .tb-tile {
+  width: 14px;
+  height: 14px;
+}
+.tb-scope-pair .tb-tile + .tb-tile {
+  margin-left: -4px;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.wc-popover.tb-picker {
+  width: min(288px, 100vw - 8px);
+  padding: 0;
+  overflow: hidden;
+  font-size: 13px;
+}
+.tb-pick-body {
+  display: flex;
+  flex-direction: column;
+  max-height: min(368px, 100dvh - 10px);
+}
+.tb-pick-search {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  margin: 10px 12px 0;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--edge);
+  cursor: text;
+}
+.tb-pick-search:focus-within {
+  border-color: var(--blue);
+}
+.tb-pick-search input {
+  flex: 1;
+  height: 26px;
+  padding: 0;
+}
+.threadbar .tb-picker svg.lucide {
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.threadbar .tb-pick-search svg.lucide {
+  opacity: 0.55;
+}
+.tb-pick-empty {
+  margin: 0;
+  padding: 8px;
+  text-align: center;
+  color: var(--muted);
+}
+.tb-pick-list {
+  padding: 4px;
+  scroll-padding-block: 4px;
+}
+.tb-pick-list > [role="option"] {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.tb-pick-list > [data-active] {
+  background: var(--tb-hover);
+}
+.tb-pick-icon {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+.tb-pick-check {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--button);
+  box-shadow: 0 0 0 2px var(--menu);
+}
+.threadbar .tb-pick-check svg.lucide {
+  width: 8px;
+  height: 8px;
+  color: white;
+  stroke-width: 4;
+}
+.threadbar .tb-picker .tb-pick-action {
+  flex: none;
+  width: 24px;
+  min-height: 24px;
+  padding: 0;
+  visibility: hidden;
+}
+.threadbar .tb-picker [data-active] .tb-pick-action {
+  visibility: visible;
+}
+.threadbar .tb-picker .tb-pick-action:hover {
+  background: var(--tb-hover);
+}
+.threadbar .tb-pick-action svg.lucide {
+  width: 14px;
+  height: 14px;
+  color: inherit;
+}
+.wc-popover.tb-thread-picker {
+  width: min(352px, 100vw - 8px);
+}
+.tb-thread-picker .tb-pick-body {
+  max-height: min(420px, 100dvh - 10px);
+}
+.tb-thread-picker .tb-pick-search {
+  gap: 8px;
+  margin: 6px 8px;
+  padding: 0 10px;
+  border-bottom: 0;
+}
+.tb-thread-picker .tb-pick-search input {
+  height: 34px;
+}
+.threadbar .tb-thread-picker .tb-pick-search svg.lucide {
+  opacity: 0.8;
+}
+.tb-thread-picker .tb-pick-empty {
+  padding-block: 40px;
+}
+.tb-thread-picker .tb-pick-list {
+  padding: 0 8px 8px;
+  scroll-padding-block: 8px;
+}
+.tb-pick-heading {
+  padding: 6px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.tb-thread-picker .tb-pick-list > [role="option"] {
+  align-items: flex-start;
+  padding: 6px 8px;
+  border-radius: 8px;
+}
+.tb-thread-picker .tb-pick-list .tb-tile {
+  margin-top: 2px;
+}
+.tb-pick-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 20px;
+}
+.tb-pick-text small {
+  font-size: 12px;
+  line-height: 16px;
+  opacity: 0.7;
+}
+.tb-pick-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  flex: none;
+  padding: 10px 16px;
+  border-top: 1px solid color-mix(in srgb, var(--fg) 7%, transparent);
+  background: color-mix(in srgb, var(--fg) 2.5%, transparent);
+  color: var(--muted);
+  font-weight: 500;
+}
+.tb-pick-footer > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.tb-pick-footer kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 500;
+}
+.threadbar .tb-pick-footer svg.lucide {
+  width: 12px;
+  height: 12px;
+  color: inherit;
+}
 @container (max-width:215px) {
   .tb-tools button span {
     display: none;

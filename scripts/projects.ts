@@ -3,7 +3,7 @@
 import { chromium, type Page } from "playwright";
 import { existsSync } from "node:fs";
 import { mkdir, realpath, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { join, resolve, sep } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
 import { tip } from "./ui";
@@ -295,11 +295,177 @@ try {
   await ui.footer("orbit").waitFor();
   assert.equal((await permission.textContent())?.trim(), "Full access");
 
+  // The sidebar header filters the list by project. The selected thread is orbit's.
+  const bar = page.locator(".threadbar");
+  const filter = bar.getByRole("button", { name: /^Projects/ });
+  const create = bar.getByRole("button", { name: "New Thread", exact: true });
+  const scopeMenu = page.getByRole("dialog", { name: "Projects", exact: true });
+  const picker = page.getByRole("dialog", { name: "New thread in", exact: true });
+  const find = page.getByRole("combobox", { name: "Search projects" });
+  const option = (name: string | RegExp) => page.getByRole("option", { name, exact: true });
+  const options = () => page.locator('[role="option"] span.clip').allTextContents();
+  const active = () =>
+    find.evaluate(
+      (field) =>
+        document.getElementById(field.getAttribute("aria-activedescendant")!)?.querySelector("span.clip")
+          ?.textContent,
+    );
+  const heading = (name: string) => page.locator(".tb-heading > .clip", { hasText: name });
+  const rowsOf = (name: string) =>
+    bar
+      .locator("[data-thread]")
+      .filter({ has: heading(name) })
+      .count();
+  const listed = async () =>
+    [...new Set(await bar.locator("[data-thread] .tb-heading > .clip").allTextContents())].sort();
+  const scopeSaved = (count: number) =>
+    page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/persist") &&
+        (response.request().postDataJSON()[0].projectScope?.length ?? 0) === count,
+    );
+  assert.deepEqual(await listed(), ["comet", "orbit"]);
+  assert.equal(await filter.getAttribute("aria-label"), "Projects");
+  await filter.click();
+  assert(await find.evaluate((field) => field === document.activeElement));
+  assert.deepEqual(await options(), ["Add project", "All projects", "orbit", "comet"]);
+  assert.equal(await option("All projects").getAttribute("aria-selected"), "true");
+  assert.equal(await active(), "All projects");
+  const edge = (await filter.boundingBox())!;
+  const box = (await scopeMenu.boundingBox())!;
+  assert(Math.abs(box.x - edge.x) < 1, "the filter popup starts at its button");
+  assert(Math.abs(box.y - (edge.y + edge.height + 4)) < 1);
+  assert.equal(box.width, 288);
+  await find.fill("nothing like this");
+  await scopeMenu.getByText("No matching projects.").waitFor();
+  await find.fill("COM");
+  assert.deepEqual(await options(), ["comet"]);
+  const filtered = scopeSaved(1);
+  await find.press("Enter");
+  await scopeMenu.waitFor({ state: "detached" });
+  assert.deepEqual(await listed(), ["comet"]);
+  assert.equal(await filter.getAttribute("aria-label"), "Projects: comet");
+  assert(await filter.evaluate((button) => button === document.activeElement));
+  await filtered;
+  await page.reload();
+  await ui.footer("orbit").waitFor();
+  assert.deepEqual(await listed(), ["comet"], "the filter after a reload");
+  assert.equal(await filter.getAttribute("aria-label"), "Projects: comet");
+
+  // New Thread starts in the one project in scope, though the selected thread is orbit's.
+  const hint = "New Thread\nNew thread in current project: Shift+click (Ctrl+N)";
+  assert.equal(await create.getAttribute("data-tip"), hint);
+  await create.hover();
+  await page.locator(".wc-tooltip:popover-open").getByText("Shift+click (Ctrl+N)").waitFor();
+  let comets = await rowsOf("comet");
+  await create.click();
+  await ui.footer("comet").waitFor();
+  assert.equal(await rowsOf("comet"), ++comets);
+  assert.equal(await picker.count(), 0);
+
+  // Shift+click adds a second project to the filter and keeps the popup open.
+  await filter.click();
+  assert.equal(await active(), "comet");
+  await option("orbit").click({ modifiers: ["Shift"] });
+  await page.locator('[role="option"][aria-selected="true"]').nth(1).waitFor();
+  assert.equal(await option("All projects").getAttribute("aria-selected"), "false");
+  assert.equal(await scopeMenu.locator(".tb-pick-check").count(), 2);
+  assert.deepEqual(await listed(), ["comet", "orbit"]);
+  assert.equal(await filter.getAttribute("aria-label"), "Projects: orbit, comet");
+  await option("comet").hover();
+  await ui.shot("09-project-filter");
+  await find.press("Escape");
+  await scopeMenu.waitFor({ state: "detached" });
+
+  // With two projects in scope, Shift+click starts a thread in the selected thread's project.
+  // Orbit comes first in the list, so this is not just the first project in scope.
+  let orbits = await rowsOf("orbit");
+  await create.click({ modifiers: ["Shift"] });
+  await bar
+    .locator("[data-thread]")
+    .nth(orbits + comets)
+    .waitFor();
+  assert.equal(await rowsOf("comet"), ++comets);
+  assert.equal(await rowsOf("orbit"), orbits);
+  assert.equal(await picker.count(), 0);
+  await ui.footer("comet").waitFor();
+
+  // A plain click asks for the project. The selected thread's project leads the list.
+  await create.click();
+  assert(await find.evaluate((field) => field === document.activeElement));
+  assert.deepEqual(await options(), ["comet", "orbit"]);
+  assert.deepEqual(await picker.locator("small").allTextContents(), ["Current · " + comet, orbit]);
+  assert(Math.abs((await picker.boundingBox())!.x - (await create.boundingBox())!.x) < 1);
+  await ui.shot("10-new-thread-picker");
+  assert.equal(await active(), "comet");
+  await find.press("ArrowDown");
+  assert.equal(await active(), "orbit");
+  await find.press("ArrowDown");
+  assert.equal(await active(), "comet");
+  await find.press("ArrowUp");
+  await find.press("Enter");
+  await picker.waitFor({ state: "detached" });
+  await ui.footer("orbit").waitFor();
+  assert.equal(await rowsOf("orbit"), ++orbits);
+  // The picker also searches the folder. Only comet's path has this piece.
+  await create.click();
+  assert.deepEqual(await options(), ["orbit", "comet"]);
+  await find.fill(sep + "com");
+  assert.deepEqual(await options(), ["comet"]);
+  await page.getByRole("option", { name: /^comet/ }).click();
+  await ui.footer("comet").waitFor();
+  assert.equal(await rowsOf("comet"), ++comets);
+  await create.click();
+  await picker.waitFor();
+  await page.keyboard.press("Escape");
+  await picker.waitFor({ state: "detached" });
+  assert(await create.evaluate((button) => button === document.activeElement));
+  await ui.footer("comet").waitFor();
+
+  // Shift+Enter toggles a project from the keyboard, and "All projects" clears the filter.
+  await filter.press("Enter");
+  assert.equal(await active(), "orbit");
+  await find.press("Shift+Enter");
+  await page.locator('[role="option"][aria-selected="true"]').nth(1).waitFor({ state: "detached" });
+  assert.deepEqual(await listed(), ["comet"]);
+  await find.press("ArrowUp");
+  assert.equal(await active(), "All projects");
+  const cleared = scopeSaved(0);
+  await find.press("Enter");
+  await scopeMenu.waitFor({ state: "detached" });
+  assert.deepEqual(await listed(), ["comet", "orbit"]);
+  assert.equal(await filter.getAttribute("aria-label"), "Projects");
+  await cleared;
+
+  // "Add project" in the filter popup adds a folder, and a row's button removes one.
+  const nova = join(await realpath(project.profile), "nova");
+  await mkdir(nova);
+  await Bun.write(join(nova, "README.md"), "# Nova\n");
+  await filter.click();
+  await option("Add project").click();
+  await scopeMenu.waitFor({ state: "detached" });
+  await folder.fill(nova);
+  await folder.press("Enter");
+  await ui.footer("nova").waitFor();
+  await filter.click();
+  assert.deepEqual(await options(), ["Add project", "All projects", "orbit", "comet", "nova"]);
+  await option("nova").hover();
+  await tip(scopeMenu, "Remove nova").click();
+  await scopeMenu.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "Remove project", exact: true }).click();
+  await ui.idle.getByText("No thread selected").waitFor();
+  await filter.click();
+  assert.deepEqual(await options(), ["Add project", "All projects", "orbit", "comet"]);
+  await page.keyboard.press("Escape");
+  assert(existsSync(join(nova, "README.md")));
+
   // A new profile starts with no projects and no threads.
   const blank = await open(empty.url);
   const start = parts(blank);
   await start.idle.getByText("No thread selected").waitFor();
   await blank.getByText("No projects yet.").waitFor();
+  assert.equal(await blank.getByRole("button", { name: /^Projects/ }).count(), 0);
+  assert(await blank.locator(".threadbar").getByRole("button", { name: "New Thread" }).isDisabled());
   assert.equal(await start.idle.getByRole("button", { name: /New Thread/ }).count(), 0);
   await start.idle.getByRole("button", { name: /Add Project/ }).waitFor();
   for (const name of ["Thread Files", "Search in Files", "Git Changes"])
@@ -308,7 +474,7 @@ try {
 
   assert.deepEqual(errors, []);
   console.log(
-    "Projects passed: saved project without a folder, add, per-thread files, search, changes, diff, tabs and shells, agents in two projects, no thread selected, remove, re-add, reload, permission defaults per project and an empty profile.",
+    "Projects passed: saved project without a folder, add, per-thread files, search, changes, diff, tabs and shells, agents in two projects, no thread selected, remove, re-add, reload, permission defaults per project, the project filter and New Thread with its project picker, and an empty profile.",
   );
 } finally {
   await browser.close();

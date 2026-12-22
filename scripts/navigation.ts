@@ -469,10 +469,13 @@ export async function verifyNavigation(page: Page, native = false) {
     .first()
     .waitFor();
   await press("Escape");
-  // A new thread starts in the project of the selected thread.
+  // With several projects, Shift+click starts a thread in the project of the selected thread.
   const folder = page.locator("footer button").first();
   const home = (await folder.innerText()).trim();
-  await tip(page.locator(".threadbar"), "New Thread").click();
+  await page
+    .locator(".threadbar")
+    .getByRole("button", { name: "New Thread", exact: true })
+    .click({ modifiers: ["Shift"] });
   await page.locator(".chat-head").getByText("New thread").waitFor();
   assert.equal((await folder.innerText()).trim(), home);
   assert.deepEqual(errors, []);
