@@ -1,6 +1,7 @@
 import type {
   Project,
   Provider,
+  ProviderLimits,
   Thread,
   TokenUsage,
   UsageRecord,
@@ -253,6 +254,22 @@ export function scale(peak: number, count = 4) {
   const size = Math.max(1, (unit > 5 ? 10 : unit > 2 ? 5 : unit > 1 ? 2 : 1) * magnitude);
   const max = Math.ceil(peak / size) * size;
   return { max, ticks: Array.from({ length: Math.round(max / size) + 1 }, (_, i) => i * size) };
+}
+
+const short: Record<Provider, string> = { codex: "Codex", claude: "Claude" };
+/** The rail's ring: the window closest to its limit across the providers, or no value at all. */
+export function ring(limits: ProviderLimits[] = []): { label: string; percent?: number } {
+  let top: { provider: Provider; window: UsageWindow } | undefined;
+  for (const item of limits)
+    for (const window of "windows" in item ? item.windows : [])
+      if (!top || window.usedPercent > top.window.usedPercent) top = { provider: item.provider, window };
+  if (!top) return { label: "Usage" };
+  const { label, usedPercent } = top.window;
+  const used = 100 - Math.round(100 - usedPercent);
+  return {
+    label: `Usage · ${short[top.provider]} ${label[0].toLowerCase()}${label.slice(1)} ${used}% used`,
+    percent: usedPercent,
+  };
 }
 
 /** What is left of a window, and where the allowance would stand if it were spent evenly. */

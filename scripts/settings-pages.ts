@@ -103,7 +103,9 @@ export async function everyPage(browser: Browser, shots?: string) {
     const button = (name: string) => dialog.getByRole("button", { name, exact: true });
     const label = (name: string) => dialog.getByLabel(name, { exact: true });
     const title = (name: string) => tip(page, name);
-    const usage = page.locator(".tb-nav").getByRole("button", { name: "Usage", exact: true });
+    const usage = page
+      .getByRole("navigation", { name: "Thread Tools" })
+      .getByRole("button", { name: /^Usage/ });
     const pick = (name: string, value: string) => choose(label(name), value);
     const valueOf = (field: Locator) => field.evaluate((el) => (el as HTMLInputElement).value);
     const thread = (name: string) =>
