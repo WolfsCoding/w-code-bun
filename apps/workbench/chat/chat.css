@@ -553,27 +553,10 @@
   color: var(--chat-muted);
   text-transform: capitalize;
 }
-.chat-bars {
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 11px;
-}
-.chat-bars i {
-  width: 3px;
-  height: 100%;
-  border-radius: 1px;
-  background: currentColor;
-}
-.chat-bars i:first-child {
-  height: 45%;
-}
-.chat-bars i:nth-child(2) {
-  height: 72%;
-}
-.chat-bars[data-level="low"] i + i,
-.chat-bars[data-level="medium"] i:last-child {
-  opacity: 0.25;
+.agent-chat .compose-tools .model .chat-bars {
+  flex: none;
+  width: auto;
+  color: var(--chat-muted);
 }
 .chat-announcer {
   position: fixed;
@@ -866,74 +849,274 @@
   opacity: 0;
   cursor: pointer;
 }
+/* Measurements of T3 Code's docked ProviderModelPicker: a 44px provider rail and the models in
+   360px, a 192px effort column beside them, 346px tall, over a footer. */
 .agent-chat .chat-models {
+  --model-row: color-mix(in srgb, var(--fg) 9%, transparent);
   position: fixed;
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 32%;
-  grid-template-rows: minmax(0, 1fr) auto;
+  display: flex;
+  flex-direction: column;
   width: min(554px, 100vw - 16px);
-  height: min(325px, 100vh - 16px);
+  max-height: calc(100vh - 16px);
   padding: 0;
   overflow: hidden;
 }
-.chat-models .chat-providers {
+.chat-model-main {
+  display: flex;
+  height: 346px;
+  min-height: 0;
+}
+.chat-model-rail {
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 4px;
+  width: 44px;
   padding: 4px;
-  background: color-mix(in srgb, currentColor 3%, transparent);
+  background: color-mix(in srgb, var(--fg) 3%, transparent);
 }
-.chat-providers button {
-  width: 100%;
+.chat-models .chat-model-rail button {
+  flex: none;
   height: 36px;
-  margin-bottom: 4px;
+  padding: 0;
+  border-radius: 6px;
 }
-.chat-providers button[aria-pressed="true"] {
-  background: var(--active);
+.chat-models .chat-model-rail button:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  outline: none;
 }
-.chat-providers img.provider {
+.chat-models .chat-model-rail button[aria-disabled] {
+  background: none;
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.chat-models .chat-model-rail :is(img.provider, svg.lucide) {
   width: 20px;
   height: 20px;
 }
-.chat-models .catalog,
-.chat-models .chat-traits {
-  border-left: 1px solid var(--edge);
-  min-width: 0;
+.chat-model-rail hr {
+  width: 100%;
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--edge);
+}
+.chat-model-indicator {
+  position: absolute;
+  right: 4px;
+  z-index: 1;
+  width: 3px;
+  height: 20px;
+  border-radius: 3px;
+  background: var(--button);
+  pointer-events: none;
+  transition: top 0.2s ease-out;
+}
+.chat-model-list,
+.chat-model-effort {
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
 }
-.chat-models label,
-.chat-traits > div {
+.chat-model-list {
+  flex: 1;
+}
+.chat-model-rail + .chat-model-list,
+.chat-model-effort {
+  border-left: 1px solid var(--edge);
+}
+.chat-model-effort {
+  flex: none;
+  width: 192px;
+}
+.chat-model-search,
+.chat-model-effort-head {
+  flex: none;
+  padding: 10px 12px 0;
+}
+.chat-model-search {
+  cursor: text;
+}
+/* One box for both, so a single rule runs across the top of the popup. */
+.chat-model-search > div,
+.chat-model-effort-head > div {
+  position: relative;
+  top: -1px;
+  height: 33px;
+  border-bottom: 1px solid var(--edge);
+}
+.chat-model-search > div {
+  transition: border-color 0.12s;
+}
+.chat-model-search > div:focus-within {
+  border-color: var(--blue);
+}
+.chat-models .chat-model-search svg.lucide {
+  position: absolute;
+  top: 5px;
+  left: 0;
+  color: var(--muted);
+  opacity: 0.55;
+  pointer-events: none;
+}
+.chat-models .chat-model-search input {
+  height: 26px;
+  padding: 0 0 0 20px;
+  line-height: 26px;
+}
+.chat-model-rows,
+.chat-model-levels {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.chat-model-rows {
+  padding: 6px 2px 6px 8px;
+  scrollbar-gutter: stable;
+}
+.chat-model-rows:empty {
+  display: none;
+}
+.chat-model-rows > div {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.chat-model-rows > .highlight {
+  background: var(--model-row);
+}
+.chat-model-rows img.provider {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.chat-model-name {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.chat-models :is(.chat-model-name, .chat-model-levels, .chat-model-footer) svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.chat-model-name svg {
+  color: var(--muted);
+}
+.chat-models .chat-model-star {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  color: var(--muted);
+}
+.chat-models .chat-model-star svg.lucide {
+  width: 12px;
+  height: 12px;
+}
+.chat-model-star:not(.on) svg {
+  opacity: 0;
+}
+.chat-model-rows > :is(:hover, .highlight) .chat-model-star svg,
+.chat-model-star:focus-visible svg {
+  opacity: 1;
+}
+.chat-model-star svg[fill="currentColor"] {
+  color: #f59e0b;
+}
+.chat-model-older {
+  color: var(--muted);
+}
+.chat-model-older.highlight {
+  color: var(--fg);
+}
+.chat-model-empty {
+  margin: 0;
+  padding: 8px;
+  color: var(--muted);
+  text-align: center;
+}
+.chat-model-effort-head > div {
   display: flex;
   align-items: center;
-  min-height: 43px;
   gap: 8px;
-  margin-inline: 12px;
-  border-bottom: 1px solid var(--edge);
+  padding-bottom: 6px;
   color: var(--muted);
 }
-.catalog .scroll {
-  padding: 9px 8px 6px;
-}
-.chat-models .catalog button {
-  width: 100%;
-  text-align: left;
-  height: 34px;
-  gap: 8px;
-  padding: 6px 8px;
-}
-.chat-models button.highlight {
-  background: var(--hover);
-}
-.chat-models .chat-traits small {
-  margin: 12px;
-}
-.chat-models .chat-traits .wc-select {
-  margin-inline: 10px;
-}
-.chat-models .model-footer {
-  grid-column: 1/-1;
-  border-top: 1px solid var(--edge);
-  padding: 4px 8px 4px 12px;
+.chat-model-effort-head small {
+  margin-left: auto;
   font-size: 12px;
+}
+/* The top padding puts the first level on the same line as the first model. */
+.chat-model-levels {
+  padding: 10px 8px 6px;
+}
+.chat-models .chat-model-levels button {
+  flex: none;
+  justify-content: flex-start;
+  gap: 8px;
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 4px;
+  text-align: left;
+}
+.chat-models .chat-model-levels button:is(:hover, :focus-visible) {
+  background: var(--model-row);
+  outline: none;
+}
+.chat-model-levels p {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  margin: 0;
+  padding: 0 8px;
   color: var(--muted);
+}
+.chat-model-footer {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--edge);
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+}
+.chat-models .chat-model-footer > button {
+  height: 28px;
+  min-height: 0;
+  margin-left: auto;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.chat-models .chat-model-footer > button:is(:hover, [aria-expanded="true"]) {
+  background: var(--model-row);
+  color: var(--fg);
+}
+.chat-models .chat-model-footer > button svg.lucide:last-child {
+  width: 12px;
+  height: 12px;
+}
+/* The menu opens up from its trigger, right edges aligned. */
+.agent-chat .chat-model-footer .chat-permissions {
+  right: 12px;
+  bottom: calc(100% - 4px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-model-indicator {
+    transition: none;
+  }
 }
 @container (max-width:390px) {
   .agent-chat .chat-local,

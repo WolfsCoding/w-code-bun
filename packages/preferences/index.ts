@@ -79,7 +79,9 @@ export type Preferences = {
   defaultAccess: Thread["access"];
   codexModel: string;
   claudeModel: string;
-  effort: "" | NonNullable<Thread["effort"]>;
+  effort: "" | "low" | "medium" | "high";
+  /** Models starred in the model picker, as `provider:model`. */
+  favoriteModels: string[];
   reuseModel: boolean;
   reuseTabs: boolean;
   snoozePresets: SnoozePreset[];
@@ -161,6 +163,7 @@ export const defaults: Preferences = {
   codexModel: "",
   claudeModel: "",
   effort: "",
+  favoriteModels: [],
   reuseModel: true,
   reuseTabs: true,
   snoozePresets: [

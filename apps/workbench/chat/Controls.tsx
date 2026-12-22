@@ -1,152 +1,40 @@
-import { call } from "../api";
-import type { Model } from "../../../packages/agents/catalog";
-import { useState, useRef, useLayoutEffect, useEffect, useId } from "react";
-import { Check, Search, X, ArrowUp, ArrowDown, Pencil, Play, SendHorizontal } from "lucide-react";
+import { useState, useRef, useEffect, useId } from "react";
+import { Check, X, ArrowUp, ArrowDown, Pencil, Play, SendHorizontal } from "lucide-react";
 import { editQueued, moveQueued, queueNotice, removeQueued, steerBlock } from "./queue";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
-import type { Info, Thread, Provider } from "../../../packages/protocol";
+import type { Thread, Provider } from "../../../packages/protocol";
+import { names } from "./models";
 import { permissionOptions } from "./permissions";
-import { Select } from "../ui/Select";
 
-export const names = { claude: "Claude Code", codex: "Codex" };
-const models: Record<Provider, Record<string, string>> = {
-  codex: { "gpt-6.3-astra": "GPT-6.3 Astra", "gpt-6.2-sol": "GPT-6.2 Sol" },
-  claude: {
-    "claude-opus-5-5": "Opus 5.5",
-    "claude-fable-5-2": "Fable 5.2",
-    "claude-sonnet-5-5": "Sonnet 5.5",
-  },
-};
-export function display(t: Thread) {
-  return Object.hasOwn(models[t.provider], t.model)
-    ? models[t.provider][t.model]
-    : t.model || names[t.provider];
-}
 export function Logo({ id }: { id: Provider }) {
   return <img className="provider" alt={names[id]} src={"/" + id + ".svg"} />;
 }
-type Control = { t: Thread; patch: (p: Partial<Thread>) => void; close: () => void };
 
-export function ModelPicker({ t, patch, close, info }: Control & { info: Info }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const [provider, select] = useState(t.provider);
-  const [q, query] = useState("");
-  const [index, focus] = useState(0);
-  const [catalog, update] = useState<Partial<Record<Provider, Model[]>>>({});
-  useEffect(() => {
-    if (info.providers[provider])
-      void call("models", provider)
-        .then((list) => update((prev) => ({ ...prev, [provider]: list })))
-        .catch(() => {});
-  }, [provider]);
-  const live = catalog[provider];
-  const choices = [
-    ["", "CLI default"],
-    ...(live?.length ? live.map((m) => [m.id, m.name]) : Object.entries(models[provider])),
-  ].filter(([id, name]) => (id + " " + name).toLowerCase().includes(q.trim().toLowerCase()));
-  if (q.trim() && /^[\w][\w.:@/\[\]-]*$/.test(q.trim()) && !choices.some(([id]) => id === q.trim()))
-    choices.push([q.trim(), "Use " + q.trim()]);
-  function pick(model: string) {
-    patch({ provider, model, ...(t.provider !== provider ? { sessionId: undefined } : {}) });
-    close();
-  }
-  useLayoutEffect(() => {
-    function position() {
-      const node = ref.current!;
-      const anchor = node.parentElement!.getBoundingClientRect();
-      node.style.left = Math.max(8, Math.min(innerWidth - 8, anchor.right) - node.offsetWidth) + "px";
-      node.style.top =
-        Math.max(
-          8,
-          Math.min(innerHeight - node.offsetHeight - 8, anchor.bottom - node.offsetHeight - 46),
-        ) + "px";
-    }
-    position();
-    window.addEventListener("resize", position);
-    return () => window.removeEventListener("resize", position);
-  }, []);
+/** T3 Code's EffortGlyph: rising bars on whole pixels, filled up to the current level. */
+export function EffortGlyph({ count, filled, label }: { count: number; filled: number; label: string }) {
+  const height = 12;
+  const width = 4 * count - 2;
+  const step = Math.max(1, Math.round(height / 2 / Math.max(count - 1, 1)));
   return (
-    <div ref={ref} className="chat-models popup" role="dialog" aria-label="Models">
-      <div className="chat-providers">
-        {(["codex", "claude"] as const).map((p) => (
-          <button
-            key={p}
-            data-tip
-            aria-label={names[p]}
-            aria-pressed={p === provider}
-            onClick={() => {
-              select(p);
-              query("");
-              focus(0);
-            }}
-          >
-            <Logo id={p} />
-          </button>
-        ))}
-      </div>
-      <div className="catalog">
-        <label className="row">
-          <Search />
-          <input
-            autoFocus
-            aria-label="Search models"
-            placeholder="Search models…"
-            value={q}
-            onChange={(e) => {
-              query(e.target.value);
-              focus(0);
-            }}
-            onKeyDown={(e) => {
-              if (["ArrowDown", "ArrowUp"].includes(e.key)) {
-                e.preventDefault();
-                focus((index + (e.key === "ArrowUp" ? -1 : 1) + choices.length) % (choices.length || 1));
-              }
-              if (e.key === "Enter" && choices[index]) pick(choices[index][0]);
-            }}
+    <svg className="chat-bars" role="img" aria-label={label} width={width} height={height}>
+      {Array.from({ length: count }, (_, i) => {
+        const bar = height - (count - 1 - i) * step;
+        return (
+          <rect
+            key={i}
+            x={i * 4}
+            y={height - bar}
+            width={2}
+            height={bar}
+            fill="currentColor"
+            opacity={i < filled ? 1 : 0.4}
           />
-        </label>
-        <div className="scroll">
-          {choices.map(([id, name], i) => (
-            <button
-              className={index === i ? "highlight" : ""}
-              key={id}
-              onMouseMove={() => focus(i)}
-              onClick={() => pick(id)}
-            >
-              <Logo id={provider} />
-              <span className="clip fill">{name}</span>
-              {t.provider === provider && t.model === id && <Check />}
-            </button>
-          ))}
-          {!choices.length && <p>No matching models</p>}
-        </div>
-      </div>
-      <div className="chat-traits">
-        <div className="clip">{names[provider]}</div>
-        <small>Effort</small>
-        <Select
-          label="Reasoning effort"
-          value={t.effort ?? ""}
-          onChange={(effort) => patch({ effort: effort || undefined })}
-          options={[
-            ["", "Default"],
-            ["low", "Low"],
-            ["medium", "Medium"],
-            ["high", "High"],
-          ]}
-        />
-        {!info.providers[provider] && <p>CLI not installed</p>}
-      </div>
-      <div className="row model-footer">
-        Type a custom model ID to use it.
-        <span className="fill" />
-        <button data-tip aria-label="Close models" onClick={close}>
-          <X />
-        </button>
-      </div>
-    </div>
+        );
+      })}
+    </svg>
   );
 }
+type Control = { t: Thread; patch: (p: Partial<Thread>) => void; close: () => void };
 
 // The popup of T3 Code's ComposerPermissionsSection: one row of modes, the shown mode named below.
 export function Permissions({ t, patch, close }: Control) {

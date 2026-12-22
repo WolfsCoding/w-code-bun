@@ -1351,6 +1351,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 key={s.thread.id}
                 {...{ info, thread: s.thread, status, patch }}
                 titling={titles.writing[s.thread.id]}
+                setFavoriteModels={(favoriteModels) => settings.write("device", { favoriteModels })}
                 open={s.open}
                 requests={requests[s.thread.id] ?? []}
                 respond={(id, answer) => respond(s.thread.id, id, answer)}

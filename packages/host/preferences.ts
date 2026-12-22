@@ -64,6 +64,17 @@ function valid(key: keyof Preferences, value: unknown) {
         value.length <= 3 &&
         value.every((id) => ["pullRequests", "issues", "usage"].includes(id))
       );
+    case "favoriteModels":
+      return (
+        Array.isArray(value) &&
+        value.length <= 200 &&
+        value.every(
+          (key) =>
+            typeof key === "string" &&
+            /^(codex|claude):/.test(key) &&
+            modelPattern.test(key.slice(key.indexOf(":") + 1)),
+        )
+      );
     case "lightTheme":
     case "darkTheme":
       return isThemeId(value);

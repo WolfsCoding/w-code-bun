@@ -10,6 +10,7 @@ import {
 import { claudeMessage, prepareInput } from "./media";
 import { prepareServers, redactAsk, redactEvents, type ServersForTurn } from "./mcp";
 import type { Access, RunAccess } from "./access";
+import { EFFORT } from "./catalog";
 import { addUsage, claudeUsage, codexUsage, type TokenUsage } from "./usage";
 export type { AgentRequest, AgentReply, ToolStep, Access, RunAccess, TokenUsage };
 export type Provider = "codex" | "claude";
@@ -24,7 +25,7 @@ export type RunInput = {
   cwd: string;
   prompt: string;
   model?: string;
-  effort?: "low" | "medium" | "high";
+  effort?: string;
   sessionId?: string;
   /** Claude only. Resume the session as it was after this assistant message. */
   resumeSessionAt?: string;
@@ -67,7 +68,7 @@ export function buildArgs(input: RunInput, platform = process.platform): string[
   for (const value of [input.model, input.sessionId, input.resumeSessionAt]) {
     if (value !== undefined && !SAFE_TOKEN.test(value)) throw new Error(`Unsafe argument: ${value}`);
   }
-  if (input.effort && !["low", "medium", "high"].includes(input.effort)) throw Error("Invalid effort");
+  if (input.effort && !EFFORT.test(input.effort)) throw Error("Invalid effort");
   const model = input.model ? ["--model", input.model] : [];
   if (input.provider === "codex") {
     const access = CODEX_ACCESS[input.access];

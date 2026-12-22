@@ -64,7 +64,8 @@ export type Thread = {
   title: string;
   provider: Provider;
   model: string;
-  effort?: "low" | "medium" | "high";
+  /** One of the reasoning levels the model's CLI reports. */
+  effort?: string;
   access: Access;
   sessionId?: string;
   /** Set by a rewind. The next Claude request resumes the session after this assistant message. */

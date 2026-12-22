@@ -43,7 +43,18 @@ import {
   rewound,
 } from "./rewind";
 import { Timeline } from "./Timeline";
-import { display, Logo, ModelPicker, names, Permissions, Queue, Request } from "./Controls";
+import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
+import { ModelPicker } from "./ModelPicker";
+import {
+  effortGlyph,
+  effortLabel,
+  effortsOf,
+  modelName,
+  names,
+  threadEffort,
+  threadModel,
+} from "./models";
+import { loadModels, useLiveModels } from "./useModels";
 import { permissionModes } from "./permissions";
 import { enterIntent, followUpAction, otherShortcut, sendLabel, steerBlock } from "./queue";
 import {
@@ -64,6 +75,8 @@ type ChatProps = {
   /** Whether a model is writing the thread's title. */
   titling?: boolean;
   patch: (change: Partial<Thread>) => void;
+  /** Saves the models starred in the model picker. */
+  setFavoriteModels: (keys: string[]) => void;
   send: (how?: SendMode) => void;
   /** Starts a queued follow-up now: the first one, or the one with this id. */
   sendQueued: (item?: string) => void;
@@ -259,6 +272,15 @@ export function Chat(props: ChatProps) {
   const valid = !!t.draft.trim() && info.providers[t.provider] && !reading;
   const attachments = t.attachments ?? [];
   const permission = permissionModes[t.access];
+  const live = useLiveModels();
+  const installed = info.providers[t.provider];
+  useEffect(() => {
+    if (installed) loadModels(t.provider);
+  }, [t.provider, installed]);
+  const model = threadModel(t, live).model;
+  const effort = threadEffort(model, t.effort);
+  const effortBars =
+    effort && preferences.effortDisplay === "bars" ? effortGlyph(effortsOf(model), effort) : null;
   function close() {
     pick(undefined);
     suggest("");
@@ -600,21 +622,12 @@ export function Chat(props: ChatProps) {
                 onClick={() => pick("model")}
               >
                 <Logo id={t.provider} />
-                <span className="clip">{display(t)}</span>
-                {t.effort &&
-                  (preferences.effortDisplay === "bars" ? (
-                    <span
-                      className="chat-bars"
-                      role="img"
-                      aria-label={t.effort + " effort"}
-                      data-level={t.effort}
-                    >
-                      <i />
-                      <i />
-                      <i />
-                    </span>
+                <span className="clip">{modelName(t, live)}</span>
+                {effort &&
+                  (effortBars ? (
+                    <EffortGlyph {...effortBars} label={effortLabel(effort) + " effort"} />
                   ) : (
-                    <span className="chat-effort">{t.effort}</span>
+                    <span className="chat-effort">{effortLabel(effort)}</span>
                   ))}
               </button>
               {!busy && (
@@ -651,7 +664,14 @@ export function Chat(props: ChatProps) {
               <>
                 <div className="scrim" onClick={close} />
                 {picker === "model" ? (
-                  <ModelPicker t={t} patch={patch} close={close} info={info} />
+                  <ModelPicker
+                    t={t}
+                    patch={patch}
+                    close={close}
+                    info={info}
+                    favorites={preferences.favoriteModels}
+                    setFavorites={props.setFavoriteModels}
+                  />
                 ) : picker === "permissions" ? (
                   <Permissions t={t} patch={patch} close={close} />
                 ) : (

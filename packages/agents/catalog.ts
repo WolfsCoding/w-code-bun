@@ -2,22 +2,65 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import type { Provider } from "./index";
 
-export type Model = { id: string; name: string };
+export type EffortLevel = { id: string; description?: string };
+export type Model = {
+  id: string;
+  name: string;
+  /** The reasoning levels the CLI reports for the model, lowest first. */
+  efforts?: EffortLevel[];
+  /** The level the CLI runs the model at when none is passed. */
+  effort?: string;
+  /** An older model, listed after the current ones. */
+  legacy?: boolean;
+};
+
+export const EFFORT = /^[a-z]{1,16}$/;
+
+function effortLevels(levels: unknown): EffortLevel[] | undefined {
+  if (!Array.isArray(levels)) return;
+  return levels.flatMap((level): EffortLevel[] => {
+    const id = typeof level === "string" ? level : level?.effort;
+    if (typeof id !== "string" || !EFFORT.test(id)) return [];
+    const description = level?.description;
+    return [typeof description === "string" && description.length < 200 ? { id, description } : { id }];
+  });
+}
 
 export function catalogEntries(provider: Provider, entries: unknown): Model[] {
   if (!Array.isArray(entries)) return [];
   const found = new Map<string, Model>();
   for (const entry of entries) {
     if (!entry || (provider === "codex" && entry.visibility !== "list")) continue;
-    const id = provider === "codex" ? entry.slug : entry.value;
-    const name = provider === "codex" ? entry.display_name : entry.displayName;
+    // Claude lists its default model first under the alias "default", then again by name.
+    const alias = provider === "claude" && entry.value === "default";
+    const id = provider === "codex" ? entry.slug : (entry.resolvedModel ?? entry.value);
+    const name =
+      provider === "codex"
+        ? entry.display_name
+        : alias
+          ? typeof entry.description === "string" && entry.description.split(" · ")[0]
+          : entry.displayName;
     if (
-      typeof id === "string" &&
-      /^[\w][\w.:@/\[\]-]{0,127}$/.test(id) &&
-      typeof name === "string" &&
-      name.length < 160
+      typeof id !== "string" ||
+      !/^[\w][\w.:@/\[\]-]{0,127}$/.test(id) ||
+      typeof name !== "string" ||
+      !name ||
+      name.length >= 160 ||
+      (alias && (!entry.resolvedModel || found.has(id)))
     )
-      found.set(id, { id, name });
+      continue;
+    const efforts = effortLevels(
+      provider === "codex" ? entry.supported_reasoning_levels : entry.supportedEffortLevels,
+    );
+    const effort = provider === "codex" && entry.default_reasoning_level;
+    // Setting a known ID again keeps its place, so the default model stays first.
+    found.set(id, {
+      id,
+      name,
+      ...(efforts && { efforts }),
+      ...(typeof effort === "string" && EFFORT.test(effort) && { effort }),
+      ...(entry.overflow === true && { legacy: true }),
+    });
   }
   return [...found.values()];
 }
