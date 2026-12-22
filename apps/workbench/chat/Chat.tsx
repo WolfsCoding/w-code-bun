@@ -53,6 +53,7 @@ import {
   useSuggestions,
 } from "./composer";
 import { usePreferences } from "../settings/context";
+import type { SendMode } from "./useChatRuns";
 import "./chat.css";
 
 type ChatProps = {
@@ -60,7 +61,9 @@ type ChatProps = {
   thread: Thread;
   status: Record<string, string>;
   patch: (change: Partial<Thread>) => void;
-  send: (compare?: boolean, queued?: boolean) => void;
+  send: (how?: SendMode) => void;
+  /** Starts a queued follow-up now: the first one, or the one with this id. */
+  sendQueued: (item?: string) => void;
   cancel: () => void;
   fork: (through?: number) => void;
   menu: (event?: React.MouseEvent<HTMLButtonElement>) => void;
@@ -258,11 +261,17 @@ export function Chat(props: ChatProps) {
     suggest("");
     input.current?.focus();
   }
-  function submit(resume = false) {
-    if (pending || (resume ? busy || !t.queue?.length : !valid)) return;
+  function submit() {
+    if (pending || !valid) return;
     close();
     warn("");
-    send(false, resume);
+    send();
+  }
+  function startQueued(item?: string) {
+    if (pending || busy) return;
+    close();
+    warn("");
+    props.sendQueued(item);
   }
   function add(files: Attachment[]) {
     const attachments = checkAttachments([...(latest.current.thread.attachments ?? []), ...files]);
@@ -434,7 +443,7 @@ export function Chat(props: ChatProps) {
             patch={patch}
             busy={!!busy}
             disabled={!info.providers[t.provider]}
-            resume={() => submit(true)}
+            sendNow={startQueued}
           />
           {request && <Request key={request.id} request={request} respond={respond} />}
           <div
@@ -604,7 +613,7 @@ export function Chat(props: ChatProps) {
                   data-tip
                   aria-label="Ask both agents in parallel (read-only)"
                   disabled={!valid || queued || !info.providers.claude || !info.providers.codex}
-                  onClick={() => send(true)}
+                  onClick={() => send("compare")}
                 >
                   <GitCompareArrows />
                 </button>

@@ -773,6 +773,13 @@
   padding: 6px;
   margin-block: 4px;
 }
+.chat-queue .chat-queue-note {
+  margin-inline: 8px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .agent-chat .chat-queue svg.lucide {
   width: 13px;
   height: 13px;

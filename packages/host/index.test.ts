@@ -175,6 +175,24 @@ test("runs separate threads, blocks duplicate turns and cancels one stream", asy
   expect(await (await api("cancel", ["a"])).json()).toBeTrue();
   expect(await a.text()).toContain("Stopped");
 });
+test("queued follow-ups return with their thread after a restart and start no turn", async () => {
+  const info: Info = await (await api("init")).json();
+  const [first] = info.state.threads;
+  first.queue = [
+    { id: "q1", text: "Run the tests" },
+    { id: "q2", text: "Then plan the release", plan: true },
+  ];
+  first.queueHeld = true;
+  expect(await (await api("persist", [info.state, [info.projects[0].id]])).json()).toBeTrue();
+  await host.close();
+  host = startHost({ ...project, assets });
+  const again: Info = await (await api("init")).json();
+  expect(again.state.threads.filter((thread) => thread.queue?.length)).toEqual([
+    expect.objectContaining({ id: first.id, queue: first.queue, queueHeld: true }),
+  ]);
+  expect(again.activeTurns).toEqual([]);
+  expect(await (await api("turns", [root, first.id])).json()).toEqual([]);
+});
 test("provider JSONL, live text, follow and reopened journals agree on the final answer", async () => {
   await host.close();
   const fake = resolve(import.meta.dir, "../agents/fixtures/fake-cli.ts");

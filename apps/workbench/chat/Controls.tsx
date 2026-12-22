@@ -1,7 +1,8 @@
 import { call } from "../api";
 import type { Model } from "../../../packages/agents/catalog";
 import { useState, useRef, useLayoutEffect, useEffect, useId } from "react";
-import { Check, Search, X, ArrowUp, ArrowDown, Pencil, Play } from "lucide-react";
+import { Check, Search, X, ArrowUp, ArrowDown, Pencil, Play, SendHorizontal } from "lucide-react";
+import { editQueued, moveQueued, queueNotice, removeQueued } from "./queue";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
 import type { Info, Thread, Provider } from "../../../packages/protocol";
 import { permissionOptions } from "./permissions";
@@ -322,29 +323,32 @@ export function Queue({
   t,
   patch,
   busy,
-  resume,
+  sendNow,
   disabled,
-}: Omit<Control, "close"> & { busy: boolean; resume: () => void; disabled: boolean }) {
+}: Omit<Control, "close"> & {
+  busy: boolean;
+  /** Sends one follow-up, or the first, without waiting for a turn to complete. */
+  sendNow: (item?: string) => void;
+  disabled: boolean;
+}) {
   const queue = t.queue ?? [];
   const [editing, edit] = useState("");
   const [text, change] = useState("");
-  function move(i: number, by: number) {
-    const next = queue.slice();
-    next.splice(i + by, 0, ...next.splice(i, 1));
-    patch({ queue: next });
-  }
   if (!queue.length) return null;
   return (
     <div className="chat-queue scroll">
       <div className="row">
-        <strong className="fill">{queue.length} queued</strong>
+        <strong>{queue.length} queued</strong>
+        <span className="fill chat-queue-note">
+          {!busy ? queueNotice(t.messages) : t.queueHeld ? "Paused" : "Starts when this turn completes"}
+        </span>
         {busy && (
           <button onClick={() => patch({ queueHeld: !t.queueHeld })} disabled={!!editing}>
             {t.queueHeld ? "Resume" : "Pause"}
           </button>
         )}
         {!busy && (
-          <button disabled={disabled || !!editing} onClick={resume}>
+          <button disabled={disabled || !!editing} onClick={() => sendNow()}>
             <Play />
             Resume
           </button>
@@ -360,7 +364,7 @@ export function Queue({
                 aria-label="Save follow-up"
                 disabled={!text.trim()}
                 onClick={() => {
-                  patch({ queue: queue.map((q) => (q.id === item.id ? { ...q, text } : q)) });
+                  patch(editQueued(t, item.id, text));
                   edit("");
                 }}
               >
@@ -376,13 +380,23 @@ export function Queue({
                 {item.text}
               </span>
               {i > 0 && (
-                <button data-tip aria-label="Move up" onClick={() => move(i, -1)}>
+                <button data-tip aria-label="Move up" onClick={() => patch(moveQueued(t, item.id, -1))}>
                   <ArrowUp />
                 </button>
               )}
               {i < queue.length - 1 && (
-                <button data-tip aria-label="Move down" onClick={() => move(i, 1)}>
+                <button data-tip aria-label="Move down" onClick={() => patch(moveQueued(t, item.id, 1))}>
                   <ArrowDown />
+                </button>
+              )}
+              {!busy && (
+                <button
+                  data-tip
+                  aria-label="Send now"
+                  disabled={disabled}
+                  onClick={() => sendNow(item.id)}
+                >
+                  <SendHorizontal />
                 </button>
               )}
               <button
@@ -399,12 +413,7 @@ export function Queue({
               <button
                 data-tip
                 aria-label="Remove follow-up"
-                onClick={() =>
-                  patch({
-                    queue: queue.filter((q) => q.id !== item.id),
-                    queueHeld: queue.length > 1 && t.queueHeld,
-                  })
-                }
+                onClick={() => patch(removeQueued(t, item.id))}
               >
                 <X />
               </button>

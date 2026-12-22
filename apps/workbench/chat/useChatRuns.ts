@@ -12,8 +12,11 @@ import { appendReplyText } from "../../../packages/protocol/transcript";
 import { call, run } from "../api";
 import { promptFor, titleSeed, createThread } from "../state";
 import { completedText } from "./work";
+import { enqueue, nextQueued } from "./queue";
 
 type Patch = (changes: Partial<Thread> | ((t: Thread) => Partial<Thread>), id?: string) => void;
+/** What the composer asks for. A plain send while a turn runs joins the queue. */
+export type SendMode = "send" | "compare";
 
 export function composePrompt(thread: Thread, draft: FollowUp) {
   const files = (draft.attachments ?? [])
@@ -43,7 +46,7 @@ export function useChatRuns(
   const [status, activity] = useState<Record<string, string>>({});
   const [requests, updateRequests] = useState<Record<string, AgentRequest[]>>({});
   const active = useRef(new Set<string>());
-  // Promotion is intentionally in memory. Persisted queues require explicit resume on reload.
+  // Threads whose turn completed while this window watched. A queue saved without one waits.
   const advance = useRef(new Set<string>());
   // Subscribes to turns the host is still running. No prompt is sent again.
   function follow(turns: ActiveTurn[], threads: Thread[]) {
@@ -194,7 +197,7 @@ export function useChatRuns(
       );
       timing = terminal;
       if (terminal.type === "error") failure = terminal.value || "Agent stopped";
-      else if (!resume) advance.current.add(id);
+      else advance.current.add(id);
     } catch (e) {
       failure = e instanceof Error ? e.message : String(e);
     } finally {
@@ -252,26 +255,26 @@ export function useChatRuns(
   useEffect(() => {
     for (const t of state.threads) {
       if (status[t.id] || !advance.current.delete(t.id)) continue;
-      if (!t.queueHeld && t.queue?.length) void launch(t, t.queue[0], true);
+      const next = nextQueued(t);
+      if (next) void launch(t, next, true);
     }
   }, [state.threads, status]);
 
-  function send(t: Thread, compare = false, queued = false) {
-    const current: FollowUp = {
+  function send(t: Thread, how: SendMode = "send") {
+    const compare = how === "compare";
+    const draft: FollowUp = {
       id: crypto.randomUUID(),
       text: t.draft,
       attachments: t.attachments,
       plan: t.plan,
     };
-    const draft = queued ? t.queue?.[0] : current;
-    if (!draft?.text.trim() || t.settled) return;
-    if (active.current.has(t.id) || (!queued && t.queue?.length)) {
-      if (!compare && !queued)
-        patch((prev) => ({ queue: [...(prev.queue ?? []), draft], draft: "", attachments: [] }), t.id);
+    if (!draft.text.trim() || t.settled) return;
+    if (active.current.has(t.id) || t.queue?.length) {
+      if (!compare) patch((prev) => ({ ...enqueue(prev, draft), draft: "", attachments: [] }), t.id);
       return;
     }
     if (!compare) {
-      void launch(t, draft, queued);
+      void launch(t, draft);
       return;
     }
     const other = createThread(t.provider === "codex" ? "claude" : "codex", t, t);
@@ -282,6 +285,11 @@ export function useChatRuns(
     void launch(t, draft, false, undefined, true);
     void launch(other, draft, false, undefined, true);
   }
+  /** Starts a queued follow-up without waiting for a turn to complete: the first one, or `item`. */
+  function sendQueued(t: Thread, item?: string) {
+    const draft = item ? t.queue?.find((queued) => queued.id === item) : t.queue?.[0];
+    if (draft?.text.trim() && !t.settled && !active.current.has(t.id)) void launch(t, draft, true);
+  }
   async function respond(id: string, requestId: string, answer: AgentReply) {
     try {
       if (!(await call("respond", id, requestId, answer)))
@@ -290,5 +298,5 @@ export function useChatRuns(
       report(error);
     }
   }
-  return { status, requests, send, respond, follow };
+  return { status, requests, send, sendQueued, respond, follow };
 }
