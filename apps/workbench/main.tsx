@@ -59,7 +59,7 @@ import {
 
 import { ActivityRail, Titlebar } from "./navigation";
 import { navigationMenus, useThreadHistory, type NavigationTools } from "./navigation/commands";
-import { UsagePage } from "./usage/UsagePage";
+import { UsageDialog } from "./usage/UsageDialog";
 import { useLimits } from "./usage/limits";
 import { ring } from "./usage/model";
 import { fileDialog } from "./navigation/fileDialog";
@@ -807,8 +807,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   }
   const s = workspace ? session(selected, workspace) : undefined;
   const hasWorktrees = !!s && info.worktrees && !!s.repo.branch;
-  const pullsOpen = !!s && !usageOpen && panel === "Pull Requests";
-  const issuesOpen = !!s && !usageOpen && panel === "Issues";
+  const pullsOpen = !!s && panel === "Pull Requests";
+  const issuesOpen = !!s && panel === "Issues";
   const statusPath = s && (s.review ? s.review.path : s.file && s.active);
   const metadata = s
     ? s.review
@@ -1196,10 +1196,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       />
     );
   }
-  const fullChat = !!s && right && !usageOpen && panel === "Threads" && !s.thread.tabs.length;
+  const fullChat = !!s && right && panel === "Threads" && !s.thread.tabs.length;
   // The side pane holds the conversation and the panels. It stays mounted while hidden, so
   // every thread finds its search, files and changes as it left them.
-  const sideShown = right && !usageOpen && !pullsOpen && !issuesOpen && (!!s || !needsThread(panel));
+  const sideShown = right && !pullsOpen && !issuesOpen && (!!s || !needsThread(panel));
   const mounted = Object.entries(visited).flatMap(([id, names]) => {
     const thread = state.threads.find((x) => x.id === id);
     const ws = thread && workspaceOf(thread, projects);
@@ -1228,17 +1228,6 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             />
           </div>
           {left && divider(0)}
-          {usageOpen && (
-            <UsagePage
-              threads={state.threads}
-              running={Object.values(status).filter(Boolean).length}
-              close={() => showUsage(false)}
-              projects={everyProject}
-              limits={limits.limits}
-              readLimits={limits.read}
-              {...{ select, report }}
-            />
-          )}
           {s ? (
             <>
               {issuesOpen && (
@@ -1259,7 +1248,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               )}
               {!fullChat && (
                 <EditorGroups
-                  covered={usageOpen || pullsOpen || issuesOpen}
+                  covered={pullsOpen || issuesOpen}
                   onGoToLine={(prompt) => show({ title: "Go to line", items: [], ...prompt })}
                   onFindOptionChange={(key, enabled) =>
                     set((old) => ({ ...old, findOptions: { ...old.findOptions, [key]: enabled } }))
@@ -1315,7 +1304,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 </EditorGroups>
               )}
             </>
-          ) : usageOpen ? null : (
+          ) : (
             <section className="pane editor-pane fill" aria-label="No thread selected">
               <div className="welcome fill">
                 <img src="/mark.svg" alt="W Code" />
@@ -1415,7 +1404,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             tools={tools}
             thread={!!s}
             usage={
-              preferences.hiddenNavigationEntries.includes("usage") ? undefined : ring(limits.limits?.list)
+              preferences.hiddenNavigationEntries.includes("usage")
+                ? undefined
+                : ring(limits.limits?.list)
             }
             toggle={(name) => (panel === name && right ? rightPane(false) : view(name))}
           />
@@ -1505,6 +1496,17 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             key={dialog.title}
             dialog={dialog}
             close={() => show((current) => (current === dialog ? null : current))}
+          />
+        )}
+        {usageOpen && (
+          <UsageDialog
+            threads={state.threads}
+            running={Object.values(status).filter(Boolean).length}
+            close={() => showUsage(false)}
+            projects={everyProject}
+            limits={limits.limits}
+            readLimits={limits.read}
+            {...{ select, report }}
           />
         )}
         {settings.open && (

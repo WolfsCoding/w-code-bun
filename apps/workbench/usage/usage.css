@@ -1,4 +1,13 @@
+/* The frame is the Settings dialog's, in settings.css. The text keeps the workbench's size. */
+dialog.usage-dialog {
+  font: inherit;
+  letter-spacing: inherit;
+}
 .usage-page {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
   container: usage / inline-size;
   --us-rule: color-mix(in srgb, var(--fg) 12%, transparent);
 }
@@ -9,11 +18,19 @@
   --us-color: var(--blue);
 }
 .us-header {
+  position: relative;
+  flex: none;
   flex-wrap: wrap;
-  min-height: 39px;
-  padding: 4px 10px;
+  min-height: 48px;
+  padding: 8px 44px 8px 20px;
   gap: 6px 8px;
-  border-bottom: 1px solid var(--edge);
+  border-bottom: 1px solid var(--line);
+}
+/* Stays in the corner when a narrow window wraps the filters. */
+.us-close {
+  position: absolute;
+  top: 10px;
+  right: 8px;
 }
 .us-header h2 {
   margin: 0 6px 0 0;

@@ -1,6 +1,6 @@
-// Run after build:web. The sidebar's Usage button opens one page for every project and thread:
-// totals, the chart, the breakdowns and the provider limits. Screenshots go to the folder given,
-// or artifacts/usage.
+// Run after build:web. The ring on the thread rail shows the tightest limit and opens one Usage
+// dialog for every project and thread: totals, the chart, the breakdowns and the provider limits.
+// Screenshots go to the folder given, or artifacts/usage.
 import { chromium } from "playwright";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -78,6 +78,9 @@ db.run("INSERT INTO projects VALUES (?,?)", [
 ]);
 db.close();
 
+// What the weekly Codex window has used. Until it is set, no CLI reports a limit.
+let weekly: number | undefined;
+let reads = 0;
 const host = startHost({
   database: project.database,
   assets: resolve("dist"),
@@ -89,17 +92,26 @@ const host = startHost({
       "usage",
     ]),
   // Made up for this script. The app itself asks the installed CLIs.
-  limits: async () => [
-    {
-      provider: "codex",
-      checkedAt: Date.now(),
-      windows: [
-        { label: "5-hour", usedPercent: 38, minutes: 300, resetsAt: Date.now() + 2 * 3600000 },
-        { label: "Weekly", usedPercent: 71, minutes: 10080, resetsAt: Date.now() + 3 * day },
-      ],
-    },
-    { provider: "claude", checkedAt: Date.now(), error: "This account has no usage windows to report." },
-  ],
+  limits: async () => {
+    reads++;
+    return weekly === undefined
+      ? []
+      : [
+          {
+            provider: "codex",
+            checkedAt: Date.now(),
+            windows: [
+              { label: "5-hour", usedPercent: 38, minutes: 300, resetsAt: Date.now() + 2 * 3600000 },
+              { label: "Weekly", usedPercent: weekly, minutes: 10080, resetsAt: Date.now() + 3 * day },
+            ],
+          },
+          {
+            provider: "claude",
+            checkedAt: Date.now(),
+            error: "This account has no usage windows to report.",
+          },
+        ];
+  },
 });
 const browser = await chromium.launch();
 const errors: string[] = [];
@@ -118,8 +130,9 @@ try {
   await page.goto(host.url);
 
   const bar = page.locator(".threadbar");
-  const usage = page.getByRole("region", { name: "Usage", exact: true });
+  const usage = page.getByRole("dialog", { name: "Usage", exact: true });
   const idle = page.getByRole("region", { name: "No thread selected" });
+  const tooltip = page.locator(".wc-tooltip:popover-open");
   const footer = (name: string) => page.locator("footer").getByRole("button", { name, exact: true });
   const open = page
     .getByRole("navigation", { name: "Thread Tools" })
@@ -141,6 +154,32 @@ try {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
   }
+  // The ring with its tooltip, close up. The fill is the share of the conic gradient.
+  async function ringShot(name: string, label: string, percent: number) {
+    assert.equal(await open.getAttribute("aria-label"), label);
+    assert.equal(
+      await open.locator(".wc-usage").evaluate((el) => (el as HTMLElement).style.backgroundImage),
+      "conic-gradient(currentColor " + percent + "%,var(--track) 0)",
+    );
+    await open.hover();
+    await tooltip.getByText(label, { exact: true }).waitFor();
+    const box = (await open.boundingBox())!;
+    await page.screenshot({
+      path: join(shots, name + ".png"),
+      animations: "disabled",
+      clip: { x: box.x - 300, y: box.y - 60, width: 300 + box.width + 8, height: 60 + box.height + 8 },
+    });
+    await page.mouse.move(2, 2);
+    await tooltip.waitFor({ state: "hidden" });
+  }
+  // Limits are read again only when Refresh asks for it.
+  async function refreshLimits(used: number) {
+    weekly = used;
+    const before = reads;
+    await usage.getByRole("button", { name: "Refresh limits", exact: true }).click();
+    await usage.getByText(100 - used + "% left", { exact: true }).waitFor();
+    assert.equal(reads, before + 1);
+  }
   async function send(text: string) {
     await page.getByLabel("Message agent").fill(text);
     await page.getByRole("button", { name: "Send message", exact: true }).click();
@@ -148,15 +187,31 @@ try {
     await page.locator(".answer").filter({ hasText: text }).waitFor();
   }
 
-  // No thread is selected. The ring on the thread rail opens the page all the same, and the
-  // sidebar has no button for it.
+  // No thread is selected. The ring on the thread rail is empty while no limit is known and
+  // opens the dialog all the same. The sidebar has no button for it.
   await idle.getByText("No thread selected").waitFor();
   assert.equal(await bar.locator("[data-thread]").count(), 6);
   assert.equal(await bar.getByRole("button", { name: "Usage" }).count(), 0);
   assert(await open.isEnabled());
+  await ringShot("ring-1-empty", "Usage", 0);
   await open.click();
   await usage.getByRole("heading", { name: "Usage", exact: true }).waitFor();
-  await idle.waitFor({ state: "detached" });
+  assert(await usage.evaluate((el) => el.matches(":modal")), "Usage is not a modal dialog");
+  await idle.waitFor();
+
+  // Escape, the close button and the backdrop close it. Escape hands the focus back to the ring.
+  await page.keyboard.press("Escape");
+  await usage.waitFor({ state: "detached" });
+  assert(await open.evaluate((el) => el === document.activeElement), "the ring lost the focus");
+  await page.keyboard.press("Enter");
+  await usage.getByRole("button", { name: "Close", exact: true }).click();
+  await usage.waitFor({ state: "detached" });
+  await open.click();
+  await usage.waitFor();
+  await page.mouse.click(8, 8);
+  await usage.waitFor({ state: "detached" });
+  await page.keyboard.press("Control+u");
+  await usage.waitFor();
 
   // Thirty days hold three dated turns from both projects. The undated one is named, not counted.
   assert.equal(await segment("Usage period", "30 days").getAttribute("aria-pressed"), "true");
@@ -273,11 +328,13 @@ try {
   assert.match(await tip.innerText(), /1\.3K/);
   await page.screenshot({ path: join(shots, "03-midnight-hover.png"), animations: "disabled" });
 
-  // Limits come from the host. One provider has windows, the other says why it has none.
+  // Limits come from the host. Until one is read the tab says so, and Refresh asks again. One
+  // provider has windows, the other says why it has none.
   await segment("Usage metric", "Limits").click();
+  await usage.getByText("No installed CLI reported its limits.").waitFor();
+  await refreshLimits(71);
   const codex = usage.getByRole("region", { name: "Codex limits" });
   await codex.getByText("62% left").waitFor();
-  await codex.getByText("29% left").waitFor();
   await codex.getByText(/^resets in (2h 0m|1h 59m)$/).waitFor();
   await codex.getByRole("img", { name: /^Weekly: 29% left, resets in (3d 0h|2d 23h)$/ }).waitFor();
   await usage
@@ -286,7 +343,25 @@ try {
     .waitFor();
   await shot("04-midnight-limits");
 
-  // The same page in the light theme.
+  // Opening the dialog again and switching its tabs reuse what the host just read. The ring
+  // names the tightest window.
+  const read = reads;
+  await page.keyboard.press("Escape");
+  await usage.waitFor({ state: "detached" });
+  await ringShot("ring-2-partly-used", "Usage · Codex weekly 71% used", 71);
+  await open.click();
+  await codex.getByText("29% left").waitFor();
+  await segment("Usage metric", "Tokens").click();
+  await totalIs("11,250");
+  await segment("Usage metric", "Limits").click();
+  await codex.getByText("29% left").waitFor();
+  assert.equal(reads, read, "the limits were read again without a refresh");
+  await refreshLimits(96);
+  await page.keyboard.press("Escape");
+  await usage.waitFor({ state: "detached" });
+  await ringShot("ring-3-nearly-full", "Usage · Codex weekly 96% used", 96);
+
+  // The same dialog and ring in the light theme.
   const settings = page.getByRole("dialog", { name: "Settings" });
   const closeSettings = async () => {
     await page.keyboard.press("Escape");
@@ -298,6 +373,9 @@ try {
   await settings.getByRole("button", { name: "Light", exact: true }).click();
   await page.locator('.workbench[data-theme="light"]').waitFor();
   await closeSettings();
+  await ringShot("ring-4-light", "Usage · Codex weekly 96% used", 96);
+  await open.click();
+  await codex.getByText("4% left").waitFor();
   await shot("05-light-limits");
   await segment("Usage metric", "Tokens").click();
   await totalIs("11,250");
@@ -306,30 +384,38 @@ try {
   await usage.locator(".scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
   await shot("07-light-threads");
 
-  // A narrow window stacks the summary over the chart.
-  await page.setViewportSize({ width: 760, height: 900 });
-  await page.keyboard.press("Control+b");
-  await bar.waitFor({ state: "hidden" });
+  // A narrow window stacks the summary over the chart, and a narrower one gives the dialog the
+  // whole window. Neither scrolls sideways or loses the close button.
   await usage.locator(".scroll").evaluate((el) => el.scrollTo(0, 0));
-  assert.equal(
-    await usage.evaluate((el) => el.scrollWidth <= el.clientWidth),
-    true,
-    "the page scrolls sideways",
-  );
-  await shot("08-light-narrow");
+  for (const width of [760, 420]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.equal(
+      await usage.evaluate((el) =>
+        [el, el.querySelector(".scroll")!].every((box) => box.scrollWidth <= box.clientWidth),
+      ),
+      true,
+      "the dialog scrolls sideways at " + width,
+    );
+    const frame = (await usage.boundingBox())!;
+    assert(frame.x >= 0 && frame.x + frame.width <= width, "the dialog leaves the window at " + width);
+    await usage.getByRole("button", { name: "Close", exact: true }).click({ trial: true });
+    await shot("08-light-narrow-" + width);
+  }
   await page.setViewportSize({ width: 1450, height: 900 });
-  await page.keyboard.press("Control+b");
-  await bar.waitFor();
 
   // Archiving a project keeps its usage under its name, also what only its saved messages hold.
   await segment("Usage period", "All time").click();
   await totalIs("11,750");
   const threadsOf = await rows();
+  await page.keyboard.press("Escape");
+  await usage.waitFor({ state: "detached" });
   await page.keyboard.press("Control+,");
   await settings.getByRole("button", { name: "Projects", exact: true }).click();
   await settings.getByRole("button", { name: "Archive comet", exact: true }).click();
   await settings.getByRole("button", { name: "Restore comet", exact: true }).waitFor();
   await closeSettings();
+  await open.click();
+  await segment("Usage breakdown", "Thread").click();
   await usage.getByText("comet (archived)").waitFor();
   assert.deepEqual(
     await rows(),
@@ -344,18 +430,34 @@ try {
   await totalIs("3,750");
   await usage.getByLabel("Project", { exact: true }).click();
   await page.getByRole("option", { name: "All projects", exact: true }).click();
+  // Escape closes an open list first and leaves the dialog. The app's other shortcuts rest
+  // while the dialog is open.
+  await usage.getByLabel("Project", { exact: true }).click();
+  await page.getByRole("option", { name: "All projects", exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByRole("option", { name: "All projects", exact: true }).waitFor({ state: "detached" });
+  await page.keyboard.press("Control+,");
+  await usage.waitFor();
+  assert.equal(await settings.count(), 0);
+  await page.keyboard.press("Escape");
+  await usage.waitFor({ state: "detached" });
   await page.keyboard.press("Control+,");
   await settings.getByRole("button", { name: "Projects", exact: true }).click();
   await settings.getByRole("button", { name: "Restore comet", exact: true }).click();
   await settings.getByRole("button", { name: "Archive comet", exact: true }).waitFor();
   await closeSettings();
+  await open.click();
+  await segment("Usage breakdown", "Thread").click();
   await usage.getByText("comet", { exact: true }).waitFor();
   assert(await planned.isEnabled());
   assert.deepEqual(await rows(), threadsOf);
   await segment("Usage period", "30 days").click();
   await totalIs("11,250");
+  await page.keyboard.press("Escape");
+  await usage.waitFor({ state: "detached" });
 
   // Hiding the entry in settings takes the ring off the rail and leaves the sidebar's links.
+  // The shortcut still opens the dialog.
   await page.keyboard.press("Control+,");
   await settings.getByRole("button", { name: "General", exact: true }).click();
   await settings.getByRole("button", { name: "Navigation entries", exact: true }).click();
@@ -369,8 +471,9 @@ try {
   await closeSettings();
   await open.waitFor({ state: "detached" });
   await bar.locator(".tb-nav").getByRole("button", { name: "Issues", exact: true }).waitFor();
-  assert.equal(await total(), "11,250 tokens");
-  await usage.getByRole("button", { name: "Back to workspace", exact: true }).click();
+  await page.keyboard.press("Control+u");
+  await totalIs("11,250");
+  await page.keyboard.press("Control+u");
   await usage.waitFor({ state: "detached" });
   await page.reload();
   await footer("orbit").waitFor();
@@ -378,7 +481,7 @@ try {
 
   assert.deepEqual(errors, []);
   console.log(
-    "Usage passed: the sidebar button without a thread, totals over two projects, ranges, filters, a thread row, fake turns, a reload, the chart's tooltip, limits, both themes, a narrow window and the hidden entry.",
+    "Usage passed: the ring without a thread, empty, partly used and nearly full, the dialog's ways to close, totals over two projects, ranges, filters, a thread row, fake turns, a reload, the chart's tooltip, limits and their cache, both themes, narrow windows and the hidden entry.",
   );
 } finally {
   await browser.close();

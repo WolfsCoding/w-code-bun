@@ -2,7 +2,8 @@
   animation: none !important;
   transition: none !important;
 }
-.pref-modal {
+.pref-modal,
+.usage-dialog {
   --inset: 40px;
   --line: color-mix(in srgb, var(--fg) 10%, transparent);
   --card: color-mix(in srgb, var(--raised) 58%, var(--bg));
@@ -29,14 +30,15 @@
   outline: none;
   -webkit-app-region: no-drag;
 }
-.workbench[data-theme="midnight"] .pref-modal {
+.workbench[data-theme="midnight"] :is(.pref-modal, .usage-dialog) {
   --bg: #191a1c;
   --surface: #121214;
   --card: #202123;
   --control: #2b2d30;
   --line: #ffffff1a;
 }
-.pref-modal::backdrop {
+.pref-modal::backdrop,
+.usage-dialog::backdrop {
   background: #0008;
   backdrop-filter: blur(4px);
 }
@@ -556,7 +558,8 @@
   padding: 16px;
 }
 @media (width<1024px) {
-  .pref-modal {
+  .pref-modal,
+  .usage-dialog {
     --inset: 24px;
   }
 }
@@ -586,7 +589,8 @@
   }
 }
 @media (width<640px) {
-  .pref-modal {
+  .pref-modal,
+  .usage-dialog {
     --inset: 0px;
     border: none;
     border-radius: 0;

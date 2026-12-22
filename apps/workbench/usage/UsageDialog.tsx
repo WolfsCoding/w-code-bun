@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { ArrowLeft, RefreshCw } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { RefreshCw, X } from "lucide-react";
 import type { Project, Provider, ProviderLimits, Thread, UsageRecord } from "../../../packages/protocol";
 import { call } from "../api";
 import { ProjectIcon } from "../projects/ProjectIcon";
@@ -22,6 +22,7 @@ import {
   type Range,
   type Summary,
 } from "./model";
+import "../settings/settings.css";
 import "./usage.css";
 
 type Metric = "tokens" | "limits";
@@ -391,7 +392,8 @@ function Tokens({
   );
 }
 
-export function UsagePage({
+/** Built like the Settings dialog: over the workbench, closed by Escape, its button or the backdrop. */
+export function UsageDialog({
   threads,
   projects,
   running,
@@ -420,6 +422,19 @@ export function UsagePage({
   const [provider, setProvider] = useState<Provider | "">("");
   const [usage, setUsage] = useState<{ records: UsageRecord[]; archived: Thread[]; now: number }>();
   const [refreshing, setRefreshing] = useState(false);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const backdrop = useRef(false);
+  function shut() {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    dialog.current?.close();
+    close();
+  }
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    el.focus();
+    return () => el.close();
+  }, []);
   function save(patch: Partial<Saved>) {
     const next = { metric, range, ...patch };
     setSaved(next);
@@ -464,82 +479,119 @@ export function UsagePage({
   const first = summary?.buckets[0];
   const last = summary?.buckets.at(-1);
   return (
-    <section className="usage-page pane fill" aria-label="Usage">
-      <header className="us-header row">
-        <button aria-label="Back to workspace" data-tip onClick={close}>
-          <ArrowLeft />
-        </button>
-        <h2>Usage</h2>
-        {metric === "tokens" && (
-          <>
-            <Select
-              label="Project"
-              value={listed}
-              options={[
-                ["", "All projects"],
-                ...projects.map(
-                  (item) =>
-                    [item.id, projectLabel(item), <ProjectIcon key={item.id} project={item} />] as const,
-                ),
-              ]}
-              onChange={setProject}
-            />
-            <Select
-              label="Provider"
-              value={provider}
-              options={[
-                ["", "All providers"],
-                ...providers.map((item) => [item, providerNames[item]] as const),
-              ]}
-              onChange={setProvider}
-            />
-            {first && last && (
-              <span className="us-window-label clip">
-                {periodLabel(first.start, summary.resolution, timeFormat)} to{" "}
-                {periodLabel(last.start, summary.resolution, timeFormat)}
-              </span>
-            )}
-          </>
-        )}
-        <span className="fill" />
-        {metric === "tokens" && (
-          <Segments
-            label="Usage period"
-            value={range}
-            options={ranges}
-            onChange={(range) => save({ range })}
-          />
-        )}
-        <Segments
-          label="Usage metric"
-          value={metric}
-          options={[
-            ["tokens", "Tokens"],
-            ["limits", "Limits"],
-          ]}
-          onChange={(metric) => save({ metric })}
-        />
-        <button
-          data-tip
-          aria-label={metric === "limits" ? "Refresh limits" : "Refresh usage"}
-          aria-busy={refreshing}
-          disabled={refreshing}
-          onClick={refresh}
-        >
-          <RefreshCw />
-        </button>
-      </header>
-      <div className="scroll fill">
-        <div className="us-content">
-          {metric === "limits" ? (
-            <Limits limits={limits?.list} now={limits?.now ?? 0} timeFormat={timeFormat} />
-          ) : summary ? (
-            <Tokens {...{ summary, range, timeFormat, select }} />
-          ) : (
-            <p className="us-note">Reading usage…</p>
+    <dialog
+      ref={dialog}
+      className="usage-dialog"
+      aria-label="Usage"
+      onCancel={(e) => {
+        e.preventDefault();
+        shut();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          if (e.nativeEvent.isComposing || e.repeat) e.preventDefault();
+        } else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "u") {
+          // The shortcut that opened it. The app's own key handler rests under a modal.
+          e.preventDefault();
+          shut();
+        }
+      }}
+      onPointerDown={(e) => {
+        backdrop.current = e.target === e.currentTarget;
+      }}
+      onClick={(e) => {
+        if (backdrop.current && e.target === e.currentTarget) shut();
+        backdrop.current = false;
+      }}
+    >
+      <div className="usage-page">
+        <header className="us-header row">
+          <h2>Usage</h2>
+          {metric === "tokens" && (
+            <>
+              <Select
+                label="Project"
+                value={listed}
+                options={[
+                  ["", "All projects"],
+                  ...projects.map(
+                    (item) =>
+                      [
+                        item.id,
+                        projectLabel(item),
+                        <ProjectIcon key={item.id} project={item} />,
+                      ] as const,
+                  ),
+                ]}
+                onChange={setProject}
+              />
+              <Select
+                label="Provider"
+                value={provider}
+                options={[
+                  ["", "All providers"],
+                  ...providers.map((item) => [item, providerNames[item]] as const),
+                ]}
+                onChange={setProvider}
+              />
+              {first && last && (
+                <span className="us-window-label clip">
+                  {periodLabel(first.start, summary.resolution, timeFormat)} to{" "}
+                  {periodLabel(last.start, summary.resolution, timeFormat)}
+                </span>
+              )}
+            </>
           )}
+          <span className="fill" />
+          {metric === "tokens" && (
+            <Segments
+              label="Usage period"
+              value={range}
+              options={ranges}
+              onChange={(range) => save({ range })}
+            />
+          )}
+          <Segments
+            label="Usage metric"
+            value={metric}
+            options={[
+              ["tokens", "Tokens"],
+              ["limits", "Limits"],
+            ]}
+            onChange={(metric) => save({ metric })}
+          />
+          <button
+            data-tip
+            aria-label={metric === "limits" ? "Refresh limits" : "Refresh usage"}
+            aria-busy={refreshing}
+            disabled={refreshing}
+            onClick={refresh}
+          >
+            <RefreshCw />
+          </button>
+          <button
+            className="us-close"
+            data-tip
+            aria-label="Close"
+            aria-keyshortcuts="Escape"
+            onClick={shut}
+          >
+            <X />
+          </button>
+        </header>
+        <div className="scroll fill">
+          <div className="us-content">
+            {metric === "limits" ? (
+              <Limits limits={limits?.list} now={limits?.now ?? 0} timeFormat={timeFormat} />
+            ) : summary ? (
+              <Tokens {...{ summary, range, timeFormat, select }} />
+            ) : (
+              <p className="us-note">Reading usage…</p>
+            )}
+          </div>
         </div>
       </div>
-    </section>
+    </dialog>
   );
 }
