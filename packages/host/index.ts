@@ -18,6 +18,9 @@ import { github, sourceControl } from "../github";
 import { pulls, pull, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
 import { readLimits } from "../agents/limits";
+import { generateText, TextError } from "../agents/textGeneration";
+import { cleanTitle, titlePrompt } from "../agents/textPrompts";
+import { textWriter } from "./texts";
 import { usageLedger } from "./usage";
 import { isRunAccess } from "../agents/access";
 import type {
@@ -59,6 +62,8 @@ export type HostOptions = {
   run?: typeof runAgent;
   /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
   limits?: typeof readLimits;
+  /** Writes titles. A host with its own `run` calls no model for them unless it passes this. */
+  generate?: typeof generateText;
 };
 
 export function assetPath(dir: string, path: string) {
@@ -108,6 +113,10 @@ export function startHost(options: HostOptions) {
   const ledger = usageLedger(db, options.frontend);
   let limits: ReturnType<typeof readLimits> | undefined;
   const limitsStop = new AbortController();
+  const noText = async () => {
+    throw new TextError("This window cannot write text.");
+  };
+  const texts = textWriter(options.generate ?? (options.run ? noText : generateText), () => {});
   // Worktree threads live in the built-in workbench's project list.
   const worktreeSupport = options.frontend === undefined;
   db.run(
@@ -271,6 +280,8 @@ export function startHost(options: HostOptions) {
       store.list().map((project) => [project.id, preferences.read(project.root).project]),
     ),
   });
+  const settingsAt = (at: Checkout) =>
+    resolvePreferences(preferences.read(store.find(owner(at.root) ?? "")?.root));
   const scoped: {
     [M in keyof WorkspaceMethods]: (
       at: Checkout,
@@ -362,6 +373,26 @@ export function startHost(options: HostOptions) {
     diff: (at, p, scope, from) => at.workspace.diff(p, scope, from),
     indexIndentation: (at, p) => at.workspace.indexIndentation(p),
     gitAction: (at, action) => at.workspace.gitAction(action),
+    async generateTitle(at, { thread, provider, message, previous }) {
+      if (typeof message !== "string" || !message.trim()) throw Error("Nothing to title");
+      const settings = settingsAt(at);
+      const { title } = await texts.write({
+        kind: "title",
+        thread,
+        provider,
+        settings,
+        prompt: titlePrompt({
+          message,
+          previous,
+          project: store.find(owner(at.root) ?? "")?.name,
+          instructions: settings.titleInstructions,
+        }),
+        keys: ["title"],
+      });
+      const clean = cleanTitle(title);
+      if (!clean) throw new TextError("The model gave no usable title.");
+      return clean;
+    },
     pulls: async (at, filters, after) => pulls(await github(at.root), filters, after),
     pull: async (at, ref) => pull(await github(at.root), ref),
     pullFiles: async (at, ref, page) => pullFiles(await github(at.root), ref, page),
@@ -550,6 +581,7 @@ export function startHost(options: HostOptions) {
     async forgetThread(root, id) {
       if (typeof root !== "string" || typeof id !== "string") throw Error("Unknown workspace");
       if (jobs.has(id)) throw Error("Stop this thread before deleting it.");
+      texts.cancel("title", id);
       forgetTurns(db, store.scope(root), id);
       return true;
     },
@@ -836,6 +868,7 @@ export function startHost(options: HostOptions) {
       connections?.close();
       terminals.close();
       limitsStop.abort();
+      texts.close();
       for (const job of jobs.values()) job.stop.abort();
       for (const at of checkouts.values()) {
         at.search?.abort();

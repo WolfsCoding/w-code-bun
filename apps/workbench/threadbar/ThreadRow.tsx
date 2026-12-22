@@ -64,6 +64,8 @@ type Props = {
   drop: (e: DragEvent) => void;
   marker?: string;
   busy: boolean;
+  /** Whether a model is writing the title. */
+  titling?: boolean;
 };
 function Time({ row, now, timeFormat }: Pick<Props, "row" | "now" | "timeFormat">) {
   const { label, time, section } = row;
@@ -101,7 +103,9 @@ export function ThreadRow(p: Props) {
   const draft = !!t.draft.trim() && !current;
   const provider = t.provider === "codex" ? "Codex" : "Claude Code";
   const pr = linkedPull(t);
-  const subject = <span className="subject tb-title clip">{t.title}</span>;
+  const subject = (
+    <span className={"subject tb-title clip" + (p.titling ? " titling" : "")}>{t.title}</span>
+  );
   return (
     <div
       className={
@@ -141,7 +145,15 @@ export function ThreadRow(p: Props) {
           aria-current={current ? "page" : undefined}
           aria-pressed={selected}
           aria-label={t.title}
-          aria-description={[name, provider, t.model, row.label, p.parent && "Fork of " + p.parent]
+          aria-busy={p.titling}
+          aria-description={[
+            name,
+            provider,
+            t.model,
+            row.label,
+            p.parent && "Fork of " + p.parent,
+            p.titling && "Writing a title",
+          ]
             .filter(Boolean)
             .join(", ")}
           data-tip={[

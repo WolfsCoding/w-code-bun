@@ -33,6 +33,7 @@ const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
   defaultProvider: ["last", "codex", "claude"],
   effort: ["", "low", "medium", "high"],
   streaming: ["live", "paragraph", "turn"],
+  textProvider: ["thread", "codex", "claude"],
   worktreeSubmodules: ["none", "top-level", "recursive"],
 };
 const text = (value: unknown, limit: number): value is string =>
@@ -68,6 +69,8 @@ function valid(key: keyof Preferences, value: unknown) {
       return isAccess(value);
     case "claudeModel":
     case "codexModel":
+    case "claudeTextModel":
+    case "codexTextModel":
       return typeof value === "string" && (!value || modelPattern.test(value));
     case "interfaceFont":
     case "promptFont":
@@ -79,6 +82,8 @@ function valid(key: keyof Preferences, value: unknown) {
       return text(value, 1000);
     case "branchPrefix":
       return text(value, 100) && !/^-|\s/.test(value);
+    case "titleInstructions":
+      return typeof value === "string" && value.length <= 4000 && !/[^\P{Cc}\n\t]/u.test(value);
     case "snoozePresets":
       return validSnoozePresets(value);
     case "bindings":

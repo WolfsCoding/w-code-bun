@@ -305,6 +305,16 @@ export type WorkspaceMethods = IssueMethods & {
   diff: (path: string, scope?: GitScope, from?: string | null) => string;
   indexIndentation: (path: string) => { label: string; tabSize: number } | null;
   gitAction: (action: GitAction) => boolean;
+  /**
+   * Writes a title from a thread's first message with a one-shot model call. `previous` is the
+   * title it replaces when the user asked for a new one.
+   */
+  generateTitle: (request: {
+    thread: string;
+    provider: Provider;
+    message: string;
+    previous?: string;
+  }) => string;
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;
   pullFiles: (ref: PullRef, page: number) => PullFile[];

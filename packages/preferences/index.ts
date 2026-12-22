@@ -86,6 +86,11 @@ export type Preferences = {
   autoSettleDays: number;
   autoSettleKeepPulls: boolean;
   streaming: "live" | "paragraph" | "turn";
+  textProvider: "thread" | Thread["provider"];
+  codexTextModel: string;
+  claudeTextModel: string;
+  generateTitles: boolean;
+  titleInstructions: string;
   worktreeFolder: string;
   worktreeFromRemote: boolean;
   worktreeSubmodules: "none" | "top-level" | "recursive";
@@ -166,6 +171,11 @@ export const defaults: Preferences = {
   autoSettleDays: 7,
   autoSettleKeepPulls: false,
   streaming: "live",
+  textProvider: "thread",
+  codexTextModel: "",
+  claudeTextModel: "",
+  generateTitles: true,
+  titleInstructions: "",
   worktreeFolder: "",
   worktreeFromRemote: false,
   worktreeSubmodules: "none",
@@ -207,6 +217,11 @@ export const projectKeys = new Set<keyof Preferences>([
   "autoSettleInactive",
   "autoSettleDays",
   "autoSettleKeepPulls",
+  "textProvider",
+  "codexTextModel",
+  "claudeTextModel",
+  "generateTitles",
+  "titleInstructions",
   "worktreeFromRemote",
   "worktreeSubmodules",
   "branchPrefix",

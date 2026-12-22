@@ -5,6 +5,7 @@ export type MenuItem = {
   label: string;
   run: () => void;
   checked?: boolean;
+  disabled?: boolean;
   shortcut?: string;
   sub?: boolean;
   divider?: boolean;
@@ -38,7 +39,9 @@ export function Menu({ menu, close }: { menu: MenuState; close: () => void }) {
       aria-label="Thread options"
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => {
-        const buttons = Array.from(e.currentTarget.querySelectorAll("button"));
+        const buttons = Array.from(
+          e.currentTarget.querySelectorAll<HTMLButtonElement>("button:enabled"),
+        );
         const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
         if (e.key === "Escape" || e.key === "Tab") {
           close();
@@ -64,6 +67,7 @@ export function Menu({ menu, close }: { menu: MenuState; close: () => void }) {
           aria-keyshortcuts={item.shortcut?.replace("Ctrl", "Control")}
           data-shortcut={item.shortcut}
           className={item.divider ? "tb-divided" : ""}
+          disabled={item.disabled}
           onClick={() => {
             close();
             item.run();

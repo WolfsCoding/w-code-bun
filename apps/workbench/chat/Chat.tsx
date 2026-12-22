@@ -59,6 +59,8 @@ type ChatProps = {
   info: Info;
   thread: Thread;
   status: Record<string, string>;
+  /** Whether a model is writing the thread's title. */
+  titling?: boolean;
   patch: (change: Partial<Thread>) => void;
   send: (compare?: boolean, queued?: boolean) => void;
   cancel: () => void;
@@ -369,7 +371,9 @@ export function Chat(props: ChatProps) {
         <ProjectIcon project={{ id: ws.project, name: ws.name, icon: ws.icon }} />
         <span className="clip project">{ws.name}</span>
         <span className="slash">/</span>
-        <strong className="clip fill">{t.title}</strong>
+        <strong className={"clip fill" + (props.titling ? " titling" : "")} aria-busy={props.titling}>
+          {t.title}
+        </strong>
         {pending && (
           <button data-tip aria-label="Stop agent" onClick={cancel}>
             <Square fill="currentColor" />

@@ -466,6 +466,19 @@ main {
     transform: rotate(360deg);
   }
 }
+/* A model is writing this title. Without motion the text is only muted. */
+.workbench .titling {
+  color: transparent;
+  background: linear-gradient(100deg, var(--muted) 42%, var(--fg) 50%, var(--muted) 58%) 100% 0 / 300%
+    100%;
+  background-clip: text;
+  animation: titling 1.8s linear infinite;
+}
+@keyframes titling {
+  to {
+    background-position: 0 0;
+  }
+}
 .chat-empty {
   gap: 4px;
   text-align: center;
