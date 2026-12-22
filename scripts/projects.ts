@@ -9,6 +9,8 @@ import { fixture } from "./fixture";
 import { tip } from "./ui";
 import { startHost } from "../packages/host";
 import { runAgentWith } from "../packages/agents";
+import { createThread } from "../apps/workbench/state";
+import type { AddedProject, Info, State, Thread } from "../packages/protocol";
 
 const shots = resolve(process.argv[2] ?? "artifacts/projects");
 await mkdir(shots, { recursive: true });
@@ -53,6 +55,7 @@ const host = startHost({
   run: agent,
 });
 const empty = startHost({ database: join(project.profile, "empty.sqlite"), assets: resolve("dist") });
+let nested: ReturnType<typeof startHost> | undefined;
 const browser = await chromium.launch();
 const errors: string[] = [];
 async function open(url: string) {
@@ -95,6 +98,20 @@ function parts(page: Page) {
       await shell.waitFor();
       await page.keyboard.insertText(line);
       await page.keyboard.press("Enter");
+    },
+    async removeProject(name: string) {
+      await page.keyboard.press("Control+Shift+p");
+      await page.getByRole("combobox", { name: "Type a command" }).fill("Remove Project");
+      await page.keyboard.press("Enter");
+      await page.getByRole("combobox", { name: "Remove project" }).fill(name);
+      await page.keyboard.press("Enter");
+      await page.getByRole("button", { name: "Remove project", exact: true }).click();
+    },
+    async addProject(path: string) {
+      await page.keyboard.press("Control+o");
+      const folder = page.getByRole("textbox", { name: "Add project", exact: true });
+      await folder.fill(path);
+      await folder.press("Enter");
     },
     // Rows wrap long paths, and the text content joins them again.
     printed: (text: string) =>
@@ -230,12 +247,7 @@ try {
   // is reachable then, by button or by shortcut. The folder itself is untouched.
   await ui.thread("comet go").click();
   await ui.footer("comet").waitFor();
-  await page.keyboard.press("Control+Shift+p");
-  await page.getByRole("combobox", { name: "Type a command" }).fill("Remove Project");
-  await page.keyboard.press("Enter");
-  await page.getByRole("combobox", { name: "Remove project" }).fill("comet");
-  await page.keyboard.press("Enter");
-  await page.getByRole("button", { name: "Remove project", exact: true }).click();
+  await ui.removeProject("comet");
   await ui.idle.getByText("No thread selected").waitFor();
   await ui.thread("comet go").waitFor({ state: "detached" });
   await ui.thread(first).waitFor();
@@ -306,12 +318,97 @@ try {
     assert(await start.tool(name).isDisabled(), name + " without a project");
   await start.shot("08-no-projects");
 
+  // A Git worktree can be a project of its own and the workspace of a thread of the project
+  // it belongs to. This profile has both, with unsaved text in the worktree.
+  const side = join(await realpath(project.profile), "side");
+  git(orbit, "worktree", "add", "-qb", "side", side);
+  nested = startHost({
+    database: join(project.profile, "nested.sqlite"),
+    assets: resolve("dist"),
+    terminal: true,
+  });
+  const { origin, url } = nested;
+  async function seed<T>(method: string, ...args: unknown[]): Promise<T> {
+    const response = await fetch(origin + "/api/" + method, {
+      method: "POST",
+      headers: { origin, authorization: "Bearer " + new URL(url).hash.slice(1) },
+      body: JSON.stringify(args),
+    });
+    assert(response.ok, method + ": " + (await response.clone().text()));
+    return response.json();
+  }
+  const added = async (root: string) => (await seed<AddedProject>("addProject", root)).project.id;
+  const [inOrbit, inSide] = [await added(orbit), await added(side)];
+  const titled = (
+    title: string,
+    home: Pick<Thread, "project" | "worktree">,
+    extra?: Partial<Thread>,
+  ) => ({
+    ...createThread("codex", home),
+    title,
+    ...extra,
+  });
+  const sideThread = titled(
+    "Side thread",
+    { project: inOrbit, worktree: side },
+    { tabs: ["src/project.ts"], active: "src/project.ts" },
+  );
+  const disk = await seed<{ text: string; version: string }>("read", side, "src/project.ts");
+  const unsaved = "// not saved yet\n" + disk.text;
+  const seeded: State = {
+    ...(await seed<Info>("init")).state,
+    current: sideThread.id,
+    threads: [
+      sideThread,
+      titled("Main thread", { project: inOrbit }),
+      titled("Checkout thread", { project: inSide }),
+    ],
+    recovery: { [side]: { "src/project.ts": { ...disk, text: unsaved, saved: disk.text } } },
+  };
+  await seed("persist", seeded, [inOrbit, inSide]);
+  const second = await open(nested.url);
+  const at = parts(second);
+  const code = second.getByRole("textbox", { name: /Code editor/ });
+  const edited = second.locator(".tab").filter({ hasText: "project.ts" }).locator(".dot");
+  await edited.waitFor();
+  assert.equal(await code.inputValue(), unsaved);
+  await at.tool("Thread Terminal").click();
+  await at.command('echo "cwd=$PWD"');
+  await at.printed("cwd=" + side);
+
+  // Removing the worktree's project leaves the other thread its unsaved text and its shell.
+  // The shell has the keyboard, so leave it before using a shortcut of the app.
+  await second.getByLabel("Filter projects and threads").focus();
+  await at.removeProject("side");
+  await at.thread("Checkout thread").waitFor({ state: "detached" });
+  await second.locator(".term-session:visible .xterm-helper-textarea").focus();
+  await at.command('echo "still=$PWD"');
+  await at.printed("still=" + side);
+  assert.equal(await second.locator(".term-exit").count(), 0, "the shell ended with the project");
+  await edited.waitFor();
+  assert.equal(await code.inputValue(), unsaved);
+  const kept = second.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      (response.request().postDataJSON()[0] as State).threads.some((t) => t.draft === "still here"),
+  );
+  await at.composer.fill("still here");
+  const { recovery }: State = (await kept).request().postDataJSON()[0];
+  assert.equal(recovery?.[side]?.["src/project.ts"]?.text, unsaved);
+  // Adding the worktree again as a project does not replace the text either.
+  await at.addProject(side);
+  await at.thread("Checkout thread").waitFor();
+  await at.thread("Side thread").click();
+  await edited.waitFor();
+  assert.equal(await code.inputValue(), unsaved);
+  await at.shot("09-worktree-project");
+
   assert.deepEqual(errors, []);
   console.log(
-    "Projects passed: saved project without a folder, add, per-thread files, search, changes, diff, tabs and shells, agents in two projects, no thread selected, remove, re-add, reload, permission defaults per project and an empty profile.",
+    "Projects passed: saved project without a folder, add, per-thread files, search, changes, diff, tabs and shells, agents in two projects, no thread selected, remove, re-add, reload, permission defaults per project, an empty profile and a worktree that is also a project.",
   );
 } finally {
   await browser.close();
-  await Promise.all([host.close(), empty.close()]);
+  await Promise.all([host.close(), empty.close(), nested?.close()]);
   await rm(project.profile, { recursive: true, force: true }).catch(() => {});
 }

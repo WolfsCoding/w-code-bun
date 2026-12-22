@@ -316,8 +316,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       current: s.threads.some((x) => x.id === s.current && x.project !== project.id) ? s.current : null,
       projectScope: s.projectScope?.filter((id) => id !== project.id),
     }));
-    // The project's unsaved text stays in its saved row and returns with it.
-    setBuffers(({ [project.root]: _, ...rest }) => rest);
+    // The project's unsaved text stays in its saved row and returns with it. A thread of
+    // another project can work in this folder as a worktree, and then keeps the text.
+    if (!kept.some((x) => rootOf(x) === project.root))
+      setBuffers(({ [project.root]: _, ...rest }) => rest);
     terminal.keep(new Set(kept.map((x) => x.id)));
   }
   function removeProject(id: string) {

@@ -430,10 +430,15 @@ export function startHost(options: HostOptions) {
     async removeProject(id) {
       const project = store.find(id);
       if (!project) return false;
-      const roots = [...checkouts.keys()].filter((root) => owner(root) === id);
-      if ([...jobs.values()].some((job) => roots.includes(job.root)))
+      const owned = [...checkouts.keys()].filter((root) => owner(root) === id);
+      const { threads } = store.read();
+      const mine = new Set(threads.filter((thread) => thread.project === id).map((thread) => thread.id));
+      if ([...jobs].some(([thread, job]) => mine.has(thread) || owned.includes(job.root)))
         throw Error("Stop the running threads in " + project.name + " first.");
       store.remove(id);
+      // A worktree can be a project of its own and the workspace of another project's thread.
+      const used = new Set(threads.filter((thread) => !mine.has(thread.id)).map(rootOf));
+      const roots = owned.filter((root) => !used.has(root));
       terminals.close(roots);
       for (const root of roots) {
         checkouts.get(root)?.search?.abort();

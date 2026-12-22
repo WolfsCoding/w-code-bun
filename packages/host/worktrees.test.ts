@@ -372,3 +372,52 @@ test("fills submodules only when asked", async () => {
   });
   expect(await Bun.file(join(filled, "library/README.md")).text()).toContain("# Orbit");
 });
+
+test("a project is not removed while its thread runs in a checkout that is a project of its own", async () => {
+  const checkout = await realpath(join(project.profile, "Activity feed"));
+  const host = startHost({
+    root,
+    database: project.database,
+    assets,
+    run(input, emit) {
+      emit({ type: "text", value: "started" });
+      return new Promise((done) => input.signal.addEventListener("abort", () => done(), { once: true }));
+    },
+  });
+  try {
+    const info = await call<Info>(host, "init");
+    const [orbit] = info.projects;
+    const { project: feed } = await call<{ project: { id: string } }>(host, "addProject", [checkout]);
+    await call(host, "openWorktree", [root, { kind: "open", path: checkout }]);
+    const thread: Thread = { ...info.state.threads[0], id: "in-checkout", worktree: checkout };
+    await call(host, "persist", [
+      { ...info.state, threads: [thread, ...info.state.threads] },
+      [orbit.id, feed.id],
+    ]);
+    const turn = await api(host, "run", {
+      workspace: checkout,
+      provider: "codex",
+      id: thread.id,
+      turnId: "busy",
+      prompt: "wait",
+      userText: "wait",
+      access: "read-only",
+    });
+    const reader = turn.body!.getReader();
+    await reader.read();
+    for (const id of [orbit.id, feed.id]) {
+      const refused = await api(host, "removeProject", [id]);
+      expect(refused.status).toBe(400);
+      expect(await refused.text()).toMatch(/^Stop the running threads in /);
+    }
+    expect(await call(host, "cancel", [thread.id])).toBeTrue();
+    while (!(await reader.read()).done);
+    // The checkout stays the workspace of the thread that still names it.
+    expect(await call(host, "removeProject", [feed.id])).toBeTrue();
+    expect(await call(host, "git", [checkout])).toMatchObject({ branch: "feature/activity-feed" });
+    expect(await call(host, "removeProject", [orbit.id])).toBeTrue();
+    expect((await api(host, "git", [checkout])).status).toBe(400);
+  } finally {
+    await host.close();
+  }
+}, 30000);
