@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import type { Provider, Thread, TokenUsage, UsageRecord } from "../protocol";
 
 type Turn = Pick<UsageRecord, "thread" | "turn" | "provider" | "model" | "time">;
+type Text = Omit<Turn, "turn"> & { kind: NonNullable<UsageRecord["kind"]> };
 
 // A custom frontend journals under [root, frontend], the workbench under the root itself.
 function frontendOf(scope: string) {
@@ -126,6 +127,11 @@ export function usageLedger(db: Database, frontend = "") {
       input INTEGER NOT NULL, output INTEGER NOT NULL, cachedInput INTEGER NOT NULL,
       cacheWrite INTEGER NOT NULL, reasoning INTEGER NOT NULL,
       PRIMARY KEY(frontend,thread,turn))`);
+    db.run(`CREATE TABLE IF NOT EXISTS textUsage(
+      id TEXT PRIMARY KEY, frontend TEXT NOT NULL, kind TEXT NOT NULL, thread TEXT NOT NULL,
+      provider TEXT NOT NULL, model TEXT NOT NULL, time INTEGER NOT NULL,
+      input INTEGER NOT NULL, output INTEGER NOT NULL, cachedInput INTEGER NOT NULL,
+      cacheWrite INTEGER NOT NULL, reasoning INTEGER NOT NULL)`);
     if (has("codexSessions")) return;
     db.run("CREATE TABLE codexSessions(session TEXT PRIMARY KEY, total TEXT NOT NULL)");
     if (has("turnEvents")) readJournal();
@@ -133,6 +139,10 @@ export function usageLedger(db: Database, frontend = "") {
   const rows = db.query<UsageRecord, [string]>(
     `SELECT thread,turn,provider,model,time,input,output,cachedInput,cacheWrite,reasoning
       FROM turnUsage WHERE frontend=? ORDER BY time,rowid`,
+  );
+  const texts = db.query<UsageRecord, [string]>(
+    `SELECT kind,thread,id AS turn,provider,model,time,input,output,cachedInput,cacheWrite,reasoning
+      FROM textUsage WHERE frontend=? ORDER BY time,rowid`,
   );
   return {
     spent,
@@ -143,6 +153,23 @@ export function usageLedger(db: Database, frontend = "") {
         if (codex) saveTotal(codex.session, codex.total);
       },
     ),
-    list: () => rows.all(frontend),
+    /** A one-shot call that wrote a title or a commit message. */
+    recordText({ kind, thread, provider, model, time }: Text, usage: TokenUsage) {
+      db.query("INSERT INTO textUsage VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").run(
+        crypto.randomUUID(),
+        frontend,
+        kind,
+        thread,
+        provider,
+        model,
+        time,
+        usage.input,
+        usage.output,
+        usage.cachedInput ?? 0,
+        usage.cacheWrite ?? 0,
+        usage.reasoning ?? 0,
+      );
+    },
+    list: () => [...rows.all(frontend), ...texts.all(frontend)],
   };
 }

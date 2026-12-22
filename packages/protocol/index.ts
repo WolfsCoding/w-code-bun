@@ -44,6 +44,8 @@ export type UsageRecord = TokenUsage & {
   /** Empty when the thread left the model to the CLI and the CLI did not name it. */
   model: string;
   time: number;
+  /** Set for a call that wrote a title or a commit message. It is no turn, and `turn` its own ID. */
+  kind?: "title" | "commit";
 };
 export type { ProviderLimits, UsageWindow };
 export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";

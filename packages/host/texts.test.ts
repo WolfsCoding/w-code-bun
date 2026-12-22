@@ -61,10 +61,16 @@ test("a title comes back clean from the provider the thread uses, with its small
     ["claude", "claude-haiku-5-5"],
   ]);
   expect(calls[0].prompt).toContain("make search ignore case");
+  const spent = await api("usage");
+  expect(spent).toMatchObject([
+    { kind: "title", thread: "a", provider: "codex", model: "gpt-6-luna", input: 700, output: 20 },
+    { kind: "title", provider: "claude", model: "claude-test-small", input: 600, output: 30 },
+  ]);
   // No turn, session or message is recorded for the thread.
   expect(await api("turns", root, "a")).toEqual([]);
   const db = new Database(project.database);
-  expect(db.query("SELECT * FROM turnEvents").all()).toEqual([]);
+  for (const table of ["turnEvents", "turnUsage", "codexSessions"])
+    expect(db.query("SELECT * FROM " + table).all()).toEqual([]);
   db.close();
 });
 

@@ -26,6 +26,7 @@ import "./usage.css";
 
 type Metric = "tokens" | "limits";
 type Breakdown = "model" | "time" | "thread";
+const textNames = { title: "Thread titles", commit: "Commit messages" };
 type Saved = { metric: Metric; range: Range };
 const STORAGE = "wcb:usage-page";
 
@@ -203,6 +204,7 @@ function Tokens({
               summary.projects.reduce((sum, project) => sum + project.threads.length, 0),
               "thread",
             )}
+            {totals.texts > 0 && " · " + plural(totals.texts, "generated text")}
           </p>
           <dl className="us-providers">
             {summary.providers.map((item) => (
@@ -301,7 +303,11 @@ function Tokens({
                           style={{ width: Math.max(8, (model.total / peak) * 190) }}
                         />
                       </td>
-                      <td>{model.turns.toLocaleString()}</td>
+                      <td>
+                        {model.turns || !model.texts
+                          ? model.turns.toLocaleString()
+                          : plural(model.texts, "text")}
+                      </td>
                       <td>{formatPercent(share(model.total))}</td>
                       <td data-tip={model.total.toLocaleString() + " tokens"}>
                         {formatTokens(model.total)}
@@ -350,7 +356,7 @@ function Tokens({
                 <th>Tokens</th>
               </tr>
             </thead>
-            {summary.projects.length ? (
+            {summary.projects.length + summary.texts.length ? (
               summary.projects.map((project) => (
                 <tbody key={project.id ?? ""}>
                   <tr className="us-project">
@@ -383,6 +389,26 @@ function Tokens({
               ))
             ) : (
               <tbody>{none(4)}</tbody>
+            )}
+            {summary.texts.length > 0 && (
+              <tbody>
+                <tr className="us-project">
+                  <th scope="rowgroup">Generated text</th>
+                  <td>{plural(totals.texts, "text")}</td>
+                  <td>
+                    {formatPercent(share(summary.texts.reduce((sum, text) => sum + text.total, 0)))}
+                  </td>
+                  <td>{formatTokens(summary.texts.reduce((sum, text) => sum + text.total, 0))}</td>
+                </tr>
+                {summary.texts.map(({ kind, total, count }) => (
+                  <tr key={kind}>
+                    <td>{textNames[kind]}</td>
+                    <td>{plural(count, "text")}</td>
+                    <td>{formatPercent(share(total))}</td>
+                    <td data-tip={total.toLocaleString() + " tokens"}>{formatTokens(total)}</td>
+                  </tr>
+                ))}
+              </tbody>
             )}
           </table>
         )}

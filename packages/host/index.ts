@@ -116,7 +116,14 @@ export function startHost(options: HostOptions) {
   const noText = async () => {
     throw new TextError("This window cannot write text.");
   };
-  const texts = textWriter(options.generate ?? (options.run ? noText : generateText), () => {});
+  const texts = textWriter(options.generate ?? (options.run ? noText : generateText), (call, usage) => {
+    if (stopping) return;
+    try {
+      ledger.recordText({ ...call, time: Date.now() }, usage);
+    } catch (error) {
+      console.error("Could not record a text's usage.", error);
+    }
+  });
   // Worktree threads live in the built-in workbench's project list.
   const worktreeSupport = options.frontend === undefined;
   db.run(

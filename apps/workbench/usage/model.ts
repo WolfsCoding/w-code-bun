@@ -24,6 +24,7 @@ export type Entry = TokenUsage & {
   provider: Provider;
   model: string;
   time?: number;
+  kind?: UsageRecord["kind"];
 };
 export type Tokens = {
   total: number;
@@ -33,6 +34,8 @@ export type Tokens = {
   output: number;
   reasoning: number;
   turns: number;
+  /** Calls that wrote a title or a commit message. They are no turns. */
+  texts: number;
 };
 export type Summary = {
   resolution: "hour" | "day";
@@ -50,6 +53,8 @@ export type Summary = {
     turns: number;
     threads: { id: string; title: string; provider: Provider; total: number; turns: number }[];
   }[];
+  /** Titles and commit messages by tokens. They belong to no thread's row. */
+  texts: { kind: NonNullable<Entry["kind"]>; total: number; count: number }[];
   /** Tokens of turns without a time. They count in All time and in no other range. */
   undated: number;
   /** Counts a Claude turn of a build that saved its input without the cached part. */
@@ -91,15 +96,17 @@ const empty = (): Tokens => ({
   output: 0,
   reasoning: 0,
   turns: 0,
+  texts: 0,
 });
-function add(sum: Tokens, usage: TokenUsage) {
+function add(sum: Tokens, usage: Entry) {
   sum.total += usage.input + usage.output;
   sum.input += usage.input;
   sum.cachedInput += usage.cachedInput ?? 0;
   sum.cacheWrite += usage.cacheWrite ?? 0;
   sum.output += usage.output;
   sum.reasoning += usage.reasoning ?? 0;
-  sum.turns++;
+  if (usage.kind) sum.texts++;
+  else sum.turns++;
 }
 const byTotal = (a: { total: number }, b: { total: number }) => b.total - a.total;
 
@@ -160,6 +167,7 @@ export function summarize(
   const perModel = new Map<string, Summary["models"][number]>();
   const perProject = new Map<string | undefined, Summary["projects"][number]>();
   const perThread = new Map<string, Summary["projects"][number]["threads"][number]>();
+  const perKind = new Map<string, Summary["texts"][number]>();
   let undated = 0;
   let uncached = false;
   for (const entry of matching) {
@@ -182,6 +190,12 @@ export function summarize(
     if (!perModel.has(key)) perModel.set(key, { ...empty(), provider, model });
     add(perModel.get(key)!, entry);
 
+    const { kind } = entry;
+    if (kind) {
+      const row = perKind.get(kind) ?? { kind, total: 0, count: 0 };
+      perKind.set(kind, { kind, total: row.total + tokens, count: row.count + 1 });
+      continue;
+    }
     const id = home(entry);
     const owner = id === undefined ? undefined : listed.get(id);
     if (!perProject.has(id))
@@ -218,6 +232,7 @@ export function summarize(
     providers: [...perProvider.values()].sort(byTotal),
     models: [...perModel.values()].sort(byTotal),
     projects,
+    texts: [...perKind.values()].sort(byTotal),
     undated,
     uncached,
   };
