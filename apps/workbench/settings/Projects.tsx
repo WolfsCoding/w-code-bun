@@ -1,6 +1,6 @@
 // The page follows T3 Code's ProjectsSettings, and the panel its ProjectSettingsPanel.
 import { useState } from "react";
-import { ArrowLeft, FolderPlus, Pin, PinOff, Settings2, Trash2 } from "lucide-react";
+import { ArrowLeft, FolderPlus, Pin, PinOff, Settings, Trash2 } from "lucide-react";
 import type { Project } from "../../../packages/protocol";
 import { Palette, type Dialog } from "../dialogs";
 import { IconPicker } from "../projects/IconPicker";
@@ -148,7 +148,7 @@ export function ProjectsPage({ projects, selected, select, override }: Props) {
               aria-label={"Settings for " + item.name}
               onClick={() => select(item.id)}
             >
-              <Settings2 />
+              <Settings />
             </button>
             <button
               data-tip="Remove from the list"

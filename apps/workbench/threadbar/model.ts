@@ -98,6 +98,14 @@ export const isPinShortcut = (
   e.shiftKey &&
   (e.key.toLowerCase() === "p" || e.code === "KeyP");
 
+/** The row Ctrl+1 to Ctrl+9 stands for, counted from 0. */
+export const jumpIndex = (
+  e: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "key">,
+) =>
+  (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && /^[1-9]$/.test(e.key)
+    ? Number(e.key) - 1
+    : undefined;
+
 const folded = (text: string) => text.normalize("NFC").toLowerCase();
 
 /** Projects whose name contains `query`, or whose folder does when `paths` is set. */

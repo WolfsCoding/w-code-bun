@@ -12,6 +12,7 @@ import {
   Pin,
   PinOff,
   Search,
+  Settings,
   SquarePen,
 } from "lucide-react";
 import type { Project } from "../../../packages/protocol";
@@ -21,6 +22,7 @@ import { ProjectIcon } from "../projects/ProjectIcon";
 import type { ProjectActions } from "../workspace";
 import {
   isPinShortcut,
+  jumpIndex,
   matchProjects,
   newThreadProject,
   pickerProjects,
@@ -60,6 +62,8 @@ function Picker(props: {
   heading?: string;
   footer?: ReactNode;
   multiple?: boolean;
+  /** Ctrl+1 to Ctrl+9 pick a row by its place. */
+  jumps?: boolean;
   rows: (query: string) => Row[];
   /** The row highlighted when the popup opens. Typing highlights the first match. */
   start?: string;
@@ -73,6 +77,10 @@ function Picker(props: {
   const [order] = useState(() => props.rows("").map((row) => row.id));
   const rows = keepOrder(props.rows(query), order);
   const togglePin = ({ id, pinned }: Project) => props.projects.update(id, { pinned: !pinned });
+  function openSettings(project: Project) {
+    flushSync(props.close);
+    props.projects.settings(project.id);
+  }
   const index = Math.max(
     0,
     rows.findIndex((row) => row.id === active),
@@ -121,6 +129,18 @@ function Picker(props: {
                 if (!e.repeat) togglePin(project);
                 return;
               }
+              if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) {
+                e.preventDefault();
+                if (project) openSettings(project);
+                return;
+              }
+              const jump = props.jumps ? jumpIndex(e) : undefined;
+              if (jump !== undefined) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (rows[jump]) props.pick(rows[jump].id, false);
+                return;
+              }
               if (e.ctrlKey || e.metaKey || e.altKey) return;
               const last = rows.length - 1;
               const steps: Record<string, number | undefined> = {
@@ -161,19 +181,30 @@ function Picker(props: {
               onPointerMove={() => i !== index && move(row.id)}
               onMouseDown={(e) => e.preventDefault()}
               onClick={(e) => props.pick(row.id, e.shiftKey)}
+              onContextMenu={() => row.project && openSettings(row.project)}
             >
               {row.content}
+              {props.jumps && i < 9 && <kbd>Ctrl+{i + 1}</kbd>}
               {row.project && (
-                <RowAction
-                  className="tb-pick-pin"
-                  data-pinned={row.project.pinned}
-                  data-tip={(row.project.pinned ? "Unpin " : "Pin ") + row.project.name}
-                  aria-keyshortcuts={pinShortcut.replace("Ctrl", "Control")}
-                  run={() => togglePin(row.project!)}
-                >
-                  <Pin />
-                  {row.project.pinned && <PinOff />}
-                </RowAction>
+                <>
+                  <RowAction
+                    data-tip={"Project settings for " + row.project.name}
+                    aria-keyshortcuts="Shift+F10"
+                    run={() => openSettings(row.project!)}
+                  >
+                    <Settings />
+                  </RowAction>
+                  <RowAction
+                    className="tb-pick-pin"
+                    data-pinned={row.project.pinned}
+                    data-tip={(row.project.pinned ? "Unpin " : "Pin ") + row.project.name}
+                    aria-keyshortcuts={pinShortcut.replace("Ctrl", "Control")}
+                    run={() => togglePin(row.project!)}
+                  >
+                    <Pin />
+                    {row.project.pinned && <PinOff />}
+                  </RowAction>
+                </>
               )}
             </div>
           ))}
@@ -363,6 +394,7 @@ export function NewThreadButton({
           label="New thread in"
           className="tb-thread-picker"
           heading="New thread in"
+          jumps
           rows={(query) =>
             matchProjects(pickerProjects(list, current), query, true).map((project) => ({
               id: project.id,

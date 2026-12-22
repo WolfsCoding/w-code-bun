@@ -187,6 +187,45 @@ try {
   await page.keyboard.press("Escape");
   assert.equal(await bar.locator("[data-thread] .lucide-pin").count(), 1, "the thread's own pin");
 
+  // The gear, a right click, the menu key and Shift+F10 open the row's project in Settings.
+  const comets = rows.filter({ hasText: "comet" });
+  for (const [button, menu] of [
+    [scopeButton, scopeMenu],
+    [create, threadPicker],
+  ] as const) {
+    const open = async (name: string, act: () => Promise<void>) => {
+      await button.click();
+      await menu.waitFor();
+      await act();
+      await dialog.locator(`[aria-label="Project name"][value="${name}"]`).waitFor();
+      assert.equal(await menu.count(), 0);
+      await closeSettings();
+    };
+    await open("comet", async () => {
+      await comets.hover();
+      await menu.locator('[data-tip="Project settings for comet"]').click();
+    });
+    await open("comet", () => comets.click({ button: "right" }));
+    await page.keyboard.press("Escape");
+    for (const key of ["ContextMenu", "Shift+F10"])
+      await open("Orbit Search", async () => {
+        await page.keyboard.type("orbit");
+        await page.keyboard.press(key);
+      });
+  }
+  // Ctrl and a number start a thread in the project of that row, as the picker shows it.
+  await create.click();
+  assert.deepEqual(await threadPicker.locator('[role="option"] kbd').allTextContents(), [
+    "Ctrl+1",
+    "Ctrl+2",
+  ]);
+  await page.keyboard.press("Control+9");
+  assert(await threadPicker.isVisible());
+  await page.keyboard.press("Control+2");
+  await threadPicker.waitFor({ state: "detached" });
+  await footer.getByRole("button", { name: "comet", exact: true }).waitFor();
+  await page.getByText(/^What should we build in/).waitFor();
+
   // The Projects page lists both, and a pin leaves its rows where they are.
   await openProjects();
   const listed = () => dialog.locator(".pj-row h3").allTextContents();

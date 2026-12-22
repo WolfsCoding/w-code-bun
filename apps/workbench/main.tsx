@@ -355,6 +355,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     add: addProject,
     remove: removeProject,
     update: (id, patch) => void updateProject(id, patch),
+    settings: settings.openProject,
     newThread: (project) => void newThread(project === undefined ? undefined : { project }),
   };
   function pickProject(title: string, run: (project: Project) => void) {

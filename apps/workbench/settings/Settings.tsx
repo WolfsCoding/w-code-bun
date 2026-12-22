@@ -50,12 +50,12 @@ export function Settings({ controller, info, projects, state, ...actions }: Prop
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const backdrop = useRef(false);
-  const [page, setPage] = useState<Page>("General");
+  const [page, setPage] = useState<Page>(controller.startProject ? "Projects" : "General");
   const [scope, setScope] = useState<Scope>("device");
   const [target, reveal] = useState<{ id?: string }>({});
   const [confirm, setConfirm] = useState(false);
   const [sectionKey, remount] = useState(0);
-  const [panel, openPanel] = useState<string>();
+  const [panel, openPanel] = useState(controller.startProject);
   if (panel !== undefined && !projects.list.some((item) => item.id === panel)) openPanel(undefined);
   const device = resolvePreferences(controller.stored, "device");
   const changed = restorable.filter((key) => !sameValue(device[key], defaults[key]));

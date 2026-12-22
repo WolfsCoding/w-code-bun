@@ -34,6 +34,8 @@ export type ProjectActions = {
   /** Takes a project off the list. Its files and its saved threads stay. */
   remove: (id: string) => void;
   update: (id: string, patch: ProjectPatch) => void;
+  /** Opens Settings at the project's panel. */
+  settings: (id: string) => void;
   /** Starts a thread in `project`, or in the selected thread's project. */
   newThread: (project?: string) => void;
 };

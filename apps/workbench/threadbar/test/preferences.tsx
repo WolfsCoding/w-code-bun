@@ -74,6 +74,7 @@ function Harness() {
             document.body.dataset.removed = id;
           },
           update: () => {},
+          settings: () => {},
           newThread: (project) => {
             document.body.dataset.started = project ?? "";
           },
