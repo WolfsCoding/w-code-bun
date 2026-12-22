@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { isAccess } from "../agents/access";
 import {
   applyPatch,
   commands,
@@ -63,6 +64,8 @@ function valid(key: keyof Preferences, value: unknown) {
     case "lightTheme":
     case "darkTheme":
       return isThemeId(value);
+    case "defaultAccess":
+      return isAccess(value);
     case "claudeModel":
     case "codexModel":
       return typeof value === "string" && (!value || modelPattern.test(value));

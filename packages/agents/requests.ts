@@ -2,6 +2,9 @@ import { lstatSync } from "node:fs";
 import { resolve, relative, isAbsolute, sep, join } from "node:path";
 import type { RunInput } from "./index";
 
+export const CLAUDE_EDIT_TOOLS = ["Edit", "MultiEdit", "Write", "NotebookEdit"];
+export const CLAUDE_COMMAND_TOOLS = ["Bash", "PowerShell"];
+
 export type AgentQuestion = {
   header?: string;
   question: string;
@@ -61,19 +64,24 @@ export async function permission(frame: ControlRequest, input: RunInput) {
       )
     )
       return deny;
-  } else if (
-    input.access !== "workspace-write" ||
-    !["Edit", "Write", "MultiEdit", "NotebookEdit"].includes(name)
-  )
-    return deny;
+  }
+  // Claude sends only what the thread's mode left open. A read-only turn has nothing to approve.
+  const edit = CLAUDE_EDIT_TOOLS.includes(name) && input.access !== "read-only";
+  const command = CLAUDE_COMMAND_TOOLS.includes(name) && input.access !== "read-only";
+  if (!questions && !edit && !command) return deny;
   const target = name === "NotebookEdit" ? args.notebook_path : args.file_path;
-  if (!questions && !inWorkspace(input.cwd, target)) return deny;
-  const detail = questions ? "" : JSON.stringify(args, null, 2);
+  if (edit && !inWorkspace(input.cwd, target)) return deny;
+  if (command && (typeof args.command !== "string" || !args.command.trim())) return deny;
+  const detail = questions ? "" : command ? String(args.command) : JSON.stringify(args, null, 2);
   if (detail.length > 64000)
-    return { ...deny, message: "Change is too large to review. Send smaller edits." };
-  const reply = await input.ask({ id: request_id, name, detail, questions });
-  if (!reply.allow || input.signal.aborted || (!questions && !inWorkspace(input.cwd, target)))
-    return deny;
+    return {
+      ...deny,
+      message: command
+        ? "Command is too large to review."
+        : "Change is too large to review. Send smaller edits.",
+    };
+  const reply = await input.ask({ id: request_id, name: command ? "Command" : name, detail, questions });
+  if (!reply.allow || input.signal.aborted || (edit && !inWorkspace(input.cwd, target))) return deny;
   if (
     questions &&
     questions.some(

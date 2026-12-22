@@ -1,5 +1,5 @@
 import type { Info, Thread, State, Provider } from "../../packages/protocol";
-import { freshThreadDefaults, resolvePreferences } from "../../packages/preferences";
+import { defaults, freshThreadDefaults, resolvePreferences } from "../../packages/preferences";
 
 export function createThread(provider: Provider, parent?: Thread): Thread {
   const now = Date.now();
@@ -10,7 +10,7 @@ export function createThread(provider: Provider, parent?: Thread): Thread {
     provider,
     effort: parent?.effort,
     model: parent?.model ?? "",
-    access: "read-only",
+    access: parent?.access ?? defaults.defaultAccess,
     messages: parent?.messages.slice() ?? [],
     pinned: false,
     tabs: parent?.tabs ?? [],

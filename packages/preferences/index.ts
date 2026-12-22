@@ -74,6 +74,7 @@ export type Preferences = {
   providerCheckSeconds: number;
   addProjectFolder: string;
   defaultProvider: "last" | Thread["provider"];
+  defaultAccess: Thread["access"];
   codexModel: string;
   claudeModel: string;
   effort: "" | NonNullable<Thread["effort"]>;
@@ -146,6 +147,7 @@ export const defaults: Preferences = {
   providerCheckSeconds: 300,
   addProjectFolder: "",
   defaultProvider: "last",
+  defaultAccess: "full-access",
   codexModel: "",
   claudeModel: "",
   effort: "",
@@ -195,6 +197,7 @@ export type PreferencePatch = {
 } & { customThemes?: CustomThemePatch };
 export const projectKeys = new Set<keyof Preferences>([
   "defaultProvider",
+  "defaultAccess",
   "codexModel",
   "claudeModel",
   "effort",
@@ -241,6 +244,7 @@ export function freshThreadDefaults(previous: Thread, prefs: Preferences) {
   const reuse = prefs.reuseModel && previous.provider === provider;
   return {
     provider,
+    access: prefs.defaultAccess,
     model: prefs[provider === "codex" ? "codexModel" : "claudeModel"] || (reuse ? previous.model : ""),
     effort: prefs.effort || (reuse ? previous.effort : undefined),
     tabs: prefs.reuseTabs ? previous.tabs : [],

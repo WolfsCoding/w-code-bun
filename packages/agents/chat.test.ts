@@ -14,39 +14,66 @@ const base: RunInput = {
   cwd: import.meta.dir,
   prompt: "test",
 };
-const fake = [process.execPath, join(import.meta.dir, "fixtures", "fake-cli.ts"), "claude", "requests"];
-for (const access of ["read-only", "workspace-write"] as const) {
-  test("Claude requests are scoped to " + access, async () => {
-    const events: AgentEvent[] = [];
-    const channel = createReplies(base.signal, (event) => {
-      events.push(event);
-      if (event.type === "approval") channel.respond(event.value.id, { allow: true });
-    });
-    const input = { ...base, access, ask: channel.ask };
-    const args = buildArgs(input);
-    expect(args[args.indexOf("--allowedTools") + 1]).toBe("Read,Grep,Glob,LS");
-    expect(args).toContain("--restricted");
-    expect(args).not.toContain("bypassPermissions");
-    await runAgentWith(input, (e) => events.push(e), fake);
-    const writable = access === "workspace-write";
-    expect(events.some((e) => e.type === "approval")).toBe(writable);
-    expect(events.some((e) => e.type === "resolved")).toBe(writable);
-    const tool = events.filter((e) => e.type === "tool").at(-1);
-    expect(tool?.value.status).toBe(writable ? "completed" : "failed");
-    expect(
-      events
-        .filter((e) => e.type === "text")
-        .map((e) => e.value)
-        .join(""),
-    ).toBe("First second");
-    expect(events).toContainEqual({ type: "usage", value: { input: 16, output: 22 } });
+const fake = (mode: string) => [
+  process.execPath,
+  join(import.meta.dir, "fixtures", "fake-cli.ts"),
+  "claude",
+  mode,
+];
+// Whether the user is asked before an edit and before a command. The fake CLI decides
+// from its flags as Claude does, but has no reviewer, so Auto leaves both open. A read-only
+// turn is asked nothing and both are refused.
+const asks: Record<RunInput["access"], [edit: boolean, command: boolean]> = {
+  "read-only": [false, false],
+  "approval-required": [true, true],
+  "auto-accept-edits": [false, true],
+  auto: [true, true],
+  "full-access": [false, false],
+};
+for (const access of Object.keys(asks) as RunInput["access"][]) {
+  test("Claude asks before edits and commands as " + access + " says", async () => {
+    for (const [i, mode] of ["requests", "command"].entries()) {
+      const events: AgentEvent[] = [];
+      const channel = createReplies(base.signal, (event) => {
+        events.push(event);
+        if (event.type === "approval") channel.respond(event.value.id, { allow: true });
+      });
+      await runAgentWith({ ...base, access, ask: channel.ask }, (e) => events.push(e), fake(mode));
+      const approvals = events.flatMap((e) => (e.type === "approval" ? [e.value] : []));
+      expect(approvals.length).toBe(Number(asks[access][i]));
+      expect(events.some((e) => e.type === "resolved")).toBe(asks[access][i]);
+      // The Approve card shows a command as its text and an edit as its arguments.
+      if (approvals.length && mode === "command")
+        expect(approvals[0]).toMatchObject({ name: "Command", detail: "bun test" });
+      if (approvals.length && mode === "requests") expect(approvals[0].name).toBe("Edit");
+      const tool = events.filter((e) => e.type === "tool").at(-1);
+      expect(tool?.value.status).toBe(access === "read-only" ? "failed" : "completed");
+      expect(
+        events
+          .filter((e) => e.type === "text")
+          .map((e) => e.value)
+          .join(""),
+      ).toBe("First second");
+      expect(events).toContainEqual({ type: "usage", value: { input: 16, output: 22 } });
+    }
   });
 }
-test("Claude input answers are scoped to the question and command requests stay denied", async () => {
+test("a declined Claude command fails and the turn continues", async () => {
+  const events: AgentEvent[] = [];
+  const channel = createReplies(base.signal, (event) => {
+    events.push(event);
+    if (event.type === "approval") channel.respond(event.value.id, { allow: false });
+  });
+  const input = { ...base, access: "approval-required" as const, ask: channel.ask };
+  await runAgentWith(input, (e) => events.push(e), fake("command"));
+  expect(events.filter((e) => e.type === "tool").at(-1)?.value.status).toBe("failed");
+  expect(events.at(-1)).toEqual({ type: "status", value: "done" });
+});
+test("Claude input answers are scoped to the question, and requests outside the mode stay denied", async () => {
   const questions = [{ question: "Which files?" }];
   const input = {
     ...base,
-    access: "workspace-write" as const,
+    access: "full-access" as const,
     ask: async () => ({ allow: true, answers: { "Which files?": "Sources", unexpected: "ignored" } }),
   };
   const request = {
@@ -62,8 +89,19 @@ test("Claude input answers are scoped to the question and command requests stay 
     request: { ...request.request, tool_name: "Edit", input: { file_path: "../outside" } },
   };
   expect((await permission(unsafe, input)).behavior).toBe("deny");
-  request.request.tool_name = "Bash";
-  expect((await permission(request, input)).behavior).toBe("deny");
+  // A command without text, a tool the app never enables, and anything in a read-only turn.
+  const tool = (tool_name: string, args: Record<string, unknown>) => ({
+    ...request,
+    request: { ...request.request, tool_name, input: args },
+  });
+  expect((await permission(tool("Bash", { questions }), input)).behavior).toBe("deny");
+  expect((await permission(tool("WebFetch", { url: "https://example.com" }), input)).behavior).toBe(
+    "deny",
+  );
+  expect((await permission(tool("Bash", { command: "ls" }), input)).behavior).toBe("allow");
+  const reading = { ...input, access: "read-only" as const };
+  expect((await permission(tool("Bash", { command: "ls" }), reading)).behavior).toBe("deny");
+  expect((await permission(tool("Edit", { file_path: "a.ts" }), reading)).behavior).toBe("deny");
 });
 test("Claude passes valid question metadata and only returns named string answers", async () => {
   const questions = [

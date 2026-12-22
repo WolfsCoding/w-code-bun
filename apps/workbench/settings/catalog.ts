@@ -22,6 +22,7 @@ import {
   type Preferences,
   type Scope,
 } from "../../../packages/preferences";
+import { permissionLabels } from "../chat/permissions";
 
 export const sections = {
   General: Settings2,
@@ -522,6 +523,13 @@ export const pages: Partial<Record<Page, Section[]>> = {
           description:
             "Agent, model and reasoning effort for new threads. Last used follows the open thread.",
           terms: "default provider codex claude reasoning effort",
+        },
+        {
+          kind: "choice",
+          id: "defaultAccess",
+          title: "Permissions",
+          description: "Default permissions for new threads. Projects can override them.",
+          options: permissionLabels,
         },
         {
           kind: "switch",

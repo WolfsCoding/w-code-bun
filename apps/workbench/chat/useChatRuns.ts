@@ -49,11 +49,17 @@ export function useChatRuns(
       if (thread) void launch(thread, { id: turn.id, text: turn.userText }, false, turn);
     }
   }, []);
-  async function launch(thread: Thread, draft: FollowUp, queued = false, resume?: ActiveTurn) {
+  async function launch(
+    thread: Thread,
+    draft: FollowUp,
+    queued = false,
+    resume?: ActiveTurn,
+    readOnly = false,
+  ) {
     const { id, provider, model, effort } = thread;
     if (active.current.has(id) || (thread.settled && !resume)) return;
     const turnId = resume?.id ?? crypto.randomUUID();
-    const access = resume?.access ?? (draft.plan ? "read-only" : thread.access);
+    const access = resume?.access ?? (draft.plan || readOnly ? "read-only" : thread.access);
     const sessionId = access === thread.access ? thread.sessionId : undefined;
     const now = resume?.started ?? Date.now();
     const user: Message = {
@@ -182,8 +188,7 @@ export function useChatRuns(
       );
       timing = terminal;
       if (terminal.type === "error") failure = terminal.value || "Agent stopped";
-      else if (!resume && access === "read-only" && thread.access === "read-only")
-        advance.current.add(id);
+      else if (!resume) advance.current.add(id);
     } catch (e) {
       failure = e instanceof Error ? e.message : String(e);
     } finally {
@@ -241,7 +246,7 @@ export function useChatRuns(
   useEffect(() => {
     for (const t of state.threads) {
       if (status[t.id] || !advance.current.delete(t.id)) continue;
-      if (!t.queueHeld && t.queue?.length && t.access === "read-only") void launch(t, t.queue[0], true);
+      if (!t.queueHeld && t.queue?.length) void launch(t, t.queue[0], true);
     }
   }, [state.threads, status]);
 
@@ -266,15 +271,10 @@ export function useChatRuns(
     const other = createThread(t.provider === "codex" ? "claude" : "codex", t);
     other.model = "";
     other.title = "Compare · " + titleSeed(draft.text);
-    const safe =
-      t.access === "workspace-write" ? { ...createThread(t.provider, t), title: other.title } : t;
-    set((s) => ({
-      ...s,
-      threads: [...(safe === t ? [] : [safe]), other, ...s.threads],
-      current: safe.id,
-    }));
-    void launch(safe, draft);
-    void launch(other, draft);
+    set((s) => ({ ...s, threads: [other, ...s.threads] }));
+    // Two agents share the checkout, so a comparison only reads.
+    void launch(t, draft, false, undefined, true);
+    void launch(other, draft, false, undefined, true);
   }
   async function respond(id: string, requestId: string, answer: AgentReply) {
     try {

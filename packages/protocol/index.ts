@@ -1,9 +1,9 @@
 import type { SearchOptions, SearchResults } from "./search";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
-import type { Access, Provider, AgentEvent, AgentReply, ToolStep } from "../agents";
+import type { Access, RunAccess, Provider, AgentEvent, AgentReply, ToolStep } from "../agents";
 import type { PullDetail, PullFile, PullFilters, PullLink, PullPage, PullRef } from "../pulls/model";
-export type { Access, Provider, AgentEvent };
+export type { Access, RunAccess, Provider, AgentEvent };
 export type Attachment = { name: string; text?: string; image?: string };
 export type FollowUp = { id: string; text: string; attachments?: Attachment[]; plan?: boolean };
 export type ProviderStatus = "running" | "done" | "reasoning";
@@ -181,8 +181,9 @@ export type Info = {
 };
 export type Job = Pick<
   Thread,
-  "id" | "provider" | "model" | "effort" | "access" | "sessionId" | "resumeSessionAt"
+  "id" | "provider" | "model" | "effort" | "sessionId" | "resumeSessionAt"
 > & {
+  access: RunAccess;
   prompt: string;
   userText?: string;
   prepareWorkspace?: boolean;
@@ -204,7 +205,7 @@ export type TurnSummary = {
   id: string;
   started: number;
   provider: Provider;
-  access: Access;
+  access: RunAccess;
   userText: string;
   status: "running" | "completed" | "interrupted" | "failed" | "rolled_back";
   coverage: string;

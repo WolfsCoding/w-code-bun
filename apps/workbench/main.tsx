@@ -80,7 +80,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     const state = initial(info);
     if (!info.state && info.worktreeDraft) {
       state.threads[0].draft = info.worktreeDraft;
-      state.threads[0].access = "read-only";
+      state.threads[0].access = "approval-required";
     }
     return state;
   });
@@ -217,6 +217,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   function pullDraft(link: PullLink, draft: string) {
     const next = {
       ...createThread(t.provider),
+      access: preferences.defaultAccess,
       model: t.model,
       effort: t.effort,
       tabs: t.tabs,

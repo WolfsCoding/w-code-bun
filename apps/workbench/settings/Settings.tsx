@@ -22,6 +22,7 @@ const mac = navigator.platform.startsWith("Mac");
 const kept = new Set<keyof Preferences>([
   "customThemes",
   "defaultProvider",
+  "defaultAccess",
   "codexModel",
   "claudeModel",
   "effort",
@@ -213,7 +214,7 @@ export function Settings({ controller, info, state, ...actions }: Props) {
           <div role="alertdialog" aria-modal="true" aria-label="Restore defaults">
             <h2>Restore defaults?</h2>
             <p>
-              This resets {changedTitles.join(", ")}. Your project overrides, new thread model and
+              This resets {changedTitles.join(", ")}. Your project overrides, new thread defaults and
               keybindings stay the same.
             </p>
             <div className="row">

@@ -585,12 +585,14 @@
   padding-inline: 8px;
   height: 24px;
   border-radius: 12px;
-  color: var(--blue);
-  background: color-mix(in srgb, currentColor 12%, transparent);
+  color: var(--chat-muted);
   font-size: 12px;
 }
-.agent-chat .compose-tools button.submit,
-.agent-chat button.chat-confirm {
+.agent-chat .compose-tools .plan-chip[aria-pressed="true"] {
+  color: var(--blue);
+  background: color-mix(in srgb, currentColor 12%, transparent);
+}
+.agent-chat .compose-tools button.submit {
   background: var(--chat-send, #6045ff);
   color: var(--on-send, white);
   opacity: 1;
@@ -606,8 +608,7 @@
   color: var(--muted);
   opacity: 1;
 }
-.workbench .agent-chat .compose-tools button.submit:not(:disabled):hover,
-.agent-chat button.chat-confirm:not(:disabled):hover {
+.workbench .agent-chat .compose-tools button.submit:not(:disabled):hover {
   background: var(--chat-send-hover, #735aff) !important;
   color: var(--on-send, white) !important;
 }
@@ -631,8 +632,11 @@
   height: 13px;
 }
 .agent-chat .chat-context button {
-  height: 28px;
+  height: 24px;
+  min-height: 0;
   flex: none;
+  padding-inline: 7px;
+  gap: 6px;
 }
 .agent-chat .chat-context button svg.lucide {
   width: 12px;
@@ -782,8 +786,7 @@
   height: 13px;
 }
 .agent-chat .chat-attach,
-.agent-chat .chat-permissions,
-.agent-chat .chat-confirmation {
+.agent-chat .chat-permissions {
   position: absolute;
   bottom: 40px;
   left: 6px;
@@ -791,20 +794,63 @@
   max-height: 40vh;
   overflow: auto;
 }
-.agent-chat .chat-permissions,
-.agent-chat .chat-confirmation {
+/* Measurements of T3 Code's ComposerPermissionsSection: 18rem wide, opening up from its trigger. */
+.agent-chat .chat-permissions {
+  display: grid;
+  gap: 6px;
   left: auto;
   right: 4px;
-  bottom: 0;
-  width: min(280px, 98%);
-  padding: 10px;
+  bottom: 4px;
+  width: min(288px, 98%);
+  padding: 10px 12px;
 }
-.chat-confirmation .row {
-  justify-content: flex-end;
-}
-.chat-permissions small {
-  display: block;
+.chat-permissions-title {
   color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.chat-permission-modes {
+  display: flex;
+  padding: 2px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+}
+.workbench .chat-permission-modes button {
+  flex: 1;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 0;
+  color: var(--muted);
+}
+.workbench .chat-permission-modes button:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.workbench .chat-permission-modes button:last-child {
+  border-radius: 0 6px 6px 0;
+}
+.workbench .chat-permission-modes button[aria-checked="true"] {
+  background: color-mix(in srgb, var(--fg) 13%, transparent);
+  color: var(--fg);
+}
+.chat-permission-modes svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.chat-permission-shown {
+  display: grid;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.chat-permission-shown .current {
+  color: var(--fg);
+}
+/* Two lines stay reserved so the popup does not shift while modes are previewed. */
+.chat-permission-shown small {
+  min-height: 32px;
+  font-size: 12px;
+  line-height: 16px;
 }
 .chat-attach label {
   display: flex;

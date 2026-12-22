@@ -117,7 +117,7 @@ test("requires explicit reviewed context, links only its origin and never clones
     const source = ((await (await api(web.url, "init")).json()) as Info).state!;
     const thread = source.threads[0];
     thread.sessionId = "sensitiveSession";
-    thread.access = "workspace-write";
+    thread.access = "auto-accept-edits";
     thread.draft = "private draft";
     thread.messages.push({ role: "assistant", text: "private response" });
     source.recovery = { "notes.md": { text: "sensitive changes", saved: "", version: "0" } };
@@ -140,7 +140,7 @@ test("requires explicit reviewed context, links only its origin and never clones
     expect(child.state).toBeNull();
     expect(child.worktreeDraft).toBe(context!.text);
     expect(JSON.stringify(child)).not.toMatch(
-      /sensitiveSession|workspace-write|sensitive changes|private response|private draft/,
+      /sensitiveSession|auto-accept-edits|sensitive changes|private response|private draft/,
     );
     expect((await read()).trees.find((item) => item.path === child.root)?.link).toBe("From this thread");
     const other = (await (

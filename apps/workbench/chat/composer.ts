@@ -58,7 +58,7 @@ const commands = [
   ["model", "Switch response model"],
   ["attach", "Attach files"],
   ["actions", "Browse thread actions"],
-  ["permissions", "Choose access"],
+  ["permissions", "Choose permissions"],
   ["fork", "Fork thread with context"],
 ];
 export type Suggestion = { name: string; path?: string; hint?: string; directory?: boolean };
