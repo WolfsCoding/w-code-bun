@@ -8,6 +8,7 @@ import {
   defaults,
   resolvePreferences,
 } from "../../../packages/preferences";
+import { Select, SuggestInput } from "../ui/Select";
 import type { Field } from "./catalog";
 import type { SettingsController } from "./preferences";
 import { enableAlerts } from "./notifications";
@@ -50,7 +51,7 @@ export function Row({
         <h3>
           {title}
           {reset && (
-            <button title="Reset to default" aria-label={"Reset " + title} onClick={reset}>
+            <button data-tip="Reset to default" aria-label={"Reset " + title} onClick={reset}>
               <Undo2 />
             </button>
           )}
@@ -74,14 +75,7 @@ export function Choice({
 }) {
   return (
     <div className="pref-choice">
-      <select aria-label={title} value={value} onChange={(e) => select(e.target.value)}>
-        {Object.entries(options).map(([v, label]) => (
-          <option key={v} value={v}>
-            {label}
-          </option>
-        ))}
-      </select>
-      <ChevronDown />
+      <Select label={title} value={value} options={Object.entries(options)} onChange={select} />
     </div>
   );
 }
@@ -209,19 +203,18 @@ export function ModelInput({
   const [invalid, setInvalid] = useState(false);
   return (
     <div className="pref-model">
-      <input
-        list={"models-" + title}
-        aria-label={title + " default model"}
+      <SuggestInput
+        label={title + " default model"}
         value={draft}
+        suggestions={models}
         placeholder="CLI default"
         maxLength={200}
         aria-invalid={invalid}
-        onChange={(e) => {
-          setDraft(e.target.value);
+        onValue={(value) => {
+          setDraft(value);
           setInvalid(false);
         }}
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing) return;
           if (e.key === "Enter") e.currentTarget.blur();
           if (e.key === "Escape" && (draft !== value || invalid)) {
             e.stopPropagation();
@@ -240,11 +233,6 @@ export function ModelInput({
           if (next !== value) save(next);
         }}
       />
-      <datalist id={"models-" + title}>
-        {models.map((m) => (
-          <option key={m} value={m} />
-        ))}
-      </datalist>
       {invalid && <small role="alert">Enter a valid model ID without spaces.</small>}
     </div>
   );

@@ -4,6 +4,7 @@ import { ChevronDown, ChevronUp, History, RotateCcw, X } from "lucide-react";
 import type { TurnSummary, TurnChange, TurnEvent } from "../../packages/protocol";
 import { Modal, ConfirmDialog, type Confirmation } from "./dialogs";
 import { call } from "./api";
+import { Select } from "./ui/Select";
 import "./review.css";
 
 function Comparison({
@@ -61,10 +62,10 @@ function Comparison({
                       ? edits.length + " changes"
                       : selected + 1 + " of " + edits.length}
                   </span>
-                  <button title="Previous change" onClick={() => navigate(-1)}>
+                  <button data-tip aria-label="Previous change" onClick={() => navigate(-1)}>
                     <ChevronUp />
                   </button>
-                  <button title="Next change" onClick={() => navigate(1)}>
+                  <button data-tip aria-label="Next change" onClick={() => navigate(1)}>
                     <ChevronDown />
                   </button>
                 </span>
@@ -168,7 +169,7 @@ export function SaveConflict({
     <Modal label="Save conflict" close={close} className="turn-review">
       <div className="row review-heading">
         <strong className="fill">Save conflict · {path}</strong>
-        <button title="Close comparison" onClick={close}>
+        <button data-tip aria-label="Close comparison" onClick={close}>
           <X />
         </button>
       </div>
@@ -422,21 +423,21 @@ export function TurnReview({
         <History />
         <strong>Turn history</strong>
         {!!turns?.length && (
-          <select
-            aria-label="Select turn"
+          <Select
+            label="Select turn"
             className="fill"
             value={id}
-            onChange={(e) => select(e.target.value)}
-          >
-            {turns.map((t) => (
-              <option key={t.id} value={t.id}>
-                {new Date(t.started).toLocaleString()} · {t.userText.slice(0, 80) || t.provider}
-                {t.status === "rolled_back" ? " · rewound" : ""}
-              </option>
-            ))}
-          </select>
+            onChange={select}
+            options={turns.map((t) => [
+              t.id,
+              new Date(t.started).toLocaleString() +
+                " · " +
+                (t.userText.slice(0, 80) || t.provider) +
+                (t.status === "rolled_back" ? " · rewound" : ""),
+            ])}
+          />
         )}
-        <button title="Close history" onClick={close}>
+        <button data-tip aria-label="Close history" onClick={close}>
           <X />
         </button>
       </div>
@@ -452,22 +453,19 @@ export function TurnReview({
           {file && (
             <>
               <div className="row review-actions">
-                <select
+                <Select
                   className="fill"
-                  aria-label="Changed file"
+                  label="Changed file"
                   value={path}
-                  onChange={(e) => {
-                    pick(e.target.value);
+                  onChange={(path) => {
+                    pick(path);
                     setNotice("");
                   }}
-                >
-                  {files!.map((f) => (
-                    <option key={f.path} value={f.path}>
-                      {f.path}
-                      {f.pendingRestore ? " (interrupted restore)" : ""}
-                    </option>
-                  ))}
-                </select>
+                  options={files!.map((f) => [
+                    f.path,
+                    f.path + (f.pendingRestore ? " (interrupted restore)" : ""),
+                  ])}
+                />
                 {(!rewound || file.restored || file.pendingRestore) && (
                   <button disabled={dirty(path)} onClick={() => restore(false, !!file.restored)}>
                     <RotateCcw />

@@ -96,7 +96,7 @@ function Toggle({
     <button
       type="button"
       disabled={disabled}
-      title={title}
+      data-tip
       aria-label={title}
       aria-pressed={active}
       onMouseDown={(e) => e.preventDefault()}
@@ -133,7 +133,7 @@ function Filters({
     <>
       <button
         className="search-filters"
-        title="Filters"
+        data-tip="Filters"
         aria-label={count ? "Filters (" + count + " active)" : "Filters"}
         aria-haspopup="dialog"
         aria-expanded={expanded}
@@ -528,7 +528,8 @@ export function SearchView({
         Search
         <span className="fill" />
         <button
-          title="Refresh search"
+          data-tip
+          aria-label="Refresh search"
           disabled={busy || !hasQuery}
           onClick={() => {
             refresh();
@@ -538,7 +539,8 @@ export function SearchView({
           <RefreshCw />
         </button>
         <button
-          title="Clear Search Results"
+          data-tip
+          aria-label="Clear Search Results"
           disabled={!hasQuery || busy}
           onClick={() => {
             update({ query: "" });
@@ -548,11 +550,12 @@ export function SearchView({
         >
           <ListX />
         </button>
-        <button title="New Search" disabled={busy} onClick={reset}>
+        <button data-tip aria-label="New Search" disabled={busy} onClick={reset}>
           <FilePlus2 />
         </button>
         <button
-          title={flat ? "View as Tree" : "View as List"}
+          data-tip
+          aria-label={flat ? "View as Tree" : "View as List"}
           disabled={!groups.length}
           onClick={() => {
             list(!flat);
@@ -563,7 +566,8 @@ export function SearchView({
           {flat ? <ListTree /> : <AlignLeft />}
         </button>
         <button
-          title={allCollapsed ? "Expand All" : "Collapse All"}
+          data-tip
+          aria-label={allCollapsed ? "Expand All" : "Collapse All"}
           disabled={flat || !groups.length}
           onClick={() => {
             fold(allCollapsed ? [] : groups.map((g) => g.path));
@@ -574,7 +578,8 @@ export function SearchView({
         </button>
         <i />
         <button
-          title={maximized ? "Restore Search" : "Maximize Search"}
+          data-tip
+          aria-label={maximized ? "Restore Search" : "Maximize Search"}
           onClick={() => maximize(!maximized)}
         >
           {maximized ? <Minimize /> : <Maximize />}
@@ -614,7 +619,7 @@ export function SearchView({
           </Toggle>
         </div>
         <button
-          title="Toggle Replace"
+          data-tip
           aria-label="Toggle Replace"
           aria-expanded={replacing}
           className="search-toggle"
@@ -704,7 +709,7 @@ export function SearchView({
                 <div className="search-group row">
                   <button
                     className="fill"
-                    title={path}
+                    data-tip={path}
                     aria-expanded={!hidden}
                     onClick={() => toggle(path)}
                   >
@@ -712,7 +717,7 @@ export function SearchView({
                     <FileIcon path={path} />
                     <strong className="clip">{path.slice(split + 1)}</strong>
                     {group.version === null && (
-                      <span title="Unsaved changes" aria-label="Unsaved changes">
+                      <span data-tip aria-label="Unsaved changes">
                         ●
                       </span>
                     )}
@@ -722,14 +727,20 @@ export function SearchView({
                   {replacing && (
                     <button
                       className="search-action"
-                      title="Replace All in File"
+                      data-tip
+                      aria-label="Replace All in File"
                       disabled={blocked}
                       onClick={() => review([group])}
                     >
                       <ReplaceAll />
                     </button>
                   )}
-                  <button className="search-action" title="Dismiss file" onClick={() => dismiss(group)}>
+                  <button
+                    className="search-action"
+                    data-tip
+                    aria-label="Dismiss file"
+                    onClick={() => dismiss(group)}
+                  >
                     <X />
                   </button>
                 </div>
@@ -747,7 +758,7 @@ export function SearchView({
                     <button
                       className="result fill"
                       disabled={busy}
-                      title={path + ":" + row.line + "  " + row.text}
+                      data-tip={path + ":" + row.line + "  " + row.text}
                       onClick={({ target }) => {
                         const index =
                           target instanceof Element
@@ -778,7 +789,7 @@ export function SearchView({
                     {replacing && row.occurrences.length > 1 && current?.row === row && (
                       <button
                         className="search-next-match"
-                        title="Next occurrence on this line"
+                        data-tip="Next occurrence on this line"
                         onClick={() => choose(group, row, (current.index + 1) % row.occurrences.length)}
                       >
                         {current.index + 1}/{row.occurrences.length}
@@ -787,7 +798,8 @@ export function SearchView({
                     {replacing && (
                       <button
                         className="search-action"
-                        title="Replace occurrence"
+                        data-tip
+                        aria-label="Replace occurrence"
                         disabled={busy}
                         onClick={() => one(group, row)}
                       >
@@ -796,7 +808,8 @@ export function SearchView({
                     )}
                     <button
                       className="search-action"
-                      title="Dismiss result"
+                      data-tip
+                      aria-label="Dismiss result"
                       onClick={() => dismiss(group, row)}
                     >
                       <X />

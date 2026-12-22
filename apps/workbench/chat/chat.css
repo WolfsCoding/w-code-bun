@@ -855,10 +855,7 @@
 .chat-models .chat-traits small {
   margin: 12px;
 }
-.chat-models .chat-traits select {
-  background: var(--raised);
-  padding: 6px;
-  border-radius: 6px;
+.chat-models .chat-traits .wc-select {
   margin-inline: 10px;
 }
 .chat-models .model-footer {

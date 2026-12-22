@@ -72,7 +72,7 @@
 }
 .pr-tools > button,
 .pr-search,
-.pr-menu :is(input, select) {
+.pr-menu :is(input, .wc-select) {
   border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
   border-radius: 8px;
   height: 32px;
@@ -100,7 +100,7 @@
   color: var(--muted);
 }
 .pr-search:focus-within,
-.pr-menu :is(input, select):focus {
+.pr-menu :is(input, .wc-select):focus {
   outline: 1px solid var(--blue);
   outline-offset: -1px;
 }
@@ -122,7 +122,7 @@
   align-items: center;
   padding: 4px;
 }
-.pr-menu :is(input, select) {
+.pr-menu :is(input, .wc-select) {
   padding: 4px 8px;
   min-width: 0;
   background: var(--menu);

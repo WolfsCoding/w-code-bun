@@ -138,7 +138,7 @@ export function FindBar({
                 onChange={(e) => update({ ...search, query: e.target.value })}
               />
               <button
-                title="Match case (Alt+C)"
+                data-tip
                 aria-label="Match case"
                 aria-keyshortcuts="Alt+C"
                 aria-pressed={search.matchCase}
@@ -147,7 +147,7 @@ export function FindBar({
                 <CaseSensitive />
               </button>
               <button
-                title="Match whole word (Alt+W)"
+                data-tip
                 aria-label="Match whole word"
                 aria-keyshortcuts="Alt+W"
                 aria-pressed={search.whole}
@@ -156,7 +156,7 @@ export function FindBar({
                 <WholeWord />
               </button>
               <button
-                title="Use Regular Expression (Alt+R)"
+                data-tip
                 aria-label="Use Regular Expression"
                 aria-keyshortcuts="Alt+R"
                 aria-pressed={search.regex}
@@ -168,15 +168,27 @@ export function FindBar({
             <span role="status" aria-busy={!!busy}>
               {busy ? lastResult.current || "…" : status || (error ? "" : "No results")}
             </span>
-            <button title="Previous match (Shift+Enter)" disabled={!count} onClick={() => move(-1)}>
+            <button
+              data-tip
+              aria-label="Previous match"
+              aria-keyshortcuts="Shift+Enter"
+              disabled={!count}
+              onClick={() => move(-1)}
+            >
               <ArrowUp />
             </button>
-            <button title="Next match (Enter)" disabled={!count} onClick={() => move(1)}>
+            <button
+              data-tip
+              aria-label="Next match"
+              aria-keyshortcuts="Enter"
+              disabled={!count}
+              onClick={() => move(1)}
+            >
               <ArrowDown />
             </button>
             <button
               className="we-scope-toggle"
-              title="Find in Selection (Alt+L)"
+              data-tip
               aria-label="Find in Selection"
               aria-keyshortcuts="Alt+L"
               aria-pressed={scoped}
@@ -188,7 +200,7 @@ export function FindBar({
             <button
               className="we-find-options"
               ref={optionsButton}
-              title="Find options"
+              data-tip
               aria-label="Find options"
               aria-expanded={optionsOpen}
               data-active={search.matchCase || search.whole || search.regex || scoped}
@@ -196,7 +208,7 @@ export function FindBar({
             >
               <Ellipsis />
             </button>
-            <button title="Close (Escape)" onClick={close}>
+            <button data-tip aria-label="Close" aria-keyshortcuts="Escape" onClick={close}>
               <X />
             </button>
           </div>
@@ -216,7 +228,7 @@ export function FindBar({
                   onChange={(e) => update({ ...search, replacement: e.target.value })}
                 />
                 <button
-                  title="Preserve Case (Alt+P)"
+                  data-tip
                   aria-label="Preserve Case"
                   aria-keyshortcuts="Alt+P"
                   aria-pressed={search.preserveCase}
@@ -225,11 +237,19 @@ export function FindBar({
                   <CaseUpper />
                 </button>
               </div>
-              <button title="Replace (Enter)" disabled={!count && !busy} onClick={() => replace(false)}>
+              <button
+                data-tip
+                aria-label="Replace"
+                aria-keyshortcuts="Enter"
+                disabled={!count && !busy}
+                onClick={() => replace(false)}
+              >
                 <Replace />
               </button>
               <button
-                title="Replace all (Ctrl+Enter)"
+                data-tip
+                aria-label="Replace all"
+                aria-keyshortcuts="Control+Enter"
                 disabled={!count && !busy}
                 onClick={() => replace(true)}
               >

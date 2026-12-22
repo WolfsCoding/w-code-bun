@@ -13,7 +13,7 @@ export function TerminalButton({ terminal }: { terminal: Controller }) {
   return (
     <button
       className="term-toggle"
-      title="Terminal"
+      data-tip="Terminal"
       aria-label="Thread Terminal"
       aria-expanded={terminal.drawer.open}
       aria-keyshortcuts="Control+J"
@@ -160,31 +160,35 @@ function Header({
             }}
           >
             <button
-              title={tab.profile}
+              data-tip={tab.profile}
               className="clip"
               aria-pressed={tab === selected}
               onClick={() => terminal.select(tab)}
             >
               {label(tab)}
             </button>
-            <button title={"Close " + label(tab)} onClick={() => terminal.confirmClose(tab)}>
+            <button
+              data-tip
+              aria-label={"Close " + label(tab)}
+              onClick={() => terminal.confirmClose(tab)}
+            >
               <X />
             </button>
           </div>
         ))}
       </div>
-      <button title="New Terminal" onClick={() => terminal.add(pane.id)}>
+      <button data-tip aria-label="New Terminal" onClick={() => terminal.add(pane.id)}>
         <Plus />
       </button>
-      <button title="Terminal Profiles" onClick={(e) => open(e, selected, true)}>
+      <button data-tip aria-label="Terminal Profiles" onClick={(e) => open(e, selected, true)}>
         <ChevronDown />
       </button>
       {last && (
         <div className="term-actions row">
-          <button title="More Actions" onClick={(e) => open(e, terminal.current!)}>
+          <button data-tip aria-label="More Actions" onClick={(e) => open(e, terminal.current!)}>
             <EllipsisVertical />
           </button>
-          <button title="Hide Terminal" onClick={terminal.hide}>
+          <button data-tip aria-label="Hide Terminal" onClick={terminal.hide}>
             <Minus />
           </button>
         </div>

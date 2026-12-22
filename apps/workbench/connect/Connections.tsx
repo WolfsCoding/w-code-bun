@@ -121,7 +121,8 @@ function MachineRow({ m, run }: { m: Machine; run: Context["run"] }) {
           <button
             ref={more}
             aria-expanded={menu}
-            title={"More actions for " + m.label}
+            data-tip
+            aria-label={"More actions for " + m.label}
             onClick={() => open(!menu)}
           >
             <Ellipsis />
@@ -324,7 +325,7 @@ export function Sharing({ data, go, run }: Context) {
             <Monitor />
             {data.label}
             {data.desktop && (
-              <button title="Rename" onClick={() => edit(data.label)}>
+              <button data-tip aria-label="Rename" onClick={() => edit(data.label)}>
                 <Pencil />
               </button>
             )}
@@ -343,7 +344,7 @@ export function Sharing({ data, go, run }: Context) {
               value={name}
               onChange={(e) => edit(e.target.value)}
             />
-            <button title="Save name" disabled={!name.trim()}>
+            <button data-tip aria-label="Save name" disabled={!name.trim()}>
               <Check />
             </button>
             <button type="button" onClick={() => edit(undefined)}>

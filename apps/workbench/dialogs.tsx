@@ -385,8 +385,9 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
                 <button
                   type="button"
                   tabIndex={-1}
-                  title="Open to the Side (Ctrl+Enter)"
+                  data-tip
                   aria-label="Open to the Side"
+                  aria-keyshortcuts="Control+Enter"
                   onClick={(e) => {
                     e.stopPropagation();
                     select(pick.side!);

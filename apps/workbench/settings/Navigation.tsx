@@ -181,7 +181,7 @@ export function Navigation({ page, desktop, go }: Props) {
                   key={section}
                   aria-label={label}
                   data-section=""
-                  title={section}
+                  data-tip={section}
                   aria-current={page === section ? "page" : undefined}
                   onClick={() => {
                     go(section);
