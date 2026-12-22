@@ -109,6 +109,16 @@ test("a style sheet inside a page gets the CSS service at its own offsets", asyn
     expect.objectContaining({ start: 24, end: 28, code: "css(unknownProperties)" }),
   ]);
   expect(await ask("check", "html", "<p>no styles</p>")).toEqual([]);
+  // A rule left open in one sheet does not reach into the next.
+  const two = "<style>\na {\n</style>\n<p>}</p>\n<style>\nb { colr: red }\n</style>";
+  expect(await ask("check", "html", two)).toEqual([
+    expect.objectContaining({ start: 8, end: 9, code: "css(emptyRules)" }),
+    expect.objectContaining({ start: 12, end: 12, code: "css(css-rcurlyexpected)" }),
+    expect.objectContaining({ start: 42, end: 46, code: "css(unknownProperties)" }),
+  ]);
+  expect(labels(await ask("complete", "html", two.replace("colr: red", "display: |")))).toContain(
+    "flex",
+  );
   expect(await ask("closeTag", "html", "<style>a > b {} p >|</style>")).toBeUndefined();
 });
 

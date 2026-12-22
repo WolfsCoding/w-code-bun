@@ -138,22 +138,20 @@ const kinds: Partial<Record<number, CompletionKind>> = {
   21: "constant",
 };
 
-/** The style sheets of a page, with everything around them blanked so offsets stay. */
+/**
+ * The style sheets of a page. Each stands alone, as in a browser, so a mistake in one stays in
+ * it. What comes before a sheet is blanked so offsets stay, and nothing comes after it.
+ */
 function sheets(text: string) {
   const scanner = html.createScanner(text);
-  const regions: [start: number, end: number][] = [];
-  for (let token = scanner.scan(); token !== TokenType.EOS; token = scanner.scan())
-    if (token === TokenType.Styles) regions.push([scanner.getTokenOffset(), scanner.getTokenEnd()]);
-  let sheet = "";
-  let last = 0;
-  for (const [start, end] of regions) {
-    sheet += text.slice(last, start).replace(/[^\n]/g, " ") + text.slice(start, end);
-    last = end;
+  const blank = (part: string) => part.replace(/[^\n]/g, " ");
+  const found: { start: number; end: number; text: string }[] = [];
+  for (let token = scanner.scan(); token !== TokenType.EOS; token = scanner.scan()) {
+    if (token !== TokenType.Styles) continue;
+    const [start, end] = [scanner.getTokenOffset(), scanner.getTokenEnd()];
+    found.push({ start, end, text: blank(text.slice(0, start)) + text.slice(start, end) });
   }
-  return {
-    text: sheet + text.slice(last).replace(/[^\n]/g, " "),
-    has: (at: number) => regions.some(([start, end]) => at >= start && at <= end),
-  };
+  return found;
 }
 
 /**
@@ -192,36 +190,50 @@ const words = (
           ? "```" + contents.language + "\n" + contents.value + "\n```"
           : contents.value;
 
+async function problems(mode: Mode, doc: TextDocument) {
+  return (await mode.check?.(doc))
+    ?.map((problem) => ({
+      start: doc.offsetAt(problem.range.start),
+      end: doc.offsetAt(problem.range.end),
+      message: words(problem.message),
+      code: problem.code === undefined ? mode.name : `${mode.name}(${problem.code})`,
+      severity:
+        problem.severity === 1
+          ? ("error" as const)
+          : problem.severity === 2
+            ? ("warning" as const)
+            : ("hint" as const),
+    }))
+    .sort((a, b) => a.start - b.start);
+}
+
 export async function answer(request: Request) {
   let mode = modes[request.language];
   let text = request.text;
+  const open = (mode: Mode, text: string) =>
+    TextDocument.create("file:///" + encodeURIComponent(request.name), mode.name, 0, text);
   if (request.language === "html") {
-    const sheet = sheets(text);
-    if (request.kind === "check" || ("position" in request && sheet.has(request.position))) {
+    const all = sheets(text);
+    if (request.kind === "check") {
+      const found = await Promise.all(all.map((sheet) => problems(styles, open(styles, sheet.text))));
+      return found.flatMap((list) => list ?? []);
+    }
+    const sheet =
+      "position" in request &&
+      all.find(({ start, end }) => request.position >= start && request.position <= end);
+    if (sheet) {
       mode = styles;
       text = sheet.text;
     }
   }
-  const doc = TextDocument.create("file:///" + encodeURIComponent(request.name), mode.name, 0, text);
+  const doc = open(mode, text);
   const range = ({ start, end }: Range) => ({ start: doc.offsetAt(start), end: doc.offsetAt(end) });
   const at = "position" in request ? doc.positionAt(request.position) : undefined;
   const options = ({ tabSize, spaces }: FormatOptions) => ({ tabSize, insertSpaces: spaces });
 
   switch (request.kind) {
     case "check":
-      return (await mode.check?.(doc))
-        ?.map((problem) => ({
-          ...range(problem.range),
-          message: words(problem.message),
-          code: problem.code === undefined ? mode.name : `${mode.name}(${problem.code})`,
-          severity:
-            problem.severity === 1
-              ? ("error" as const)
-              : problem.severity === 2
-                ? ("warning" as const)
-                : ("hint" as const),
-        }))
-        .sort((a, b) => a.start - b.start);
+      return problems(mode, doc);
     case "complete": {
       const list = await mode.complete(doc, at!);
       // A value that a property takes in two places is listed for each of them.
