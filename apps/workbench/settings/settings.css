@@ -336,10 +336,10 @@
 .pref-snooze {
   display: grid;
   gap: 8px;
-  justify-items: end;
-}
-.pref-snooze {
   justify-items: start;
+}
+.pref-stack {
+  justify-items: end;
 }
 .pref-snooze .pref-control {
   flex-wrap: wrap;
@@ -347,8 +347,8 @@
 .pref-snooze .pref-choice select {
   min-width: 124px;
 }
-.pref-modal .pref-control input:is([type="time"], [style]) {
-  width: 104px;
+.pref-modal .pref-control input[type="time"] {
+  width: 124px;
 }
 .pref-unit {
   color: var(--muted);
@@ -522,7 +522,7 @@
   width: 210px;
 }
 .pref-filter {
-  margin: 0;
+  margin: 0 0 12px;
   height: 36px;
   color: var(--muted);
 }

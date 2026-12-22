@@ -150,16 +150,16 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     }));
   }
   function view(name: Panel, replace = false) {
+    if (name === "Settings") {
+      show(null);
+      settings.setOpen(true);
+      return;
+    }
     if (name === "Search") focusSearch({ replace });
     if (name !== "Source Control") setReview(null);
     if (name === "Issues" || name === "Pull Requests") {
       if (matchMedia("(max-width: 850px)").matches) sidebar(false);
       switchPanel(name);
-      return;
-    }
-    if (name === "Settings") {
-      show(null);
-      settings.setOpen(true);
       return;
     }
     if (name !== "Threads") remember((old) => (old.includes(name) ? old : [...old, name]));

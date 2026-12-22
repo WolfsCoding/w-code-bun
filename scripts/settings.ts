@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 import { startHost } from "../packages/host";
 import { defaults } from "../packages/preferences";
 import { fixture } from "./fixture";
+import { everyPage } from "./settings-pages";
 
 // Run after build:web. No personal workspace, provider invocations or native dialogs.
 const project = await fixture();
@@ -196,8 +197,9 @@ try {
   await press("Escape");
   await dialog.waitFor({ state: "hidden" });
   assert.deepEqual(errors, []);
+  await everyPage(browser, process.env.WCB_SETTINGS_SHOTS);
   console.log(
-    "Settings, search, custom frontend callback, appearance, scopes, keybindings, new threads, persistence, restore and compact layout passed.",
+    "Every page, settings, search, custom frontend callback, appearance, scopes, keybindings, new threads, persistence, restore and compact layout passed.",
   );
 } finally {
   await browser.close();

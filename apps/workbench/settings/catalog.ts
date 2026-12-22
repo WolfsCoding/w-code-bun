@@ -459,7 +459,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "hideWhitespace",
           title: "Hide whitespace changes",
           description:
-            "Set whether the diff panel ignores whitespace-only edits. Its toolbar changes this too.",
+            "Ignore edits to whitespace at the start and end of lines in the diff of a file. Its toolbar changes this too.",
         },
         {
           kind: "choice",
