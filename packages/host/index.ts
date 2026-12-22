@@ -89,7 +89,7 @@ export class ProfileInUse extends Error {
 // Every host loads and saves the rows of all projects, so one process works on a database at
 // a time. The operating system drops the lock when that process ends, however it ends.
 const locks = new Map<string, { file: Database; hosts: number }>();
-function lockDatabase(database: string) {
+export function lockDatabase(database: string) {
   let lock = locks.get(database);
   if (!lock) {
     const file = new Database(database + ".lock", { create: true });
