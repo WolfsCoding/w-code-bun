@@ -16,6 +16,7 @@ const pages = [
   "Keybindings",
   "Providers",
   "Threads",
+  "Scheduled tasks",
   "Projects",
   "Source control & issues",
   "Worktrees",
