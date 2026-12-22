@@ -425,6 +425,12 @@ export function startHost(options: HostOptions) {
     async usage() {
       return ledger.list();
     },
+    async archivedThreads() {
+      return store
+        .list()
+        .filter((project) => project.archived)
+        .flatMap((project) => store.saved(project).threads);
+    },
     usageLimits() {
       const read = options.limits ?? (options.run ? async () => [] : readLimits);
       return (limits ??= read(limitsStop.signal).finally(() => (limits = undefined)));

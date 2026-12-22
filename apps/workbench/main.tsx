@@ -1234,7 +1234,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               threads={state.threads}
               running={Object.values(status).filter(Boolean).length}
               close={() => showUsage(false)}
-              {...{ projects, select, report }}
+              projects={everyProject}
+              {...{ select, report }}
             />
           )}
           {s ? (

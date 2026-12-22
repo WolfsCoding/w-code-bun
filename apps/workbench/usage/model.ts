@@ -44,6 +44,8 @@ export type Summary = {
   projects: {
     id?: string;
     name: string;
+    /** Its threads cannot be opened until it is restored. */
+    archived?: true;
     total: number;
     turns: number;
     threads: { id: string; title: string; provider: Provider; total: number; turns: number }[];
@@ -77,6 +79,9 @@ export function entries(records: UsageRecord[], threads: Thread[]): Entry[] {
     }
   return all;
 }
+
+export const projectLabel = ({ name, archived }: Pick<Project, "name" | "archived">) =>
+  archived ? name + " (archived)" : name;
 
 const empty = (): Tokens => ({
   total: 0,
@@ -178,10 +183,12 @@ export function summarize(
     add(perModel.get(key)!, entry);
 
     const id = home(entry);
+    const owner = id === undefined ? undefined : listed.get(id);
     if (!perProject.has(id))
       perProject.set(id, {
         id,
-        name: id === undefined ? "Deleted threads and removed projects" : listed.get(id)!.name,
+        name: owner ? projectLabel(owner) : "Deleted threads and removed projects",
+        archived: owner?.archived,
         total: 0,
         turns: 0,
         threads: [],

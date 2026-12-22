@@ -160,6 +160,15 @@ test("saved messages count where the host has no record, once, and without a dat
   expect(all.projects[0].threads).toMatchObject([{ id: "old", total: 120, turns: 3 }]);
 });
 
+test("an archived project's usage stays under its name", () => {
+  const archived: Project[] = [projects[0], { ...projects[1], archived: true }];
+  expect(view("7", { projects: archived }).projects).toMatchObject([
+    { id: "/orbit", total: 1200 },
+    { id: "/comet", name: "comet (archived)", archived: true, total: 550, threads: [{ id: "b" }] },
+    { name: "Deleted threads and removed projects", total: 10 },
+  ]);
+});
+
 test("a Claude turn saved without its cached input is pointed out where it counts", () => {
   const old = record({ thread: "b", provider: "claude", model: "", time: at(12) });
   const options = { now, threads, projects };
