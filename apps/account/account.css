@@ -1,0 +1,70 @@
+@font-face {
+  font-family: Inter;
+  src: url(/inter.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  --bg: #1e1f22;
+  --fg: #dfe1e5;
+  --muted: #a8adbd;
+  --input: #2b2d30;
+  --edge: #393b40;
+  --button: #3574cc;
+  --negative: #f38d92;
+  color-scheme: dark;
+}
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    13px/1.5 Inter,
+    "Segoe UI",
+    sans-serif;
+}
+#account {
+  display: flex;
+  justify-content: center;
+}
+#account > p,
+#notice {
+  margin: 0;
+  padding: 24px;
+  color: var(--muted);
+}
+#notice {
+  padding-bottom: 0;
+  color: var(--negative);
+}
+button.retry {
+  display: block;
+  margin-top: 12px;
+  padding: 5px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--button);
+  color: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+/* The workbench dialog supplies the frame, so the card needs no second one. */
+#account > div,
+.cl-rootBox,
+.cl-cardBox {
+  width: 100%;
+  max-width: none;
+}
+.cl-cardBox {
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+}
+.profile,
+.profile .cl-rootBox,
+.profile .cl-cardBox {
+  width: 100%;
+  max-width: none;
+  height: 100vh;
+}

@@ -20,8 +20,9 @@ export type Machine = {
   confirmation?: string;
 };
 export type Client = { id: string; label: string; confirmation: string; approved: boolean };
+export type Profile = { name: string; email?: string; picture?: string };
 export type AccountView =
-  | { phase: "signedOut" | "error" }
+  | { phase: "signedOut" | "loading" | "error" }
   | {
       phase: "ready";
       name: string;
@@ -31,6 +32,8 @@ export type AccountView =
     };
 export type ConnectSnapshot = {
   account: AccountView;
+  /** Set when this host can sign in. The frame is the account page on its own origin. */
+  signIn?: { frame: string; profile?: Profile };
   desktop: boolean;
   label: string;
   visible: boolean;
@@ -41,7 +44,7 @@ export type ConnectSnapshot = {
   activity: number;
 };
 export type ConnectAction =
-  | { type: "snapshot" | "refresh" | "revokeOthers" }
+  | { type: "snapshot" | "refresh" | "revokeOthers" | "signOut" }
   | { type: "share"; value: boolean }
   | { type: "rename"; label: string }
   | {
