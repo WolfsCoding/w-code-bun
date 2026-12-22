@@ -28,8 +28,11 @@ export type Message = {
   steps?: ToolStep[];
   /** Distinct steps first seen before the last answer began, including preparation. */
   answerStepIndex?: number;
-  /** Progress messages and earlier answers, anchored before the next distinct tool. */
-  workMessages?: { stepIndex: number; text: string; commentary?: true }[];
+  /**
+   * Progress messages and earlier answers, anchored before the next distinct tool. A steer
+   * is what the user sent into the running turn at that point.
+   */
+  workMessages?: { stepIndex: number; text: string; commentary?: true; steer?: true }[];
   /** Work messages preceding the answer when later commentary shares its step index. */
   answerWorkIndex?: number;
   files?: string[];
@@ -228,8 +231,12 @@ export type Job = Pick<
   turnId?: string;
   images?: string[];
 };
+/** What the user sends into a running turn. Only `text` is recorded in the turn's journal. */
+export type SteerMessage = { text: string; prompt: string; images?: string[] };
 export type WireEvent =
   | AgentEvent
+  /** The user's message, at the point the running turn was sent it. */
+  | { type: "steer"; value: string }
   | {
       type: "error" | "end";
       value: string;
@@ -381,5 +388,10 @@ export type Methods = {
   sourceControl: () => SourceControlStatus;
   windowTitle: (title: string) => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
+  /**
+   * Sends a message into the turn this thread is running. False when no turn runs, it has
+   * ended its last reply, or its provider reads nothing mid-turn: the message was not sent.
+   */
+  steer: (id: string, message: SteerMessage) => boolean;
   cancel: (id: string) => boolean;
 };

@@ -9,6 +9,7 @@ import {
   LoaderCircle,
   PanelRightOpen,
   Pencil,
+  Redo2,
   Rewind,
   RotateCcw,
   X,
@@ -379,7 +380,17 @@ function Work({
     return items.length || notice ? (
       <div key={key} className="chat-work-list">
         {groupSteps(items, !busy && !fold).map((batch, i) =>
-          !Array.isArray(batch) ? (
+          !Array.isArray(batch) && batch.steer ? (
+            <div className="chat-steer" key={"message-" + i}>
+              <div className="chat-bubble">
+                <small data-tip="Steered the running turn">
+                  <Redo2 />
+                  Steer
+                </small>
+                <div>{batch.text}</div>
+              </div>
+            </div>
+          ) : !Array.isArray(batch) ? (
             <div className="chat-work-message" data-commentary={batch.commentary} key={"message-" + i}>
               <MessageBody actions={actions} text={batch.text} work />
             </div>

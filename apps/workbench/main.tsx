@@ -490,7 +490,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     return () => clearTimeout(timer);
   }, [state, buffers, projects]);
   const titles = useTitles(patch, rootOf, notify);
-  const { status, requests, send, respond, follow } = useChatRuns(
+  const { status, requests, send, sendQueued, respond, follow } = useChatRuns(
     state,
     set,
     patch,
@@ -1345,7 +1345,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 open={s.open}
                 requests={requests[s.thread.id] ?? []}
                 respond={(id, answer) => respond(s.thread.id, id, answer)}
-                send={(compare, queued) => send(s.thread, compare, queued)}
+                send={(how) => send(s.thread, how)}
+                sendQueued={(item) => sendQueued(s.thread, item)}
                 editorText={s.file?.text}
                 branch={s.repo.branch}
                 menu={threadMenu}

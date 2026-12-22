@@ -23,6 +23,7 @@ import {
   ListPlus,
   Monitor,
   Paperclip,
+  Redo2,
   Square,
   X,
 } from "lucide-react";
@@ -44,15 +45,16 @@ import {
 import { Timeline } from "./Timeline";
 import { display, Logo, ModelPicker, names, Permissions, Queue, Request } from "./Controls";
 import { permissionModes } from "./permissions";
+import { enterIntent, followUpAction, otherShortcut, sendLabel, steerBlock } from "./queue";
 import {
   type Suggestion,
-  shouldSend,
   checkAttachments,
   readAttachment,
   shrinkImage,
   useSuggestions,
 } from "./composer";
 import { usePreferences } from "../settings/context";
+import type { SendMode } from "./useChatRuns";
 import "./chat.css";
 
 type ChatProps = {
@@ -62,7 +64,9 @@ type ChatProps = {
   /** Whether a model is writing the thread's title. */
   titling?: boolean;
   patch: (change: Partial<Thread>) => void;
-  send: (compare?: boolean, queued?: boolean) => void;
+  send: (how?: SendMode) => void;
+  /** Starts a queued follow-up now: the first one, or the one with this id. */
+  sendQueued: (item?: string) => void;
   cancel: () => void;
   fork: (through?: number) => void;
   menu: (event?: React.MouseEvent<HTMLButtonElement>) => void;
@@ -260,11 +264,22 @@ export function Chat(props: ChatProps) {
     suggest("");
     input.current?.focus();
   }
-  function submit(resume = false) {
-    if (pending || (resume ? busy || !t.queue?.length : !valid)) return;
+  const steerBlocked = steerBlock(t, t);
+  const followUp = (other: boolean) =>
+    busy ? followUpAction(preferences.followUpBehavior, other, steerBlocked) : undefined;
+  const steers = followUp(false) === "steer";
+  const sending = sendLabel(followUp(false), steerBlocked, queued);
+  function submit(other = false) {
+    if (pending || !valid) return;
     close();
     warn("");
-    send(false, resume);
+    send(followUp(other) === "steer" ? "steer" : "send");
+  }
+  function startQueued(item?: string) {
+    if (pending) return;
+    close();
+    warn("");
+    props.sendQueued(item);
   }
   function add(files: Attachment[]) {
     const attachments = checkAttachments([...(latest.current.thread.attachments ?? []), ...files]);
@@ -438,7 +453,7 @@ export function Chat(props: ChatProps) {
             patch={patch}
             busy={!!busy}
             disabled={!info.providers[t.provider]}
-            resume={() => submit(true)}
+            sendNow={startQueued}
           />
           {request && <Request key={request.id} request={request} respond={respond} />}
           <div
@@ -543,13 +558,12 @@ export function Chat(props: ChatProps) {
                     return;
                   }
                 }
-                if (
+                const intent =
                   e.key === "Enter" &&
-                  !e.shiftKey &&
-                  shouldSend(preferences.sendShortcut, t.draft, e.ctrlKey || e.metaKey)
-                ) {
+                  enterIntent(preferences.sendShortcut, t.draft, e.ctrlKey || e.metaKey, e.shiftKey);
+                if (intent) {
                   e.preventDefault();
-                  if (!e.repeat && !picker) submit();
+                  if (!e.repeat && !picker) submit(intent === "other");
                 }
               }}
             />
@@ -608,7 +622,7 @@ export function Chat(props: ChatProps) {
                   data-tip
                   aria-label="Ask both agents in parallel (read-only)"
                   disabled={!valid || queued || !info.providers.claude || !info.providers.codex}
-                  onClick={() => send(true)}
+                  onClick={() => send("compare")}
                 >
                   <GitCompareArrows />
                 </button>
@@ -616,12 +630,15 @@ export function Chat(props: ChatProps) {
               {(!busy || !!t.draft.trim()) && (
                 <button
                   className="submit"
-                  data-tip
-                  aria-label={queued ? "Queue message" : "Send message"}
+                  data-tip={sending.tip ?? true}
+                  aria-label={sending.name}
+                  aria-keyshortcuts={
+                    busy && !steerBlocked ? otherShortcut(preferences.sendShortcut) : undefined
+                  }
                   disabled={!valid}
-                  onClick={() => submit()}
+                  onClick={(e) => submit(e.ctrlKey || e.metaKey)}
                 >
-                  {queued ? <ListPlus /> : <ArrowUp />}
+                  {steers ? <Redo2 /> : queued ? <ListPlus /> : <ArrowUp />}
                 </button>
               )}
               {busy && !pending && (

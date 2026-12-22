@@ -14,7 +14,9 @@ export function streamedMessage(
 ): Message {
   // A question often refers to the text above it.
   if (message.role !== "assistant" || !busy || isPending(busy)) return message;
-  if (streaming === "turn") return { ...message, text: "", workMessages: undefined };
+  // What the user sent into the turn is theirs to see at once.
+  if (streaming === "turn")
+    return { ...message, text: "", workMessages: message.workMessages?.filter((item) => item.steer) };
   // Text can still turn out to be progress, so Zen holds it back until the turn ends.
   if (toolCalls === "zen") return { ...message, text: "" };
   if (streaming === "live") return message;
@@ -22,7 +24,7 @@ export function streamedMessage(
   const { text, steps = [], workMessages } = message;
   const last = workMessages?.at(-1);
   // Progress ends once the answer or another tool follows it.
-  const open = last && !text && last.stepIndex >= steps.length;
+  const open = last && !last.steer && !text && last.stepIndex >= steps.length;
   return {
     ...message,
     text: finished(text),
@@ -35,7 +37,7 @@ export function streamedMessage(
 /** The work items the tool call setting shows. */
 export function shownWork(items: WorkItem[], toolCalls: ToolCalls) {
   if (toolCalls === "showAll") return items;
-  if (toolCalls === "zen") return [];
+  if (toolCalls === "zen") return items.filter((item) => "stepIndex" in item && item.steer);
   return items.filter((item) =>
     "stepIndex" in item ? item.text : toolCalls === "hideSuccessful" && item.status !== "completed",
   );
@@ -55,7 +57,8 @@ export function announce(before: Moment, now: Moment, mode: Preferences["announc
     const done = (message?: Message) => {
       const { text = "", steps = [], workMessages = [] } = message ?? {};
       return workMessages.filter(
-        (item, i) => i < workMessages.length - 1 || text || item.stepIndex < steps.length,
+        (item, i) =>
+          !item.steer && (i < workMessages.length - 1 || text || item.stepIndex < steps.length),
       );
     };
     const heard = done(old).length;

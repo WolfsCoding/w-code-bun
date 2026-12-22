@@ -1,0 +1,80 @@
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+import { runAgentWith, type AgentEvent, type Provider, type RunInput, type Steer } from "./index";
+
+const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
+
+// Runs the fake CLI and resolves `seen` as soon as an event matches.
+function run(provider: Provider, mode: string, extra: Partial<RunInput> = {}) {
+  const events: AgentEvent[] = [];
+  const offers: (Steer | undefined)[] = [];
+  const waiting: [(event: AgentEvent) => boolean, () => void][] = [];
+  const promise = runAgentWith(
+    {
+      provider,
+      cwd: import.meta.dir,
+      prompt: "hi",
+      access: "read-only",
+      signal: new AbortController().signal,
+      ask: async () => ({ allow: false }),
+      steering: (steer) => offers.push(steer),
+      ...extra,
+    },
+    (event) => {
+      events.push(event);
+      for (const [matches, resolve] of waiting) if (matches(event)) resolve();
+    },
+    [process.execPath, fake, provider, mode],
+  );
+  const seen = (matches: (event: AgentEvent) => boolean) =>
+    new Promise<void>((resolve) => waiting.push([matches, resolve]));
+  return { events, offers, promise, seen };
+}
+const texts = (events: AgentEvent[]) =>
+  events.flatMap((event) => (event.type === "text" ? [event.value] : [])).join("");
+const count = (events: AgentEvent[], type: string, value?: string) =>
+  events.filter((event) => event.type === type && (value === undefined || event.value === value)).length;
+
+test("a message sent while Claude works joins the turn, which ends with one result", async () => {
+  const { events, offers, promise, seen } = run("claude", "steer");
+  await seen((event) => event.type === "tool");
+  expect(offers).toHaveLength(1);
+  expect(offers[0]!("Use tabs")).toBeTrue();
+  await promise;
+  // The fake only answers a user message marked to join the running turn.
+  expect(texts(events)).toBe("Steered: Use tabs");
+  expect(events.filter((event) => event.type === "usage").map((event) => event.value)).toEqual([
+    { input: 10, output: 5 },
+  ]);
+  expect(count(events, "status", "done")).toBe(1);
+  // The turn withdrew the offer when its result arrived, and takes nothing after it.
+  expect(offers.at(-1)).toBeUndefined();
+  expect(offers[0]!("Too late")).toBeFalse();
+});
+
+test("a message Claude answers in a further turn keeps the run open and adds to its usage", async () => {
+  const { events, offers, promise, seen } = run("claude", "steer-late");
+  await seen((event) => event.type === "text");
+  expect(offers[0]!("one")).toBeTrue();
+  // The first result says a message is still to be answered. The run goes on reading.
+  await seen((event) => event.type === "usage");
+  expect(count(events, "status", "done")).toBe(0);
+  expect(offers).toHaveLength(1);
+  expect(offers[0]!("two")).toBeTrue();
+  await promise;
+  expect(texts(events)).toBe("Answer to hi\n\nAnswer to one and two");
+  expect(events.filter((event) => event.type === "usage").map((event) => event.value)).toEqual([
+    { input: 10, output: 5 },
+    { input: 30, output: 12 },
+  ]);
+  expect(count(events, "status", "done")).toBe(1);
+  expect(events.at(-1)).toEqual({ type: "status", value: "done" });
+});
+
+test("Codex and an unattended Claude turn offer no way to send a message", async () => {
+  const codex = run("codex", "ok");
+  const claude = run("claude", "ok", { ask: undefined });
+  await Promise.all([codex.promise, claude.promise]);
+  expect(codex.offers.filter(Boolean)).toEqual([]);
+  expect(claude.offers.filter(Boolean)).toEqual([]);
+});

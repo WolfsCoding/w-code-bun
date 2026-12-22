@@ -1,13 +1,7 @@
 import { useEffect, useState } from "react";
-import type { Preferences } from "../../../packages/preferences";
 import type { Attachment } from "../../../packages/protocol";
 import { useWorkspace } from "../workspace";
 
-export function shouldSend(shortcut: Preferences["sendShortcut"], text: string, modifier: boolean) {
-  return (
-    modifier || shortcut === "enter" || (shortcut === "mod-enter-multiline" && !text.includes("\n"))
-  );
-}
 export function checkAttachments(files: Attachment[]) {
   if (files.length > 12 || files.filter((f) => f.image).length > 4)
     throw Error("Choose up to 12 files, including up to four images.");

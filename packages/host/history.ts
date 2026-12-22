@@ -1,4 +1,10 @@
-import { appendReplyText, titleSeed, completedText, type ReplyText } from "../protocol/transcript";
+import {
+  appendReplyText,
+  appendSteer,
+  titleSeed,
+  completedText,
+  type ReplyText,
+} from "../protocol/transcript";
 import { savedAccess } from "../agents/access";
 import { changes, snapshot, type Snapshot } from "./checkpoints";
 import type { Database } from "bun:sqlite";
@@ -401,6 +407,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
             statuses.push(event.value);
           cursor = sequence;
           if (event.type === "text") answer = appendReplyText(answer, event, steps.size);
+          if (event.type === "steer") answer = appendSteer(answer, event.value, steps.size);
           if (event.type === "error") {
             error = event.value;
             stoppedByUser =
