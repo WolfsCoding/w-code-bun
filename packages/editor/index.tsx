@@ -84,7 +84,10 @@ export type EditorProps = {
   takesFocus?: () => boolean;
   /** Shows a place in another file of the workspace, such as a definition. One-based. */
   onOpen?: (path: string, line: number, column: number, length: number) => void;
-  /** Applies a rename to other files of the workspace. Resolves false when it could not. */
+  /**
+   * Applies a rename to other files of the workspace. Resolves false when it changed none of
+   * them, and the editor then takes the rename back in its own file.
+   */
   onEdits?: (files: FileEdits[]) => Promise<boolean>;
 };
 type Controller = {

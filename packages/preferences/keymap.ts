@@ -42,6 +42,7 @@ export const commands = {
   sidebar: app("Toggle thread sidebar", "Ctrl+B"),
   panel: app("Toggle side panel", "Ctrl+Alt+B"),
   explorer: app("File explorer", "Ctrl+Shift+E"),
+  hiddenFiles: app("Toggle hidden files", "Ctrl+Alt+H"),
   search: app("Search project", "Ctrl+Shift+F"),
   replaceInFiles: app("Replace in files", "Ctrl+Shift+H"),
   changes: app("Source control", "Ctrl+Shift+G"),

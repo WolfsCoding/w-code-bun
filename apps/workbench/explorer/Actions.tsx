@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import {
   FolderSearch,
+  Eye,
+  EyeOff,
   Download,
   FilePlus2,
   FolderPlus,
@@ -17,6 +19,9 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useWorkspace, type Workspace } from "../workspace";
+import { shownKey } from "../../../packages/preferences/keys";
+import { usePreferences } from "../settings/context";
+import { shortcutText } from "../ui/shortcut";
 import type { Info } from "../../../packages/protocol";
 import { bare, parent } from "./useExplorerTree";
 import { mention, type PathChange } from "./tabs";
@@ -37,6 +42,7 @@ type Props = {
   show: (action: Action | null) => void;
   info: Info;
   actions: ExplorerActions;
+  toggleHidden: () => void;
   refresh: () => void;
   error: (e: unknown) => void;
 };
@@ -49,8 +55,9 @@ async function download(ws: Workspace, path: string) {
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
-export function Actions({ action, show, info, actions, refresh, error }: Props) {
+export function Actions({ action, show, info, actions, toggleHidden, refresh, error }: Props) {
   const ws = useWorkspace();
+  const preferences = usePreferences();
   const box = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const { kind, path } = action;
@@ -102,6 +109,13 @@ export function Actions({ action, show, info, actions, refresh, error }: Props) 
   items.push(
     [FilePlus2, "New file", () => show({ kind: "New file", path })],
     [FolderPlus, "New folder", () => show({ kind: "New folder", path })],
+    null,
+    [
+      preferences.showHiddenFiles ? EyeOff : Eye,
+      preferences.showHiddenFiles ? "Hide hidden files" : "Show hidden files",
+      toggleHidden,
+      shortcutText(shownKey("hiddenFiles")),
+    ],
   );
   if (name) {
     const copy = (value: string) => void navigator.clipboard.writeText(value).catch(error);

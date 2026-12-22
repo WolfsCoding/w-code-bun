@@ -56,9 +56,17 @@ const data = json.configure({
   props: [styleTags({ PropertyName: t.tagName, ":": t.punctuation })],
 });
 
+const typescript = script.configure({ dialect: "ts" });
+const typescriptreact = script.configure({ dialect: "ts jsx" });
+// What a script tag says it holds, in `type` or, as in Vue and Svelte, in `lang`.
+const holds =
+  (name: RegExp) =>
+  ({ type, lang }: { [attribute: string]: string | undefined }) =>
+    name.test(type?.replace(/^(text|application)\/(x-)?/i, "") ?? lang ?? "");
+
 export const parsers = {
-  typescript: script.configure({ dialect: "ts" }),
-  typescriptreact: script.configure({ dialect: "ts jsx" }),
+  typescript,
+  typescriptreact,
   javascript: script,
   css: styles,
   json: data,
@@ -66,6 +74,8 @@ export const parsers = {
   jsonc: script.configure({ top: "SingleExpression" }),
   html: html.configure({
     wrap: configureNesting([
+      { tag: "script", attrs: holds(/^(ts|typescript)$/i), parser: typescript },
+      { tag: "script", attrs: holds(/^tsx$/i), parser: typescriptreact },
       {
         tag: "script",
         attrs: ({ type }) =>

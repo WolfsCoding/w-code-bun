@@ -27,7 +27,12 @@ export async function explorerEntries(root: string, entries: Entry[]): Promise<E
   );
 }
 
-export async function findPaths(root: string, list: (path: string) => Promise<Entry[]>, query: string) {
+export async function findPaths(
+  root: string,
+  list: (path: string) => Promise<Entry[]>,
+  query: string,
+  showHidden: boolean,
+) {
   const needle = query.trim().toLowerCase().slice(0, 256);
   const entries: ExplorerEntry[] = [];
   if (!needle) return { entries, truncated: false };
@@ -38,7 +43,7 @@ export async function findPaths(root: string, list: (path: string) => Promise<En
     index += paths.length;
     const batches = await Promise.all(paths.map((p) => (p ? list(p).catch(() => []) : list(p))));
     for (const entry of await explorerEntries(root, batches.flat())) {
-      if (entry.ignored) continue;
+      if (entry.ignored || (!showHidden && entry.name.startsWith("."))) continue;
       if (entry.path.toLowerCase().includes(needle)) {
         if (entries.length === 200) return { entries, truncated: true };
         entries.push(entry);

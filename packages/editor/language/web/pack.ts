@@ -20,6 +20,10 @@ export function packWebWorker() {
       .filter((file) => /^(license|thirdpartynotices)/i.test(file))
       .map((file) => name + "\n" + readFileSync(join(folder, file), "utf8"));
   });
+  notices.push(
+    "JSON schemas for package.json and tsconfig.json\n" +
+      readFileSync(join(import.meta.dir, "../../../../licenses/schemastore.txt"), "utf8"),
+  );
   // A macro cannot await the bundler, so run it apart.
   const worker = Bun.spawnSync([
     process.execPath,

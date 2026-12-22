@@ -6,10 +6,15 @@ import { answer, plain } from "./worker";
 
 const format = { tabSize: 2, spaces: true };
 // A bar in the text marks the position asked about.
-async function ask<K extends keyof Calls>(kind: K, language: WebLanguage, marked: string) {
+async function ask<K extends keyof Calls>(
+  kind: K,
+  language: WebLanguage,
+  marked: string,
+  name = "file",
+) {
   const position = marked.indexOf("|");
   const text = position < 0 ? marked : marked.replace("|", "");
-  const result = await answer({ id: 1, kind, language, text, position, format } as Request);
+  const result = await answer({ id: 1, kind, language, name, text, position, format } as Request);
   return result as Calls[K]["result"] | undefined;
 }
 const labels = (list?: Calls["complete"]["result"]) => list?.items.map((item) => item.label);
@@ -104,6 +109,16 @@ test("a style sheet inside a page gets the CSS service at its own offsets", asyn
     expect.objectContaining({ start: 24, end: 28, code: "css(unknownProperties)" }),
   ]);
   expect(await ask("check", "html", "<p>no styles</p>")).toEqual([]);
+  // A rule left open in one sheet does not reach into the next.
+  const two = "<style>\na {\n</style>\n<p>}</p>\n<style>\nb { colr: red }\n</style>";
+  expect(await ask("check", "html", two)).toEqual([
+    expect.objectContaining({ start: 8, end: 9, code: "css(emptyRules)" }),
+    expect.objectContaining({ start: 12, end: 12, code: "css(css-rcurlyexpected)" }),
+    expect.objectContaining({ start: 42, end: 46, code: "css(unknownProperties)" }),
+  ]);
+  expect(labels(await ask("complete", "html", two.replace("colr: red", "display: |")))).toContain(
+    "flex",
+  );
   expect(await ask("closeTag", "html", "<style>a > b {} p >|</style>")).toBeUndefined();
 });
 
@@ -129,4 +144,68 @@ test("JSON reports syntax, and comments only where the format has none", async (
     insert: '"x$0y"',
     caret: undefined,
   });
+});
+
+test("package.json and tsconfig.json are suggested, explained and checked from their schemas", async () => {
+  const type = await ask("complete", "json", '{\n  "type|",\n  "name": "w"\n}', "package.json");
+  expect(type?.items.find((item) => item.label === "type")).toMatchObject({
+    kind: "property",
+    insert: '"type": ',
+    range: { start: 4, end: 10 },
+    retrigger: true,
+    data: { documentation: expect.stringContaining("ES modules") },
+  });
+  expect(labels(await ask("complete", "json", '{ "type": | }', "package.json"))).toEqual([
+    '"commonjs"',
+    '"module"',
+  ]);
+  expect(await ask("hover", "json", '{ "scri|pts": {} }', "package.json")).toMatchObject({
+    start: 2,
+    end: 11,
+    documentation: expect.stringContaining("of your package. The key"),
+  });
+  expect(await ask("check", "json", '{ "name": 1, "ava": 1 }', "package.json")).toEqual([
+    {
+      start: 10,
+      end: 11,
+      severity: "warning",
+      code: "json",
+      message: 'Incorrect type. Expected "string".',
+    },
+  ]);
+
+  const options = '{ "compilerOptions": { "stri|" } }';
+  for (const name of ["tsconfig.json", "jsconfig.json", "tsconfig.app.json"])
+    expect(
+      (await ask("complete", "jsonc", options, name))?.items.find((item) => item.label === "strict"),
+    ).toMatchObject({ insert: '"strict": ', caret: 10, retrigger: true });
+  expect(
+    (await ask("hover", "jsonc", '{ "compilerOptions": { "tar|get": "es2022" } }', "tsconfig.json"))
+      ?.documentation,
+  ).toContain("[TSConfig reference](https://www.typescriptlang.org/tsconfig/#target)");
+  // The schema lets every tsconfig hold comments, whatever the file is called.
+  const problems = await ask(
+    "check",
+    "json",
+    '{\n  // why\n  "compilerOptions": { "strict": "yes", },\n}',
+    "tsconfig.app.json",
+  );
+  expect(problems?.map((problem) => problem.message)).toEqual(['Incorrect type. Expected "boolean".']);
+});
+
+test("a JSON file takes the schema it names, and no other file gets one", async () => {
+  const text = '{ "compilerOptions": 1 }';
+  expect(await ask("check", "json", text, "data.json")).toEqual([]);
+  expect(await ask("hover", "json", '{ "compiler|Options": 1 }', "data.json")).toBeUndefined();
+  const named = (schema: string) => `{ "$schema": "${schema}", "compilerOptions": 1 }`;
+  for (const schema of [
+    "https://json.schemastore.org/tsconfig",
+    "https://www.schemastore.org/tsconfig.json",
+  ])
+    expect(await ask("check", "json", named(schema), "data.json")).toEqual([
+      expect.objectContaining({ message: 'Incorrect type. Expected "object".' }),
+    ]);
+  // A schema that is not packed is never fetched, and checks nothing.
+  expect(await ask("check", "json", named("https://example.com/schema.json"), "data.json")).toEqual([]);
+  expect(await ask("check", "json", named("./schema.json"), "tsconfig.json")).toEqual([]);
 });

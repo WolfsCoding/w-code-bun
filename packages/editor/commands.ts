@@ -139,6 +139,22 @@ export function editKey(
   }
 }
 
+// Lines inside a page's script or style sheet take the markers of what the tag holds.
+function commentsAt(text: string, at: number, path: string) {
+  const language = languageOf(path);
+  if (language?.id !== "html") return language?.comments;
+  const before = text.slice(0, at).toLowerCase();
+  for (const [tag, held] of [
+    ["script", ".js"],
+    ["style", ".css"],
+  ]) {
+    const open = before.lastIndexOf("<" + tag);
+    if (open >= 0 && before.includes(">", open) && before.lastIndexOf("</" + tag) < open)
+      return languageOf(held)?.comments;
+  }
+  return language.comments;
+}
+
 // W Code's Toggle Line Comment with insertSpace and ignoreEmptyLines. Added markers
 // align with the block's smallest indentation, rounded down to the indent size.
 function comment(
@@ -150,7 +166,7 @@ function comment(
   indentSize: number,
 ) {
   // A language without a line comment wraps each line in its block comment instead.
-  const comments = languageOf(path)?.comments;
+  const comments = commentsAt(text, a, path);
   const [marker, closer] =
     comments?.line || !comments?.block ? [comments?.line ?? "//", ""] : comments.block;
   const lines = block.split("\n");
@@ -158,16 +174,37 @@ function comment(
   const blank = first.every((i) => i < 0);
   const skip = (i: number) => !blank && first[i] < 0;
   const ends = lines.map((line) => line.trimEnd().length);
-  // A line that holds two block comments is not one comment to unwrap.
-  const wrapped = (inner: string) =>
-    inner.endsWith(closer) && (!closer || inner.indexOf(closer) === inner.length - closer.length);
+  type Spans = [from: number, to: number][];
+  // The comments each line already holds. One that stays open runs to the end of its line.
+  const open = new Set<number>();
+  const found = lines.map((line, i) => {
+    const spans: Spans = [];
+    if (!closer) return line.startsWith(marker, Math.max(first[i], 0)) ? [[first[i], ends[i]]] : spans;
+    for (let from = line.indexOf(marker); from >= 0;) {
+      const close = line.indexOf(closer, from + marker.length);
+      spans.push([from, close < 0 ? ends[i] : close + closer.length]);
+      if (close < 0) open.add(i);
+      from = close < 0 ? -1 : line.indexOf(marker, close + closer.length);
+    }
+    return spans;
+  });
+  // The code around them. Wrapping a comment in another would end at the inner one's closer.
+  const code = lines.map((line, i) => {
+    const spans: Spans = [];
+    let from = Math.max(first[i], 0);
+    for (const [start, to] of [...found[i], [ends[i], ends[i]]]) {
+      const between = line.slice(from, start);
+      if (between.trim())
+        spans.push([
+          from + between.length - between.trimStart().length,
+          from + between.trimEnd().length,
+        ]);
+      from = to;
+    }
+    return spans;
+  });
   const remove =
-    !blank &&
-    lines.every(
-      (line, i) =>
-        skip(i) ||
-        (line.startsWith(marker, first[i]) && wrapped(line.slice(first[i] + marker.length, ends[i]))),
-    );
+    !blank && lines.every((_, i) => skip(i) || (found[i].length && !code[i].length && !open.has(i)));
   const at = lines.map((line, i) => (first[i] < 0 ? line.length : first[i]));
   if (!remove) {
     const column = (line: string, stop: number, limit: number) => {
@@ -192,25 +229,35 @@ function comment(
     const start = offset;
     offset += line.length + 1;
     if (skip(i)) return line;
-    const end = closer ? Math.max(ends[i], at[i]) : line.length;
-    if (!remove) {
-      edits.push(start + at[i], 0, marker.length + 1);
-      if (closer) closes.add(edits.push(start + end, 0, closer.length + 1) - 3);
-      return (
-        line.slice(0, at[i]) +
-        marker +
-        " " +
-        line.slice(at[i], end) +
-        (closer && " " + closer) +
-        line.slice(end)
-      );
+    let changed = "";
+    let last = 0;
+    const put = (at: number, removed: number, inserted: string) => {
+      edits.push(start + at, removed, inserted.length);
+      changed += line.slice(last, at) + inserted;
+      last = at + removed;
+    };
+    if (remove)
+      for (const [from, to] of found[i]) {
+        const size = marker.length + Number(line[from + marker.length] === " ");
+        put(from, size, "");
+        const space = to - closer.length - 1;
+        const tail = closer.length + Number(space >= from + size && line[space] === " ");
+        if (closer) put(to - tail, tail, "");
+      }
+    else {
+      const whole: Spans = [[at[i], closer ? Math.max(ends[i], at[i]) : line.length]];
+      const spans =
+        closer && found[i].length
+          ? code[i].map(([from, to]): Spans[number] => [from === first[i] ? at[i] : from, to])
+          : whole;
+      for (const [from, to] of spans) {
+        put(from, 0, marker + " ");
+        if (!closer) continue;
+        closes.add(edits.length);
+        put(to, 0, " " + closer);
+      }
     }
-    const size = marker.length + Number(line[at[i] + marker.length] === " ");
-    edits.push(start + at[i], size, 0);
-    const space = end - closer.length - 1;
-    const tail = closer.length + Number(!!closer && space >= at[i] + size && line[space] === " ");
-    if (closer) edits.push(start + end - tail, tail, 0);
-    return line.slice(0, at[i]) + line.slice(at[i] + size, end - tail) + line.slice(end);
+    return changed + line.slice(last);
   });
   // A non-empty selection never grows at its edges. A caret moves past an insertion, but
   // stays inside the comment that closes right after it.

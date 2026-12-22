@@ -8,6 +8,7 @@ import { bare, useExplorerTree } from "./useExplorerTree";
 import { mention } from "./tabs";
 import { pierreTreeStyle, titleClippedPierreTreeRow } from "./theme";
 import { useWorkspace } from "../workspace";
+import { usePreferences } from "../settings/context";
 import "./explorer.css";
 
 type Props = {
@@ -20,6 +21,7 @@ type Props = {
   refresh: () => void;
   error: (e: unknown) => void;
   actions: ExplorerActions;
+  toggleHidden: () => void;
 };
 
 function row(event: Event) {
@@ -39,9 +41,11 @@ export function Explorer({
   refresh,
   error,
   actions,
+  toggleHidden,
   repo,
 }: Props) {
   const ws = useWorkspace();
+  const { showHiddenFiles } = usePreferences();
   const [action, show] = useState<Action | null>(null);
   const [maximized, maximize] = useState(false);
   const [editing, edit] = useState(false);
@@ -54,6 +58,7 @@ export function Explorer({
     actions.revealId,
     actions.preview,
     repo,
+    showHiddenFiles,
   );
   const { tree, query, setQuery, searching, finding } = state;
   function focusTree() {
@@ -208,7 +213,11 @@ export function Explorer({
           </p>
         ) : empty && !state.error ? (
           <p role="status" className="muted">
-            {searching ? "No matching files." : "This folder is empty."}
+            {searching
+              ? "No matching files."
+              : showHiddenFiles
+                ? "This folder is empty."
+                : "No visible files."}
           </p>
         ) : null}
         <FileTree
@@ -260,7 +269,9 @@ export function Explorer({
           }}
         />
       </div>
-      {action && <Actions key={action.kind} {...{ action, show, info, actions, refresh, error }} />}
+      {action && (
+        <Actions key={action.kind} {...{ action, show, info, actions, toggleHidden, refresh, error }} />
+      )}
     </section>
   );
 }

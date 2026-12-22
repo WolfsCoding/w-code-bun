@@ -63,6 +63,16 @@ test("rejects workspace root, traversal, junctions, streams and metadata on both
   expect((await ws.findPaths("outside")).entries).toBeEmpty();
 });
 
+test("path search leaves out hidden files and everything in hidden folders on request", async () => {
+  await ws.save(".notes", "", null);
+  await ws.save(".config/notes.txt", "", null);
+  await ws.save("docs/notes.txt", "", null);
+  const found = async (showHidden?: boolean) =>
+    (await ws.findPaths("notes", showHidden)).entries.map((e) => e.path).sort();
+  expect(await found()).toEqual([".config/notes.txt", ".notes", "docs/notes.txt"]);
+  expect(await found(false)).toEqual(["docs/notes.txt"]);
+});
+
 test("path search respects Git ignores with bracketed paths, caps results and skips generated folders", async () => {
   expect(Bun.spawnSync(["git", "init", "-q"], { cwd: root }).exitCode).toBe(0);
   await ws.save(".gitignore", "cache/\n*.temp\n", null);

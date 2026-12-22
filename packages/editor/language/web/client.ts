@@ -53,6 +53,7 @@ async function ask<K extends keyof Calls>(
       kind,
       id,
       language,
+      name: doc.path.slice(doc.path.lastIndexOf("/") + 1),
       text,
       format: { tabSize, spaces: unit !== "\t" },
     } as Request);

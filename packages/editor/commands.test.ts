@@ -25,7 +25,33 @@ test("a language with block comments only wraps each line, and unwraps it again"
   expect(toggle("a { }", "x.css").text).toBe("/* a { } */");
   expect(toggle("/*a { }*/", "x.css").text).toBe("a { }");
   expect(toggle("/* */", "x.css").text).toBe("");
-  // Two comments on a line are not one comment to unwrap.
-  expect(toggle("/* a */ b /* c */", "x.css").text).toBe("/* /* a */ b /* c */ */");
   expect(toggle("", "x.css", 0, 0)).toMatchObject({ text: "/*  */", selection: caret(3) });
+});
+
+test("a script or a style sheet inside a page is commented in its own language", () => {
+  const page = "<p>a</p>\n<script>\n  go();\n</script>\n<STYLE>\n  b { }\n</STYLE>\n<p>c</p>";
+  const at = (part: string) => page.indexOf(part);
+  const on = (part: string) => toggle(page, "page.html", at(part), at(part)).text;
+  expect(on("go")).toBe(page.replace("go();", "// go();"));
+  expect(on("b {")).toBe(page.replace("b { }", "/* b { } */"));
+  expect(on("<script")).toBe(page.replace("<script>", "<!-- <script> -->"));
+  expect(on("<p>c")).toBe(page.replace("<p>c</p>", "<!-- <p>c</p> -->"));
+  expect(on("<p>a")).toBe(page.replace("<p>a</p>", "<!-- <p>a</p> -->"));
+});
+
+test("a line that holds a block comment gets only its code wrapped, so no comment ends early", () => {
+  const css = toggle("/* a */ b /* c */", "x.css");
+  expect(css.text).toBe("/* a */ /* b */ /* c */");
+  expect([...css.replacements!]).toEqual([8, 0, 3, 9, 0, 3]);
+  expect(toggle(css.text, "x.css").text).toBe("a b c");
+  const html = "  <p>one</p> <!-- two -->\n    <p>three</p>\n  <!-- four -->";
+  const commented = toggle(html, "page.html");
+  expect(commented.text).toBe(
+    "  <!-- <p>one</p> --> <!-- two -->\n  <!--   <p>three</p> -->\n  <!-- four -->",
+  );
+  expect(toggle(commented.text, "page.html").text).toBe("  <p>one</p> two\n    <p>three</p>\n  four");
+  // A comment that goes on in the next line stays as it is.
+  expect(toggle("a /* b", "x.css").text).toBe("/* a */ /* b");
+  expect(toggle("/* b", "x.css").text).toBe("/* b");
+  expect(toggle("a // b", "x.ts").text).toBe("// a // b");
 });

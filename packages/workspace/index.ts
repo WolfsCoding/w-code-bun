@@ -97,8 +97,8 @@ export class Workspace {
     return explorerEntries(this.root, await this.list(path));
   }
 
-  async findPaths(query: string) {
-    return findPaths(this.root, (path) => this.list(path), query);
+  async findPaths(query: string, showHidden = true) {
+    return findPaths(this.root, (path) => this.list(path), query, showHidden);
   }
 
   async files() {

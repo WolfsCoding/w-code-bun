@@ -18,6 +18,8 @@ import {
 import { getLanguageService as getJSONLanguageService } from "vscode-json-languageservice";
 import type { Completion, CompletionDetail, CompletionKind, FormatOptions } from "../protocol";
 import type { Reply, Request, WebLanguage } from "./messages";
+import packageSchema from "./schemas/package-schema.json";
+import tsconfigSchema from "./schemas/tsconfig-schema.json";
 
 // As Markdown the documentation comes with escapes, entities and inline images.
 const formats: MarkupKind[] = ["plaintext"];
@@ -29,8 +31,32 @@ const clientCapabilities = {
 };
 const css = getCSSLanguageService({ clientCapabilities });
 const html = getHTMLLanguageService({ clientCapabilities });
-// Without a way to fetch them the service knows no schemas, and checks syntax only.
-const json = getJSONLanguageService({ clientCapabilities });
+const packed: Partial<Record<string, object>> = {
+  package: packageSchema,
+  tsconfig: tsconfigSchema,
+  // TypeScript reads both files the same way.
+  jsconfig: tsconfigSchema,
+};
+const json = getJSONLanguageService({
+  clientCapabilities,
+  // Nothing is fetched. A schema that is not packed, named by a file or by another schema, allows
+  // anything.
+  schemaRequestService: async (uri) => {
+    const name = /^https?:\/\/(?:json|www)\.schemastore\.org\/(package|[jt]sconfig)(?:\.json)?$/.exec(
+      uri,
+    )?.[1];
+    return JSON.stringify((name && packed[name]) || {});
+  },
+});
+json.configure({
+  schemas: [
+    { uri: "https://www.schemastore.org/package.json", fileMatch: ["package.json"] },
+    {
+      uri: "https://www.schemastore.org/tsconfig.json",
+      fileMatch: ["tsconfig.json", "tsconfig.*.json", "jsconfig.json", "jsconfig.*.json"],
+    },
+  ],
+});
 
 type Maybe<T> = T | null | PromiseLike<T | null>;
 type Mode = {
@@ -69,7 +95,18 @@ const data = (comments: "ignore" | "error"): Mode => ({
   check: (doc) =>
     json.doValidation(doc, json.parseJSONDocument(doc), { comments, trailingCommas: comments }),
   complete: (doc, at) => json.doComplete(doc, at, json.parseJSONDocument(doc)),
-  hover: (doc, at) => json.doHover(doc, at, json.parseJSONDocument(doc)),
+  hover: async (doc, at) => {
+    const hover = await json.doHover(doc, at, json.parseJSONDocument(doc));
+    // The service escapes a schema's plain descriptions as Markdown.
+    return (
+      hover && {
+        ...hover,
+        contents: words(hover.contents)
+          .replace(/\\(\n|[^\w\s])/g, "$1")
+          .replaceAll("&nbsp;", " "),
+      }
+    );
+  },
   format: (doc, options) => json.format(doc, undefined, options),
 });
 const modes: Record<WebLanguage, Mode> = {
@@ -101,22 +138,20 @@ const kinds: Partial<Record<number, CompletionKind>> = {
   21: "constant",
 };
 
-/** The style sheets of a page, with everything around them blanked so offsets stay. */
+/**
+ * The style sheets of a page. Each stands alone, as in a browser, so a mistake in one stays in
+ * it. What comes before a sheet is blanked so offsets stay, and nothing comes after it.
+ */
 function sheets(text: string) {
   const scanner = html.createScanner(text);
-  const regions: [start: number, end: number][] = [];
-  for (let token = scanner.scan(); token !== TokenType.EOS; token = scanner.scan())
-    if (token === TokenType.Styles) regions.push([scanner.getTokenOffset(), scanner.getTokenEnd()]);
-  let sheet = "";
-  let last = 0;
-  for (const [start, end] of regions) {
-    sheet += text.slice(last, start).replace(/[^\n]/g, " ") + text.slice(start, end);
-    last = end;
+  const blank = (part: string) => part.replace(/[^\n]/g, " ");
+  const found: { start: number; end: number; text: string }[] = [];
+  for (let token = scanner.scan(); token !== TokenType.EOS; token = scanner.scan()) {
+    if (token !== TokenType.Styles) continue;
+    const [start, end] = [scanner.getTokenOffset(), scanner.getTokenEnd()];
+    found.push({ start, end, text: blank(text.slice(0, start)) + text.slice(start, end) });
   }
-  return {
-    text: sheet + text.slice(last).replace(/[^\n]/g, " "),
-    has: (at: number) => regions.some(([start, end]) => at >= start && at <= end),
-  };
+  return found;
 }
 
 /**
@@ -155,36 +190,50 @@ const words = (
           ? "```" + contents.language + "\n" + contents.value + "\n```"
           : contents.value;
 
+async function problems(mode: Mode, doc: TextDocument) {
+  return (await mode.check?.(doc))
+    ?.map((problem) => ({
+      start: doc.offsetAt(problem.range.start),
+      end: doc.offsetAt(problem.range.end),
+      message: words(problem.message),
+      code: problem.code === undefined ? mode.name : `${mode.name}(${problem.code})`,
+      severity:
+        problem.severity === 1
+          ? ("error" as const)
+          : problem.severity === 2
+            ? ("warning" as const)
+            : ("hint" as const),
+    }))
+    .sort((a, b) => a.start - b.start);
+}
+
 export async function answer(request: Request) {
   let mode = modes[request.language];
   let text = request.text;
+  const open = (mode: Mode, text: string) =>
+    TextDocument.create("file:///" + encodeURIComponent(request.name), mode.name, 0, text);
   if (request.language === "html") {
-    const sheet = sheets(text);
-    if (request.kind === "check" || ("position" in request && sheet.has(request.position))) {
+    const all = sheets(text);
+    if (request.kind === "check") {
+      const found = await Promise.all(all.map((sheet) => problems(styles, open(styles, sheet.text))));
+      return found.flatMap((list) => list ?? []);
+    }
+    const sheet =
+      "position" in request &&
+      all.find(({ start, end }) => request.position >= start && request.position <= end);
+    if (sheet) {
       mode = styles;
       text = sheet.text;
     }
   }
-  const doc = TextDocument.create("file:///document", mode.name, 0, text);
+  const doc = open(mode, text);
   const range = ({ start, end }: Range) => ({ start: doc.offsetAt(start), end: doc.offsetAt(end) });
   const at = "position" in request ? doc.positionAt(request.position) : undefined;
   const options = ({ tabSize, spaces }: FormatOptions) => ({ tabSize, insertSpaces: spaces });
 
   switch (request.kind) {
     case "check":
-      return (await mode.check?.(doc))
-        ?.map((problem) => ({
-          ...range(problem.range),
-          message: words(problem.message),
-          code: problem.code === undefined ? mode.name : `${mode.name}(${problem.code})`,
-          severity:
-            problem.severity === 1
-              ? ("error" as const)
-              : problem.severity === 2
-                ? ("warning" as const)
-                : ("hint" as const),
-        }))
-        .sort((a, b) => a.start - b.start);
+      return problems(mode, doc);
     case "complete": {
       const list = await mode.complete(doc, at!);
       // A value that a property takes in two places is listed for each of them.
@@ -210,7 +259,11 @@ export async function answer(request: Request) {
                 caret: snippet ? snippet.caret : undefined,
                 range: edit && range("range" in edit ? edit.range : edit.replace),
                 deprecated: item.tags?.includes(1) || undefined,
-                retrigger: item.command?.command === "editor.action.triggerSuggest" || undefined,
+                retrigger:
+                  item.command?.command === "editor.action.triggerSuggest" ||
+                  // A JSON key whose value is left open.
+                  (snippet && snippet.text.slice(0, snippet.caret).endsWith('": ')) ||
+                  undefined,
                 data: documentation ? ({ documentation } satisfies CompletionDetail) : undefined,
               },
             ];

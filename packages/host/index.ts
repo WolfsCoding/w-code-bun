@@ -361,7 +361,7 @@ export function startHost(options: HostOptions) {
     },
     list: (at, path) => at.workspace.list(path),
     explore: (at, path) => at.workspace.explore(path),
-    findPaths: (at, query) => at.workspace.findPaths(query),
+    findPaths: (at, query, showHidden) => at.workspace.findPaths(query, showHidden),
     files: (at) => at.workspace.files(),
     changeEntry: (at, operation) => at.workspace.changeEntry(operation),
     revealEntry(at, path) {

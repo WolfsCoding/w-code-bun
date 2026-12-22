@@ -5,7 +5,7 @@ import { GitBranch, GitFork, X, FolderPlus, Command, FilePlus2, Files, SquarePen
 import { EditorGroups } from "./editorGroups";
 import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/groups";
 import { editDirtyBuffers, type BufferEdit } from "../../packages/editor/bufferEdits";
-import { editFile } from "../../packages/editor/edits";
+import { editFiles } from "./fileEdits";
 import {
   runEditorAction,
   closeFile,
@@ -153,6 +153,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   );
   const activeThread = useRef({ id: at, preferences });
   activeThread.current = { id: at, preferences };
+  const toggleHiddenFiles = () =>
+    settings.write("device", { showHiddenFiles: !preferences.showHiddenFiles });
   const rootOf = (thread: Home) =>
     thread.worktree ?? projects.find((project) => project.id === thread.project)?.root;
   function patch(p: Partial<Thread> | ((thread: Thread) => Partial<Thread>), id = at) {
@@ -662,35 +664,19 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         return next;
       });
     }
-    // A rename reaches past the file in the editor. An unsaved tab changes in place, where
-    // it can be undone, and every other file changes on disk.
-    async function editFiles(edits: FileEdits[]) {
-      const open = latestBuffers.current[root] ?? noFiles;
-      const change = (path: string, before: string, changes: FileEdits["edits"]) => {
-        const after = editFile(before, changes);
-        if (after === undefined) throw Error(path + " changed. Try the rename again.");
-        return { path, before, after };
-      };
-      const unsaved: BufferEdit[] = [];
-      const saved: (BufferEdit & { version: string })[] = [];
+    // A rename reaches past the file in the editor.
+    async function renameFiles(edits: FileEdits[]) {
       try {
-        for (const { path, edits: changes } of edits) {
-          const tab = Object.hasOwn(open, path) ? open[path] : undefined;
-          if (tab && tab.text !== tab.saved) unsaved.push(change(path, tab.text, changes));
-          else {
-            const { text, version } = await ws.call("read", path);
-            saved.push({ ...change(path, text, changes), version });
-          }
-        }
-        // Every file was checked before the first one changes.
-        for (const { path, after, version } of saved) await ws.call("save", path, after, version);
-        if (unsaved.length) applySearchEdits(unsaved);
+        await editFiles(edits, ws.call, {
+          buffers: () => latestBuffers.current[root] ?? noFiles,
+          apply: applySearchEdits,
+        });
         return true;
       } catch (error) {
         report(error);
         return false;
       } finally {
-        if (saved.length) void refresh(root);
+        void refresh(root);
       }
     }
     async function saveBuffer(path: string, group?: string) {
@@ -842,7 +828,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       openToSide,
       closeTab,
       edit,
-      editFiles,
+      renameFiles,
       applySearchEdits,
       save: saveActive,
       reload,
@@ -1150,6 +1136,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         // The issue list has a side panel of its own.
         panel: panel === "Issues" ? undefined : () => rightPane(!right),
         explorer: () => view("Explorer"),
+        hiddenFiles: toggleHiddenFiles,
         search: () => view("Search"),
         replaceInFiles: () => view("Search", true),
         changes: () => view("Source Control"),
@@ -1298,7 +1285,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   dispatch={s.dispatch}
                   edit={s.edit}
                   openAt={s.open}
-                  editFiles={s.editFiles}
+                  editFiles={s.renameFiles}
                   save={s.save}
                   {...{ state, errors, cursor }}
                   close={s.closeTab}
@@ -1404,6 +1391,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                         revision={owner.revision}
                         activate={owner.activate}
                         explorer={owner.explorer}
+                        toggleHiddenFiles={toggleHiddenFiles}
                         {...{ info, state, change, visible }}
                         error={report}
                       />

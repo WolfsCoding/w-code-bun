@@ -35,6 +35,7 @@ export type Preferences = {
   notifications: boolean;
   notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
   hiddenNavigationEntries: string[];
+  showHiddenFiles: boolean;
   projectGrouping: boolean;
   projectOrder: "updated_at" | "created_at" | "manual";
   workingSection: boolean;
@@ -118,6 +119,7 @@ export const defaults: Preferences = {
   wordWrap: false,
   notificationMode: "off",
   hiddenNavigationEntries: [],
+  showHiddenFiles: true,
   projectGrouping: true,
   projectOrder: "updated_at",
   workingSection: true,
