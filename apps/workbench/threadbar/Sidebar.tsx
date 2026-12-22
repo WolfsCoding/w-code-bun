@@ -9,6 +9,7 @@ import {
   type DragEvent,
 } from "react";
 import {
+  ChartNoAxesColumn,
   ChevronRight,
   CircleDot,
   Ellipsis,
@@ -54,6 +55,7 @@ type Props = {
   /** Shows the pull requests of `thread`'s project, or of the selected thread's. */
   openPullRequests: (link?: ReturnType<typeof linkedPull>, thread?: string) => void;
   openIssues: () => void;
+  openUsage: () => void;
 };
 type Shelf = "Pinned" | "Active" | "Settled" | "Archived";
 const verbs = { Pinned: "Pinned", Active: "Moved to active", Settled: "Settled", Archived: "Archived" };
@@ -71,6 +73,7 @@ export function Sidebar({
   fork,
   openPullRequests,
   openIssues,
+  openUsage,
 }: Props) {
   const { current, threadbar: local = {} } = state;
   const threads = inScope(state.threads, projects.scope);
@@ -103,6 +106,7 @@ export function Sidebar({
   };
   const pulls = !hiddenNavigationEntries.includes("pullRequests");
   const issues = !hiddenNavigationEntries.includes("issues");
+  const usage = !hiddenNavigationEntries.includes("usage");
   const [query, filter] = useState("");
   const [searchOpen, setSearchOpen] = useState<Record<string, boolean>>({});
   const [limit, setLimit] = useState(initialLimit);
@@ -672,8 +676,8 @@ export function Sidebar({
         )}
         {sections.slice(2).map(renderSection)}
       </div>
-      {(pulls || issues) && (
-        <nav className="tb-nav" aria-label="GitHub">
+      {(pulls || issues || usage) && (
+        <nav className="tb-nav" aria-label="Pages">
           {pulls && (
             <button disabled={current === null} onClick={() => openPullRequests()}>
               <GitPullRequest />
@@ -684,6 +688,12 @@ export function Sidebar({
             <button disabled={current === null} onClick={openIssues}>
               <CircleDot />
               <span>Issues</span>
+            </button>
+          )}
+          {usage && (
+            <button onClick={openUsage}>
+              <ChartNoAxesColumn />
+              <span>Usage</span>
             </button>
           )}
         </nav>

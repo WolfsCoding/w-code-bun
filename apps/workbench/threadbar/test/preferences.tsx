@@ -50,7 +50,7 @@ function Harness() {
             projectOrder: "manual",
             projectGrouping: true,
             workingSection: true,
-            hiddenNavigationEntries: ["pullRequests", "issues"],
+            hiddenNavigationEntries: ["pullRequests", "issues", "usage"],
           })
         }
       >
@@ -80,6 +80,7 @@ function Harness() {
         fork={() => {}}
         openPullRequests={() => {}}
         openIssues={() => {}}
+        openUsage={() => {}}
       />
     </div>
   );

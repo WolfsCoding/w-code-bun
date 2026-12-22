@@ -142,13 +142,6 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
 .workbench[data-theme="midnight"] .wc-thread-tools button[aria-expanded="true"] {
   background: #47494d;
 }
-.wc-usage {
-  --track: color-mix(in srgb, currentColor 50%, transparent);
-  width: 19px;
-  height: 19px;
-  border-radius: 50%;
-  mask: radial-gradient(closest-side, transparent 65%, black 70%);
-}
 @media (max-width: 630px) {
   .wc-titlebar .wc-window-controls {
     margin-left: 4px;

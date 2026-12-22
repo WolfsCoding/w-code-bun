@@ -1,0 +1,352 @@
+// Run after build:web. The sidebar's Usage button opens one page for every project and thread:
+// totals, the chart, the breakdowns and the provider limits. Screenshots go to the folder given,
+// or artifacts/usage.
+import { chromium } from "playwright";
+import { mkdir, realpath, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { Database } from "bun:sqlite";
+import assert from "node:assert/strict";
+import { fixture } from "./fixture";
+import { createThread } from "../apps/workbench/state";
+import { startHost } from "../packages/host";
+import { runAgentWith } from "../packages/agents";
+import type { Thread } from "../packages/protocol";
+
+const shots = resolve(process.argv[2] ?? "artifacts/usage");
+await mkdir(shots, { recursive: true });
+const project = await fixture();
+const orbit = await realpath(project.root);
+const comet = join(await realpath(project.profile), "comet");
+await mkdir(comet, { recursive: true });
+await Bun.write(join(comet, "README.md"), "# Comet\n");
+
+// A profile from before turns were recorded by the host: two folders, each with its own row,
+// and the usage only on the saved messages. One of them has no date.
+const day = 86400000;
+const now = Date.now();
+const db = new Database(project.database);
+const saved: { threads: Thread[] } = JSON.parse(
+  db.query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?").get(orbit)!.data,
+);
+const answers = saved.threads[0].messages.filter((message) => message.role === "assistant");
+Object.assign(answers[0], {
+  turnId: "old-1",
+  createdAt: now - 20 * day,
+  usage: { input: 800, output: 200 },
+});
+Object.assign(answers[1], {
+  turnId: "old-2",
+  createdAt: now - 3 * day,
+  usage: { input: 4000, output: 1000, cachedInput: 1000, reasoning: 400 },
+});
+saved.threads[1].messages = [
+  { role: "user", text: "Which shortcuts are taken?" },
+  { role: "assistant", text: "Ctrl+K and Ctrl+P.", usage: { input: 300, output: 200 } },
+];
+db.run("UPDATE projects SET data=? WHERE root=?", [JSON.stringify(saved), orbit]);
+const { project: _, ...launch } = createThread("claude", { project: "" });
+db.run("INSERT INTO projects VALUES (?,?)", [
+  comet,
+  JSON.stringify({
+    ...saved,
+    current: null,
+    threads: [
+      {
+        ...launch,
+        title: "Plan the launch",
+        tabs: [],
+        active: "",
+        messages: [
+          { role: "user", text: "When is the launch window?" },
+          {
+            role: "assistant",
+            text: "It opens on the fifth.",
+            turnId: "old-3",
+            createdAt: now - 2 * day,
+            usage: {
+              input: 2000,
+              output: 500,
+              cachedInput: 1500,
+              cacheWrite: 100,
+              model: "claude-test-1",
+            },
+          },
+        ],
+      },
+    ],
+  }),
+]);
+db.close();
+
+const host = startHost({
+  database: project.database,
+  assets: resolve("dist"),
+  run: (input, emit) =>
+    runAgentWith(input, emit, [
+      process.execPath,
+      resolve("packages/agents/fixtures/fake-cli.ts"),
+      input.provider,
+      "usage",
+    ]),
+  // Made up for this script. The app itself asks the installed CLIs.
+  limits: async () => [
+    {
+      provider: "codex",
+      checkedAt: Date.now(),
+      windows: [
+        { label: "5-hour", usedPercent: 38, minutes: 300, resetsAt: Date.now() + 2 * 3600000 },
+        { label: "Weekly", usedPercent: 71, minutes: 10080, resetsAt: Date.now() + 3 * day },
+      ],
+    },
+    { provider: "claude", checkedAt: Date.now(), error: "This account has no usage windows to report." },
+  ],
+});
+const browser = await chromium.launch();
+const errors: string[] = [];
+try {
+  const page = await browser.newPage({ viewport: { width: 1450, height: 900 }, locale: "en-US" });
+  page.setDefaultTimeout(6000);
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/api/init", async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({
+      response,
+      json: { ...(await response.json()), providers: { codex: true, claude: true } },
+    });
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(host.url);
+
+  const bar = page.locator(".threadbar");
+  const usage = page.getByRole("region", { name: "Usage", exact: true });
+  const idle = page.getByRole("region", { name: "No thread selected" });
+  const footer = (name: string) => page.locator("footer").getByRole("button", { name, exact: true });
+  const open = bar.locator(".tb-nav").getByRole("button", { name: "Usage", exact: true });
+  const segment = (group: string, name: string) =>
+    usage.getByRole("group", { name: group }).getByRole("button", { name, exact: true });
+  const total = () => usage.locator(".us-total").getAttribute("data-tip");
+  const totalIs = (tokens: string) =>
+    usage.locator('.us-total[data-tip="' + tokens + ' tokens"]').waitFor();
+  const provider = (name: string) =>
+    usage.locator(".us-providers > div").filter({ hasText: name }).locator("b").getAttribute("data-tip");
+  const line = (name: string) =>
+    usage.locator('.us-line[data-provider="' + name + '"]').getAttribute("d");
+  const periods = () => usage.locator(".us-hidden tbody tr").count();
+  const rows = async () =>
+    (await usage.locator(".us-table tbody tr").allInnerTexts()).map((text) => text.split(/\s*\n\s*|\t/));
+  async function shot(name: string) {
+    await page.mouse.move(2, 2);
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
+  }
+  async function send(text: string) {
+    await page.getByLabel("Message agent").fill(text);
+    await page.getByRole("button", { name: "Send message", exact: true }).click();
+    // The agent echoes its prompt: the conversation so far, then the request.
+    await page.locator(".answer").filter({ hasText: text }).waitFor();
+  }
+
+  // No thread is selected. The old ring in the thread rail is gone, and the sidebar's button
+  // opens the page all the same.
+  await idle.getByText("No thread selected").waitFor();
+  assert.equal(await bar.locator("[data-thread]").count(), 6);
+  assert.equal(await page.getByRole("button", { name: "Provider Usage" }).count(), 0);
+  assert.equal(await page.locator(".wc-usage").count(), 0);
+  assert(await open.isEnabled());
+  await open.click();
+  await usage.getByRole("heading", { name: "Usage", exact: true }).waitFor();
+  await idle.waitFor({ state: "detached" });
+
+  // Thirty days hold three dated turns from both projects. The undated one is named, not counted.
+  assert.equal(await segment("Usage period", "30 days").getAttribute("aria-pressed"), "true");
+  await totalIs("8,500");
+  assert.equal(await provider("Codex"), "6,000 tokens");
+  assert.equal(await provider("Claude Code"), "2,500 tokens");
+  await usage
+    .getByText("500 tokens from older turns have no date. They count in All time only.")
+    .waitFor();
+  await usage.getByRole("heading", { name: "Daily processed tokens" }).waitFor();
+  assert.equal(await periods(), 30);
+  assert.deepEqual(await usage.locator(".us-metrics dd").allInnerTexts(), [
+    "8.5K",
+    "2.5K",
+    "4.2K",
+    "1.7K",
+  ]);
+  assert.deepEqual(
+    (await usage.getByRole("list", { name: "Tokens by type" }).locator("li").allInnerTexts()).map(
+      (text) => text.replace(/\s+/g, " "),
+    ),
+    ["Input 4.2K", "Cache read 2.5K", "Cache write 100", "Thinking 400", "Other output 1.3K"],
+  );
+  assert.deepEqual(await rows(), [
+    ["1", "Codex default", "2", "71%", "6K"],
+    ["2", "claude-test-1", "1", "29%", "2.5K"],
+  ]);
+  await segment("Usage breakdown", "Thread").click();
+  assert.deepEqual(await rows(), [
+    ["orbit", "2", "71%", "6K"],
+    ["Improve project search", "2", "71%", "6K"],
+    ["comet", "1", "29%", "2.5K"],
+    ["Plan the launch", "1", "29%", "2.5K"],
+  ]);
+  await shot("01-midnight");
+
+  // The range changes the totals and the chart.
+  const month = await line("codex");
+  await segment("Usage period", "7 days").click();
+  await totalIs("7,500");
+  assert.equal(await periods(), 7);
+  assert.notEqual(await line("codex"), month);
+  await segment("Usage period", "All time").click();
+  await totalIs("9,000");
+  await usage.getByText("Includes 500 tokens from older turns that have no date.").waitFor();
+  assert.deepEqual((await rows())[2], ["Add keyboard shortcuts", "1", "6%", "500"]);
+  await segment("Usage period", "Past 24h").click();
+  await totalIs("0");
+  await usage.getByRole("heading", { name: "Hourly processed tokens" }).waitFor();
+  assert.equal(await periods(), 24);
+  await usage.getByText("No activity in this window.").waitFor();
+
+  // The filters narrow the page to one project or one provider.
+  await segment("Usage period", "30 days").click();
+  await usage.getByLabel("Project", { exact: true }).click();
+  await page.getByRole("option", { name: "comet", exact: true }).click();
+  await totalIs("2,500");
+  await usage.getByLabel("Project", { exact: true }).click();
+  await page.getByRole("option", { name: "All projects", exact: true }).click();
+  await usage.getByLabel("Provider", { exact: true }).click();
+  await page.getByRole("option", { name: "Codex", exact: true }).click();
+  await totalIs("6,000");
+  assert.equal(await usage.locator('.us-line[data-provider="claude"]').count(), 0);
+  await usage.getByLabel("Provider", { exact: true }).click();
+  await page.getByRole("option", { name: "All providers", exact: true }).click();
+  await totalIs("8,500");
+
+  // A thread's row opens the thread, in its own project.
+  await usage.getByRole("button", { name: "Plan the launch", exact: true }).click();
+  await usage.waitFor({ state: "detached" });
+  await footer("comet").waitFor();
+  await page.getByText("It opens on the fifth.").waitFor();
+
+  // A turn in each project raises the numbers. The host records them, so the saved messages
+  // are not counted twice, here or after a reload.
+  await send("comet turn");
+  await bar.getByRole("button", { name: "Improve project search", exact: true }).click();
+  await footer("orbit").waitFor();
+  await send("orbit turn");
+  await page.keyboard.press("Control+u");
+  await totalIs("11,250");
+  assert.equal(await provider("Codex"), "7,500 tokens");
+  assert.equal(await provider("Claude Code"), "3,750 tokens");
+  await segment("Usage breakdown", "Model").click();
+  assert.deepEqual(await rows(), [
+    ["1", "Codex default", "2", "53%", "6K"],
+    ["2", "claude-test-1", "2", "33%", "3.8K"],
+    ["3", "gpt-6.3-astra", "1", "13%", "1.5K"],
+  ]);
+  await segment("Usage period", "Past 24h").click();
+  await totalIs("2,750");
+  await segment("Usage breakdown", "Hour").click();
+  assert((await rows()).length >= 1);
+  await page.keyboard.press("Control+u");
+  await usage.waitFor({ state: "detached" });
+  await page.getByLabel("Message agent").waitFor();
+  await page.reload();
+  await footer("orbit").waitFor();
+  await open.click();
+  await totalIs("2,750");
+  await segment("Usage period", "All time").click();
+  await totalIs("11,750");
+  await segment("Usage period", "30 days").click();
+  await totalIs("11,250");
+  await segment("Usage breakdown", "Model").click();
+  await shot("02-midnight-after-turns");
+
+  // The chart names the day and each provider's tokens under the pointer.
+  const plot = (await usage.locator(".us-chart svg").boundingBox())!;
+  await page.mouse.move(plot.x + plot.width - 4, plot.y + plot.height / 2);
+  const tip = usage.locator(".us-tip");
+  await tip.getByText("Codex").waitFor();
+  assert.match(await tip.innerText(), /1\.5K/);
+  assert.match(await tip.innerText(), /1\.3K/);
+  await page.screenshot({ path: join(shots, "03-midnight-hover.png"), animations: "disabled" });
+
+  // Limits come from the host. One provider has windows, the other says why it has none.
+  await segment("Usage metric", "Limits").click();
+  const codex = usage.getByRole("region", { name: "Codex limits" });
+  await codex.getByText("62% left").waitFor();
+  await codex.getByText("29% left").waitFor();
+  await codex.getByText(/^resets in (2h 0m|1h 59m)$/).waitFor();
+  await codex.getByRole("img", { name: /^Weekly: 29% left, resets in (3d 0h|2d 23h)$/ }).waitFor();
+  await usage
+    .getByRole("region", { name: "Claude Code limits" })
+    .getByText("This account has no usage windows to report.")
+    .waitFor();
+  await shot("04-midnight-limits");
+
+  // The same page in the light theme.
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const closeSettings = async () => {
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await settings.waitFor({ state: "hidden" });
+  };
+  await page.keyboard.press("Control+,");
+  await settings.getByRole("button", { name: "Appearance", exact: true }).click();
+  await settings.getByRole("button", { name: "Light", exact: true }).click();
+  await page.locator('.workbench[data-theme="light"]').waitFor();
+  await closeSettings();
+  await shot("05-light-limits");
+  await segment("Usage metric", "Tokens").click();
+  await totalIs("11,250");
+  await shot("06-light");
+  await segment("Usage breakdown", "Thread").click();
+  await usage.locator(".scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await shot("07-light-threads");
+
+  // A narrow window stacks the summary over the chart.
+  await page.setViewportSize({ width: 760, height: 900 });
+  await page.keyboard.press("Control+b");
+  await bar.waitFor({ state: "hidden" });
+  await usage.locator(".scroll").evaluate((el) => el.scrollTo(0, 0));
+  assert.equal(
+    await usage.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    true,
+    "the page scrolls sideways",
+  );
+  await shot("08-light-narrow");
+  await page.setViewportSize({ width: 1450, height: 900 });
+  await page.keyboard.press("Control+b");
+  await bar.waitFor();
+
+  // Hiding the entry in settings takes the button out of the sidebar and leaves the others.
+  await page.keyboard.press("Control+,");
+  await settings.getByRole("button", { name: "General", exact: true }).click();
+  await settings.getByRole("button", { name: "Navigation entries", exact: true }).click();
+  const hidden = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/preferences") &&
+      response.request().postDataJSON()[1]?.hiddenNavigationEntries?.includes("usage"),
+  );
+  await settings.getByRole("checkbox", { name: "Usage", exact: true }).uncheck();
+  assert((await hidden).ok());
+  await closeSettings();
+  await open.waitFor({ state: "detached" });
+  await bar.locator(".tb-nav").getByRole("button", { name: "Issues", exact: true }).waitFor();
+  assert.equal(await total(), "11,250 tokens");
+  await usage.getByRole("button", { name: "Back to workspace", exact: true }).click();
+  await usage.waitFor({ state: "detached" });
+  await page.reload();
+  await footer("orbit").waitFor();
+  assert.equal(await open.count(), 0);
+
+  assert.deepEqual(errors, []);
+  console.log(
+    "Usage passed: the sidebar button without a thread, totals over two projects, ranges, filters, a thread row, fake turns, a reload, the chart's tooltip, limits, both themes, a narrow window and the hidden entry.",
+  );
+} finally {
+  await browser.close();
+  await host.close();
+  await rm(project.profile, { recursive: true, force: true }).catch(() => {});
+}

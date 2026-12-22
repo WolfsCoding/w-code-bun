@@ -7,33 +7,9 @@ export type Action = [label: string, run: () => void, hint?: string];
 export type NavigationTools = {
   terminal?: { run: () => void; active: boolean };
   connect?: () => void;
-  usage?: { run: () => void; percent?: number; hidden?: boolean };
+  usage?: () => void;
 };
 export type Menu = { label: string; groups: Action[][] };
-
-// Show only local records. The CLI may omit usage, and a fork may share history
-// with its parent, so never infer an account total or quota from these rows.
-export function projectUsage(threads: Thread[], select: (id: string) => void): Action[] {
-  return threads.map((thread) => {
-    let tokens: number | undefined;
-    let replies = 0;
-    for (const message of thread.messages) {
-      if (message.role !== "assistant") continue;
-      if (message.text) replies++;
-      const usage = (message as { usage?: { input: number; output: number } }).usage;
-      if (usage) tokens = (tokens ?? 0) + usage.input + usage.output;
-    }
-    const count =
-      tokens === undefined
-        ? replies + (replies === 1 ? " reply" : " replies")
-        : tokens.toLocaleString() + " reported tokens";
-    return [
-      thread.title,
-      () => select(thread.id),
-      (thread.provider === "codex" ? "Codex" : "Claude Code") + " · " + count,
-    ];
-  });
-}
 
 export function useThreadHistory(
   threads: Thread[],
@@ -142,7 +118,7 @@ export function navigationMenus(o: Options): Menu[] {
     : [];
   panels.push(["Extensions", () => view("Extensions"), "Ctrl+Shift+X"]);
   if (tools.connect) panels.push(["W Connect", tools.connect]);
-  if (tools.usage) panels.push(["Provider Usage", tools.usage.run, "Ctrl+U"]);
+  if (tools.usage) panels.push(["Usage", tools.usage, "Ctrl+U"]);
   const find: Action[] = [["Command Palette…", o.commands, "Ctrl+Shift+P"]];
   if (thread) find.push(["Go to File…", thread.goToFile, "Ctrl+P"]);
   menus.push({

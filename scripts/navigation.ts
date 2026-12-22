@@ -463,12 +463,11 @@ export async function verifyNavigation(page: Page, native = false) {
   await press("Control+b");
   await sidebar.waitFor({ state: "visible" });
   await press("Control+u");
-  // Usage covers the threads of every project.
-  await page
-    .getByText(/Codex · 2 replies/)
-    .first()
-    .waitFor();
-  await press("Escape");
+  // Usage is one page for every project. The same keys close it.
+  const usage = page.getByRole("region", { name: "Usage", exact: true });
+  await usage.getByText("No activity in this window.").waitFor();
+  await press("Control+u");
+  await usage.waitFor({ state: "detached" });
   // A new thread starts in the project of the selected thread.
   const folder = page.locator("footer button").first();
   const home = (await folder.innerText()).trim();
