@@ -18,7 +18,6 @@
   max-width: min(384px, 100vw - 8px);
   max-height: calc(100dvh - 8px);
   overflow: auto;
-  scrollbar-width: thin;
   border-radius: 9px;
   padding: 4px;
   box-shadow:

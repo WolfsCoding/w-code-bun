@@ -175,7 +175,6 @@
   width: min(256px, 95vw);
   padding: 5px;
   overflow: auto;
-  scrollbar-width: thin;
 }
 .is-pop.popup {
   position: fixed;
