@@ -45,17 +45,12 @@
   top: 36px;
   right: 5px;
   max-width: calc(100% - 10px);
-  background: var(--menu);
   color: var(--fg);
-  border: 1px solid var(--edge);
   padding: 4px;
-  box-shadow: 0 6px 20px var(--shadow);
-  border-radius: 7px;
 }
 .workbench .we-actions button {
   width: 100%;
   justify-content: flex-start;
-  padding: 5px 12px;
   overflow-wrap: anywhere;
 }
 

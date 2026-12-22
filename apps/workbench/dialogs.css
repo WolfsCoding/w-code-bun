@@ -6,11 +6,12 @@
   padding: 0;
   font: inherit;
   color: var(--fg);
-  background: var(--menu);
-  border: 1px solid var(--input-edge);
   outline: none;
   overscroll-behavior: contain;
   -webkit-app-region: no-drag;
+}
+.wc-modal {
+  border: 1px solid var(--input-edge);
 }
 .wc-popover {
   width: max-content;
@@ -18,11 +19,7 @@
   max-width: min(384px, 100vw - 8px);
   max-height: calc(100dvh - 8px);
   overflow: auto;
-  border-radius: 9px;
   padding: 4px;
-  box-shadow:
-    inset 0 1px #ffffff0f,
-    0 18px 44px -18px #000c;
 }
 .wc-popover > [role="separator"] {
   height: 1px;
@@ -31,9 +28,12 @@
 }
 .workbench .wc-popover[role="menu"] > button {
   width: 100%;
+  height: auto;
   min-height: 28px;
   padding: 4px 8px;
   gap: 8px;
+  color: var(--fg);
+  font-weight: 400;
   cursor: default;
   justify-content: flex-start;
   text-align: left;
@@ -50,7 +50,7 @@
 .wc-check-space {
   width: 16px;
 }
-.workbench .wc-popover[role="menu"] > button:is(:focus, [aria-expanded="true"]) {
+.workbench .wc-popover[role="menu"] > button[aria-expanded="true"] {
   background: var(--active);
 }
 .workbench .wc-popover[role="menu"] > button[data-destructive] {
