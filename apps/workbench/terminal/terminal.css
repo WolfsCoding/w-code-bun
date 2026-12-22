@@ -247,42 +247,19 @@ main.term-layout {
 .term-exit button {
   color: var(--blue);
 }
-.term-popup,
-.term-confirm {
+.term-popup {
   position: fixed;
   z-index: 20;
   color: var(--fg);
-  background: var(--menu);
-  border: 1px solid var(--edge);
-  border-radius: 9px;
-  box-shadow: 0 6px 22px var(--shadow);
-  padding: 5px;
+  padding: 4px;
 }
 .term-header .term-popup button {
   width: 100%;
+  min-height: 28px;
   color: var(--fg);
   justify-content: space-between;
+  border-radius: 5px;
   font-size: 13px;
   gap: 24px;
-  padding: 4px 9px;
-}
-.term-confirm {
-  padding: 20px;
-}
-.term-confirm::backdrop {
-  background: #0005;
-}
-.term-confirm p {
-  color: var(--muted);
-}
-.term-confirm > .row {
-  justify-content: flex-end;
-  gap: 8px;
-}
-.term-confirm button {
-  padding: 6px 12px;
-}
-.term-confirm button:last-child {
-  background: var(--button);
-  color: var(--on-button, white);
+  padding: 4px 8px;
 }

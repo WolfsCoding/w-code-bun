@@ -1,5 +1,5 @@
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Columns2, Ellipsis, Pin, PinOff, Save, X } from "lucide-react";
+import { Columns2, Ellipsis, Pin, Save, X } from "lucide-react";
 import { Editor, FindSession, type EditorProps, type FindOptions } from "../../packages/editor";
 import { groupsOf, type GroupAction, type EditorGroup } from "../../packages/editor/groups";
 import type { Thread, State, Repo } from "../../packages/protocol";
@@ -195,17 +195,7 @@ function GroupView({
           {menu && (
             <>
               <button autoFocus onClick={() => dispatch({ type: "pin", id, path: menu })}>
-                {pinned.includes(menu) ? (
-                  <>
-                    <PinOff />
-                    Unpin tab
-                  </>
-                ) : (
-                  <>
-                    <Pin />
-                    Pin tab
-                  </>
-                )}
+                {pinned.includes(menu) ? "Unpin tab" : "Pin tab"}
               </button>
               <button onClick={() => close(menu, id)}>Close {nameOf(menu)}</button>
             </>

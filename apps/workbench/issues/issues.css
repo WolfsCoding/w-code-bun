@@ -170,10 +170,8 @@
 }
 .is-pop.popup,
 .is-picker.popup {
-  background: var(--menu);
   color: var(--fg);
   width: min(256px, 95vw);
-  padding: 5px;
   overflow: auto;
 }
 .is-pop.popup {
@@ -183,20 +181,19 @@
 }
 .is-picker.popup {
   width: min(440px, 92vw);
-  padding: 8px;
 }
 .is-picker::backdrop {
   background: #0005;
 }
 .is-picker .scroll {
   max-height: 55vh;
-  margin-top: 6px;
+  margin-top: 4px;
 }
 .is-picker button,
 .is-pop button {
   justify-content: flex-start;
-  min-height: 31px;
-  padding-inline: 9px;
+  min-height: 28px;
+  padding-inline: 8px;
 }
 .is-pop > button,
 .is-pop form button {

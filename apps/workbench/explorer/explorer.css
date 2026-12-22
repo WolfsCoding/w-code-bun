@@ -58,25 +58,17 @@
   flex: 1;
   overflow: hidden;
 }
-.explorer-error,
-.explorer-dialog [role="alert"] {
+.explorer-error {
   color: var(--negative);
   overflow-wrap: anywhere;
   white-space: normal;
   text-align: left;
 }
-.explorer-dialog {
+.explorer-menu {
   color: var(--fg);
   font: inherit;
-  width: min(400px, 90vw);
-  overflow-wrap: anywhere;
-  max-height: 85vh;
-}
-.explorer-dialog::backdrop {
-  background: #0005;
-}
-.explorer-dialog.explorer-menu {
   width: 218px;
+  max-height: 85vh;
   position: fixed;
   margin: 0;
   inset: auto;
@@ -93,40 +85,36 @@
 .explorer-menu .item:last-child:has(kbd) {
   color: var(--negative);
 }
-.explorer-dialog form {
-  display: grid;
-  gap: 14px;
-  padding: 12px;
+.explorer-form form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
 }
-.explorer-dialog form label {
+.explorer-form label {
+  display: block;
+  margin-top: 14px;
   color: var(--muted);
   font-size: 12px;
 }
-.explorer-dialog form input {
+.explorer-form input {
   font-size: 13px;
   color: var(--fg);
   margin-top: 5px;
-  background: var(--surface);
-  border: 1px solid var(--blue);
-  border-radius: 5px;
-  padding: 7px;
+  background: var(--raised);
+  border: 1px solid var(--input-edge);
+  border-radius: 6px;
+  padding: 6px 8px;
 }
-.explorer-dialog .row {
-  gap: 8px;
+.explorer-form input:focus {
+  border-color: var(--blue);
 }
-.explorer-dialog form button {
-  padding: 6px 12px;
-}
-.explorer-delete {
-  background: #ae353b;
-  color: white;
-}
-.explorer-dialog.explorer-markdown {
+.explorer-markdown[open] {
   width: min(760px, 88vw);
   padding: 16px 24px;
   user-select: text;
 }
 .explorer-markdown article {
+  padding-inline: 0;
   font-size: 15px;
   line-height: 1.6;
 }

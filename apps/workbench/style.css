@@ -60,7 +60,7 @@ body,
   --input-edge: var(--border);
   --placeholder: var(--muted);
   --composer-edge: var(--edge);
-  --thread-active: white;
+  --thread-active: var(--active);
   --thread-hover: rgb(0 0 0 / 8%);
   --thread-secondary: var(--muted);
   --send: var(--button);
@@ -79,7 +79,7 @@ body,
   --shadow: #0002;
   color-scheme: light;
 }
-[data-theme="light"] :is(.brand, .provider, .chat-empty img, .welcome img) {
+[data-theme="light"] :is(.brand, .provider[src="/codex.svg"], .chat-empty img, .welcome img) {
   filter: invert(1);
 }
 .workbench[data-theme="dark"] {
@@ -576,13 +576,46 @@ main {
   margin: 0 4px 6px;
   background: var(--active) !important;
 }
-.popup {
+.popup,
+.wc-popover,
+.wc-menu,
+.tb-menu,
+.we-actions,
+.term-popup,
+.search-filter-menu,
+.pref-links > div {
   background: var(--menu);
   border: 1px solid var(--input-edge);
   border-radius: 9px;
   box-shadow: 0 12px 46px var(--shadow);
+}
+.popup {
   z-index: 25;
-  padding: 6px;
+  padding: 4px;
+}
+.workbench
+  :is(
+    .popup :is(.item, button.fill),
+    .popup > button,
+    .wc-menu button,
+    .tb-menu button,
+    .we-actions button
+  ) {
+  min-height: 28px;
+  padding: 4px 8px;
+}
+.workbench
+  :is(
+    .popup :is(.item, button.fill),
+    .popup > button:not(.primary),
+    .wc-popover[role="menu"] > button,
+    .wc-menu button,
+    .tb-menu button,
+    .we-actions button,
+    .term-popup button
+  ):not(:disabled):is(:hover, :focus) {
+  background: var(--active);
+  outline-color: transparent;
 }
 .scrim {
   position: fixed;
@@ -599,7 +632,7 @@ main {
   padding: 7px !important;
 }
 .rule {
-  margin: 4px 0;
+  margin: 4px 8px;
   border-top: 1px solid var(--edge);
 }
 .workbench .notice {
