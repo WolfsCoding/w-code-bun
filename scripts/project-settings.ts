@@ -146,11 +146,18 @@ try {
     await page.locator('.chat-head .pj-icon[data-kind="glyph"]').waitFor();
     if (step === "after") await shot("workbench");
   }
-  await bar.getByRole("button", { name: "Usage", exact: true }).click();
-  await page.getByRole("combobox", { name: "Project", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Thread Tools" })
+    .getByRole("button", { name: /^Usage/ })
+    .click();
+  const usage = page.getByRole("dialog", { name: "Usage", exact: true });
+  await usage.getByRole("combobox", { name: "Project", exact: true }).click();
   const option = page.getByRole("option", { name: "Orbit Search", exact: true });
   await option.locator('.pj-icon[data-kind="glyph"]').waitFor();
   await page.keyboard.press("Escape");
+  await option.waitFor({ state: "detached" });
+  await page.keyboard.press("Escape");
+  await usage.waitFor({ state: "detached" });
 
   // A pin from the popup's row moves the project up the next time the popup opens.
   const pinned = (menu: Locator) => menu.locator(".tb-pick-pin[data-pinned]");
