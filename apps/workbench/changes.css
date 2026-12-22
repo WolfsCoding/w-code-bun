@@ -147,6 +147,10 @@
 .changes-commit > .row {
   gap: 6px;
 }
+.workbench .changes-commit > .muted {
+  margin: 0;
+  padding: 0;
+}
 .changes-commit > .row > button,
 .changes-submit button:last-child {
   padding: 0;

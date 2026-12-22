@@ -83,6 +83,7 @@ function Harness() {
           },
         }}
         fork={() => {}}
+        titles={{ writing: {}, name: () => {}, regenerate: () => {} }}
         openPullRequests={() => {}}
         openIssues={() => {}}
       />

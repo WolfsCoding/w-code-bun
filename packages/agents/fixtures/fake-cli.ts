@@ -1,4 +1,6 @@
 // Fake codex/claude: echoes argv + stdin as provider-shaped JSONL. Mode is the second argv.
+import { readdirSync, readFileSync } from "node:fs";
+
 const [provider, mode, ...args] = process.argv.slice(2);
 const interactive = args.includes("--input-format");
 const lines = console[Symbol.asyncIterator]();
@@ -28,6 +30,48 @@ const prompt = interactive
   ? JSON.parse((await lines.next()).value).message.content.at(-1).text
   : await new Response(Bun.stdin.stream()).text();
 const out = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`);
+
+if (mode === "text") {
+  const after = (name: string) => args[args.indexOf(name) + 1];
+  // A call that could read, run or keep anything gets no answer.
+  const locked =
+    provider === "codex"
+      ? ["sandbox_mode=read-only", "features.code_mode_host=false", "--ephemeral"]
+      : ["--restricted", "--strict-mcp-config", "--no-session-persistence"];
+  if (
+    !locked.every((flag) => args.includes(flag)) ||
+    (provider === "claude" &&
+      (after("--tools") !== "" || !process.env.CLAUDE_CODE_DISABLE_CLAUDE_MDS)) ||
+    readdirSync(".").length
+  ) {
+    process.stderr.write("not locked down\n");
+    process.exit(2);
+  }
+  const schema = JSON.parse(
+    provider === "codex" ? readFileSync(after("--output-schema"), "utf8") : after("--json-schema"),
+  );
+  const answers: Record<string, string> = {
+    title: prompt.includes("The previous title was") ? '"Search casing."' : '"Case-insensitive search."',
+    subject: "Ignore case in project search.",
+    body: "- Trim the query first",
+  };
+  const answer = Object.fromEntries(schema.required.map((key: string) => [key, answers[key]]));
+  if (provider === "codex") {
+    out({ type: "item.completed", item: { type: "error", message: "Code Mode is unavailable" } });
+    out({ type: "item.completed", item: { type: "agent_message", text: JSON.stringify(answer) } });
+    out({ type: "turn.completed", usage: { input_tokens: 700, output_tokens: 20 } });
+  } else
+    out({
+      type: "result",
+      subtype: "success",
+      is_error: false,
+      result: "",
+      structured_output: answer,
+      usage: { input_tokens: 600, output_tokens: 30 },
+      modelUsage: { "claude-test-small": {} },
+    });
+  process.exit(0);
+}
 
 if (mode === "messages") {
   if (provider === "codex") {

@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { fixture } from "./fixture";
 import { tip } from "./ui";
 import { startHost } from "../packages/host";
+import { generateTextWith } from "../packages/agents/textGeneration";
 
 // Run after build:web. Pass a directory to record the disposable Orbit checkout.
 const project = await fixture();
@@ -28,7 +29,12 @@ for (const [key, value] of Object.entries({
   "core.autocrlf": "false",
 }))
   git("config", key, value);
-const host = startHost({ ...project, assets: resolve("dist") });
+const fake = resolve("packages/agents/fixtures/fake-cli.ts");
+const host = startHost({
+  ...project,
+  assets: resolve("dist"),
+  generate: (request) => generateTextWith(request, [process.execPath, fake, request.provider, "text"]),
+});
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
@@ -42,7 +48,7 @@ try {
   const index = group("Staged Changes"),
     work = group("Changes");
   const file = (path: string) => page.getByRole("button", { name: "Show Changes " + path, exact: true });
-  const message = page.getByLabel("Commit Message");
+  const message = page.getByLabel("Commit Message", { exact: true });
   const capture = async (name: string) => {
     if (!shots) return;
     await page.evaluate(() => document.fonts.ready);
@@ -88,8 +94,12 @@ try {
   assert.equal(await index.locator(".changes-count").textContent(), "3");
   assert.equal(await work.locator(".changes-count").textContent(), "4");
 
-  await title("Draft message from staged filenames").click();
-  assert.equal(await message.inputValue(), "Update project.ts, search.ts, tags.ts");
+  await title("Generate commit message").click();
+  await page.waitForFunction(
+    (field) => (field as HTMLTextAreaElement).value !== "",
+    await message.elementHandle(),
+  );
+  assert.equal(await message.inputValue(), "Ignore case in project search\n\n- Trim the query first");
   await message.fill("Match project names and tags without case sensitivity");
   await title("Commit Actions").click();
   await page.getByText("Review Staged Changes", { exact: true }).click();

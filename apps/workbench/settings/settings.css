@@ -501,6 +501,18 @@
 .pref-control input:not([type="range"]) {
   width: 210px;
 }
+.pref-modal .pref-prose {
+  display: block;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+  background: var(--control);
+  color: var(--fg);
+  font-size: 13px;
+  line-height: 18px;
+  resize: vertical;
+}
 .pref-filter {
   margin: 0 0 12px;
   height: 36px;

@@ -14,7 +14,7 @@ import { readdir } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { searchContents } from "./search";
 import type { SearchOptions } from "../protocol/search";
-import { applyGitAction, gitDiff, gitStatus, indexBytes } from "./git";
+import { applyGitAction, commitChanges, gitDiff, gitStatus, indexBytes, recentSubjects } from "./git";
 import { detectIndentation } from "../editor/model";
 import type { GitAction, GitScope, TurnChange } from "../protocol";
 import { changeEntry, explorerEntries, findPaths, listFiles } from "./explorer";
@@ -280,6 +280,12 @@ export class Workspace {
 
   async git() {
     return gitStatus(this.target("", "directory"), (path) => this.target(path));
+  }
+  commitChanges(limit: number) {
+    return commitChanges(this.target("", "directory"), (path) => this.target(path), limit);
+  }
+  recentSubjects() {
+    return recentSubjects(this.target("", "directory"));
   }
 
   private changingGit = false;

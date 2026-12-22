@@ -30,6 +30,8 @@ import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
 import { isPending } from "./chat/display";
 import { useChatRuns } from "./chat/useChatRuns";
+import { firstMessage } from "./chat/titles";
+import { useTitles } from "./chat/useTitles";
 import { useAutoSettle } from "./threadbar/useAutoSettle";
 import { Sidebar } from "./threadbar/Sidebar";
 import { placement } from "./threadbar/model";
@@ -487,6 +489,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     const timer = setTimeout(() => void save().catch(() => {}), 120);
     return () => clearTimeout(timer);
   }, [state, buffers, projects]);
+  const titles = useTitles(patch, rootOf, notify);
   const { status, requests, send, respond, follow } = useChatRuns(
     state,
     set,
@@ -505,6 +508,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           report(error);
         }
       }
+    },
+    (thread, message) => {
+      if (settings.preferencesOf(thread.project).generateTitles) titles.name(thread, message);
     },
     info.activeTurns,
   );
@@ -910,6 +916,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               submit: (title) => patch({ title }, t.id),
             }),
         ],
+        ...(firstMessage(t) && !titles.writing[t.id]
+          ? [["Regenerate title", () => titles.regenerate(t)] as Action]
+          : []),
         [
           t.pinned ? "Unpin thread" : "Pin thread",
           () =>
@@ -1220,7 +1229,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         <main className={terminal.drawer.open ? "fill term-layout" : "fill"}>
           <div className="sidebar-host" hidden={!left} style={{ width: widths[0] }}>
             <Sidebar
-              {...{ info, status, state, select, preferences, fork }}
+              {...{ info, status, state, select, preferences, fork, titles }}
               projects={projectActions}
               update={set}
               openPullRequests={(link, thread) => showPulls(link ?? null, thread)}
@@ -1332,6 +1341,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 ref={chat}
                 key={s.thread.id}
                 {...{ info, thread: s.thread, status, patch }}
+                titling={titles.writing[s.thread.id]}
                 open={s.open}
                 requests={requests[s.thread.id] ?? []}
                 respond={(id, answer) => respond(s.thread.id, id, answer)}

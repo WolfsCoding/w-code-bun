@@ -86,6 +86,13 @@ export type Preferences = {
   autoSettleDays: number;
   autoSettleKeepPulls: boolean;
   streaming: "live" | "paragraph" | "turn";
+  textProvider: "thread" | Thread["provider"];
+  codexTextModel: string;
+  claudeTextModel: string;
+  generateTitles: boolean;
+  titleInstructions: string;
+  commitStyle: "repository" | "conventional" | "custom";
+  commitInstructions: string;
   worktreeFolder: string;
   worktreeFromRemote: boolean;
   worktreeSubmodules: "none" | "top-level" | "recursive";
@@ -166,6 +173,13 @@ export const defaults: Preferences = {
   autoSettleDays: 7,
   autoSettleKeepPulls: false,
   streaming: "live",
+  textProvider: "thread",
+  codexTextModel: "",
+  claudeTextModel: "",
+  generateTitles: true,
+  titleInstructions: "",
+  commitStyle: "repository",
+  commitInstructions: "",
   worktreeFolder: "",
   worktreeFromRemote: false,
   worktreeSubmodules: "none",
@@ -207,11 +221,23 @@ export const projectKeys = new Set<keyof Preferences>([
   "autoSettleInactive",
   "autoSettleDays",
   "autoSettleKeepPulls",
+  "textProvider",
+  "codexTextModel",
+  "claudeTextModel",
+  "generateTitles",
+  "titleInstructions",
+  "commitStyle",
+  "commitInstructions",
   "worktreeFromRemote",
   "worktreeSubmodules",
   "branchPrefix",
   "bindings",
 ]);
+/** Small, fast models for titles and commit messages, as T3 Code picks them. */
+export const textModels: Record<Thread["provider"], string> = {
+  codex: "gpt-6-luna",
+  claude: "claude-haiku-5-5",
+};
 export const modelPattern = /^[\w][\w.:@/\[\]-]{0,199}$/;
 /** Font names reach a style property, so quotes and separators never belong in one. */
 export const fontPattern = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u;

@@ -23,6 +23,8 @@ import type { Info, Project, State, Thread } from "../../../packages/protocol";
 import { ConfirmDialog } from "../dialogs";
 import { clock } from "../time";
 import type { ProjectActions } from "../workspace";
+import { firstMessage } from "../chat/titles";
+import type { Titles } from "../chat/useTitles";
 import { Menu, type MenuItem, type MenuState } from "./Menu";
 import {
   finishRun,
@@ -55,6 +57,7 @@ type Props = {
   update: Dispatch<SetStateAction<State>>;
   select: (id: string) => void;
   fork: (thread: Thread) => void;
+  titles: Titles;
   /** Shows the pull requests of `thread`'s project, or of the selected thread's. */
   openPullRequests: (link?: ReturnType<typeof linkedPull>, thread?: string) => void;
   openIssues: () => void;
@@ -72,6 +75,7 @@ export function Sidebar({
   update,
   select,
   fork,
+  titles,
   openPullRequests,
   openIssues,
 }: Props) {
@@ -294,6 +298,15 @@ export function Sidebar({
         if (single) {
           items.push(
             { label: "Rename Thread", divider: true, run: () => rename(t.id) },
+            ...(firstMessage(t)
+              ? [
+                  {
+                    label: titles.writing[t.id] ? "Regenerating Title…" : "Regenerate Title",
+                    disabled: titles.writing[t.id],
+                    run: () => titles.regenerate(t),
+                  },
+                ]
+              : []),
             {
               label: "Fork Thread with Context",
               run: () => {
@@ -469,6 +482,7 @@ export function Sidebar({
         current={current === t.id}
         parent={t.parent ? byId.get(t.parent)?.title : undefined}
         busy={!!status[t.id]}
+        titling={titles.writing[t.id]}
         selected={selection.includes(t.id)}
         compact={!!grouped(section)}
         details={!grouped(section) || !!preferences.twoLineFolderRows}

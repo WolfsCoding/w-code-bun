@@ -65,6 +65,7 @@ test("a week totals every project, provider and model, newest day last", () => {
     output: 313,
     reasoning: 50,
     turns: 4,
+    texts: 0,
   });
   expect(week.providers.map((p) => [p.provider, p.total, p.turns])).toEqual([
     ["codex", 1210, 2],
@@ -264,4 +265,23 @@ test("the ring shows the window closest to its limit, and nothing without one", 
   expect(
     ring([{ provider: "claude", checkedAt: now, windows: [{ label: "Weekly", usedPercent: 0 }] }]),
   ).toEqual({ label: "Usage · Claude weekly 0% used", percent: 0 });
+});
+
+test("titles and commit messages count their tokens, but as no turn of any thread", () => {
+  const before = view("7");
+  const text = (kind: "title" | "commit", input: number) =>
+    record({ thread: "a", turn: kind + input, kind, model: "small", time: at(23), input, output: 1 });
+  const all = [...ledger, text("title", 9), text("commit", 99), text("title", 19)];
+  const week = summarize(all, { range: "7", now, threads, projects });
+  expect(week.totals).toMatchObject({
+    total: before.totals.total + 130,
+    turns: before.totals.turns,
+    texts: 3,
+  });
+  expect(week.projects).toEqual(before.projects);
+  expect(week.texts).toEqual([
+    { kind: "commit", total: 100, count: 1 },
+    { kind: "title", total: 30, count: 2 },
+  ]);
+  expect(week.models.find((row) => row.model === "small")).toMatchObject({ turns: 0, texts: 3 });
 });

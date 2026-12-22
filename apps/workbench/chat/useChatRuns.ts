@@ -38,6 +38,8 @@ export function useChatRuns(
   refresh: (root: string) => void,
   report: (error: unknown) => void,
   alert: (id: string, message: string) => void,
+  /** Called with a thread that got its first title from the message that started it. */
+  started: (thread: Thread, message: string) => void,
   running: ActiveTurn[] = [],
 ) {
   const [status, activity] = useState<Record<string, string>>({});
@@ -93,13 +95,15 @@ export function useChatRuns(
         }),
         id,
       );
-    else
+    else {
+      const title = titleSeed(user.text);
+      if (thread.title === "New thread") started({ ...thread, title }, user.text);
       patch(
         (t) => ({
           ...(queued
             ? { queueHeld: false, queue: t.queue?.filter((item) => item.id !== draft.id) }
             : { draft: "", attachments: [] }),
-          title: t.title === "New thread" ? titleSeed(user.text) : t.title,
+          title: t.title === "New thread" ? title : t.title,
           updated: now,
           unread: false,
           snoozedUntil: undefined,
@@ -110,6 +114,7 @@ export function useChatRuns(
         }),
         id,
       );
+    }
     function reply(update: (message: Message) => Message) {
       patch(
         (t) => ({

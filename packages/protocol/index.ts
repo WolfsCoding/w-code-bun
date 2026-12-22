@@ -44,6 +44,8 @@ export type UsageRecord = TokenUsage & {
   /** Empty when the thread left the model to the CLI and the CLI did not name it. */
   model: string;
   time: number;
+  /** Set for a call that wrote a title or a commit message. It is no turn, and `turn` its own ID. */
+  kind?: "title" | "commit";
 };
 export type { ProviderLimits, UsageWindow };
 export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
@@ -305,6 +307,22 @@ export type WorkspaceMethods = IssueMethods & {
   diff: (path: string, scope?: GitScope, from?: string | null) => string;
   indexIndentation: (path: string) => { label: string; tabSize: number } | null;
   gitAction: (action: GitAction) => boolean;
+  /**
+   * Writes a title from a thread's first message with a one-shot model call. `previous` is the
+   * title it replaces when the user asked for a new one.
+   */
+  generateTitle: (request: {
+    thread: string;
+    provider: Provider;
+    message: string;
+    previous?: string;
+  }) => string;
+  /**
+   * Writes a commit message for the staged changes, or for every change when nothing is staged.
+   * It commits nothing. `skipped` names the files that may hold secrets and were not sent.
+   */
+  generateCommitMessage: (thread: string, provider: Provider) => { message: string; skipped: string[] };
+  cancelCommitMessage: (thread: string) => boolean;
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;
   pullFiles: (ref: PullRef, page: number) => PullFile[];

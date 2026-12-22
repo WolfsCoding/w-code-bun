@@ -10,6 +10,7 @@ import {
   ranges,
   resolvePreferences,
   sameValue,
+  textModels,
 } from "../../../packages/preferences";
 import { Select, SuggestInput } from "../ui/Select";
 import type { Field } from "./catalog";
@@ -187,6 +188,49 @@ export function TextInput({
     </div>
   );
 }
+/** Longer text that saves on blur and puts the saved value back on Escape. */
+function ProseInput({
+  label,
+  value,
+  placeholder,
+  save,
+}: {
+  label: string;
+  value: string;
+  placeholder: string;
+  save: (text: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [saved, setSaved] = useState(value);
+  if (saved !== value) {
+    setSaved(value);
+    setDraft(value);
+  }
+  return (
+    <div>
+      <textarea
+        className="pref-prose"
+        aria-label={label}
+        rows={3}
+        maxLength={4000}
+        {...{ placeholder }}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape" || e.nativeEvent.isComposing || draft === value) return;
+          e.stopPropagation();
+          e.preventDefault();
+          setDraft(value);
+        }}
+        onBlur={() => {
+          const next = draft.trim();
+          setDraft(next);
+          if (next !== value) save(next);
+        }}
+      />
+    </div>
+  );
+}
 export function NumberInput({
   label,
   value,
@@ -284,6 +328,8 @@ export const models = {
   codex: ["gpt-6.3-astra", "gpt-6.2-sol"],
   claude: ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5"],
 };
+const checkModel = (text: string) =>
+  text && !modelPattern.test(text) ? "Enter a valid model ID without spaces." : undefined;
 export function ModelInput({
   title,
   value,
@@ -301,9 +347,7 @@ export function ModelInput({
       value={value}
       placeholder="CLI default"
       options={models[provider]}
-      check={(text) =>
-        text && !modelPattern.test(text) ? "Enter a valid model ID without spaces." : undefined
-      }
+      check={checkModel}
       save={save}
     />
   );
@@ -337,10 +381,40 @@ function NewThreadModel({ prefs, update }: ModelProps) {
   );
 }
 
+function TextModel({ prefs, update }: ModelProps) {
+  const provider = prefs.textProvider;
+  const shown = provider === "thread" ? (["codex", "claude"] as const) : [provider];
+  return (
+    <div className="pref-stack">
+      <Choice
+        title="Text generation provider"
+        options={{ thread: "The thread’s provider", codex: "Codex", claude: "Claude Code" }}
+        value={provider}
+        select={(value) => update({ textProvider: value as Preferences["textProvider"] })}
+      />
+      {shown.map((id) => {
+        const key = id === "codex" ? "codexTextModel" : "claudeTextModel";
+        return (
+          <TextInput
+            key={id}
+            label={(id === "codex" ? "Codex" : "Claude Code") + " text model"}
+            value={prefs[key]}
+            placeholder={textModels[id]}
+            options={[textModels[id], ...models[id]]}
+            check={checkModel}
+            save={(model) => update({ [key]: model })}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 /** The settings one row edits. Font and model rows hold more than one. */
 export function fieldKeys(field: Field): (keyof Preferences)[] {
   if (field.kind === "font") return [field.id, field.size];
   if (field.kind === "model") return ["defaultProvider", "effort"];
+  if (field.kind === "textModel") return ["textProvider", "codexTextModel", "claudeTextModel"];
   return [field.id];
 }
 
@@ -452,6 +526,8 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
         return <Entries hidden={prefs[field.id]} update={set} />;
       case "model":
         return <NewThreadModel {...{ prefs, update }} />;
+      case "textModel":
+        return <TextModel {...{ prefs, update }} />;
     }
   }
   return (
@@ -462,6 +538,8 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
       below={
         field.kind === "snooze" ? (
           <SnoozeEditor presets={prefs.snoozePresets} format={prefs.timeFormat} save={set} />
+        ) : field.kind === "prose" ? (
+          <ProseInput label={title} value={prefs[field.id]} placeholder={field.placeholder} save={set} />
         ) : undefined
       }
     >
