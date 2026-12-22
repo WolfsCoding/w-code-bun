@@ -79,7 +79,7 @@ body,
   --shadow: #0002;
   color-scheme: light;
 }
-[data-theme="light"] :is(.brand, .provider, .chat-empty img, .welcome img) {
+[data-theme="light"] :is(.brand, .provider[src="/codex.svg"], .chat-empty img, .welcome img) {
   filter: invert(1);
 }
 .workbench[data-theme="dark"] {
