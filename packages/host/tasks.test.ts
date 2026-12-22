@@ -305,6 +305,23 @@ test("a run is skipped with its reason when the project or the provider is not t
   expect(s.world.started.length).toBe(2);
 });
 
+test("a run that stays open keeps every later run from starting", async () => {
+  const s = session();
+  await s.saveTask(task());
+  await s.advance(start + 30 * MINUTE);
+  // More skipped runs than the history keeps.
+  for (let slot = 2; slot <= 40; slot++) await s.advance(start + slot * 30 * MINUTE);
+  expect(s.world.started.length).toBe(1);
+  expect((await s.only()).runs[0]).toMatchObject({
+    outcome: "skipped",
+    reason: "The previous run was still working.",
+  });
+  await s.finish(s.world.started[0]);
+  await s.advance(start + 41 * 30 * MINUTE);
+  expect(s.world.started.length).toBe(2);
+  expect((await s.only()).runs.map((run) => run.outcome).slice(0, 2)).toEqual(["running", "skipped"]);
+});
+
 test("nothing runs while tasks are paused, and a disabled task never runs", async () => {
   const s = session();
   await s.saveTask(task());

@@ -110,7 +110,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
     "INSERT INTO scheduledRuns(task,slot,started,outcome,reason,thread) VALUES(?,?,?,?,?,?)",
   );
   const trimRuns = db.query(
-    `DELETE FROM scheduledRuns WHERE task=?1 AND id NOT IN
+    `DELETE FROM scheduledRuns WHERE task=?1 AND outcome<>'running' AND id NOT IN
       (SELECT id FROM scheduledRuns WHERE task=?1 ORDER BY id DESC LIMIT ${KEPT_RUNS})`,
   );
   const endRun = db.query(
