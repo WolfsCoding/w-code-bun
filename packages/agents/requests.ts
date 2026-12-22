@@ -1,6 +1,7 @@
 import { lstatSync } from "node:fs";
 import { resolve, relative, isAbsolute, sep, join } from "node:path";
 import type { RunInput } from "./index";
+import { serverTool } from "./mcp";
 
 export const CLAUDE_EDIT_TOOLS = ["Edit", "MultiEdit", "Write", "NotebookEdit"];
 export const CLAUDE_COMMAND_TOOLS = ["Bash", "PowerShell"];
@@ -68,7 +69,8 @@ export async function permission(frame: ControlRequest, input: RunInput) {
   // Claude sends only what the thread's mode left open. A read-only turn has nothing to approve.
   const edit = CLAUDE_EDIT_TOOLS.includes(name) && input.access !== "read-only";
   const command = CLAUDE_COMMAND_TOOLS.includes(name) && input.access !== "read-only";
-  if (!questions && !edit && !command) return deny;
+  const mcp = input.access !== "read-only" && serverTool(name, input.mcp);
+  if (!questions && !edit && !command && !mcp) return deny;
   const target = name === "NotebookEdit" ? args.notebook_path : args.file_path;
   if (edit && !inWorkspace(input.cwd, target)) return deny;
   if (command && (typeof args.command !== "string" || !args.command.trim())) return deny;
@@ -80,7 +82,8 @@ export async function permission(frame: ControlRequest, input: RunInput) {
         ? "Command is too large to review."
         : "Change is too large to review. Send smaller edits.",
     };
-  const reply = await input.ask({ id: request_id, name: command ? "Command" : name, detail, questions });
+  const shown = command ? "Command" : mcp ? `MCP tool ${mcp.tool} from ${mcp.server}` : name;
+  const reply = await input.ask({ id: request_id, name: shown, detail, questions });
   if (!reply.allow || input.signal.aborted || (edit && !inWorkspace(input.cwd, target))) return deny;
   if (
     questions &&
