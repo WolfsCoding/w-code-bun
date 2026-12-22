@@ -306,10 +306,19 @@ export function createAccount(options: AccountOptions) {
     },
     async signOut() {
       await loaded;
-      const client = saved?.client;
+      const previous = saved;
       pendingClient = undefined;
-      await replace(undefined);
-      if (client) await endClient(deployment, client, request).catch(() => {});
+      try {
+        await replace(undefined);
+      } catch (error) {
+        // The token is still stored, so stay signed in rather than return after a restart.
+        saved = previous;
+        throw error;
+      }
+      if (previous)
+        await endClient(deployment, previous.client, request).catch(() => {
+          throw Error("Signed out on this device. Clerk could not be reached to end the session.");
+        });
     },
     async close() {
       endLogin();

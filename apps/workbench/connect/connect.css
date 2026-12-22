@@ -660,6 +660,11 @@
     object-fit: cover;
   }
 }
+.workbench .wc-account-error {
+  margin-top: 6px;
+  color: var(--negative);
+  font-size: 12px;
+}
 .workbench .pref-nav:has(.wc-account-slot) {
   display: flex;
   flex-direction: column;

@@ -132,6 +132,7 @@ export function ConnectAccount({ label = false, onChange }: { label?: boolean; o
   const signIn = useSyncExternalStore(subscribe, () => current);
   const [dialog, show] = useState<"signIn" | "manage">();
   const [menu, open] = useState(false);
+  const [failure, fail] = useState<string>();
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     const refresh = () => void load("snapshot").catch(() => {});
@@ -142,7 +143,12 @@ export function ConnectAccount({ label = false, onChange }: { label?: boolean; o
   if (!signIn) return null;
   const { profile, frame } = signIn;
   async function change(type: "refresh" | "signOut") {
-    await load(type).catch(() => {});
+    fail(undefined);
+    await load(type).catch(async (error: Error) => {
+      if (type !== "signOut") return;
+      fail(error.message || "Could not sign out.");
+      await load("snapshot").catch(() => {});
+    });
     onChange?.();
   }
   return (
@@ -165,6 +171,11 @@ export function ConnectAccount({ label = false, onChange }: { label?: boolean; o
           <LogIn />
           <span className="clip">Sign in to W Connect</span>
         </button>
+      )}
+      {failure && (
+        <div className="wc-account-error" role="alert">
+          {failure}
+        </div>
       )}
       {menu && profile && button.current && (
         <ActionMenu

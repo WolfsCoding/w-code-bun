@@ -208,6 +208,29 @@ test("a sign-out in the account page clears the host session too", async () => {
   expect(await secrets.get()).toBeNull();
 });
 
+test("a sign-out that cannot clear the stored token leaves the account signed in", async () => {
+  const stored = JSON.stringify({ issuer, client: "client-1", profile });
+  const { calls, request, fail } = services();
+  let locked = true;
+  const secrets = {
+    ...memorySecrets(stored),
+    async delete() {
+      if (locked) throw Error("The credential store refused the change.");
+    },
+  };
+  const signedIn = account({ secrets, request });
+  await signedIn.loaded;
+  await expect(signedIn.signOut()).rejects.toThrow("refused");
+  expect(signedIn.signIn().profile).toBeDefined();
+  expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+
+  // Clerk being unreachable still signs this device out, and says so.
+  locked = false;
+  fail(true);
+  await expect(signedIn.signOut()).rejects.toThrow("Clerk could not be reached");
+  expect(signedIn.signIn().profile).toBeUndefined();
+});
+
 test("a browser sign-in returns only through the outstanding attempt", async () => {
   const opened: string[] = [];
   const browser = Promise.withResolvers<void>();
