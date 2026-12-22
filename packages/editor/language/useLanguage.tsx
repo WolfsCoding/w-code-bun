@@ -170,7 +170,8 @@ export function useLanguage(
   );
 
   const [hover, setHover] = useState<Shown | null>(null);
-  const [note, setNote] = useState<{ at: number; message: string } | null>(null);
+  // A note about a change it comes with names the text it is for, and outlives that change.
+  const [note, setNote] = useState<{ at: number; message: string; text?: string } | null>(null);
   const shown = useRef(hover);
   const hovering = useRef<AbortController | null>(null);
   const timer = useRef<number | undefined>(undefined);
@@ -178,12 +179,12 @@ export function useLanguage(
     shown.current = next;
     setHover(next);
   }
-  function hide() {
+  function hide(changed?: string) {
     window.clearTimeout(timer.current);
     hovering.current?.abort();
     hovering.current = null;
     show(null);
-    setNote(null);
+    setNote((note) => (changed !== undefined && note?.text === changed ? note : null));
   }
   function inspect(position: number, keyboard: boolean) {
     hovering.current?.abort();
@@ -223,7 +224,7 @@ export function useLanguage(
   }
   useLayoutEffect(() => {
     if (service) projectChanged();
-    hide();
+    hide(text);
     return () => {
       window.clearTimeout(timer.current);
       hovering.current?.abort();
@@ -454,15 +455,36 @@ export function useLanguage(
     const { start } = target;
     const reply = await ask(start, (signal) => service?.rename?.(doc, start, name, signal));
     if (!reply) return;
-    const failed = (message: string) => setNote({ at: start, message });
+    const failed = (message: string) => setNote({ at: start, message, text: buffer.text });
     if (!reply.value) return failed("This cannot be renamed");
     // This file changes at once, while it is still the text the answer was made for.
     const mine = reply.value.find((file) => file.path === doc.path);
-    const change = mine && applyEdits(target.text, mine.edits, selected());
+    const selection = selected();
+    const change = mine && applyEdits(target.text, mine.edits, selection);
     if (change) editing.apply(change);
     const others = reply.value.filter((file) => file.path !== doc.path);
-    if (others.length && !(await editing.edit(others)))
-      failed("Could not rename in " + others.length + " other files");
+    if (!others.length || (await editing.edit(others))) return;
+    // The owner left the other files as they were, so this one takes the old name back. Text
+    // that changed again in the meantime is left to its undo history.
+    let moved = 0;
+    const back = mine?.edits
+      .toSorted((a, b) => a.start - b.start)
+      .map(({ start, end, text, expect }) => {
+        const at = start + moved;
+        moved += text.length - (end - start);
+        return { start: at, end: at + text.length, text: expect };
+      });
+    const undo =
+      change && back && input.current && buffer.text === change.text
+        ? applyEdits(change.text, back, selection)
+        : undefined;
+    if (undo) editing.apply({ ...undo, selection });
+    failed(
+      "Could not rename in " +
+        others.length +
+        " other files" +
+        (change && !undo ? ". Undo to take the old name back here." : ", so nothing was renamed"),
+    );
   }
 
   function dismiss() {

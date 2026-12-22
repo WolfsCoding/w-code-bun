@@ -722,9 +722,14 @@ test("semantic suggestions resolve an unsaved imported interface and ignore unre
 
 const caretAt = (offset: number) =>
   input().evaluate((n: HTMLTextAreaElement, at) => n.setSelectionRange(at, at), offset);
-const openProject = async (file: string) => {
+const openProject = async (file: string, more = "") => {
   await page.goto(
-    server.url.href + "?project=" + encodeURIComponent(project) + "&file=" + encodeURIComponent(file),
+    server.url.href +
+      "?project=" +
+      encodeURIComponent(project) +
+      "&file=" +
+      encodeURIComponent(file) +
+      more,
   );
   await input().waitFor();
   await input().focus();
@@ -762,6 +767,21 @@ test("renaming a declaration hands the edits of other files to the owner", async
       ],
     },
   ]);
+});
+
+test("a rename the owner could not finish takes the old name back in this file", async () => {
+  await openProject("src/util.ts", "&refuse");
+  const before = await content();
+  await caretAt(before.indexOf("helper") + 2);
+  await press("F2");
+  await page.getByRole("textbox", { name: "New name" }).fill("twice");
+  await press("Enter");
+  await page.locator(".we-note").getByText("so nothing was renamed").waitFor();
+  expect(await page.locator("#renamed").innerText()).toContain('"text":"twice"');
+  expect(await content()).toBe(before);
+  expect(await input().evaluate((node: HTMLTextAreaElement) => node.selectionStart)).toBe(
+    before.indexOf("helper") + 2,
+  );
 });
 
 test("a suggestion from an unopened file brings its import", async () => {

@@ -210,7 +210,7 @@ function ProjectFixture({ root, path, text }: { root: string; path: string; text
           onOpen={(...place) => setOpened(place.join(":"))}
           onEdits={async (files) => {
             setRenamed(JSON.stringify(files));
-            return true;
+            return !query.has("refuse");
           }}
           theme={(query.get("theme") as "dark" | "light" | null) ?? "midnight"}
           fontSize={13}
