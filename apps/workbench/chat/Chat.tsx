@@ -23,6 +23,7 @@ import {
   ListPlus,
   Monitor,
   Paperclip,
+  Redo2,
   Square,
   X,
 } from "lucide-react";
@@ -44,9 +45,9 @@ import {
 import { Timeline } from "./Timeline";
 import { display, Logo, ModelPicker, names, Permissions, Queue, Request } from "./Controls";
 import { permissionModes } from "./permissions";
+import { enterIntent, followUpAction, otherShortcut, sendLabel, steerBlock } from "./queue";
 import {
   type Suggestion,
-  shouldSend,
   checkAttachments,
   readAttachment,
   shrinkImage,
@@ -261,11 +262,16 @@ export function Chat(props: ChatProps) {
     suggest("");
     input.current?.focus();
   }
-  function submit() {
+  const steerBlocked = steerBlock(t, t);
+  const followUp = (other: boolean) =>
+    busy ? followUpAction(preferences.followUpBehavior, other, steerBlocked) : undefined;
+  const steers = followUp(false) === "steer";
+  const sending = sendLabel(followUp(false), steerBlocked, queued);
+  function submit(other = false) {
     if (pending || !valid) return;
     close();
     warn("");
-    send();
+    send(followUp(other) === "steer" ? "steer" : "send");
   }
   function startQueued(item?: string) {
     if (pending) return;
@@ -548,13 +554,12 @@ export function Chat(props: ChatProps) {
                     return;
                   }
                 }
-                if (
+                const intent =
                   e.key === "Enter" &&
-                  !e.shiftKey &&
-                  shouldSend(preferences.sendShortcut, t.draft, e.ctrlKey || e.metaKey)
-                ) {
+                  enterIntent(preferences.sendShortcut, t.draft, e.ctrlKey || e.metaKey, e.shiftKey);
+                if (intent) {
                   e.preventDefault();
-                  if (!e.repeat && !picker) submit();
+                  if (!e.repeat && !picker) submit(intent === "other");
                 }
               }}
             />
@@ -621,12 +626,15 @@ export function Chat(props: ChatProps) {
               {(!busy || !!t.draft.trim()) && (
                 <button
                   className="submit"
-                  data-tip
-                  aria-label={queued ? "Queue message" : "Send message"}
+                  data-tip={sending.tip ?? true}
+                  aria-label={sending.name}
+                  aria-keyshortcuts={
+                    busy && !steerBlocked ? otherShortcut(preferences.sendShortcut) : undefined
+                  }
                   disabled={!valid}
-                  onClick={() => submit()}
+                  onClick={(e) => submit(e.ctrlKey || e.metaKey)}
                 >
-                  {queued ? <ListPlus /> : <ArrowUp />}
+                  {steers ? <Redo2 /> : queued ? <ListPlus /> : <ArrowUp />}
                 </button>
               )}
               {busy && !pending && (

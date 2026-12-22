@@ -3,10 +3,14 @@ import type { FollowUp } from "../../../packages/protocol";
 import {
   editQueued,
   enqueue,
+  enterIntent,
+  followUpAction,
   moveQueued,
   nextQueued,
+  otherShortcut,
   queueNotice,
   removeQueued,
+  sendLabel,
   steerBlock,
 } from "./queue";
 
@@ -61,6 +65,50 @@ test("only a Claude turn in the same mode takes a message while it works", () =>
     "A plan needs a turn of its own",
   );
   expect(steerBlock({ provider: "claude", messages: planning }, {})).toBe("The running turn only plans");
+});
+
+test("Enter sends, and the key for the other action depends on the send shortcut", () => {
+  expect(enterIntent("enter", "hi", false, false)).toBe("send");
+  expect(enterIntent("enter", "hi", true, false)).toBe("other");
+  expect(enterIntent("enter", "hi", false, true)).toBeUndefined();
+  expect(enterIntent("enter", "hi", true, true)).toBeUndefined();
+  expect(otherShortcut("enter")).toBe("Control+Enter");
+  for (const shortcut of ["mod-enter", "mod-enter-multiline"] as const) {
+    expect(enterIntent(shortcut, "a\nb", false, false)).toBeUndefined();
+    expect(enterIntent(shortcut, "a\nb", true, false)).toBe("send");
+    expect(enterIntent(shortcut, "a\nb", true, true)).toBe("other");
+    expect(enterIntent(shortcut, "hi", false, true)).toBeUndefined();
+    expect(otherShortcut(shortcut)).toBe("Control+Shift+Enter");
+  }
+  expect(enterIntent("mod-enter", "hi", false, false)).toBeUndefined();
+  expect(enterIntent("mod-enter-multiline", "hi", false, false)).toBe("send");
+});
+
+test("a follow-up does the preferred action, the other one when asked, and queues where it cannot steer", () => {
+  expect(followUpAction("steer", false, undefined)).toBe("steer");
+  expect(followUpAction("steer", true, undefined)).toBe("queue");
+  expect(followUpAction("queue", false, undefined)).toBe("queue");
+  expect(followUpAction("queue", true, undefined)).toBe("steer");
+  const block = "Codex reads no messages while it works";
+  expect(followUpAction("steer", false, block)).toBe("queue");
+  expect(followUpAction("queue", true, block)).toBe("queue");
+});
+
+test("the send button says what a message sent now does", () => {
+  expect(sendLabel(undefined, undefined, false)).toEqual({ name: "Send message" });
+  expect(sendLabel(undefined, undefined, true)).toEqual({ name: "Queue message" });
+  expect(sendLabel("steer", undefined, false)).toEqual({
+    name: "Steer message",
+    tip: "Steer message · queue it instead with",
+  });
+  expect(sendLabel("queue", undefined, true)).toEqual({
+    name: "Queue message",
+    tip: "Queue message · steer it instead with",
+  });
+  expect(sendLabel("queue", "Codex reads no messages while it works", true)).toEqual({
+    name: "Queue message",
+    tip: "Queue message · Codex reads no messages while it works",
+  });
 });
 
 test("a completed turn starts the first follow-up unless the queue is paused", () => {

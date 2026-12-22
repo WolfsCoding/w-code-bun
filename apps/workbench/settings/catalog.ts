@@ -370,6 +370,15 @@ export const pages: Partial<Record<Page, Section[]>> = {
           },
         },
         {
+          kind: "choice",
+          id: "followUpBehavior",
+          title: "Follow-up behavior",
+          description:
+            "What a message sent while the agent works does. Steer sends it into the running turn, Queue holds it for the next one. Ctrl+Enter does the other for one message, or Ctrl+Shift+Enter where Ctrl+Enter sends. Codex reads nothing while it works, so its follow-ups always queue.",
+          options: { steer: "Steer", queue: "Queue" },
+          terms: "steering queued running turn interrupt",
+        },
+        {
           kind: "switch",
           id: "resizeImages",
           title: "Resize image attachments",

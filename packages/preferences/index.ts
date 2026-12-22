@@ -59,6 +59,8 @@ export type Preferences = {
   confirmDelete: boolean;
   confirmTerminalClose: boolean;
   sendShortcut: "enter" | "mod-enter" | "mod-enter-multiline";
+  /** What a message sent while a turn runs does unless the other is asked for. */
+  followUpBehavior: "steer" | "queue";
   resizeImages: boolean;
   skillsInSlashMenu: boolean;
   openAtLastMessage: boolean;
@@ -132,6 +134,7 @@ export const defaults: Preferences = {
   confirmDelete: true,
   confirmTerminalClose: true,
   sendShortcut: "enter",
+  followUpBehavior: "steer",
   resizeImages: true,
   skillsInSlashMenu: true,
   openAtLastMessage: false,

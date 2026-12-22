@@ -25,6 +25,7 @@ const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
   startSidebar: ["auto", "open", "closed"],
   timeFormat: ["locale", "12-hour", "24-hour"],
   sendShortcut: ["enter", "mod-enter", "mod-enter-multiline"],
+  followUpBehavior: ["steer", "queue"],
   toolCalls: ["showAll", "hideSuccessful", "hideAll", "zen"],
   announcements: ["status", "messages", "everything"],
   diffLayout: ["auto", "stacked", "split"],

@@ -1,3 +1,4 @@
+import type { Preferences } from "../../../packages/preferences";
 import type { FollowUp, Message, Thread } from "../../../packages/protocol";
 import { isUserStop } from "./work";
 
@@ -53,4 +54,42 @@ export function queueNotice(messages: Message[]) {
   const last = messages.at(-1);
   if (last?.role !== "error") return "Waiting to be sent";
   return isUserStop(last) ? "Waiting: the last turn was stopped" : "Waiting: the last turn failed";
+}
+
+type Shortcut = Preferences["sendShortcut"];
+/**
+ * What Enter asks of the composer: send, send the other way for one message, or nothing,
+ * which leaves a new line. The other way takes Ctrl where Enter sends, and Shift on top
+ * where Ctrl+Enter sends.
+ */
+export function enterIntent(shortcut: Shortcut, text: string, modifier: boolean, shift: boolean) {
+  if (shortcut === "enter") return shift ? undefined : modifier ? "other" : "send";
+  if (modifier) return shift ? "other" : "send";
+  if (!shift && shortcut === "mod-enter-multiline" && !text.includes("\n")) return "send";
+}
+export const otherShortcut = (shortcut: Shortcut) =>
+  shortcut === "enter" ? "Control+Enter" : "Control+Shift+Enter";
+
+/** What a message sent while a turn runs does. A turn that takes no message queues it. */
+export function followUpAction(
+  preferred: Preferences["followUpBehavior"],
+  other: boolean,
+  block: string | undefined,
+) {
+  if (block) return "queue";
+  return other ? (preferred === "steer" ? "queue" : "steer") : preferred;
+}
+
+/**
+ * The send button's name and its tooltip, which the key for the other action follows.
+ * `action` is absent while no turn runs. `waiting` is a queue the message would join.
+ */
+export function sendLabel(
+  action: "steer" | "queue" | undefined,
+  block: string | undefined,
+  waiting: boolean,
+) {
+  if (!action) return { name: waiting ? "Queue message" : "Send message" };
+  if (action === "steer") return { name: "Steer message", tip: "Steer message · queue it instead with" };
+  return { name: "Queue message", tip: "Queue message · " + (block ?? "steer it instead with") };
 }
