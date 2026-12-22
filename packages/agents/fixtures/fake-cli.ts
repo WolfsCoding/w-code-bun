@@ -1,10 +1,35 @@
 // Fake codex/claude: echoes argv + stdin as provider-shaped JSONL. Mode is the second argv.
-import { readdirSync, readFileSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 
 const [provider, mode, ...args] = process.argv.slice(2);
 const interactive = args.includes("--input-format");
 const lines = console[Symbol.asyncIterator]();
 if (mode === "silent") await new Promise(() => setInterval(() => {}, 1000));
+// A Codex account with two banked resets. "resets-lost" takes one without answering.
+if (mode?.startsWith("resets")) {
+  for await (const line of lines) {
+    const { id, method, params } = JSON.parse(line);
+    const answer = (result: unknown) => console.log(JSON.stringify({ id, result }));
+    if (method === "initialize") answer({});
+    if (method === "account/rateLimits/read")
+      answer({
+        rateLimits: { limitId: "codex", primary: { usedPercent: 90, windowDurationMins: 300 } },
+        rateLimitResetCredits: {
+          availableCount: 2,
+          credits: [
+            { status: "available", expiresAt: 1_900_000_000 },
+            { status: "available", expiresAt: 1_800_000_000 },
+            { status: "redeemed", expiresAt: 1_700_000_000 },
+          ],
+        },
+      });
+    if (method === "account/rateLimitResetCredit/consume") {
+      appendFileSync(args[0], params.idempotencyKey + "\n");
+      if (mode === "resets-lost") process.exit(1);
+      answer({ outcome: "reset" });
+    }
+  }
+}
 if (mode === "limits") {
   const ask = JSON.parse((await lines.next()).value);
   const flags = ["--restricted", "--strict-mcp-config", "--disable-slash-commands"];

@@ -13,7 +13,8 @@ import type {
   TokenUsage,
   ToolStep,
 } from "../agents";
-import type { ProviderLimits, UsageWindow } from "../agents/limits";
+import type { ProviderLimits, ResetOutcome, UsageWindow } from "../agents/limits";
+import type { ModelPrice } from "../host/prices";
 import type { McpServerEntry, McpServerInput } from "../mcp";
 import type { PullDetail, PullFile, PullFilters, PullLink, PullPage, PullRef } from "../pulls/model";
 export type { Access, RunAccess, Provider, AgentEvent, TokenUsage };
@@ -53,7 +54,7 @@ export type UsageRecord = TokenUsage & {
   /** Set for a call that wrote a title or a commit message. It is no turn, and `turn` its own ID. */
   kind?: "title" | "commit";
 };
-export type { ProviderLimits, UsageWindow };
+export type { ModelPrice, ProviderLimits, ResetOutcome, UsageWindow };
 export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
 export type Thread = {
   issues?: IssueLink[];
@@ -395,6 +396,10 @@ export type Methods = {
    * for a minute unless a fresh one is asked for.
    */
   usageLimits: (fresh?: boolean) => ProviderLimits[];
+  /** Spends one of the Codex account's banked resets. It cannot be undone. */
+  redeemReset: () => ResetOutcome;
+  /** The list prices of these models. A model without a known price is left out. */
+  modelPrices: (models: string[]) => Record<string, ModelPrice>;
   sourceControl: () => SourceControlStatus;
   /** The MCP servers agents get, and what the CLIs last said about them. Never a secret. */
   mcpServers: () => McpServerEntry[];

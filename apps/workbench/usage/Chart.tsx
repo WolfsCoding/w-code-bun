@@ -1,7 +1,8 @@
 import { useState } from "react";
 import type { Provider } from "../../../packages/protocol";
 import { clock, type TimeFormat } from "../time";
-import { formatTokens, providerNames, scale, type Summary } from "./model";
+import { Mark } from "./LimitsTab";
+import { formatTokens, formatUsd, providerNames, scale, type Metric, type Summary } from "./model";
 
 const WIDTH = 960;
 const HEIGHT = 260;
@@ -47,37 +48,46 @@ export function periodLabel(start: number, resolution: Summary["resolution"], fo
   return resolution === "hour" ? day + ", " + clock(start, format, { hour: "numeric" }) : day;
 }
 
+const units = {
+  cost: { format: formatUsd, least: 0.01, caption: "cost" },
+  tokens: { format: formatTokens, least: 1, caption: "processed tokens" },
+};
+export const chartTitle = (metric: Metric, resolution: Summary["resolution"]) =>
+  (resolution === "hour" ? "Hourly " : "Daily ") + units[metric].caption;
+
 export function UsageChart({
   summary: { buckets, resolution },
+  metric,
   shown,
   timeFormat,
 }: {
   summary: Summary;
+  metric: Metric;
   /** The providers with usage, largest first. Each keeps its own color. */
   shown: Provider[];
   timeFormat?: TimeFormat;
 }) {
-  const [hover, setHover] = useState<number>();
+  const [hover, setHover] = useState<{ index: number; x: number; y: number; side: string }>();
+  const { format, least } = units[metric];
   const peak = buckets.reduce(
-    (max, bucket) => Math.max(max, ...shown.map((provider) => bucket.byProvider[provider])),
+    (max, bucket) => Math.max(max, ...shown.map((provider) => bucket.byProvider[provider][metric])),
     0,
   );
-  const { max, ticks } = scale(peak);
+  const { max, ticks } = scale(peak, least);
   const x = (index: number) => (buckets.length < 2 ? 0 : (index * WIDTH) / (buckets.length - 1));
   const y = (value: number) => (max ? HEIGHT - (value / max) * (HEIGHT - TOP) : HEIGHT);
   const lines = shown.map((provider) => ({
     provider,
-    line: curve(buckets.map((bucket, i) => ({ x: x(i), y: y(bucket.byProvider[provider]) }))),
+    line: curve(buckets.map((bucket, i) => ({ x: x(i), y: y(bucket.byProvider[provider][metric]) }))),
   }));
   const label = (index: number) => periodLabel(buckets[index].start, resolution, timeFormat);
-  const active = hover === undefined ? undefined : buckets[hover];
-  const caption = (resolution === "hour" ? "Hourly" : "Daily") + " processed tokens by provider";
+  const active = hover && buckets[hover.index];
   return (
     <div className="us-chart">
       <div className="us-axis" aria-hidden="true">
         {ticks.map((tick) => (
           <span key={tick} style={{ top: (y(tick) / HEIGHT) * 100 + "%" }}>
-            {formatTokens(tick)}
+            {tick ? format(tick) : "0"}
           </span>
         ))}
       </div>
@@ -85,8 +95,15 @@ export function UsageChart({
         className="us-plot"
         onPointerMove={(e) => {
           const box = e.currentTarget.getBoundingClientRect();
-          const part = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width));
-          setHover(Math.round(part * (buckets.length - 1)));
+          const left = Math.min(box.width, Math.max(0, e.clientX - box.left));
+          const top = Math.min(box.height, Math.max(0, e.clientY - box.top));
+          setHover({
+            index: Math.round((left / box.width) * (buckets.length - 1)),
+            x: left,
+            y: top,
+            side:
+              (top > box.height / 2 ? "top" : "bottom") + (left > box.width / 2 ? " left" : " right"),
+          });
         }}
         onPointerLeave={() => setHover(undefined)}
       >
@@ -105,29 +122,23 @@ export function UsageChart({
           {lines.map(({ provider, line }) => (
             <path key={provider} className="us-line" data-provider={provider} d={line} />
           ))}
-          {hover !== undefined && (
-            <line className="us-cursor" x1={x(hover)} x2={x(hover)} y1={TOP} y2={HEIGHT} />
+          {active && (
+            <line className="us-cursor" x1={x(hover.index)} x2={x(hover.index)} y1={TOP} y2={HEIGHT} />
           )}
         </svg>
-        {active && hover !== undefined && (
-          <div
-            className="us-tip"
-            data-side={hover > (buckets.length - 1) / 2 ? "left" : "right"}
-            style={{ left: (x(hover) / WIDTH) * 100 + "%" }}
-          >
-            <span>{label(hover)}</span>
+        {active && (
+          <div className="us-tip" data-side={hover.side} style={{ left: hover.x, top: hover.y }}>
+            <span>{label(hover.index)}</span>
             {shown.map((provider) => (
               <span key={provider} className="row">
-                <span className="us-dot" data-provider={provider} />
+                <Mark provider={provider} />
                 {providerNames[provider]}
-                <b>{formatTokens(active.byProvider[provider])}</b>
+                <b>{format(active.byProvider[provider][metric])}</b>
               </span>
             ))}
-            {shown.length > 1 && (
-              <span className="row us-tip-total">
-                Total<b>{formatTokens(active.total)}</b>
-              </span>
-            )}
+            <span className="row us-tip-total">
+              Total<b>{format(metric === "cost" ? active.cost : active.total)}</b>
+            </span>
           </div>
         )}
       </div>
@@ -138,7 +149,7 @@ export function UsageChart({
       </div>
       {/* The plot answers the pointer only. This table holds the same figures for a screen reader. */}
       <table className="us-hidden">
-        <caption>{caption}</caption>
+        <caption>{chartTitle(metric, resolution)} by provider</caption>
         <thead>
           <tr>
             <th scope="col">{resolution === "hour" ? "Hour" : "Day"}</th>
@@ -154,7 +165,11 @@ export function UsageChart({
             <tr key={bucket.start}>
               <th scope="row">{label(i)}</th>
               {shown.map((provider) => (
-                <td key={provider}>{bucket.byProvider[provider].toLocaleString()}</td>
+                <td key={provider}>
+                  {metric === "cost"
+                    ? formatUsd(bucket.byProvider[provider].cost)
+                    : bucket.byProvider[provider].tokens.toLocaleString()}
+                </td>
               ))}
             </tr>
           ))}

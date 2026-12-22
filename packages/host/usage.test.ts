@@ -380,3 +380,37 @@ test("closing the app stops a limits CLI that has not answered", async () => {
   expect(await read).toMatchObject([{ provider: "claude", error: expect.any(String) }]);
   await request;
 });
+
+test("a host with its own agent spends no reset and loads no prices unless it is given the means", async () => {
+  const closed = startHost({ ...project, assets, run: async () => {} });
+  try {
+    expect((await client(closed)("redeemReset")).ok).toBeFalse();
+    expect(await (await client(closed)("modelPrices", [["gpt-test"]])).json()).toEqual({});
+    expect((await client(closed)("modelPrices", ["gpt-test"])).ok).toBeFalse();
+  } finally {
+    await closed.close();
+  }
+  let used = 90;
+  const host = startHost({
+    ...project,
+    assets,
+    run: async () => {},
+    limits: async () => [
+      { provider: "codex", checkedAt: 1, windows: [{ label: "Session", usedPercent: used }] },
+    ],
+    redeem: async () => {
+      used = 0;
+      return "reset";
+    },
+  });
+  const api = client(host);
+  try {
+    await api("usageLimits");
+    expect(await (await api("redeemReset")).json()).toBe("reset");
+    expect(await (await api("usageLimits", [true])).json()).toMatchObject([
+      { windows: [{ usedPercent: 0 }] },
+    ]);
+  } finally {
+    await host.close();
+  }
+});

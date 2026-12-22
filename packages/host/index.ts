@@ -17,7 +17,8 @@ import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { github, sourceControl } from "../github";
 import { pulls, pull, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
-import { cachedLimits, readLimits } from "../agents/limits";
+import { cachedLimits, readLimits, redeemReset } from "../agents/limits";
+import { modelPrices } from "./prices";
 import { generateText, TextError } from "../agents/textGeneration";
 import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from "../agents/textPrompts";
 import { textWriter } from "./texts";
@@ -65,6 +66,10 @@ export type HostOptions = {
   run?: typeof runAgent;
   /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
   limits?: typeof readLimits;
+  /** Uses a banked reset. A host with its own `run` uses none unless it passes this. */
+  redeem?: typeof redeemReset;
+  /** Reads model prices. A host with its own `run` knows none unless it passes this. */
+  prices?: ReturnType<typeof modelPrices>;
   /** Where the secrets of MCP servers are kept. Without it none can be saved. */
   mcpSecrets?: McpSecrets;
   /** Writes titles and commit messages. A host with its own `run` calls no model for them unless it passes this. */
@@ -124,6 +129,11 @@ export function startHost(options: HostOptions) {
     () => (options.limits ?? (options.run ? async () => [] : readLimits))(limitsStop.signal),
     60000,
   );
+  const noReset = async () => {
+    throw Error("This window cannot use a reset.");
+  };
+  const redeem = options.redeem ?? (options.run ? noReset : redeemReset);
+  const prices = options.prices ?? (options.run ? async () => ({}) : modelPrices());
   const noText = async () => {
     throw new TextError("This window cannot write text.");
   };
@@ -556,6 +566,17 @@ export function startHost(options: HostOptions) {
     },
     usageLimits(fresh) {
       return limits(fresh === true);
+    },
+    async redeemReset() {
+      const outcome = await redeem(limitsStop.signal);
+      // A read that began before the reset would hand its old windows to the next fresh one.
+      await limits().catch(() => {});
+      return outcome;
+    },
+    modelPrices(models) {
+      if (!Array.isArray(models) || !models.every((model) => typeof model === "string"))
+        throw Error("Invalid models");
+      return prices(models, limitsStop.signal);
     },
     sourceControl,
     mcpServers: async () => mcpServers().entries(),

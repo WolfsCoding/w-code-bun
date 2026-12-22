@@ -1,8 +1,12 @@
 import { expect, test } from "bun:test";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   cachedLimits,
   claudeWindows,
+  codexRedeemer,
+  codexResets,
   codexWindows,
   readLimitsWith,
   type ProviderLimits,
@@ -22,12 +26,12 @@ test("Codex windows are named by their length and prefer the account's own limit
       rateLimitsByLimitId: { codex: snapshot },
     }),
   ).toEqual([
-    { label: "5-hour", usedPercent: 12.5, minutes: 300, resetsAt: 1_800_000_000_000 },
+    { label: "Session", usedPercent: 12.5, minutes: 300, resetsAt: 1_800_000_000_000 },
     { label: "Weekly", usedPercent: 100, minutes: 10080 },
   ]);
   // Older CLIs send no duration: paid plans have a 5-hour window, free plans a monthly one.
   expect(codexWindows({ rateLimits: { primary: { usedPercent: 3 }, secondary: null } })).toEqual([
-    { label: "5-hour", usedPercent: 3, minutes: 300 },
+    { label: "Session", usedPercent: 3, minutes: 300 },
   ]);
   expect(codexWindows({ rateLimits: { planType: "free", primary: { usedPercent: 3 } } })).toEqual([
     { label: "Monthly", usedPercent: 3, minutes: 43200 },
@@ -48,7 +52,7 @@ test("Claude windows come from its usage answer, and an account without them rep
       },
     }),
   ).toEqual([
-    { label: "5-hour", usedPercent: 41, minutes: 300, resetsAt: Date.UTC(2026, 11, 22, 15) },
+    { label: "Session", usedPercent: 41, minutes: 300, resetsAt: Date.UTC(2026, 11, 22, 15) },
     { label: "Weekly", usedPercent: 8, minutes: 10080 },
   ]);
   expect(
@@ -70,8 +74,8 @@ test("Claude is asked for its limits in restricted mode, without MCP servers or 
       provider: "claude",
       checkedAt: expect.any(Number),
       windows: [
-        { label: "5-hour", usedPercent: 41, minutes: 300 },
-        { label: "Weekly · Fable", usedPercent: 73, minutes: 10080 },
+        { label: "Session", usedPercent: 41, minutes: 300 },
+        { label: "Fable", usedPercent: 73, minutes: 10080 },
       ],
     },
   ]);
@@ -99,9 +103,9 @@ test("Claude's weekly windows of single models are named after the model", () =>
   };
   const week = Date.UTC(2026, 6, 24, 8, 59);
   expect(claudeWindows(answer)).toEqual([
-    { label: "5-hour", usedPercent: 54, minutes: 300, resetsAt: Date.UTC(2026, 6, 18, 14, 39) },
+    { label: "Session", usedPercent: 54, minutes: 300, resetsAt: Date.UTC(2026, 6, 18, 14, 39) },
     { label: "Weekly", usedPercent: 18.4, minutes: 10080, resetsAt: week },
-    { label: "Weekly · Fable", usedPercent: 73, minutes: 10080, resetsAt: week },
+    { label: "Fable", usedPercent: 73, minutes: 10080, resetsAt: week },
   ]);
   // The usage endpoint's own list. A model named in both is one window, and only the weekly
   // kind with a model is a window this reader knows.
@@ -133,10 +137,10 @@ test("Claude's weekly windows of single models are named after the model", () =>
       },
     })?.map((window) => [window.label, window.usedPercent]),
   ).toEqual([
-    ["5-hour", 10],
+    ["Session", 10],
     ["Weekly", 50],
-    ["Weekly · Fable", 80],
-    ["Weekly · Opus", 100],
+    ["Fable", 80],
+    ["Opus", 100],
   ]);
   expect(
     claudeWindows({ rate_limits_available: true, rate_limits: { model_scoped: {}, limits: "x" } }),
@@ -165,7 +169,7 @@ test("Codex limits of single models are shown when Codex names them, never guess
     }),
   ).toEqual([
     { label: "Weekly", usedPercent: 42, minutes: 10080 },
-    { label: "5-hour · GPT-5.3-Codex-Spark", usedPercent: 0, minutes: 300 },
+    { label: "Session · GPT-5.3-Codex-Spark", usedPercent: 0, minutes: 300 },
     {
       label: "Weekly · GPT-5.3-Codex-Spark",
       usedPercent: 90,
@@ -228,4 +232,42 @@ test("limits are read once for callers in a row, and again when stale or asked f
   time += 60000;
   await limits();
   expect(reads).toBe(3);
+});
+
+test("Codex's banked resets are read with the soonest expiry", async () => {
+  const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
+  const read = await readLimitsWith((provider) =>
+    provider === "codex" ? [process.execPath, fake, provider, "resets", "unused"] : undefined,
+  );
+  expect(read).toMatchObject([
+    { windows: [{ label: "Session" }], resets: { count: 2, expiresAt: 1_800_000_000_000 } },
+  ]);
+  expect(codexResets({ rateLimitResetCredits: { availableCount: 0, credits: [] } })).toEqual({
+    count: 0,
+  });
+  expect(codexResets({})).toBeUndefined();
+  expect(codexResets({ rateLimitResetCredits: null })).toBeUndefined();
+});
+
+test("a reset that got no answer is tried again under the same key, a new one under its own", async () => {
+  const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
+  const folder = await mkdtemp(join(tmpdir(), "resets-"));
+  const log = join(folder, "keys");
+  let mode = "resets-lost";
+  const redeem = codexRedeemer(() => [process.execPath, fake, "codex", mode, log]);
+  try {
+    const lost = redeem();
+    expect(redeem()).rejects.toThrow("already being used");
+    await expect(lost).rejects.toThrow("Codex did not confirm the reset.");
+    mode = "resets";
+    expect(await redeem()).toBe("reset");
+    expect(await redeem()).toBe("reset");
+    const keys = (await readFile(log, "utf8")).trim().split("\n");
+    expect(keys).toHaveLength(3);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+  await expect(codexRedeemer(() => undefined)()).rejects.toThrow("Codex is not installed.");
 });

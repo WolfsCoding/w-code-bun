@@ -81,12 +81,25 @@ db.close();
 
 // What the weekly Codex window has used. Until it is set, no CLI reports a limit.
 let weekly: number | undefined;
+let credits = 2;
 let reads = 0;
 const fake = resolve("packages/agents/fixtures/fake-cli.ts");
 const host = startHost({
   database: project.database,
   assets: resolve("dist"),
   run: (input, emit) => runAgentWith(input, emit, [process.execPath, fake, input.provider, "usage"]),
+  // Made up, in dollars per token. The turns that name no model have no price.
+  prices: async (models) =>
+    Object.fromEntries(
+      models
+        .filter((model) => model)
+        .map((model) => [model, { input: 0.001, output: 0.01, cacheRead: 0.0001, cacheWrite: 0.002 }]),
+    ),
+  redeem: async () => {
+    credits--;
+    weekly = 0;
+    return "reset";
+  },
   // Codex is made up for this script, and Claude's answer comes from the fake CLI through the
   // real reader. The app itself asks the installed CLIs.
   limits: async (signal) => {
@@ -97,8 +110,9 @@ const host = startHost({
           {
             provider: "codex",
             checkedAt: Date.now(),
+            resets: { count: credits, expiresAt: Date.now() + 12 * day },
             windows: [
-              { label: "5-hour", usedPercent: 38, minutes: 300, resetsAt: Date.now() + 2 * 3600000 },
+              { label: "Session", usedPercent: 38, minutes: 300, resetsAt: Date.now() + 2 * 3600000 },
               { label: "Weekly", usedPercent: weekly, minutes: 10080, resetsAt: Date.now() + 3 * day },
             ],
           },
@@ -174,7 +188,10 @@ try {
     weekly = used;
     const before = reads;
     await usage.getByRole("button", { name: "Refresh limits", exact: true }).click();
-    await usage.getByText(100 - used + "% left", { exact: true }).waitFor();
+    await usage
+      .locator(".us-left")
+      .getByText(100 - used + "%", { exact: true })
+      .waitFor();
     assert.equal(reads, before + 1);
   }
   async function send(text: string) {
@@ -210,6 +227,11 @@ try {
   await page.keyboard.press("Control+u");
   await usage.waitFor();
 
+  // Limits is the tab a first visit shows. The dialog remembers the last one.
+  assert.equal(await segment("Usage metric", "Limits").getAttribute("aria-pressed"), "true");
+  assert.equal(await usage.getByRole("group", { name: "Usage period" }).count(), 0);
+  await segment("Usage metric", "Tokens").click();
+
   // Thirty days hold three dated turns from both projects. The undated one is named, not counted.
   assert.equal(await segment("Usage period", "30 days").getAttribute("aria-pressed"), "true");
   await totalIs("8,500");
@@ -221,29 +243,43 @@ try {
   await usage.getByRole("heading", { name: "Daily processed tokens" }).waitFor();
   assert.equal(await periods(), 30);
   assert.deepEqual(await usage.locator(".us-metrics dd").allInnerTexts(), [
-    "8.5K",
-    "2.5K",
-    "4.2K",
-    "1.7K",
+    "8.50K",
+    "2.50K",
+    "4.20K",
+    "1.70K",
+    "$1.35",
   ]);
   assert.deepEqual(
     (await usage.getByRole("list", { name: "Tokens by type" }).locator("li").allInnerTexts()).map(
       (text) => text.replace(/\s+/g, " "),
     ),
-    ["Input 4.2K", "Cache read 2.5K", "Cache write 100", "Thinking 400", "Other output 1.3K"],
+    ["Input 4.20K", "Cache read 2.50K", "Cache write 100", "Thinking 400", "Other output 1.30K"],
   );
   assert.deepEqual(await rows(), [
-    ["1", "Codex default", "2", "71%", "6K"],
-    ["2", "claude-test-1", "1", "29%", "2.5K"],
+    ["1", "Codex default", "Unpriced", "70.6%", "6K"],
+    ["2", "claude-test-1", "$5.75", "29.4%", "2.50K"],
   ]);
   await segment("Usage breakdown", "Thread").click();
   assert.deepEqual(await rows(), [
-    ["orbit", "2", "71%", "6K"],
-    ["Improve project search", "2", "71%", "6K"],
-    ["comet", "1", "29%", "2.5K"],
-    ["Plan the launch", "1", "29%", "2.5K"],
+    ["orbit", "Unpriced", "70.6%", "6K"],
+    ["Improve project search", "Unpriced", "70.6%", "6K"],
+    ["comet", "$5.75", "29.4%", "2.50K"],
+    ["Plan the launch", "$5.75", "29.4%", "2.50K"],
   ]);
   await shot("01-midnight");
+
+  // Cost ranks by the list prices. What has none is named, not counted as free.
+  await segment("Usage metric", "Cost").click();
+  await usage.getByRole("heading", { name: "Daily cost" }).waitFor();
+  assert.equal(await usage.locator(".us-total").innerText(), "$5.75");
+  await usage.getByText("The estimate leaves out 6K tokens of models without a known price.").waitFor();
+  await segment("Usage breakdown", "Model").click();
+  assert.deepEqual(await rows(), [
+    ["1", "claude-test-1", "$5.75", "100.0%", "2.50K"],
+    ["2", "Codex default", "Unpriced", "0.0%", "6K"],
+  ]);
+  await segment("Usage breakdown", "Thread").click();
+  await segment("Usage metric", "Tokens").click();
 
   // The range changes the totals and the chart.
   const month = await line("codex");
@@ -254,7 +290,7 @@ try {
   await segment("Usage period", "All time").click();
   await totalIs("9,000");
   await usage.getByText("Includes 500 tokens from older turns that have no date.").waitFor();
-  assert.deepEqual((await rows())[2], ["Add keyboard shortcuts", "1", "6%", "500"]);
+  assert.deepEqual((await rows())[2], ["Add keyboard shortcuts", "Unpriced", "5.6%", "500"]);
   await segment("Usage period", "Past 24h").click();
   await totalIs("0");
   await usage.getByRole("heading", { name: "Hourly processed tokens" }).waitFor();
@@ -294,9 +330,9 @@ try {
   assert.equal(await provider("Claude Code"), "3,750 tokens");
   await segment("Usage breakdown", "Model").click();
   assert.deepEqual(await rows(), [
-    ["1", "Codex default", "2", "53%", "6K"],
-    ["2", "claude-test-1", "2", "33%", "3.8K"],
-    ["3", "gpt-6.3-astra", "1", "13%", "1.5K"],
+    ["1", "Codex default", "Unpriced", "53.3%", "6K"],
+    ["2", "claude-test-1", "$8.50", "33.3%", "3.75K"],
+    ["3", "gpt-6.3-astra", "$3.48", "13.3%", "1.50K"],
   ]);
   await segment("Usage period", "Past 24h").click();
   await totalIs("2,750");
@@ -321,9 +357,20 @@ try {
   await page.mouse.move(plot.x + plot.width - 4, plot.y + plot.height / 2);
   const tip = usage.locator(".us-tip");
   await tip.getByText("Codex").waitFor();
-  assert.match(await tip.innerText(), /1\.5K/);
-  assert.match(await tip.innerText(), /1\.3K/);
+  assert.match(await tip.innerText(), /1\.50K/);
+  assert.match(await tip.innerText(), /1\.25K/);
   await page.screenshot({ path: join(shots, "03-midnight-hover.png"), animations: "disabled" });
+
+  await segment("Usage metric", "Cost").click();
+  await usage.locator(".us-total").getByText("$11.98", { exact: true }).waitFor();
+  await page.mouse.move(plot.x + plot.width - 4, plot.y + plot.height / 2);
+  assert.match(await tip.innerText(), /\$2\.75[^]*\$3\.48[^]*Total[^]*\$6\.23/);
+  await page.screenshot({ path: join(shots, "03-midnight-cost.png"), animations: "disabled" });
+  await segment("Usage breakdown", "Day").click();
+  assert.deepEqual((await rows())[0].slice(1), ["$2.75", "$3.48", "$6.23", "2.75K"]);
+  await usage.locator(".scroll").evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  await shot("03-midnight-cost-days");
+  await segment("Usage breakdown", "Model").click();
 
   // Limits come from the host. Until one is read the tab says so, and Refresh asks again.
   // Claude's CLI reports a weekly window of one model next to the account's own.
@@ -331,31 +378,69 @@ try {
   await usage.getByText("No installed CLI reported its limits.").waitFor();
   await refreshLimits(71);
   const codex = usage.getByRole("region", { name: "Codex limits" });
-  await codex.getByText("62% left").waitFor();
-  await codex.getByText(/^resets in (2h 0m|1h 59m)$/).waitFor();
-  await codex.getByRole("img", { name: /^Weekly: 29% left, resets in (3d 0h|2d 23h)$/ }).waitFor();
-  const claude = usage.getByRole("region", { name: "Claude Code limits" });
-  assert.deepEqual(
-    (await claude.locator(".us-window > .row").allInnerTexts()).map((text) =>
-      text.split(/\s*\n\s*/).join(" | "),
-    ),
-    ["5-hour | 59% left", "Weekly · Fable | 27% left"],
+  const left = (region: typeof codex) => region.locator(".us-left b").allInnerTexts();
+  assert.deepEqual(await left(codex), ["62%", "29%"]);
+  const weeklyBar = codex.getByRole("button", { name: /^Weekly: / });
+  assert.match(
+    (await weeklyBar.getAttribute("aria-label"))!,
+    /^Weekly: 29% left, resets in (3d 0h|2d 23h), 43% of the window left, 2 reset credits banked$/,
   );
-  await claude.getByRole("img", { name: "Weekly · Fable: 27% left", exact: true }).waitFor();
+  const claude = usage.getByRole("region", { name: "Claude Code limits" });
+  assert.deepEqual(await claude.getByRole("heading", { level: 4 }).allInnerTexts(), [
+    "Session",
+    "Fable",
+  ]);
+  assert.deepEqual(await left(claude), ["59%", "27%"]);
+  await claude.getByRole("button", { name: "Fable: 27% left", exact: true }).waitFor();
   await shot("04-midnight-limits");
+
+  // Resting on a bar shows its details, and leaving hides them. A click keeps them open.
+  const details = page.getByRole("dialog", { name: "Codex Weekly", exact: true });
+  await weeklyBar.hover();
+  await details.getByText(/^2 banked · expires in 1[12]d /).waitFor();
+  await page.mouse.move(2, 2);
+  await details.waitFor({ state: "detached" });
+  // The provider filter narrows this tab too.
+  await usage.getByLabel("Provider", { exact: true }).click();
+  await page.getByRole("option", { name: "Claude Code", exact: true }).click();
+  await codex.waitFor({ state: "detached" });
+  await usage.getByLabel("Provider", { exact: true }).click();
+  await page.getByRole("option", { name: "All providers", exact: true }).click();
+
+  // A banked reset is spent only after a confirmation, and the windows are read again.
+  await weeklyBar.click();
+  await details.waitFor();
+  await details.locator("img").evaluate((img) => (img as HTMLImageElement).decode());
+  await page.screenshot({ path: join(shots, "04-midnight-reset.png"), animations: "disabled" });
+  const useReset = details.getByRole("button", { name: "Use reset", exact: true });
+  await useReset.click();
+  const confirmation = page.getByRole("alertdialog", { name: "Use a reset credit?" });
+  await confirmation.waitFor();
+  await page.screenshot({ path: join(shots, "04-midnight-confirm.png"), animations: "disabled" });
+  await confirmation.getByRole("button", { name: "Cancel", exact: true }).click();
+  await confirmation.waitFor({ state: "detached" });
+  assert.equal(credits, 2);
+  await weeklyBar.click();
+  await useReset.click();
+  await confirmation.getByRole("button", { name: "Use credit", exact: true }).click();
+  await usage.getByText("Reset applied. Your windows have cleared.").waitFor();
+  assert.equal(credits, 1);
+  assert.deepEqual(await left(codex), ["62%", "100%"]);
+  await codex.getByRole("button", { name: /^Weekly: 100% left.* 1 reset credit banked$/ }).waitFor();
+  await refreshLimits(71);
 
   // Opening the dialog again and switching its tabs reuse what the host just read. The ring
   // names the tightest window, here the one of a single model.
   const read = reads;
   await page.keyboard.press("Escape");
   await usage.waitFor({ state: "detached" });
-  await ringShot("ring-2-partly-used", "Usage · Claude weekly · Fable 73% used", 73);
+  await ringShot("ring-2-partly-used", "Usage · Claude Fable 73% used", 73);
   await open.click();
-  await codex.getByText("29% left").waitFor();
+  await codex.locator(".us-left").getByText("29%", { exact: true }).waitFor();
   await segment("Usage metric", "Tokens").click();
   await totalIs("11,250");
   await segment("Usage metric", "Limits").click();
-  await codex.getByText("29% left").waitFor();
+  await codex.locator(".us-left").getByText("29%", { exact: true }).waitFor();
   assert.equal(reads, read, "the limits were read again without a refresh");
   await refreshLimits(96);
   await page.keyboard.press("Escape");
@@ -376,7 +461,7 @@ try {
   await closeSettings();
   await ringShot("ring-4-light", "Usage · Codex weekly 96% used", 96);
   await open.click();
-  await codex.getByText("4% left").waitFor();
+  await codex.locator(".us-left").getByText("4%", { exact: true }).waitFor();
   await shot("05-light-limits");
   await segment("Usage metric", "Tokens").click();
   await totalIs("11,250");
@@ -482,7 +567,7 @@ try {
 
   assert.deepEqual(errors, []);
   console.log(
-    "Usage passed: the ring without a thread, empty, partly used and nearly full, the dialog's ways to close, totals over two projects, ranges, filters, a thread row, fake turns, a reload, the chart's tooltip, limits and their cache, both themes, narrow windows and the hidden entry.",
+    "Usage passed: the ring without a thread, empty, partly used and nearly full, the dialog's ways to close, totals over two projects, ranges, filters, a thread row, fake turns, a reload, the chart's tooltip, costs, limits and their cache, a banked reset, both themes, narrow windows and the hidden entry.",
   );
 } finally {
   await browser.close();

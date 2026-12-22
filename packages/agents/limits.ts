@@ -7,21 +7,30 @@ export type UsageWindow = {
   minutes?: number;
   resetsAt?: number;
 };
+/** Resets the account has banked. Using one clears its current windows. */
+export type ResetCredits = { count: number; expiresAt?: number };
+export type ResetOutcome = "reset" | "nothingToReset" | "noCredit" | "alreadyRedeemed";
 /**
  * What a provider's CLI says about the signed-in account's allowance: window labels, which may
- * name a model, percentages, lengths and reset times. Never a token, an account or a plan.
+ * name a model, percentages, lengths, reset times and banked resets. Never a token, an account
+ * or a plan. Without `resets` the CLI offers none that can be used from here.
  */
 export type ProviderLimits = { provider: Provider; checkedAt: number } & (
-  { windows: UsageWindow[] } | { error: string }
+  { windows: UsageWindow[]; resets?: ResetCredits } | { error: string }
 );
 
 const HOUR = 60;
 const WEEK = 7 * 24 * HOUR;
 const MONTH = 30 * 24 * HOUR;
-// A window of one model carries the model's name, as in "Weekly · Fable".
+// A window of one model carries the model's name, as in "Weekly · Spark".
 const label = (minutes: number, model?: string) =>
-  (minutes >= MONTH ? "Monthly" : minutes >= WEEK ? "Weekly" : Math.round(minutes / HOUR) + "-hour") +
-  (model ? " · " + model : "");
+  (minutes >= MONTH
+    ? "Monthly"
+    : minutes >= WEEK
+      ? "Weekly"
+      : minutes === 5 * HOUR
+        ? "Session"
+        : Math.round(minutes / HOUR) + "-hour") + (model ? " · " + model : "");
 const percent = (value: number) => Math.min(100, Math.max(0, value));
 const name = (value: unknown) => (typeof value === "string" ? value.trim().slice(0, 40) : "");
 const records = (value: unknown) =>
@@ -91,6 +100,19 @@ export function codexWindows(result: {
   return distinct(windows);
 }
 
+export function codexResets(result: { rateLimitResetCredits?: unknown }): ResetCredits | undefined {
+  const [summary] = records([result.rateLimitResetCredits]);
+  const count = summary?.availableCount;
+  if (typeof count !== "number" || !Number.isFinite(count)) return;
+  const expiries = records(summary.credits).flatMap(({ status, expiresAt }) =>
+    status === "available" && typeof expiresAt === "number" ? [expiresAt * 1000] : [],
+  );
+  return {
+    count: Math.max(0, Math.floor(count)),
+    ...(expiries.length ? { expiresAt: Math.min(...expiries) } : {}),
+  };
+}
+
 type ClaudeWindow = { utilization?: unknown; resets_at?: unknown } | null;
 /** Undefined when the account has no rate limits to report, as with an API key. */
 export function claudeWindows(response: {
@@ -109,7 +131,7 @@ export function claudeWindows(response: {
     if (typeof used !== "number" || !Number.isFinite(used)) return;
     const resetsAt = typeof resets === "string" ? Date.parse(resets) : NaN;
     windows.push({
-      label: label(minutes, model),
+      label: model ?? label(minutes),
       usedPercent: percent(used),
       minutes,
       ...(Number.isFinite(resetsAt) ? { resetsAt } : {}),
@@ -185,8 +207,8 @@ async function ask<T>(
   }
 }
 
-// `codex app-server` speaks JSON-RPC. Reading the limits asks the backend and runs no model.
-function codexLimits(executable: string[], signal?: AbortSignal) {
+// `codex app-server` speaks JSON-RPC. These requests ask the backend and run no model.
+function askCodex(executable: string[], signal: AbortSignal | undefined, request: Frame) {
   const hello = {
     id: 1,
     method: "initialize",
@@ -195,17 +217,58 @@ function codexLimits(executable: string[], signal?: AbortSignal) {
   return ask([...executable, "app-server"], signal, hello, (frame, send) => {
     if (frame.id === 1) {
       send({ method: "initialized" });
-      send({ id: 2, method: "account/rateLimits/read" });
+      send({ id: 2, ...request });
     } else if (frame.id === 2) {
-      if (!frame.result || typeof frame.result !== "object") throw Error("No limits");
-      return codexWindows(frame.result);
+      if (!frame.result || typeof frame.result !== "object") throw Error("No result");
+      return frame.result as Frame;
     }
   });
+}
+type Reading = { windows: UsageWindow[]; resets?: ResetCredits };
+async function codexLimits(executable: string[], signal?: AbortSignal): Promise<Reading> {
+  const result = await askCodex(executable, signal, { method: "account/rateLimits/read" });
+  const resets = codexResets(result);
+  return { windows: codexWindows(result), ...(resets && { resets }) };
+}
+
+/**
+ * Uses one of the account's banked resets, which cannot be undone. A try that got no answer may
+ * have reached Codex, so the next one repeats its key and cannot spend a second credit.
+ */
+export function codexRedeemer(find: () => string[] | undefined) {
+  let key: string | undefined;
+  let busy = false;
+  return async (signal?: AbortSignal): Promise<ResetOutcome> => {
+    if (busy) throw Error("A reset is already being used.");
+    const executable = find();
+    if (!executable) throw Error("Codex is not installed.");
+    busy = true;
+    key ??= crypto.randomUUID();
+    try {
+      const { outcome } = await askCodex(executable, signal, {
+        method: "account/rateLimitResetCredit/consume",
+        params: { idempotencyKey: key },
+      });
+      switch (outcome) {
+        case "reset":
+        case "nothingToReset":
+        case "noCredit":
+        case "alreadyRedeemed":
+          key = undefined;
+          return outcome;
+      }
+      throw Error("Unknown outcome");
+    } catch {
+      throw Error("Codex did not confirm the reset. Refresh to check your limits before trying again.");
+    } finally {
+      busy = false;
+    }
+  };
 }
 
 // The control request the Claude CLI answers for its own /usage. No message is sent, and
 // restricted as in a turn, the CLI runs none of the user's hooks.
-function claudeLimits(executable: string[], signal?: AbortSignal) {
+function claudeLimits(executable: string[], signal?: AbortSignal): Promise<Reading> {
   return ask(
     [
       ...executable,
@@ -225,7 +288,7 @@ function claudeLimits(executable: string[], signal?: AbortSignal) {
       if (frame.type !== "control_response") return;
       const outer = frame.response as { subtype?: string; response?: object } | undefined;
       if (outer?.subtype !== "success" || !outer.response) throw Error("No limits");
-      return claudeWindows(outer.response) ?? null;
+      return { windows: claudeWindows(outer.response) ?? [] };
     },
   );
 }
@@ -242,17 +305,17 @@ export async function readLimitsWith(
   });
   return Promise.all(
     installed.map(async ({ provider, executable }): Promise<ProviderLimits> => {
-      const windows = await readers[provider](executable, signal).catch(() => undefined);
+      const reading = await readers[provider](executable, signal).catch(() => undefined);
       const checkedAt = Date.now();
-      if (windows === undefined)
+      if (!reading)
         return {
           provider,
           checkedAt,
           error: names[provider] + " did not report its limits. Check that the CLI is signed in.",
         };
-      if (windows === null || !windows.length)
+      if (!reading.windows.length)
         return { provider, checkedAt, error: "This account has no usage windows to report." };
-      return { provider, checkedAt, windows };
+      return { provider, checkedAt, ...reading };
     }),
   );
 }
@@ -273,9 +336,9 @@ export function cachedLimits(read: () => Promise<ProviderLimits[]>, ttl: number,
   };
 }
 
-export function readLimits(signal?: AbortSignal) {
-  return readLimitsWith((provider) => {
-    const binary = Bun.which(provider);
-    return binary ? [binary] : undefined;
-  }, signal);
+function installed(provider: Provider) {
+  const binary = Bun.which(provider);
+  return binary ? [binary] : undefined;
 }
+export const readLimits = (signal?: AbortSignal) => readLimitsWith(installed, signal);
+export const redeemReset = codexRedeemer(() => installed("codex"));

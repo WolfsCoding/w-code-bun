@@ -1,8 +1,4 @@
-/* The frame is the Settings dialog's, in settings.css. The text keeps the workbench's size. */
-dialog.usage-dialog {
-  font: inherit;
-  letter-spacing: inherit;
-}
+/* The frame and the text size are the Settings dialog's, in settings.css. */
 .usage-page {
   position: absolute;
   inset: 0;
@@ -10,57 +6,72 @@ dialog.usage-dialog {
   flex-direction: column;
   container: usage / inline-size;
   --us-rule: color-mix(in srgb, var(--fg) 12%, transparent);
+  --us-faint: color-mix(in srgb, var(--fg) 7%, transparent);
 }
 .usage-page [data-provider="codex"] {
   --us-color: var(--fg);
 }
 .usage-page [data-provider="claude"] {
-  --us-color: var(--blue);
+  --us-color: #d97757;
+}
+.usage-page :is(h2, h3, h4, p, dl, dd) {
+  margin: 0;
+}
+.usage-page :is(h2, h3, h4) {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
 }
 .us-header {
-  position: relative;
   flex: none;
-  flex-wrap: wrap;
   min-height: 48px;
-  padding: 8px 44px 8px 20px;
-  gap: 6px 8px;
+  padding: 8px 8px 8px 20px;
+  gap: 8px;
   border-bottom: 1px solid var(--line);
 }
-/* Stays in the corner when a narrow window wraps the filters. */
-.us-close {
-  position: absolute;
-  top: 10px;
-  right: 8px;
+.us-header > button {
+  flex: none;
 }
-.us-header h2 {
-  margin: 0 6px 0 0;
-  font-size: 13px;
-  font-weight: 600;
+.us-slash {
+  color: var(--muted);
+  opacity: 0.6;
 }
 .us-header .wc-select {
+  flex: 0 1 auto;
   width: auto;
+  min-width: 40px;
   max-width: 190px;
+  padding-inline: 4px;
+  background: none;
+  border-color: transparent;
+}
+.us-header .wc-select:hover {
+  background: var(--hover);
 }
 .us-window-label {
   color: var(--muted);
   font-size: 12px;
 }
 .us-segments {
+  flex: none;
   padding: 2px;
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--hover);
 }
 .usage-page .us-segments button {
-  min-height: 22px;
-  padding: 0 9px;
+  min-height: 24px;
+  padding: 0 10px;
   font-size: 12px;
   white-space: nowrap;
   color: var(--muted);
 }
 .usage-page .us-segments button[aria-pressed="true"] {
-  background: var(--surface);
+  background: var(--bg);
   color: var(--fg);
   box-shadow: 0 1px 2px var(--shadow);
+}
+.us-header .us-narrow {
+  display: none;
 }
 .us-header button[aria-busy="true"] svg {
   animation: us-spin 0.9s linear infinite;
@@ -73,18 +84,13 @@ dialog.usage-dialog {
 .us-content {
   display: flex;
   flex-direction: column;
-  gap: 28px;
-  max-width: 1120px;
+  gap: 24px;
+  max-width: 1024px;
   margin: auto;
-  padding: 24px clamp(12px, 3cqw, 38px) 40px;
+  padding: 24px 24px 48px;
   user-select: text;
 }
-.us-content h3 {
-  margin: 0 0 10px;
-  font-size: 13px;
-  font-weight: 500;
-}
-.us-content :is(b, dd, td, .us-total, .us-resets) {
+.us-content :is(b, dd, td, .us-total, .us-left, .us-chip) {
   font-variant-numeric: tabular-nums;
 }
 .us-content b {
@@ -93,44 +99,47 @@ dialog.usage-dialog {
 }
 .us-note,
 .us-none {
-  margin: 0;
   color: var(--muted);
 }
 .us-overview {
   display: grid;
-  grid-template-columns: minmax(0, 280px) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 288px) minmax(0, 1fr);
   gap: 24px;
 }
 .us-total {
   width: max-content;
-  margin: 0;
-  font-size: 34px;
+  font-size: 36px;
   font-weight: 600;
-  line-height: 1.15;
+  line-height: 40px;
 }
-.us-sub {
+.usage-page .us-sub {
   margin: 4px 0 20px;
   font-size: 12px;
+  line-height: 16px;
   color: var(--muted);
 }
 .us-providers {
   display: flex;
   flex-direction: column;
-  gap: 14px;
-  margin: 0;
+  gap: 20px;
+}
+.us-providers > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 16px;
 }
 .us-providers dt {
-  gap: 7px;
+  gap: 8px;
 }
-.us-providers :is(dt span:last-child, dd span) {
-  font-size: 12px;
+.us-providers dt span:last-child {
+  font-size: 11px;
   color: var(--muted);
 }
-.us-providers dd {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 2px 0 0;
+.us-part {
+  grid-column: 1 / -1;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted);
 }
 .us-dot {
   flex: none;
@@ -139,10 +148,15 @@ dialog.usage-dialog {
   border-radius: 50%;
   background: var(--us-color);
 }
+.us-figure {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+}
 .us-chart {
   display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  gap: 6px 8px;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 4px 8px;
 }
 .us-axis,
 .us-plot {
@@ -157,6 +171,7 @@ dialog.usage-dialog {
 .us-axis,
 .us-periods {
   font-size: 10px;
+  line-height: 14px;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
@@ -187,35 +202,47 @@ dialog.usage-dialog {
 }
 .us-tip {
   position: absolute;
-  top: 8px;
   z-index: 1;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  min-width: 156px;
-  padding: 7px 9px;
-  translate: 12px;
+  min-width: 144px;
+  padding: 8px 10px;
+  translate: 12px 12px;
   pointer-events: none;
   background: var(--menu);
   border: 1px solid var(--input-edge);
-  border-radius: 6px;
-  box-shadow: 0 4px 12px -2px var(--shadow);
+  border-radius: 12px;
+  box-shadow: 0 8px 16px -4px var(--shadow);
   font-size: 12px;
+  line-height: 16px;
   color: var(--muted);
   white-space: nowrap;
 }
-.us-tip[data-side="left"] {
-  translate: calc(-100% - 12px);
+.us-tip[data-side="bottom left"] {
+  translate: calc(-100% - 12px) 12px;
+}
+.us-tip[data-side="top right"] {
+  translate: 12px calc(-100% - 12px);
+}
+.us-tip[data-side="top left"] {
+  translate: calc(-100% - 12px) calc(-100% - 12px);
+}
+.us-tip > span:first-child {
+  margin-bottom: 4px;
 }
 .us-tip .row {
   gap: 6px;
 }
+.us-tip .provider {
+  width: 12px;
+  height: 12px;
+}
 .us-tip b {
   margin-left: auto;
-  padding-left: 14px;
+  padding-left: 12px;
 }
 .us-tip-total {
-  margin-top: 3px;
+  margin-top: 4px;
   padding-top: 4px;
   border-top: 1px solid var(--us-rule);
 }
@@ -235,22 +262,28 @@ dialog.usage-dialog {
 }
 .us-metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 16px 24px;
-  margin: 0;
+  padding: 12px 0 4px;
 }
 .us-metrics dt {
   font-size: 12px;
+  line-height: 16px;
   color: var(--muted);
 }
 .us-metrics dd {
   width: max-content;
-  margin: 2px 0 0;
-  font-size: 15px;
+  margin-top: 2px;
+  font-size: 16px;
   font-weight: 500;
+  line-height: 24px;
+}
+.us-share {
+  width: calc(50% - 24px);
 }
 .us-share-bar {
   height: 8px;
+  margin: 10px 0;
   gap: 2px;
 }
 .us-share-bar span {
@@ -268,7 +301,7 @@ dialog.usage-dialog {
   border-radius: 4px;
 }
 .us-share [data-kind] {
-  background: color-mix(in oklab, var(--fg) var(--us-ink), var(--surface));
+  background: color-mix(in oklab, var(--fg) var(--us-ink), var(--bg));
 }
 .us-share [data-kind="0"] {
   --us-ink: 60%;
@@ -289,10 +322,11 @@ dialog.usage-dialog {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 16px;
-  margin: 10px 0 0;
+  margin: 0;
   padding: 0;
   list-style: none;
   font-size: 12px;
+  line-height: 16px;
   color: var(--muted);
 }
 .us-share li {
@@ -305,10 +339,10 @@ dialog.usage-dialog {
   border-radius: 2px;
 }
 .us-heading {
-  margin-bottom: 4px;
+  margin-bottom: 12px;
 }
-.us-heading h3 {
-  margin: 0;
+.us-sideways {
+  overflow-x: auto;
 }
 .us-table {
   width: 100%;
@@ -316,15 +350,16 @@ dialog.usage-dialog {
   white-space: nowrap;
 }
 .us-table :is(th, td) {
-  padding: 9px 0 9px 24px;
+  padding: 10px 0 10px 24px;
   text-align: right;
   font-weight: 400;
   color: var(--muted);
-  border-bottom: 1px solid color-mix(in srgb, var(--fg) 7%, transparent);
+  border-bottom: 1px solid var(--us-faint);
 }
 .us-table thead th {
   padding-block: 8px;
   font-size: 12px;
+  line-height: 16px;
   border-bottom-color: var(--us-rule);
 }
 .us-table :is(th, td):last-child {
@@ -336,8 +371,17 @@ dialog.usage-dialog {
 }
 .us-table .us-wide {
   width: 100%;
+  max-width: 0;
   text-align: left;
   white-space: normal;
+  overflow-wrap: anywhere;
+}
+.us-models :is(th, td):first-child {
+  padding-right: 12px;
+  font-size: 12px;
+}
+.us-models .us-wide {
+  padding-left: 0;
 }
 .us-table tbody tr:hover {
   background: var(--hover);
@@ -346,14 +390,25 @@ dialog.usage-dialog {
   padding: 24px 0;
   text-align: center;
 }
+.us-table .us-cost {
+  color: var(--fg);
+}
 .us-name {
   gap: 8px;
   color: var(--fg);
 }
+.us-table .provider {
+  width: 14px;
+  height: 14px;
+}
 .us-bar {
   display: block;
-  height: 2px;
+  max-width: 192px;
   margin-top: 6px;
+}
+.us-bar span {
+  display: block;
+  height: 2px;
   border-radius: 1px;
   background: var(--us-color);
 }
@@ -373,75 +428,226 @@ dialog.usage-dialog {
 .us-limits {
   display: flex;
   flex-direction: column;
-  gap: 30px;
+  gap: 32px;
+}
+.us-limits section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
 }
 .us-limits h3 {
   gap: 8px;
 }
-.us-checked {
-  margin-left: auto;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--muted);
+.us-limits h3 .provider {
+  width: 20px;
+  height: 20px;
 }
-.us-window {
+.us-card {
   display: grid;
-  grid-template-columns: 230px minmax(0, 1fr) 118px;
+  grid-template-columns: 176px minmax(0, 1fr);
   align-items: center;
-  gap: 16px;
-  min-height: 30px;
-  font-size: 12px;
-  color: var(--muted);
+  gap: 12px 24px;
+  padding: 16px;
+  border: 1px solid var(--us-rule);
+  border-radius: 8px;
 }
-.us-window > .row {
-  justify-content: space-between;
-  gap: 8px;
+.us-card h4 {
   overflow-wrap: anywhere;
 }
-.us-window b {
-  flex: none;
+.us-left {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--muted);
 }
-.us-meter {
+.us-left b {
+  font-size: 30px;
+  font-weight: 600;
+  line-height: 36px;
+}
+.us-left svg {
+  display: block;
+  width: 14px;
+  height: 14px;
+}
+.us-pool {
+  min-width: 0;
+}
+.usage-page .us-window-bar {
   position: relative;
-  height: 12px;
+  display: block;
+  width: 100%;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
   border-radius: 6px;
-  background: var(--hover);
+  background: var(--us-faint);
 }
-.us-fill {
+.usage-page .us-window-bar[aria-expanded="true"] {
+  box-shadow: inset 0 0 0 1px var(--us-rule);
+}
+.us-track {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: 6px;
+}
+.us-fill,
+.us-hatch {
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: 6px;
   background: var(--us-color);
+  opacity: 0.35;
 }
-/* The ring keeps the mark apart from a fill of its own color. */
+.us-hatch {
+  inset: 0 0 0 auto;
+  border-radius: 0;
+  opacity: 0.2;
+  /* A whole-pixel tile. The bare gradient repeats at a fraction, and its stripes come out uneven. */
+  background: repeating-linear-gradient(
+      135deg,
+      transparent 0 1px,
+      var(--us-color) 1px 2px,
+      transparent 2px 50%
+    )
+    0 0 / 7px 7px;
+}
 .us-pace {
   position: absolute;
-  inset: -4px auto -4px auto;
+  inset-block: 2px;
   width: 2px;
   margin-left: -1px;
   border-radius: 1px;
   background: var(--fg);
-  box-shadow: 0 0 0 2px var(--surface);
+  box-shadow: 0 0 0 2px var(--bg);
 }
-.us-resets {
-  text-align: right;
+.us-chip {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  translate: 0 -50%;
+  gap: 6px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--bg) 85%, transparent);
+  font-size: 11px;
+  line-height: 16px;
   white-space: nowrap;
+  color: var(--fg);
 }
-@container usage (max-width: 760px) {
+.us-chip > span {
+  color: var(--muted);
+}
+.us-chip b {
+  gap: 2px;
+  font-weight: 600;
+}
+.usage-page .us-chip svg {
+  width: 12px;
+  height: 12px;
+}
+.us-details {
+  width: 312px;
+  font-size: 12px;
+  line-height: 16px;
+}
+.us-details > div {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 8px;
+}
+.us-account {
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.us-details dl {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 4px 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--us-rule);
+  font-variant-numeric: tabular-nums;
+}
+.us-details dt,
+.us-credits {
+  color: var(--muted);
+}
+.us-credits {
+  min-height: 24px;
+  gap: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--us-rule);
+}
+.usage-page .us-use {
+  min-height: 24px;
+  margin-left: auto;
+  padding: 0 8px;
+  font-size: 12px;
+  color: var(--fg);
+  border: 1px solid var(--input-edge);
+  border-radius: 6px;
+}
+.us-alert {
+  display: flex;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--us-warning) 32%, transparent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--us-warning) 5%, transparent);
+  --us-warning: #f59e0b;
+}
+.us-alert svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--us-warning);
+}
+@container usage (width < 1120px) {
+  .us-window-label {
+    display: none;
+  }
+}
+@container usage (width < 896px) {
+  .us-header .us-narrow {
+    display: flex;
+    flex: none;
+  }
+  .us-header .us-segments {
+    display: none;
+  }
+}
+@container usage (width < 768px) {
   .us-overview {
     grid-template-columns: minmax(0, 1fr);
   }
   .us-metrics {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .us-window {
-    grid-template-columns: 150px minmax(0, 1fr);
+  .us-share {
+    width: auto;
   }
-  .us-resets {
-    grid-column: 1 / -1;
-    text-align: left;
+  .us-card {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .us-window-label {
+}
+@container usage (width < 560px) {
+  .us-header {
+    padding-left: 12px;
+    gap: 4px;
+  }
+  .us-content {
+    padding-inline: 12px;
+  }
+  .us-table :is(th, td) {
+    padding-left: 14px;
+  }
+  .us-table .us-optional {
     display: none;
   }
 }
