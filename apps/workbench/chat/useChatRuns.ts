@@ -13,6 +13,8 @@ import { call, run } from "../api";
 import { promptFor, titleSeed, createThread } from "../state";
 import { completedText } from "./work";
 import { enqueue, nextQueued, removeQueued } from "./queue";
+import { threadEffort, threadModel } from "./models";
+import { liveModels } from "./useModels";
 
 type Patch = (changes: Partial<Thread> | ((t: Thread) => Partial<Thread>), id?: string) => void;
 /**
@@ -72,7 +74,10 @@ export function useChatRuns(
     resume?: ActiveTurn,
     readOnly = false,
   ) {
-    const { id, provider, model, effort } = thread;
+    const { id, provider } = thread;
+    // The run names what the composer shows, so the CLI's own configuration cannot pick another.
+    const { id: model, model: listed } = threadModel(thread, liveModels());
+    const effort = threadEffort(listed, thread.effort);
     const workspace = resume?.workspace ?? rootOf(thread);
     if (!workspace || active.current.has(id) || (thread.settled && !resume)) return;
     const turnId = resume?.id ?? crypto.randomUUID();

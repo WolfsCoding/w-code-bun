@@ -229,3 +229,60 @@ test("catalog only exposes visible model labels and validated IDs", () => {
   expect(catalogEntries("codex", items)).toEqual([{ id: "alpha", name: "Alpha" }]);
   expect(catalogEntries("claude", [{ value: "--invalid", displayName: "Invalid" }])).toEqual([]);
 });
+test("catalog names Claude's default model and carries each model's reasoning levels", () => {
+  const levels = ["low", "medium", "high", "xhigh", "max"];
+  const claude = [
+    {
+      value: "default",
+      resolvedModel: "claude-opus-5-6",
+      displayName: "Default (recommended)",
+      description: "Opus 5.6 · For complex work and everyday tasks",
+      supportedEffortLevels: levels,
+    },
+    { value: "fable", resolvedModel: "claude-fable-5-2", displayName: "Fable 5.2" },
+    {
+      value: "opus",
+      resolvedModel: "claude-opus-5-6",
+      displayName: "Opus 5.6",
+      supportedEffortLevels: levels,
+    },
+    {
+      value: "claude-opus-5-5",
+      resolvedModel: "claude-opus-5-5",
+      displayName: "Opus 5.5",
+      overflow: true,
+      supportedEffortLevels: ["low", "--flag"],
+    },
+  ];
+  // The default model stays first, under its own name and ID.
+  expect(catalogEntries("claude", claude)).toEqual([
+    { id: "claude-opus-5-6", name: "Opus 5.6", efforts: levels.map((id) => ({ id })) },
+    { id: "claude-fable-5-2", name: "Fable 5.2" },
+    { id: "claude-opus-5-5", name: "Opus 5.5", efforts: [{ id: "low" }], legacy: true },
+  ]);
+  // Without a resolved model the alias names nothing.
+  expect(catalogEntries("claude", [{ value: "default", displayName: "Default (recommended)" }])).toEqual(
+    [],
+  );
+  const codex = [
+    {
+      visibility: "list",
+      slug: "alpha",
+      display_name: "Alpha",
+      default_reasoning_level: "medium",
+      supported_reasoning_levels: [
+        { effort: "low", description: "Fast responses" },
+        { effort: "medium" },
+        { effort: "ultra", description: 7 },
+      ],
+    },
+  ];
+  expect(catalogEntries("codex", codex)).toEqual([
+    {
+      id: "alpha",
+      name: "Alpha",
+      effort: "medium",
+      efforts: [{ id: "low", description: "Fast responses" }, { id: "medium" }, { id: "ultra" }],
+    },
+  ]);
+});

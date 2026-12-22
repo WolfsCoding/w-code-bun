@@ -3,7 +3,7 @@ import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
-import { choose, tip } from "./ui";
+import { tip } from "./ui";
 import { startHost } from "../packages/host";
 import { runAgentWith } from "../packages/agents";
 
@@ -125,7 +125,7 @@ try {
   const input = page.getByLabel("Message agent");
   assert((await input.inputValue()).includes("src/search.ts"));
   await title("Select agent and model").click();
-  await choose(page.getByLabel("Reasoning effort"), "high");
+  await page.getByRole("radio", { name: "High", exact: true }).click();
   await page.keyboard.press("Escape");
   await input.fill("compare test");
   await title("Ask both agents in parallel (read-only)").click();

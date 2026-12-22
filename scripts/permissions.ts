@@ -117,8 +117,8 @@ try {
   // Keyboard: the shortcut opens the popup on the current mode, arrows move, Enter picks.
   await title("Select agent and model").click();
   await title("Claude Code").click();
-  await page.getByText("CLI default", { exact: true }).click();
-  await input.focus();
+  await page.getByRole("option", { name: "Opus 5.5" }).click();
+  await page.keyboard.press("Escape");
   await page.keyboard.press("Control+Shift+A");
   await menu.waitFor();
   assert.equal(await page.evaluate(() => document.activeElement?.ariaLabel), "Full access");

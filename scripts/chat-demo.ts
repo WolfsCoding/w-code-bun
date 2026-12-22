@@ -713,6 +713,8 @@ try {
   await title("Claude Code").click();
   await capture("models");
   await txt("Opus 5.5").click();
+  // The picker stays open after a pick, as T3 Code's does.
+  await page.keyboard.press("Escape");
   // The reloads below restore the last saved snapshot, so the switch has to be in one first.
   const switched = page.waitForResponse((res) => {
     if (!res.url().endsWith("/api/persist")) return false;
@@ -961,7 +963,8 @@ try {
   await page.keyboard.press("Control+n");
   await title("Select agent and model").click();
   await title("Codex").click();
-  await txt("CLI default").click();
+  await txt("GPT-6.3 Astra").click();
+  await page.keyboard.press("Escape");
   await withholdSnapshotsAfterDraft(codexPrompt);
   await input.press("Enter");
   const parsed = chat.locator(".chat-agent").filter({ hasText: "prompt=" + codexPrompt });
@@ -1981,6 +1984,7 @@ try {
   await title("Select agent and model").click();
   await title("Claude Code").click();
   await txt("Opus 5.5").click();
+  await page.keyboard.press("Escape");
   for (const prompt of [questionsPrompt, skipQuestions, stopQuestions]) {
     await input.fill(prompt);
     await input.press("Enter");
@@ -2106,7 +2110,11 @@ try {
     await title("Select agent and model").click();
     await title("Claude Code").click();
     // The new thread already shows this model in its header.
-    await page.getByRole("dialog", { name: "Models" }).getByText("Opus 5.5", { exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "Choose model" })
+      .getByRole("option", { name: "Opus 5.5" })
+      .click();
+    await page.keyboard.press("Escape");
     for (const [text] of rewindTurns.slice(0, 4)) await rewindSend(text);
     assert.deepEqual(resumeArgs(1), []);
     for (const request of [2, 3, 4])

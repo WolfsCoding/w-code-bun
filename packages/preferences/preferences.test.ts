@@ -130,6 +130,8 @@ test("the host refuses values no control can produce", () => {
     { keepAwake: "yes" },
     { interfaceFont: 'x"; } body { display: none' },
     { hiddenNavigationEntries: ["settings"] },
+    { favoriteModels: ["gemini:pro"] },
+    { favoriteModels: ["claude:--resume"] },
     { snoozePresets: [{ kind: "never" }] },
     { unknownSetting: true },
     { textProvider: "gemini" },
