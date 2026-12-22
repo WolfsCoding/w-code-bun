@@ -35,7 +35,7 @@ export function useChatRuns(
   patch: Patch,
   refresh: () => void,
   report: (error: unknown) => void,
-  onFinish: (id: string, title: string, failed: boolean) => void,
+  alert: (id: string, message: string) => void,
   running: ActiveTurn[] = [],
 ) {
   const [status, activity] = useState<Record<string, string>>({});
@@ -165,6 +165,10 @@ export function useChatRuns(
           if (event.type === "approval" || event.type === "input") {
             working(event.type === "approval" ? "Needs approval" : "Waiting for input");
             updateRequests((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), event.value] }));
+            alert(
+              id,
+              thread.title + (event.type === "approval" ? " needs approval" : " is waiting for input"),
+            );
           }
           if (event.type === "resolved") {
             updateRequests((prev) => ({
@@ -229,7 +233,7 @@ export function useChatRuns(
         ...s,
         threads: s.threads.map((t) => (t.id === id ? { ...t, unread: s.current !== id } : t)),
       }));
-      onFinish(id, thread.title, !!failure);
+      alert(id, thread.title + (failure ? " failed" : " finished"));
       working("");
       refresh();
     }

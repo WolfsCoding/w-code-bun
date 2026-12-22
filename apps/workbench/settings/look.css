@@ -1,0 +1,132 @@
+/* What the Appearance and Diffs settings change outside the settings screen.
+   appearance.ts sets the attributes and variables on .workbench. */
+
+/* Contrast, after T3 Code. The theme's own tokens stay as they are: they are read here under
+   another name, and everything below .workbench sees the adjusted ones. */
+.workbench[data-contrast] {
+  --theme-fg: var(--fg);
+  --theme-muted: var(--muted);
+  --theme-edge: var(--edge);
+  --theme-border: var(--border);
+  --theme-input-edge: var(--input-edge);
+  --theme-surface: var(--surface);
+  --contrast-target: white;
+}
+.workbench[data-contrast][data-theme="light"] {
+  --contrast-target: black;
+}
+.workbench[data-contrast] > * {
+  --fg: color-mix(
+    in srgb,
+    var(--contrast-target) var(--contrast-boost),
+    color-mix(in srgb, var(--theme-fg) var(--contrast-base), var(--theme-surface))
+  );
+  --muted: color-mix(
+    in srgb,
+    var(--contrast-target) var(--contrast-boost),
+    color-mix(in srgb, var(--theme-muted) var(--contrast-base), var(--theme-surface))
+  );
+  --edge: color-mix(
+    in srgb,
+    var(--contrast-target) var(--contrast-edge),
+    color-mix(in srgb, var(--theme-edge) var(--contrast-base), transparent)
+  );
+  --border: color-mix(
+    in srgb,
+    var(--contrast-target) var(--contrast-edge),
+    color-mix(in srgb, var(--theme-border) var(--contrast-base), transparent)
+  );
+  --input-edge: color-mix(
+    in srgb,
+    var(--contrast-target) var(--contrast-edge),
+    color-mix(in srgb, var(--theme-input-edge) var(--contrast-base), transparent)
+  );
+}
+:where(.workbench[data-contrast] > *) {
+  color: var(--fg);
+}
+
+/* Glass. The composer reads --glass-opacity too, but must not get a filter: it would become the
+   containing block of its fixed model picker. */
+.workbench
+  :is(
+    .popup,
+    .tb-menu,
+    .we-actions,
+    .wc-projects,
+    .term-confirm,
+    .wc-modal,
+    .wc-palette,
+    .chat-suggestions,
+    .pref-links > div,
+    .pref-confirm > div,
+    dialog.worktrees:not([data-creating="true"])
+  ) {
+  background: color-mix(in srgb, var(--menu) var(--glass-opacity), transparent);
+  backdrop-filter: blur(20px);
+}
+
+/* Blue & orange diffs, wherever the app colors additions and deletions. */
+.workbench[data-diff-colors="orange-blue"] {
+  --diff-add: #549ce8;
+  --diff-del: #e08a3c;
+}
+.workbench[data-diff-colors="orange-blue"][data-theme="light"] {
+  --diff-add: #0b62b8;
+  --diff-del: #a84f00;
+}
+.workbench[data-diff-colors="orange-blue"]
+  :is(
+    .patch-code,
+    .patch-added,
+    .patch-removed,
+    .pr-stats,
+    .pr-files,
+    .chat-changes,
+    .review-comparison
+  ) {
+  --positive: var(--diff-add);
+  --negative: var(--diff-del);
+}
+.workbench[data-diff-colors="orange-blue"] .patch-code .patch-row,
+.workbench[data-diff-colors="orange-blue"] .patch-code:not(:has(.patch-row)) {
+  --patch-insert: color-mix(in srgb, var(--diff-add) 16%, var(--surface));
+  --patch-remove: color-mix(in srgb, var(--diff-del) 16%, var(--surface));
+  --patch-add-word: color-mix(in srgb, var(--diff-add) 40%, var(--surface));
+  --patch-del-word: color-mix(in srgb, var(--diff-del) 40%, var(--surface));
+  --patch-add-mark: color-mix(in srgb, var(--diff-add) 30%, transparent);
+  --patch-del-mark: color-mix(in srgb, var(--diff-del) 30%, transparent);
+  --patch-add-whole: var(--patch-add-word);
+  --patch-del-whole: var(--patch-del-word);
+  --patch-preview-insert: color-mix(in srgb, var(--diff-add) 26%, var(--surface));
+  --patch-preview-word: color-mix(in srgb, var(--diff-add) 50%, var(--surface));
+}
+.workbench[data-diff-colors="orange-blue"]
+  .patch-code
+  .patch-row:is(:focus-within, [data-current-edit]) {
+  --patch-insert: color-mix(in srgb, var(--diff-add) 24%, var(--surface));
+}
+
+.workbench[data-font-smoothing] {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Panels start animating when they appear, so closing stays instant. */
+.workbench[data-panel-animations]
+  > main
+  > :is(.sidebar-host, .right, .term-panel, .editor-pane, .pulls, .issues-page):not([hidden]) {
+  animation: panel-in var(--panel-duration) ease-out;
+}
+.workbench[data-panel-animations] > main > .sidebar-host:not([hidden]) {
+  --panel-from: -16px 0;
+}
+.workbench[data-panel-animations] > main > .term-panel:not([hidden]) {
+  --panel-from: 0 16px;
+}
+@keyframes panel-in {
+  from {
+    opacity: 0;
+    translate: var(--panel-from, 16px 0);
+  }
+}

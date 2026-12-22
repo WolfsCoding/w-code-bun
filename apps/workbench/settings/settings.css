@@ -2,18 +2,6 @@
   animation: none !important;
   transition: none !important;
 }
-.workbench[data-diff-colors="orange-blue"] .diff .plus {
-  color: #549ce8;
-  background: #448cff16;
-}
-.workbench[data-diff-colors="orange-blue"] .diff .minus {
-  color: #d78134;
-  background: #ff884416;
-}
-.workbench[data-wrap-diff="false"] .diff {
-  white-space: pre;
-  overflow: auto;
-}
 .pref-modal {
   --inset: 40px;
   --line: color-mix(in srgb, var(--fg) 10%, transparent);
@@ -31,7 +19,7 @@
   background: var(--bg);
   color: var(--fg);
   font:
-    14px/20px Inter,
+    14px/20px var(--font-ui, Inter),
     "Segoe UI",
     sans-serif;
   letter-spacing: -0.14px;
@@ -47,7 +35,6 @@
   --card: #202123;
   --control: #2b2d30;
   --line: #ffffff1a;
-  --fg: #dfe1e5;
 }
 .pref-modal::backdrop {
   background: #0008;
@@ -276,6 +263,50 @@
 .pref-group > * + * {
   border-top: 1px solid var(--line);
 }
+.pref-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.pref-colors {
+  display: grid;
+  gap: 32px;
+}
+.pref-group .pref-advanced {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 10px 16px;
+  font-size: 13px;
+  color: var(--muted);
+  border-radius: 0 0 11px 11px;
+}
+.pref-advanced[aria-expanded="true"] {
+  border-radius: 0;
+}
+.pref-modal :is(.pref-advanced, .pref-licenses summary) svg {
+  width: 14px;
+  height: 14px;
+  transition: transform 0.15s;
+}
+.pref-advanced[aria-expanded="true"] svg,
+.pref-licenses [open] > summary svg {
+  transform: rotate(90deg);
+}
+.pref-empty {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: 48px 16px;
+  text-align: center;
+}
+.pref-empty > * + * {
+  border: none;
+}
+.pref-empty svg {
+  color: var(--muted);
+}
 .pref-row {
   display: flex;
   align-items: center;
@@ -293,6 +324,57 @@
   width: 20px;
   padding: 2px;
   color: var(--muted);
+}
+.pref-tall {
+  flex-wrap: wrap;
+  row-gap: 12px;
+}
+.pref-tall > div:nth-child(n + 2) {
+  flex-basis: 100%;
+}
+.pref-stack,
+.pref-snooze {
+  display: grid;
+  gap: 8px;
+  justify-items: end;
+}
+.pref-snooze {
+  justify-items: start;
+}
+.pref-snooze .pref-control {
+  flex-wrap: wrap;
+}
+.pref-snooze .pref-choice select {
+  min-width: 124px;
+}
+.pref-modal .pref-control input:is([type="time"], [style]) {
+  width: 104px;
+}
+.pref-unit {
+  color: var(--muted);
+}
+.pref-licenses {
+  min-width: 0;
+}
+.pref-licenses summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 0;
+  font-size: 13px;
+  cursor: pointer;
+  list-style: none;
+}
+.pref-licenses pre {
+  max-height: 260px;
+  overflow: auto;
+  margin: 4px 0 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  white-space: pre-wrap;
+  user-select: text;
+  background: var(--control);
+  border-radius: 8px;
 }
 .pref-links {
   position: relative;
@@ -349,7 +431,7 @@
 }
 .pref-control output {
   font:
-    12px/18px Consolas,
+    12px/18px var(--font-mono, Consolas),
     monospace;
   padding: 4px 8px;
   min-width: 48px;

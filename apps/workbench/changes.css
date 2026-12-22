@@ -357,13 +357,9 @@
   overflow-wrap: anywhere;
 }
 .workbench pre.patch-code {
-  font:
-    13px/18px Consolas,
-    "SF Mono",
-    Menlo,
-    "Cascadia Mono",
-    "DejaVu Sans Mono",
-    monospace;
+  --code-line: calc(var(--code-size, 13px) + 5px);
+  font: var(--code-size, 13px) / var(--code-line)
+    var(--font-mono, Consolas, "SF Mono", Menlo, "Cascadia Mono", "DejaVu Sans Mono", monospace);
   font-variant-ligatures: none;
   letter-spacing: normal;
 }
@@ -434,7 +430,7 @@
   flex: none;
   user-select: none;
   font:
-    500 12px Inter,
+    500 12px var(--font-ui, Inter),
     sans-serif;
   min-height: 23px;
   padding: 2px 6px;
@@ -636,7 +632,7 @@
   pointer-events: none;
   top: var(--caret-y, 0);
   left: var(--caret-x, 0);
-  height: 18px;
+  height: var(--code-line);
   width: 2px;
   background: var(--blue);
 }

@@ -3,19 +3,32 @@ import { Monitor, Undo2, X } from "lucide-react";
 import {
   defaults,
   resolvePreferences,
-  projectKeys,
+  sameValue,
   type Scope,
   type Preferences,
 } from "../../../packages/preferences";
 import type { Info, State } from "../../../packages/protocol";
 import { Appearance } from "./Appearance";
-import { Choice, FieldControl, Group } from "./Controls";
+import { Advanced, Choice, FieldControl, fieldKeys, Group } from "./Controls";
 import { Keybindings } from "./Keybindings";
 import { LocalPages } from "./LocalPages";
 import { Navigation } from "./Navigation";
-import { fields, scoped, type Page } from "./catalog";
+import { allFields, applies, pages, scoped, type Context, type Page } from "./catalog";
 import type { SettingsController } from "./preferences";
 import "./settings.css";
+
+const mac = navigator.platform.startsWith("Mac");
+// What a thread starts with, and shortcuts, have their own resets.
+const kept = new Set<keyof Preferences>([
+  "defaultProvider",
+  "codexModel",
+  "claudeModel",
+  "effort",
+  "reuseModel",
+  "reuseTabs",
+  "bindings",
+]);
+const restorable = (Object.keys(defaults) as (keyof Preferences)[]).filter((key) => !kept.has(key));
 
 type Props = {
   controller: SettingsController;
@@ -23,8 +36,10 @@ type Props = {
   state: State;
   detected: (providers: Info["providers"]) => void;
   restore: (id: string) => void;
+  remove: (id: string) => Promise<void>;
+  setFolders: (folders: boolean) => void;
 };
-export function Settings({ controller, info, state, detected, restore }: Props) {
+export function Settings({ controller, info, state, ...actions }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const backdrop = useRef(false);
@@ -34,14 +49,13 @@ export function Settings({ controller, info, state, detected, restore }: Props) 
   const [confirm, setConfirm] = useState(false);
   const [sectionKey, remount] = useState(0);
   const device = resolvePreferences(controller.stored, "device");
-  const deviceKeys = (Object.keys(defaults) as (keyof Preferences)[]).filter(
-    (key) => !projectKeys.has(key),
-  );
-  const changed = deviceKeys.filter((key) =>
-    key === "hiddenNavigationEntries"
-      ? device.hiddenNavigationEntries.length > 0
-      : device[key] !== defaults[key],
-  );
+  const changed = restorable.filter((key) => !sameValue(device[key], defaults[key]));
+  const changedTitles = [
+    ...(changed.includes("mode") || changed.includes("darkTheme") ? ["Colors & themes"] : []),
+    ...allFields
+      .filter((field) => fieldKeys(field).some((key) => changed.includes(key)))
+      .map((field) => field.title),
+  ];
   function close() {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     dialog.current?.close();
@@ -71,12 +85,19 @@ export function Settings({ controller, info, state, detected, restore }: Props) 
   function go(next: Page, id?: string) {
     if (document.activeElement instanceof HTMLInputElement && document.activeElement.role !== "combobox")
       document.activeElement.blur();
-    if (next === "Keybindings" && id) remount((i) => i + 1);
+    // A result can be behind a filter or a closed fold. Both start from the target.
+    if (id) remount((i) => i + 1);
     setPage(next);
     reveal({ id });
   }
   const showScope = scoped.has(page);
   const selected = showScope ? scope : "device";
+  const context: Context = {
+    desktop: info.desktop,
+    mac,
+    scope: selected,
+    preferences: resolvePreferences(controller.stored, selected),
+  };
   return (
     <dialog
       ref={dialog}
@@ -108,21 +129,20 @@ export function Settings({ controller, info, state, detected, restore }: Props) 
       }}
     >
       <div className="pref-shell" inert={confirm}>
-        <Navigation page={page} desktop={info.desktop} go={go} />
+        <Navigation page={page} context={context} go={go} />
         <div className="pref-main">
           <div className="pref-header">
             <div className="pref-crumb" aria-label="Settings breadcrumb">
-              <span>Settings</span>/
-              <strong className="clip">{page === "Keybindings" ? "Hotkeys" : page}</strong>
+              <span>Settings</span>/<strong className="clip">{page}</strong>
             </div>
             {page === "General" && (
               <button
                 disabled={!changed.length}
-                aria-label="Restore device defaults"
+                aria-label="Restore defaults"
                 onClick={() => setConfirm(true)}
               >
                 <Undo2 />
-                <span>Restore device defaults</span>
+                <span>Restore defaults</span>
               </button>
             )}
             <button title="Close (Esc)" aria-label="Close" onClick={close}>
@@ -147,22 +167,35 @@ export function Settings({ controller, info, state, detected, restore }: Props) 
                   </span>
                 </div>
               )}
-              {page === "Appearance" && <Appearance {...{ controller, state }} />}
-              {Object.entries(fields[page] ?? {}).map(([title, items]) => (
-                <Group title={title} key={title}>
-                  {items.map((field) => (
-                    <FieldControl
-                      key={field.id}
-                      field={field}
-                      controller={controller}
-                      scope={selected}
-                    />
-                  ))}
-                </Group>
-              ))}
+              {page === "Appearance" && (
+                <section className="pref-colors">
+                  <h2 className="pref-hidden">Colors & themes</h2>
+                  <Appearance {...{ controller, state }} />
+                </section>
+              )}
+              {pages[page]?.map(({ title, hideTitle, fields, advanced = [] }) => {
+                const shown = fields.filter((field) => applies(field, context));
+                const more = advanced.filter((field) => applies(field, context));
+                const row = (field: (typeof fields)[number]) => (
+                  <FieldControl key={field.title} {...{ field, controller }} scope={selected} />
+                );
+                return (
+                  shown.length + more.length > 0 && (
+                    <Group key={title} {...{ title, hideTitle }}>
+                      {shown.map(row)}
+                      {more.length > 0 && (
+                        <Advanced open={more.some((field) => field.id === target.id)}>
+                          {more.map(row)}
+                        </Advanced>
+                      )}
+                    </Group>
+                  )
+                );
+              })}
               {page === "Keybindings" && <Keybindings controller={controller} scope={scope} />}
               <LocalPages
-                {...{ controller, info, state, detected, restore, page, go }}
+                {...{ controller, info, state, page, go, ...actions }}
+                target={target.id}
                 scope={selected}
               />
             </div>
@@ -171,11 +204,11 @@ export function Settings({ controller, info, state, detected, restore }: Props) 
       </div>
       {confirm && (
         <div className="pref-confirm">
-          <div role="alertdialog" aria-modal="true" aria-label="Restore device defaults">
-            <h2>Restore device defaults?</h2>
+          <div role="alertdialog" aria-modal="true" aria-label="Restore defaults">
+            <h2>Restore defaults?</h2>
             <p>
-              This resets {changed.length} device {changed.length === 1 ? "preference" : "preferences"}.
-              Your project overrides, provider settings and keybindings will stay the same.
+              This resets {changedTitles.join(", ")}. Your project overrides, new thread model and
+              keybindings stay the same.
             </p>
             <div className="row">
               <button autoFocus onClick={() => setConfirm(false)}>
@@ -186,7 +219,7 @@ export function Settings({ controller, info, state, detected, restore }: Props) 
                 onClick={() => {
                   controller.write(
                     "device",
-                    Object.fromEntries(deviceKeys.map((key) => [key, defaults[key]])),
+                    Object.fromEntries(changed.map((key) => [key, defaults[key]])),
                   );
                   setConfirm(false);
                 }}

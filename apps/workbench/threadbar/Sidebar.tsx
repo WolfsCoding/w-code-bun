@@ -17,8 +17,11 @@ import {
   Search,
   SquarePen,
 } from "lucide-react";
+import { defaults } from "../../../packages/preferences";
+import { snoozeOptions } from "../../../packages/preferences/snooze";
 import type { Info, State, Thread } from "../../../packages/protocol";
 import { ConfirmDialog } from "../dialogs";
+import { clock } from "../time";
 import { Menu, type MenuItem, type MenuState } from "./Menu";
 import {
   finishRun,
@@ -28,7 +31,6 @@ import {
   projectRows,
   reorder,
   sections,
-  snoozeOptions,
   type Edit,
   type Preferences,
   type Row,
@@ -85,7 +87,10 @@ export function Sidebar({
     projectOrder = "updated_at",
     projectGrouping = true,
     hiddenNavigationEntries = [],
+    snoozePresets = defaults.snoozePresets,
+    timeFormat,
   } = preferences;
+  const snoozes = () => snoozeOptions(new Date(), snoozePresets, (time) => clock(time, timeFormat));
   // Repository grouping belongs to the project picker. Project Folders is an independent view.
   const prefs = {
     ...local,
@@ -249,7 +254,7 @@ export function Sidebar({
       const presets = () =>
         show({
           ...point,
-          items: snoozeOptions(new Date()).map(([label, until]) => ({
+          items: snoozes().map(([label, until]) => ({
             label,
             run: () => edit(ids, { snoozedUntil: until }, "Snoozed"),
           })),
@@ -266,7 +271,7 @@ export function Sidebar({
           run: () => move(ids, t.pinned ? "Active" : "Pinned"),
         });
         if (!ids.some((id) => status[id])) {
-          if (!t.settled)
+          if (!t.settled && (sleeping || snoozes().length))
             items.push(
               sleeping
                 ? { label: "Wake Thread", run: () => move(ids, "Wake") }
@@ -453,6 +458,9 @@ export function Sidebar({
         busy={!!status[t.id]}
         selected={selection.includes(t.id)}
         compact={!!grouped(section)}
+        details={!grouped(section) || !!preferences.twoLineFolderRows}
+        snoozable={snoozes().length > 0}
+        timeFormat={timeFormat}
         renaming={renaming === t.id}
         rename={(title) => {
           rename(undefined);

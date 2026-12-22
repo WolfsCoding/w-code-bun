@@ -17,6 +17,7 @@ import {
   SquarePen,
 } from "lucide-react";
 import { age } from "../state";
+import { clock, dateTime, type TimeFormat } from "../time";
 import { linkedPull, type Row } from "./model";
 
 // W Code's question glyph from wc-threads/src/navigation.ts. See licenses/code-oss.txt.
@@ -45,6 +46,10 @@ type Props = {
   current: boolean;
   selected: boolean;
   compact: boolean;
+  /** Whether the line with the environment, pull request and agent shows. */
+  details: boolean;
+  snoozable: boolean;
+  timeFormat?: TimeFormat;
   now: number;
   renaming: boolean;
   rename: (title?: string) => void;
@@ -65,7 +70,7 @@ export function ProjectTile({ name }: { name: string }) {
   );
 }
 
-function Time({ row, now }: { row: Row; now: number }) {
+function Time({ row, now, timeFormat }: Pick<Props, "row" | "now" | "timeFormat">) {
   const { label, time, section } = row;
   const Icon = label && statuses[label];
   if (Icon) {
@@ -82,7 +87,7 @@ function Time({ row, now }: { row: Row; now: number }) {
   return (
     <span className="tb-time">
       {section === "Snoozed"
-        ? new Date(time).toLocaleTimeString(undefined, {
+        ? clock(time, timeFormat, {
             weekday:
               new Date(now).toDateString() === new Date(time).toDateString() ? undefined : "short",
             hour: "2-digit",
@@ -94,7 +99,7 @@ function Time({ row, now }: { row: Row; now: number }) {
 }
 
 export function ThreadRow(p: Props) {
-  const { row, name, compact, current, selected, now, busy } = p;
+  const { row, name, compact, current, selected, now, busy, timeFormat } = p;
   const { thread: t, section } = row;
   const [title, edit] = useState("");
   const draft = !!t.draft.trim() && !current;
@@ -147,7 +152,7 @@ export function ThreadRow(p: Props) {
             t.title,
             name + " · " + provider + (t.model ? " · " + t.model : ""),
             p.parent && "Fork of " + p.parent,
-            new Date(t.updated).toLocaleString(),
+            dateTime(t.updated, timeFormat),
           ]
             .filter(Boolean)
             .join("\n")}
@@ -175,10 +180,10 @@ export function ThreadRow(p: Props) {
             )}
             {p.parent && <GitFork aria-label="Fork" />}
             {draft && <SquarePen aria-label="Unsent draft" className="tb-draft-icon" />}
-            <Time {...{ row, now }} />
+            <Time {...{ row, now, timeFormat }} />
           </span>
           {!compact && subject}
-          {!compact && (
+          {p.details && (
             <span className="tb-environment row">
               <Server aria-label="Local environment" />
               <span className="clip">Local</span>
@@ -216,9 +221,11 @@ export function ThreadRow(p: Props) {
             </button>
           ) : (
             <>
-              <button title="Snooze Thread" onClick={(e) => p.options(e, true)}>
-                <Clock />
-              </button>
+              {p.snoozable && (
+                <button title="Snooze Thread" onClick={(e) => p.options(e, true)}>
+                  <Clock />
+                </button>
+              )}
               <button title="Settle Thread" onClick={() => p.action("Settled")}>
                 <Check />
                 <span>Settle</span>

@@ -12,7 +12,7 @@ export const PIERRE_TREE_UNSAFE_CSS = `
     --trees-git-modified-color-override:light-dark(#906000,#e3c38e);
     --trees-git-deleted-color-override:var(--negative);
     --trees-border-color-override: color-mix(in srgb, currentColor 14%, transparent);
-    --trees-font-family-override: Inter, "Segoe UI", sans-serif;
+    --trees-font-family-override: var(--font-ui, Inter), "Segoe UI", sans-serif;
     --trees-font-size-override: 0.8125rem;
   }
   [data-truncate-content='visible'] { overflow: hidden; text-overflow: ellipsis; }

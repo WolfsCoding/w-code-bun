@@ -310,7 +310,7 @@ export function ActivityRail({
         </button>
       )}
       {panels.slice(4).map(control)}
-      {tools.usage && (
+      {tools.usage && !tools.usage.hidden && (
         <button title="Provider Usage" aria-haspopup="dialog" onClick={tools.usage.run}>
           <span
             className="wc-usage"

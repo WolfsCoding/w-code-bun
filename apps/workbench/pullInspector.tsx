@@ -23,6 +23,7 @@ import {
 import type { PullProps } from "./pulls";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./pullControls";
 import { call } from "./api";
+import { usePreferences } from "./settings/context";
 
 function Content({ text }: { text: string }) {
   return (
@@ -152,6 +153,7 @@ function Files({ item }: { item: PullDetail }) {
   const [loading, busy] = useState(true);
   const [error, fail] = useState("");
   const [end, done] = useState(false);
+  const { diffFiles } = usePreferences();
   useEffect(() => {
     let current = true;
     busy(true);
@@ -175,7 +177,7 @@ function Files({ item }: { item: PullDetail }) {
   return (
     <div className="pr-files">
       {files.map((file) => (
-        <details open key={file.filename}>
+        <details open={diffFiles === "expanded"} key={file.filename}>
           <summary>
             {file.filename} <Changes item={file} />
           </summary>

@@ -43,7 +43,7 @@ body,
   --shadow: #0007;
   color-scheme: dark;
   font:
-    13px/1.5 Inter,
+    13px/1.5 var(--font-ui, Inter),
     "Segoe UI",
     sans-serif;
   letter-spacing: -0.13px;
@@ -59,7 +59,6 @@ body,
   --menu: var(--surface);
   --input-edge: var(--border);
   --placeholder: var(--muted);
-  --glass-opacity: 100%;
   --composer-edge: var(--edge);
   --thread-active: white;
   --thread-hover: rgb(0 0 0 / 8%);
@@ -152,7 +151,7 @@ body,
   font-weight: 550;
 }
 .workbench :where(small, kbd) {
-  font: 11.5px Inter;
+  font: 11.5px var(--font-ui, Inter);
   color: var(--muted);
 }
 .workbench .muted {
@@ -162,7 +161,7 @@ body,
 }
 .workbench :where(code, pre) {
   font:
-    12.5px/1.6 "Cascadia Mono",
+    calc(var(--code-size, 13px) - 0.5px) / 1.6 var(--font-mono, "Cascadia Mono"),
     Consolas,
     monospace;
 }
@@ -707,19 +706,6 @@ main {
   background: var(--button-hover) !important;
   color: #fff !important;
 }
-.diff {
-  user-select: text;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.plus {
-  color: var(--positive);
-  background: #44995515;
-}
-.minus {
-  color: var(--negative);
-  background: #dd445511;
-}
 footer {
   height: 28px;
   flex: none;
@@ -768,6 +754,10 @@ footer {
     animation: none !important;
   }
 }
-.rail.wc-thread-tools { background:var(--bg); }
-.right.full-chat { max-width:none;flex:1; }
-
+.rail.wc-thread-tools {
+  background: var(--bg);
+}
+.right.full-chat {
+  max-width: none;
+  flex: 1;
+}

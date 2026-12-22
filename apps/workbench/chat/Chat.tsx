@@ -44,13 +44,14 @@ import {
 import { Timeline } from "./Timeline";
 import { display, Logo, ModelPicker, names, Permissions, Queue, Request } from "./Controls";
 import {
-  type Preferences,
   type Suggestion,
   shouldSend,
   checkAttachments,
   readAttachment,
+  shrinkImage,
   useSuggestions,
 } from "./composer";
+import { usePreferences } from "../settings/context";
 import "./chat.css";
 
 type ChatProps = {
@@ -69,7 +70,6 @@ type ChatProps = {
   open: (path: string, line?: number) => void;
   requests: AgentRequest[];
   respond: (id: string, answer: AgentReply) => Promise<void>;
-  preferences?: Preferences;
   onReviewTurn?: (turnId: string) => void;
   /** Whether a workspace file has unsaved editor changes. */
   unsaved?: (path: string) => boolean;
@@ -90,19 +90,8 @@ const forkActions = {
 type Picker = "model" | "attach" | "permissions" | "confirm" | "resume";
 
 export function Chat(props: ChatProps) {
-  const {
-    thread: t,
-    info,
-    patch,
-    send,
-    status,
-    menu,
-    cancel,
-    requests,
-    respond,
-    editorText,
-    preferences,
-  } = props;
+  const { thread: t, info, patch, send, status, menu, cancel, requests, respond, editorText } = props;
+  const preferences = usePreferences();
   const [picker, pick] = useState<Picker>();
   const [reading, load] = useState(false);
   const [error, warn] = useState("");
@@ -233,7 +222,7 @@ export function Chat(props: ChatProps) {
     patch({ draft: [thread.draft, content].filter(Boolean).join("\n\n") });
     input.current?.focus();
   }, []);
-  const suggestions = useSuggestions(token, t.tabs);
+  const suggestions = useSuggestions(token, t.tabs, preferences.skillsInSlashMenu);
   const busy = status[t.id];
   const request = requests[0];
   const pending = !!request;
@@ -247,7 +236,13 @@ export function Chat(props: ChatProps) {
     }
     wasPending.current = pending;
   }, [pending]);
+  const shownStatus = request
+    ? request.questions?.length
+      ? "Waiting for input"
+      : "Needs approval"
+    : busy;
   const draft = t.messages.length === 0 && !t.settled;
+  const showContext = draft || preferences.composerContext;
   const queued = !!busy || !!t.queue?.length;
   const valid = !!t.draft.trim() && info.providers[t.provider] && !reading;
   const attachments = t.attachments ?? [];
@@ -276,10 +271,14 @@ export function Chat(props: ChatProps) {
     warn("");
     close();
   }
-  async function upload(files: File[]) {
-    if (reading || !files.length) return;
+  async function upload(picked: File[]) {
+    if (reading || !picked.length) return;
     load(true);
     try {
+      const files =
+        preferences.resizeImages && picked.length <= 12
+          ? await Promise.all(picked.map(shrinkImage))
+          : picked;
       if (files.length > 12 || files.reduce((sum, f) => sum + f.size, 0) > 6000000)
         throw Error("Choose up to 12 files and 6 MB.");
       add(await Promise.all(files.map(readAttachment)));
@@ -290,7 +289,8 @@ export function Chat(props: ChatProps) {
     }
   }
   async function complete(item: Suggestion) {
-    const kind = token[0];
+    // A skill picked from the / list goes in the way $ would add it.
+    const kind = token[0] === "/" && item.path ? "$" : token[0];
     const before = t.draft.slice(0, cursor.current - token.length);
     const after = t.draft.slice(cursor.current);
     const prefix = before + (kind === "/" ? "" : kind + item.name + (item.directory ? "" : " "));
@@ -362,7 +362,7 @@ export function Chat(props: ChatProps) {
   return (
     <div
       className={"agent-chat" + (draft ? " draft" : "")}
-      style={{ "--chat-size": (preferences?.chatFontSize ?? 13) + "px" } as CSSProperties}
+      style={{ "--chat-size": preferences.chatFontSize + "px" } as CSSProperties}
     >
       <div className="row chat-head">
         <span className="badge">{(info.name[0] + info.name.slice(-1)).toUpperCase()}</span>
@@ -392,15 +392,7 @@ export function Chat(props: ChatProps) {
           Go to parent thread
         </button>
       )}
-      {!draft && (
-        <Timeline
-          thread={t}
-          busy={request ? (request.questions?.length ? "Waiting for input" : "Needs approval") : busy}
-          actions={actions}
-          reuse={reuse}
-          atEnd={preferences?.openAtLastMessage ?? true}
-        />
-      )}
+      {!draft && <Timeline thread={t} busy={shownStatus} actions={actions} reuse={reuse} />}
       {t.settled ? (
         <button className="restore" onClick={() => patch({ settled: false })}>
           <ArchiveRestore />
@@ -477,7 +469,7 @@ export function Chat(props: ChatProps) {
                     onClick={() => complete(item)}
                   >
                     <span className="clip">
-                      {token[0]}
+                      {token[0] === "/" && item.path ? "$" : token[0]}
                       {item.name}
                     </span>
                     <small className="clip">{item.hint}</small>
@@ -547,7 +539,7 @@ export function Chat(props: ChatProps) {
                 if (
                   e.key === "Enter" &&
                   !e.shiftKey &&
-                  shouldSend(preferences?.sendShortcut, t.draft, e.ctrlKey || e.metaKey)
+                  shouldSend(preferences.sendShortcut, t.draft, e.ctrlKey || e.metaKey)
                 ) {
                   e.preventDefault();
                   if (!e.repeat && !picker) submit();
@@ -584,7 +576,21 @@ export function Chat(props: ChatProps) {
               >
                 <Logo id={t.provider} />
                 <span className="clip">{display(t)}</span>
-                {t.effort && <span className="chat-effort">{t.effort}</span>}
+                {t.effort &&
+                  (preferences.effortDisplay === "bars" ? (
+                    <span
+                      className="chat-bars"
+                      role="img"
+                      aria-label={t.effort + " effort"}
+                      data-level={t.effort}
+                    >
+                      <i />
+                      <i />
+                      <i />
+                    </span>
+                  ) : (
+                    <span className="chat-effort">{t.effort}</span>
+                  ))}
               </button>
               {!busy && (
                 <button
@@ -683,13 +689,13 @@ export function Chat(props: ChatProps) {
             )}
           </div>
           <div className="row chat-context" hidden={pending}>
-            {draft && (
+            {showContext && (
               <span className="row chat-local">
                 <Folder />
                 Current checkout
               </span>
             )}
-            {draft && props.branch && (
+            {showContext && props.branch && (
               <span className="row clip">
                 <GitBranch />
                 {props.branch}

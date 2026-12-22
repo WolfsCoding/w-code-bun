@@ -8,7 +8,9 @@ import {
 } from "../../../packages/issues/types";
 import type { State } from "../../../packages/protocol";
 import { call } from "../api";
+import { usePreferences } from "../settings/context";
 import { age } from "../state";
+import { dateTime } from "../time";
 import { Actor, Failure, Glyph, Label, useRead } from "./common";
 import { IssueControls } from "./IssueFilters";
 import { IssueDetailPanel } from "./IssueDetailPanel";
@@ -28,6 +30,7 @@ function append(page: IssuePage, more: IssuePage) {
   return { ...more, rows: [...page.rows, ...more.rows.filter((r) => !seen.has(r.number))] };
 }
 export function IssuesPage({ state, change, select, issue, selectIssue, close }: Props) {
+  const { timeFormat } = usePreferences();
   const prefs = state.issuePreferences ?? { filters: defaultFilters, views: [] };
   const save = (patch: Partial<IssuePreferences>) =>
     change({ issuePreferences: { ...prefs, ...patch } });
@@ -167,7 +170,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
                             ))}
                             {row.labels.length > 3 && "+" + (row.labels.length - 3)}
                           </span>
-                          <time title={new Date(row.updatedAt).toLocaleString()}>
+                          <time title={dateTime(row.updatedAt, timeFormat)}>
                             {age(Date.parse(row.updatedAt))}
                           </time>
                         </span>

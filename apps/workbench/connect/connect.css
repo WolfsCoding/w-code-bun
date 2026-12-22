@@ -6,7 +6,7 @@
   --divider: color-mix(in srgb, var(--fg) 9%, transparent);
   color: var(--fg);
   font:
-    14px/20px Inter,
+    14px/20px var(--font-ui, Inter),
     "Segoe UI",
     sans-serif;
   letter-spacing: normal;

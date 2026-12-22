@@ -4,6 +4,8 @@ import { ChevronDown, ChevronUp, History, RotateCcw, X } from "lucide-react";
 import type { TurnSummary, TurnChange, TurnEvent } from "../../packages/protocol";
 import { Modal, ConfirmDialog, type Confirmation } from "./dialogs";
 import { call } from "./api";
+import { usePreferences } from "./settings/context";
+import { clock, dateTime } from "./time";
 import "./review.css";
 
 function Comparison({
@@ -220,6 +222,7 @@ export function TurnReview({
   dirty: (path: string) => boolean;
   refreshed: (removed: string[]) => void;
 }) {
+  const { timeFormat } = usePreferences();
   const [turns, list] = useState<TurnSummary[]>();
   const [id, select] = useState(selected);
   const [files, changes] = useState<TurnChange[]>();
@@ -430,7 +433,7 @@ export function TurnReview({
           >
             {turns.map((t) => (
               <option key={t.id} value={t.id}>
-                {new Date(t.started).toLocaleString()} · {t.userText.slice(0, 80) || t.provider}
+                {dateTime(t.started, timeFormat)} · {t.userText.slice(0, 80) || t.provider}
                 {t.status === "rolled_back" ? " · rewound" : ""}
               </option>
             ))}
@@ -533,7 +536,7 @@ export function TurnReview({
             </summary>
             {events.map((row) => (
               <div key={row.sequence}>
-                <time>{new Date(row.time).toLocaleTimeString()}</time> {eventLabel(row)}
+                <time>{clock(row.time, timeFormat, { timeStyle: "medium" })}</time> {eventLabel(row)}
               </div>
             ))}
           </details>

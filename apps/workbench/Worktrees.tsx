@@ -11,6 +11,7 @@ import {
   Search,
   X,
 } from "lucide-react";
+import type { Preferences } from "../../packages/preferences";
 import type { Worktree, WorktreeCatalog, WorktreeRequest } from "../../packages/protocol";
 import { call } from "./api";
 import "./worktrees.css";
@@ -18,12 +19,15 @@ import "./worktrees.css";
 export function Worktrees({
   desktop,
   thread,
+  preferences: { branchPrefix, worktreeFromRemote },
   close,
 }: {
   desktop: boolean;
   thread: string;
+  preferences: Pick<Preferences, "branchPrefix" | "worktreeFromRemote">;
   close: () => void;
 }) {
+  const prefix = branchPrefix && branchPrefix.replace(/\/+$/, "") + "/";
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [catalog, setCatalog] = useState<WorktreeCatalog>();
@@ -32,7 +36,7 @@ export function Worktrees({
   const [query, search] = useState("");
   const [index, highlight] = useState(0);
   const [creating, create] = useState(false);
-  const [branch, setBranch] = useState("");
+  const [branch, setBranch] = useState(prefix);
   const [base, setBase] = useState("");
   const [copyContext, setCopyContext] = useState(false);
   const selectedBase = catalog?.bases.find((item) => item.ref === base);
@@ -175,7 +179,11 @@ export function Worktrees({
                     </option>
                   ))}
                 </select>
-                <code>{selectedBase?.commit.slice(0, 8)}</code>
+                {worktreeFromRemote ? (
+                  <small>Latest from remote</small>
+                ) : (
+                  <code>{selectedBase?.commit.slice(0, 8)}</code>
+                )}
               </div>
             </label>
             <label>
@@ -223,7 +231,7 @@ export function Worktrees({
               <button
                 type="submit"
                 className="wt-primary"
-                disabled={!!busy || !branch.trim() || !selectedBase}
+                disabled={!!busy || !branch.trim() || branch === prefix || !selectedBase}
               >
                 Create and Open
               </button>

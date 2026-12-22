@@ -5,6 +5,8 @@ import "@xterm/xterm/css/xterm.css";
 import type { Theme } from "../../../packages/protocol";
 import type { TerminalProfile } from "../../../packages/protocol/terminal";
 import { connectTerminal } from "../api";
+import { terminalFont } from "../settings/look";
+import { usePreferences } from "../settings/context";
 
 export type Tab = {
   id: string;
@@ -65,14 +67,16 @@ export function Session({
   selected: boolean;
   activate: () => void;
 }) {
+  const { fontFamily, fontSize } = terminalFont(usePreferences());
   const view = useRef<HTMLDivElement>(null);
+  const refit = useRef(() => {});
   const [exit, setExit] = useState("");
   const [generation, restart] = useState(0);
   useLayoutEffect(() => {
     const element = view.current!;
     const term = new Terminal({
-      fontFamily: '"Cascadia Mono", Consolas, monospace',
-      fontSize: 14,
+      fontFamily,
+      fontSize,
       lineHeight: 1.15,
       scrollback: 5000,
       theme: themes[theme],
@@ -92,6 +96,7 @@ export function Session({
       if (element.clientWidth && element.clientHeight) fit.fit();
     };
     resize();
+    refit.current = resize;
     const observer = new ResizeObserver(resize);
     observer.observe(element);
     const connection = connectTerminal(tab.profile, () => ({ cols: term.cols, rows: term.rows }));
@@ -122,6 +127,13 @@ export function Session({
   useLayoutEffect(() => {
     if (tab.terminal.current) tab.terminal.current.options.theme = themes[theme];
   }, [theme]);
+  useLayoutEffect(() => {
+    const term = tab.terminal.current;
+    if (!term || (term.options.fontFamily === fontFamily && term.options.fontSize === fontSize)) return;
+    term.options.fontFamily = fontFamily;
+    term.options.fontSize = fontSize;
+    refit.current();
+  }, [fontFamily, fontSize]);
   return (
     <div className="term-session" hidden={!selected} onFocus={activate}>
       <div className="term-screen" ref={view} />

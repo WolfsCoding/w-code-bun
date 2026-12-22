@@ -11,7 +11,9 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
+import { usePreferences } from "./settings/context";
 import { age } from "./state";
+import { dateTime } from "./time";
 import type { PullLink, PullRow, Stats } from "../../packages/pulls/model";
 
 export function Menu({
@@ -149,8 +151,9 @@ export function Person({ name }: { name: string }) {
   );
 }
 export function Time({ date }: { date: string }) {
+  const { timeFormat } = usePreferences();
   return (
-    <time dateTime={date} title={new Date(date).toLocaleString()}>
+    <time dateTime={date} title={dateTime(date, timeFormat)}>
       {age(Date.parse(date))}
     </time>
   );

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Pencil, Search, X } from "lucide-react";
 import { binding, commands, resolvePreferences, type Command } from "../../../packages/preferences";
 import { Group, Row, type ControlProps } from "./Controls";
+import { bindingGroups } from "./catalog";
 import { chord } from "./preferences";
 
 const ids = Object.keys(commands) as Command[];
@@ -30,6 +31,69 @@ export function Keybindings({ controller, scope }: ControlProps) {
   const matches = ids.filter((id) =>
     (commands[id][0] + " " + binding(prefs, id)).toLowerCase().includes(query.trim().toLowerCase()),
   );
+  function row(id: Command) {
+    const title = commands[id][0];
+    const shortcut = binding(prefs, id);
+    return (
+      <Row
+        key={id}
+        id={id}
+        title={title}
+        reset={Object.hasOwn(stored[scope].bindings ?? {}, id) ? () => save(id) : undefined}
+      >
+        {recording === id ? (
+          <input
+            autoFocus
+            readOnly
+            data-recording=""
+            aria-label={"Keybinding for " + title}
+            placeholder="Press shortcut"
+            onBlur={() => {
+              record(null);
+              warn("");
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Tab") return;
+              e.preventDefault();
+              e.stopPropagation();
+              if (e.key === "Escape") {
+                record(null);
+                warn("");
+                return;
+              }
+              const value = chord(e);
+              if (!value || e.repeat || e.nativeEvent.isComposing) return;
+              // The integrated workbench only dispatches Ctrl or Command combinations.
+              if (!e.ctrlKey && !e.metaKey) {
+                warn("Include Ctrl or Command in the shortcut.");
+                return;
+              }
+              save(id, value);
+            }}
+          />
+        ) : (
+          <button
+            aria-label={"Edit shortcut for " + title}
+            onClick={() => {
+              record(id);
+              warn("");
+            }}
+          >
+            {shortcut ? <kbd>{shortcut.split("+").join(" + ")}</kbd> : "Unassigned"}
+            <Pencil />
+          </button>
+        )}
+        {shortcut && recording !== id && (
+          <button aria-label={"Remove shortcut for " + title} onClick={() => save(id, "")}>
+            <X />
+          </button>
+        )}
+      </Row>
+    );
+  }
+  const groups = Object.entries(bindingGroups)
+    .map(([title, list]) => ({ title, list: list.filter((id) => matches.includes(id)) }))
+    .filter(({ list }) => list.length);
   return (
     <>
       <div className="pref-search pref-filter">
@@ -42,83 +106,28 @@ export function Keybindings({ controller, scope }: ControlProps) {
         />
       </div>
       {warning && <p role="alert">{warning}</p>}
-      {matches.length ? (
-        <Group
-          title="Workbench"
-          action={
-            Object.keys(stored[scope].bindings ?? {}).length > 0 && (
-              <button
-                onClick={() => {
-                  write(scope, { bindings: null });
-                  warn("");
-                }}
-              >
-                Reset keybindings
-              </button>
-            )
-          }
-        >
-          {matches.map((id) => {
-            const title = commands[id][0];
-            const shortcut = binding(prefs, id);
-            return (
-              <Row
-                key={id}
-                id={id}
-                title={title}
-                reset={Object.hasOwn(stored[scope].bindings ?? {}, id) ? () => save(id) : undefined}
-              >
-                {recording === id ? (
-                  <input
-                    autoFocus
-                    readOnly
-                    data-recording=""
-                    aria-label={"Keybinding for " + title}
-                    placeholder="Press shortcut"
-                    onBlur={() => {
-                      record(null);
-                      warn("");
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Tab") return;
-                      e.preventDefault();
-                      e.stopPropagation();
-                      if (e.key === "Escape") {
-                        record(null);
-                        warn("");
-                        return;
-                      }
-                      const value = chord(e);
-                      if (!value || e.repeat || e.nativeEvent.isComposing) return;
-                      // The integrated workbench only dispatches Ctrl or Command combinations.
-                      if (!e.ctrlKey && !e.metaKey) {
-                        warn("Include Ctrl or Command in the shortcut.");
-                        return;
-                      }
-                      save(id, value);
-                    }}
-                  />
-                ) : (
-                  <button
-                    aria-label={"Edit shortcut for " + title}
-                    onClick={() => {
-                      record(id);
-                      warn("");
-                    }}
-                  >
-                    {shortcut ? <kbd>{shortcut.split("+").join(" + ")}</kbd> : "Unassigned"}
-                    <Pencil />
-                  </button>
-                )}
-                {shortcut && recording !== id && (
-                  <button aria-label={"Remove shortcut for " + title} onClick={() => save(id, "")}>
-                    <X />
-                  </button>
-                )}
-              </Row>
-            );
-          })}
-        </Group>
+      {groups.length ? (
+        groups.map(({ title, list }, i) => (
+          <Group
+            key={title}
+            title={title}
+            action={
+              i === 0 &&
+              Object.keys(stored[scope].bindings ?? {}).length > 0 && (
+                <button
+                  onClick={() => {
+                    write(scope, { bindings: null });
+                    warn("");
+                  }}
+                >
+                  Reset keybindings
+                </button>
+              )
+            }
+          >
+            {list.map(row)}
+          </Group>
+        ))
       ) : (
         <p>No keybindings match your search.</p>
       )}

@@ -1,0 +1,75 @@
+import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import type { Preferences } from "../../../packages/preferences";
+import type { State } from "../../../packages/protocol";
+import { linkOf, samePull } from "../../../packages/pulls/model";
+import { call } from "../api";
+import { finishedPulls, settleInactive, type Status } from "./autoSettle";
+import { placement } from "./model";
+
+export function useAutoSettle(
+  state: State,
+  set: Dispatch<SetStateAction<State>>,
+  status: Status,
+  preferences: Preferences,
+) {
+  const {
+    autoSettleMerged: merged,
+    autoSettleInactive: inactive,
+    autoSettleDays: days,
+    autoSettleKeepPulls: keepPulls,
+  } = preferences;
+  const latest = useRef({ threads: state.threads, status });
+  latest.current = { threads: state.threads, status };
+  const open = useRef(new Set<string>());
+  useEffect(() => {
+    const done = finishedPulls(state.threads, status, open.current);
+    if (!merged || !done.length) return;
+    set((s) => ({
+      ...s,
+      threads: s.threads.map((t) =>
+        done.includes(t.id) ? { ...t, ...placement("Settled", Date.now()) } : t,
+      ),
+    }));
+  }, [state.threads, status]);
+  useEffect(() => {
+    if (!inactive) return;
+    const settle = () =>
+      set((s) => settleInactive(s, latest.current.status, { days, keepPulls }, Date.now()));
+    settle();
+    const timer = setInterval(settle, 60_000);
+    return () => clearInterval(timer);
+  }, [inactive, days, keepPulls]);
+  const follows = merged || (inactive && keepPulls);
+  useEffect(() => {
+    if (!follows) return;
+    let active = true;
+    async function check() {
+      const links = latest.current.threads
+        .filter((t) => !t.settled)
+        .flatMap((t) => t.pullRequests ?? [])
+        .filter((link) => link.state === "open");
+      const distinct = links.filter((link, i) => links.findIndex((l) => samePull(l, link)) === i);
+      for (const { repository, number, state } of distinct) {
+        // Offline or signed out. The next round asks again.
+        const found = await call("pull", { repository, number }).catch(() => undefined);
+        if (!active) return;
+        if (!found || found.state === state) continue;
+        const link = linkOf(found);
+        set((s) => ({
+          ...s,
+          threads: s.threads.map((t) =>
+            t.pullRequests?.some((l) => samePull(l, link))
+              ? { ...t, pullRequests: t.pullRequests.map((l) => (samePull(l, link) ? link : l)) }
+              : t,
+          ),
+        }));
+      }
+    }
+    void check();
+    const timer = setInterval(check, 300_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [follows]);
+}

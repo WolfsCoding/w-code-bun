@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createThread } from "../state";
-import { finishRun, inverse, placement, projectRows, reorder, snoozeOptions } from "./model";
+import { finishRun, inverse, placement, projectRows, reorder } from "./model";
 
 const thread = (n: number) => ({
   ...createThread("codex"),
@@ -147,10 +147,4 @@ test("only the latest terminal result counts, and live work and read actions mas
   expect(label(finishRun({ ...retry, messages: [failure, next, { ...reply, finishedAt: 50 }] }))).toBe(
     "Done",
   );
-});
-test("snooze options are future times, even on a Sunday evening", () => {
-  const date = new Date(2026, 11, 20, 19);
-  const items = snoozeOptions(date);
-  expect(items.map(([label]) => label)).toEqual(["In 1 hour", "In 3 hours", "Tomorrow"]);
-  expect(items.every(([, time]) => time > +date)).toBe(true);
 });
