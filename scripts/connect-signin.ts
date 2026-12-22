@@ -83,13 +83,16 @@ async function openSettings(page: Page) {
   await settings(page).waitFor();
 }
 /** The button opens Clerk's own form, on the account origin and never in the workbench document. */
-async function signInForm(page: Page, name: string) {
+async function signInForm(page: Page, name: string, social: boolean) {
   await signInButton(page).click();
   const dialog = page.getByRole("dialog", { name: "Sign in to W Connect" });
   const frame = dialog.frameLocator("iframe");
   await frame.locator(".cl-signIn-root").waitFor({ timeout: 45000 });
   await frame.getByLabel("Email address").waitFor();
   await frame.getByRole("button", { name: "Continue", exact: true }).waitFor();
+  // Providers that return through a w-code: link are offered only where it can be received.
+  assert.equal(await frame.locator(".cl-socialButtonsIconButton__github").isVisible(), social);
+  assert.equal(await frame.getByText(/Use your email address\.$/).isVisible(), !social);
   assert.equal(await page.evaluate(() => "Clerk" in window), false);
   const src = new URL((await dialog.locator("iframe").getAttribute("src"))!);
   assert.notEqual(src.origin, new URL(page.url()).origin);
@@ -162,7 +165,10 @@ try {
     try {
       await launch(async (page) => {
         await signInButton(page).waitFor();
-        await signInForm(page, "native-signin-form");
+        // The real app claims w-code: links only if no other app on this computer owns them.
+        const free = !!browserCallback("")?.available();
+        console.log(free ? "w-code: links are free here." : "w-code: links are taken here: email only.");
+        await signInForm(page, "native-signin-form", free);
       });
       // A made-up session in the real credential store, then two fresh processes.
       await store.set(saved);
@@ -197,7 +203,8 @@ try {
         },
       };
     };
-    const callback = browserCallback(join(assets, "account", "callback.js"));
+    // As on a computer where w-code: links are free. Nothing is registered and no browser opens.
+    const callback = { available: () => true, listen: () => undefined, open() {} };
     const account = (secrets = memorySecrets()) =>
       createAccount({ secrets, assets, callback, request: fake });
     const connectPage = async (page: Page, name: string) => {
@@ -214,7 +221,7 @@ try {
     await openSettings(real.page);
     await signInButton(real.page).waitFor();
     await shot(real.page, "settings-sign-in");
-    await signInForm(real.page, "sign-in-form");
+    await signInForm(real.page, "sign-in-form", true);
     await real.page.keyboard.press("Escape");
     await connectPage(real.page, "Account");
     await real.page.getByText("Signed out", { exact: true }).waitFor();
@@ -224,6 +231,10 @@ try {
       .waitFor();
     await shot(real.page, "panel-signed-out");
     await real.close();
+    const emailOnly = await open(createAccount({ secrets: memorySecrets(), assets }));
+    await openSettings(emailOnly.page);
+    await signInForm(emailOnly.page, "sign-in-form-email-only", false);
+    await emailOnly.close();
 
     // A made-up session, then the same store in a second host: nothing to sign in again.
     const secrets = memorySecrets(saved);

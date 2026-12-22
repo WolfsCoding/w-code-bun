@@ -119,7 +119,7 @@ test("the account page is isolated and its API needs the capability", async () =
   expect(await (await page("config")).json()).toEqual({
     issuer,
     publishableKey: publishableKey(production),
-    browser: false,
+    browser: "none",
   });
   expect((await page("config", null, { authorization: "Bearer wrong" })).status).toBe(403);
   expect((await page("config", null, { origin: "http://127.0.0.1:1" })).status).toBe(403);
@@ -211,9 +211,11 @@ test("a sign-out in the account page clears the host session too", async () => {
 test("a browser sign-in returns only through the outstanding attempt", async () => {
   const opened: string[] = [];
   const browser = Promise.withResolvers<void>();
+  let free = false;
   let listening = 0;
   const { origin, page } = account({
     callback: {
+      available: () => free,
       listen(port) {
         expect("http://127.0.0.1:" + port).toBe(origin);
         listening++;
@@ -225,7 +227,9 @@ test("a browser sign-in returns only through the outstanding attempt", async () 
       },
     },
   });
-  expect((await (await page("config")).json()).browser).toBe(true);
+  expect((await (await page("config")).json()).browser).toBe("taken");
+  free = true;
+  expect((await (await page("config")).json()).browser).toBe("ready");
   const provider =
     "https://github.com/login/oauth/authorize?client_id=abc&state=xyz&redirect_uri=" +
     encodeURIComponent(issuer + "/v1/oauth_callback");
@@ -253,8 +257,15 @@ test("a browser sign-in returns only through the outstanding attempt", async () 
   expect((await back(callbackUrl + "?__clerk_oauth_attempt=" + crypto.randomUUID())).status).toBe(403);
   expect((await back(returned, { origin: "https://evil.example" })).status).toBe(403);
   expect((await back(returned + "#fragment")).status).toBe(403);
-  expect((await back(returned)).status).toBe(204);
+  // Windows starts this forwarder for the link. It posts to the port it was registered with.
+  const forwarder = Bun.spawn([
+    process.execPath,
+    resolve(assets, "account/callback.js"),
+    new URL(origin).port,
+    returned,
+  ]);
   expect(await (await waiting).json()).toEqual({ callbackUrl: returned });
+  expect(await forwarder.exited).toBe(0);
   expect(listening).toBe(0);
   expect((await back(returned)).status).toBe(403);
 });

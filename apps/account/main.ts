@@ -11,6 +11,7 @@ const query = new URLSearchParams(location.search);
 const profilePage = query.get("mode") === "profile";
 const root = document.getElementById("account") as HTMLDivElement;
 const notice = document.getElementById("notice")!;
+const hint = document.getElementById("hint")!;
 const browserFetch = window.fetch.bind(window);
 
 for (const [name, value] of Object.entries(
@@ -49,8 +50,18 @@ const failures: Record<string, string> = {
     "W Connect couldn’t receive browser links. Another app may be handling w-code: links. Use your email address instead.",
 };
 
+// GitHub, Google and Discord return through a w-code: link, which only some hosts can receive.
+const emailOnly = {
+  ready: "",
+  taken:
+    "Sign-in with GitHub, Google or Discord is unavailable because another app handles w-code: links on this computer. Use your email address.",
+  none: "Sign-in with GitHub, Google or Discord isn’t available on this system. Use your email address.",
+};
+
 async function start() {
-  const config = await ask<{ issuer: string; publishableKey: string; browser: boolean }>("config");
+  const config = await ask<{ issuer: string; publishableKey: string; browser: keyof typeof emailOnly }>(
+    "config",
+  );
   const clerk = new Clerk(config.publishableKey);
   if (config.issuer !== "https://" + clerk.frontendApi) throw Error("Clerk issuer mismatch");
 
@@ -125,9 +136,10 @@ async function start() {
         colorInputForeground: "var(--fg)",
         colorRing: "var(--button)",
       },
-      elements: config.browser
-        ? {}
-        : { socialButtonsRoot: { display: "none" }, dividerRow: { display: "none" } },
+      elements:
+        config.browser === "ready"
+          ? {}
+          : { socialButtonsRoot: { display: "none" }, dividerRow: { display: "none" } },
     },
   });
 
@@ -148,6 +160,8 @@ async function start() {
     const view = !profile ? "signIn" : profilePage ? "profile" : "done";
     if (view !== shown) {
       shown = view;
+      hint.textContent = emailOnly[config.browser];
+      hint.hidden = view !== "signIn" || !hint.textContent;
       const node = document.createElement("div");
       root.replaceChildren(node);
       if (view === "signIn") clerk.mountSignIn(node, { routing: "hash", withSignUp: true });

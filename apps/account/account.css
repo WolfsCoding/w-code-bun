@@ -38,6 +38,13 @@ body {
   padding-bottom: 0;
   color: var(--negative);
 }
+#hint {
+  margin: 0;
+  padding: 12px 32px 16px;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
 button.retry {
   display: block;
   margin-top: 12px;

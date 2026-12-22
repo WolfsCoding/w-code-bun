@@ -22,6 +22,8 @@ type Saved = { issuer: string; client: string; profile: Session };
 /** The address Clerk's production instance returns a browser sign-in to. */
 export const callbackUrl = "w-code://w-code.wc-threads/clerk-callback";
 export type BrowserCallback = {
+  /** False while another app owns the address above. */
+  available: () => boolean;
   /** Routes the address above to POST /callback on this port. Returns its release, if it could. */
   listen: (port: number) => (() => void) | undefined;
   open: (url: string) => void | Promise<void>;
@@ -164,7 +166,7 @@ export function createAccount(options: AccountOptions) {
       return {
         issuer: deployment.issuer,
         publishableKey: publishableKey(deployment),
-        browser: !!callback,
+        browser: !callback ? "none" : callback.available() ? "ready" : "taken",
       };
     },
     async request(value) {
