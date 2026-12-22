@@ -26,18 +26,20 @@ export function orderedWork(message: Message, inlineAnswer: boolean): WorkItem[]
 // wc-threads keeps failures first seen after the answer outside the work fold.
 // The final answer itself renders after all sections. An earlier tool's result
 // keeps its original index, even if the failure event came after the answer.
+// A message the user sent into the turn stays in the conversation as well.
 export function completedSections(items: WorkItem[], answerStepIndex?: number) {
   const sections: { items: WorkItem[]; fold: boolean }[] = [];
   let start = 0;
-  if (answerStepIndex !== undefined && Number.isInteger(answerStepIndex) && answerStepIndex >= 0) {
-    let toolIndex = 0;
-    for (const [i, item] of items.entries()) {
-      if ("stepIndex" in item) continue;
-      if (toolIndex++ < answerStepIndex || item.status !== "failed") continue;
-      if (i > start) sections.push({ items: items.slice(start, i), fold: true });
-      sections.push({ items: [item], fold: false });
-      start = i + 1;
-    }
+  const answered =
+    answerStepIndex !== undefined && Number.isInteger(answerStepIndex) && answerStepIndex >= 0
+      ? answerStepIndex
+      : Infinity;
+  let toolIndex = 0;
+  for (const [i, item] of items.entries()) {
+    if ("stepIndex" in item ? !item.steer : toolIndex++ < answered || item.status !== "failed") continue;
+    if (i > start) sections.push({ items: items.slice(start, i), fold: true });
+    sections.push({ items: [item], fold: false });
+    start = i + 1;
   }
   if (start < items.length) sections.push({ items: start ? items.slice(start) : items, fold: true });
   return sections;

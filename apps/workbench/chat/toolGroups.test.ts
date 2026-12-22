@@ -147,3 +147,21 @@ test("summaries retain first-use order, distinct paths, and specific actions ove
     summarizeTools([read, { ...read, name: "Glob" }, { ...read, name: "Search" }, command]).text,
   ).toBe("Searched code 1 time, searched the web 1 time, and performed 2 other actions");
 });
+
+test("a message sent into the turn stays outside the work fold, where it was sent", () => {
+  const steer = { stepIndex: 1, text: "Use tabs", steer: true } as const;
+  const message = {
+    role: "assistant" as const,
+    text: "Done",
+    steps: [read, command],
+    workMessages: [{ stepIndex: 1, text: "Reading" }, steer],
+    answerStepIndex: 2,
+  };
+  expect(completedSections(orderedWork(message, false), 2)).toEqual([
+    { fold: true, items: [read, message.workMessages[0]] },
+    { fold: false, items: [steer] },
+    { fold: true, items: [command] },
+  ]);
+  expect(completedSections([steer])).toEqual([{ fold: false, items: [steer] }]);
+  expect(groupSteps([read, steer, command], false)).toEqual([[read], steer, [command]]);
+});

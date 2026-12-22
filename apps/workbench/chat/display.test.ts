@@ -63,3 +63,22 @@ test("opening a finished thread says nothing", () => {
   const thread = { busy: "", messages: [reply] };
   expect(announce(thread, thread, "everything")).toEqual([]);
 });
+
+test("a message sent into the turn shows at once under every setting and is never read out as the agent's", () => {
+  const steer = { stepIndex: 2, text: "Use tabs\n\nNot spaces", steer: true } as const;
+  const steered: Message = { ...reply, text: "", workMessages: [...reply.workMessages!, steer] };
+  const live = { streaming: "live", toolCalls: "showAll" } as const;
+  expect(streamedMessage(steered, "Working…", { ...live, streaming: "turn" }).workMessages).toEqual([
+    steer,
+  ]);
+  expect(streamedMessage(steered, "Working…", { ...live, streaming: "paragraph" }).workMessages).toEqual(
+    steered.workMessages,
+  );
+  const items = [reply.steps![0], steer];
+  for (const toolCalls of ["hideSuccessful", "hideAll", "zen"] as const)
+    expect(shownWork(items, toolCalls)).toEqual([steer]);
+  const user: Message = { role: "user", text: "Go", turnId: "t" };
+  const before = { busy: "Working…", messages: [user, reply] };
+  const after = { busy: "Working…", messages: [user, { ...steered, text: "More" }] };
+  expect(announce(before, after, "messages")).toEqual([]);
+});
