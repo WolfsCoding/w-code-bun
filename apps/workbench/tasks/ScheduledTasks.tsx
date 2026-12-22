@@ -31,7 +31,7 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
   useEffect(() => {
     let live = true;
     call("tasks").then(
-      (next) => live && setList(next),
+      (next) => live && show(next),
       (error) => live && setFailure(error.message),
     );
     return () => {
@@ -42,12 +42,15 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
     const timer = setInterval(() => setNow(Date.now()), 30000);
     return () => clearInterval(timer);
   }, []);
+  function show(next: TaskList) {
+    setList(next);
+    setNow(Date.now());
+  }
   /** Shows what the host answers, or why it refused. */
   async function apply(request: Promise<TaskList>) {
     setFailure("");
     try {
-      setList(await request);
-      setNow(Date.now());
+      show(await request);
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error));
     }
@@ -175,9 +178,7 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
           zone={zone}
           format={format}
           save={async (task) =>
-            setList(
-              await (editing.task ? call("saveTask", task, editing.task.id) : call("saveTask", task)),
-            )
+            show(await (editing.task ? call("saveTask", task, editing.task.id) : call("saveTask", task)))
           }
           close={() => edit(undefined)}
         />
