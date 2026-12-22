@@ -522,3 +522,48 @@ test("with a folder dialog Add Project ignores a typed path, and without one it 
     name: "alpha",
   });
 });
+
+// Another process on the same database, as a second start of the app would be.
+function elsewhere(root: string) {
+  const options = JSON.stringify({ database, assets, root });
+  return Bun.spawn(
+    [
+      process.execPath,
+      "-e",
+      `import { startHost } from ${JSON.stringify(resolve(import.meta.dir, "index.ts"))};
+      try {
+        startHost(${options});
+        console.log("started");
+      } catch (error) {
+        console.log(error.message);
+        process.exit(1);
+      }`,
+    ],
+    { stdout: "pipe", stderr: "inherit" },
+  );
+}
+const said = async (app: ReturnType<typeof elsewhere>) =>
+  new TextDecoder().decode((await app.stdout.getReader().read()).value);
+
+test("a second app on the same profile refuses to start and leaves the first one's work alone", async () => {
+  const [a, b] = [await folder("alpha"), await folder("beta")];
+  const host = start({ root: a, run: waiting });
+  const { projects } = await call<Info>(host, "init");
+  const turn = await begin(host, job(a, "ta", "wait"));
+  const second = elsewhere(b);
+  expect(await said(second)).toContain("already running with this profile");
+  expect(await second.exited).toBe(1);
+  expect(await call(host, "projects")).toEqual(projects);
+  expect(await call<TurnSummary[]>(host, "turns", [a, "ta"])).toMatchObject([{ status: "running" }]);
+  expect(await call(host, "cancel", ["ta"])).toBeTrue();
+  expect(await turn.rest()).toContain("Stopped");
+}, 20000);
+
+test("a profile is free again when the app that held it was killed", async () => {
+  const a = await folder("alpha");
+  const crashed = elsewhere(a);
+  expect(await said(crashed)).toContain("started");
+  crashed.kill("SIGKILL");
+  await crashed.exited;
+  expect((await call<Info>(start(), "init")).projects).toMatchObject([{ root: a }]);
+}, 20000);

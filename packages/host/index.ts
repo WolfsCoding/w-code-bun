@@ -63,9 +63,39 @@ export function assetPath(dir: string, path: string) {
   return resolved;
 }
 
+export class ProfileInUse extends Error {
+  constructor() {
+    super("W Code Bun is already running with this profile. Use the window that is open.");
+  }
+}
+// Every host loads and saves the rows of all projects, so one process works on a database at
+// a time. The operating system drops the lock when that process ends, however it ends.
+const locks = new Map<string, { file: Database; hosts: number }>();
+function lockDatabase(database: string) {
+  let lock = locks.get(database);
+  if (!lock) {
+    const file = new Database(database + ".lock", { create: true });
+    try {
+      file.run("BEGIN EXCLUSIVE");
+    } catch {
+      file.close();
+      throw new ProfileInUse();
+    }
+    locks.set(database, (lock = { file, hosts: 0 }));
+  }
+  const held = lock;
+  held.hosts++;
+  return () => {
+    if (--held.hosts) return;
+    locks.delete(database);
+    held.file.close();
+  };
+}
+
 export function startHost(options: HostOptions) {
   const assets = realpathSync(options.assets);
   assetPath(assets, "index.html");
+  const unlock = lockDatabase(options.database);
   const db = new Database(options.database, { create: true });
   const store = projectStore(db, options.frontend);
   const preferences = preferenceStore(db, store.scope, options.frontend);
@@ -716,6 +746,7 @@ export function startHost(options: HostOptions) {
         for (const finish of writers) finish(interruption);
       }
       db.close();
+      unlock();
       // Let connected clients receive their terminal event before closing sockets.
       stopping = server.stop();
       syncAwake();

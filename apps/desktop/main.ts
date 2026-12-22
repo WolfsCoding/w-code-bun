@@ -3,7 +3,7 @@ import { openFileDialog, showMessageBox, showItemInFolder } from "electrobun/mai
 import { join, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
-import { startHost, assetPath } from "../../packages/host";
+import { startHost, assetPath, ProfileInUse } from "../../packages/host";
 import { watchFrontend } from "./frontendReload";
 import { WindowDirectory } from "../../packages/connect";
 import { desktopAccount } from "../../packages/connect/desktop";
@@ -116,4 +116,12 @@ function openWindow(folder?: string, assets = bundled) {
   });
 }
 // A folder given at start joins the project list. Without one the saved projects open.
-openWindow(process.env.WCB_FOLDER ? resolve(process.env.WCB_FOLDER) : undefined);
+try {
+  openWindow(process.env.WCB_FOLDER ? resolve(process.env.WCB_FOLDER) : undefined);
+} catch (error) {
+  if (!(error instanceof ProfileInUse)) throw error;
+  console.error(error.message);
+  if (process.env.WCB_VERIFY !== "1")
+    await showMessageBox({ type: "info", title: "W Code Bun", message: error.message });
+  process.exit(1);
+}
