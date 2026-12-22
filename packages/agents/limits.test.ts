@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { claudeWindows, codexWindows, readLimitsWith } from "./limits";
+import {
+  cachedLimits,
+  claudeWindows,
+  codexWindows,
+  readLimitsWith,
+  type ProviderLimits,
+} from "./limits";
 
 const snapshot = {
   limitId: "codex",
@@ -62,4 +68,34 @@ test("Claude is asked for its limits in restricted mode, without MCP servers or 
   expect(read).toMatchObject([
     { provider: "claude", windows: [{ label: "5-hour", usedPercent: 41, minutes: 300 }] },
   ]);
+});
+
+test("limits are read once for callers in a row, and again when stale or asked fresh", async () => {
+  let time = 1000;
+  let reads = 0;
+  const answer = Promise.withResolvers<ProviderLimits[]>();
+  const limits = cachedLimits(
+    () => {
+      reads++;
+      return reads === 1 ? answer.promise : Promise.resolve([]);
+    },
+    60000,
+    () => time,
+  );
+  const first = limits();
+  // A fresh read asked for while one runs waits for that one.
+  const second = limits(true);
+  expect(reads).toBe(1);
+  const list: ProviderLimits[] = [{ provider: "claude", checkedAt: time, error: "Not signed in." }];
+  answer.resolve(list);
+  expect(await first).toBe(list);
+  expect(await second).toBe(list);
+  time += 59999;
+  expect(await limits()).toBe(list);
+  expect(reads).toBe(1);
+  expect(await limits(true)).toEqual([]);
+  expect(reads).toBe(2);
+  time += 60000;
+  await limits();
+  expect(reads).toBe(3);
 });

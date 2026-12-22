@@ -60,6 +60,8 @@ import {
 import { ActivityRail, Titlebar } from "./navigation";
 import { navigationMenus, useThreadHistory, type NavigationTools } from "./navigation/commands";
 import { UsagePage } from "./usage/UsagePage";
+import { useLimits } from "./usage/limits";
+import { ring } from "./usage/model";
 import { fileDialog } from "./navigation/fileDialog";
 import { TurnReview, SaveConflict, type Conflict } from "./Review";
 import { Tooltip } from "./ui/Tooltip";
@@ -114,6 +116,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [conflict, compare] = useState<{ thread: string; conflict: Conflict }>();
   const [worktreesOpen, showWorktrees] = useState(false);
   const [usageOpen, showUsage] = useState(false);
+  const limits = useLimits();
   const [left, sidebar] = useState(() => {
     const startup = info.preferences?.device.startSidebar ?? "auto";
     return startup === "auto" ? innerWidth >= 980 : startup === "open";
@@ -1222,10 +1225,6 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               update={set}
               openPullRequests={(link, thread) => showPulls(link ?? null, thread)}
               openIssues={() => view("Issues")}
-              openUsage={() => {
-                showUsage(true);
-                if (matchMedia("(max-width: 850px)").matches) sidebar(false);
-              }}
             />
           </div>
           {left && divider(0)}
@@ -1235,6 +1234,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               running={Object.values(status).filter(Boolean).length}
               close={() => showUsage(false)}
               projects={everyProject}
+              limits={limits.limits}
+              readLimits={limits.read}
               {...{ select, report }}
             />
           )}
@@ -1413,6 +1414,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             panel={right ? panel : null}
             tools={tools}
             thread={!!s}
+            usage={
+              preferences.hiddenNavigationEntries.includes("usage") ? undefined : ring(limits.limits?.list)
+            }
             toggle={(name) => (panel === name && right ? rightPane(false) : view(name))}
           />
         </main>

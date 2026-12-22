@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Project, Thread, UsageRecord } from "../../../packages/protocol";
 import { createThread } from "../state";
-import { allowance, entries, scale, summarize, tokenTypes, type Entry } from "./model";
+import { allowance, entries, ring, scale, summarize, tokenTypes, type Entry } from "./model";
 
 const projects: Project[] = [
   { id: "/orbit", root: "/orbit", name: "orbit" },
@@ -226,4 +226,42 @@ test("an allowance says what is left and when it resets", () => {
     "resets now",
   );
   expect(allowance({ label: "Monthly", usedPercent: 5 }, now)).toEqual({ left: 95 });
+});
+
+test("the ring shows the window closest to its limit, and nothing without one", () => {
+  expect(ring()).toEqual({ label: "Usage" });
+  expect(ring([])).toEqual({ label: "Usage" });
+  expect(ring([{ provider: "claude", checkedAt: now, error: "Not signed in." }])).toEqual({
+    label: "Usage",
+  });
+  expect(
+    ring([
+      {
+        provider: "codex",
+        checkedAt: now,
+        windows: [
+          { label: "5-hour", usedPercent: 38 },
+          { label: "Weekly", usedPercent: 12 },
+        ],
+      },
+      { provider: "claude", checkedAt: now, error: "Not signed in." },
+    ]),
+  ).toEqual({ label: "Usage · Codex 5-hour 38% used", percent: 38 });
+  expect(
+    ring([
+      { provider: "codex", checkedAt: now, windows: [{ label: "Weekly", usedPercent: 40 }] },
+      {
+        provider: "claude",
+        checkedAt: now,
+        windows: [
+          { label: "5-hour", usedPercent: 3 },
+          { label: "Weekly", usedPercent: 61.6 },
+        ],
+      },
+    ]),
+  ).toEqual({ label: "Usage · Claude weekly 62% used", percent: 61.6 });
+  // Nothing used is a value too, not an unknown one.
+  expect(
+    ring([{ provider: "claude", checkedAt: now, windows: [{ label: "Weekly", usedPercent: 0 }] }]),
+  ).toEqual({ label: "Usage · Claude weekly 0% used", percent: 0 });
 });

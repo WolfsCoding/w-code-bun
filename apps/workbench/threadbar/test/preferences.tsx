@@ -85,7 +85,6 @@ function Harness() {
         fork={() => {}}
         openPullRequests={() => {}}
         openIssues={() => {}}
-        openUsage={() => {}}
       />
     </div>
   );

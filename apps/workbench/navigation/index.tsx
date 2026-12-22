@@ -248,12 +248,15 @@ export function ActivityRail({
   toggle,
   tools,
   thread,
+  usage,
 }: {
   panel: Panel | null;
   toggle: (name: Panel) => void;
   tools: NavigationTools;
   /** Without a selected thread there is no workspace to show files, search or changes for. */
   thread: boolean;
+  /** The ring. Without a percent no limit is known and it stays empty. */
+  usage?: { label: string; percent?: number };
 }) {
   function control([name, label, icon]: (typeof panels)[number]) {
     return (
@@ -285,6 +288,16 @@ export function ActivityRail({
         </button>
       )}
       {panels.slice(4).map(control)}
+      {usage && (
+        <button data-tip aria-label={usage.label} aria-haspopup="dialog" onClick={tools.usage}>
+          <span
+            className="wc-usage"
+            style={{
+              backgroundImage: `conic-gradient(currentColor ${usage.percent ?? 0}%,var(--track) 0)`,
+            }}
+          />
+        </button>
+      )}
     </nav>
   );
 }

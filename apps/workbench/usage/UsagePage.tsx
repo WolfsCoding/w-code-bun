@@ -398,6 +398,8 @@ export function UsagePage({
   select,
   close,
   report,
+  limits,
+  readLimits,
 }: {
   /** The threads of the projects that are not archived. */
   threads: Thread[];
@@ -408,13 +410,15 @@ export function UsagePage({
   select: (id: string) => void;
   close: () => void;
   report: (error: unknown) => void;
+  /** What the host last read, shared with the ring. */
+  limits?: { list: ProviderLimits[]; now: number };
+  readLimits: (fresh?: boolean) => Promise<void>;
 }) {
   const { timeFormat } = usePreferences();
   const [{ metric, range }, setSaved] = useState(saved);
   const [project, setProject] = useState("");
   const [provider, setProvider] = useState<Provider | "">("");
   const [usage, setUsage] = useState<{ records: UsageRecord[]; archived: Thread[]; now: number }>();
-  const [limits, setLimits] = useState<{ list: ProviderLimits[]; now: number }>();
   const [refreshing, setRefreshing] = useState(false);
   function save(patch: Partial<Saved>) {
     const next = { metric, range, ...patch };
@@ -428,17 +432,17 @@ export function UsagePage({
       ([records, archived]) => setUsage({ records, archived, now: Date.now() }),
       report,
     );
-  const readLimits = () =>
-    call("usageLimits").then((list) => setLimits({ list, now: Date.now() }), report);
   useEffect(() => {
     void readUsage();
   }, [running, projects]);
   useEffect(() => {
-    if (metric === "limits") void readLimits();
-  }, [metric]);
+    void readLimits().catch(report);
+  }, []);
   function refresh() {
     setRefreshing(true);
-    void (metric === "limits" ? readLimits() : readUsage()).finally(() => setRefreshing(false));
+    void (metric === "limits" ? readLimits(true).catch(report) : readUsage()).finally(() =>
+      setRefreshing(false),
+    );
   }
   const listed = projects.some((item) => item.id === project) ? project : "";
   // A project restored since the last read has its threads in both lists.

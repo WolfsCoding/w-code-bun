@@ -336,6 +336,28 @@ test("a turn whose usage cannot be recorded still ends with its answer", async (
   }
 });
 
+test("limits asked for again within a minute come from the last read, unless asked fresh", async () => {
+  let reads = 0;
+  const host = startHost({
+    ...project,
+    assets,
+    run: async () => {},
+    limits: async () => [{ provider: "claude", checkedAt: ++reads, error: "Not signed in." }],
+  });
+  const api = client(host);
+  const checked = async (args?: unknown) =>
+    ((await (await api("usageLimits", args)).json()) as { checkedAt: number }[])[0].checkedAt;
+  try {
+    expect(await checked()).toBe(1);
+    expect(await checked()).toBe(1);
+    expect(await checked([true])).toBe(2);
+    expect(await checked([false])).toBe(2);
+    expect(reads).toBe(2);
+  } finally {
+    await host.close();
+  }
+});
+
 test("closing the app stops a limits CLI that has not answered", async () => {
   const started = Promise.withResolvers<{ read: ReturnType<typeof readLimitsWith> }>();
   const host = startHost({

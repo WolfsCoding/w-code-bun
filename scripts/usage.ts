@@ -121,7 +121,9 @@ try {
   const usage = page.getByRole("region", { name: "Usage", exact: true });
   const idle = page.getByRole("region", { name: "No thread selected" });
   const footer = (name: string) => page.locator("footer").getByRole("button", { name, exact: true });
-  const open = bar.locator(".tb-nav").getByRole("button", { name: "Usage", exact: true });
+  const open = page
+    .getByRole("navigation", { name: "Thread Tools" })
+    .getByRole("button", { name: /^Usage/ });
   const segment = (group: string, name: string) =>
     usage.getByRole("group", { name: group }).getByRole("button", { name, exact: true });
   const total = () => usage.locator(".us-total").getAttribute("data-tip");
@@ -146,12 +148,11 @@ try {
     await page.locator(".answer").filter({ hasText: text }).waitFor();
   }
 
-  // No thread is selected. The old ring in the thread rail is gone, and the sidebar's button
-  // opens the page all the same.
+  // No thread is selected. The ring on the thread rail opens the page all the same, and the
+  // sidebar has no button for it.
   await idle.getByText("No thread selected").waitFor();
   assert.equal(await bar.locator("[data-thread]").count(), 6);
-  assert.equal(await page.getByRole("button", { name: "Provider Usage" }).count(), 0);
-  assert.equal(await page.locator(".wc-usage").count(), 0);
+  assert.equal(await bar.getByRole("button", { name: "Usage" }).count(), 0);
   assert(await open.isEnabled());
   await open.click();
   await usage.getByRole("heading", { name: "Usage", exact: true }).waitFor();
@@ -354,7 +355,7 @@ try {
   await segment("Usage period", "30 days").click();
   await totalIs("11,250");
 
-  // Hiding the entry in settings takes the button out of the sidebar and leaves the others.
+  // Hiding the entry in settings takes the ring off the rail and leaves the sidebar's links.
   await page.keyboard.press("Control+,");
   await settings.getByRole("button", { name: "General", exact: true }).click();
   await settings.getByRole("button", { name: "Navigation entries", exact: true }).click();

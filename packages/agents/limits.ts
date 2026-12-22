@@ -209,6 +209,22 @@ export async function readLimitsWith(
   );
 }
 
+/** Shares a read in flight and keeps its answer for `ttl` ms, unless a fresh one is asked for. */
+export function cachedLimits(read: () => Promise<ProviderLimits[]>, ttl: number, now = Date.now) {
+  let pending: Promise<ProviderLimits[]> | undefined;
+  let last: { at: number; list: ProviderLimits[] } | undefined;
+  return (fresh = false) => {
+    if (pending) return pending;
+    if (!fresh && last && now() - last.at < ttl) return Promise.resolve(last.list);
+    return (pending = read()
+      .then((list) => {
+        last = { at: now(), list };
+        return list;
+      })
+      .finally(() => (pending = undefined)));
+  };
+}
+
 export function readLimits(signal?: AbortSignal) {
   return readLimitsWith((provider) => {
     const binary = Bun.which(provider);

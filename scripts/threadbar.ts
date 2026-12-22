@@ -375,7 +375,7 @@ try {
   await openLinks();
   await toggleLink("Pull requests", false);
   await closeLinks();
-  assert.equal((await bar.locator(".tb-nav").innerText()).trim(), "Usage");
+  assert.equal(await bar.locator(".tb-nav").count(), 0);
   await openLinks();
   await toggleLink("Issues", true);
   await closeLinks();
