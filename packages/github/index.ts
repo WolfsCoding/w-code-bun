@@ -1,3 +1,5 @@
+import type { SourceControlStatus } from "../protocol";
+
 // Host-only transport. Repository paths and GraphQL documents come from server code,
 // never from the browser. The CLI keeps credentials out of the webview and app state.
 export type GitHub = {
@@ -66,6 +68,20 @@ async function api<T>(args: string[], input?: string): Promise<T> {
   } catch {
     throw Error("GitHub returned an unreadable response.");
   }
+}
+
+/** Only versions and the login leave this function. The rest of the output describes the token. */
+export async function sourceControl(): Promise<SourceControlStatus> {
+  const [git, gh, auth] = await Promise.all([
+    execute("git", ["--version"]).catch(() => ""),
+    execute("gh", ["--version"]).catch(() => ""),
+    execute("gh", ["auth", "status", "--active", "--hostname", "github.com"]).catch(() => ""),
+  ]);
+  return {
+    git: git.match(/version (\S+)/)?.[1],
+    gh: gh.match(/version (\S+)/)?.[1],
+    account: auth.match(/github\.com account ([a-z0-9-]+)/i)?.[1],
+  };
 }
 
 export async function github(root: string): Promise<GitHub> {

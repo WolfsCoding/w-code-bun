@@ -1,15 +1,27 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { mkdir, realpath } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, dirname, isAbsolute, join, normalize, relative } from "node:path";
 import type { Worktree, WorktreeCatalog, WorktreeRequest } from "../protocol";
+import type { Preferences } from "../preferences";
 
 const execute = promisify(execFile);
 const same = (left: string, right: string) => relative(left, right) === "";
 
-async function git(root: string, ...args: string[]) {
+const git = (root: string, ...args: string[]) => run(root, args);
+// Only a fetch the user turned on may reach a remote. "file" stays out of submodule
+// clones, as in Git's own default for them.
+const network = (root: string, protocols: string, ...args: string[]) => run(root, args, protocols);
+const remotes = "http:https:ssh:git";
+
+async function run(root: string, args: string[], protocols = "") {
   // A launch from another checkout or a Git hook must not redirect this operation.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => !/^GIT_/i.test(key) || (protocols && /^GIT_SSH/i.test(key)),
+    ),
+  );
   const { stdout } = await execute(
     "git",
     [
@@ -25,14 +37,14 @@ async function git(root: string, ...args: string[]) {
     {
       cwd: root,
       windowsHide: true,
-      timeout: args[1] === "add" ? 120000 : 10000,
+      timeout: protocols || args[1] === "add" ? 120000 : 10000,
       maxBuffer: 8 * 1024 * 1024,
       env: {
         ...env,
         LC_ALL: "C",
         GIT_TERMINAL_PROMPT: "0",
         GIT_NO_LAZY_FETCH: "1",
-        GIT_ALLOW_PROTOCOL: "",
+        GIT_ALLOW_PROTOCOL: protocols,
         GIT_LFS_SKIP_SMUDGE: "1",
       },
     },
@@ -123,7 +135,74 @@ async function verified(root: string, path: string, common: string) {
   return realpath(path);
 }
 
-export async function resolveWorktree(root: string, request: WorktreeRequest) {
+export async function fetchRemote(root: string) {
+  await network(root, remotes + ":file", "fetch", "--quiet", "--no-recurse-submodules");
+}
+
+// The tracked branch, else the same name on origin. Undefined when the remote has neither.
+async function remoteCommit(root: string, branch: string) {
+  const fields = "%(upstream:remotename)%00%(upstream:remoteref)";
+  const [tracked, trackedRef] = (
+    await git(root, "for-each-ref", "--format=" + fields, "refs/heads/" + branch)
+  )
+    .replace(/\r?\n$/, "")
+    .split("\0");
+  const remote = tracked || "origin";
+  const ref = trackedRef || "refs/heads/" + branch;
+  if (remote !== "." && !(await git(root, "remote")).split(/\r?\n/).includes(remote)) return;
+  try {
+    // ls-remote names the commit without a shared FETCH_HEAD, which a second fetch can replace.
+    const rows = await network(root, remotes + ":file", "ls-remote", remote, ref);
+    const commit = rows
+      .split(/\r?\n/)
+      .find((row) => row.endsWith("\t" + ref))
+      ?.split("\t")[0];
+    if (!commit) return;
+    await network(
+      root,
+      remotes + ":file",
+      "fetch",
+      "--quiet",
+      "--no-recurse-submodules",
+      "--no-write-fetch-head",
+      remote,
+      ref,
+    );
+    return (await git(root, "rev-parse", "--verify", commit + "^{commit}")).trim();
+  } catch {
+    throw Error(
+      `Could not fetch ${branch} from ${remote}. Check your connection, or turn off Start from remote in Settings.`,
+    );
+  }
+}
+
+async function worktreeParent(main: string, folder: string) {
+  if (!folder) {
+    const parent = join(dirname(main), basename(main) + ".wc-worktrees");
+    await mkdir(parent, { recursive: true });
+    if (!same(await realpath(parent), parent)) throw Error("Worktree directory must not be a link.");
+    return parent;
+  }
+  const expanded = folder.replace(/^~(?=$|[\\/])/, () => homedir());
+  if (!isAbsolute(expanded))
+    throw Error("Set Worktree location to a full path, such as D:\\worktrees or ~/worktrees.");
+  await mkdir(expanded, { recursive: true });
+  // The chosen folder may be a link. The one created inside it may not.
+  const parent = join(await realpath(expanded), basename(main));
+  await mkdir(parent, { recursive: true });
+  if (!same(await realpath(parent), parent)) throw Error("Worktree directory must not be a link.");
+  return parent;
+}
+
+export type WorktreeOptions = Pick<
+  Preferences,
+  "worktreeFolder" | "worktreeFromRemote" | "worktreeSubmodules"
+>;
+export async function resolveWorktree(
+  root: string,
+  request: WorktreeRequest,
+  options?: WorktreeOptions,
+) {
   const common = await repository(root);
   if (request?.kind === "open") return verified(root, request.path, common);
   if (request?.kind !== "create") throw Error("Invalid worktree request.");
@@ -137,13 +216,23 @@ export async function resolveWorktree(root: string, request: WorktreeRequest) {
   await git(root, "check-ref-format", "--branch", branch).catch(() => {
     throw Error("Enter a valid Git branch name.");
   });
-  // Derive the location from the verified main checkout, never from a renderer path or branch.
+  // Derive the location from the verified main checkout and the saved setting, never from
+  // the request or branch.
   const main = await verified(root, trees[0].path, common);
-  const parent = join(dirname(main), basename(main) + ".wc-worktrees");
-  await mkdir(parent, { recursive: true });
-  if (!same(await realpath(parent), parent)) throw Error("Worktree directory must not be a link.");
+  const start = (options?.worktreeFromRemote && (await remoteCommit(root, ref))) || commit;
+  const parent = await worktreeParent(main, options?.worktreeFolder ?? "");
   const folder = join(parent, crypto.randomUUID().slice(0, 12));
-  // Pin to the displayed commit. Never reset a branch or remove partial work on failure.
-  await git(root, "worktree", "add", "-b", branch, "--", folder, commit);
+  // Pin to a commit. Never reset a branch or remove partial work on failure.
+  await git(root, "worktree", "add", "-b", branch, "--", folder, start);
+  const submodules = options?.worktreeSubmodules ?? "none";
+  if (submodules !== "none")
+    try {
+      const depth = submodules === "recursive" ? ["--recursive"] : [];
+      await network(folder, remotes, "submodule", "update", "--init", ...depth);
+    } catch {
+      throw Error(
+        "The worktree was created, but its submodules could not be downloaded. Refresh to open it.",
+      );
+    }
   return verified(root, folder, common);
 }

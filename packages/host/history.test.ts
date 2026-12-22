@@ -768,3 +768,25 @@ test("an edit between two rewound turns and an interrupted restore both refuse t
   expect(await read("notes.md")).toBe("three");
   expect(statuses(log)).toEqual(["completed", "completed", "completed"]);
 });
+test("forgetting a thread leaves none of its text in the database and keeps other threads", async () => {
+  const log = history(db, project.root, workspace);
+  await editingTurns(log);
+  const other = { ...job, id: state.threads[1].id, turnId: "other-1" };
+  const turn = log.start(other);
+  expect(() => log.forget(other.id)).toThrow("Stop this thread");
+  turn.finish({ type: "end", value: "" }, "completed", "", []);
+  log.forget(job.id);
+  expect(log.turns(job.id)).toEqual([]);
+  expect(log.turnEvents(job.id, "turn-1")).toEqual([]);
+  expect(log.turnChanges(job.id, "turn-1")).toEqual([]);
+  expect(log.turns(other.id)).toHaveLength(1);
+  const tables = db
+    .query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type='table'")
+    .all()
+    .filter(({ name }) =>
+      db.query(`SELECT 1 FROM pragma_table_info('${name}') WHERE name='thread'`).get(),
+    );
+  expect(tables.length).toBeGreaterThan(5);
+  for (const { name } of tables)
+    expect(db.query(`SELECT 1 FROM ${name} WHERE thread=?`).all(job.id), name).toEqual([]);
+});

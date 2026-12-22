@@ -664,6 +664,23 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           : {}),
       };
     },
+    // A deleted thread keeps no transcript, prompt or checkpoint contents.
+    forget(thread: string) {
+      if (active.has(thread)) throw Error("Stop this thread before deleting it.");
+      db.transaction(() => {
+        for (const table of [
+          "turnEvents",
+          "turnBaselines",
+          "turnChanges",
+          "restoredFiles",
+          "restoreIntents",
+          "checkpointModes",
+          "turnCursors",
+          "turns",
+        ])
+          db.run(`DELETE FROM ${table} WHERE scope=? AND thread=?`, [scope, thread]);
+      })();
+    },
   };
   return journal;
 }

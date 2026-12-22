@@ -43,6 +43,10 @@ export type Thread = {
   pinned: boolean;
   createdAt?: number;
   settledAt?: number;
+  /** The value of updated when inactivity settled this thread. Reopening it then sticks. */
+  autoSettled?: number;
+  /** Side panel width in pixels, while threads keep their own. */
+  panelWidth?: number;
   archivedAt?: number;
   snoozedUntil?: number;
   unread?: boolean;
@@ -101,6 +105,8 @@ export type Repo = {
     unstaged: GitEntry[];
   };
 };
+/** Installed versions, and the GitHub login. Never a token. */
+export type SourceControlStatus = { git?: string; gh?: string; account?: string };
 export type CommitOptions = {
   author?: string;
   signOff?: boolean;
@@ -271,6 +277,12 @@ export type Methods = IssueMethods & {
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;
   pullFiles: (ref: PullRef, page: number) => PullFile[];
+  /** Drops the saved turns and checkpoints of a deleted thread. */
+  forgetThread: (id: string) => boolean;
+  checkProviders: () => Info["providers"];
+  sourceControl: () => SourceControlStatus;
+  fetchRemote: () => Repo;
+  windowTitle: (title: string) => boolean;
   open: (target: "workspace" | "frontend" | "builtin") => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
   cancel: (id: string) => boolean;

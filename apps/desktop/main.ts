@@ -2,7 +2,7 @@ import { BrowserWindow } from "electrobun/main/browser-window";
 import { openFileDialog, showMessageBox, showItemInFolder, quit } from "electrobun/main/utils";
 import { join, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
-import { mkdirSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { startHost, assetPath } from "../../packages/host";
 import { watchFrontend } from "./frontendReload";
 import { WindowDirectory } from "../../packages/connect";
@@ -45,13 +45,15 @@ function openWindow(folder: string, assets = bundled, newThread = false) {
             return {};
           }
         : undefined,
-    async open(target) {
+    setTitle: (title) => views.get(key)?.setTitle(title),
+    async open(target, startIn) {
       if (target === "builtin") {
         openWindow(root);
         return true;
       }
+      const folder = startIn.replace(/^~(?=$|[\\/])/, () => homedir());
       const [path] = await openFileDialog({
-        startingFolder: root,
+        startingFolder: target === "workspace" && folder && existsSync(folder) ? folder : root,
         canChooseFiles: false,
         canChooseDirectory: true,
         allowsMultipleSelection: false,

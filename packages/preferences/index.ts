@@ -1,4 +1,5 @@
 import type { Thread, Theme } from "../protocol";
+import type { SnoozePreset } from "./snooze";
 
 export const commands = {
   settings: ["Open settings", "Ctrl+,"],
@@ -17,9 +18,24 @@ export type Command = keyof typeof commands;
 export type Preferences = {
   mode: "dark" | "light" | "system";
   darkTheme: Exclude<Theme, "light">;
-  fontSize: number;
-  wordWrap: boolean;
+  contrast: number;
+  glassOpacity: number;
+  sharedPanelWidth: boolean;
+  chatWidth: "comfortable" | "wide" | "full";
+  effortDisplay: "word" | "bars";
+  panelAnimations: number;
+  composerContext: boolean;
+  interfaceFont: string;
   chatFontSize: number;
+  separateFonts: boolean;
+  promptFont: string;
+  promptFontSize: number;
+  codeFont: string;
+  fontSize: number;
+  terminalFont: string;
+  terminalFontSize: number;
+  fontSmoothing: boolean;
+  wordWrap: boolean;
   notifications: boolean;
   notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
   hiddenNavigationEntries: string[];
@@ -27,27 +43,69 @@ export type Preferences = {
   projectOrder: "updated_at" | "created_at" | "manual";
   workingSection: boolean;
   startSidebar: "auto" | "open" | "closed";
+  timeFormat: "locale" | "12-hour" | "24-hour";
   reducedMotion: boolean;
   confirmUnpin: boolean;
   confirmArchive: boolean;
+  confirmDelete: boolean;
+  confirmTerminalClose: boolean;
   sendShortcut: "enter" | "mod-enter" | "mod-enter-multiline";
+  resizeImages: boolean;
+  skillsInSlashMenu: boolean;
   openAtLastMessage: boolean;
+  toolCalls: "showAll" | "hideSuccessful" | "hideAll" | "zen";
+  announcements: "status" | "messages" | "everything";
+  announceTitle: boolean;
+  diffLayout: "auto" | "stacked" | "split";
+  hideWhitespace: boolean;
+  diffFiles: "expanded" | "collapsed";
+  diffColors: "red-green" | "orange-blue";
+  wrapDiff: boolean;
+  openPullsInApp: boolean;
+  providerCheckSeconds: number;
+  addProjectFolder: string;
   defaultProvider: "last" | Thread["provider"];
   codexModel: string;
   claudeModel: string;
   effort: "" | NonNullable<Thread["effort"]>;
   reuseModel: boolean;
   reuseTabs: boolean;
-  diffColors: "red-green" | "orange-blue";
-  wrapDiff: boolean;
+  snoozePresets: SnoozePreset[];
+  autoSettleMerged: boolean;
+  autoSettleInactive: boolean;
+  autoSettleDays: number;
+  autoSettleKeepPulls: boolean;
+  streaming: "live" | "paragraph" | "turn";
+  worktreeFolder: string;
+  worktreeFromRemote: boolean;
+  worktreeSubmodules: "none" | "top-level" | "recursive";
+  branchPrefix: string;
+  keepAwake: boolean;
+  gitFetchSeconds: number;
+  twoLineFolderRows: boolean;
   bindings: Partial<Record<Command, string>>;
 };
 export const defaults: Preferences = {
   mode: "dark",
   darkTheme: "midnight",
-  fontSize: 13,
-  wordWrap: false,
+  contrast: 100,
+  glassOpacity: 80,
+  sharedPanelWidth: false,
+  chatWidth: "comfortable",
+  effortDisplay: "word",
+  panelAnimations: 0,
+  composerContext: false,
+  interfaceFont: "",
   chatFontSize: 13,
+  separateFonts: false,
+  promptFont: "",
+  promptFontSize: 14,
+  codeFont: "",
+  fontSize: 13,
+  terminalFont: "",
+  terminalFontSize: 14,
+  fontSmoothing: true,
+  wordWrap: false,
   notificationMode: "off",
   hiddenNavigationEntries: [],
   projectGrouping: true,
@@ -55,21 +113,69 @@ export const defaults: Preferences = {
   workingSection: true,
   notifications: false,
   startSidebar: "auto",
+  timeFormat: "locale",
   reducedMotion: false,
   confirmUnpin: false,
   confirmArchive: false,
+  confirmDelete: true,
+  confirmTerminalClose: true,
   sendShortcut: "enter",
+  resizeImages: true,
+  skillsInSlashMenu: true,
   openAtLastMessage: false,
+  toolCalls: "showAll",
+  announcements: "status",
+  announceTitle: false,
+  diffLayout: "auto",
+  hideWhitespace: true,
+  diffFiles: "expanded",
+  diffColors: "red-green",
+  wrapDiff: true,
+  openPullsInApp: true,
+  providerCheckSeconds: 300,
+  addProjectFolder: "",
   defaultProvider: "last",
   codexModel: "",
   claudeModel: "",
   effort: "",
   reuseModel: true,
   reuseTabs: true,
-  diffColors: "red-green",
-  wrapDiff: true,
+  snoozePresets: [
+    { kind: "after", minutes: 60 },
+    { kind: "after", minutes: 180 },
+    { kind: "at", day: "today", time: "18:00" },
+    { kind: "at", day: "tomorrow", time: "09:00" },
+    { kind: "at", day: "monday", time: "09:00" },
+  ],
+  // T3 Code settles for you by default. Here threads only move once someone asks for it.
+  autoSettleMerged: false,
+  autoSettleInactive: false,
+  autoSettleDays: 7,
+  autoSettleKeepPulls: false,
+  streaming: "live",
+  worktreeFolder: "",
+  worktreeFromRemote: false,
+  worktreeSubmodules: "none",
+  branchPrefix: "",
+  keepAwake: true,
+  gitFetchSeconds: 0,
+  twoLineFolderRows: false,
   bindings: {},
 };
+/** Inclusive bounds of the numeric settings, shared by the controls and the host. */
+export const ranges = {
+  contrast: [50, 200],
+  glassOpacity: [40, 100],
+  panelAnimations: [0, 400],
+  chatFontSize: [11, 24],
+  promptFontSize: [11, 24],
+  fontSize: [11, 24],
+  terminalFontSize: [8, 24],
+  providerCheckSeconds: [0, 86400],
+  autoSettleDays: [1, 90],
+  gitFetchSeconds: [0, 86400],
+} as const;
+export type NumericKey = keyof typeof ranges;
 export type Scope = "device" | "project";
 export type StoredPreferences = Record<Scope, Partial<Preferences>>;
 export type PreferencePatch = { [K in keyof Preferences]?: Preferences[K] | null };
@@ -80,12 +186,24 @@ export const projectKeys = new Set<keyof Preferences>([
   "effort",
   "reuseModel",
   "reuseTabs",
+  "autoSettleMerged",
+  "autoSettleInactive",
+  "autoSettleDays",
+  "autoSettleKeepPulls",
+  "worktreeFromRemote",
+  "worktreeSubmodules",
+  "branchPrefix",
   "bindings",
 ]);
 export const modelPattern = /^[\w][\w.:@/\[\]-]{0,199}$/;
+/** Font names reach a style property, so quotes and separators never belong in one. */
+export const fontPattern = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u;
 export function binding(prefs: Preferences, id: Command) {
   return prefs.bindings[id] ?? commands[id][1];
 }
+
+/** Whether two setting values are equal, including the list and object settings. */
+export const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function resolvePreferences(stored: StoredPreferences, scope: Scope = "project"): Preferences {
   const device = { ...defaults, ...stored.device };

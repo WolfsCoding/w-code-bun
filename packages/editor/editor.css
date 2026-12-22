@@ -35,7 +35,15 @@
   color-scheme: dark;
   isolation: isolate;
   container-type: inline-size;
-  font-family: Consolas, "SF Mono", Menlo, "Cascadia Mono", "DejaVu Sans Mono", monospace;
+  font-family: var(
+    --font-mono,
+    Consolas,
+    "SF Mono",
+    Menlo,
+    "Cascadia Mono",
+    "DejaVu Sans Mono",
+    monospace
+  );
   font-variant-ligatures: none;
   letter-spacing: normal;
   user-select: text;
@@ -430,7 +438,7 @@
   border-radius: 0 0 6px 6px;
   box-shadow: 0 4px 12px #0005;
   font:
-    13px/1.4 Inter,
+    13px/1.4 var(--font-ui, Inter),
     "Segoe UI",
     sans-serif;
   padding: 3px;

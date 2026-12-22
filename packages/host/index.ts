@@ -5,12 +5,14 @@ import { createConnect, type WindowDirectory } from "../connect";
 import { realpathSync, statSync } from "node:fs";
 import { basename, join, relative, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
-import { resolveWorktree, worktrees } from "../workspace/worktrees";
+import { fetchRemote, resolveWorktree, worktrees } from "../workspace/worktrees";
 import { issueMethods } from "../issues";
 import { terminalServer, profiles } from "./terminal";
+import { keepAwake } from "./awake";
 import { preferenceStore } from "./preferences";
+import { resolvePreferences } from "../preferences";
 import { projectNavigation } from "./projectNavigation";
-import { github } from "../github";
+import { github, sourceControl } from "../github";
 import { pulls, pull, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
 import type { Job, Methods, State, WireEvent } from "../protocol";
@@ -32,7 +34,9 @@ export type HostOptions = {
   stateKey?: string;
   openRecent?: (folder: string, newThread: boolean) => void;
   newThread?: boolean;
-  open?: (...args: Parameters<Methods["open"]>) => Promise<boolean>;
+  /** startIn is the saved folder where Add Project begins, or empty for the current project. */
+  open?: (target: Parameters<Methods["open"]>[0], startIn: string) => Promise<boolean>;
+  setTitle?: (title: string) => void;
   openWorktree?: (path: string) => { url?: string };
   run?: typeof runAgent;
 };
@@ -108,6 +112,15 @@ export function startHost(options: HostOptions) {
   }
   const writers = new Set<(event: WireEvent) => void>();
   const jobs = new Map<string, AbortController>();
+  let releaseAwake: (() => void) | undefined;
+  function syncAwake() {
+    const wanted = !stopping && jobs.size > 0 && resolvePreferences(preferences.read()).keepAwake;
+    if (wanted) releaseAwake ??= keepAwake();
+    else {
+      releaseAwake?.();
+      releaseAwake = undefined;
+    }
+  }
   const connections =
     options.connect &&
     createConnect(db, stateKey, {
@@ -127,7 +140,26 @@ export function startHost(options: HostOptions) {
       return connections.connect(action);
     },
     async preferences(...args) {
-      return args.length ? preferences.update(...args) : preferences.read();
+      if (!args.length) return preferences.read();
+      const next = preferences.update(...args);
+      syncAwake();
+      return next;
+    },
+    checkProviders: availableProviders,
+    sourceControl,
+    async fetchRemote() {
+      await fetchRemote(root);
+      return workspace.git();
+    },
+    async forgetThread(id) {
+      if (jobs.has(id)) throw Error("Stop this thread before deleting it.");
+      journal.forget(id);
+      return true;
+    },
+    async windowTitle(title) {
+      if (typeof title !== "string") throw Error("Invalid title");
+      options.setTitle?.(title.slice(0, 300));
+      return !!options.setTitle;
     },
     async models(provider) {
       if (options.run || !["codex", "claude"].includes(provider)) return [];
@@ -234,7 +266,7 @@ export function startHost(options: HostOptions) {
       const reviewed = context && worktreeContext(context.thread);
       if (context !== undefined && (!reviewed || reviewed.text !== context.text))
         throw Error("The request changed or is unavailable. Refresh and review the context again.");
-      const target = await resolveWorktree(root, request);
+      const target = await resolveWorktree(root, request, resolvePreferences(preferences.read()));
       requireOpen();
       if (reviewed && !load.get(target)) {
         db.run("INSERT INTO worktreeLinks(root,source,thread,draft) VALUES(?,?,?,?)", [
@@ -261,7 +293,10 @@ export function startHost(options: HostOptions) {
       return !!job;
     },
     async open(target) {
-      return options.open?.(target) ?? false;
+      return (
+        options.open?.(target, resolvePreferences(preferences.read(), "device").addProjectFolder) ??
+        false
+      );
     },
   };
   function streamResponse(stream: ReadableStream<Uint8Array>) {
@@ -283,6 +318,7 @@ export function startHost(options: HostOptions) {
     const turn = journal.start(body);
     const job = new AbortController();
     jobs.set(id, job);
+    syncAwake();
     let closed = false;
     let finish: (event: WireEvent) => void;
     const stream = new ReadableStream<Uint8Array>({
@@ -415,6 +451,7 @@ export function startHost(options: HostOptions) {
             channel.close();
             replies.delete(id);
             jobs.delete(id);
+            syncAwake();
           });
       },
       cancel() {
@@ -502,6 +539,7 @@ export function startHost(options: HostOptions) {
       db.close();
       // Let connected clients receive their terminal event before closing sockets.
       stopping = server.stop();
+      syncAwake();
       const force = setTimeout(() => void server.stop(true), 1500);
       force.unref();
       void stopping.finally(() => clearTimeout(force));
