@@ -588,22 +588,27 @@ test("a project keeps its unsaved text when its last thread is deleted", async (
   expect(rows().map(([root]) => root)).not.toContain(pa.root);
 });
 
+// A profile as a build with one project per window left it: one thread under each folder.
+function olderProfile(threads: Record<string, string>) {
+  using db = new Database(database);
+  db.run("CREATE TABLE projects(root TEXT PRIMARY KEY, data TEXT NOT NULL)");
+  for (const [root, id] of Object.entries(threads))
+    db.run("INSERT INTO projects VALUES (?,?)", [
+      root,
+      JSON.stringify({
+        threads: [legacyThread(id)],
+        current: id,
+        installed: [],
+        theme: "midnight",
+        fontSize: 13,
+        wordWrap: false,
+      }),
+    ]);
+}
+
 test("a folder that is offline when an older profile is first read is listed, and works once it is back", async () => {
   const [a, b] = [await folder("alpha"), await folder("beta")];
-  const legacy = (id: string) =>
-    JSON.stringify({
-      threads: [legacyThread(id)],
-      current: id,
-      installed: [],
-      theme: "midnight",
-      fontSize: 13,
-      wordWrap: false,
-    });
-  {
-    using db = new Database(database);
-    db.run("CREATE TABLE projects(root TEXT PRIMARY KEY, data TEXT NOT NULL)");
-    db.run("INSERT INTO projects VALUES (?,?),(?,?)", [a, legacy("ta"), b, legacy("tb")]);
-  }
+  olderProfile({ [a]: "ta", [b]: "tb" });
   await rename(b, b + "-offline");
   const host = start();
   const info = await call<Info>(host, "init");
@@ -613,3 +618,32 @@ test("a folder that is offline when an older profile is first read is listed, an
   await rename(b + "-offline", b);
   expect(await call(host, "read", [b, "notes.md"])).toMatchObject({ text: "beta\n" });
 });
+
+const windows = process.platform === "win32";
+test.skipIf(!windows)("on Windows a folder typed in another case is the same project", async () => {
+  const a = await folder("Alpha");
+  const host = start({ root: a });
+  const { projects } = await call<Info>(host, "init");
+  expect(projects).toMatchObject([{ root: a, name: "Alpha" }]);
+  for (const path of [a.toLowerCase(), a.toUpperCase(), a + "\\"])
+    expect(await call(host, "addProject", [path])).toMatchObject({ project: projects[0] });
+  expect(await call(host, "projects")).toEqual(projects);
+});
+
+test.skipIf(!windows)(
+  "on Windows a folder an older build saved in another case stays one project with its threads",
+  async () => {
+    const a = await folder("Alpha");
+    const typed = a.toLowerCase();
+    olderProfile({ [typed]: "ta" });
+    const host = start();
+    const { projects } = await call<Info>(host, "init");
+    expect(projects).toMatchObject([{ root: typed }]);
+    expect(await call(host, "addProject", [a])).toMatchObject({
+      project: projects[0],
+      threads: [{ id: "ta" }],
+    });
+    expect(await call(host, "projects")).toEqual(projects);
+    expect(await call(host, "read", [typed, "notes.md"])).toMatchObject({ text: "Alpha\n" });
+  },
+);

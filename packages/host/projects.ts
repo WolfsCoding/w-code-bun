@@ -126,11 +126,21 @@ export function projectStore(db: Database, frontend?: string) {
         throw Error("Enter the full path of a folder.");
       let root: string;
       try {
-        root = realpathSync(folder);
+        // The native call returns the name as the disk has it, whatever case was typed.
+        root = realpathSync.native(folder);
         if (!statSync(root).isDirectory()) throw Error();
       } catch {
         throw Error("Folder not found: " + folder);
       }
+      // An older build may have saved this folder in the case it was typed in.
+      const known = list().find((item) => {
+        try {
+          return realpathSync.native(item.root) === root;
+        } catch {
+          return false;
+        }
+      });
+      if (known) return known;
       enlist.run(owner, root);
       return project(root);
     },
