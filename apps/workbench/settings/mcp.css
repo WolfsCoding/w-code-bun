@@ -1,0 +1,76 @@
+.mcp-server h3 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+}
+.mcp-server h3 small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.pref-modal .pref-row .mcp-failed {
+  color: var(--negative);
+}
+
+/* The server dialog. Its header, fields and footer are the action editor's. */
+.mcp-dialog[open] {
+  width: min(600px, 92vw);
+}
+.mcp-dialog > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.mcp-dialog .pref-prose {
+  width: 100%;
+}
+.mcp-dialog .pj-picker-field + p {
+  margin-top: 6px;
+}
+.mcp-values {
+  display: grid;
+  gap: 8px;
+}
+.mcp-values > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.mcp-values > small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.mcp-value {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.mcp-value > input {
+  min-width: 0;
+  height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+}
+.mcp-value > label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.mcp-value > label > input {
+  margin: 0;
+  accent-color: var(--blue);
+}
+.mcp-value > p {
+  grid-column: 1 / -1;
+}
+@media (width < 560px) {
+  .mcp-value {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .mcp-value > input:first-child {
+    grid-column: 1 / -1;
+  }
+}

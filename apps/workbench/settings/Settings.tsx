@@ -13,6 +13,7 @@ import { Appearance } from "./Appearance";
 import { Advanced, Choice, FieldControl, fieldKeys, Group } from "./Controls";
 import { Keybindings } from "./Keybindings";
 import { LocalPages } from "./LocalPages";
+import { McpServers } from "./McpServers";
 import { Navigation } from "./Navigation";
 import { ProjectsPage } from "./Projects";
 import { allFields, applies, pages, scoped, type Context, type Page } from "./catalog";
@@ -215,6 +216,7 @@ export function Settings({ controller, info, projects, state, ...actions }: Prop
                 );
               })}
               {page === "Keybindings" && <Keybindings controller={controller} scope={selected} />}
+              {page === "MCP servers" && <McpServers projects={projects} />}
               {page === "Projects" && (
                 <ProjectsPage
                   projects={projects}
