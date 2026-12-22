@@ -145,7 +145,7 @@ try {
   await press("Control+b");
   await dialog.getByRole("alert").filter({ hasText: "already assigned" }).waitFor();
   await press("Control+Shift+j");
-  await dialog.getByText("Ctrl + Shift + J", { exact: true }).waitFor();
+  await dialog.getByText("Ctrl+Shift+J", { exact: true }).waitFor();
   await shot("keybindings");
   await button("Appearance").click();
   // Preference writes are serialized. Wait for the final update before discarding this page.
@@ -191,9 +191,9 @@ try {
   assert.equal(await label("Codex default model").inputValue(), "");
   await button("Keybindings").click();
   const shortcut = button("Edit shortcut for New thread");
-  assert.equal(await shortcut.innerText(), "Ctrl + Shift + J");
+  assert.equal(await shortcut.innerText(), "Ctrl+Shift+J");
   await button("Reset New thread").click();
-  assert.equal(await shortcut.innerText(), "Ctrl + N");
+  assert.equal(await shortcut.innerText(), "Ctrl+N");
   await button("Appearance").click();
   await checkSizes(defaults.fontSize, defaults.chatFontSize);
   await page.setViewportSize({ width: 390, height: 750 });

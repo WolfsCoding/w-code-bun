@@ -212,7 +212,7 @@ const Cell = memo(function Cell({
           <input
             type="checkbox"
             aria-label={label}
-            data-tip={label + " · Shift-click to select a range in this file"}
+            data-tip={label + " · Shift+click to select a range in this file"}
             checked={!!selected}
             disabled={control.disabled}
             onChange={(event) => control.toggle(change, (event.nativeEvent as MouseEvent).shiftKey)}

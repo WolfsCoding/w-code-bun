@@ -1296,7 +1296,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                     <strong>{s.ws.name}</strong>
                     <button onClick={() => view("Explorer")}>
                       <Files />
-                      Browse files<kbd>Ctrl Shift E</kbd>
+                      Browse files<kbd>Ctrl+Shift+E</kbd>
                     </button>
                     <button onClick={s.newFile}>
                       <FilePlus2 />
@@ -1304,7 +1304,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                     </button>
                     <button onClick={() => commands()}>
                       <Command />
-                      Commands<kbd>Ctrl Shift P</kbd>
+                      Commands<kbd>Ctrl+Shift+P</kbd>
                     </button>
                     <button onClick={() => view("Threads")}>
                       <SquarePen />
@@ -1322,12 +1322,12 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 {projects.length > 0 && (
                   <button onClick={() => void newThread()}>
                     <SquarePen />
-                    New Thread<kbd>Ctrl N</kbd>
+                    New Thread<kbd>Ctrl+N</kbd>
                   </button>
                 )}
                 <button onClick={addProject}>
                   <FolderPlus />
-                  Add Project<kbd>Ctrl O</kbd>
+                  Add Project<kbd>Ctrl+O</kbd>
                 </button>
               </div>
             </section>

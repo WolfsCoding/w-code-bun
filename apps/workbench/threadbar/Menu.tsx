@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import { Check, ChevronRight } from "lucide-react";
+import { shortcutText } from "../ui/shortcut";
 
 export type MenuItem = {
   label: string;
@@ -62,7 +63,7 @@ export function Menu({ menu, close }: { menu: MenuState; close: () => void }) {
           role={item.checked === undefined ? "menuitem" : "menuitemcheckbox"}
           aria-checked={item.checked}
           aria-keyshortcuts={item.shortcut?.replace("Ctrl", "Control")}
-          data-shortcut={item.shortcut}
+          data-shortcut={item.shortcut && shortcutText(item.shortcut)}
           className={item.divider ? "tb-divided" : ""}
           onClick={() => {
             close();

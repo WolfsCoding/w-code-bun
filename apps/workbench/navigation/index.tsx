@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Panel } from "../state";
+import { shortcutText } from "../ui/shortcut";
 import type { Menu, NavigationTools } from "./commands";
 import "./navigation.css";
 
@@ -189,7 +190,7 @@ function ApplicationMenu({ menus }: { menus: Menu[] }) {
                   >
                     {Glyph ? <Glyph /> : <span className="wc-check-space" />}
                     {name}
-                    {hint && <kbd>{hint}</kbd>}
+                    {hint && <kbd>{shortcutText(hint)}</kbd>}
                   </button>
                 ))}
               </div>

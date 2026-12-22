@@ -19,6 +19,7 @@ import type { Project } from "../../../packages/protocol";
 import { Popover } from "../popover";
 import { keepOrder } from "../projects/model";
 import { ProjectIcon } from "../projects/ProjectIcon";
+import { shortcutText } from "../ui/shortcut";
 import type { ProjectActions } from "../workspace";
 import {
   isPinShortcut,
@@ -365,7 +366,7 @@ export function NewThreadButton({
         data-tip={
           choice
             ? "New Thread\nNew thread in current project: Shift+click" +
-              (shortcut ? " (" + shortcut + ")" : "")
+              (shortcut ? " (" + shortcutText(shortcut) + ")" : "")
             : true
         }
         aria-label="New Thread"

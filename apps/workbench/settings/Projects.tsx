@@ -20,6 +20,7 @@ import { IconPicker } from "../projects/IconPicker";
 import { imageDialog } from "../projects/imageDialog";
 import { folderName, iconSummary, keepOrder, saveAction } from "../projects/model";
 import { ProjectIcon } from "../projects/ProjectIcon";
+import { shortcutText } from "../ui/shortcut";
 import type { ProjectActions } from "../workspace";
 import { Group, Row, Switch, TextInput } from "./Controls";
 import { scoped, type Page } from "./catalog";
@@ -127,7 +128,7 @@ function ProjectPanel({ project, projects, back, toggleArchive, override }: Pane
               </div>
             </div>
             <div className="pref-control">
-              {action.shortcut && <kbd>{action.shortcut.split("+").join(" + ")}</kbd>}
+              {action.shortcut && <kbd>{shortcutText(action.shortcut)}</kbd>}
               <button data-tip aria-label={"Edit " + action.name} onClick={() => edit({ action })}>
                 <Pencil />
               </button>
