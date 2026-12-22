@@ -60,7 +60,7 @@ body,
   --input-edge: var(--border);
   --placeholder: var(--muted);
   --composer-edge: var(--edge);
-  --thread-active: white;
+  --thread-active: var(--active);
   --thread-hover: rgb(0 0 0 / 8%);
   --thread-secondary: var(--muted);
   --send: var(--button);

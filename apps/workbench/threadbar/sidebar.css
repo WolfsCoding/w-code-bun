@@ -141,6 +141,7 @@
   grid-template-columns: subgrid;
   gap: 1px 0;
   padding: 5px 10px;
+  border-radius: inherit;
   text-align: left;
   color: inherit;
 }
@@ -166,7 +167,7 @@
     600 8px Consolas,
     monospace;
 }
-.tb-row:not(.current) .tb-tile {
+.workbench:not([data-theme="light"]) .tb-row:not(.current) .tb-tile {
   opacity: 0.75;
 }
 .tb-time {
@@ -374,8 +375,9 @@
   top: auto;
   bottom: 0;
 }
-.tb-rename {
+.threadbar .tb-rename {
   grid-area: 1 / 1 / 2 / -1;
+  width: calc(100% - 10px);
   margin: 7px 5px;
   padding: 6px;
   border-radius: 5px;
@@ -400,37 +402,29 @@
   z-index: 100;
   min-width: 210px;
   max-height: calc(100vh - 12px);
-  padding: 5px;
-  border: 1px solid var(--edge);
-  background: var(--menu);
-  border-radius: 7px;
-  box-shadow: 0 6px 20px var(--shadow);
+  padding: 4px;
 }
 .tb-menu button {
   width: 100%;
   justify-content: flex-start;
+  gap: 8px;
   color: var(--fg);
-  padding: 6px 10px 6px 5px;
-}
-.tb-menu button:is(:hover, :focus):not(:disabled) {
-  background: var(--active);
-  outline: none;
 }
 .tb-menu .tb-divided {
-  margin-top: 7px;
+  margin-top: 9px;
   position: relative;
 }
 .tb-divided::before {
   content: "";
   position: absolute;
-  top: -4px;
-  left: 2px;
-  right: 2px;
+  top: -5px;
+  left: 8px;
+  right: 8px;
   border-top: 1px solid var(--edge);
 }
 .tb-tick {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 .tb-menu button > svg {
   margin-left: auto;
@@ -471,19 +465,15 @@
 .tb-pick-search {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   flex: none;
-  margin: 10px 12px 0;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--edge);
+  margin: 4px 4px 0;
+  padding: 0 8px;
   cursor: text;
-}
-.tb-pick-search:focus-within {
-  border-color: var(--blue);
 }
 .tb-pick-search input {
   flex: 1;
-  height: 26px;
+  height: 34px;
   padding: 0;
 }
 .threadbar .tb-picker svg.lucide {
@@ -492,7 +482,7 @@
   color: var(--muted);
 }
 .threadbar .tb-pick-search svg.lucide {
-  opacity: 0.55;
+  opacity: 0.8;
 }
 .tb-pick-empty {
   margin: 0;
@@ -563,24 +553,8 @@
 .tb-thread-picker .tb-pick-body {
   max-height: min(420px, 100dvh - 10px);
 }
-.tb-thread-picker .tb-pick-search {
-  gap: 8px;
-  margin: 6px 8px;
-  padding: 0 10px;
-  border-bottom: 0;
-}
-.tb-thread-picker .tb-pick-search input {
-  height: 34px;
-}
-.threadbar .tb-thread-picker .tb-pick-search svg.lucide {
-  opacity: 0.8;
-}
 .tb-thread-picker .tb-pick-empty {
   padding-block: 40px;
-}
-.tb-thread-picker .tb-pick-list {
-  padding: 0 8px 8px;
-  scroll-padding-block: 8px;
 }
 .tb-pick-heading {
   padding: 6px 8px;
@@ -591,7 +565,6 @@
 .tb-thread-picker .tb-pick-list > [role="option"] {
   align-items: flex-start;
   padding: 6px 8px;
-  border-radius: 8px;
 }
 .tb-thread-picker .tb-pick-list .tb-tile {
   margin-top: 2px;
@@ -613,7 +586,7 @@
   align-items: center;
   gap: 6px 12px;
   flex: none;
-  padding: 10px 16px;
+  padding: 10px 12px;
   border-top: 1px solid color-mix(in srgb, var(--fg) 7%, transparent);
   background: color-mix(in srgb, var(--fg) 2.5%, transparent);
   color: var(--muted);
