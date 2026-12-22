@@ -1,6 +1,12 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { claudeWindows, codexWindows, readLimitsWith } from "./limits";
+import {
+  cachedLimits,
+  claudeWindows,
+  codexWindows,
+  readLimitsWith,
+  type ProviderLimits,
+} from "./limits";
 
 const snapshot = {
   limitId: "codex",
@@ -59,7 +65,167 @@ test("Claude is asked for its limits in restricted mode, without MCP servers or 
   const read = await readLimitsWith((provider) =>
     provider === "claude" ? [process.execPath, fake, provider, "limits"] : undefined,
   );
-  expect(read).toMatchObject([
-    { provider: "claude", windows: [{ label: "5-hour", usedPercent: 41, minutes: 300 }] },
+  expect(read).toEqual([
+    {
+      provider: "claude",
+      checkedAt: expect.any(Number),
+      windows: [
+        { label: "5-hour", usedPercent: 41, minutes: 300 },
+        { label: "Weekly · Fable", usedPercent: 73, minutes: 10080 },
+      ],
+    },
   ]);
+});
+
+// The shapes are those of T3 Code's claudeUsageLimits and cliproxyApi tests.
+test("Claude's weekly windows of single models are named after the model", () => {
+  const answer = {
+    rate_limits_available: true,
+    rate_limits: {
+      five_hour: { utilization: 54, resets_at: "2026-07-18T14:39:00+00:00" },
+      seven_day: { utilization: 18.4, resets_at: "2026-07-24T08:59:00+00:00" },
+      seven_day_opus: { utilization: 3, resets_at: null },
+      model_scoped: [
+        { display_name: "Fable", utilization: 73, resets_at: "2026-07-24T08:59:00Z" },
+        { display_name: "Ghost", utilization: null, resets_at: null },
+        { display_name: "  ", utilization: 9, resets_at: null },
+        { utilization: 9 },
+        "Fable",
+        null,
+      ],
+      extra_usage: { is_enabled: false, monthly_limit: null, used_credits: null, utilization: null },
+      spend: { enabled: true, used: { amount_minor: 1 }, limit: { amount_minor: 2 } },
+    },
+  };
+  const week = Date.UTC(2026, 6, 24, 8, 59);
+  expect(claudeWindows(answer)).toEqual([
+    { label: "5-hour", usedPercent: 54, minutes: 300, resetsAt: Date.UTC(2026, 6, 18, 14, 39) },
+    { label: "Weekly", usedPercent: 18.4, minutes: 10080, resetsAt: week },
+    { label: "Weekly · Fable", usedPercent: 73, minutes: 10080, resetsAt: week },
+  ]);
+  // The usage endpoint's own list. A model named in both is one window, and only the weekly
+  // kind with a model is a window this reader knows.
+  expect(
+    claudeWindows({
+      rate_limits_available: true,
+      rate_limits: {
+        five_hour: { utilization: 10, resets_at: null },
+        seven_day: { utilization: 50, resets_at: "2099-01-01T00:00:00Z" },
+        model_scoped: [{ display_name: "Fable", utilization: 80, resets_at: null }],
+        limits: [
+          {
+            kind: "weekly_scoped",
+            percent: 81,
+            resets_at: null,
+            scope: { model: { display_name: "Fable" } },
+          },
+          {
+            kind: "weekly_scoped",
+            percent: 120,
+            resets_at: "2099-01-01T00:00:00Z",
+            scope: { model: { display_name: "Opus" } },
+          },
+          { kind: "weekly_scoped", percent: 5, scope: { model: null } },
+          { kind: "weekly_scoped", percent: 5, scope: null },
+          { kind: "daily_scoped", percent: 5, scope: { model: { display_name: "Sonnet" } } },
+          { kind: "weekly_scoped", percent: null, scope: { model: { display_name: "Haiku" } } },
+        ],
+      },
+    })?.map((window) => [window.label, window.usedPercent]),
+  ).toEqual([
+    ["5-hour", 10],
+    ["Weekly", 50],
+    ["Weekly · Fable", 80],
+    ["Weekly · Opus", 100],
+  ]);
+  expect(
+    claudeWindows({ rate_limits_available: true, rate_limits: { model_scoped: {}, limits: "x" } }),
+  ).toEqual([]);
+});
+
+test("Codex limits of single models are shown when Codex names them, never guessed", () => {
+  const spark = {
+    limitId: "codex_bengalfox",
+    limitName: "GPT-5.3-Codex-Spark",
+    individualLimit: { remainingPercent: 99, resetsAt: 1_784_500_000 },
+    primary: { usedPercent: 0, windowDurationMins: 300 },
+    secondary: { usedPercent: 90, windowDurationMins: 10080, resetsAt: 1_800_000_000 },
+  };
+  expect(
+    codexWindows({
+      rateLimits: spark,
+      rateLimitsByLimitId: {
+        codex_bengalfox: spark,
+        codex: { secondary: { usedPercent: 42, windowDurationMins: 10080 } },
+        // No name to show, and a window whose length Codex did not say.
+        unnamed: { limitId: "unnamed", secondary: { usedPercent: 77, windowDurationMins: 10080 } },
+        lengthless: { limitName: "Astra", primary: { usedPercent: 50 }, secondary: null },
+        gone: null,
+      },
+    }),
+  ).toEqual([
+    { label: "Weekly", usedPercent: 42, minutes: 10080 },
+    { label: "5-hour · GPT-5.3-Codex-Spark", usedPercent: 0, minutes: 300 },
+    {
+      label: "Weekly · GPT-5.3-Codex-Spark",
+      usedPercent: 90,
+      minutes: 10080,
+      resetsAt: 1_800_000_000_000,
+    },
+  ]);
+  // Without the list, a model's own snapshot is still not the account's allowance.
+  expect(codexWindows({ rateLimits: spark })).toEqual([]);
+});
+
+test("nothing but labels, percentages, lengths and reset times leaves the readers", () => {
+  const keys = (windows: object[] = []) => [...new Set(windows.flatMap(Object.keys))].sort();
+  const allowed = ["label", "minutes", "resetsAt", "usedPercent"];
+  expect(
+    keys(
+      claudeWindows({
+        rate_limits_available: true,
+        rate_limits: {
+          five_hour: { utilization: 1, resets_at: "2099-01-01T00:00:00Z" },
+          model_scoped: [{ display_name: "Fable", utilization: 2, resets_at: null, email: "a@b.c" }],
+        },
+      }),
+    ),
+  ).toEqual(allowed);
+  const read = codexWindows({
+    rateLimitsByLimitId: {
+      codex: { planType: "pro", primary: { usedPercent: 1, resetsAt: 1_800_000_000 } },
+    },
+  });
+  expect(keys(read)).toEqual(allowed);
+  expect(JSON.stringify(read)).not.toContain("pro");
+});
+
+test("limits are read once for callers in a row, and again when stale or asked fresh", async () => {
+  let time = 1000;
+  let reads = 0;
+  const answer = Promise.withResolvers<ProviderLimits[]>();
+  const limits = cachedLimits(
+    () => {
+      reads++;
+      return reads === 1 ? answer.promise : Promise.resolve([]);
+    },
+    60000,
+    () => time,
+  );
+  const first = limits();
+  // A fresh read asked for while one runs waits for that one.
+  const second = limits(true);
+  expect(reads).toBe(1);
+  const list: ProviderLimits[] = [{ provider: "claude", checkedAt: time, error: "Not signed in." }];
+  answer.resolve(list);
+  expect(await first).toBe(list);
+  expect(await second).toBe(list);
+  time += 59999;
+  expect(await limits()).toBe(list);
+  expect(reads).toBe(1);
+  expect(await limits(true)).toEqual([]);
+  expect(reads).toBe(2);
+  time += 60000;
+  await limits();
+  expect(reads).toBe(3);
 });

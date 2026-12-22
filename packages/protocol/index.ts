@@ -355,8 +355,11 @@ export type Methods = {
   usage: () => UsageRecord[];
   /** The saved threads of archived projects, which no other call loads. */
   archivedThreads: () => Thread[];
-  /** Asks each installed CLI for the account's limits. No model is called. */
-  usageLimits: () => ProviderLimits[];
+  /**
+   * Asks each installed CLI for the account's limits. No model is called. The answer is kept
+   * for a minute unless a fresh one is asked for.
+   */
+  usageLimits: (fresh?: boolean) => ProviderLimits[];
   sourceControl: () => SourceControlStatus;
   windowTitle: (title: string) => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;

@@ -17,7 +17,7 @@ import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { github, sourceControl } from "../github";
 import { pulls, pull, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
-import { readLimits } from "../agents/limits";
+import { cachedLimits, readLimits } from "../agents/limits";
 import { usageLedger } from "./usage";
 import { isRunAccess } from "../agents/access";
 import type {
@@ -106,8 +106,12 @@ export function startHost(options: HostOptions) {
   const store = projectStore(db, options.frontend);
   const preferences = preferenceStore(db, store.scope, options.frontend);
   const ledger = usageLedger(db, options.frontend);
-  let limits: ReturnType<typeof readLimits> | undefined;
   const limitsStop = new AbortController();
+  // Each read starts the CLIs. A minute covers the app start, the dialog and its tabs.
+  const limits = cachedLimits(
+    () => (options.limits ?? (options.run ? async () => [] : readLimits))(limitsStop.signal),
+    60000,
+  );
   // Worktree threads live in the built-in workbench's project list.
   const worktreeSupport = options.frontend === undefined;
   db.run(
@@ -431,9 +435,8 @@ export function startHost(options: HostOptions) {
         .filter((project) => project.archived)
         .flatMap((project) => store.saved(project).threads);
     },
-    usageLimits() {
-      const read = options.limits ?? (options.run ? async () => [] : readLimits);
-      return (limits ??= read(limitsStop.signal).finally(() => (limits = undefined)));
+    usageLimits(fresh) {
+      return limits(fresh === true);
     },
     sourceControl,
     async windowTitle(title) {

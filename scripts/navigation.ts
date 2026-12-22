@@ -473,8 +473,8 @@ export async function verifyNavigation(page: Page, native = false) {
   await press("Control+b");
   await sidebar.waitFor({ state: "visible" });
   await press("Control+u");
-  // Usage is one page for every project. The same keys close it.
-  const usage = page.getByRole("region", { name: "Usage", exact: true });
+  // Usage is one dialog for every project. The same keys close it.
+  const usage = page.getByRole("dialog", { name: "Usage", exact: true });
   await usage.getByText("No activity in this window.").waitFor();
   await press("Control+u");
   await usage.waitFor({ state: "detached" });
