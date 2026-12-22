@@ -85,7 +85,8 @@
   }
 }
 /* W Code desktop confirmation.css and base/browser/ui/dialog/dialog.css. */
-.wc-confirm[open] {
+.wc-confirm[open],
+.pref-confirm > div {
   --confirm-border: color-mix(in srgb, var(--fg) 12%, transparent);
   display: flex;
   flex-direction: column;
@@ -93,7 +94,7 @@
   max-width: none;
   max-height: 90vh;
   overflow: hidden;
-  border-color: var(--confirm-border);
+  border: 1px solid var(--confirm-border);
   border-radius: 12px;
   background: var(--surface);
   box-shadow: 0 0 20px rgb(0 0 0 / 15%);
@@ -109,21 +110,21 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
-.wc-confirm-copy h2 {
+.workbench .wc-confirm-copy h2 {
   margin: 0;
   font-size: 18px;
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: -0.02em;
 }
-.wc-confirm-copy p {
+.workbench .wc-confirm-copy p {
   margin: 8px 0 0;
   color: var(--muted);
   white-space: pre-wrap;
   font-size: 13px;
   line-height: 1.5;
 }
-.wc-confirm-copy [role="alert"] {
+.workbench .wc-confirm-copy [role="alert"] {
   color: var(--negative);
 }
 .workbench .wc-confirm-actions button[aria-disabled="true"] {
