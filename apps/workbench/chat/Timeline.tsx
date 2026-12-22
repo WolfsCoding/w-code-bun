@@ -387,7 +387,7 @@ function Work({
                   <Redo2 />
                   Steer
                 </small>
-                {batch.text}
+                <div>{batch.text}</div>
               </div>
             </div>
           ) : !Array.isArray(batch) ? (
