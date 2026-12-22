@@ -7,7 +7,10 @@ const MAX_FILE = 8 * 1024 * 1024;
 const MAX_REPLY = 24 * 1024 * 1024;
 const MAX_PATHS = 20_000;
 const MAX_TREE = 20_000;
-const decoder = new TextDecoder("utf-8", { fatal: true });
+// A byte order mark stays in the text, as in the editor's own reads, so offsets agree.
+const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
+// Windows also opens .git by its short name, and a colon names a stream of a file.
+const hidden = (part: string) => /^(\.git|git~\d+)$/i.test(part) || part.includes(":");
 const stampOf = (stat: Stats) => stat.mtimeMs + ":" + stat.size;
 
 // Read-only, for language services. Unlike the editor's own reads this reaches node_modules
@@ -21,11 +24,13 @@ export function sourceFiles(root: string, request: SourceRequest): SourceReply {
   function locate(path: unknown) {
     if (typeof path !== "string" || path.includes("\0") || path.includes("\\")) return;
     const parts = path ? path.split("/") : [];
-    if (parts.some((part) => !part || part === "." || part === ".." || /^\.git$/i.test(part))) return;
+    if (parts.some((part) => !part || part === "." || part === ".." || hidden(part))) return;
     try {
       const target = realpathSync(join(root, ...parts));
       const rel = relative(root, target);
       if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel)) return;
+      // A link inside the root may still lead into .git.
+      if (rel.split(sep).some(hidden)) return;
       return { target, stat: statSync(target) };
     } catch {
       return;

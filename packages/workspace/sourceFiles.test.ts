@@ -25,6 +25,8 @@ beforeAll(() => {
   // Package managers link packages. A junction needs no privilege on Windows.
   symlinkSync(join(root, "node_modules/left"), join(root, "node_modules/linked"), "junction");
   symlinkSync(outside, join(root, "node_modules/escape"), "junction");
+  symlinkSync(join(root, ".git"), join(root, "node_modules/history"), "junction");
+  writeFileSync(join(root, "src/marked.ts"), "\uFEFFexport {};\n");
 });
 afterAll(() => {
   rmSync(root, { recursive: true, force: true });
@@ -66,14 +68,24 @@ test("follows a link inside the root and nothing that leaves it", () => {
       "src\\main.ts",
       outside.replaceAll("\\", "/") + "/secret.ts",
       ".git/config",
+      // Other names Windows opens .git by, and a link that leads into it.
+      "GIT~1/config",
+      ".git::$INDEX_ALLOCATION/config",
+      "node_modules/history/config",
     ],
-    list: ["node_modules/escape", ".git", ".."],
+    list: ["node_modules/escape", ".git", "..", "node_modules/history"],
     stat: ["node_modules/escape/secret.ts", ".GIT/config"],
   });
   expect(files["node_modules/linked/index.d.ts"]?.text).toContain("left");
   expect(Object.values(files).filter(Boolean)).toHaveLength(1);
-  expect(Object.values(folders)).toEqual([null, null, null]);
+  expect(Object.values(folders)).toEqual([null, null, null, null]);
   expect(Object.values(stamps)).toEqual([null, null]);
+});
+
+test("a byte order mark stays in the text, where the editor's own read has it", () => {
+  expect(sourceFiles(root, { read: ["src/marked.ts"] }).files["src/marked.ts"]?.text).toBe(
+    "\uFEFFexport {};\n",
+  );
 });
 
 test("rejects a request that is not lists of paths", () => {
