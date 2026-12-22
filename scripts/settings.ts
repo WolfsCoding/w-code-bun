@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 import { startHost } from "../packages/host";
 import { defaults } from "../packages/preferences";
 import { fixture } from "./fixture";
+import { choose } from "./ui";
 
 // Run after build:web. No personal workspace, provider invocations or native dialogs.
 const project = await fixture();
@@ -69,7 +70,7 @@ try {
   };
   await checkTheme("midnight");
   await checkFonts(defaults.fontSize, defaults.chatFontSize);
-  await page.getByTitle("Settings", { exact: true }).click();
+  await page.getByLabel("Settings", { exact: true }).click();
   await dialog.waitFor();
   await shot("settings");
   await button("General").focus();
@@ -117,16 +118,16 @@ try {
   await press("Enter");
   await label("Codex default model").waitFor();
   await press("Escape");
-  await label("Project scope").selectOption("project");
+  await choose(label("Project scope"), "project");
   await label("Codex default model").fill("--invalid");
   await label("Codex default model").press("Enter");
   await dialog.getByRole("alert").waitFor();
   await label("Codex default model").fill("demo-model");
   await label("Codex default model").press("Enter");
   await shot("providers");
-  await label("Project scope").selectOption("device");
+  await choose(label("Project scope"), "device");
   assert.equal(await label("Codex default model").inputValue(), "");
-  await label("Project scope").selectOption("project");
+  await choose(label("Project scope"), "project");
   assert.equal(await label("Codex default model").inputValue(), "demo-model");
   await button("Hotkeys").click();
   await button("Edit shortcut for New thread").click();
@@ -174,7 +175,7 @@ try {
   assert.equal(await editor.getAttribute("wrap"), "off");
   assert.equal(await button("Navigation entries").innerText(), "3 of 3 on");
   await button("Providers").click();
-  await label("Project scope").selectOption("project");
+  await choose(label("Project scope"), "project");
   assert.equal(await label("Codex default model").inputValue(), "demo-model");
   await button("Reset Codex").click();
   assert.equal(await label("Codex default model").inputValue(), "");

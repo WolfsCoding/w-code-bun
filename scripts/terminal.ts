@@ -1,12 +1,13 @@
 import { chromium, type Page } from "playwright";
 import { fixture } from "./fixture";
+import { tip } from "./ui";
 import { startHost } from "../packages/host";
 import { resolve, join } from "node:path";
 import { rm, mkdir } from "node:fs/promises";
 import assert from "node:assert/strict";
 
 export async function verifyTerminal(page: Page, shots?: string) {
-  const title = (name: string) => page.getByTitle(name, { exact: true });
+  const title = (name: string) => tip(page, name);
   const rail = page.getByRole("navigation", { name: "Thread Tools" });
   const toggle = rail.getByRole("button", { name: "Thread Terminal", exact: true });
   const thread = (name: string) => page.locator(".threadbar").getByRole("button", { name, exact: true });

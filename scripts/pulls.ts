@@ -4,6 +4,7 @@ import { rm } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { chromium } from "playwright";
 import { fixture } from "./fixture";
+import { choose, tip } from "./ui";
 import { startHost } from "../packages/host";
 import type { PullDetail, PullFilters, PullRow } from "../packages/pulls/model";
 
@@ -133,14 +134,14 @@ try {
   page.on("pageerror", (e) => {
     if (e.message !== "Canceled") errors.push(e.message);
   });
-  const title = (name: string) => page.getByTitle(name, { exact: true });
+  const title = (name: string) => tip(page, name);
   const text = (name: string) => page.getByText(name, { exact: true });
   const click = (name: string) => title(name).click();
   const sidebar = page.locator(".sidebar-host");
   const pulls = page.locator(".pulls");
   const search = pulls.getByRole("searchbox", { name: "Search pull requests" });
   const detailTitle = pulls.locator(".pr-detail h2");
-  const closePulls = () => pulls.getByTitle("Close pull requests").filter({ visible: true }).click();
+  const closePulls = () => pulls.getByLabel("Close pull requests").filter({ visible: true }).click();
   async function openLinkedPull(thread: string) {
     await sidebar.getByRole("button", { name: thread, exact: true }).click({ button: "right" });
     await sidebar.getByText("Open Pull Request #284", { exact: true }).click();
@@ -258,7 +259,7 @@ try {
   await click("Back to List");
   await click("Clear search");
   await click("Filter pull requests");
-  await page.getByRole("combobox", { name: "State" }).selectOption("merged");
+  await choose(page.getByRole("combobox", { name: "State" }), "merged");
   await page.keyboard.press("Escape");
   await page.getByText("No pull requests match these filters.").waitFor();
   await shot("empty");

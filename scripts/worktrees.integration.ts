@@ -3,6 +3,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { startWebWorkbench } from "../packages/host/webWorkbench";
+import { choose } from "./ui";
 import { worktreeFixture } from "./worktreeFixture";
 
 const shots = process.argv[2];
@@ -22,7 +23,7 @@ try {
   };
   await page.goto(host.url);
   await page.locator(".we-input").first().waitFor();
-  await page.getByTitle("Manage Worktrees (Ctrl+Shift+L)").waitFor();
+  await page.locator('[data-tip="Manage Worktrees"]').waitFor();
   await page.getByLabel("Message agent").focus();
   await page.keyboard.press("Control+Shift+l");
   const search = page.getByRole("combobox", { name: "Search worktrees" });
@@ -44,7 +45,7 @@ try {
   assert.equal(await page.locator(".wt-tree").count(), 1);
   await search.press("ArrowDown");
   await search.press("Enter");
-  await page.getByLabel("Base branch").selectOption("release");
+  await choose(page.getByLabel("Base branch"), "release");
   await page.getByLabel("New branch", { exact: true }).fill("w/tag-filter");
   const copy = page.getByLabel("Copy this request to a local draft");
   assert.equal(await copy.isChecked(), false);
@@ -59,10 +60,10 @@ try {
   await page.locator(".wt-new").click();
   assert.equal(await copy.isChecked(), false);
   await copy.check();
-  await page.getByTitle("Refresh worktrees").click();
+  await page.getByLabel("Refresh worktrees").click();
   await page.locator(".wt-context input:enabled:not(:checked)").waitFor();
   await copy.check();
-  await page.getByLabel("Base branch").selectOption("release");
+  await choose(page.getByLabel("Base branch"), "release");
   await page.getByLabel("New branch", { exact: true }).fill("w/tag-filter");
   const [fresh] = await Promise.all([
     context.waitForEvent("page"),
@@ -77,7 +78,7 @@ try {
     "What happens when the query is empty?",
   );
   await fresh.getByText("Read only", { exact: true }).waitFor();
-  await fresh.getByTitle("Manage Worktrees (Ctrl+Shift+L)").click();
+  await fresh.locator('[data-tip="Manage Worktrees"]').click();
   await fresh.getByText("Source checkout", { exact: true }).waitFor();
   await fresh.keyboard.press("Escape");
   await fresh.getByLabel("Message agent").fill("");
@@ -85,7 +86,7 @@ try {
   await fresh.reload();
   assert.equal(await fresh.getByLabel("Message agent").inputValue(), "");
   assert.equal(project.git("branch", "--show-current"), "main");
-  await page.getByTitle("Manage Worktrees (Ctrl+Shift+L)").click();
+  await page.locator('[data-tip="Manage Worktrees"]').click();
   await page.getByText("From this thread", { exact: true }).waitFor();
   await screenshot("linked-worktree");
   await search.fill("activity");

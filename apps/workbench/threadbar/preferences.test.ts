@@ -103,7 +103,7 @@ test("sidebar responds to device preferences, local overrides and modal shortcut
     expect(await row("Pinned").getAttribute("data-section")).toBe("Active");
     await page.locator(".tb-toggle").filter({ hasText: "Settled" }).click();
     await button("Past").hover();
-    await row("Past").getByTitle("Archive Thread").click();
+    await row("Past").getByLabel("Archive Thread").click();
     await question.getByRole("button", { name: "Cancel" }).click();
     expect(await row("Past").getAttribute("data-section")).toBe("Settled");
     await button("Past").click({ button: "right" });

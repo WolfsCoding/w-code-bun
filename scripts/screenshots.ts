@@ -2,6 +2,7 @@ import { chromium, type Browser } from "playwright";
 import { join, resolve } from "node:path";
 import { rm } from "node:fs/promises";
 import { fixture } from "./fixture";
+import { tip } from "./ui";
 import { startHost } from "../packages/host";
 import { createServer } from "node:net";
 
@@ -91,7 +92,7 @@ try {
     // Capture focus and the enabled send action without invoking the provider.
     const draft = page.getByLabel("Message agent");
     await draft.fill("Can you add a test for mixed-case tags?");
-    if (await page.getByTitle("Send message").isEnabled()) {
+    if (await page.getByLabel("Send message").isEnabled()) {
       await page.locator(".thread:not(.current)").first().hover();
       await screenshot("composer");
     }
@@ -120,7 +121,7 @@ try {
   await page.getByText("Install", { exact: true }).nth(1).click();
   await page.getByText("Uninstall", { exact: true }).waitFor();
   if (native) await screenshot("extensions");
-  await page.getByTitle("Explorer", { exact: true }).click();
+  await tip(page, "Explorer").click();
   await page.locator('[data-item-path="src/"][aria-expanded="true"]').first().waitFor();
   await page.locator(".panel-body").getByText("project.ts").click();
   await page.locator(".we-source").getByText("interface", { exact: true }).first().waitFor();
