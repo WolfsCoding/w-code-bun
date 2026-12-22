@@ -248,6 +248,7 @@ test("each project reads, saves and searches its own folder and keeps its own th
   expect(added).toEqual({
     project: { id: expect.any(String), root: b, name: "beta" },
     threads: [],
+    preferences: {},
     activeTurns: [],
   });
   expect(await call(host, "addProject", [b])).toEqual(added);
@@ -647,3 +648,12 @@ test.skipIf(!windows)(
     expect(await call(host, "read", [typed, "notes.md"])).toMatchObject({ text: "Alpha\n" });
   },
 );
+
+test("a project that is added again comes back with the preferences saved for it", async () => {
+  const { host, b, pb } = await pair();
+  const supervised = { defaultAccess: "approval-required" } as const;
+  await call(host, "preferences", ["project", supervised, pb.id]);
+  expect(await call(host, "removeProject", [pb.id])).toBeTrue();
+  expect((await call<PreferenceSnapshot>(host, "preferences")).projects).not.toHaveProperty(pb.id);
+  expect(await call(host, "addProject", [b])).toMatchObject({ project: pb, preferences: supervised });
+});

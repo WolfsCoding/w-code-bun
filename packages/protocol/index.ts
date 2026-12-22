@@ -175,6 +175,8 @@ export type PreferenceSnapshot = Pick<StoredPreferences, "device"> & {
 export type AddedProject = {
   project: Project;
   threads: Thread[];
+  /** The overrides saved for this project. */
+  preferences?: StoredPreferences["project"];
   recovery?: State["recovery"];
   activeTurns?: ActiveTurn[];
 };

@@ -369,6 +369,7 @@ export function startHost(options: HostOptions) {
     return restore([project], threads).then((activeTurns) => ({
       project,
       threads,
+      preferences: preferences.read(project.root).project,
       recovery: recovery && { [project.root]: recovery },
       activeTurns,
     }));

@@ -256,7 +256,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     if (existing && draft === undefined) select(existing.id);
     else newThread(home, draft === undefined ? undefined : { draft, access: "approval-required" });
   }
-  function adopt({ project, threads, recovery, activeTurns }: AddedProject) {
+  function adopt({ project, threads, preferences: overrides, recovery, activeTurns }: AddedProject) {
+    if (overrides) settings.adopt(project.id, overrides);
     const known = new Set(state.threads.map((x) => x.id));
     const returned = threads.filter((x) => !known.has(x.id));
     set((s) => ({ ...s, threads: [...returned, ...s.threads] }));

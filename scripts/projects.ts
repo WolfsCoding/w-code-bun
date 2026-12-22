@@ -307,6 +307,19 @@ try {
   await ui.footer("orbit").waitFor();
   assert.equal((await permission.textContent())?.trim(), "Full access");
 
+  // The mode stays with the project when it is removed and added again in a later session.
+  await ui.removeProject("comet");
+  await ui.thread("comet go").waitFor({ state: "detached" });
+  await page.reload();
+  await ui.thread(first).waitFor();
+  await ui.addProject(comet);
+  await ui.footer("comet").waitFor();
+  const before = await ui.row("New thread").count();
+  await page.keyboard.press("Control+n");
+  await ui.row("New thread").nth(before).waitFor();
+  await ui.footer("comet").waitFor();
+  assert.equal((await permission.textContent())?.trim(), "Supervised");
+
   // A new profile starts with no projects and no threads.
   const blank = await open(empty.url);
   const start = parts(blank);
