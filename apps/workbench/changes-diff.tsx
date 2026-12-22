@@ -17,6 +17,7 @@ import {
   ChevronDown,
   ChevronRight,
   Columns2,
+  EyeOff,
   FileDiff,
   FileSymlink,
   Minus,
@@ -209,7 +210,18 @@ const Cell = memo(function Cell({
   // A line changed from its first column through its line break fills the row.
   const whole = line.whole || (code?.at(-1)?.rest && code.every((run) => run.changed));
   return (
-    <div className="patch-line" data-sign={line.sign} data-selected={selected} data-whole={whole}>
+    <div
+      className="patch-line"
+      data-sign={line.sign}
+      data-selected={selected}
+      data-whole={whole}
+      // Only W Code's alignment marks this line, so it has no checkbox.
+      title={
+        control && !change && line.sign !== " "
+          ? "Git records this change on another line. Show the raw Git patch to stage it."
+          : undefined
+      }
+    >
       {!side && <span className="patch-gutter">{action}</span>}
       <span className="patch-select">
         {control && change && (
@@ -467,7 +479,7 @@ function FilePatch({
           }
           onClick={() => whitespace?.setRaw(true)}
         >
-          <Pilcrow />
+          <EyeOff />
         </button>
       );
     return (

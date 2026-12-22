@@ -1264,6 +1264,18 @@ try {
   ]);
   assert.deepEqual([await stage.count(), await boxes.count(), await hiddenHunk.count()], [1, 5, 1]);
   assert.equal(await preview.getByLabel("Select added line 8", { exact: true }).count(), 0);
+  // The line without a checkbox says why, and the hint is not the whitespace toggle's glyph.
+  const unstageable = preview.locator(".patch-line[title]");
+  assert.equal(await unstageable.count(), 1);
+  assert.equal(await unstageable.locator(".patch-text").textContent(), "  }");
+  assert.match((await unstageable.getAttribute("title"))!, /^Git records this change on another line/);
+  assert.deepEqual(
+    [
+      await hiddenHunk.locator("svg.lucide-eye-off").count(),
+      await whitespace.locator("svg.lucide-pilcrow").count(),
+    ],
+    [1, 1],
+  );
   await capture("whitespace-disagree");
   // The far hunk is shown exactly as Git has it. Staging it keeps the scroll offset.
   await scroller.evaluate((el) => (el.scrollTop = el.scrollHeight - el.clientHeight - 100));
