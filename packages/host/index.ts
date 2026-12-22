@@ -601,9 +601,13 @@ export function startHost(options: HostOptions) {
         };
         writers.add(finish);
         let messageRecorded = false;
-        const emit = (event: WireEvent) => {
-          turn.append(event);
-          if (event.type === "usage" && !stopping)
+        let session = sessionId;
+        const emit = (reported: WireEvent) => {
+          let event = reported;
+          if (event.type === "session") session = event.value;
+          if (event.type === "usage" && !stopping) {
+            const codex = provider === "codex" && session ? { session, total: event.value } : undefined;
+            if (codex) event = { ...event, value: ledger.spent(codex.session, codex.total) };
             ledger.record(
               {
                 thread: id,
@@ -613,7 +617,10 @@ export function startHost(options: HostOptions) {
                 time: Date.now(),
               },
               event.value,
+              codex,
             );
+          }
+          turn.append(event);
           // Recorded for rewinds only, so a live stream still equals its replay.
           if (event.type === "cursor") messageRecorded = true;
           else send(event);
