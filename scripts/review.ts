@@ -87,8 +87,6 @@ try {
   await page.goto(host.url);
   const title = (name: string) => tip(page, name);
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
-  // The editor takes focus when its file has loaded. Typing before that would land in the file.
-  await page.locator(".we-input").first().waitFor();
   await page.getByLabel("Message agent").fill("Increase the default limit and document normalization.");
   await title("Send message").click();
   await page.getByText("Updated the search defaults.", { exact: true }).waitFor();

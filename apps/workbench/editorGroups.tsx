@@ -1,4 +1,4 @@
-import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Columns2, Combine, Ellipsis, PanelRight, Pin, PinOff, Save, X } from "lucide-react";
 import { Editor, FindSession, type EditorProps, type FindOptions } from "../../packages/editor";
 import { groupsOf, type GroupAction, type EditorGroup } from "../../packages/editor/groups";
@@ -75,6 +75,12 @@ function GroupView({
   const strip = useRef<HTMLDivElement>(null);
   const wasFocused = useRef(focused);
   const [menu, setMenu] = useState<string | null>(null);
+  // A file can take a while to load. Whoever moved on to another field by then keeps typing there.
+  const openedFrom = useMemo(() => document.activeElement, [thread.id, active]);
+  const takesFocus = () => {
+    const now = document.activeElement;
+    return now === openedFrom || !now?.matches("input, textarea, [contenteditable]");
+  };
   const file = Object.hasOwn(buffers, active) ? buffers[active] : undefined;
   const failed = Object.hasOwn(errors, active) ? errors[active] : undefined;
   const dirty = (path: string) => buffers[path]?.text !== buffers[path]?.saved;
@@ -236,6 +242,7 @@ function GroupView({
             workspace={workspace}
             value={file.text}
             active={focused}
+            takesFocus={takesFocus}
             viewId={thread.id + "/" + id}
             findSession={findSession}
             findOptions={state.findOptions}

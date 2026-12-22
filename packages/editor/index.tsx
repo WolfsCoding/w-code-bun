@@ -78,6 +78,8 @@ export type EditorProps = {
   initialView?: ViewState;
   onViewChange?: (view: ViewState) => void;
   active?: boolean;
+  /** Asked when the file is shown: whether the active editor may take the keyboard focus. */
+  takesFocus?: () => boolean;
   /** Shows a place in another file of the workspace, such as a definition. One-based. */
   onOpen?: (path: string, line: number, column: number, length: number) => void;
   /** Applies a rename to other files of the workspace. Resolves false when it could not. */
@@ -325,7 +327,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
 
   useLayoutEffect(() => {
     const node = input.current!;
-    if (active) focus();
+    if (active && (props.takesFocus?.() ?? true)) focus();
     select(initial, null);
     // Install trailing scroll space before restoring offsets. On a short file
     // its vertical scrollbar changes the maximum horizontal scroll as well.
