@@ -18,7 +18,8 @@ const wanted = (body: unknown) => {
   const [, tool, args] = /CALL (\S+) (\{.*?\})(?=END)/.exec(JSON.stringify(body)) ?? [];
   return { tool, args: args && (JSON.parse(`"${args}"`) as string) };
 };
-const events = (list: { type: string }[]) =>
+type Frame = { type: string; [key: string]: unknown };
+const events = (list: Frame[]) =>
   new Response(list.map((data) => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`).join(""), {
     headers: { "content-type": "text/event-stream" },
   });
@@ -58,7 +59,7 @@ const model = Bun.serve({
         { type: "response.created", response: { id: "r" } },
         { type: "response.output_item.done", output_index: 0, item },
         { type: "response.completed", response: { id: "r", usage } },
-      ] as { type: string }[]);
+      ]);
     }
     if (!pathname.endsWith("/messages")) return Response.json({});
     const { tool, args } = wanted(body.messages);
@@ -95,7 +96,7 @@ const model = Bun.serve({
         usage: { output_tokens: 1 },
       },
       { type: "message_stop" },
-    ] as { type: string }[]);
+    ]);
   },
 });
 const url = `http://127.0.0.1:${model.port}`;

@@ -10,7 +10,7 @@ import {
   type RunAccess,
   type RunInput,
 } from "./index";
-import { claudeConfig, codexReports, prepareServers, redactor, withServers } from "./mcp";
+import { claudeConfig, codexReports, prepareServers, redactEvents, redactor, withServers } from "./mcp";
 import { permission } from "./requests";
 import { textArgs } from "./textGeneration";
 
@@ -232,6 +232,26 @@ describe("reports", () => {
     const redact = redactor(mcp);
     expect(redact("401 for http-secret and Bearer http-secret")).toBe("401 for •••• and ••••");
     expect(redact("fast orbit")).toBe("fast orbit");
+  });
+
+  test("a secret that arrives in pieces is replaced, and no other text is lost", () => {
+    const read = (pieces: string[]) => {
+      const seen: AgentEvent[] = [];
+      const events = redactEvents(mcp, (event) => seen.push(event));
+      pieces.forEach((value, i) =>
+        events.send({ type: "text", value, ...(i === 0 && { startsMessage: true }) }),
+      );
+      events.send({ type: "status", value: "done" });
+      events.end();
+      expect(seen.at(-1)).toEqual({ type: "status", value: "done" });
+      expect(seen[0]).toMatchObject({ startsMessage: true });
+      expect(seen.filter((event) => "startsMessage" in event)).toHaveLength(1);
+      return seen.map((event) => (event.type === "text" ? event.value : "")).join("");
+    };
+    const text = "It uses http-secret, not http-server or stdio";
+    const clean = "It uses ••••, not http-server or stdio";
+    for (let size = 1; size <= text.length; size++)
+      expect(read(text.match(RegExp(`.{1,${size}}`, "g"))!)).toBe(clean);
   });
 
   test("claude's configuration is deleted before a tool can run, and its errors are kept", async () => {

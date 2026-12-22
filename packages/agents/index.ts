@@ -8,7 +8,7 @@ import {
   type ControlRequest,
 } from "./requests";
 import { prepareInput } from "./media";
-import { prepareServers, type ServersForTurn } from "./mcp";
+import { prepareServers, redactEvents, type ServersForTurn } from "./mcp";
 import type { Access, RunAccess } from "./access";
 import { claudeUsage, codexUsage, type TokenUsage } from "./usage";
 export type { AgentRequest, AgentReply, ToolStep, Access, RunAccess, TokenUsage };
@@ -280,11 +280,13 @@ export function stopProcess(child: { pid: number; exitCode: number | null; kill:
 export async function runAgentWith(input: RunInput, emit: Emit, executable: string[]): Promise<void> {
   if (!input.mcp) return runCli(input, emit, executable);
   const mcp = await prepareServers(input, buildArgs(input), input.mcp);
+  const events = redactEvents(input.mcp, emit);
   try {
-    await runCli(input, (event) => emit(mcp.redactEvent(event)), executable, mcp);
+    await runCli(input, events.send, executable, mcp);
   } catch (error) {
     throw new Error(mcp.redact(error instanceof Error ? error.message : String(error)));
   } finally {
+    events.end();
     await mcp.clean();
   }
 }

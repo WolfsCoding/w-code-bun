@@ -141,9 +141,9 @@ export function serverTool(tool: string, mcp: ServersForTurn | undefined) {
   }
 }
 
-/** Replaces the secrets in a text. Short ones are left, as they would match ordinary words. */
-export function redactor({ servers }: ServersForTurn) {
-  const secrets = servers
+/** The secrets to look for. Short ones are left out, as they would match ordinary words. */
+const secretsOf = ({ servers }: ServersForTurn) =>
+  servers
     .flatMap((server) => valuesOf(server.transport))
     .filter((value) => value.sensitive)
     // A server can repeat a token without the scheme in front of it.
@@ -151,7 +151,36 @@ export function redactor({ servers }: ServersForTurn) {
     .filter((value) => value.length >= 8)
     .flatMap((value) => [value, JSON.stringify(value).slice(1, -1)])
     .sort((a, b) => b.length - a.length);
+
+export function redactor(mcp: ServersForTurn) {
+  const secrets = secretsOf(mcp);
   return (text: string) => secrets.reduce((clean, secret) => clean.replaceAll(secret, "••••"), text);
+}
+
+/** Passes events on without secrets. Call `end` after the last one. */
+export function redactEvents(mcp: ServersForTurn, emit: (event: AgentEvent) => void) {
+  const secrets = secretsOf(mcp);
+  const redact = redactor(mcp);
+  // Claude sends text in pieces, so what may be the start of a secret waits for the next piece.
+  let held: Extract<AgentEvent, { type: "text" }> | undefined;
+  const end = () => {
+    if (held) emit(held);
+    held = undefined;
+  };
+  const send = (event: AgentEvent) => {
+    if (event.type !== "text" || event.startsMessage) end();
+    if (event.type !== "text") return emit(JSON.parse(redact(JSON.stringify(event))));
+    const next = { ...event, ...held, value: redact((held?.value ?? "") + event.value) };
+    held = undefined;
+    const { value } = next;
+    let cut = Math.max(0, value.length - (secrets[0]?.length ?? 0));
+    while (cut < value.length && !secrets.some((secret) => secret.startsWith(value.slice(cut)))) cut++;
+    if (cut === value.length) return emit(next);
+    if (cut === 0) return void (held = next);
+    emit({ ...next, value: value.slice(0, cut) });
+    held = { type: "text", value: value.slice(cut), ...(next.commentary && { commentary: true }) };
+  };
+  return { send, end };
 }
 
 /** What Codex logged about servers that did not start. It says nothing about the others. */
@@ -244,7 +273,6 @@ export async function prepareServers(
       ...handed,
       clean,
       redact,
-      redactEvent: (event: AgentEvent): AgentEvent => JSON.parse(redact(JSON.stringify(event))),
       log: (text: string) => tell(codexReports(text, given)),
       /** Reads Claude's frames about servers. True for one that has no other meaning. */
       frame(raw: object, ask?: (line: string) => void) {
