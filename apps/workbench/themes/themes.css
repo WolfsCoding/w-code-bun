@@ -17,8 +17,8 @@
   font-weight: 500;
 }
 .workbench .theme-modes button[aria-pressed="true"] {
-  box-shadow: inset 0 0 0 2px var(--blue);
-  border-color: transparent;
+  box-shadow: inset 0 0 0 1px var(--blue);
+  border-color: var(--blue);
   color: var(--fg);
   background: color-mix(in srgb, var(--active) 30%, var(--card));
 }
@@ -267,7 +267,7 @@
 .theme-use::after {
   content: "";
   position: absolute;
-  inset: 0;
+  inset: -1px;
   border-radius: 12px;
 }
 .workbench .theme-foot .theme-use:focus-visible {
@@ -275,6 +275,7 @@
 }
 .theme-use:focus-visible::after {
   outline: 1px solid var(--blue);
+  outline-offset: -1px;
 }
 
 /* Only the draft and the workbench it paints stay visible while a theme is edited. */
@@ -303,7 +304,7 @@
   flex-direction: column;
   max-height: calc(100dvh - 64px);
   border: 1px solid var(--input-edge);
-  border-radius: 14px;
+  border-radius: 16px;
   background: var(--menu);
   box-shadow: 0 24px 60px -16px #000a;
 }

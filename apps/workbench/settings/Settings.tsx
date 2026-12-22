@@ -222,17 +222,19 @@ export function Settings({ controller, info, projects, state, ...actions }: Prop
       {confirm && (
         <div className="pref-confirm">
           <div role="alertdialog" aria-modal="true" aria-label="Restore defaults">
-            <h2>Restore defaults?</h2>
-            <p>
-              This resets {changedTitles.join(", ")}. Your project overrides, new thread defaults and
-              keybindings stay the same.
-            </p>
-            <div className="row">
+            <div className="wc-confirm-copy">
+              <h2>Restore defaults?</h2>
+              <p>
+                This resets {changedTitles.join(", ")}. Your project overrides, new thread defaults and
+                keybindings stay the same.
+              </p>
+            </div>
+            <div className="wc-confirm-actions">
               <button autoFocus onClick={() => setConfirm(false)}>
                 Cancel
               </button>
               <button
-                className="primary"
+                className="wc-primary"
                 onClick={() => {
                   controller.write(
                     "device",
