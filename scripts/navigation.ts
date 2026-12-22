@@ -260,6 +260,8 @@ export async function verifyQuickOpen(page: Page, root: string, native = false) 
       .evaluateAll((groups) =>
         groups.map((g) => [...g.querySelectorAll("button[title]")].map((b) => b.getAttribute("title"))),
       );
+  // A group shows its split button only once its file has loaded.
+  await page.locator(".we-group").getByTitle("Split Editor Right").waitFor();
   const before = (await groupTabs())[0];
   for (const [name, key] of [
     ["SearchBar", "Control+Enter"],
