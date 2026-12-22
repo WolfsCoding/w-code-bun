@@ -11,6 +11,7 @@ import { startHost } from "../packages/host";
 import { runAgentWith } from "../packages/agents";
 import { createThread } from "../apps/workbench/state";
 import type { AddedProject, Info, State, Thread } from "../packages/protocol";
+import type { PullLink } from "../packages/pulls/model";
 
 const shots = resolve(process.argv[2] ?? "artifacts/projects");
 await mkdir(shots, { recursive: true });
@@ -58,9 +59,10 @@ const empty = startHost({ database: join(project.profile, "empty.sqlite"), asset
 let nested: ReturnType<typeof startHost> | undefined;
 const browser = await chromium.launch();
 const errors: string[] = [];
-async function open(url: string) {
+async function open(url: string, clock = false) {
   const page = await browser.newPage({ viewport: { width: 1450, height: 850 } });
   page.setDefaultTimeout(6000);
+  if (clock) await page.clock.install();
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/api/init", async (route) => {
     const response = await route.fetch();
@@ -368,6 +370,15 @@ try {
   );
   const disk = await seed<{ text: string; version: string }>("read", side, "src/project.ts");
   const unsaved = "// not saved yet\n" + disk.text;
+  const pull: PullLink = {
+    repository: "wolf/comet",
+    number: 7,
+    title: "Comet pull",
+    url: "https://github.com/wolf/comet/pull/7",
+    state: "open",
+    draft: false,
+  };
+  await seed("preferences", "device", { autoSettleMerged: true });
   const seeded: State = {
     ...(await seed<Info>("init")).state,
     current: sideThread.id,
@@ -377,14 +388,14 @@ try {
       titled("Checkout thread", { project: inSide }),
       // Archived, and its worktree was removed since.
       titled("Gone thread", { project: inOrbit, worktree: side + "-gone" }, { archivedAt: 1 }),
-      titled("Comet thread", { project: inComet }),
+      titled("Comet thread", { project: inComet }, { pullRequests: [pull] }),
     ],
     recovery: { [side]: { "src/project.ts": { ...disk, text: unsaved, saved: disk.text } } },
   };
   await seed("persist", seeded, [inOrbit, inSide, inComet]);
   // Comet was removed in that session. Its thread waits in its saved row.
   await seed("removeProject", inComet);
-  const second = await open(nested.url);
+  const second = await open(nested.url, true);
   const at = parts(second);
   const code = second.getByRole("textbox", { name: /Code editor/ });
   const edited = second.locator(".tab").filter({ hasText: "project.ts" }).locator(".dot");
@@ -462,6 +473,22 @@ try {
   await at.thread("Comet thread").waitFor();
   await at.footer("comet").waitFor();
 
+  // The pull request of a thread in a project added in this session is followed like any other.
+  await second.route("**/api/pull", (route) =>
+    route.request().postDataJSON()[0] === inComet
+      ? route.fulfill({ json: { ...pull, state: "merged" } })
+      : route.abort(),
+  );
+  const merged = second.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      (response.request().postDataJSON()[0] as State).threads.some(
+        (t) => t.title === "Comet thread" && t.settled,
+      ),
+  );
+  await second.clock.fastForward(300_000);
+  assert((await merged).ok());
+
   // Two projects that together hold more than one request can carry are both still saved.
   await second.close();
   const everything = (await seed<Info>("init")).state;
@@ -477,6 +504,7 @@ try {
       response.url().endsWith("/api/persist") &&
       (response.request().postDataJSON()[0] as State).threads.some((t) => t.draft === "all saved"),
   );
+  await parts(third).thread("Main thread").click();
   await parts(third).composer.fill("all saved");
   assert((await stored).ok());
 
