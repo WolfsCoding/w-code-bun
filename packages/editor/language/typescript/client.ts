@@ -2,6 +2,7 @@ import { packLanguageWorker } from "./pack" with { type: "macro" };
 import asset from "../generated/typescript-worker.gz" with { type: "file" };
 import type { Doc, LanguageService } from "../protocol";
 import { filesEpoch, projectFiles, registerService } from "../services";
+import { startWorker, workers } from "../worker";
 import type { Calls, Reply, Request } from "./messages";
 
 packLanguageWorker();
@@ -48,23 +49,10 @@ function stop() {
 }
 
 async function start() {
-  const response = await fetch(new URL(asset, import.meta.url), {
-    mode: "same-origin",
-    redirect: "error",
-  });
-  if (!response.ok || !response.body) throw Error("Language asset unavailable");
-  const bytes = await new Response(
-    response.body.pipeThrough(new DecompressionStream("gzip")),
-  ).arrayBuffer();
-  const url = URL.createObjectURL(new Blob([bytes], { type: "text/javascript" }));
-  try {
-    const worker = new Worker(url, { name: "W Code TypeScript" });
-    worker.onmessage = ({ data }: MessageEvent<Reply>) => finish?.(data);
-    worker.onerror = stop;
-    return worker;
-  } finally {
-    URL.revokeObjectURL(url);
-  }
+  const worker = await startWorker(asset, "W Code TypeScript");
+  worker.onmessage = ({ data }: MessageEvent<Reply>) => finish?.(data);
+  worker.onerror = stop;
+  return worker;
 }
 
 // The open buffers of a workspace lie over its files on disk. Cap them and send changed text only.
@@ -158,8 +146,7 @@ function ask<K extends keyof Calls>(
   call: Calls[K]["call"],
   signal: AbortSignal,
 ): Promise<Calls[K]["result"] | undefined> {
-  if (signal.aborted || typeof Worker === "undefined" || typeof DecompressionStream === "undefined")
-    return Promise.resolve(undefined);
+  if (signal.aborted || !workers()) return Promise.resolve(undefined);
   window.clearTimeout(idle);
   // A restart builds the project's program again, so keep an unused worker for a while.
   idle = window.setTimeout(stop, 10 * 60_000);
@@ -180,11 +167,9 @@ const service: LanguageService = {
   closeTagTriggers: ">",
   check: (doc, signal) => ask("check", doc, {}, signal),
   complete: (doc, position, trigger, signal) => ask("complete", doc, { position, trigger }, signal),
-  resolve: (doc, position, item, signal) =>
-    ask("resolve", doc, { position, data: item.data }, signal),
+  resolve: (doc, position, item, signal) => ask("resolve", doc, { position, data: item.data }, signal),
   hover: (doc, position, signal) => ask("hover", doc, { position }, signal),
-  signature: (doc, position, trigger, signal) =>
-    ask("signature", doc, { position, trigger }, signal),
+  signature: (doc, position, trigger, signal) => ask("signature", doc, { position, trigger }, signal),
   async definition(doc, position, signal) {
     const targets = await ask("definition", doc, { position }, signal);
     return targets?.map((target) => ({ ...target, path: target.path && local(doc, target.path) }));
@@ -198,8 +183,6 @@ const service: LanguageService = {
     return files?.map((file) => ({ ...file, path: local(doc, file.path) }));
   },
   closeTag: (doc, position, signal) =>
-    /x$/i.test(doc.path)
-      ? ask("closeTag", doc, { position }, signal)
-      : Promise.resolve(undefined),
+    /x$/i.test(doc.path) ? ask("closeTag", doc, { position }, signal) : Promise.resolve(undefined),
 };
 registerService(["typescript", "typescriptreact", "javascript", "javascriptreact"], service);

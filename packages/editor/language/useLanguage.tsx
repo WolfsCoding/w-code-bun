@@ -13,14 +13,7 @@ import {
 import { replace, type Change } from "../commands";
 import { suggestions } from "../completion";
 import { applyEdits } from "../edits";
-import {
-  caret,
-  lineStarts,
-  location,
-  unchangedEdges,
-  type Selection,
-  type TextBuffer,
-} from "../model";
+import { caret, lineStarts, location, unchangedEdges, type Selection, type TextBuffer } from "../model";
 import type { Mark } from "../occurrences";
 import { offsetAt } from "../source";
 import { fuzzy } from "./fuzzy";
@@ -72,7 +65,10 @@ function rowsOf(session: Session, text: string, at: number, typed: string) {
   const rows: Row[] = [];
   for (const item of session.items) {
     const from = item.range?.start ?? session.start;
-    const match = fuzzy(from === session.start ? typed : text.slice(from, at), item.filter ?? item.label);
+    const match = fuzzy(
+      from === session.start ? typed : text.slice(from, at),
+      item.filter ?? item.label,
+    );
     if (!match) continue;
     rows.push({
       item,
@@ -279,9 +275,10 @@ export function useLanguage(
     asking.current?.controller.abort();
     asking.current = null;
     const words = () =>
-      suggestions(doc.buffers.values(), before, position).items.map(
-        (label): Completion => ({ label, kind: "word" }),
-      );
+      suggestions(doc.buffers.values(), before, position).items.map((label): Completion => ({
+        label,
+        kind: "word",
+      }));
     const open = (items: Completion[], incomplete = false) => {
       const next = { before, start, position, items, incomplete };
       setSession(items.length ? next : null);
@@ -326,6 +323,7 @@ export function useLanguage(
     if (!change) return;
     if (mark >= 0) change.selection = caret(change.selection.end - (body.length - mark));
     editing.apply(change);
+    if (item.retrigger) complete();
     void pending?.promise.then((value) => {
       const edits = extra(value?.edits);
       const now = buffer.text;
@@ -463,7 +461,8 @@ export function useLanguage(
     if (others.length && !(await editing.edit(others)))
       return failed("Could not rename in " + others.length + " other files");
     const mine = reply.value.find((file) => file.path === doc.path);
-    const change = mine && buffer.text === target.text && applyEdits(target.text, mine.edits, selected());
+    const change =
+      mine && buffer.text === target.text && applyEdits(target.text, mine.edits, selected());
     if (change) editing.apply(change);
   }
 
@@ -482,18 +481,17 @@ export function useLanguage(
     const k = e.key;
     const told = !!hover || !!note;
     hide();
-    const step =
-      !plain
-        ? 0
-        : k === "ArrowDown"
-          ? 1
-          : k === "ArrowUp"
-            ? -1
-            : k === "PageDown"
-              ? 8
-              : k === "PageUp"
-                ? -8
-                : 0;
+    const step = !plain
+      ? 0
+      : k === "ArrowDown"
+        ? 1
+        : k === "ArrowUp"
+          ? -1
+          : k === "PageDown"
+            ? 8
+            : k === "PageUp"
+              ? -8
+              : 0;
     // Arrows wrap around. A page stops at either end.
     const walk = (from: number, size: number) =>
       Math.abs(step) === 1 ? (from + step + size) % size : Math.max(0, Math.min(size - 1, from + step));

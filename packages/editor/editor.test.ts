@@ -44,7 +44,7 @@ beforeAll(async () => {
     target: "browser",
   });
   if (!app.success) throw new AggregateError(app.logs);
-  expect(app.outputs.filter((asset) => asset.path.endsWith(".gz"))).toHaveLength(1);
+  expect(app.outputs.filter((asset) => asset.path.endsWith(".gz"))).toHaveLength(2);
   expect(await app.outputs.find((asset) => asset.path.endsWith("/harness.js"))!.text()).not.toContain(
     "createLanguageService(",
   );
@@ -784,7 +784,10 @@ test("suggestions match the words of a name, commit on a character and show para
   const option = page.getByRole("option", { name: "searchProjects", selected: true });
   await option.waitFor({ timeout: 8000 });
   expect(await option.locator("b").allTextContents()).toEqual(["sea", "P"]);
-  await page.locator(".we-info").getByText(/^function searchProjects\(/).waitFor();
+  await page
+    .locator(".we-info")
+    .getByText(/^function searchProjects\(/)
+    .waitFor();
   await type("(");
   expect(await content()).toEndWith("\nsearchProjects()");
   const parameter = page.locator(".we-help b");
@@ -819,7 +822,9 @@ test("quick fix, format, go to definition and rename edit the file through the s
   await press("F12");
   await page.waitForFunction(() => {
     const node = document.querySelector("textarea")!;
-    return node.selectionStart === node.value.indexOf("term") && node.selectionEnd === node.selectionStart + 4;
+    return (
+      node.selectionStart === node.value.indexOf("term") && node.selectionEnd === node.selectionStart + 4
+    );
   });
   await press("F2");
   await page.getByRole("textbox", { name: "New name" }).fill("word");
@@ -840,6 +845,43 @@ test("a JSX tag closes itself and Escape drops suggestions that are still on the
   await page.waitForFunction(() => document.querySelector("textarea")!.value.endsWith("<div></div>"));
   await type("x");
   expect(await content()).toEndWith("const a = <div>x</div>");
+});
+
+test("CSS, HTML and JSON get problems, suggestions, tag closing and formatting from one worker", async () => {
+  const list = page.getByRole("listbox", { name: "Suggestions" });
+  await page.click("#style");
+  const warning = page.locator(".we-warning").first();
+  await warning.waitFor({ timeout: 8000 });
+  expect(await warning.innerText()).toBe("colr");
+  await press("Control+End");
+  await type("p {\nbackgr");
+  await list.getByRole("option", { name: "background-color", exact: true }).waitFor();
+  expect(await page.locator(".we-info").innerText()).toContain("background color");
+  await press("Tab");
+  await type("red");
+  expect(await content()).toContain("background-color: red;");
+
+  await page.click("#site");
+  await press("Control+End");
+  await type("<sec");
+  await list.getByRole("option", { name: "section", exact: true }).waitFor();
+  await press("Tab");
+  await type(">");
+  await page.waitForFunction(() =>
+    document.querySelector("textarea")!.value.endsWith("<section></section>"),
+  );
+  await type("x");
+  expect(await content()).toEndWith("<section>x</section>");
+
+  await page.click("#data");
+  const error = page.locator(".we-problem").first();
+  await error.waitFor();
+  await press("F8");
+  expect(await page.getByRole("tooltip").innerText()).toContain("Trailing comma");
+  await press("Shift+Alt+f");
+  await page.waitForFunction(() => document.querySelector("textarea")!.value.includes('"name": "w"'));
+  expect(await content()).toMatch(/^\{\n +"name": "w",\n +"tags": \[\n/);
+  expect(page.workers()).toHaveLength(1);
 });
 
 test("W Midnight operator, numeric and guide geometry follow the Orbit fixture", async () => {

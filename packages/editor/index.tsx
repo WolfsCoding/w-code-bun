@@ -42,6 +42,7 @@ import { LanguageLayer, useLanguage } from "./language/useLanguage";
 import type { FileEdits } from "./language/protocol";
 import { projectChanged } from "./language/services";
 import "./language/typescript/client";
+import "./language/web/client";
 import { selectionOccurrences, textOccurrences, wordAt, type Mark } from "./occurrences";
 import "./editor.css";
 

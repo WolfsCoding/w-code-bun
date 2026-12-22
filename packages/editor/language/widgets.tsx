@@ -146,7 +146,7 @@ function prose(text: string) {
     if (code ?? target) nodes.push(<code key={match.index}>{code ?? title ?? target}</code>);
     else if (strong) nodes.push(<b key={match.index}>{strong}</b>);
     else if (tag) nodes.push(<i key={match.index}>{tag}</i>);
-    else nodes.push(link);
+    else nodes.push(link.replaceAll("`", ""));
     at = match.index + whole.length;
   }
   if (at < text.length) nodes.push(text.slice(at));
@@ -335,15 +335,7 @@ export function Signature({ help, path }: { help: SignatureHelp; path: string })
   );
 }
 
-export function Quick({
-  problems,
-  value,
-  path,
-}: {
-  problems: Problem[];
-  value?: Hover;
-  path: string;
-}) {
+export function Quick({ problems, value, path }: { problems: Problem[]; value?: Hover; path: string }) {
   return (
     <>
       {problems.map((problem, i) => (

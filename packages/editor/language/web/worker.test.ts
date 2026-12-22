@@ -1,0 +1,117 @@
+import { expect, test } from "bun:test";
+import { applyEdits } from "../../edits";
+import { caret } from "../../model";
+import type { Calls, Request, WebLanguage } from "./messages";
+import { answer, plain } from "./worker";
+
+const format = { tabSize: 2, spaces: true };
+// A bar in the text marks the position asked about.
+async function ask<K extends keyof Calls>(kind: K, language: WebLanguage, marked: string) {
+  const position = marked.indexOf("|");
+  const text = position < 0 ? marked : marked.replace("|", "");
+  const result = await answer({ id: 1, kind, language, text, position, format } as Request);
+  return result as Calls[K]["result"] | undefined;
+}
+const labels = (list?: Calls["complete"]["result"]) => list?.items.map((item) => item.label);
+const formatted = async (language: WebLanguage, text: string) =>
+  applyEdits(text, (await ask("format", language, text)) ?? [], caret(0))?.text;
+
+test("a snippet becomes text with the caret on its first stop", () => {
+  expect(plain('class="$1"')).toBe('class="$0"');
+  expect(plain("rgb(${1:red} ${2:green})$0")).toBe("rgb($0 )");
+  expect(plain("color: $0;")).toBe("color: $0;");
+  expect(plain("${2|a,b|} \\$1 \\}")).toBe("$0 $1 }");
+  expect(plain("plain")).toBe("plain");
+});
+
+test("CSS completes properties and values, explains them and reports mistakes", async () => {
+  const properties = await ask("complete", "css", "a { backgr| }");
+  const color = properties?.items.find((item) => item.label === "background-color");
+  expect(color).toMatchObject({
+    kind: "property",
+    insert: "background-color: $0;",
+    range: { start: 4, end: 10 },
+    data: { documentation: expect.stringContaining("background color") },
+  });
+  expect(labels(await ask("complete", "css", "a { display: | }"))).toContain("flex");
+  expect(await ask("hover", "css", "a { dis|play: flex }")).toMatchObject({
+    start: 4,
+    end: 17,
+    documentation: expect.stringContaining("box"),
+  });
+  expect(await ask("check", "css", "a { colr: red }\nb { }\nc { color: }")).toEqual([
+    {
+      start: 4,
+      end: 8,
+      severity: "warning",
+      code: "css(unknownProperties)",
+      message: "Unknown property: 'colr'",
+    },
+    {
+      start: 16,
+      end: 17,
+      severity: "warning",
+      code: "css(emptyRules)",
+      message: "Do not use empty rulesets",
+    },
+    {
+      start: 33,
+      end: 34,
+      severity: "error",
+      code: "css(css-propertyvalueexpected)",
+      message: "property value expected",
+    },
+  ]);
+  expect(await formatted("css", "a{color:red}")).toBe("a {\n  color: red\n}");
+});
+
+test("HTML completes tags and attributes, closes tags and pairs them", async () => {
+  expect(
+    (await ask("complete", "html", "<di|"))?.items.find((item) => item.label === "div"),
+  ).toMatchObject({
+    kind: "tag",
+    range: { start: 1, end: 3 },
+    data: { documentation: expect.any(String) },
+  });
+  const href = (await ask("complete", "html", "<a hr|></a>"))?.items.find(
+    (item) => item.label === "href",
+  );
+  expect(href).toMatchObject({ kind: "attribute", insert: 'href="$0"', range: { start: 3, end: 5 } });
+  expect(labels(await ask("complete", "html", "<p></|"))).toContain("/p");
+  expect(await ask("closeTag", "html", "<section>|")).toBe("</section>");
+  expect(await ask("closeTag", "html", "<br>|")).toBeUndefined();
+  expect(await ask("highlights", "html", "<d|iv><p></p></div>")).toEqual([
+    { start: 1, end: 4, write: false },
+    { start: 14, end: 17, write: false },
+  ]);
+  expect((await ask("hover", "html", "<bu|tton></button>"))?.documentation).toContain("button");
+  expect(await formatted("html", "<ul><li>a</li></ul>")).toBe("<ul>\n  <li>a</li>\n</ul>");
+});
+
+test("a style sheet inside a page gets the CSS service at its own offsets", async () => {
+  const page = "<p>colr</p>\n<style>\np { colr: red; | }\n</style>";
+  expect(labels(await ask("complete", "html", page))).toContain("display");
+  expect(await ask("check", "html", page.replace("|", ""))).toEqual([
+    expect.objectContaining({ start: 24, end: 28, code: "css(unknownProperties)" }),
+  ]);
+  expect(await ask("check", "html", "<p>no styles</p>")).toEqual([]);
+  expect(await ask("closeTag", "html", "<style>a > b {} p >|</style>")).toBeUndefined();
+});
+
+test("JSON reports syntax, and comments only where the format has none", async () => {
+  const text = '{\n  // why\n  "a": 1,\n  "a": 2,\n}';
+  expect((await ask("check", "json", text))?.map((problem) => problem.message)).toEqual([
+    "Comments are not permitted in JSON.",
+    "Duplicate object key",
+    "Duplicate object key",
+    "Trailing comma",
+  ]);
+  expect((await ask("check", "jsonc", text))?.map((problem) => problem.message)).toEqual([
+    "Duplicate object key",
+    "Duplicate object key",
+  ]);
+  expect(await ask("check", "json", '{ "a": }')).toEqual([
+    expect.objectContaining({ start: 7, end: 8, message: "Value expected", severity: "error" }),
+  ]);
+  expect(await formatted("json", '{"a":[1,2]}')).toBe('{\n  "a": [\n    1,\n    2\n  ]\n}');
+});

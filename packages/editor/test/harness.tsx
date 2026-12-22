@@ -20,6 +20,9 @@ const initial: Record<string, string> = {
   "/src/four.txt": "top\n    one\n        two\n",
   "/src/tabs.txt": "top\n\tone\n\t\ttwo\n",
   "/src/page.tsx": "export const Page = () => null;\n",
+  "/src/site.html": "<main>\n  <p>Hello</p>\n</main>\n",
+  "/src/style.css": "a {\n  colr: red;\n}\n",
+  "/src/data.json": '{"name":"w","tags":[1,2],}',
   "/src/check.js": "// @ts-check\nconst sample = { total: 14 };\nsample.total.toUpperCase();\n",
   "/src/long.ts": Array.from(
     { length: 500 },

@@ -54,6 +54,8 @@ export type Completion = {
   range?: Range;
   /** Typing one of these accepts the item first. */
   commit?: string;
+  /** Accepting the item asks for suggestions again, such as the values of a property. */
+  retrigger?: boolean;
   deprecated?: boolean;
   /** Handed back to `resolve`. */
   data?: unknown;
