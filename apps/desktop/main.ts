@@ -93,9 +93,15 @@ function openWindow(folder: string, assets = bundled, newThread = false) {
     sandbox: true,
     // Electrobun 2.0.8 eagerly looks up internalBridge on WebView2. Sandboxed
     // windows expose only eventBridge, so this specific proxy rejects with ERROR_NOT_FOUND.
+    // A frame, such as the W Connect account page, has no host objects at all, so
+    // Electrobun's own lookup there rejects with a bare remote-call record.
     preload: windows
-      ? `Promise.resolve(window.__electrobunInternalBridge).catch(error => {
+      ? `if (window === top) Promise.resolve(window.__electrobunInternalBridge).catch(error => {
           if (!/0x80070490/i.test(error?.message)) throw error;
+        });
+        else addEventListener("unhandledrejection", event => {
+          if (typeof event.reason === "object" && event.reason && "remoteObjectId" in event.reason)
+            event.preventDefault();
         });`
       : null,
     navigationRules: JSON.stringify(["^*", host.origin + "/*"]),
