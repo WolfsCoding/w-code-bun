@@ -608,17 +608,21 @@ export function startHost(options: HostOptions) {
           if (event.type === "usage" && !stopping) {
             const codex = provider === "codex" && session ? { session, total: event.value } : undefined;
             if (codex) event = { ...event, value: ledger.spent(codex.session, codex.total) };
-            ledger.record(
-              {
-                thread: id,
-                turn: turn.id,
-                provider,
-                model: event.value.model ?? model ?? "",
-                time: Date.now(),
-              },
-              event.value,
-              codex,
-            );
+            try {
+              ledger.record(
+                {
+                  thread: id,
+                  turn: turn.id,
+                  provider,
+                  model: event.value.model ?? model ?? "",
+                  time: Date.now(),
+                },
+                event.value,
+                codex,
+              );
+            } catch (error) {
+              console.error("Could not record a turn's usage.", error);
+            }
           }
           turn.append(event);
           // Recorded for rewinds only, so a live stream still equals its replay.

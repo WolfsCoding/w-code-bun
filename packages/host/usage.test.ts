@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { realpath, rm } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -19,6 +19,14 @@ beforeEach(async () => {
 afterEach(async () => {
   await rm(project.profile, { recursive: true, force: true });
 });
+const client =
+  (host: ReturnType<typeof startHost>) =>
+  (name: string, args: unknown = []) =>
+    fetch(host.origin + "/api/" + name, {
+      method: "POST",
+      headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
+      body: JSON.stringify(args),
+    });
 
 test("a profile from before the ledger keeps the usage its journal recorded, with its time", () => {
   const db = new Database(project.database);
@@ -222,12 +230,7 @@ test("a resumed Codex session reports a running total, and each turn keeps its o
         emit({ type: "usage", value: usage });
       },
     });
-    const api = (name: string, args: unknown = []) =>
-      fetch(host.origin + "/api/" + name, {
-        method: "POST",
-        headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
-        body: JSON.stringify(args),
-      });
+    const api = client(host);
     try {
       await api("init");
       for (let turn = 0; turn < 3; turn++) {
@@ -257,12 +260,7 @@ test("a turn's usage is recorded with its model and outlives its thread", async 
     assets,
     run: (input, emit) => runAgentWith(input, emit, [process.execPath, fake, input.provider, "usage"]),
   });
-  const api = (name: string, args: unknown = []) =>
-    fetch(host.origin + "/api/" + name, {
-      method: "POST",
-      headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
-      body: JSON.stringify(args),
-    });
+  const api = client(host);
   try {
     await api("init");
     const before = Date.now();
@@ -303,6 +301,36 @@ test("a turn's usage is recorded with its model and outlives its thread", async 
     // A host with its own agent asks no installed CLI about limits.
     expect(await (await api("usageLimits")).json()).toEqual([]);
   } finally {
+    await host.close();
+  }
+});
+
+test("a turn whose usage cannot be recorded still ends with its answer", async () => {
+  const root = await realpath(project.root);
+  const host = startHost({
+    ...project,
+    assets,
+    run: (input, emit) => runAgentWith(input, emit, [process.execPath, fake, input.provider, "usage"]),
+  });
+  const logged = spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const db = new Database(project.database);
+    db.run(`CREATE TRIGGER broken BEFORE INSERT ON turnUsage
+      BEGIN SELECT RAISE(ABORT,'ledger write failed'); END`);
+    db.close();
+    for (const provider of ["codex", "claude"]) {
+      const job = { workspace: root, id: provider, provider, access: "read-only" };
+      const text = await (await client(host)("run", { ...job, prompt: "hi", userText: "hi" })).text();
+      const events: WireEvent[] = text
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line));
+      expect(events.map((event) => event.type)).toContain("usage");
+      expect(events.at(-1)).toMatchObject({ type: "end" });
+    }
+    expect(logged).toHaveBeenCalledTimes(2);
+  } finally {
+    logged.mockRestore();
     await host.close();
   }
 });
