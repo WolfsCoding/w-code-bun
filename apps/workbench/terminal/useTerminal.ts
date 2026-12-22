@@ -1,11 +1,12 @@
 import { createRef, useLayoutEffect, useRef, useState } from "react";
-import type { Info } from "../../../packages/protocol";
+import type { Info, ProjectAction } from "../../../packages/protocol";
 import type { Tab } from "./Session";
 
 export type Pane = { id: string; selected: string; tabs: Tab[]; weight: number };
 type Drawer = { panes: Pane[]; active: string; open: boolean; stacked: boolean };
 const empty: Drawer = { panes: [], active: "", open: false, stacked: false };
-export const label = (tab: Tab) => (tab.number === 1 ? "Local" : "Local (" + tab.number + ")");
+export const label = (tab: Tab) =>
+  tab.action?.name ?? (tab.number === 1 ? "Local" : "Local (" + tab.number + ")");
 
 // A drawer of shells per thread. New shells start in `cwd`, the selected thread's workspace
 // root. Without a selected thread there is no drawer, while other threads' shells keep running.
@@ -53,12 +54,17 @@ export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?
       });
     if (focus) requestFocus((n) => n + 1);
   }
-  function add(paneId?: string, profile = profiles[0], split?: "right" | "below") {
+  function add(
+    paneId?: string,
+    profile = profiles[0],
+    split?: "right" | "below",
+    action?: Tab["action"],
+  ) {
     if (!profile || cwd === undefined) return;
     if (!drawer.open) rememberFocus();
     let number = 1;
-    while (tabs.some((t) => t.number === number)) number++;
-    const tab: Tab = { id: crypto.randomUUID(), number, profile, cwd, terminal: createRef() };
+    while (tabs.some((t) => !t.action && t.number === number)) number++;
+    const tab: Tab = { id: crypto.randomUUID(), number, profile, cwd, action, terminal: createRef() };
     const target = drawer.panes.find((p) => (paneId ? p.id === paneId : p.selected === drawer.active));
     const panes = [...drawer.panes];
     if (split || !target) {
@@ -153,6 +159,8 @@ export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?
     keep,
     toggle,
     add,
+    /** Runs a project action in a new shell of the selected thread. */
+    run: (action: ProjectAction) => add(undefined, undefined, undefined, action),
     hide,
     keys,
     select,

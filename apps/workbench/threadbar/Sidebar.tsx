@@ -29,7 +29,9 @@ import {
   finishRun,
   inScope,
   inverse,
+  isPinShortcut,
   linkedPull,
+  pinShortcut,
   placement,
   projectRows,
   reorder,
@@ -41,7 +43,8 @@ import {
   type SidebarPreferences,
 } from "./model";
 import { NewThreadButton, ProjectScopeMenu } from "./ProjectMenus";
-import { ProjectTile, ThreadRow } from "./ThreadRow";
+import { ProjectIcon } from "../projects/ProjectIcon";
+import { ThreadRow } from "./ThreadRow";
 import "./sidebar.css";
 
 type Props = {
@@ -61,7 +64,6 @@ type Props = {
 type Shelf = "Pinned" | "Active" | "Settled" | "Archived";
 const verbs = { Pinned: "Pinned", Active: "Moved to active", Settled: "Settled", Archived: "Archived" };
 const initialLimit = 10;
-const pinShortcut = "Ctrl+Alt+Shift+P";
 
 export function Sidebar({
   info,
@@ -390,7 +392,7 @@ export function Sidebar({
       const t = current === null ? undefined : byId.get(current);
       // Both upstreams use Mod+Shift+P. Navigation owns that chord here.
       if (e.altKey) {
-        if (!t || !e.shiftKey || (key !== "p" && e.code !== "KeyP")) return;
+        if (!t || !isPinShortcut(e)) return;
         e.preventDefault();
         e.stopImmediatePropagation();
         if (!e.repeat) move([t.id], t.pinned ? "Active" : "Pinned");
@@ -467,7 +469,7 @@ export function Sidebar({
       <ThreadRow
         key={t.id}
         {...{ row, now }}
-        name={names[t.project] ?? ""}
+        project={projects.list.find((item) => item.id === t.project) ?? { id: t.project, name: "" }}
         current={current === t.id}
         parent={t.parent ? byId.get(t.parent)?.title : undefined}
         busy={!!status[t.id]}
@@ -512,7 +514,7 @@ export function Sidebar({
             onClick={() => toggle(project.id)}
           >
             <ChevronRight />
-            <ProjectTile name={project.name} />
+            <ProjectIcon project={project} />
             <span className="clip">{project.name}</span>
             <span className="tb-total">{all.length}</span>
           </button>

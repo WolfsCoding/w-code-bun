@@ -6,6 +6,7 @@ import {
   useState,
   useMemo,
   useCallback,
+  type ComponentProps,
   type CSSProperties,
   type Ref,
 } from "react";
@@ -28,6 +29,8 @@ import {
 import type { Info, Thread, Attachment, WireEvent } from "../../../packages/protocol";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
 import { useWorkspace } from "../workspace";
+import { ActionButtons } from "../projects/ActionButtons";
+import { ProjectIcon } from "../projects/ProjectIcon";
 import { Palette, type Action, type WorkbenchDialog } from "../dialogs";
 import {
   keptSession,
@@ -62,6 +65,8 @@ type ChatProps = {
   fork: (through?: number) => void;
   menu: (event?: React.MouseEvent<HTMLButtonElement>) => void;
   menuOpen?: boolean;
+  /** Absent where there is no terminal to run them in. */
+  projectActions?: ComponentProps<typeof ActionButtons>;
   openParent: () => void;
   editorText?: string;
   branch: string;
@@ -361,7 +366,7 @@ export function Chat(props: ChatProps) {
       style={{ "--chat-size": preferences.chatFontSize + "px" } as CSSProperties}
     >
       <div className="row chat-head">
-        <span className="badge">{(ws.name[0] + ws.name.slice(-1)).toUpperCase()}</span>
+        <ProjectIcon project={{ id: ws.project, name: ws.name, icon: ws.icon }} />
         <span className="clip project">{ws.name}</span>
         <span className="slash">/</span>
         <strong className="clip fill">{t.title}</strong>
@@ -370,6 +375,7 @@ export function Chat(props: ChatProps) {
             <Square fill="currentColor" />
           </button>
         )}
+        {props.projectActions && <ActionButtons {...props.projectActions} />}
         <button
           data-tip
           aria-label="Thread actions"

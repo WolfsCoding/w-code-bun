@@ -12,6 +12,8 @@ import { keepAwake } from "./awake";
 import { preferenceStore } from "./preferences";
 import { resolvePreferences } from "../preferences";
 import { projectStore } from "./projects";
+import { findFavicon, imageUrl } from "./projectImage";
+import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { github, sourceControl } from "../github";
 import { pulls, pull, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
@@ -176,7 +178,8 @@ export function startHost(options: HostOptions) {
   const checkouts = new Map<string, Checkout>();
   // Worktree roots this host has verified, with the project each belongs to.
   const worktreeOwners = new Map<string, string>();
-  const owner = (root: string) => (store.find(root) ? root : worktreeOwners.get(root));
+  const owner = (root: string) =>
+    store.open().some((project) => project.id === root) ? root : worktreeOwners.get(root);
   function mount(root: string) {
     let checkout = checkouts.get(root);
     if (!checkout) checkouts.set(root, (checkout = openCheckout(root)));
@@ -187,7 +190,7 @@ export function startHost(options: HostOptions) {
     if (!owner(root)) {
       // A thread saved in an earlier session names its worktree. Ask Git before trusting it.
       const verified = await Promise.all(
-        (worktreeSupport ? store.list() : []).map((project) =>
+        (worktreeSupport ? store.open() : []).map((project) =>
           resolveWorktree(project.root, { kind: "open", path: root }).then(
             (path) => path === root && project.id,
             () => false as const,
@@ -370,6 +373,24 @@ export function startHost(options: HostOptions) {
       return (project && (await options.openFrontend?.(project.root))) ?? false;
     },
   };
+  /** Lets go of a project's folders once `leave` took it out. Refuses while a thread runs. */
+  function unload({ id, name }: Project, leave: () => void) {
+    const owned = [...checkouts.keys()].filter((root) => owner(root) === id);
+    const { threads } = store.read();
+    const mine = new Set(threads.filter((thread) => thread.project === id).map((thread) => thread.id));
+    if ([...jobs].some(([thread, job]) => mine.has(thread) || owned.includes(job.root)))
+      throw Error("Stop the running threads in " + name + " first.");
+    leave();
+    // A worktree can be a project of its own and the workspace of another project's thread.
+    const used = new Set(threads.filter((thread) => !mine.has(thread.id)).map(rootOf));
+    const roots = owned.filter((root) => !used.has(root));
+    terminals.close(roots);
+    for (const root of roots) {
+      checkouts.get(root)?.search?.abort();
+      checkouts.delete(root);
+      worktreeOwners.delete(root);
+    }
+  }
   function attach(project: Project): Promise<AddedProject> {
     const { threads, recovery } = store.saved(project);
     return restore([project], threads).then((activeTurns) => ({
@@ -439,22 +460,48 @@ export function startHost(options: HostOptions) {
     async removeProject(id) {
       const project = store.find(id);
       if (!project) return false;
-      const owned = [...checkouts.keys()].filter((root) => owner(root) === id);
-      const { threads } = store.read();
-      const mine = new Set(threads.filter((thread) => thread.project === id).map((thread) => thread.id));
-      if ([...jobs].some(([thread, job]) => mine.has(thread) || owned.includes(job.root)))
-        throw Error("Stop the running threads in " + project.name + " first.");
-      store.remove(id);
-      // A worktree can be a project of its own and the workspace of another project's thread.
-      const used = new Set(threads.filter((thread) => !mine.has(thread.id)).map(rootOf));
-      const roots = owned.filter((root) => !used.has(root));
-      terminals.close(roots);
-      for (const root of roots) {
-        checkouts.get(root)?.search?.abort();
-        checkouts.delete(root);
-        worktreeOwners.delete(root);
-      }
+      unload(project, () => store.remove(id));
       return true;
+    },
+    async archiveProject(id) {
+      const project = store.find(id);
+      if (!project) throw Error("Unknown project");
+      unload(project, () => store.update(id, { archived: true }));
+      return store.find(id)!;
+    },
+    async restoreProject(id) {
+      const project = store.update(id, { archived: false });
+      if (!project) throw Error("Unknown project");
+      return attach(project);
+    },
+    async updateProject(id, patch) {
+      if (!patch || typeof patch !== "object") throw Error("Invalid project settings");
+      const { name, icon, pinned } = patch;
+      const actions = patch.actions === undefined ? undefined : parseProjectActions(patch.actions);
+      if (patch.actions !== undefined && !actions) throw Error("Invalid project actions");
+      if (name !== undefined && (typeof name !== "string" || name.length > 200))
+        throw Error("Enter a shorter project name.");
+      const parsed = icon == null ? icon : parseProjectIcon(icon);
+      if (icon != null && !parsed) throw Error("Invalid project icon");
+      if (pinned !== undefined && typeof pinned !== "boolean") throw Error("Invalid project pin");
+      const project = store.update(id, { name, icon: parsed, pinned, actions });
+      if (!project) throw Error("Unknown project");
+      return project;
+    },
+    // The path is read inside the project folder only, links followed.
+    async projectImage(id, path) {
+      const project = store.find(id);
+      if (!project) throw Error("Unknown project");
+      if (path !== undefined && typeof path !== "string") throw Error("Invalid path");
+      const { icon } = project;
+      const relative =
+        path ?? (icon ? (icon.kind === "file" ? icon.path : undefined) : findFavicon(project.root));
+      if (!relative) return null;
+      try {
+        return await imageUrl(assetPath(project.root, relative));
+      } catch {
+        return null;
+      }
     },
     async init() {
       const started = startProject;
@@ -463,7 +510,7 @@ export function startHost(options: HostOptions) {
       requireOpen();
       const state = store.read();
       const projects = store.list();
-      const activeTurns = await restore(projects, state.threads);
+      const activeTurns = await restore(store.open(), state.threads);
       // Started on a folder, the app opens on the thread that project last had selected.
       const project = projects.find((item) => item.id === started);
       const current =

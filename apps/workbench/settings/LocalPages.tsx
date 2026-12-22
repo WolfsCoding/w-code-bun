@@ -3,7 +3,6 @@ import {
   Archive,
   ArchiveRestore,
   ChevronRight,
-  FolderPlus,
   PanelTop,
   RefreshCw,
   Search,
@@ -339,40 +338,6 @@ export function LocalPages(props: Props) {
               <FieldControl field={healthCheck} controller={controller} scope={scope} />
             </Advanced>
           )}
-        </Group>
-      )}
-      {page === "Projects" && (
-        <Group title="Projects" hideTitle>
-          {projects.list.map((item) => (
-            <Row key={item.id} id={"project-" + item.id} title={item.name} description={item.root}>
-              <button
-                data-tip="Remove from the list"
-                aria-label={"Remove " + item.name}
-                onClick={() => projects.remove(item.id)}
-              >
-                <Trash2 />
-              </button>
-            </Row>
-          ))}
-          <Row
-            id="project"
-            title="Add a project"
-            description="Its folder joins the list. Every thread works in the folder of its project."
-          >
-            <button className="pref-action" onClick={projects.add}>
-              <FolderPlus />
-              Add Project…
-            </button>
-          </Row>
-          <Row
-            id="project-settings"
-            title="Project overrides"
-            description="Select this project in Providers, Threads, Worktrees or Keybindings to override the defaults for all projects."
-          >
-            <button className="pref-action" onClick={() => go("Providers")}>
-              Providers
-            </button>
-          </Row>
         </Group>
       )}
       {page === "Source control & issues" && <SourceControl />}

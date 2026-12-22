@@ -40,22 +40,15 @@
   font-weight: 500;
   color: var(--fg);
 }
-.agent-chat .chat-head .badge {
-  flex: none;
-  color: #f38bb6;
-  background: #392432;
-  border-radius: 4px;
-  font-size: 8px;
-}
 .agent-chat .chat-head .project {
   max-width: 35%;
   flex-shrink: 4;
 }
-.agent-chat .chat-head button {
+.agent-chat .chat-head > button {
   width: 26px;
   height: 30px;
 }
-.agent-chat .chat-head svg.lucide {
+.agent-chat .chat-head > button > svg.lucide {
   width: 18px;
   height: 18px;
 }

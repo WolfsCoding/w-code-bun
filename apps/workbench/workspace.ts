@@ -1,5 +1,11 @@
 import { createContext, useContext } from "react";
-import type { Project, Thread, WorkspaceMethods } from "../../packages/protocol";
+import type {
+  Project,
+  ProjectIcon,
+  ProjectPatch,
+  Thread,
+  WorkspaceMethods,
+} from "../../packages/protocol";
 import { callIn } from "./api";
 
 /** Where a thread works: its project's folder, or a worktree of that project. */
@@ -8,6 +14,8 @@ export type Workspace = {
   /** The project's name. */
   name: string;
   project: string;
+  /** The icon picked for the project. */
+  icon?: ProjectIcon;
   /** Calls the host in this workspace. */
   call: <M extends keyof WorkspaceMethods>(
     name: M,
@@ -18,6 +26,7 @@ export type Workspace = {
 /** What the shell offers for managing projects. Menus and popups build on this. */
 export type ProjectActions = {
   list: Project[];
+  archived: Project[];
   /** Projects whose threads the sidebar lists. Undefined lists every project. */
   scope?: string[];
   setScope: (ids?: string[]) => void;
@@ -25,6 +34,12 @@ export type ProjectActions = {
   add: () => void;
   /** Takes a project off the list. Its files and its saved threads stay. */
   remove: (id: string) => void;
+  /** Hides a project with its threads. Rejects while one of them runs. */
+  archive: (id: string) => Promise<void>;
+  restore: (id: string) => Promise<void>;
+  update: (id: string, patch: ProjectPatch) => void;
+  /** Opens Settings at the project's panel. */
+  settings: (id: string) => void;
   /** Starts a thread in `project`, or in the selected thread's project. */
   newThread: (project?: string) => void;
 };
@@ -35,13 +50,14 @@ export function workspaceOf(thread: Thread, projects: Project[]): Workspace | un
   const project = projects.find((item) => item.id === thread.project);
   if (!project) return;
   const root = thread.worktree ?? project.root;
-  const key = JSON.stringify([root, project.id, project.name]);
+  const key = JSON.stringify([root, project.id, project.name, project.icon]);
   let workspace = known.get(key);
   if (!workspace) {
     workspace = {
       root,
       name: project.name,
       project: project.id,
+      icon: project.icon,
       call: (name, ...args) => callIn(root, name, ...args),
     };
     known.set(key, workspace);

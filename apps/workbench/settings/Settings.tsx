@@ -14,6 +14,7 @@ import { Advanced, Choice, FieldControl, fieldKeys, Group } from "./Controls";
 import { Keybindings } from "./Keybindings";
 import { LocalPages } from "./LocalPages";
 import { Navigation } from "./Navigation";
+import { ProjectsPage } from "./Projects";
 import { allFields, applies, pages, scoped, type Context, type Page } from "./catalog";
 import type { SettingsController } from "./preferences";
 import "./settings.css";
@@ -49,11 +50,14 @@ export function Settings({ controller, info, projects, state, ...actions }: Prop
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const backdrop = useRef(false);
-  const [page, setPage] = useState<Page>("General");
+  const [page, setPage] = useState<Page>(controller.startProject ? "Projects" : "General");
   const [scope, setScope] = useState<Scope>("device");
   const [target, reveal] = useState<{ id?: string }>({});
   const [confirm, setConfirm] = useState(false);
   const [sectionKey, remount] = useState(0);
+  const [panel, openPanel] = useState(controller.startProject);
+  if (panel !== undefined && ![...projects.list, ...projects.archived].some((item) => item.id === panel))
+    openPanel(undefined);
   const device = resolvePreferences(controller.stored, "device");
   const changed = restorable.filter((key) => !sameValue(device[key], defaults[key]));
   const changedTitles = [
@@ -98,6 +102,7 @@ export function Settings({ controller, info, projects, state, ...actions }: Prop
       document.activeElement.blur();
     // A result can be behind a filter or a closed fold. Both start from the target.
     if (id) remount((i) => i + 1);
+    openPanel(undefined);
     setPage(next);
     reveal({ id });
   }
@@ -210,6 +215,18 @@ export function Settings({ controller, info, projects, state, ...actions }: Prop
                 );
               })}
               {page === "Keybindings" && <Keybindings controller={controller} scope={selected} />}
+              {page === "Projects" && (
+                <ProjectsPage
+                  projects={projects}
+                  selected={panel}
+                  select={openPanel}
+                  override={(id, page) => {
+                    controller.choose(id);
+                    setScope("project");
+                    go(page);
+                  }}
+                />
+              )}
               <LocalPages
                 {...{ controller, info, project, projects, state, page, go, ...actions }}
                 target={target.id}

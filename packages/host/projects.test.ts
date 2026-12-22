@@ -657,3 +657,211 @@ test("a project that is added again comes back with the preferences saved for it
   expect((await call<PreferenceSnapshot>(host, "preferences")).projects).not.toHaveProperty(pb.id);
   expect(await call(host, "addProject", [b])).toMatchObject({ project: pb, preferences: supervised });
 });
+
+test("a project keeps the name and icon it is given, and takes its folder's back", async () => {
+  const { host, b, pa, pb, state, loaded } = await pair();
+  await call(host, "persist", [state, loaded]);
+  const saved = rows();
+  const icon = { kind: "glyph", name: "rocket", color: "teal" } as const;
+  const named = { ...pb, name: "Beta Station", icon };
+  expect(await call(host, "updateProject", [pb.id, { name: "  Beta Station ", icon }])).toEqual(named);
+  expect(await call(host, "projects")).toEqual([pa, named]);
+  // The id stays the folder, and the saved threads are not written again.
+  expect(rows()).toEqual(saved);
+  expect(await call(host, "read", [named.id, "notes.md"])).toMatchObject({ text: "beta\n" });
+
+  for (const [patch, reason] of [
+    [{ name: "x".repeat(201) }, "Enter a shorter project name."],
+    [{ icon: { kind: "glyph", name: "../rocket", color: "teal" } }, "Invalid project icon"],
+    [{ icon: { kind: "glyph", name: "rocket", color: "beige" } }, "Invalid project icon"],
+    [{ icon: { kind: "monogram", text: "ABC", color: "teal" } }, "Invalid project icon"],
+    [{ icon: { kind: "emoji", emoji: "rocket" } }, "Invalid project icon"],
+    [{ icon: { kind: "file", path: "notes.md" } }, "Invalid project icon"],
+    [{ pinned: "yes" }, "Invalid project pin"],
+    [{ actions: [{ id: "a", name: "Test", icon: "test" }] }, "Invalid project actions"],
+    [{ actions: null }, "Invalid project actions"],
+  ] as const)
+    expect(await refusal(host, "updateProject", [pb.id, patch])).toBe(reason);
+  expect(await refusal(host, "updateProject", [join(profile, "gone"), { name: "Gone" }])).toBe(
+    "Unknown project",
+  );
+  expect(await call(host, "projects")).toEqual([pa, named]);
+
+  await host.close();
+  const next = start();
+  expect((await call<Info>(next, "init")).projects).toEqual([pa, named]);
+  expect(await call(next, "removeProject", [pb.id])).toBeTrue();
+  expect(await call(next, "addProject", [b])).toMatchObject({ project: named, threads: [{ id: "tb" }] });
+
+  // One field changes at a time and the others stay.
+  expect(await call(next, "updateProject", [pb.id, { pinned: true }])).toEqual({
+    ...named,
+    pinned: true,
+  });
+  expect(await call(next, "updateProject", [pb.id, { icon: null }])).toEqual({
+    ...pb,
+    name: named.name,
+    pinned: true,
+  });
+  expect(await call(next, "updateProject", [pb.id, { pinned: false }])).toEqual({
+    ...pb,
+    name: named.name,
+  });
+  const actions = [{ id: "a", name: "Test", command: "bun test", icon: "test", shortcut: "Ctrl+Alt+T" }];
+  await call(next, "updateProject", [pb.id, { actions }]);
+  expect(await call(next, "updateProject", [pb.id, { name: " " }])).toEqual({ ...pb, actions });
+  expect(await call(next, "projects")).toEqual([pa, { ...pb, actions }]);
+  expect(await call(next, "updateProject", [pb.id, { actions: [] }])).toEqual(pb);
+  using db = new Database(database, { readonly: true });
+  expect(db.query("SELECT * FROM projectDetails").all()).toEqual([]);
+});
+
+test("a profile saved before projects had names opens as it was and still suits the build that saved it", async () => {
+  const atlas = await folder("atlas");
+  const saved = JSON.stringify({
+    threads: [{ ...legacyThread("a1"), project: atlas, title: "Chart the coast" }],
+    recovery: { "notes.md": unsaved("atlas draft") },
+    current: "a1",
+    installed: [],
+    theme: "midnight",
+    fontSize: 13,
+    wordWrap: false,
+  });
+  const shared = { current: "a1", installed: [], theme: "midnight", fontSize: 13, wordWrap: false };
+  const enlist = `INSERT OR IGNORE INTO projectList VALUES (?1,?2,
+    (SELECT coalesce(max(position),0)+1 FROM projectList WHERE frontend=?1))`;
+  {
+    using db = new Database(database);
+    db.exec(`
+      CREATE TABLE projects(root TEXT PRIMARY KEY, data TEXT NOT NULL);
+      CREATE TABLE projectList(
+        frontend TEXT NOT NULL, root TEXT NOT NULL, position INTEGER NOT NULL,
+        PRIMARY KEY(frontend,root));
+      CREATE TABLE workbench(frontend TEXT PRIMARY KEY, data TEXT NOT NULL);
+    `);
+    db.run("INSERT INTO projects VALUES (?,?)", [atlas, saved]);
+    db.run(enlist, ["", atlas]);
+    db.run("INSERT INTO workbench VALUES ('',?)", [JSON.stringify(shared)]);
+  }
+  const host = start();
+  const info = await call<Info>(host, "init");
+  expect(info.projects).toEqual([{ id: atlas, root: atlas, name: "atlas" }]);
+  expect(info.state).toMatchObject({
+    current: "a1",
+    threads: [{ id: "a1", project: atlas, title: "Chart the coast" }],
+    recovery: { [atlas]: { "notes.md": unsaved("atlas draft") } },
+  });
+  expect(await call(host, "projectImage", [atlas])).toBeNull();
+  await call(host, "persist", [info.state, [atlas]]);
+  expect(rows()).toEqual([[atlas, saved]]);
+
+  await call(host, "updateProject", [atlas, { name: "Atlas", icon: { kind: "emoji", emoji: "🧭" } }]);
+  expect(rows()).toEqual([[atlas, saved]]);
+  await host.close();
+  // The older build lists a folder with three values and reads the same row.
+  using db = new Database(database);
+  expect(db.run(enlist, ["", await folder("orbit")]).changes).toBe(1);
+  expect(row(atlas)).toEqual(JSON.parse(saved));
+});
+
+test("a project's image is its picked file or the favicon in its folder, and never a file outside it", async () => {
+  const { host, a, b, pa, pb } = await pair();
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+  const url = (text: string) => "data:image/svg+xml;base64," + Buffer.from(text).toString("base64");
+  const image = (id: string, path?: string) =>
+    call<string | null>(host, "projectImage", path === undefined ? [id] : [id, path]);
+  expect(await image(pa.id)).toBeNull();
+  await mkdir(join(a, "public"));
+  await Bun.write(join(a, "public/favicon.svg"), svg);
+  await Bun.write(join(a, "logo.svg"), svg + "<!--logo-->");
+  await Bun.write(join(b, "secret.svg"), svg + "<!--beta-->");
+  await Bun.write(join(profile, "outside.png"), "png");
+  expect(await image(pa.id)).toBe(url(svg));
+  expect(await image(pa.id, "logo.svg")).toBe(url(svg + "<!--logo-->"));
+
+  for (const path of [
+    "../outside.png",
+    "..\\outside.png",
+    join(profile, "outside.png"),
+    "../beta/secret.svg",
+    "notes.md",
+    "missing.png",
+    "public",
+  ])
+    expect(await image(pa.id, path)).toBeNull();
+  expect(await refusal(host, "projectImage", [join(profile, "gone")])).toBe("Unknown project");
+  expect(await refusal(host, "projectImage", [pa.id, 7])).toBe("Invalid path");
+
+  await call(host, "updateProject", [pa.id, { icon: { kind: "file", path: "logo.svg" } }]);
+  expect(await image(pa.id)).toBe(url(svg + "<!--logo-->"));
+  // A picked icon that is not an image file hides the favicon.
+  await call(host, "updateProject", [pa.id, { icon: { kind: "emoji", emoji: "🚀" } }]);
+  expect(await image(pa.id)).toBeNull();
+  await call(host, "updateProject", [pa.id, { icon: { kind: "file", path: "../beta/secret.svg" } }]);
+  expect(await image(pa.id)).toBeNull();
+  expect(await image(pb.id, "secret.svg")).toBe(url(svg + "<!--beta-->"));
+
+  await Bun.write(join(a, "huge.png"), new Uint8Array(1024 * 1024 + 1));
+  expect(await image(pa.id, "huge.png")).toBeNull();
+});
+
+test("an archived project keeps its row and files untouched and comes back with its threads", async () => {
+  const { host, a, b, pa, pb, state, loaded } = await pair({ run: waiting });
+  await call(host, "persist", [state, loaded]);
+  await call(host, "updateProject", [pb.id, { name: "Beta Station", pinned: true }]);
+  const beta = Object.fromEntries(rows())[b];
+  const named: Project = { ...pb, name: "Beta Station", pinned: true };
+
+  const turn = await begin(host, job(b, "tb", "wait"));
+  expect(await refusal(host, "archiveProject", [pb.id])).toBe(
+    "Stop the running threads in Beta Station first.",
+  );
+  expect(await call(host, "projects")).toEqual([pa, named]);
+  await call(host, "cancel", ["tb"]);
+  await turn.rest();
+  expect(await refusal(host, "archiveProject", [join(profile, "gone")])).toBe("Unknown project");
+  expect(await call(host, "archiveProject", [pb.id])).toEqual({ ...named, archived: true });
+
+  // It stays on the list without its threads, and its folder is closed.
+  const without = await call<Info>(host, "init");
+  expect(without.projects).toEqual([pa, { ...named, archived: true }]);
+  expect(without.state.threads.map((item) => item.id)).toEqual(["ta"]);
+  expect(without.state.recovery).toEqual({ [a]: { "notes.md": unsaved("alpha draft") } });
+  expect(await refusal(host, "read", [b, "notes.md"])).toBe("Unknown workspace");
+  expect(await refusal(host, "run", job(b, "tb", "again"))).toBe("Unknown workspace");
+  // A window that has not heard of it yet saves the project with no threads, or with old ones.
+  await call(host, "persist", [{ ...without.state, recovery: {} }, loaded]);
+  await call(host, "persist", [{ ...state, threads: [thread("other", pb)] }, loaded]);
+  expect(Object.fromEntries(rows())[b]).toBe(beta);
+  // Its name, icon and pin can still change.
+  expect(await call(host, "updateProject", [pb.id, { pinned: false }])).toEqual({
+    ...pb,
+    name: "Beta Station",
+    archived: true,
+  });
+
+  await host.close();
+  const next = start({ run: waiting });
+  expect((await call<Info>(next, "init")).state.threads.map((item) => item.id)).not.toContain("tb");
+  const back = await call<AddedProject>(next, "restoreProject", [pb.id]);
+  expect(back).toMatchObject({
+    project: { ...pb, name: "Beta Station" },
+    threads: [
+      { id: "tb", project: pb.id, messages: [{ text: "wait" }, { text: b }, { text: "Stopped" }] },
+    ],
+    recovery: { [b]: { "notes.md": unsaved("beta draft") } },
+  });
+  expect(back.project.archived).toBeUndefined();
+  expect((await call<Info>(next, "init")).state.threads.map((item) => item.id)).toContain("tb");
+  expect(await call(next, "read", [b, "notes.md"])).toMatchObject({ text: "beta\n" });
+  expect(await refusal(next, "restoreProject", [join(profile, "gone")])).toBe("Unknown project");
+
+  // Adding the folder of an archived project restores it too, also after it was removed.
+  await call(next, "archiveProject", [pb.id]);
+  expect((await call<AddedProject>(next, "addProject", [b])).project).toEqual(back.project);
+  await call(next, "archiveProject", [pb.id]);
+  expect(await call(next, "removeProject", [pb.id])).toBeTrue();
+  expect((await call<AddedProject>(next, "addProject", [b])).threads.map((item) => item.id)).toEqual([
+    "tb",
+  ]);
+});

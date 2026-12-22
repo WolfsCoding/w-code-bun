@@ -520,7 +520,12 @@ async function seedCheckout(project: Awaited<ReturnType<typeof fixture>>) {
 // One window lists every saved project. Threads start in any of them, and a folder dialog adds more.
 async function verifyProjects(page: Page, added: string) {
   const bar = page.locator(".threadbar");
-  const folder = page.locator("footer button").first();
+  // The name follows the project's icon, whose letters are text too.
+  const folderName = () =>
+    page
+      .locator("footer button")
+      .first()
+      .evaluate((button) => button.lastChild?.textContent);
   const projects = ["orbit", "atlas", "field-notes", "orbit-tools"];
   const option = (name: string) =>
     bar.getByText(name, { exact: true }).and(bar.locator(".tb-menu button"));
@@ -538,11 +543,11 @@ async function verifyProjects(page: Page, added: string) {
     await tip(bar.locator(".tb-group", { hasText: name }).first(), "Project options").click();
     await option("New Thread in " + name).click();
     await page.locator(".chat-head").getByText("New thread").waitFor();
-    assert.equal((await folder.innerText()).trim(), name);
+    assert.equal(await folderName(), name);
   }
   await page.keyboard.press("Control+o");
   await bar.locator(".tb-group", { hasText: added }).waitFor();
-  assert.equal((await folder.innerText()).trim(), added);
+  assert.equal(await folderName(), added);
   assert.deepEqual((await groups()).sort(), [...projects, added].sort());
 }
 

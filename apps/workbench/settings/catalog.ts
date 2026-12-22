@@ -762,7 +762,12 @@ const searchItems: Result[] = [
     title,
     terms: "keyboard hotkeys shortcuts " + shortcut,
   })),
-  { page: "Projects", id: "project", title: "Current project", terms: "open folder workspace" },
+  {
+    page: "Projects",
+    id: "project",
+    title: "Projects",
+    terms: "add open folder workspace name icon favicon pin archive restore remove",
+  },
   {
     page: "Source control & issues",
     id: "git",
