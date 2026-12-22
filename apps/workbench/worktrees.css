@@ -6,7 +6,7 @@
   background: var(--menu);
   border: 1px solid var(--input-edge);
   border-radius: 9px;
-  box-shadow: 0 12px 36px var(--shadow);
+  box-shadow: 0 12px 46px var(--shadow);
 }
 .worktrees::backdrop {
   background: #0002;
@@ -30,7 +30,7 @@
 }
 .worktrees[data-creating="true"] .wt-actions {
   margin: 22px -24px -5px;
-  padding: 16px 22px;
+  padding: 16px 24px;
   border-top: 1px solid var(--edge);
   background: var(--menu);
 }
@@ -123,6 +123,7 @@
   padding: 6px 12px;
 }
 .worktrees .wt-primary {
+  border: 1px solid transparent;
   background: var(--button);
   color: var(--on-button, white);
 }

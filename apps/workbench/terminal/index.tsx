@@ -33,15 +33,19 @@ function CloseDialog({ tab, terminal }: { tab: Tab; terminal: Controller }) {
   return (
     <dialog
       ref={dialog}
-      className="term-confirm"
+      className="wc-modal wc-confirm"
       aria-labelledby="term-close"
       onCancel={terminal.cancelClose}
     >
-      <strong id="term-close">Close terminal &ldquo;{label(tab)}&rdquo;?</strong>
-      <p>Closing this terminal stops its shell and running commands.</p>
-      <div className="row">
+      <div className="wc-confirm-copy">
+        <h2 id="term-close">Close terminal &ldquo;{label(tab)}&rdquo;?</h2>
+        <p>Closing this terminal stops its shell and running commands.</p>
+      </div>
+      <div className="wc-confirm-actions">
         <button onClick={terminal.cancelClose}>Cancel</button>
-        <button onClick={() => terminal.close(tab)}>Close Terminal</button>
+        <button className="wc-primary" onClick={() => terminal.close(tab)}>
+          Close Terminal
+        </button>
       </div>
     </dialog>
   );

@@ -59,10 +59,12 @@
   :is(
     .popup,
     .wc-popover,
+    .wc-menu,
     .tb-menu,
     .we-actions,
+    .term-popup,
+    .search-filter-menu,
     .wc-projects,
-    .term-confirm,
     .wc-modal,
     .wc-palette,
     .chat-suggestions,

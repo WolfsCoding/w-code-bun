@@ -489,6 +489,9 @@
     inset 0 1px #ffffff08,
     0 14px 32px -18px #000b;
 }
+[data-theme="light"] .agent-chat .composer {
+  box-shadow: 0 14px 32px -18px var(--shadow);
+}
 .agent-chat .composer:focus-within {
   border-color: color-mix(in srgb, currentColor 9%, transparent);
 }
@@ -734,14 +737,12 @@
   margin: 6px 0;
 }
 .chat-request input {
-  color-scheme: light;
-  font: revert;
+  accent-color: var(--button);
 }
 .chat-request input:focus-visible {
   outline: 1px solid var(--blue);
 }
-.chat-request label input:focus-visible {
-  outline-color: -webkit-focus-ring-color;
+.chat-request input[type="text"]:focus-visible {
   outline-offset: -1px;
 }
 .chat-request input[type="text"] {
@@ -750,9 +751,7 @@
   border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
   border-radius: 6px;
   padding: 8px;
-}
-.chat-request input[type="text"]::placeholder {
-  color: revert;
+  line-height: 15px;
 }
 .chat-request .chat-approval-actions button:disabled {
   background: var(--chat-widget);
@@ -813,14 +812,8 @@
   height: 24px;
   min-height: 0;
   padding: 0;
-  border-radius: 0;
+  border-radius: 6px;
   color: var(--muted);
-}
-.workbench .chat-permission-modes button:first-child {
-  border-radius: 6px 0 0 6px;
-}
-.workbench .chat-permission-modes button:last-child {
-  border-radius: 0 6px 6px 0;
 }
 .workbench .chat-permission-modes button[aria-checked="true"] {
   background: color-mix(in srgb, var(--fg) 13%, transparent);
@@ -850,12 +843,9 @@
   align-items: center;
   gap: 6px;
   position: relative;
-  padding: 6px 9px;
-  border-radius: 6px;
+  border-radius: 5px;
+  line-height: 1.3;
   overflow: hidden;
-}
-.chat-attach label:hover {
-  background: var(--hover);
 }
 .chat-attach input {
   position: absolute;
@@ -872,7 +862,6 @@
   height: min(325px, 100vh - 16px);
   padding: 0;
   overflow: hidden;
-  border-radius: 14px;
 }
 .chat-models .chat-providers {
   padding: 4px;

@@ -646,7 +646,7 @@ export function Chat(props: ChatProps) {
                       <FileCode />
                       Attach active editor
                     </button>
-                    <label>
+                    <label className="item">
                       <Paperclip />
                       Choose files…
                       <input

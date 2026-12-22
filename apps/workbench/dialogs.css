@@ -6,11 +6,12 @@
   padding: 0;
   font: inherit;
   color: var(--fg);
-  background: var(--menu);
-  border: 1px solid var(--input-edge);
   outline: none;
   overscroll-behavior: contain;
   -webkit-app-region: no-drag;
+}
+.wc-modal {
+  border: 1px solid var(--input-edge);
 }
 .wc-popover {
   width: max-content;
@@ -18,11 +19,7 @@
   max-width: min(384px, 100vw - 8px);
   max-height: calc(100dvh - 8px);
   overflow: auto;
-  border-radius: 9px;
   padding: 4px;
-  box-shadow:
-    inset 0 1px #ffffff0f,
-    0 18px 44px -18px #000c;
 }
 .wc-popover > [role="separator"] {
   height: 1px;
@@ -31,9 +28,12 @@
 }
 .workbench .wc-popover[role="menu"] > button {
   width: 100%;
+  height: auto;
   min-height: 28px;
   padding: 4px 8px;
   gap: 8px;
+  color: var(--fg);
+  font-weight: 400;
   cursor: default;
   justify-content: flex-start;
   text-align: left;
@@ -50,7 +50,7 @@
 .wc-check-space {
   width: 16px;
 }
-.workbench .wc-popover[role="menu"] > button:is(:focus, [aria-expanded="true"]) {
+.workbench .wc-popover[role="menu"] > button[aria-expanded="true"] {
   background: var(--active);
 }
 .workbench .wc-popover[role="menu"] > button[data-destructive] {
@@ -85,7 +85,8 @@
   }
 }
 /* W Code desktop confirmation.css and base/browser/ui/dialog/dialog.css. */
-.wc-confirm[open] {
+.wc-confirm[open],
+.pref-confirm > div {
   --confirm-border: color-mix(in srgb, var(--fg) 12%, transparent);
   display: flex;
   flex-direction: column;
@@ -93,7 +94,7 @@
   max-width: none;
   max-height: 90vh;
   overflow: hidden;
-  border-color: var(--confirm-border);
+  border: 1px solid var(--confirm-border);
   border-radius: 12px;
   background: var(--surface);
   box-shadow: 0 0 20px rgb(0 0 0 / 15%);
@@ -109,21 +110,21 @@
   overflow-wrap: anywhere;
   user-select: text;
 }
-.wc-confirm-copy h2 {
+.workbench .wc-confirm-copy h2 {
   margin: 0;
   font-size: 18px;
   font-weight: 600;
   line-height: 1.3;
   letter-spacing: -0.02em;
 }
-.wc-confirm-copy p {
+.workbench .wc-confirm-copy p {
   margin: 8px 0 0;
   color: var(--muted);
   white-space: pre-wrap;
   font-size: 13px;
   line-height: 1.5;
 }
-.wc-confirm-copy [role="alert"] {
+.workbench .wc-confirm-copy [role="alert"] {
   color: var(--negative);
 }
 .workbench .wc-confirm-actions button[aria-disabled="true"] {
