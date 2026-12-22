@@ -69,7 +69,7 @@ export function Label({ label }: { label: IssueLabel }) {
         borderColor: "color-mix(in srgb," + color + " 40%,transparent)",
         color: "color-mix(in srgb," + color + " 52%,var(--fg))",
       }}
-      title={label.name}
+      data-tip={label.name}
     >
       {label.name}
     </span>
@@ -77,7 +77,7 @@ export function Label({ label }: { label: IssueLabel }) {
 }
 export function Actor({ login, compact = false }: { login: string; compact?: boolean }) {
   return (
-    <span className="is-actor row" title={login}>
+    <span className="is-actor row" data-tip={login}>
       <span
         aria-hidden="true"
         style={{ background: "hsl(" + ((login.charCodeAt(0) * 23) % 360) + " 30% 42%)" }}
@@ -111,7 +111,7 @@ export function Pop({
         type="button"
         ref={btn}
         aria-label={label}
-        title={label}
+        data-tip
         aria-expanded={open}
         className={buttonClass}
         disabled={disabled}

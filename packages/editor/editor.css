@@ -123,26 +123,26 @@
   width: 13px;
   height: 10px;
 }
+/* The transparent border leaves the same 6px thumb as the rest of the app inside a wider gutter. */
 .we-input::-webkit-scrollbar-thumb {
-  background: #ffffff52;
+  background: color-mix(in srgb, var(--we-fg) 28%, transparent);
   border: 4px solid transparent;
   border-block-width: 0;
   border-right-width: 3px;
   border-radius: 6px;
   background-clip: padding-box;
 }
-.we-input::-webkit-scrollbar-track:vertical {
-  border-left: 1px solid #83848526;
-}
 /* W Code fades its horizontal slider out at rest. It would cover the last line. */
 .we-input::-webkit-scrollbar-thumb:horizontal {
   background-color: transparent;
+  border-width: 2px 0;
+  border-radius: 5px;
 }
 .we-input:hover::-webkit-scrollbar-thumb:horizontal {
-  background-color: #ffffff52;
+  background-color: color-mix(in srgb, var(--we-fg) 28%, transparent);
 }
 .we-input::-webkit-scrollbar-thumb:hover {
-  background-color: #ffffff69;
+  background-color: color-mix(in srgb, var(--we-fg) 45%, transparent);
 }
 .we-input::-webkit-scrollbar-corner {
   background: transparent;

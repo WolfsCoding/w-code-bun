@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import { chromium, type Page } from "playwright";
 import { fixture } from "./fixture";
+import { choose } from "./ui";
 import { startHost } from "../packages/host";
 import type { RecentProject } from "../packages/protocol";
 
@@ -165,7 +166,7 @@ export async function verifyQuickOpen(page: Page, root: string, native = false) 
   const selected = () =>
     page
       .locator('.we-group button[aria-current="page"]')
-      .evaluateAll((nodes) => nodes.map((n) => n.getAttribute("title")));
+      .evaluateAll((nodes) => nodes.map((n) => n.getAttribute("data-tip")));
   await page.locator(".we-input").first().waitFor();
   await page.locator(".we-input").first().click();
   await page.keyboard.press("Control+p");
@@ -251,7 +252,7 @@ export async function verifyQuickOpen(page: Page, root: string, native = false) 
   await dialog.locator(".wc-pick-row", { hasText: "strings.ts" }).waitFor();
   await page.keyboard.press("ArrowRight");
   await page.waitForFunction(() =>
-    document.querySelector('button[aria-current="page"][title="src/utils/strings.ts"]'),
+    document.querySelector('button[aria-current="page"][data-tip="src/utils/strings.ts"]'),
   );
   assert(await dialog.isVisible(), "Right Arrow keeps Go to File open");
   await shot("quick-open-right-arrow");
@@ -264,10 +265,12 @@ export async function verifyQuickOpen(page: Page, root: string, native = false) 
     page
       .locator(".we-group")
       .evaluateAll((groups) =>
-        groups.map((g) => [...g.querySelectorAll("button[title]")].map((b) => b.getAttribute("title"))),
+        groups.map((g) =>
+          [...g.querySelectorAll("button[data-tip]")].map((b) => b.getAttribute("data-tip")),
+        ),
       );
   // A group shows its split button only once its file has loaded.
-  await page.locator(".we-group").getByTitle("Split Editor Right").waitFor();
+  await page.locator(".we-group").getByLabel("Split Editor Right").waitFor();
   const before = (await groupTabs())[0];
   for (const [name, key] of [
     ["SearchBar", "Control+Enter"],
@@ -278,7 +281,7 @@ export async function verifyQuickOpen(page: Page, root: string, native = false) 
     await dialog.locator(".wc-pick-row", { hasText: name }).first().waitFor();
     if (name === "SearchBar") {
       await dialog
-        .locator(".wc-pick-row[aria-selected=true] button[title^='Open to the Side']")
+        .locator(".wc-pick-row[aria-selected=true] button[aria-label='Open to the Side']")
         .waitFor();
       await shot("quick-open-side-button");
     }
@@ -307,8 +310,8 @@ export async function verifyQuickOpen(page: Page, root: string, native = false) 
     [2, "src/components/ProjectCard.tsx", 2],
   ] as const) {
     const source = page.locator(".we-group").nth(from);
-    await source.locator(`button[title="${path}"]`).click();
-    await source.locator(`button[aria-current="page"][title="${path}"]`).waitFor();
+    await source.locator(`button[data-tip="${path}"]`).click();
+    await source.locator(`button[aria-current="page"][data-tip="${path}"]`).waitFor();
     const at = (await lines())[from];
     assert.notEqual(at, line);
     await page.keyboard.press("Control+p");
@@ -319,7 +322,7 @@ export async function verifyQuickOpen(page: Page, root: string, native = false) 
     await page
       .locator(".we-group")
       .nth(from + 1)
-      .locator(`button[aria-current="page"][title="${path}"]`)
+      .locator(`button[aria-current="page"][data-tip="${path}"]`)
       .waitFor();
     await page.waitForFunction(
       ([group, line]) => {
@@ -508,7 +511,7 @@ async function verifyPickerPreferences(page: Page) {
   const settings = page.getByRole("dialog", { name: "Settings" });
   const change = async (order: string, grouping: boolean) => {
     await page.keyboard.press("Control+,");
-    await settings.getByLabel("Project order", { exact: true }).selectOption(order);
+    await choose(settings.getByLabel("Project order", { exact: true }), order);
     const toggle = settings.getByRole("switch", { name: "Project grouping" });
     if ((await toggle.getAttribute("aria-checked")) !== String(grouping)) await toggle.click();
     await page.keyboard.press("Escape");
@@ -519,7 +522,7 @@ async function verifyPickerPreferences(page: Page) {
     // Opening focuses the first project a moment later, which would steal the next key.
     await picker.locator(".wc-pick:focus").waitFor();
   };
-  await page.getByTitle("Select Projects").click();
+  await page.getByRole("button", { name: "Select Projects" }).click();
   const expand = picker.getByRole("button", { name: "Project worktrees" });
   await expand.waitFor();
   assert.equal((await labels()).length, 3);
@@ -569,7 +572,7 @@ async function verifyPickerPreferences(page: Page) {
   await atlas.dragTo(picker.locator(".wc-pick").first());
   assert.deepEqual(await labels(), ["atlas", "orbit", "field-notes"]);
   await page.keyboard.press("Escape");
-  await page.getByTitle("Select Projects").click();
+  await page.getByRole("button", { name: "Select Projects" }).click();
   assert.deepEqual(await labels(), ["atlas", "orbit", "field-notes"]);
   await page.keyboard.press("Escape");
   await page.unroute("**/api/recentProjects");
@@ -612,8 +615,8 @@ if (import.meta.main) {
     await page.goto(host.url);
     await page.locator(".wc-titlebar").waitFor();
     for (const create of [false, true]) {
-      await page.getByTitle("Select Projects").click();
-      if (create) await page.getByTitle("New Thread in atlas").click();
+      await page.getByRole("button", { name: "Select Projects" }).click();
+      if (create) await page.getByLabel("New Thread in atlas").click();
       else await page.locator(".wc-pick").getByText("atlas").click();
       const path = await realpath(join(project.profile, "atlas"));
       await page.waitForLoadState("networkidle");
@@ -622,7 +625,7 @@ if (import.meta.main) {
     await verifyPickerPreferences(page);
     assert.deepEqual(opened.at(-1), [await realpath(join(project.profile, "orbit-tools")), true]);
     await page.setViewportSize({ width: 360, height: 520 });
-    await page.getByTitle("Menu", { exact: true }).click();
+    await page.getByRole("button", { name: "Application Menu" }).click();
     await page.getByRole("menuitem", { name: "Help" }).hover();
     const box = await page.getByRole("menu", { name: "Help" }).boundingBox();
     assert(box && box.x >= 0 && box.x + box.width <= 360);

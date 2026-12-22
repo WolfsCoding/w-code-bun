@@ -936,7 +936,7 @@ test("workspace flags initialize new groups and files, while queries, replacemen
     await group.locator(".we-input").focus();
     await press("Control+Home");
     await press("Control+h");
-    await group.getByLabel("Replace", { exact: true }).waitFor();
+    await group.getByRole("textbox", { name: "Replace" }).waitFor();
   };
   const changes = async () => JSON.parse((await page.locator("#changes").textContent())!);
   const all = [true, true, true, true];
@@ -962,7 +962,7 @@ test("workspace flags initialize new groups and files, while queries, replacemen
   await open(b);
   expect(await flags(b)).toEqual(all);
   expect(await b.getByLabel("Find", { exact: true }).inputValue()).toBe("");
-  expect(await b.getByLabel("Replace", { exact: true }).inputValue()).toBe("");
+  expect(await b.getByRole("textbox", { name: "Replace" }).inputValue()).toBe("");
   expect(await b.getByLabel("Find in Selection").getAttribute("aria-pressed")).toBe("false");
   await b.getByLabel("Find", { exact: true }).fill("ProbeBeta");
   await b.getByLabel("Match case", { exact: true }).click();
@@ -1177,9 +1177,9 @@ test("resized splits keep Find and Replace text visible and every control reacha
       expect(await more.getAttribute("aria-expanded")).toBe("false");
       expect(await more.evaluate((n) => n === document.activeElement)).toBe(true);
       expect(await more.getAttribute("data-active")).toBe("true");
-      await page.getByTitle("Next match (Enter)").click();
+      await page.getByLabel("Next match").click();
       await count("2 of 2");
-      await page.getByTitle("Replace (Enter)").click();
+      await page.getByRole("button", { name: "Replace", exact: true }).click();
       expect(await content()).toContain("term.trim()");
     }
   }
@@ -1650,7 +1650,7 @@ test("literal default, invalid expression disables edits, then literal replaceme
   await press("Alt+r");
   await page.getByRole("alert").getByText("Invalid regular expression").waitFor();
   expect(await find().getAttribute("aria-invalid")).toBe("true");
-  expect(await page.getByTitle("Replace all (Ctrl+Enter)").isDisabled()).toBe(true);
+  expect(await page.getByLabel("Replace all").isDisabled()).toBe(true);
   await replacement().fill("$1");
   await press("Control+Enter");
   expect(await content()).toBe(original);
@@ -1689,9 +1689,9 @@ test("whole word and case flags apply to every regex alternative", async () => {
   await regex().click();
   await find().fill("cat|dog");
   await count("1 of 5");
-  await page.getByTitle("Match whole word").click();
+  await page.getByLabel("Match whole word").click();
   await count("1 of 3");
-  await page.getByTitle("Match case").click();
+  await page.getByLabel("Match case").click();
   await count("1 of 2");
   await replacement().fill("$0!");
   await press("Control+Enter");
@@ -1895,7 +1895,7 @@ test("rapid regex Enter presses wait for fresh captures, each with independent u
   await press("Enter");
   await press("Enter");
   expect(await content()).toBe("number-1 n22 n333");
-  expect(await page.getByTitle("Replace (Enter)").isEnabled()).toBe(true);
+  expect(await page.getByRole("button", { name: "Replace", exact: true }).isEnabled()).toBe(true);
   await releaseRegex();
   await count("No results");
   expect(await content()).toBe("number-1 number-22 number-333");
@@ -1947,7 +1947,7 @@ test("rapid replacement respects changed lookbehind, then drops queued commands 
   await replacement().fill("XYZ");
   await holdRegex();
   await press("Enter");
-  await page.getByTitle("Replace (Enter)").click();
+  await page.getByRole("button", { name: "Replace", exact: true }).click();
   await releaseRegex();
   await count("No results");
   expect(await content()).toBe("aXYZa aXYZa");

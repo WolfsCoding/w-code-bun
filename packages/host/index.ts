@@ -22,7 +22,7 @@ export type HostOptions = {
   connect?: {
     directory?: WindowDirectory;
     ports?: string;
-    account?: import("../connect/account").RelayReader;
+    account?: import("../connect/account").AccountSource;
   };
   terminal?: boolean;
   root: string;
@@ -115,6 +115,7 @@ export function startHost(options: HostOptions) {
       ...options.connect,
       activity: () => jobs.size,
     });
+  const accountOrigin = options.connect?.account?.origin;
   const token = crypto.randomUUID();
   let newThread = options.newThread;
   const catalog = new Map<string, ReturnType<typeof discoverModels>>();
@@ -457,8 +458,12 @@ export function startHost(options: HostOptions) {
               "X-Content-Type-Options": "nosniff",
               "Referrer-Policy": "same-origin",
               "Content-Security-Policy":
-                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
-                (options.terminal ? `; connect-src 'self' ws://${host}` : ""),
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
+                (options.terminal ? `; connect-src 'self' ws://${host}` : "") +
+                // The W Connect account page and the signed-in avatar. Clerk never runs here.
+                (accountOrigin
+                  ? `; img-src 'self' data: blob: https://img.clerk.com; frame-src ${accountOrigin}`
+                  : "; img-src 'self' data: blob:"),
             },
           });
         } catch {

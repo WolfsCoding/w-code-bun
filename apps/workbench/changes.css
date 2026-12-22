@@ -130,7 +130,6 @@
   max-height: 156px;
   padding: 8px 10px;
   line-height: 20px;
-  scrollbar-width: thin;
 }
 .changes-commit textarea:focus,
 .changes-settings input:focus {
@@ -262,8 +261,11 @@
    the gutter reserved while the pointer and keyboard focus are elsewhere. */
 @media (hover: hover) and (forced-colors: none) {
   .changes-preview
-    > .scroll:has(> .patch-single > .patch-code[data-expanded]):not(:hover, :has(:focus-visible)) {
-    scrollbar-color: transparent transparent;
+    > .scroll:has(> .patch-single > .patch-code[data-expanded]):not(
+      :hover,
+      :has(:focus-visible)
+    )::-webkit-scrollbar-thumb {
+    background: transparent;
   }
 }
 .patch-single .patch-file-title {
@@ -285,7 +287,7 @@
   font:
     13px/18px system-ui,
     sans-serif;
-  color: white;
+  color: var(--on-button, white);
   background: var(--button);
 }
 .workbench .patch-file-title .patch-whitespace:hover {
@@ -308,12 +310,12 @@
 }
 .patch-selection button:first-of-type {
   background: var(--button);
-  color: white;
+  color: var(--on-button, white);
   padding-inline: 8px;
 }
 .patch-selection button:first-of-type:not(:disabled):hover {
   background: var(--button-hover);
-  color: white;
+  color: var(--on-button, white);
 }
 .patch-select {
   display: flex;
@@ -478,8 +480,6 @@
 }
 .patch-code.split {
   overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--input-edge) transparent;
 }
 .patch-code.split::after {
   content: "";

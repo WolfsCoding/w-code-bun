@@ -6,6 +6,7 @@ import { mkdirSync, realpathSync } from "node:fs";
 import { startHost, assetPath } from "../../packages/host";
 import { watchFrontend } from "./frontendReload";
 import { WindowDirectory } from "../../packages/connect";
+import { desktopAccount } from "../../packages/connect/desktop";
 
 const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");
 mkdirSync(profile, { recursive: true, mode: 0o700 });
@@ -14,6 +15,7 @@ const windows = process.platform === "win32" ? await import("./windows") : null;
 windows?.setAppIdentity();
 const views = new Map<string, BrowserWindow>();
 const directory = new WindowDirectory();
+const account = desktopAccount(profile, bundled);
 
 // A separate loopback origin and fresh capability for each window.
 function openWindow(folder: string, assets = bundled, newThread = false) {
@@ -28,7 +30,8 @@ function openWindow(folder: string, assets = bundled, newThread = false) {
   }
   const chrome = !!windows && assets === bundled;
   const host = startHost({
-    connect: assets === bundled ? { directory, ports: process.env.WCB_CONNECT_PORTS } : undefined,
+    connect:
+      assets === bundled ? { directory, ports: process.env.WCB_CONNECT_PORTS, account } : undefined,
     root,
     assets,
     stateKey: assets === bundled ? root : key,
@@ -90,9 +93,15 @@ function openWindow(folder: string, assets = bundled, newThread = false) {
     sandbox: true,
     // Electrobun 2.0.8 eagerly looks up internalBridge on WebView2. Sandboxed
     // windows expose only eventBridge, so this specific proxy rejects with ERROR_NOT_FOUND.
+    // A frame, such as the W Connect account page, has no host objects at all, so
+    // Electrobun's own lookup there rejects with a bare remote-call record.
     preload: windows
-      ? `Promise.resolve(window.__electrobunInternalBridge).catch(error => {
+      ? `if (window === top) Promise.resolve(window.__electrobunInternalBridge).catch(error => {
           if (!/0x80070490/i.test(error?.message)) throw error;
+        });
+        else addEventListener("unhandledrejection", event => {
+          if (typeof event.reason === "object" && event.reason && "remoteObjectId" in event.reason)
+            event.preventDefault();
         });`
       : null,
     navigationRules: JSON.stringify(["^*", host.origin + "/*"]),

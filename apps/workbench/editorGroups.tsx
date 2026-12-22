@@ -142,7 +142,7 @@ function GroupView({
               >
                 <button
                   onClick={() => open(path)}
-                  title={path}
+                  data-tip={path}
                   aria-current={path === active ? "page" : undefined}
                 >
                   <FileIcon path={path} />
@@ -150,7 +150,8 @@ function GroupView({
                   {status && <span className="we-git">{status === "??" ? "U" : status}</span>}
                 </button>
                 <button
-                  title={(pin ? "Unpin " : "Close ") + name}
+                  data-tip
+                  aria-label={(pin ? "Unpin " : "Close ") + name}
                   onClick={() => (pin ? dispatch({ type: "pin", id, path }) : close(path, id))}
                 >
                   {pin ? <Pin /> : dirty(path) ? <i className="dot" /> : <X />}
@@ -161,17 +162,18 @@ function GroupView({
           })}
         </div>
         {file && dirty(active) && (
-          <button title="Save" onClick={save}>
+          <button data-tip aria-label="Save" onClick={save}>
             <Save />
           </button>
         )}
         {file && (
-          <button title="Split Editor Right" onClick={split}>
+          <button data-tip aria-label="Split Editor Right" onClick={split}>
             <Columns2 />
           </button>
         )}
         <button
-          title="More Editor Actions"
+          data-tip
+          aria-label="More Editor Actions"
           onPointerDown={(e) => e.stopPropagation()}
           aria-expanded={menu !== null}
           onClick={() => setMenu(menu === null ? active : null)}

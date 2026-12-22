@@ -217,7 +217,12 @@ const searchItems: Result[] = Object.entries(fields).flatMap(([page, groups]) =>
 );
 searchItems.push(
   { page: "Appearance", id: "mode", title: "Color scheme", terms: "system light dark" },
-  { page: "Appearance", id: "darkTheme", title: "Themes", terms: "color palette midnight dark light" },
+  {
+    page: "Appearance",
+    id: "darkTheme",
+    title: "Themes",
+    terms: "color palette midnight dark light create edit import export vs code",
+  },
   { page: "Providers", id: "codexModel", title: "Codex", terms: "openai model CLI default" },
   { page: "Providers", id: "claudeModel", title: "Claude Code", terms: "anthropic model CLI default" },
   ...Object.entries(commands).map(([id, [title, shortcut]]) => ({

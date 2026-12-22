@@ -1,6 +1,6 @@
 # W Code Bun
 
-W Midnight is the default theme. The extension store offers Dark 2026 as an alternative.
+W Midnight is the default theme. **Settings → Appearance** has the theme library, with separate choices for light and dark. Themes you create or import (W Code, T3 Code or VS Code theme JSON) are saved on this device.
 
 A local coding workbench built with Bun, Electrobun, React and a custom code editor. Each project opens in its own window. Each conversation keeps its open tabs, draft and provider session.
 
@@ -104,7 +104,7 @@ Right-click a tab to pin it or use More Editor Actions to join split groups. Eac
 
 ## Extend the app
 
-Choose **View → Extensions** from the application menu or press **Ctrl+Shift+X** to install, run and uninstall the five bundled extensions. To add your own agent command, use **Import JSON** and choose [the example manifest](examples/explain.json). Imported commands put a prompt into the composer. Inspect it before sending. The store is local, with no executable third-party plugins or remote marketplace.
+Choose **View → Extensions** from the application menu or press **Ctrl+Shift+X** to install, run and uninstall the four bundled extensions. To add your own agent command, use **Import JSON** and choose [the example manifest](examples/explain.json). Imported commands put a prompt into the composer. Inspect it before sending. The store is local, with no executable third-party plugins or remote marketplace.
 
 Under **Settings**, choose **Open custom frontend** and select [examples/frontend](examples/frontend). The desktop host checks the built folder, asks for trust and opens it in a separate window. Custom frontends have workspace and agent access. Their saved UI state is separate. Only grant access to trusted builds.
 

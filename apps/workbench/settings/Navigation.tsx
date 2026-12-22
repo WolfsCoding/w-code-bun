@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Search, X } from "lucide-react";
 import { groups, searchSettings, sections, type Page, type Result } from "./catalog";
+import { ConnectAccount } from "../connect/SignIn";
 
 type Props = { page: Page; desktop: boolean; go: (page: Page, id?: string) => void };
 export function Navigation({ page, desktop, go }: Props) {
@@ -181,7 +182,7 @@ export function Navigation({ page, desktop, go }: Props) {
                   key={section}
                   aria-label={label}
                   data-section=""
-                  title={section}
+                  data-tip={section}
                   aria-current={page === section ? "page" : undefined}
                   onClick={() => {
                     go(section);
@@ -196,6 +197,9 @@ export function Navigation({ page, desktop, go }: Props) {
           </div>
         ))
       )}
+      <div className="wc-account-slot">
+        <ConnectAccount label />
+      </div>
     </nav>
   );
 }

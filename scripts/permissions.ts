@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { startHost } from "../packages/host";
 import { buildArgs, runAgentWith, type RunInput } from "../packages/agents";
 import { fixture } from "./fixture";
+import { tip } from "./ui";
 
 // Run after build:web. The real argument builder and permission handler drive a fake CLI
 // that asks as Claude does. No provider is contacted.
@@ -52,8 +53,8 @@ try {
       clip: { ...box, y: box.y - above, height: box.height + above },
     });
   };
-  const title = (name: string) => page.getByTitle(name, { exact: true });
-  const trigger = title("Permissions · Ctrl+Shift+A");
+  const title = (name: string) => tip(page, name);
+  const trigger = title("Permissions");
   const menu = page.getByRole("menu", { name: "Permissions" });
   const modes = menu.getByRole("menuitemradio");
   const shown = menu.locator(".chat-permission-shown");
@@ -66,6 +67,7 @@ try {
   await trigger.waitFor();
   assert.equal((await trigger.textContent())?.trim(), "Full access");
   assert.equal(await trigger.getAttribute("aria-label"), "Permissions: Full access");
+  assert.equal(await trigger.getAttribute("aria-keyshortcuts"), "Control+Shift+A");
   await capture("trigger", chat.locator(".chat-context"));
 
   // The popup: a heading, four icon segments, and the name and description of the shown mode.
@@ -186,9 +188,11 @@ try {
   const settings = page.getByRole("dialog", { name: "Settings" });
   await settings.getByRole("button", { name: "Threads", exact: true }).click();
   const preference = settings.getByLabel("Permissions", { exact: true });
-  assert.equal(await preference.inputValue(), "full-access");
-  assert.deepEqual(await preference.locator("option").allTextContents(), labels);
-  await preference.selectOption("approval-required");
+  assert.equal(await preference.getAttribute("value"), "full-access");
+  await preference.click();
+  assert.deepEqual(await page.getByRole("option").allTextContents(), labels);
+  await page.getByRole("option", { name: "Supervised", exact: true }).click();
+  assert.equal(await preference.getAttribute("value"), "approval-required");
   await capture("settings", settings.locator("#pref-defaultAccess"));
   await settings.getByRole("button", { name: "Close", exact: true }).click();
   await page.keyboard.press("Control+N");

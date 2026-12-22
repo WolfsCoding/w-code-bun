@@ -71,7 +71,7 @@ function ThreadLinks({ state, change, select, d }: Links & { d: IssueDetail }) {
           {count}
         </button>
       )}
-      <button aria-label="Link to thread" title="Link to thread" onClick={() => show(false)}>
+      <button aria-label="Link to thread" data-tip onClick={() => show(false)}>
         <Link2 />
       </button>
       <dialog
@@ -108,7 +108,7 @@ function ThreadLinks({ state, change, select, d }: Links & { d: IssueDetail }) {
                 {linked(t, d) && (
                   <button
                     aria-label={"Unlink from " + t.title}
-                    title="Unlink from thread"
+                    data-tip="Unlink from thread"
                     onClick={() => toggle(t)}
                   >
                     <Link2Off />
@@ -323,14 +323,15 @@ export function IssueDetailPanel({
             )}
             <ThreadLinks d={d} {...links} />
             <button
-              title="Copy issue link (Ctrl+Shift+C)"
+              data-tip
+              aria-keyshortcuts="Control+Shift+C"
               aria-label={copied || "Copy issue link"}
               onClick={copyLink}
             >
               {copied === "Copied" ? <Check /> : <Copy />}
             </button>
             <button
-              title="Refresh issue"
+              data-tip
               aria-label="Refresh issue"
               disabled={busy === "write" || busy === "read"}
               onClick={read.refresh}

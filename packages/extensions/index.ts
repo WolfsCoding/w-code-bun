@@ -1,15 +1,6 @@
 // Data-only contributions. Installing a catalog entry never executes downloaded code.
 export const catalog = [
   {
-    id: "dark-2026",
-    name: "Dark 2026",
-    kind: "Theme",
-    description: "A near-black editor and slate panels with teal accents.",
-    version: "1.0.0",
-    color: "#48a0c7",
-    theme: "dark",
-  },
-  {
     id: "review",
     name: "Code Review",
     kind: "Agent",

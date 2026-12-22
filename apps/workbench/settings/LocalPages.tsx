@@ -36,7 +36,7 @@ export function LocalPages({ controller, scope, page, info, state, restore, dete
     call("open", target).catch((error) => setMessage(String(error)));
   }
   const refresh = (
-    <button title="Refresh provider status" disabled={busy} onClick={check}>
+    <button data-tip aria-label="Refresh provider status" disabled={busy} onClick={check}>
       <RefreshCw className={busy ? "spin" : ""} />
     </button>
   );

@@ -1,4 +1,11 @@
-import type { Thread, Theme } from "../protocol";
+import type { Thread } from "../protocol";
+import {
+  defaultTheme,
+  mergeThemes,
+  type Appearance,
+  type CustomThemePatch,
+  type CustomThemes,
+} from "../themes";
 
 export const commands = {
   settings: ["Open settings", "Ctrl+,"],
@@ -15,8 +22,10 @@ export const commands = {
 } as const;
 export type Command = keyof typeof commands;
 export type Preferences = {
-  mode: "dark" | "light" | "system";
-  darkTheme: Exclude<Theme, "light">;
+  mode: Appearance | "system";
+  lightTheme: string;
+  darkTheme: string;
+  customThemes: CustomThemes;
   fontSize: number;
   wordWrap: boolean;
   chatFontSize: number;
@@ -45,7 +54,9 @@ export type Preferences = {
 };
 export const defaults: Preferences = {
   mode: "dark",
-  darkTheme: "midnight",
+  lightTheme: defaultTheme.light,
+  darkTheme: defaultTheme.dark,
+  customThemes: {},
   fontSize: 13,
   wordWrap: false,
   chatFontSize: 13,
@@ -74,7 +85,10 @@ export const defaults: Preferences = {
 };
 export type Scope = "device" | "project";
 export type StoredPreferences = Record<Scope, Partial<Preferences>>;
-export type PreferencePatch = { [K in keyof Preferences]?: Preferences[K] | null };
+// Custom themes patch by ID, so a window with an older copy cannot drop another window's theme.
+export type PreferencePatch = {
+  [K in Exclude<keyof Preferences, "customThemes">]?: Preferences[K] | null;
+} & { customThemes?: CustomThemePatch };
 export const projectKeys = new Set<keyof Preferences>([
   "defaultProvider",
   "defaultAccess",
@@ -100,7 +114,8 @@ export function applyPatch(stored: StoredPreferences, scope: Scope, patch: Prefe
   const next = { ...stored[scope] };
   for (const key of Object.keys(patch) as (keyof Preferences)[]) {
     const value = patch[key];
-    if (value === null) delete next[key];
+    if (key === "customThemes") next[key] = mergeThemes(next[key] ?? {}, patch[key] ?? {});
+    else if (value === null) delete next[key];
     else Object.assign(next, { [key]: value });
   }
   return { ...stored, [scope]: next };

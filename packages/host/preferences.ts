@@ -11,8 +11,18 @@ import {
   type Scope,
   type StoredPreferences,
 } from "../preferences";
+import { isCustomTheme, isThemeId, maxCustomThemes } from "../themes";
 
 function valid(key: keyof Preferences, value: unknown) {
+  if (key === "customThemes")
+    return (
+      !!value &&
+      typeof value === "object" &&
+      !Array.isArray(value) &&
+      Object.entries(value).every(
+        ([id, theme]) => isThemeId(id) && (theme === null || (isCustomTheme(theme) && theme.id === id)),
+      )
+    );
   if (value === null) return true;
   switch (key) {
     case "notificationMode":
@@ -32,8 +42,9 @@ function valid(key: keyof Preferences, value: unknown) {
       return value === "updated_at" || value === "created_at" || value === "manual";
     case "startSidebar":
       return value === "auto" || value === "open" || value === "closed";
+    case "lightTheme":
     case "darkTheme":
-      return value === "midnight" || value === "dark";
+      return isThemeId(value);
     case "mode":
       return value === "dark" || value === "light" || value === "system";
     case "defaultProvider":
@@ -97,6 +108,8 @@ export function preferenceStore(db: Database, root: string, stateKey: string) {
         throw Error("Invalid preference: " + key);
     }
     const next = applyPatch(read(), scope, patch);
+    if (Object.keys(next.device.customThemes ?? {}).length > maxCustomThemes)
+      throw Error(`You can keep up to ${maxCustomThemes} custom themes. Remove one first.`);
     save.run(keys[scope], JSON.stringify(next[scope]));
     return next;
   });

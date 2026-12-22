@@ -43,6 +43,7 @@ import { IssuesPage } from "./issues/IssuesPage";
 import type { IssueRef } from "../../packages/issues/types";
 import { Settings as SettingsDialog } from "./settings/Settings";
 import { chord, useSettings } from "./settings/preferences";
+import { paletteVars } from "./themes/palette";
 import { threadAlert } from "./settings/notifications";
 import {
   binding,
@@ -61,6 +62,7 @@ import {
 import { useProjects } from "./navigation/projects";
 import { fileDialog } from "./navigation/fileDialog";
 import { TurnReview, SaveConflict, type Conflict } from "./Review";
+import { Tooltip } from "./ui/Tooltip";
 import { PullRequests } from "./pulls";
 import type { PullLink, PullRef } from "../../packages/pulls/model";
 
@@ -132,10 +134,6 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const activeThread = useRef({ id: t.id, preferences });
   activeThread.current = { id: t.id, preferences };
   const hint = (id: CommandId) => binding(preferences, id);
-  function panelChange(patch: Partial<State>) {
-    if (patch.theme) settings.applyTheme(patch.theme);
-    change(patch);
-  }
   function patch(p: Partial<Thread> | ((thread: Thread) => Partial<Thread>), id = t.id) {
     set((s) => ({
       ...s,
@@ -477,10 +475,6 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     });
   }
   function activate(ext: Extension) {
-    if (ext.kind === "Theme") {
-      settings.applyTheme(ext.theme);
-      return;
-    }
     if (!file) {
       notify("Open a file first");
       return;
@@ -721,8 +715,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     );
     if (hasWorktrees) items.push(["Manage Worktrees", () => showWorktrees(true), "Ctrl+Shift+L"]);
     for (const ext of available(state))
-      if (state.installed.includes(ext.id))
-        items.push(["command" in ext ? ext.command : ext.name, () => activate(ext), "Extension"]);
+      if (state.installed.includes(ext.id)) items.push([ext.command, () => activate(ext), "Extension"]);
     for (const project of projects.scoped ? [projects.current] : projects.projects)
       items.push([
         project.name,
@@ -843,11 +836,17 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   return (
     <div
       className="workbench"
-      data-theme={settings.theme}
+      data-theme={settings.look.base}
+      data-palette={settings.look.palette && ""}
       data-reduced-motion={preferences.reducedMotion}
       data-diff-colors={preferences.diffColors}
       data-wrap-diff={preferences.wrapDiff}
-      style={{ "--chat-font-size": preferences.chatFontSize + "px" } as React.CSSProperties}
+      style={
+        {
+          "--chat-font-size": preferences.chatFontSize + "px",
+          ...paletteVars(settings.look),
+        } as React.CSSProperties
+      }
     >
       <Titlebar windows={info.windows} {...{ menus, projects }} sidebarWidth={widths[0]} />
       <main className={terminal.drawer.open ? "fill term-layout" : "fill"}>
@@ -956,7 +955,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                     panel={name}
                     searchRequest={searchRequest}
                     {...{ review, setReview, dirty, buffers, applySearchEdits }}
-                    {...{ info, state, change: panelChange, open, repo, refresh, revision, activate }}
+                    {...{ info, state, change, open, repo, refresh, revision, activate }}
                     visible={panel === name}
                     explorer={explorer.actions}
                     error={report}
@@ -966,7 +965,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             </aside>
           </>
         )}
-        <TerminalPanel terminal={terminal} theme={state.theme} />
+        <TerminalPanel terminal={terminal} look={settings.look} />
         <ActivityRail
           panel={right ? panel : null}
           tools={tools}
@@ -974,7 +973,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         />
       </main>
       <footer className="row">
-        <button title={info.root} onClick={() => view("Explorer")}>
+        <button data-tip={info.root} onClick={() => view("Explorer")}>
           <FolderOpen />
           {info.name}
         </button>
@@ -986,14 +985,22 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           </button>
         )}
         {hasWorktrees && (
-          <button title="Manage Worktrees (Ctrl+Shift+L)" onClick={() => showWorktrees(true)}>
+          <button
+            data-tip="Manage Worktrees"
+            aria-keyshortcuts="Control+Shift+L"
+            onClick={() => showWorktrees(true)}
+          >
             <GitFork /> Worktrees
           </button>
         )}
         <span className="fill" />
         {review
           ? reviewPosition && (
-              <button onClick={goToReviewLine} title="Go to Line/Column (Ctrl+G)">
+              <button
+                onClick={goToReviewLine}
+                data-tip="Go to Line/Column"
+                aria-keyshortcuts="Control+G"
+              >
                 {positionLabel(reviewPosition.line, reviewPosition.column, reviewPosition.selected)}
               </button>
             )
@@ -1054,6 +1061,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           <X />
         </button>
       )}
+      <Tooltip />
     </div>
   );
 }

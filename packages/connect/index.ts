@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { describe, readDescriptor, routes, validLabel, type Description } from "./descriptor";
 import type { AccountView, ConnectAction, ConnectSnapshot, Machine, Presence } from "./types";
-import { accountView, current, type RelayReader } from "./account";
+import { accountView, current, type AccountSource, type RelayReader } from "./account";
 
 type Window = { id: string; label: string; visible: boolean; activity: () => number };
 type Link = {
@@ -50,7 +50,7 @@ export class WindowDirectory {
 }
 
 type Options = {
-  account?: RelayReader;
+  account?: AccountSource;
   directory?: WindowDirectory;
   activity: () => number;
   ports?: string;
@@ -68,13 +68,16 @@ export function createConnect(db: Database, key: string, options: Options) {
   const { directory, activity, read = readDescriptor, now = Date.now } = options;
   const local = directory?.join(activity);
   let account: AccountView = { phase: "signedOut" };
+  let viewed: RelayReader | undefined;
   let revision = 0;
   async function refreshAccount() {
-    const reader = options.account;
+    const reader = options.account?.reader();
     if (!reader || !current(reader)) return;
     const request = ++revision;
     const next = await accountView(reader);
-    if (request === revision) account = next;
+    if (request !== revision) return;
+    account = next;
+    viewed = reader;
   }
   const allow = routes(options.ports);
   db.run(
@@ -149,7 +152,16 @@ export function createConnect(db: Database, key: string, options: Options) {
     });
   }
   function snapshot(): ConnectSnapshot {
-    if (!current(options.account)) account = { phase: "signedOut" };
+    const reader = options.account?.reader();
+    if (!current(reader)) {
+      account = { phase: "signedOut" };
+      viewed = undefined;
+    } else if (viewed !== reader) {
+      // A new session. Never show the previous account's listings.
+      account = { phase: "loading" };
+      viewed = reader;
+      void refreshAccount();
+    }
     const all = links();
     const outgoing = all.filter((link) => link.source === local);
     const machines: Machine[] = outgoing.map(({ target, label, state, confirmation }) => ({
@@ -172,8 +184,10 @@ export function createConnect(db: Database, key: string, options: Options) {
         status: paused ? "paused" : status,
       });
     }
+    const signIn = options.account?.signIn?.();
     return {
       account,
+      ...(signIn ? { signIn } : {}),
       desktop: !!local,
       label: local?.label ?? "This computer",
       activity: activity(),
@@ -207,6 +221,11 @@ export function createConnect(db: Database, key: string, options: Options) {
           refreshAccount(),
           ...[...saved.values()].filter((r) => !r.paused).map((r) => check(r.route)),
         ]);
+        break;
+      case "signOut":
+        if (!options.account?.signOut) throw stale();
+        revision++;
+        await options.account.signOut();
         break;
       case "add":
         await check(id, true);

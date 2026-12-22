@@ -85,7 +85,12 @@ export function EnvironmentMap({
                 ? "1 match"
                 : matches.length + " matches")}
         </p>
-        <button title="How to use the map" aria-expanded={help} onClick={() => toggleHelp(!help)}>
+        <button
+          data-tip
+          aria-label="How to use the map"
+          aria-expanded={help}
+          onClick={() => toggleHelp(!help)}
+        >
           <CircleHelp />
         </button>
       </div>
@@ -172,11 +177,11 @@ export function EnvironmentMap({
                         {m?.pinned && <Pin />}
                         {item.label}
                       </strong>
-                      <p title={detail}>{detail}</p>
+                      <p data-tip={detail}>{detail}</p>
                     </span>
                   </button>
                   {!m && (
-                    <button className="wc-link" title="Link another machine" onClick={add}>
+                    <button className="wc-link" data-tip aria-label="Link another machine" onClick={add}>
                       <Plus />
                     </button>
                   )}
@@ -200,13 +205,13 @@ export function EnvironmentMap({
         <span>Offline</span>
         <span>Link</span>
         <div className="wc-segments">
-          <button title="Zoom out" onClick={() => scale(zoom - 0.1)}>
+          <button data-tip aria-label="Zoom out" onClick={() => scale(zoom - 0.1)}>
             <Minus />
           </button>
-          <button title="Zoom in" onClick={() => scale(zoom + 0.1)}>
+          <button data-tip aria-label="Zoom in" onClick={() => scale(zoom + 0.1)}>
             <Plus />
           </button>
-          <button title="Fit the map to view" onClick={fit}>
+          <button data-tip aria-label="Fit the map to view" onClick={fit}>
             <Maximize />
           </button>
         </div>

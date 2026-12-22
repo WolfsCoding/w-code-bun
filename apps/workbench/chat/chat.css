@@ -563,8 +563,8 @@
   background: color-mix(in srgb, currentColor 12%, transparent);
 }
 .agent-chat .compose-tools button.submit {
-  background: #6045ff;
-  color: white;
+  background: var(--chat-send, #6045ff);
+  color: var(--on-send, white);
   opacity: 1;
 }
 .agent-chat .compose-tools button.submit {
@@ -579,8 +579,8 @@
   opacity: 1;
 }
 .workbench .agent-chat .compose-tools button.submit:not(:disabled):hover {
-  background: #735aff !important;
-  color: white !important;
+  background: var(--chat-send-hover, #735aff) !important;
+  color: var(--on-send, white) !important;
 }
 .agent-chat .chat-context {
   padding: 6px 4px 0;
@@ -689,13 +689,13 @@
   font: inherit;
 }
 .chat-approval-actions button:first-child {
-  color: white;
+  color: var(--on-button, white);
   font-weight: 600;
   background: var(--button);
 }
 .chat-approval-actions button:first-child:not(:disabled):hover {
   background: var(--button-hover);
-  color: white;
+  color: var(--on-button, white);
 }
 .chat-approval-actions button:not(:disabled):hover {
   color: var(--fg);
@@ -861,8 +861,7 @@
   margin-bottom: 4px;
 }
 .chat-providers button[aria-pressed="true"] {
-  background: var(--hover);
-  box-shadow: inset -2px 0 var(--blue);
+  background: var(--active);
 }
 .chat-providers img.provider {
   width: 20px;
@@ -901,10 +900,7 @@
 .chat-models .chat-traits small {
   margin: 12px;
 }
-.chat-models .chat-traits select {
-  background: var(--raised);
-  padding: 6px;
-  border-radius: 6px;
+.chat-models .chat-traits .wc-select {
   margin-inline: 10px;
 }
 .chat-models .model-footer {

@@ -5,6 +5,7 @@ import { Check, Search, X, ArrowUp, ArrowDown, Pencil, Play } from "lucide-react
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
 import type { Info, Thread, Provider } from "../../../packages/protocol";
 import { permissionOptions } from "./permissions";
+import { Select } from "../ui/Select";
 
 export const names = { claude: "Claude Code", codex: "Codex" };
 const models: Record<Provider, Record<string, string>> = {
@@ -69,7 +70,8 @@ export function ModelPicker({ t, patch, close, info }: Control & { info: Info })
         {(["codex", "claude"] as const).map((p) => (
           <button
             key={p}
-            title={names[p]}
+            data-tip
+            aria-label={names[p]}
             aria-pressed={p === provider}
             onClick={() => {
               select(p);
@@ -121,24 +123,23 @@ export function ModelPicker({ t, patch, close, info }: Control & { info: Info })
       <div className="chat-traits">
         <div className="clip">{names[provider]}</div>
         <small>Effort</small>
-        <select
-          aria-label="Reasoning effort"
+        <Select
+          label="Reasoning effort"
           value={t.effort ?? ""}
-          onChange={(e) => patch({ effort: (e.target.value || undefined) as Thread["effort"] })}
-        >
-          <option value="">Default</option>
-          {["low", "medium", "high"].map((level) => (
-            <option key={level} value={level}>
-              {level[0].toUpperCase() + level.slice(1)}
-            </option>
-          ))}
-        </select>
+          onChange={(effort) => patch({ effort: effort || undefined })}
+          options={[
+            ["", "Default"],
+            ["low", "Low"],
+            ["medium", "Medium"],
+            ["high", "High"],
+          ]}
+        />
         {!info.providers[provider] && <p>CLI not installed</p>}
       </div>
       <div className="row model-footer">
         Type a custom model ID to use it.
         <span className="fill" />
-        <button title="Close models" onClick={close}>
+        <button data-tip aria-label="Close models" onClick={close}>
           <X />
         </button>
       </div>
@@ -249,7 +250,7 @@ export function Request({
             : [request.name, request.detail].filter(Boolean).join("\n")}
         </pre>
         <div className="chat-approval-actions">
-          <button disabled={pending} title="Approve this request once" onClick={() => reply(true)}>
+          <button disabled={pending} data-tip="Approve this request once" onClick={() => reply(true)}>
             Approve
           </button>
           <button disabled={pending} onClick={() => reply(false)}>
@@ -268,7 +269,7 @@ export function Request({
             <strong>{q.header?.trim() || "Waiting for input"}</strong>
             <p>{q.question}</p>
             {q.options?.map((o) => (
-              <label key={o.label} title={o.description}>
+              <label key={o.label} data-tip={o.description}>
                 <input
                   type={q.multiSelect ? "checkbox" : "radio"}
                   aria-description={o.description}
@@ -355,7 +356,8 @@ export function Queue({
             <>
               <input aria-label="Edit follow-up" value={text} onChange={(e) => change(e.target.value)} />
               <button
-                title="Save follow-up"
+                data-tip
+                aria-label="Save follow-up"
                 disabled={!text.trim()}
                 onClick={() => {
                   patch({ queue: queue.map((q) => (q.id === item.id ? { ...q, text } : q)) });
@@ -364,27 +366,28 @@ export function Queue({
               >
                 <Check />
               </button>
-              <button title="Cancel edit" onClick={() => edit("")}>
+              <button data-tip aria-label="Cancel edit" onClick={() => edit("")}>
                 <X />
               </button>
             </>
           ) : (
             <>
-              <span className="clip fill" title={item.text}>
+              <span className="clip fill" data-tip={item.text}>
                 {item.text}
               </span>
               {i > 0 && (
-                <button title="Move up" onClick={() => move(i, -1)}>
+                <button data-tip aria-label="Move up" onClick={() => move(i, -1)}>
                   <ArrowUp />
                 </button>
               )}
               {i < queue.length - 1 && (
-                <button title="Move down" onClick={() => move(i, 1)}>
+                <button data-tip aria-label="Move down" onClick={() => move(i, 1)}>
                   <ArrowDown />
                 </button>
               )}
               <button
-                title="Edit follow-up"
+                data-tip
+                aria-label="Edit follow-up"
                 onClick={() => {
                   change(item.text);
                   patch({ queueHeld: true });
@@ -394,7 +397,8 @@ export function Queue({
                 <Pencil />
               </button>
               <button
-                title="Remove follow-up"
+                data-tip
+                aria-label="Remove follow-up"
                 onClick={() =>
                   patch({
                     queue: queue.filter((q) => q.id !== item.id),

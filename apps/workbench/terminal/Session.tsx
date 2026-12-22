@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
-import { Terminal, type ITheme } from "@xterm/xterm";
+import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
-import type { Theme } from "../../../packages/protocol";
 import type { TerminalProfile } from "../../../packages/protocol/terminal";
+import type { Look } from "../../../packages/themes";
 import { connectTerminal } from "../api";
+import { terminalTheme } from "../themes/palette";
 
 export type Tab = {
   id: string;
@@ -13,55 +14,14 @@ export type Tab = {
   terminal: RefObject<Terminal | null>;
 };
 
-// W Code theme-defaults/themes/wc-midnight.json
-const midnight: ITheme = {
-  background: "#191a1c",
-  foreground: "#dfe1e5",
-  cursor: "#ffffff",
-  cursorAccent: "#191a1c",
-  selectionBackground: "#4068a680",
-  selectionInactiveBackground: "#43516b80",
-  black: "#111318",
-  blue: "#75aaff",
-  cyan: "#66ccd7",
-  green: "#69c994",
-  magenta: "#c396ef",
-  red: "#f47c7c",
-  white: "#cbd0db",
-  yellow: "#eab968",
-  brightBlack: "#858c9c",
-  brightBlue: "#a0c6ff",
-  brightCyan: "#9ce9ef",
-  brightGreen: "#99e5b5",
-  brightMagenta: "#dcb8ff",
-  brightRed: "#ffa3a0",
-  brightWhite: "#f4f6fa",
-  brightYellow: "#ffdb94",
-};
-const themes: Record<Theme, ITheme> = {
-  midnight,
-  dark: { ...midnight, background: "#121314", foreground: "#bfbfbf" },
-  light: {
-    background: "#ffffff",
-    foreground: "#262626",
-    cursor: "#262626",
-    cursorAccent: "#ffffff",
-    selectionBackground: "#2674b74d",
-    brightWhite: "#383838",
-    brightYellow: "#8a5a00",
-    brightGreen: "#157743",
-    brightCyan: "#006978",
-  },
-};
-
 export function Session({
   tab,
-  theme,
+  look,
   selected,
   activate,
 }: {
   tab: Tab;
-  theme: Theme;
+  look: Look;
   selected: boolean;
   activate: () => void;
 }) {
@@ -75,7 +35,7 @@ export function Session({
       fontSize: 14,
       lineHeight: 1.15,
       scrollback: 5000,
-      theme: themes[theme],
+      theme: terminalTheme(look),
       cursorBlink: true,
       allowProposedApi: false,
       windowsPty: tab.profile === "Shell" ? undefined : { backend: "conpty" },
@@ -120,8 +80,8 @@ export function Session({
     };
   }, [tab.id, generation]);
   useLayoutEffect(() => {
-    if (tab.terminal.current) tab.terminal.current.options.theme = themes[theme];
-  }, [theme]);
+    if (tab.terminal.current) tab.terminal.current.options.theme = terminalTheme(look);
+  }, [look]);
   return (
     <div className="term-session" hidden={!selected} onFocus={activate}>
       <div className="term-screen" ref={view} />
