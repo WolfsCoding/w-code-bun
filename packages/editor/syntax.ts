@@ -1,3 +1,6 @@
+import { highlight } from "./highlight";
+import { languageOf } from "./languages";
+
 export type Token = { start: number; end: number; kind: string };
 const keywords = new Set(
   "abstract as async await break case catch class const continue debugger declare default delete do else enum export extends finally for from function get if implements import in instanceof interface keyof let namespace new of override private protected public readonly return satisfies set static switch throw try type typeof var void while with yield def elif except pass lambda not and or is raise fn pub mut impl use match struct trait mod package func go defer range select map chan".split(
@@ -27,6 +30,8 @@ export function syntax(text: string, path: string, starts: number[]) {
   const json = /\.jsonc?$/i.test(path);
   const markdown = /\.mdx?$/i.test(path);
   if (text.length > 400_000 || /\.(txt|log|csv)$/i.test(path)) return { rows, pairs };
+  const language = languageOf(path);
+  if (language?.parser) return highlight(text, path, starts, language, language.parser);
   const parameters = new Set<string>();
   let until = "";
   for (let i = 0; i < starts.length; i++) {

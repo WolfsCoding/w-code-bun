@@ -1,4 +1,5 @@
 import type { Parser } from "@lezer/common";
+import { parsers } from "./parsers";
 
 /**
  * What the editor knows about one kind of file. A plugin adds a language by registering one of
@@ -38,14 +39,30 @@ export function languageOf(path: string): Language | undefined {
 const c: Language["comments"] = { line: "//", block: ["/*", "*/"] };
 const hash: Language["comments"] = { line: "#" };
 const builtin: Language[] = [
-  { id: "typescript", extensions: [".ts", ".mts", ".cts"], comments: c },
-  { id: "typescriptreact", extensions: [".tsx"], comments: c },
-  { id: "javascript", extensions: [".js", ".mjs", ".cjs"], comments: c },
-  { id: "javascriptreact", extensions: [".jsx"], comments: c },
-  { id: "html", extensions: [".html", ".htm"], comments: { block: ["<!--", "-->"] } },
-  { id: "css", extensions: [".css"], comments: { block: ["/*", "*/"] } },
-  { id: "json", extensions: [".json"] },
-  { id: "jsonc", extensions: [".jsonc"], names: ["tsconfig.json", "jsconfig.json"], comments: c },
+  {
+    id: "typescript",
+    extensions: [".ts", ".mts", ".cts"],
+    comments: c,
+    parser: parsers.typescript,
+  },
+  { id: "typescriptreact", extensions: [".tsx"], comments: c, parser: parsers.typescriptreact },
+  { id: "javascript", extensions: [".js", ".mjs", ".cjs"], comments: c, parser: parsers.javascript },
+  { id: "javascriptreact", extensions: [".jsx"], comments: c, parser: parsers.javascript },
+  {
+    id: "html",
+    extensions: [".html", ".htm"],
+    comments: { block: ["<!--", "-->"] },
+    parser: parsers.html,
+  },
+  { id: "css", extensions: [".css"], comments: { block: ["/*", "*/"] }, parser: parsers.css },
+  { id: "json", extensions: [".json"], parser: parsers.json },
+  {
+    id: "jsonc",
+    extensions: [".jsonc"],
+    names: ["tsconfig.json", "jsconfig.json"],
+    comments: c,
+    parser: parsers.jsonc,
+  },
   { id: "python", extensions: [".py"], comments: hash },
   { id: "ruby", extensions: [".rb"], comments: hash },
   { id: "shellscript", extensions: [".sh"], comments: hash },
