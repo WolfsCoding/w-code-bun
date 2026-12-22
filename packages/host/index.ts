@@ -22,6 +22,7 @@ import { generateText, TextError } from "../agents/textGeneration";
 import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from "../agents/textPrompts";
 import { textWriter } from "./texts";
 import { usageLedger } from "./usage";
+import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
 import { isRunAccess } from "../agents/access";
 import type {
   ActiveTurn,
@@ -64,6 +65,8 @@ export type HostOptions = {
   limits?: typeof readLimits;
   /** Writes titles and commit messages. A host with its own `run` calls no model for them unless it passes this. */
   generate?: typeof generateText;
+  /** The clock scheduled tasks run by. The system clock unless a test passes its own. */
+  clock?: TaskClock;
 };
 
 export function assetPath(dir: string, path: string) {
@@ -229,6 +232,8 @@ export function startHost(options: HostOptions) {
   // Mounts the checkouts of these projects' threads and merges what their journals recorded
   // since the threads were last saved. A missing folder keeps its threads listed.
   async function restore(projects: Project[], threads: Thread[]) {
+    // A scheduled run's thread is the host's to hand over until a saved state holds it.
+    threads.unshift(...tasks.unsaved(projects));
     const owners = new Map<string, Pick<Thread, "project" | "worktree">>(
       projects.map((project) => [project.root, { project: project.id }]),
     );
@@ -477,11 +482,34 @@ export function startHost(options: HostOptions) {
       activeTurns,
     }));
   }
+  const tasks = scheduledTasks(db, {
+    frontend: options.frontend,
+    clock: options.clock,
+    projects: store.list,
+    // A host with its own `run` has no CLI to look for.
+    providers: options.run ? async () => ({ codex: true, claude: true }) : availableProviders,
+    start: async (job, claim) => ({ done: lastEvent(await run(job, claim)) }),
+  });
   const methods: {
     [M in Exclude<keyof Methods, keyof WorkspaceMethods>]: (
       ...args: Parameters<Methods[M]>
     ) => Promise<ReturnType<Methods[M]>>;
   } = {
+    ...tasks.methods,
+    async taskEvents(seen) {
+      const version = await tasks.until(seen);
+      requireOpen();
+      const waiting = new Set(tasks.unsaved(store.open()).map((thread) => thread.project));
+      const threads: Thread[] = [];
+      const turns = await restore(
+        store.open().filter((project) => waiting.has(project.id)),
+        threads,
+      );
+      // The journal also rebuilds threads the workbench has open and not saved yet.
+      const created = threads.filter((thread) => thread.scheduled !== undefined);
+      const ids = new Set(created.map((thread) => thread.id));
+      return { version, threads: created, activeTurns: turns.filter((turn) => ids.has(turn.thread)) };
+    },
     async connect(action) {
       if (!connections) throw Error("W Connect is unavailable in this frontend.");
       return connections.connect(action);
@@ -616,6 +644,7 @@ export function startHost(options: HostOptions) {
         throw Error("Invalid state");
       db.transaction(() => {
         store.write(state, loaded);
+        tasks.delivered(state.threads);
         for (const at of checkouts.values()) at.journal.acknowledge(state.threads);
       })();
       return true;
@@ -626,6 +655,7 @@ export function startHost(options: HostOptions) {
       if (jobs.has(id)) throw Error("Stop this thread before deleting it.");
       texts.cancel("title", id);
       forgetTurns(db, store.scope(root), id);
+      tasks.forget(id);
       return true;
     },
     async respond(id, requestId, reply) {
@@ -645,7 +675,8 @@ export function startHost(options: HostOptions) {
       headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" },
     });
   }
-  async function run(body: Job) {
+  // `claim` records what started the turn. It saves with the turn or stops it from starting.
+  async function run(body: Job, claim?: () => void) {
     const { id, provider, prompt, access, model, sessionId, effort } = body;
     if (
       !id ||
@@ -658,7 +689,10 @@ export function startHost(options: HostOptions) {
     const at = await checkout(body.workspace);
     const { root, workspace } = at;
     if (jobs.has(id)) throw Error("This thread is already working");
-    const turn = at.journal.start(body);
+    const turn = db.transaction(() => {
+      claim?.();
+      return at.journal.start(body);
+    })();
     const job = new AbortController();
     jobs.set(id, { stop: job, root });
     syncAwake();
@@ -912,6 +946,7 @@ export function startHost(options: HostOptions) {
       terminals.close();
       limitsStop.abort();
       texts.close();
+      tasks.close();
       for (const job of jobs.values()) job.stop.abort();
       for (const at of checkouts.values()) {
         at.search?.abort();
