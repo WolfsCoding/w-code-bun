@@ -5,9 +5,8 @@ import { join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import { chromium, type Page } from "playwright";
 import { fixture } from "./fixture";
-import { choose } from "./ui";
+import { tip } from "./ui";
 import { startHost } from "../packages/host";
-import type { RecentProject } from "../packages/protocol";
 
 // Shared with the live W Code reference capture, so ranking is compared on identical paths.
 export const quickOpenFiles: Record<string, string> = {
@@ -356,6 +355,18 @@ export async function verifyQuickOpen(page: Page, root: string, native = false) 
   assert.deepEqual(errors, []);
 }
 
+// Saves the fixture's threads for another folder. Every project has its own thread ids.
+function copyProject(db: Database, root: string) {
+  const { data } = db.query<{ data: string }, []>("SELECT data FROM projects LIMIT 1").get()!;
+  const state: { threads: { id: string }[]; current: string } = JSON.parse(data);
+  for (const thread of state.threads) {
+    const id = crypto.randomUUID();
+    if (state.current === thread.id) state.current = id;
+    thread.id = id;
+  }
+  db.run("INSERT INTO projects VALUES (?,?)", [root, JSON.stringify(state)]);
+}
+
 export async function seedProjects(profile: string, database: string) {
   const db = new Database(database);
   try {
@@ -363,7 +374,7 @@ export async function seedProjects(profile: string, database: string) {
       const folder = join(profile, name);
       await mkdir(folder);
       await cp(join(profile, "orbit", "src"), join(folder, "src"), { recursive: true });
-      db.run("INSERT INTO projects SELECT ?, data FROM projects LIMIT 1", [await realpath(folder)]);
+      copyProject(db, await realpath(folder));
     }
   } finally {
     db.close();
@@ -387,7 +398,6 @@ export async function verifyNavigation(page: Page, native = false) {
     });
   };
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  const picker = page.getByRole("dialog", { name: "Select Projects" });
   const menu = page.getByRole("menu");
   await page.locator(".wc-titlebar").waitFor();
   await page.evaluate(() => document.fonts.ready);
@@ -400,8 +410,9 @@ export async function verifyNavigation(page: Page, native = false) {
   } else {
     assert.equal(await page.locator(".wc-window-controls").count(), 0);
     assert.equal((await page.locator(".wc-hamburger svg").boundingBox())?.x, 14);
-    assert.equal((await page.locator(".wc-workspace svg").first().boundingBox())?.x, 53);
   }
+  // The title bar has no project selector. The sidebar lists the threads of every project.
+  assert.equal(await button("Select Projects").count(), 0);
   await shot("navigation");
   await button("Application Menu").click();
   await page.getByRole("menu", { name: "File" }).waitFor();
@@ -425,20 +436,12 @@ export async function verifyNavigation(page: Page, native = false) {
   await button("Thread Files").click();
   assert.equal(await button("Thread Files").getAttribute("aria-expanded"), "false");
   await button("Conversation").click();
-  await button("Select Projects").click();
-  if (native) await picker.getByText("atlas", { exact: true }).waitFor();
-  else assert.equal(await picker.locator(".wc-pick").count(), 1);
-  await picker.getByText("orbit", { exact: true }).click();
-  assert.equal(await picker.locator('.wc-pick[aria-pressed="true"] .clip').innerText(), "orbit");
-  await page.mouse.move(600, 22);
-  await shot("projects");
-  await press("Escape");
-  await picker.waitFor({ state: "hidden" });
-  await press("Control+o");
-  await picker.waitFor();
-  await button("Show all Projects").click();
-  await picker.waitFor({ state: "hidden" });
-  assert.match(await button("Select Projects").innerText(), /All Projects/);
+  if (!native) {
+    // Without a folder dialog, Add Project asks for a path.
+    await press("Control+o");
+    await page.getByPlaceholder("Full path of a folder on this computer").waitFor();
+    await press("Escape");
+  }
   await press("Control+k");
   const input = page.locator('input[aria-label="Type a command"]');
   await input.fill("keyboard shortcuts");
@@ -450,7 +453,7 @@ export async function verifyNavigation(page: Page, native = false) {
   await press("Control+[");
   await page.locator(".chat-head").getByText("Improve project search").waitFor();
   // The active editor owns indentation. Focus the navigation controls for history.
-  await button("Select Projects").focus();
+  await button("Application Menu").focus();
   await press("Control+]");
   await page.locator(".chat-head").getByText("Add keyboard shortcuts").waitFor();
   const sidebar = page.locator(".sidebar-host");
@@ -460,11 +463,18 @@ export async function verifyNavigation(page: Page, native = false) {
   await press("Control+b");
   await sidebar.waitFor({ state: "visible" });
   await press("Control+u");
-  await page.getByText(/Codex · 2 replies/).waitFor();
+  // Usage covers the threads of every project.
+  await page
+    .getByText(/Codex · 2 replies/)
+    .first()
+    .waitFor();
   await press("Escape");
-  await button("Select Projects").click();
-  await button("New Thread in orbit").click();
+  // A new thread starts in the project of the selected thread.
+  const folder = page.locator("footer button").first();
+  const home = (await folder.innerText()).trim();
+  await tip(page.locator(".threadbar"), "New Thread").click();
   await page.locator(".chat-head").getByText("New thread").waitFor();
+  assert.equal((await folder.innerText()).trim(), home);
   assert.deepEqual(errors, []);
 }
 
@@ -499,83 +509,39 @@ async function seedCheckout(project: Awaited<ReturnType<typeof fixture>>) {
   git("worktree", "add", "-q", "--detach", sibling);
   const db = new Database(project.database);
   try {
-    db.run("INSERT INTO projects SELECT ?, data FROM projects LIMIT 1", [await realpath(sibling)]);
+    copyProject(db, await realpath(sibling));
   } finally {
     db.close();
   }
 }
 
-async function verifyPickerPreferences(page: Page) {
-  const picker = page.getByRole("dialog", { name: "Select Projects" });
-  const labels = () => picker.locator(".wc-pick .clip").allTextContents();
-  const settings = page.getByRole("dialog", { name: "Settings" });
-  const change = async (order: string, grouping: boolean) => {
-    await page.keyboard.press("Control+,");
-    await choose(settings.getByLabel("Project order", { exact: true }), order);
-    const toggle = settings.getByRole("switch", { name: "Project grouping" });
-    if ((await toggle.getAttribute("aria-checked")) !== String(grouping)) await toggle.click();
-    await page.keyboard.press("Escape");
-    await settings.waitFor({ state: "hidden" });
-    await page.locator(".threadbar .tb-open").first().click({ button: "right" });
-    await page.getByRole("menuitem", { name: "Select Projects…" }).click();
-    await picker.waitFor();
-    // Opening focuses the first project a moment later, which would steal the next key.
-    await picker.locator(".wc-pick:focus").waitFor();
-  };
-  await page.getByRole("button", { name: "Select Projects" }).click();
-  const expand = picker.getByRole("button", { name: "Project worktrees" });
-  await expand.waitFor();
-  assert.equal((await labels()).length, 3);
-  const groupedCount = picker.locator(".wc-pick[aria-pressed] small");
-  const total = Number(await groupedCount.innerText());
-  await expand.click();
-  await picker.getByText("orbit-tools", { exact: true }).waitFor();
-  assert.equal(total, Number(await groupedCount.innerText()) + 5);
-  await page.mouse.move(600, 22);
+// One window lists every saved project. Threads start in any of them, and a folder dialog adds more.
+async function verifyProjects(page: Page, added: string) {
+  const bar = page.locator(".threadbar");
+  const folder = page.locator("footer button").first();
+  const projects = ["orbit", "atlas", "field-notes", "orbit-tools"];
+  const option = (name: string) =>
+    bar.getByText(name, { exact: true }).and(bar.locator(".tb-menu button"));
+  await bar.locator(".tb-open").first().click({ button: "right" });
+  await option("Project Folders").click();
+  const groups = () => bar.locator(".tb-group > .row .clip").allTextContents();
+  await bar.locator(".tb-group").nth(3).waitFor();
+  assert.deepEqual((await groups()).sort(), [...projects].sort());
   if (process.env.WCB_NAV_SHOTS)
     await page.screenshot({
-      path: join(process.env.WCB_NAV_SHOTS, "grouped-worktrees.png"),
+      path: join(process.env.WCB_NAV_SHOTS, "projects.png"),
       animations: "disabled",
     });
-  await Promise.all([
-    page.waitForResponse((response) => response.url().endsWith("/api/openRecent") && response.ok()),
-    picker.getByRole("button", { name: "New Thread in orbit-tools" }).click(),
-  ]);
-
-  // Exercise optional activity metadata even against a count-only host.
-  await page.route("**/api/recentProjects", async (route) => {
-    const response = await route.fetch();
-    const projects: RecentProject[] = await response.json();
-    await route.fulfill({
-      response,
-      json: projects.map((p) => ({
-        ...p,
-        createdAt: p.name === "atlas" ? 200 : 100,
-        updatedAt: p.name === "atlas" ? 100 : 200,
-      })),
-    });
-  });
-  await change("created_at", false);
-  await page.waitForFunction(
-    () => document.querySelectorAll(".wc-pick .clip")[1]?.textContent === "atlas",
-  );
-  assert.deepEqual(await labels(), ["orbit", "atlas", "orbit-tools", "field-notes"]);
-  await page.keyboard.press("Escape");
-  await change("updated_at", false);
-  assert.deepEqual(await labels(), ["orbit", "orbit-tools", "field-notes", "atlas"]);
-  await page.keyboard.press("Escape");
-  await change("manual", true);
-  await expand.waitFor();
-  const atlas = picker.locator(".wc-pick").filter({ hasText: "atlas" });
-  await atlas.press("Alt+ArrowUp");
-  assert.deepEqual(await labels(), ["orbit", "atlas", "field-notes"]);
-  await atlas.dragTo(picker.locator(".wc-pick").first());
-  assert.deepEqual(await labels(), ["atlas", "orbit", "field-notes"]);
-  await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Select Projects" }).click();
-  assert.deepEqual(await labels(), ["atlas", "orbit", "field-notes"]);
-  await page.keyboard.press("Escape");
-  await page.unroute("**/api/recentProjects");
+  for (const name of ["atlas", "orbit-tools"]) {
+    await tip(bar.locator(".tb-group", { hasText: name }).first(), "Project options").click();
+    await option("New Thread in " + name).click();
+    await page.locator(".chat-head").getByText("New thread").waitFor();
+    assert.equal((await folder.innerText()).trim(), name);
+  }
+  await page.keyboard.press("Control+o");
+  await bar.locator(".tb-group", { hasText: added }).waitFor();
+  assert.equal((await folder.innerText()).trim(), added);
+  assert.deepEqual((await groups()).sort(), [...projects, added].sort());
 }
 
 if (import.meta.main) {
@@ -583,13 +549,12 @@ if (import.meta.main) {
   await seedProjects(project.profile, project.database);
   await seedCheckout(project);
   const web = startHost({ ...project, assets: resolve("dist") });
-  const opened: [string, boolean][] = [];
+  const added = join(project.profile, "comet");
+  await cp(join(project.root, "src"), join(added, "src"), { recursive: true });
   const host = startHost({
     ...project,
     assets: resolve("dist"),
-    open: async () => true,
-    openWorktree: () => ({}),
-    openRecent: (folder, create) => opened.push([folder, create]),
+    chooseFolder: async () => added,
   });
   const browser = await chromium.launch();
   try {
@@ -614,16 +579,7 @@ if (import.meta.main) {
     await verifyNavigation(page);
     await page.goto(host.url);
     await page.locator(".wc-titlebar").waitFor();
-    for (const create of [false, true]) {
-      await page.getByRole("button", { name: "Select Projects" }).click();
-      if (create) await page.getByLabel("New Thread in atlas").click();
-      else await page.locator(".wc-pick").getByText("atlas").click();
-      const path = await realpath(join(project.profile, "atlas"));
-      await page.waitForLoadState("networkidle");
-      assert.deepEqual(opened.at(-1), [path, create]);
-    }
-    await verifyPickerPreferences(page);
-    assert.deepEqual(opened.at(-1), [await realpath(join(project.profile, "orbit-tools")), true]);
+    await verifyProjects(page, "comet");
     await page.setViewportSize({ width: 360, height: 520 });
     await page.getByRole("button", { name: "Application Menu" }).click();
     await page.getByRole("menuitem", { name: "Help" }).hover();
@@ -631,7 +587,9 @@ if (import.meta.main) {
     assert(box && box.x >= 0 && box.x + box.width <= 360);
     await page.mouse.click(100, 400);
     await page.getByRole("menu").waitFor({ state: "hidden" });
-    console.log("Navigation passed in Chromium with three isolated projects and a linked worktree");
+    console.log(
+      "Navigation passed in Chromium with three projects and a linked worktree in one window, and a fourth added",
+    );
   } finally {
     await browser.close();
     host.close();

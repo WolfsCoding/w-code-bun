@@ -100,9 +100,10 @@ try {
     const state: State = data.state;
     const [main, second, third, fourth, fifth] = state.threads;
     if (scenario === "empty") {
-      const starter = createThread("codex");
-      state.threads = [starter];
-      state.current = starter.id;
+      state.threads = [];
+      state.current = null;
+      // Started without a folder, so no thread is made for one.
+      delete data.startProject;
     } else if (scenario === "reference") {
       main.title = "Can you make search ignore case and extra spaces? Include tags in the results too.";
       main.unread = true;
@@ -115,7 +116,7 @@ try {
       fourth.unread = true;
       fifth.unread = true;
       const settled = Array.from({ length: 14 }, (_, i) => ({
-        ...createThread("codex"),
+        ...createThread("codex", main),
         title: "Release checklist " + (i + 1),
         settled: true,
         settledAt: Date.now() - (i + 1) * 3600000,
@@ -190,9 +191,9 @@ try {
     await page.evaluate(() => document.fonts.ready);
   };
   await page.goto(host.url);
-  await row("New Thread in orbit").waitFor();
+  await page.getByRole("region", { name: "No thread selected" }).waitFor();
   await shot("empty");
-  await row("New Thread in orbit").click();
+  await bar.locator(".tb-new").filter({ hasText: "New Thread" }).click();
   await page.getByLabel("Message agent").and(page.locator(":focus")).waitFor();
   scenario = "reference";
   await restart();
@@ -455,10 +456,20 @@ try {
   await shot("provider-stopped");
   await send(stopPrompt);
   await badge("Working").waitFor();
+  // Turns the page has not saved yet come back from the journal after a reload. Save them first.
+  const savedStop = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      response
+        .request()
+        .postDataJSON()[0]
+        .threads.some((t: State["threads"][number]) => t.messages.some((m) => m.stoppedByUser)),
+  );
   await page.getByLabel("Stop agent", { exact: true }).click();
   await page.getByText("Stopped by user", { exact: true }).waitFor();
   await timestamp.waitFor();
   await shot("user-stopped");
+  assert((await savedStop).ok());
 
   scenario = "reference";
   await page.setViewportSize({ width: 1550, height: 824 });
@@ -479,10 +490,22 @@ try {
       assert.equal(await style(".current .tb-time svg", "stroke-width"), "1.7px");
     }
   };
+  // The reset conversation replaces the saved one once the page has saved it. Reload after that.
+  const adopted = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      response
+        .request()
+        .postDataJSON()[0]
+        .threads.some((t: State["threads"][number]) =>
+          t.messages.some((m) => m.role === "user" && m.text.endsWith(questionPrompt)),
+        ),
+  );
   await send(questionPrompt);
   await questions.waitFor();
   await checkAttention("Input");
   await shot("question");
+  assert((await adopted).ok());
   await restart();
   await questions.waitFor();
   await checkAttention("Input");

@@ -6,6 +6,7 @@ import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
+import { tip } from "./ui";
 import { startHost } from "../packages/host";
 import { runAgentWith } from "../packages/agents";
 
@@ -81,8 +82,8 @@ function parts(page: Page) {
     file: (path: string) => page.locator('.explorer:visible [data-item-path="' + path + '"]'),
     // A tab's name is followed by its git status when the file has changes.
     tabs: async () =>
-      (await page.locator(".editor-pane .tab > button:first-child").allInnerTexts()).map(
-        (text) => text.split("\n")[0].trim(),
+      (await page.locator(".editor-pane .tab > button:first-child").allInnerTexts()).map((text) =>
+        text.split("\n")[0].trim(),
       ),
     status: page.locator(".search-status:visible"),
     change: (path: string) => page.getByRole("button", { name: "Show Changes " + path, exact: true }),
@@ -254,8 +255,7 @@ try {
   // Adding the folder again brings its thread back, with the conversation.
   const saved = page.waitForResponse(
     (response) =>
-      response.url().endsWith("/api/persist") &&
-      response.request().postDataJSON()[1].includes(comet),
+      response.url().endsWith("/api/persist") && response.request().postDataJSON()[1].includes(comet),
   );
   await ui.idle.getByRole("button", { name: /Add Project/ }).click();
   await folder.fill(comet);
@@ -268,6 +268,32 @@ try {
   await ui.footer("comet").waitFor();
   await ui.thread(first).waitFor();
   await ui.shot("07-project-back");
+
+  // A new thread starts with the permission mode saved for its own project.
+  await page.keyboard.press("Control+,");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "Threads", exact: true }).click();
+  await settings.getByLabel("Project scope", { exact: true }).click();
+  await page.getByRole("option", { name: "comet", exact: true }).click();
+  const overridden = page.waitForResponse(
+    (response) => response.url().endsWith("/api/preferences") && response.ok(),
+  );
+  await settings.getByLabel("Permissions", { exact: true }).click();
+  await page.getByRole("option", { name: "Supervised", exact: true }).click();
+  await overridden;
+  await settings.getByRole("button", { name: "Close", exact: true }).click();
+  const permission = tip(page, "Permissions");
+  await page.keyboard.press("Control+n");
+  await page.getByText(/^What should we build in/).waitFor();
+  await ui.footer("comet").waitFor();
+  assert.equal((await permission.textContent())?.trim(), "Supervised");
+  await ui.thread(first).click();
+  await ui.footer("orbit").waitFor();
+  // The pointer still rests on the row, under its tooltip. The shortcut works all the same.
+  await page.keyboard.press("Control+n");
+  await page.getByText(/^What should we build in/).waitFor();
+  await ui.footer("orbit").waitFor();
+  assert.equal((await permission.textContent())?.trim(), "Full access");
 
   // A new profile starts with no projects and no threads.
   const blank = await open(empty.url);
@@ -282,7 +308,7 @@ try {
 
   assert.deepEqual(errors, []);
   console.log(
-    "Projects passed: saved project without a folder, add, per-thread files, search, changes, diff, tabs and shells, agents in two projects, no thread selected, remove, re-add, reload and an empty profile.",
+    "Projects passed: saved project without a folder, add, per-thread files, search, changes, diff, tabs and shells, agents in two projects, no thread selected, remove, re-add, reload, permission defaults per project and an empty profile.",
   );
 } finally {
   await browser.close();
