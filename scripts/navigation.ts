@@ -475,7 +475,7 @@ export async function verifyNavigation(page: Page, native = false) {
   await press("Control+u");
   // Usage is one dialog for every project. The same keys close it.
   const usage = page.getByRole("dialog", { name: "Usage", exact: true });
-  await usage.getByText("No activity in this window.").waitFor();
+  await usage.waitFor();
   await press("Control+u");
   await usage.waitFor({ state: "detached" });
   // With several projects, Shift+click starts a thread in the project of the selected thread.

@@ -21,6 +21,40 @@ const outcomes: Record<ResetOutcome, string> = {
   alreadyRedeemed: "That credit was already redeemed.",
 };
 
+type Credit = { provider: Provider; option?: string; description: string };
+type Choice = { summary: string; action?: string; credit?: Credit };
+function choices({ provider, resets }: Report, now: number): Choice[] {
+  if (!resets) return [];
+  const line = (expiresAt: number | undefined, ...parts: string[]) => {
+    const expires = expiresAt && wait(expiresAt, now);
+    return [...parts, ...(expires ? ["expires in " + expires] : [])].join(" · ");
+  };
+  if (!resets.count) return [{ summary: "No reset credits banked" }];
+  if (resets.options)
+    return resets.options.map((option) => ({
+      summary: line(option.expiresAt, option.label, option.count + " left"),
+      action: "Use",
+      credit: {
+        provider,
+        option: option.id,
+        description: option.label + ": " + option.description + " This cannot be undone.",
+      },
+    }));
+  return [
+    {
+      summary: line(resets.expiresAt, resets.count + " banked"),
+      action: "Use reset",
+      credit: {
+        provider,
+        description:
+          "This redeems one credit on your " +
+          providerNames[provider] +
+          " account and clears the current rate-limit windows. It cannot be undone.",
+      },
+    },
+  ];
+}
+
 export const Mark = ({ provider }: { provider: Provider }) => (
   <img className="provider" alt="" draggable={false} src={"/" + provider + ".svg"} />
 );
@@ -32,7 +66,7 @@ function upcoming(time: number, now: number, format?: TimeFormat) {
 }
 
 function Details({
-  report: { provider, resets },
+  report,
   window,
   now,
   timeFormat,
@@ -44,10 +78,10 @@ function Details({
   now: number;
   timeFormat?: TimeFormat;
   busy: boolean;
-  redeem: () => void;
+  redeem: (credit: Credit) => void;
 }) {
   const { left, refill, timeLeft } = allowance(window, now);
-  const expires = resets?.expiresAt && wait(resets.expiresAt, now);
+  const { provider, resets } = report;
   return (
     <>
       <p className="us-account row">
@@ -79,17 +113,22 @@ function Details({
         )}
       </dl>
       {resets && (
-        <div className="us-credits row">
-          <span>
-            {resets.count
-              ? resets.count + " banked" + (expires ? " · expires in " + expires : "")
-              : "No reset credits banked"}
-          </span>
-          {resets.count > 0 && (
-            <button className="us-use" disabled={busy} onClick={redeem}>
-              {busy ? "Using…" : "Use reset"}
-            </button>
-          )}
+        <div className="us-credits">
+          {choices(report, now).map(({ summary, action, credit }) => (
+            <p key={credit?.option ?? ""} className="row">
+              {summary}
+              {credit && (
+                <button
+                  className="us-use"
+                  aria-label={credit.option && action + " " + summary}
+                  disabled={busy}
+                  onClick={() => redeem(credit)}
+                >
+                  {busy ? "Using…" : action}
+                </button>
+              )}
+            </p>
+          ))}
         </div>
       )}
     </>
@@ -115,13 +154,13 @@ function WindowBar(props: Parameters<typeof Details>[0]) {
     show(undefined);
   }
   const leave = () => later(() => pinned.current || hide());
-  const credits = report.resets?.count ?? 0;
+  const banked = report.resets?.count ?? 0;
   const resets = window.resetsAt === undefined ? "" : refill ? "resets in " + refill : "resets now";
   const label = [
     window.label + ": " + left + "% left",
     resets,
     timeLeft !== undefined && timeLeft + "% of the window left",
-    credits > 0 && plural(credits, "reset credit") + " banked",
+    banked > 0 && plural(banked, "reset credit") + " banked",
   ];
   return (
     <div className="us-pool">
@@ -147,15 +186,15 @@ function WindowBar(props: Parameters<typeof Details>[0]) {
           {resets && left < 100 && <span className="us-hatch" style={{ width: 100 - left + "%" }} />}
         </span>
         {timeLeft !== undefined && <span className="us-pace" style={{ left: timeLeft + "%" }} />}
-        {(resets || credits > 0) && (
+        {(resets || banked > 0) && (
           <span className="us-chip row">
             {refill ? "↻ " + refill : resets}
-            {credits > 0 && (
+            {banked > 0 && (
               <>
                 {resets && <span>·</span>}
                 <b className="row">
                   <Ticket />
-                  {credits}
+                  {banked}
                 </b>
               </>
             )}
@@ -174,9 +213,9 @@ function WindowBar(props: Parameters<typeof Details>[0]) {
           <div onPointerEnter={() => clearTimeout(timer.current)} onPointerLeave={leave}>
             <Details
               {...props}
-              redeem={() => {
+              redeem={(credit) => {
                 hide();
-                redeem();
+                redeem(credit);
               }}
             />
           </div>
@@ -199,21 +238,22 @@ export function Limits({
   timeFormat?: TimeFormat;
   readLimits: (fresh?: boolean) => Promise<void>;
 }) {
-  const [confirming, confirm] = useState(false);
+  const [confirming, confirm] = useState<Credit>();
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState("");
-  async function redeem() {
+  const [status, setStatus] = useState<{ provider: Provider; text: string }>();
+  async function redeem({ provider, option }: Credit) {
+    const say = (text: string) => setStatus({ provider, text });
     setBusy(true);
-    setStatus("Using reset credit…");
+    say("Using reset credit…");
     try {
-      const outcome = await call("redeemReset");
+      const outcome = await call("redeemReset", provider, option);
       const fresh = await readLimits(true).then(
         () => true,
         () => false,
       );
-      setStatus(outcomes[outcome] + (fresh ? "" : " Refresh to see your new limits."));
+      say(outcomes[outcome] + (fresh ? "" : " Refresh to see your new limits."));
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : String(error));
+      say(error instanceof Error ? error.message : String(error));
     } finally {
       setBusy(false);
     }
@@ -247,13 +287,13 @@ export function Limits({
                     )}
                   </p>
                 </div>
-                <WindowBar {...{ report, window, now, timeFormat, busy }} redeem={() => confirm(true)} />
+                <WindowBar {...{ report, window, now, timeFormat, busy }} redeem={confirm} />
               </div>
             );
           })}
-          {report.provider === "codex" && status && (
+          {status?.provider === report.provider && (
             <p role="status" className="us-note">
-              {status}
+              {status.text}
             </p>
           )}
         </section>
@@ -274,12 +314,11 @@ export function Limits({
         <ConfirmDialog
           dialog={{
             title: "Use a reset credit?",
-            description:
-              "This redeems one credit on your Codex account and clears the current rate-limit windows. It cannot be undone.",
+            description: confirming.description,
             confirmLabel: "Use credit",
-            onConfirm: () => void redeem(),
+            onConfirm: () => void redeem(confirming),
           }}
-          close={() => confirm(false)}
+          close={() => confirm(undefined)}
         />
       )}
     </div>

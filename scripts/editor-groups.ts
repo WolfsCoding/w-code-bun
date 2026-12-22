@@ -375,9 +375,34 @@ try {
   await second.press("Control+Home");
   await second.press("Control+h");
   assert.equal(await groupFind(1).inputValue(), "");
+
+  // A file that loads late leaves the focus with the message being typed, and its text alone.
+  const reading = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/read", async (route) => {
+    reading.resolve();
+    await release.promise;
+    await route.continue();
+  });
+  const onDisk = await first.inputValue();
+  await page.reload();
+  await reading.promise;
+  const composer = page.getByLabel("Message agent");
+  await composer.click();
+  await page.keyboard.type("half a ");
+  release.resolve();
+  await first.waitFor();
+  await page.keyboard.type("message");
+  assert.equal(await composer.inputValue(), "half a message");
+  assert.equal(await first.inputValue(), onDisk);
+  await page.unroute("**/api/read");
+  // With nothing being typed, the editor still takes it.
+  await composer.fill("");
+  await page.reload();
+  await page.locator(".we-input:focus").waitFor();
   assert.deepEqual(failures, []);
   console.log(
-    "Editor groups passed: pins, shared text, undo, independent views, split resize, reload, focus, join, cold tab Find, F3, Shift+F3, fork isolation, workspace flags, stale siblings and Find restoration after Issues and Pull Requests.",
+    "Editor groups passed: pins, shared text, undo, independent views, split resize, reload, focus, join, cold tab Find, F3, Shift+F3, fork isolation, workspace flags, stale siblings and Find restoration after Issues and Pull Requests, and a late file that leaves the message box its focus.",
   );
 } finally {
   await browser.close();

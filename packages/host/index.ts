@@ -567,8 +567,10 @@ export function startHost(options: HostOptions) {
     usageLimits(fresh) {
       return limits(fresh === true);
     },
-    async redeemReset() {
-      const outcome = await redeem(limitsStop.signal);
+    async redeemReset(provider, option) {
+      if (provider !== "codex" && provider !== "claude") throw Error("Invalid provider");
+      if (option != null && typeof option !== "string") throw Error("Invalid reset");
+      const outcome = await redeem(provider, option ?? undefined, limitsStop.signal);
       // A read that began before the reset would hand its old windows to the next fresh one.
       await limits().catch(() => {});
       return outcome;

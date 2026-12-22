@@ -578,10 +578,15 @@
   color: var(--muted);
 }
 .us-credits {
-  min-height: 24px;
-  gap: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   padding-top: 10px;
   border-top: 1px solid var(--us-rule);
+}
+.us-credits p {
+  min-height: 24px;
+  gap: 12px;
 }
 .usage-page .us-use {
   min-height: 24px;

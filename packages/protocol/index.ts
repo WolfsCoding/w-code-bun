@@ -396,8 +396,8 @@ export type Methods = {
    * for a minute unless a fresh one is asked for.
    */
   usageLimits: (fresh?: boolean) => ProviderLimits[];
-  /** Spends one of the Codex account's banked resets. It cannot be undone. */
-  redeemReset: () => ResetOutcome;
+  /** Spends one of the account's banked resets, of the given option if it has any. It cannot be undone. */
+  redeemReset: (provider: Provider, option?: string) => ResetOutcome;
   /** The list prices of these models. A model without a known price is left out. */
   modelPrices: (models: string[]) => Record<string, ModelPrice>;
   sourceControl: () => SourceControlStatus;

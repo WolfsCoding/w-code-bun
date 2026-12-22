@@ -1,4 +1,5 @@
 import { tmpdir } from "node:os";
+import { claudeAccount, SettledError } from "./claudeResets";
 import { commandFor, stopProcess, type Provider } from "./index";
 
 export type UsageWindow = {
@@ -7,8 +8,16 @@ export type UsageWindow = {
   minutes?: number;
   resetsAt?: number;
 };
-/** Resets the account has banked. Using one clears its current windows. */
-export type ResetCredits = { count: number; expiresAt?: number };
+/** One kind of banked reset, where they differ in what they refill. */
+export type ResetOption = {
+  id: string;
+  label: string;
+  description: string;
+  count: number;
+  expiresAt?: number;
+};
+/** Resets the account has banked. Without `options` each one clears all current windows. */
+export type ResetCredits = { count: number; expiresAt?: number; options?: ResetOption[] };
 export type ResetOutcome = "reset" | "nothingToReset" | "noCredit" | "alreadyRedeemed";
 /**
  * What a provider's CLI says about the signed-in account's allowance: window labels, which may
@@ -231,35 +240,58 @@ async function codexLimits(executable: string[], signal?: AbortSignal): Promise<
   return { windows: codexWindows(result), ...(resets && { resets }) };
 }
 
+type Claim = (
+  executable: string[],
+  credit: string | undefined,
+  key: string,
+  signal?: AbortSignal,
+) => Promise<ResetOutcome>;
+export const codexClaim: Claim = async (executable, _, key, signal) => {
+  const { outcome } = await askCodex(executable, signal, {
+    method: "account/rateLimitResetCredit/consume",
+    params: { idempotencyKey: key },
+  });
+  switch (outcome) {
+    case "reset":
+    case "nothingToReset":
+    case "noCredit":
+    case "alreadyRedeemed":
+      return outcome;
+  }
+  throw Error("Unknown outcome");
+};
+
 /**
- * Uses one of the account's banked resets, which cannot be undone. A try that got no answer may
- * have reached Codex, so the next one repeats its key and cannot spend a second credit.
+ * Uses one of an account's banked resets, which cannot be undone. A try that got no answer may
+ * have gone through, so the next one repeats its key and cannot spend a second credit.
  */
-export function codexRedeemer(find: () => string[] | undefined) {
-  let key: string | undefined;
+export function redeemer(
+  find: (provider: Provider) => string[] | undefined,
+  claims: Record<Provider, Claim>,
+) {
+  const keys = new Map<string, string>();
   let busy = false;
-  return async (signal?: AbortSignal): Promise<ResetOutcome> => {
+  return async (provider: Provider, credit?: string, signal?: AbortSignal): Promise<ResetOutcome> => {
     if (busy) throw Error("A reset is already being used.");
-    const executable = find();
-    if (!executable) throw Error("Codex is not installed.");
+    const executable = find(provider);
+    if (!executable) throw Error(names[provider] + " is not installed.");
     busy = true;
-    key ??= crypto.randomUUID();
+    const claim = provider + " " + (credit ?? "");
+    const key = keys.get(claim) ?? crypto.randomUUID();
+    keys.set(claim, key);
     try {
-      const { outcome } = await askCodex(executable, signal, {
-        method: "account/rateLimitResetCredit/consume",
-        params: { idempotencyKey: key },
-      });
-      switch (outcome) {
-        case "reset":
-        case "nothingToReset":
-        case "noCredit":
-        case "alreadyRedeemed":
-          key = undefined;
-          return outcome;
+      const outcome = await claims[provider](executable, credit, key, signal);
+      keys.delete(claim);
+      return outcome;
+    } catch (error) {
+      if (error instanceof SettledError) {
+        keys.delete(claim);
+        throw error;
       }
-      throw Error("Unknown outcome");
-    } catch {
-      throw Error("Codex did not confirm the reset. Refresh to check your limits before trying again.");
+      throw Error(
+        names[provider] +
+          " did not confirm the reset. Refresh to check your limits before trying again.",
+      );
     } finally {
       busy = false;
     }
@@ -297,14 +329,15 @@ const names = { codex: "Codex", claude: "Claude Code" };
 export async function readLimitsWith(
   find: (provider: Provider) => string[] | undefined,
   signal?: AbortSignal,
+  claudeResets?: (executable: string[], signal?: AbortSignal) => Promise<ResetCredits | undefined>,
 ): Promise<ProviderLimits[]> {
   const readers = { codex: codexLimits, claude: claudeLimits };
-  const installed = (["codex", "claude"] as const).flatMap((provider) => {
+  const found = (["codex", "claude"] as const).flatMap((provider) => {
     const executable = find(provider);
     return executable ? [{ provider, executable }] : [];
   });
   return Promise.all(
-    installed.map(async ({ provider, executable }): Promise<ProviderLimits> => {
+    found.map(async ({ provider, executable }): Promise<ProviderLimits> => {
       const reading = await readers[provider](executable, signal).catch(() => undefined);
       const checkedAt = Date.now();
       if (!reading)
@@ -315,7 +348,12 @@ export async function readLimitsWith(
         };
       if (!reading.windows.length)
         return { provider, checkedAt, error: "This account has no usage windows to report." };
-      return { provider, checkedAt, ...reading };
+      // After the CLI, which renews an expired sign-in.
+      const resets =
+        provider === "claude"
+          ? await claudeResets?.(executable, signal).catch(() => undefined)
+          : undefined;
+      return { provider, checkedAt, ...reading, ...(resets && { resets }) };
     }),
   );
 }
@@ -340,5 +378,6 @@ function installed(provider: Provider) {
   const binary = Bun.which(provider);
   return binary ? [binary] : undefined;
 }
-export const readLimits = (signal?: AbortSignal) => readLimitsWith(installed, signal);
-export const redeemReset = codexRedeemer(() => installed("codex"));
+const claude = claudeAccount();
+export const readLimits = (signal?: AbortSignal) => readLimitsWith(installed, signal, claude.resets);
+export const redeemReset = redeemer(installed, { codex: codexClaim, claude: claude.claim });

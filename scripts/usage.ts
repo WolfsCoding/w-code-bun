@@ -10,6 +10,7 @@ import { fixture } from "./fixture";
 import { createThread } from "../apps/workbench/state";
 import { startHost } from "../packages/host";
 import { runAgentWith } from "../packages/agents";
+import { claudeResets } from "../packages/agents/claudeResets";
 import { readLimitsWith } from "../packages/agents/limits";
 import type { Thread } from "../packages/protocol";
 
@@ -82,6 +83,7 @@ db.close();
 // What the weekly Codex window has used. Until it is set, no CLI reports a limit.
 let weekly: number | undefined;
 let credits = 2;
+let fable = 1;
 let reads = 0;
 const fake = resolve("packages/agents/fixtures/fake-cli.ts");
 const host = startHost({
@@ -95,7 +97,12 @@ const host = startHost({
         .filter((model) => model)
         .map((model) => [model, { input: 0.001, output: 0.01, cacheRead: 0.0001, cacheWrite: 0.002 }]),
     ),
-  redeem: async () => {
+  redeem: async (provider, option) => {
+    if (provider === "claude") {
+      assert.equal(option, "fable_a");
+      fable--;
+      return "reset";
+    }
     credits--;
     weekly = 0;
     return "reset";
@@ -120,6 +127,14 @@ const host = startHost({
             (provider) =>
               provider === "claude" ? [process.execPath, fake, provider, "limits"] : undefined,
             signal,
+            async () =>
+              claudeResets({
+                eligible: true,
+                grants: [
+                  { id: "weekly_a", type: "weekly", resets_left: 1, usable_now: true },
+                  { id: "fable_a", gives_back_weekly: true, resets_left: fable, usable_now: true },
+                ],
+              }),
           )),
         ];
   },
@@ -321,6 +336,16 @@ try {
   // A turn in each project raises the numbers. The host records them, so the saved messages
   // are not counted twice, here or after a reload.
   await send("comet turn");
+  // The page is reloaded below, which must not come before the app has saved this selection.
+  const orbitThread = await bar
+    .locator("[data-thread]")
+    .filter({ hasText: "Improve project search" })
+    .getAttribute("data-thread");
+  const selectionSaved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      response.request().postDataJSON()[0]?.current === orbitThread,
+  );
   await bar.getByRole("button", { name: "Improve project search", exact: true }).click();
   await footer("orbit").waitFor();
   await send("orbit turn");
@@ -341,6 +366,7 @@ try {
   await page.keyboard.press("Control+u");
   await usage.waitFor({ state: "detached" });
   await page.getByLabel("Message agent").waitFor();
+  await selectionSaved;
   await page.reload();
   await footer("orbit").waitFor();
   await open.click();
@@ -391,7 +417,9 @@ try {
     "Fable",
   ]);
   assert.deepEqual(await left(claude), ["59%", "27%"]);
-  await claude.getByRole("button", { name: "Fable: 27% left", exact: true }).waitFor();
+  await claude
+    .getByRole("button", { name: "Fable: 27% left, 2 reset credits banked", exact: true })
+    .waitFor();
   await shot("04-midnight-limits");
 
   // Resting on a bar shows its details, and leaving hides them. A click keeps them open.
@@ -427,6 +455,22 @@ try {
   assert.equal(credits, 1);
   assert.deepEqual(await left(codex), ["62%", "100%"]);
   await codex.getByRole("button", { name: /^Weekly: 100% left.* 1 reset credit banked$/ }).waitFor();
+
+  // Claude's resets differ in what they refill, so each kind has its own button.
+  const fableBar = claude.getByRole("button", { name: /^Fable: / });
+  const fableDetails = page.getByRole("dialog", { name: "Claude Code Fable", exact: true });
+  await fableBar.click();
+  await fableDetails.getByRole("button", { name: "Use Weekly reset · 1 left", exact: true }).waitFor();
+  await fableDetails.locator("img").evaluate((img) => (img as HTMLImageElement).decode());
+  await page.screenshot({ path: join(shots, "04-midnight-claude.png"), animations: "disabled" });
+  await fableDetails.getByRole("button", { name: "Use Fable reset · 1 left", exact: true }).click();
+  await confirmation
+    .getByText(/^Fable reset: Refills your Fable allowance .* cannot be undone\.$/)
+    .waitFor();
+  await confirmation.getByRole("button", { name: "Use credit", exact: true }).click();
+  await claude.getByText("Reset applied. Your windows have cleared.").waitFor();
+  assert.equal(fable, 0);
+  await claude.getByRole("button", { name: "Fable: 27% left, 1 reset credit banked" }).waitFor();
   await refreshLimits(71);
 
   // Opening the dialog again and switching its tabs reuse what the host just read. The ring
