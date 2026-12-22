@@ -365,6 +365,7 @@ export function startHost(options: HostOptions) {
     },
     diff: (at, p, scope, from) => at.workspace.diff(p, scope, from),
     indexIndentation: (at, p) => at.workspace.indexIndentation(p),
+    sourceFiles: (at, request) => at.workspace.sourceFiles(request),
     gitAction: (at, action) => at.workspace.gitAction(action),
     pulls: async (at, filters, after) => pulls(await github(at.root), filters, after),
     pull: async (at, ref) => pull(await github(at.root), ref),

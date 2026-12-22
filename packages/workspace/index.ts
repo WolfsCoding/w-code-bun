@@ -19,6 +19,8 @@ import { detectIndentation } from "../editor/model";
 import type { GitAction, GitScope, TurnChange } from "../protocol";
 import { changeEntry, explorerEntries, findPaths, listFiles } from "./explorer";
 import type { ExplorerOperation } from "../protocol";
+import type { SourceRequest } from "../protocol/sourceFiles";
+import { sourceFiles } from "./sourceFiles";
 
 const MAX_BYTES = 1024 * 1024;
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -298,6 +300,10 @@ export class Workspace {
     } finally {
       this.changingGit = false;
     }
+  }
+
+  sourceFiles(request: SourceRequest) {
+    return sourceFiles(this.target("", "directory"), request);
   }
 
   async indexIndentation(path: string) {
