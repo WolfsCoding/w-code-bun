@@ -30,6 +30,8 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import type { Command as CommandId } from "../../../packages/preferences/keymap";
+import { shownKey } from "../../../packages/preferences/keys";
 import type { Panel } from "../state";
 import type { Project, Thread } from "../../../packages/protocol";
 import type { ProjectActions } from "../workspace";
@@ -90,14 +92,16 @@ export function navigationMenus(o: Options): Menu[] {
   const { projects, tools, thread, history, view } = o;
   const editor = thread?.editor;
   const some = projects.list.length > 0;
-  const threads: Action[] = [[SquarePen, "New Thread", () => projects.newThread(), "Ctrl+N"]];
+  const threads: Action[] = [
+    [SquarePen, "New Thread", () => projects.newThread(), shownKey("newThread")],
+  ];
   if (some)
     threads.push([
       FolderPen,
       "New Thread in…",
       () => o.pick("New thread in project", (p) => projects.newThread(p.id)),
     ]);
-  const file: Action[] = [[FolderPlus, "Add Project…", projects.add, "Ctrl+O"]];
+  const file: Action[] = [[FolderPlus, "Add Project…", projects.add, shownKey("addProject")]];
   if (some)
     file.push([
       FolderMinus,
@@ -113,82 +117,82 @@ export function navigationMenus(o: Options): Menu[] {
         ...(editor
           ? [
               [
-                [Save, "Save", editor.save, "Ctrl+S"],
-                [X, "Close Editor", editor.close],
+                [Save, "Save", editor.save, shownKey("save")],
+                [X, "Close Editor", editor.close, shownKey("closeEditor")],
               ] as Action[],
             ]
           : []),
-        [[Settings, "Settings", () => view("Settings"), "Ctrl+,"]],
+        [[Settings, "Settings", () => view("Settings"), shownKey("settings")]],
       ],
     },
   ];
   if (editor) {
-    const action = (icon: LucideIcon, name: string, id: string, hint?: string): Action => [
+    const action = (icon: LucideIcon, name: string, id: string, command: CommandId): Action => [
       icon,
       name,
       () => editor.run(id),
-      hint,
+      shownKey(command),
     ];
     menus.push(
       {
         label: "Edit",
         groups: [
-          [action(Undo2, "Undo", "undo", "Ctrl+Z"), action(Redo2, "Redo", "redo", "Ctrl+Y")],
+          [action(Undo2, "Undo", "undo", "undo"), action(Redo2, "Redo", "redo", "redo")],
           [
-            action(Search, "Find", "actions.find", "Ctrl+F"),
-            action(Replace, "Replace", "editor.action.startFindReplaceAction", "Ctrl+H"),
+            action(Search, "Find", "actions.find", "find"),
+            action(Replace, "Replace", "editor.action.startFindReplaceAction", "replace"),
           ],
         ],
       },
       {
         label: "Selection",
-        groups: [[action(TextSelect, "Select All", "editor.action.selectAll", "Ctrl+A")]],
+        groups: [[action(TextSelect, "Select All", "editor.action.selectAll", "selectAll")]],
       },
     );
   }
   const panels: Action[] = thread
     ? [
-        [MessagesSquare, "Conversation", () => view("Threads")],
-        [Files, "Thread Files", () => view("Explorer"), "Ctrl+Shift+E"],
-        [Search, "Search in Files", () => view("Search"), "Ctrl+Shift+F"],
-        [GitBranch, "Git Changes", () => view("Source Control"), "Ctrl+Shift+G"],
+        [MessagesSquare, "Conversation", () => view("Threads"), shownKey("conversation")],
+        [Files, "Thread Files", () => view("Explorer"), shownKey("explorer")],
+        [Search, "Search in Files", () => view("Search"), shownKey("search")],
+        [GitBranch, "Git Changes", () => view("Source Control"), shownKey("changes")],
       ]
     : [];
-  panels.push([Blocks, "Extensions", () => view("Extensions"), "Ctrl+Shift+X"]);
-  if (tools.connect) panels.push([Server, "W Connect", tools.connect]);
-  if (tools.usage) panels.push([ChartNoAxesColumn, "Usage", tools.usage, "Ctrl+U"]);
-  const find: Action[] = [[Command, "Command Palette…", o.commands, "Ctrl+Shift+P"]];
-  if (thread) find.push([FileSearch, "Go to File…", thread.goToFile, "Ctrl+P"]);
+  panels.push([Blocks, "Extensions", () => view("Extensions"), shownKey("extensions")]);
+  if (tools.connect) panels.push([Server, "W Connect", tools.connect, shownKey("connect")]);
+  if (tools.usage) panels.push([ChartNoAxesColumn, "Usage", tools.usage, shownKey("usage")]);
+  const find: Action[] = [[Command, "Command Palette…", o.commands, shownKey("palette")]];
+  if (thread) find.push([FileSearch, "Go to File…", thread.goToFile, shownKey("quickOpen")]);
   menus.push({
     label: "View",
     groups: [
       find,
       [
-        [PanelLeft, "Toggle Thread Sidebar", o.toggleLeft, "Ctrl+B"],
-        [PanelRight, "Toggle Side Panel", o.toggleRight, "Ctrl+Alt+B"],
+        [PanelLeft, "Toggle Thread Sidebar", o.toggleLeft, shownKey("sidebar")],
+        [PanelRight, "Toggle Side Panel", o.toggleRight, shownKey("panel")],
       ],
       panels,
     ],
   });
   const go: Action[] = [];
-  if (history.back) go.push([ArrowLeft, "Back", history.back, "Ctrl+["]);
-  if (history.forward) go.push([ArrowRight, "Forward", history.forward, "Ctrl+]"]);
-  go.push([ArrowLeftRight, "Switch Thread…", o.switchThread]);
+  if (history.back) go.push([ArrowLeft, "Back", history.back, shownKey("back")]);
+  if (history.forward) go.push([ArrowRight, "Forward", history.forward, shownKey("forward")]);
+  go.push([ArrowLeftRight, "Switch Thread…", o.switchThread, shownKey("switchThread")]);
   if (thread) go.push([Ellipsis, "Thread Actions…", thread.menu]);
   const goToLine = thread?.goToLine ?? (editor && (() => editor.run("editor.action.gotoLine")));
-  if (goToLine) go.push([null, "Go to Line…", goToLine, "Ctrl+G"]);
+  if (goToLine) go.push([null, "Go to Line…", goToLine, shownKey("goToLine")]);
   menus.push({ label: "Go", groups: [go] });
   if (tools.terminal)
     menus.push({
       label: "Terminal",
-      groups: [[[SquareTerminal, "Toggle Thread Terminal", tools.terminal.run, "Ctrl+J"]]],
+      groups: [[[SquareTerminal, "Toggle Thread Terminal", tools.terminal.run, shownKey("terminal")]]],
     });
   menus.push({
     label: "Help",
     groups: [
       [
         [Keyboard, "Keyboard Shortcuts", o.shortcuts],
-        [Command, "Show All Commands", o.commands, "Ctrl+Shift+P"],
+        [Command, "Show All Commands", o.commands, shownKey("palette")],
       ],
     ],
   });

@@ -23,7 +23,9 @@ import {
 } from "./model";
 import { editKey, home, type Change } from "./commands";
 import { reloadSelection } from "./reload";
-import { FindBar, findKeys, type FindOption } from "./find";
+import type { Command } from "../preferences/keymap";
+import { ariaKey, commandOf, shownKey } from "../preferences/keys";
+import { FindBar, findCommands, type FindOption } from "./find";
 import { resolveGoTo, selectedCharacters, statusColumn, type Destination } from "./goto";
 import {
   FindSession,
@@ -87,6 +89,33 @@ type Controller = {
   reveal: (line: number, column?: number, length?: number) => void;
   action: (id: string) => void;
 };
+/** The commands that change lines, as `editKey` names them. */
+const lineCommands: { [C in Command]?: string } = {
+  comment: "comment",
+  indent: "indent",
+  outdent: "outdent",
+  lineBelow: "below",
+  lineAbove: "above",
+  deleteLine: "deleteLine",
+  moveLineUp: "up",
+  moveLineDown: "down",
+  copyLineUp: "copyUp",
+  copyLineDown: "copyDown",
+};
+/** The shortcuts a screen reader hears for the text field. */
+const announced: Command[] = [
+  "save",
+  "find",
+  "goToLine",
+  "tabFocus",
+  "suggest",
+  "quickFix",
+  "rename",
+  "findNext",
+  "findPrevious",
+  "nextProblem",
+  "definition",
+];
 let mounted: Controller | undefined;
 /** Before the first editor mount the host only has the file's opening text. */
 export function getEditorIndentation(path: string, initialValue: string, workspace?: string) {
@@ -177,7 +206,6 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     if (search && search.mode !== "goto") session.last = search;
   }, [search, session]);
   const input = useRef<HTMLTextAreaElement>(null);
-  const chord = useRef(false);
   const [tabFocus, setTabFocus] = useState(false);
   const { unit, tabSize } = buffer.indentation;
   const before = useRef<Selection>(initial);
@@ -566,18 +594,12 @@ function EditorView(props: EditorProps & { session: FindSession }) {
   }
   // Capture once for the textarea, the Find and Replace fields, and their buttons.
   function findShortcut(e: KeyboardEvent) {
-    if (
-      search?.mode === "goto" ||
-      e.ctrlKey ||
-      e.metaKey ||
-      e.nativeEvent.isComposing ||
-      e.getModifierState("AltGraph")
-    )
-      return;
-    if (!e.altKey && e.key === "F3") {
+    if (search?.mode === "goto") return;
+    const command = commandOf(e);
+    if (command === "findNext" || command === "findPrevious") {
       e.preventDefault();
       e.stopPropagation();
-      const step = e.shiftKey ? -1 : 1;
+      const step = command === "findPrevious" ? -1 : 1;
       if (search) move(step);
       else {
         const range = read(input.current!);
@@ -590,8 +612,7 @@ function EditorView(props: EditorProps & { session: FindSession }) {
       }
       return;
     }
-    if (!search || !e.altKey || e.shiftKey) return;
-    const option = findKeys[e.key.toLowerCase()];
+    const option = search && command && findCommands[command];
     if (!option) return;
     e.preventDefault();
     e.stopPropagation();
@@ -700,26 +721,24 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     };
   });
   function keyboard(e: KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.nativeEvent.isComposing || e.getModifierState("AltGraph") || (e.ctrlKey && e.altKey)) return;
-    const ctrl = e.ctrlKey || e.metaKey;
-    const k = ctrl ? e.key.toLowerCase() : e.key;
-    if (["Control", "Shift", "Alt", "Meta"].includes(e.key)) return;
-    const inspect = chord.current && ctrl && k === "i";
-    chord.current = ctrl && !e.shiftKey && k === "k";
-    if (inspect || chord.current) {
+    const run = commandOf(e);
+    if (e.nativeEvent.isComposing || e.getModifierState("AltGraph")) return;
+    if (!run && e.ctrlKey && e.altKey) return;
+    const k = e.key;
+    if (["Control", "Shift", "Alt", "Meta"].includes(k)) return;
+    if (run === "showHover") {
       e.preventDefault();
-      if (inspect) {
-        language.close();
-        language.explain(head(read(e.currentTarget)));
-      }
+      language.close();
+      language.explain(head(read(e.currentTarget)));
       return;
     }
-    if (k === "F8" && stops.length) {
+    if ((run === "nextProblem" || run === "previousProblem") && stops.length) {
       e.preventDefault();
       const at = read(e.currentTarget);
-      const { start, end } = e.shiftKey
-        ? (stops.findLast((p) => p.start < at.start) ?? stops.at(-1)!)
-        : (stops.find((p) => p.start >= at.end) ?? stops[0]);
+      const { start, end } =
+        run === "previousProblem"
+          ? (stops.findLast((p) => p.start < at.start) ?? stops.at(-1)!)
+          : (stops.find((p) => p.start >= at.end) ?? stops[0]);
       language.close();
       select({ start, end }, "center");
       language.explain(start);
@@ -732,20 +751,15 @@ function EditorView(props: EditorProps & { session: FindSession }) {
     // Accepting a suggestion on the way here changed the text before this render saw it.
     const text = buffer.text;
     const s = read(e.currentTarget);
-    let command = "";
-    if (ctrl && k === "s") {
+    let command = (run && lineCommands[run]) ?? "";
+    if (run === "save") {
       buffer.boundary();
       props.onSave();
-    } else if (ctrl && (k === "z" || k === "y")) history(k === "y" || e.shiftKey);
-    else if (ctrl && ["g", "f", "h"].includes(k))
-      open(k === "g" ? "goto" : k === "h" ? "replace" : "find");
-    else if (ctrl && k === "m") setTabFocus(!tabFocus);
-    else if (ctrl && k === "/") command = "comment";
-    else if (ctrl && k === "]") command = "indent";
-    else if (ctrl && k === "[") command = "outdent";
-    else if (ctrl && k === "enter") command = e.shiftKey ? "above" : "below";
-    else if (ctrl && e.shiftKey && k === "k") command = "deleteLine";
-    else if (ctrl && k === "d") {
+    } else if (run === "undo" || run === "redo") history(run === "redo");
+    else if (run === "goToLine") open("goto");
+    else if (run === "find" || run === "replace") open(run);
+    else if (run === "tabFocus") setTabFocus(!tabFocus);
+    else if (run === "selectNext") {
       const start =
         s.start === s.end
           ? s.start - (text.slice(0, s.start).match(/[\w$]*$/)?.[0].length ?? 0)
@@ -754,9 +768,9 @@ function EditorView(props: EditorProps & { session: FindSession }) {
         s.start === s.end ? s.end + (text.slice(s.end).match(/^[\w$]*/)?.[0].length ?? 0) : s.end;
       const next = s.start === s.end ? start : text.indexOf(text.slice(start, end), end);
       if (next >= 0) select({ start: next, end: next + end - start });
-    } else if (e.altKey && (k === "ArrowUp" || k === "ArrowDown"))
-      command = k === "ArrowUp" ? (e.shiftKey ? "copyUp" : "up") : e.shiftKey ? "copyDown" : "down";
-    else if (ctrl || e.altKey) return;
+    } else if (command) {
+      // Changes the text below.
+    } else if (run || e.ctrlKey || e.metaKey || e.altKey) return;
     else if (k === "Escape" && search) dismiss();
     else if (k === "Home" && !wordWrap) select(home(text, s, e.shiftKey));
     else if (k === "Tab" && tabFocus) return;
@@ -827,8 +841,10 @@ function EditorView(props: EditorProps & { session: FindSession }) {
         ref={input}
         className="we-input"
         aria-label={"Code editor, " + path}
-        aria-description="Use Ctrl+M to toggle Tab focus navigation."
-        aria-keyshortcuts="Control+S Control+F Control+G Control+M Control+Space Control+. F2 F3 Shift+F3 F8 F12"
+        aria-description={
+          shownKey("tabFocus") && "Use " + shownKey("tabFocus") + " to toggle Tab focus navigation."
+        }
+        aria-keyshortcuts={announced.flatMap((id) => ariaKey(id) ?? []).join(" ")}
         aria-invalid={stops.length > 0}
         aria-autocomplete="list"
         aria-controls={language.rows || language.menu ? language.id : undefined}

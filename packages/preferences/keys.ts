@@ -1,0 +1,118 @@
+import {
+  match,
+  normalKey,
+  pressed,
+  rulesOf,
+  type Bindings,
+  type Command,
+  type KeyContext,
+  type Match,
+} from "./keymap";
+
+// The keymap of the page. The workbench sets it, and the parts that handle keys ask it what a key
+// press means.
+let bindings: Bindings = {};
+let state: () => KeyContext = () => ({});
+let waiting = "";
+const seen = new WeakMap<Event, Match | undefined>();
+
+/** `context` holds what the page cannot tell from the element with focus. */
+export function setKeymap(next: Bindings, context: () => KeyContext) {
+  bindings = next;
+  state = context;
+}
+
+const mac = typeof navigator !== "undefined" && navigator.platform.startsWith("Mac");
+function contextOf(target: EventTarget | null): KeyContext {
+  const within = (selector: string) => target instanceof Element && !!target.closest(selector);
+  const terminalFocus = within(".xterm");
+  const { terminalSelection, ...rest } = state();
+  return {
+    ...rest,
+    isMac: mac,
+    inputFocus: within("input, textarea, select, [contenteditable=true]"),
+    editorTextFocus: within(".we-input"),
+    editorFocus: within(".we-editor"),
+    editorPaneFocus: within(".editor-pane"),
+    composerFocus: within(".composer textarea"),
+    terminalFocus,
+    terminalSelection: terminalFocus && !!terminalSelection,
+  };
+}
+
+function find(event: KeyboardEvent, saved: Bindings, prefix?: string) {
+  const { target } = event;
+  if (
+    event.isComposing ||
+    event.getModifierState("AltGraph") ||
+    (target instanceof Element && target.closest("[data-recording]"))
+  )
+    return;
+  const context = contextOf(target);
+  // On a Mac the shell keeps Control. Only Command and Ctrl+` belong to the app.
+  if (mac && context.terminalFocus && event.ctrlKey && !event.metaKey && event.code !== "Backquote")
+    return;
+  return match(saved, pressed(event), context, prefix);
+}
+function resolve(event: KeyboardEvent) {
+  if (!seen.has(event)) seen.set(event, find(event, bindings, waiting));
+  return seen.get(event);
+}
+
+/** The command a key press runs, if any. */
+export function commandOf(event: KeyboardEvent | { nativeEvent: KeyboardEvent }): Command | undefined {
+  const found = resolve("nativeEvent" in event ? event.nativeEvent : event);
+  return found && "command" in found ? found.command : undefined;
+}
+
+/** Commands the browser runs by itself, under the shortcuts they start with. */
+const native: readonly Command[] = ["cut", "copy", "paste", "selectAll", "undo", "redo"];
+
+function runNative(command: Command) {
+  if (command === "paste")
+    void navigator.clipboard
+      .readText()
+      .then((text) => document.execCommand("insertText", false, text))
+      .catch(() => {});
+  else document.execCommand(command);
+}
+
+/** Listens before everything else, for what no single part of the workbench can handle. */
+export function installKeymap() {
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (["Shift", "Control", "Alt", "Meta"].includes(event.key)) return;
+      const prefix = waiting;
+      const found = resolve(event);
+      waiting = found && "prefix" in found ? found.prefix : "";
+      // The second key of a two-part shortcut never means anything else.
+      if (waiting || (prefix && !found)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      if (!found) {
+        // The browser has its own idea of keys like Ctrl+F once a shortcut has moved away.
+        if (find(event, {}) && !contextOf(event.target).terminalFocus) event.preventDefault();
+        return;
+      }
+      if (!("command" in found) || !native.includes(found.command)) return;
+      const { command } = found;
+      const { target } = event;
+      // The code editor keeps its own undo history.
+      if ((command === "undo" || command === "redo") && contextOf(target).editorTextFocus) return;
+      if (rulesOf({}, command).some(({ key }) => pressed(event).includes(normalKey(key)!))) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      runNative(command);
+    },
+    true,
+  );
+  window.addEventListener("blur", () => (waiting = ""));
+}
+
+/** The shortcut to show for a command, or "" when it has none. */
+export const shownKey = (id: Command, saved = bindings) => rulesOf(saved, id)[0]?.key ?? "";
+/** The same shortcut as `aria-keyshortcuts` writes it. */
+export const ariaKey = (id: Command) => shownKey(id).replaceAll("Ctrl", "Control") || undefined;

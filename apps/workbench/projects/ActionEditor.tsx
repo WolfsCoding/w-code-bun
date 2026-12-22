@@ -1,11 +1,10 @@
 // Follows T3 Code's projectScriptEditor.
 import { createElement, useState, type FormEvent, type KeyboardEvent } from "react";
-import { binding, commands, type Command } from "../../../packages/preferences";
+import { chord, commandIds, commands, normalKey, rulesOf } from "../../../packages/preferences/keymap";
 import type { ProjectAction } from "../../../packages/protocol";
 import { actionIcons } from "../../../packages/protocol/project";
 import { Modal } from "../dialogs";
 import { usePreferences } from "../settings/context";
-import { chord } from "../settings/preferences";
 import { shortcutText } from "../ui/shortcut";
 import { actionGlyphs } from "./ActionButtons";
 import { actionProblem, glyphLabel } from "./model";
@@ -36,10 +35,11 @@ export function ActionEditor({
   }
   function submit(e: FormEvent) {
     e.preventDefault();
-    const command = (Object.keys(commands) as Command[]).find(
-      (id) => binding(preferences, id) === draft.shortcut,
+    const key = draft.shortcut && normalKey(draft.shortcut);
+    const command = commandIds.find((id) =>
+      rulesOf(preferences.bindings, id).some((rule) => normalKey(rule.key) === key),
     );
-    const found = actionProblem(draft, saved, command && commands[command][0]);
+    const found = actionProblem(draft, saved, command && commands[command].title);
     if (found) return setProblem(found);
     save(draft);
     close();
@@ -109,6 +109,7 @@ export function ActionEditor({
             <input
               type="text"
               readOnly
+              data-recording
               aria-label="Shortcut"
               placeholder="Press shortcut"
               value={draft.shortcut ? shortcutText(draft.shortcut) : ""}

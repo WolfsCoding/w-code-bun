@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
+import { commandOf } from "../../../packages/preferences/keys";
 import type { ProjectAction } from "../../../packages/protocol";
 import type { TerminalProfile } from "../../../packages/protocol/terminal";
 import type { Look } from "../../../packages/themes";
@@ -55,7 +56,7 @@ export function Session({
     term.open(element);
     // Let the browser dispatch paste to xterm, instead of sending ^V to ConPTY.
     term.attachCustomKeyEventHandler(
-      (e) => !(tab.profile !== "Shell" && e.ctrlKey && !e.altKey && e.key.toLowerCase() === "v"),
+      (e) => !(tab.profile !== "Shell" && e.ctrlKey && commandOf(e) === "pasteTerminal"),
     );
     const resize = () => {
       if (element.clientWidth && element.clientHeight) fit.fit();

@@ -16,6 +16,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { commandOf } from "../../packages/preferences/keys";
 import {
   defaults,
   pullReference,
@@ -123,7 +124,7 @@ export function PullRequests(props: PullProps) {
     function key(e: KeyboardEvent) {
       if (e.defaultPrevented || document.querySelector(".overlay, :popover-open")) return;
       if (e.key === "Escape") target ? back() : choose(undefined);
-      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === "f") {
+      if (commandOf(e) === "find") {
         e.preventDefault();
         if (!search.current?.offsetWidth) choose(null);
         requestAnimationFrame(() => search.current?.select());

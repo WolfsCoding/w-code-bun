@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Files, CopyMinus, FilePlus2, FolderPlus, RotateCw, Maximize, Minimize, X } from "lucide-react";
 import { FileTree } from "@pierre/trees/react";
+import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import type { Info, Repo, Theme } from "../../../packages/protocol";
 import { Actions, type Action, type ExplorerActions } from "./Actions";
 import { bare, useExplorerTree } from "./useExplorerTree";
@@ -79,7 +80,7 @@ export function Explorer({
       onKeyDownCapture={(e) => {
         if (action || e.nativeEvent.isComposing) return;
         state.follow.current = "";
-        if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "f") {
+        if (commandOf(e) === "find") {
           e.preventDefault();
           search.current?.focus();
           search.current?.select();
@@ -131,7 +132,7 @@ export function Explorer({
           name="project-files-search"
           placeholder={editing ? "Search files" : "Files"}
           data-tip="Search files"
-          aria-keyshortcuts="Control+F"
+          aria-keyshortcuts={ariaKey("find")}
           onFocus={() => edit(true)}
           onBlur={() => edit(false)}
           aria-label={"Search " + ws.name + " files"}

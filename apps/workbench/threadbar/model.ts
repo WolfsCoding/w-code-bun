@@ -18,7 +18,6 @@ export type SidebarPreferences = {
   snoozePresets?: SnoozePreset[];
   timeFormat?: TimeFormat;
   twoLineFolderRows?: boolean;
-  bindings?: { newThread?: string };
 };
 type RowPreferences = {
   folders?: boolean;
@@ -87,16 +86,6 @@ export function toggleScope(scope: readonly string[] | undefined, id: string) {
   const current = scope ?? [];
   return current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
 }
-
-/** Pins the selected thread, or the highlighted project while a list of projects is open. */
-export const pinShortcut = "Ctrl+Alt+Shift+P";
-export const isPinShortcut = (
-  e: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey" | "shiftKey" | "key" | "code">,
-) =>
-  (e.ctrlKey || e.metaKey) &&
-  e.altKey &&
-  e.shiftKey &&
-  (e.key.toLowerCase() === "p" || e.code === "KeyP");
 
 /** The row Ctrl+1 to Ctrl+9 stands for, counted from 0. */
 export const jumpIndex = (

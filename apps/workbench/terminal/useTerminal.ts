@@ -1,6 +1,11 @@
 import { createRef, useLayoutEffect, useRef, useState } from "react";
+import type { Command } from "../../../packages/preferences/keymap";
+import { commandOf } from "../../../packages/preferences/keys";
 import type { Info, ProjectAction } from "../../../packages/protocol";
 import type { Tab } from "./Session";
+
+const isPasteKey = (e: KeyboardEvent) =>
+  (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "v";
 
 export type Pane = { id: string; selected: string; tabs: Tab[]; weight: number };
 type Drawer = { panes: Pane[]; active: string; open: boolean; stacked: boolean };
@@ -111,43 +116,43 @@ export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?
     else previous.current?.focus({ preventScroll: true });
   }
   function keys(e: KeyboardEvent) {
-    if (!profiles.length || cwd === undefined || e.isComposing || closing || !(e.ctrlKey || e.metaKey))
-      return false;
-    const key = e.key.toLowerCase();
-    const focused = drawer.open && current?.terminal.current?.textarea === e.target;
+    if (!profiles.length || cwd === undefined || closing) return false;
+    const command = commandOf(e);
+    if (!command) return false;
+    const actions: Partial<Record<Command, () => void>> = { terminal: toggle, newTerminal: () => add() };
     const term = current?.terminal.current;
-    let action: (() => void) | undefined;
-    if (!e.altKey && !e.shiftKey && (key === "j" || e.code === "Backquote")) action = toggle;
-    else if (!e.altKey && e.shiftKey && e.code === "Backquote") action = () => add();
-    else if (focused && current && term) {
-      const mac = e.metaKey;
-      if ((mac ? e.shiftKey : e.altKey) && ["BracketLeft", "BracketRight"].includes(e.code))
-        action = () =>
-          select(
-            tabs[
-              (tabs.indexOf(current) + (e.code === "BracketRight" ? 1 : -1) + tabs.length) % tabs.length
-            ],
-          );
-      else if (!e.altKey && key === "d")
-        action = () => add(undefined, current.profile, e.shiftKey ? "below" : "right");
-      else if (!e.altKey && key === "n") action = () => add();
-      else if (!e.altKey && key === "w") action = () => confirmClose(current);
-      else if (e.shiftKey && key === "home") action = () => term.scrollToTop();
-      else if (e.shiftKey && key === "end") action = () => term.scrollToBottom();
-      else if ((mac || e.shiftKey) && key === "a") action = () => term.selectAll();
-      else if (key === "c" && (term.hasSelection() || e.shiftKey))
-        action = () => {
+    if (drawer.open && current && term) {
+      const step = (by: number) => () =>
+        select(tabs[(tabs.indexOf(current) + by + tabs.length) % tabs.length]);
+      Object.assign(actions, {
+        nextTerminal: step(1),
+        previousTerminal: step(-1),
+        splitTerminalRight: () => add(undefined, current.profile, "right"),
+        splitTerminalDown: () => add(undefined, current.profile, "below"),
+        closeTerminal: () => confirmClose(current),
+        scrollTerminalTop: () => term.scrollToTop(),
+        scrollTerminalBottom: () => term.scrollToBottom(),
+        selectAllTerminal: () => term.selectAll(),
+        copyTerminal: () => {
           if (term.hasSelection())
             void navigator.clipboard.writeText(term.getSelection()).catch(() => {});
-        };
+        },
+        // The browser pastes by itself, with files and line endings, under its own shortcut.
+        ...(!isPasteKey(e) && {
+          pasteTerminal: () =>
+            void navigator.clipboard
+              .readText()
+              .then((text) => term.paste(text))
+              .catch(() => {}),
+        }),
+      } satisfies typeof actions);
     }
-    if (action) {
-      e.preventDefault();
-      e.stopPropagation();
-      if (!e.repeat) action();
-      return true;
-    }
-    return focused;
+    const action = actions[command];
+    if (!action) return false;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.repeat) action();
+    return true;
   }
   return {
     profiles,

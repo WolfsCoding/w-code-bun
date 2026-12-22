@@ -16,6 +16,7 @@ import {
   Tag,
   Users,
 } from "lucide-react";
+import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import type { State, Thread } from "../../../packages/protocol";
 import type { IssueAction, IssueDetail, IssueRef } from "../../../packages/issues/types";
 import { useWorkspace } from "../workspace";
@@ -228,15 +229,7 @@ export function IssueDetailPanel({
   }
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (
-        !d ||
-        e.defaultPrevented ||
-        !e.shiftKey ||
-        !(e.ctrlKey || e.metaKey) ||
-        e.altKey ||
-        e.key.toLowerCase() !== "c"
-      )
-        return;
+      if (!d || e.defaultPrevented || commandOf(e) !== "copyIssueLink") return;
       if (
         !document.querySelector(".issues-page.is-split") ||
         document.querySelector("dialog[open],:popover-open,.overlay")
@@ -325,7 +318,7 @@ export function IssueDetailPanel({
             <ThreadLinks d={d} {...links} />
             <button
               data-tip
-              aria-keyshortcuts="Control+Shift+C"
+              aria-keyshortcuts={ariaKey("copyIssueLink")}
               aria-label={copied || "Copy issue link"}
               onClick={copyLink}
             >

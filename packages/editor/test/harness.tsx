@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
+import { installKeymap } from "../../preferences/keys";
 import {
   Editor,
   FindSession,
@@ -229,4 +230,5 @@ if (root) {
   const reply = await fetch(url, { method: "POST", body: JSON.stringify([root, { read: [path] }]) });
   fixture = <ProjectFixture root={root} path={path} text={(await reply.json()).files[path].text} />;
 }
+installKeymap();
 createRoot(document.getElementById("root")!).render(fixture);

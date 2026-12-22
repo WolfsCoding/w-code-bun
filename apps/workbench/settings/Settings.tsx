@@ -11,7 +11,7 @@ import type { Info, State } from "../../../packages/protocol";
 import type { ProjectActions } from "../workspace";
 import { Appearance } from "./Appearance";
 import { Advanced, Choice, FieldControl, fieldKeys, Group } from "./Controls";
-import { Keybindings } from "./Keybindings";
+import { Hotkeys } from "./Hotkeys";
 import { LocalPages } from "./LocalPages";
 import { McpServers } from "./McpServers";
 import { Navigation } from "./Navigation";
@@ -227,7 +227,7 @@ export function Settings({
                   )
                 );
               })}
-              {page === "Keybindings" && <Keybindings controller={controller} scope={selected} />}
+              {page === "Hotkeys" && <Hotkeys controller={controller} scope={selected} />}
               {page === "MCP servers" && <McpServers projects={projects} />}
               {page === "Projects" && (
                 <ProjectsPage
@@ -269,7 +269,7 @@ export function Settings({
               <h2>Restore defaults?</h2>
               <p>
                 This resets {changedTitles.join(", ")}. Your project overrides, new thread defaults and
-                keybindings stay the same.
+                hotkeys stay the same.
               </p>
             </div>
             <div className="wc-confirm-actions">

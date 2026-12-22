@@ -89,7 +89,7 @@ For files with unsaved edits, Replace updates the editor buffer. Use Undo in eac
 
 | Shortcut                | Action                                                        |
 | ----------------------- | ------------------------------------------------------------- |
-| Ctrl+P                  | Commands                                                      |
+| Ctrl+Shift+P / Ctrl+P   | Commands / go to file                                         |
 | Ctrl+N                  | New thread                                                    |
 | Ctrl+B                  | Toggle thread list                                            |
 | Ctrl+Shift+E / F / X    | Explorer / search / extensions                                |
@@ -105,6 +105,8 @@ For files with unsaved edits, Replace updates the editor buffer. Use Undo in eac
 | Ctrl+. / Shift+Alt+F    | Quick fixes / format the file                                 |
 | Ctrl+/                  | Toggle comments                                               |
 | Ctrl+M                  | Toggle whether Tab indents or moves keyboard focus            |
+
+**Settings → Hotkeys** lists every command, including cut, copy, paste and undo. Click a shortcut to record a new one, or add a second key for pairs such as **Ctrl+K Ctrl+I**. A command can have several shortcuts, each with a when clause such as `editorTextFocus && !terminalOpen`. When two commands share a shortcut and both apply, the one you changed last runs. Changes apply to all projects or to one project.
 
 Select text in the editor, open Find or Replace and press **Alt+L** to limit matches to that selection. Press **Alt+P** in Replace to preserve case, or **Alt+R** to toggle regular expressions. Regex replacements accept numbered and named captures and the case directives `\u`, `\l`, `\U` and `\L`. The status bar shows the indentation detected when you opened the file. It stays fixed as you edit.
 

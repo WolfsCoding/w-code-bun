@@ -2,7 +2,6 @@ import type { Database } from "bun:sqlite";
 import { isAccess } from "../agents/access";
 import {
   applyPatch,
-  commands,
   defaults,
   fontPattern,
   modelPattern,
@@ -13,6 +12,7 @@ import {
   type Scope,
   type StoredPreferences,
 } from "../preferences";
+import { validBindings } from "../preferences/keymap";
 import { validSnoozePresets } from "../preferences/snooze";
 import { isCustomTheme, isThemeId, maxCustomThemes } from "../themes";
 
@@ -101,15 +101,7 @@ function valid(key: keyof Preferences, value: unknown) {
     case "snoozePresets":
       return validSnoozePresets(value);
     case "bindings":
-      return (
-        value &&
-        typeof value === "object" &&
-        !Array.isArray(value) &&
-        Object.entries(value).every(
-          ([id, chord]) =>
-            Object.hasOwn(commands, id) && typeof chord === "string" && chord.length <= 40,
-        )
-      );
+      return validBindings(value);
     default:
       return typeof defaults[key] === "boolean" && typeof value === "boolean";
   }

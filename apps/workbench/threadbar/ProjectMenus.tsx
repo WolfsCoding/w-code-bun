@@ -21,15 +21,8 @@ import { keepOrder } from "../projects/model";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { shortcutText } from "../ui/shortcut";
 import type { ProjectActions } from "../workspace";
-import {
-  isPinShortcut,
-  jumpIndex,
-  matchProjects,
-  newThreadProject,
-  pickerProjects,
-  pinShortcut,
-  toggleScope,
-} from "./model";
+import { ariaKey, commandOf } from "../../../packages/preferences/keys";
+import { jumpIndex, matchProjects, newThreadProject, pickerProjects, toggleScope } from "./model";
 
 const PAGE = 8;
 const ADD = "add-project";
@@ -125,7 +118,7 @@ function Picker(props: {
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return;
               const project = rows[index]?.project;
-              if (project && isPinShortcut(e)) {
+              if (project && commandOf(e) === "pinThread") {
                 e.preventDefault();
                 if (!e.repeat) togglePin(project);
                 return;
@@ -199,7 +192,7 @@ function Picker(props: {
                     className="tb-pick-pin"
                     data-pinned={row.project.pinned}
                     data-tip={(row.project.pinned ? "Unpin " : "Pin ") + row.project.name}
-                    aria-keyshortcuts={pinShortcut.replace("Ctrl", "Control")}
+                    aria-keyshortcuts={ariaKey("pinThread")}
                     run={() => togglePin(row.project!)}
                   >
                     <Pin />

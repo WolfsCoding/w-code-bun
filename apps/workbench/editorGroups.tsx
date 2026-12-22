@@ -2,6 +2,7 @@ import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "rea
 import { Columns2, Combine, Ellipsis, PanelRight, Pin, PinOff, Save, X } from "lucide-react";
 import { Editor, FindSession, type EditorProps, type FindOptions } from "../../packages/editor";
 import { groupsOf, type GroupAction, type EditorGroup } from "../../packages/editor/groups";
+import { commandOf } from "../../packages/preferences/keys";
 import type { Thread, State, Repo } from "../../packages/protocol";
 import { FileIcon } from "./panels";
 import { nameOf, positionLabel } from "./state";
@@ -274,18 +275,21 @@ export function EditorGroups(props: Props) {
       className="pane editor-pane fill"
       style={props.covered ? { display: "none" } : undefined}
       onKeyDown={(e) => {
-        if (props.covered || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+        if (props.covered) return;
+        const command = commandOf(e);
         const { id, tabs, active } = selected;
-        if (e.key === "\\" && active) dispatch({ type: "split", id, newId: crypto.randomUUID() });
-        else if (e.key === "Tab" && tabs.length)
+        const index = Number(/^group([1-9])$/.exec(command ?? "")?.[1]) - 1;
+        const step = command === "nextEditor" ? 1 : command === "previousEditor" ? -1 : 0;
+        if (command === "splitEditor" && active)
+          dispatch({ type: "split", id, newId: crypto.randomUUID() });
+        else if (step && tabs.length)
           dispatch({
             type: "open",
             id,
-            path: tabs[(tabs.indexOf(active) + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length],
+            path: tabs[(tabs.indexOf(active) + step + tabs.length) % tabs.length],
           });
-        else if (e.key === "w" && active) close(active, id);
-        else if (/^[1-9]$/.test(e.key) && groups[Number(e.key) - 1]) {
-          const index = Number(e.key) - 1;
+        else if (command === "closeEditor" && active) close(active, id);
+        else if (groups[index]) {
           dispatch({ type: "focus", id: groups[index].id });
           e.currentTarget.querySelectorAll("textarea")[index]?.focus({ preventScroll: true });
         } else return;

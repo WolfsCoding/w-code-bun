@@ -13,7 +13,7 @@ const pages = [
   "Appearance",
   "Chat",
   "Diffs & pull requests",
-  "Keybindings",
+  "Hotkeys",
   "Providers",
   "Threads",
   "MCP servers",

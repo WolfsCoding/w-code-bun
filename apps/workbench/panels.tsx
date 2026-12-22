@@ -135,7 +135,7 @@ function Store({ state, change, activate, error }: GlobalProps) {
         <p className="muted">{q ? "No matching extensions" : "No extensions installed"}</p>
       )}
       {!!installedCount && (
-        <p className="muted">Installed commands are available in the command palette (Ctrl+Shift+P).</p>
+        <p className="muted">Installed commands are available in the command palette.</p>
       )}
     </>
   );

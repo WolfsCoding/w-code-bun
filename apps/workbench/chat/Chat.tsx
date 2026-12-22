@@ -64,6 +64,7 @@ import {
   shrinkImage,
   useSuggestions,
 } from "./composer";
+import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import { usePreferences } from "../settings/context";
 import type { SendMode } from "./useChatRuns";
 import "./chat.css";
@@ -383,17 +384,10 @@ export function Chat(props: ChatProps) {
         e.preventDefault();
         close();
       }
-      const key = e.key.toLowerCase();
-      // Ctrl+Shift+A is T3 Code's composer.mode shortcut.
-      if (
-        (e.ctrlKey || e.metaKey) &&
-        e.shiftKey &&
-        (key === "m" || key === "a") &&
-        !queued &&
-        !t.settled
-      ) {
+      const command = commandOf(e);
+      if ((command === "model" || command === "permissions") && !queued && !t.settled) {
         e.preventDefault();
-        pick(key === "m" ? "model" : "permissions");
+        pick(command);
       }
     }
     window.addEventListener("keydown", keys);
@@ -727,7 +721,7 @@ export function Chat(props: ChatProps) {
             <button
               className="chat-permission"
               data-tip="Permissions"
-              aria-keyshortcuts="Control+Shift+A"
+              aria-keyshortcuts={ariaKey("permissions")}
               aria-label={"Permissions: " + permission.label}
               aria-haspopup="menu"
               aria-expanded={picker === "permissions"}

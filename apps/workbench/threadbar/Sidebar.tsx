@@ -17,7 +17,8 @@ import {
   Search,
   SquarePen,
 } from "lucide-react";
-import { commands, defaults } from "../../../packages/preferences";
+import { defaults } from "../../../packages/preferences";
+import { commandOf, shownKey } from "../../../packages/preferences/keys";
 import { snoozeOptions } from "../../../packages/preferences/snooze";
 import type { Info, Project, State, Thread } from "../../../packages/protocol";
 import { ConfirmDialog } from "../dialogs";
@@ -30,9 +31,7 @@ import {
   finishRun,
   inScope,
   inverse,
-  isPinShortcut,
   linkedPull,
-  pinShortcut,
   placement,
   projectRows,
   reorder,
@@ -276,7 +275,7 @@ export function Sidebar({
       else {
         items.push({
           label: t.pinned ? "Unpin" : "Pin",
-          shortcut: single && t.id === current ? pinShortcut : undefined,
+          shortcut: single && t.id === current ? shownKey("pinThread") : undefined,
           run: () => move(ids, t.pinned ? "Active" : "Pinned"),
         });
         if (!ids.some((id) => status[id])) {
@@ -390,27 +389,18 @@ export function Sidebar({
         document.querySelector(".overlay, dialog[open], [aria-modal=true], :popover-open")
       )
         return;
-      const target = e.target as HTMLElement;
       if (e.key === "Escape") {
         mark([]);
         endDrag();
         return;
       }
-      if (!(e.ctrlKey || e.metaKey) || target.closest?.(".xterm")) return;
-      const key = e.key.toLowerCase();
+      const command = commandOf(e);
       const t = current === null ? undefined : byId.get(current);
-      // Both upstreams use Mod+Shift+P. Navigation owns that chord here.
-      if (e.altKey) {
-        if (!t || !isPinShortcut(e)) return;
-        e.preventDefault();
-        e.stopImmediatePropagation();
+      const jump = /^thread([1-9])$/.exec(command ?? "");
+      if (t && command === "pinThread") {
         if (!e.repeat) move([t.id], t.pinned ? "Active" : "Pinned");
-        return;
-      }
-      const prev = e.shiftKey && (["[", "{"].includes(key) || e.code === "BracketLeft");
-      const next = e.shiftKey && (["]", "}"].includes(key) || e.code === "BracketRight");
-      if (prev || next || (info.desktop && key === "tab")) {
-        const delta = prev || (key === "tab" && e.shiftKey) ? -1 : 1;
+      } else if (command === "previousThread" || command === "nextThread") {
+        const delta = command === "nextThread" ? 1 : -1;
         const index = visible.indexOf(current ?? "");
         const id =
           visible[
@@ -421,20 +411,14 @@ export function Sidebar({
               : (index + delta + visible.length) % visible.length
           ];
         if (id) select(id);
-      } else if (info.desktop && !e.shiftKey && /^[1-9]$/.test(key)) {
-        const id = visible[Number(key) - 1];
+      } else if (jump) {
+        const id = visible[Number(jump[1]) - 1];
         if (id) select(id);
-      } else if (t && e.shiftKey && key === "s") move([t.id], t.settled ? "Active" : "Settled");
-      else if (
-        !e.shiftKey &&
-        key === "z" &&
-        notice &&
-        !target.closest?.("input,textarea,[contenteditable=true],.we-editor")
-      )
-        commit(notice.previous);
+      } else if (t && command === "settleThread") move([t.id], t.settled ? "Active" : "Settled");
+      else if (notice && command === "undoThread") commit(notice.previous);
       else return;
       e.preventDefault();
-      e.stopPropagation();
+      e.stopImmediatePropagation();
     }
     window.addEventListener("keydown", keys, true);
     return () => window.removeEventListener("keydown", keys, true);
@@ -652,7 +636,7 @@ export function Sidebar({
         <NewThreadButton
           projects={projects}
           current={state.threads.find((t) => t.id === current)?.project}
-          shortcut={preferences.bindings?.newThread ?? commands.newThread[1]}
+          shortcut={shownKey("newThread")}
           start={startThread}
         />
       </div>

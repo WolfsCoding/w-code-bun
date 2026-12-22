@@ -6,22 +6,9 @@ import {
   type CustomThemePatch,
   type CustomThemes,
 } from "../themes";
+import type { Bindings } from "./keymap";
 import type { SnoozePreset } from "./snooze";
 
-export const commands = {
-  settings: ["Open settings", "Ctrl+,"],
-  palette: ["Command palette", "Ctrl+Shift+P"],
-  quickOpen: ["Go to file", "Ctrl+P"],
-  newThread: ["New thread", "Ctrl+N"],
-  sidebar: ["Toggle thread sidebar", "Ctrl+B"],
-  save: ["Save file", "Ctrl+S"],
-  search: ["Search project", "Ctrl+Shift+F"],
-  explorer: ["File explorer", "Ctrl+Shift+E"],
-  extensions: ["Extensions", "Ctrl+Shift+X"],
-  changes: ["Source control", "Ctrl+Shift+G"],
-  panel: ["Toggle side panel", "Ctrl+Alt+B"],
-} as const;
-export type Command = keyof typeof commands;
 export type Preferences = {
   mode: Appearance | "system";
   lightTheme: string;
@@ -104,7 +91,7 @@ export type Preferences = {
   keepAwake: boolean;
   gitFetchSeconds: number;
   twoLineFolderRows: boolean;
-  bindings: Partial<Record<Command, string>>;
+  bindings: Bindings;
 };
 export const defaults: Preferences = {
   mode: "dark",
@@ -247,9 +234,6 @@ export const textModels: Record<Thread["provider"], string> = {
 export const modelPattern = /^[\w][\w.:@/\[\]-]{0,199}$/;
 /** Font names reach a style property, so quotes and separators never belong in one. */
 export const fontPattern = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u;
-export function binding(prefs: Preferences, id: Command) {
-  return prefs.bindings[id] ?? commands[id][1];
-}
 
 /** Whether two setting values are equal, including the list and object settings. */
 export const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

@@ -138,15 +138,15 @@ try {
   assert.equal(await label("Codex default model").inputValue(), "");
   await scope("orbit");
   assert.equal(await label("Codex default model").inputValue(), "demo-model");
-  await button("Keybindings").click();
-  await button("Edit shortcut for New thread").click();
-  await press("F8");
-  await dialog.getByRole("alert").filter({ hasText: "Include Ctrl or Command" }).waitFor();
+  await button("Hotkeys").click();
+  await button("Edit shortcut for New thread: Ctrl+N").click();
   await press("Control+b");
-  await dialog.getByRole("alert").filter({ hasText: "already assigned" }).waitFor();
+  await dialog.getByText(/Also used by Toggle thread sidebar\./).waitFor();
+  await label("Shortcut for New thread").click();
   await press("Control+Shift+j");
-  await dialog.getByText("Ctrl+Shift+J", { exact: true }).waitFor();
-  await shot("keybindings");
+  await button("Save").click();
+  await button("Edit shortcut for New thread: Ctrl+Shift+J").waitFor();
+  await shot("hotkeys");
   await button("Appearance").click();
   // Preference writes are serialized. Wait for the final update before discarding this page.
   await Promise.all([
@@ -189,11 +189,12 @@ try {
   assert.equal(await label("Codex default model").inputValue(), "demo-model");
   await button("Reset Codex").click();
   assert.equal(await label("Codex default model").inputValue(), "");
-  await button("Keybindings").click();
-  const shortcut = button("Edit shortcut for New thread");
-  assert.equal(await shortcut.innerText(), "Ctrl+Shift+J");
-  await button("Reset New thread").click();
-  assert.equal(await shortcut.innerText(), "Ctrl+N");
+  await button("Hotkeys").click();
+  await button("Edit shortcut for New thread: Ctrl+Shift+J").waitFor();
+  await button("Actions for New thread").first().click();
+  await dialog.getByRole("menuitem", { name: "Reset to all projects" }).click();
+  await button("Edit shortcut for New thread: Ctrl+N").waitFor();
+  assert.equal(await button("Edit shortcut for New thread: Ctrl+Shift+J").count(), 0);
   await button("Appearance").click();
   await checkSizes(defaults.fontSize, defaults.chatFontSize);
   await page.setViewportSize({ width: 390, height: 750 });
@@ -208,7 +209,7 @@ try {
   assert.deepEqual(errors, []);
   await everyPage(browser, process.env.WCB_SETTINGS_SHOTS);
   console.log(
-    "Every page, settings, search, custom frontend callback, appearance, scopes, keybindings, new threads, persistence, restore and compact layout passed.",
+    "Every page, settings, search, custom frontend callback, appearance, scopes, hotkeys, new threads, persistence, restore and compact layout passed.",
   );
 } finally {
   await browser.close();

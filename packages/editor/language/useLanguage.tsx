@@ -10,6 +10,7 @@ import {
   type PointerEvent,
   type RefObject,
 } from "react";
+import { commandOf } from "../../preferences/keys";
 import { replace, type Change } from "../commands";
 import { suggestions } from "../completion";
 import { applyEdits } from "../edits";
@@ -527,13 +528,13 @@ export function useLanguage(
       setHelp(null);
       if (told || help) return true;
     }
-    if (ctrl && k === " ") {
-      if (e.shiftKey) setHelping(true);
-      else complete(undefined, true);
-    } else if (k === "F12") void definition();
-    else if (k === "F2") void rename();
-    else if (ctrl && k === ".") void fixes();
-    else if (e.shiftKey && e.altKey && !ctrl && k.toLowerCase() === "f") void format();
+    const command = commandOf(e);
+    if (command === "parameterHints") setHelping(true);
+    else if (command === "suggest") complete(undefined, true);
+    else if (command === "definition") void definition();
+    else if (command === "rename") void rename();
+    else if (command === "quickFix") void fixes();
+    else if (command === "format") void format();
     else return false;
     return true;
   }

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { ChevronDown, EllipsisVertical, Minus, Plus, SquareTerminal, X } from "lucide-react";
+import { ariaKey, shownKey } from "../../../packages/preferences/keys";
 import type { Look } from "../../../packages/themes";
 import { shortcutText } from "../ui/shortcut";
 import { Session, type Tab } from "./Session";
@@ -17,7 +18,7 @@ export function TerminalButton({ terminal }: { terminal: Controller }) {
       data-tip="Terminal"
       aria-label="Thread Terminal"
       aria-expanded={terminal.drawer.open}
-      aria-keyshortcuts="Control+J"
+      aria-keyshortcuts={ariaKey("terminal")}
       onMouseDown={(e) => e.preventDefault()}
       onClick={terminal.toggle}
     >
@@ -134,12 +135,20 @@ function Header({
       items: profiles
         ? terminal.profiles.map((profile) => [profile, () => terminal.add(target.id, profile)])
         : [
-            ["New Terminal", () => terminal.add(target.id), "Ctrl+N"],
-            ["Split Right", () => terminal.add(target.id, tab.profile, "right"), "Ctrl+D"],
-            ["Split Down", () => terminal.add(target.id, tab.profile, "below"), "Ctrl+Shift+D"],
+            ["New Terminal", () => terminal.add(target.id), shownKey("newTerminal")],
+            [
+              "Split Right",
+              () => terminal.add(target.id, tab.profile, "right"),
+              shownKey("splitTerminalRight"),
+            ],
+            [
+              "Split Down",
+              () => terminal.add(target.id, tab.profile, "below"),
+              shownKey("splitTerminalDown"),
+            ],
             ["Clear Terminal", () => tab.terminal.current?.clear()],
-            ["Select All", () => tab.terminal.current?.selectAll(), "Ctrl+Shift+A"],
-            ["Close Terminal", () => terminal.confirmClose(tab), "Ctrl+W"],
+            ["Select All", () => tab.terminal.current?.selectAll(), shownKey("selectAllTerminal")],
+            ["Close Terminal", () => terminal.confirmClose(tab), shownKey("closeTerminal")],
           ],
     });
   }

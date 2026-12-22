@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { preferenceStore } from "../host/preferences";
-import { binding, defaults, freshThreadDefaults, resolvePreferences } from "./index";
+import { defaults, freshThreadDefaults, resolvePreferences } from "./index";
+import { rulesOf } from "./keymap";
 import { createThread } from "../../apps/workbench/state";
 import { searchSettings } from "../../apps/workbench/settings/catalog";
 
@@ -35,8 +36,8 @@ test("device values span projects, per-project overrides inherit again after res
   expect(effective.fontSize).toBe(18);
   expect(effective.wordWrap).toBeTrue();
   expect(effective.defaultProvider).toBe("codex");
-  expect(binding(effective, "settings")).toBe("Ctrl+K");
-  expect(binding(effective, "newThread")).toBe("Alt+N");
+  expect(rulesOf(effective.bindings, "settings")[0].key).toBe("Ctrl+K");
+  expect(rulesOf(effective.bindings, "newThread")[0].key).toBe("Alt+N");
   expect(resolvePreferences(prefs.read("B")).defaultProvider).toBe("claude");
   expect(prefs.read().project).toEqual({});
   expect(resolvePreferences(other.read("A"))).toEqual(defaults);

@@ -14,16 +14,18 @@ import {
   X,
 } from "lucide-react";
 import { useId, useLayoutEffect, useRef, useState } from "react";
+import type { Command } from "../preferences/keymap";
+import { ariaKey } from "../preferences/keys";
 import type { FindOptions, Search } from "./search";
 import type { Destination } from "./goto";
 
 export type FindOption = keyof FindOptions | "scope";
-export const findKeys: Record<string, FindOption> = {
-  c: "matchCase",
-  w: "whole",
-  r: "regex",
-  l: "scope",
-  p: "preserveCase",
+export const findCommands: { [C in Command]?: FindOption } = {
+  findCase: "matchCase",
+  findWord: "whole",
+  findRegex: "regex",
+  findSelection: "scope",
+  findPreserveCase: "preserveCase",
 };
 
 export function FindBar({
@@ -140,7 +142,7 @@ export function FindBar({
               <button
                 data-tip
                 aria-label="Match case"
-                aria-keyshortcuts="Alt+C"
+                aria-keyshortcuts={ariaKey("findCase")}
                 aria-pressed={search.matchCase}
                 onClick={() => toggle("matchCase")}
               >
@@ -149,7 +151,7 @@ export function FindBar({
               <button
                 data-tip
                 aria-label="Match whole word"
-                aria-keyshortcuts="Alt+W"
+                aria-keyshortcuts={ariaKey("findWord")}
                 aria-pressed={search.whole}
                 onClick={() => toggle("whole")}
               >
@@ -158,7 +160,7 @@ export function FindBar({
               <button
                 data-tip
                 aria-label="Use Regular Expression"
-                aria-keyshortcuts="Alt+R"
+                aria-keyshortcuts={ariaKey("findRegex")}
                 aria-pressed={search.regex}
                 onClick={() => toggle("regex")}
               >
@@ -190,7 +192,7 @@ export function FindBar({
               className="we-scope-toggle"
               data-tip
               aria-label="Find in Selection"
-              aria-keyshortcuts="Alt+L"
+              aria-keyshortcuts={ariaKey("findSelection")}
               aria-pressed={scoped}
               disabled={!scoped && !canScope}
               onClick={() => toggle("scope")}
@@ -230,7 +232,7 @@ export function FindBar({
                 <button
                   data-tip
                   aria-label="Preserve Case"
-                  aria-keyshortcuts="Alt+P"
+                  aria-keyshortcuts={ariaKey("findPreserveCase")}
                   aria-pressed={search.preserveCase}
                   onClick={() => toggle("preserveCase")}
                 >

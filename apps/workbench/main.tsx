@@ -53,15 +53,12 @@ import type { IssueRef } from "../../packages/issues/types";
 import { Settings as SettingsDialog } from "./settings/Settings";
 import { appearance } from "./settings/look";
 import { PreferencesContext } from "./settings/context";
-import { chord, useSettings } from "./settings/preferences";
+import { useSettings } from "./settings/preferences";
 import { paletteVars } from "./themes/palette";
 import { threadAlert } from "./settings/notifications";
-import {
-  binding,
-  commands as bindings,
-  freshThreadDefaults,
-  type Command as CommandId,
-} from "../../packages/preferences";
+import { freshThreadDefaults } from "../../packages/preferences";
+import { chord, type Command as CommandId } from "../../packages/preferences/keymap";
+import { ariaKey, commandOf, installKeymap, setKeymap, shownKey } from "../../packages/preferences/keys";
 
 import { ActivityRail, Titlebar } from "./navigation";
 import { navigationMenus, useThreadHistory, type NavigationTools } from "./navigation/commands";
@@ -70,6 +67,7 @@ import { useLimits } from "./usage/limits";
 import { ring } from "./usage/model";
 import { fileDialog } from "./navigation/fileDialog";
 import { TurnReview, SaveConflict, type Conflict } from "./Review";
+import { shortcutText } from "./ui/shortcut";
 import { Tooltip } from "./ui/Tooltip";
 import { PullRequests } from "./pulls";
 import type { PullLink, PullRef } from "../../packages/pulls/model";
@@ -155,7 +153,6 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   );
   const activeThread = useRef({ id: at, preferences });
   activeThread.current = { id: at, preferences };
-  const hint = (id: CommandId) => binding(preferences, id);
   const rootOf = (thread: Home) =>
     thread.worktree ?? projects.find((project) => project.id === thread.project)?.root;
   function patch(p: Partial<Thread> | ((thread: Thread) => Partial<Thread>), id = at) {
@@ -1050,6 +1047,15 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     });
   }
   const reviewLine = s?.review && reviewPosition ? goToReviewLine : undefined;
+  // Set before the menus and everything below them read a shortcut to show.
+  setKeymap(preferences.bindings, () => ({
+    isDesktop: info.desktop,
+    terminalOpen: terminal.drawer.open,
+    terminalSelection: terminal.current?.terminal.current?.hasSelection(),
+    threadOpen: !!s,
+    editorOpen: !!s?.file && !s.review,
+    diffOpen: !!s?.review,
+  }));
   const menus = navigationMenus({
     projects: projectActions,
     pick: pickProject,
@@ -1100,7 +1106,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     if (s) {
       items.push(
         ["New File…", s.newFile],
-        ["Replace in files", () => view("Search", true), "Ctrl+Shift+H"],
+        ["Replace in files", () => view("Search", true), shownKey("replaceInFiles")],
         ["Show GitHub Pull Requests", () => showPulls(null)],
         ["Turn history", () => reviewTurn("")],
         [
@@ -1113,7 +1119,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         ["Issues", () => view("Issues")],
         ...actions.map((item): Action => ["Run " + item.name, () => terminal.run(item), item.shortcut]),
       );
-      if (hasWorktrees) items.push(["Manage Worktrees", () => showWorktrees(true), "Ctrl+Shift+L"]);
+      if (hasWorktrees)
+        items.push(["Manage Worktrees", () => showWorktrees(true), shownKey("worktrees")]);
     }
     if (s)
       for (const ext of available(state))
@@ -1130,93 +1137,53 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       if (settings.open || e.defaultPrevented || worktreesOpen || document.querySelector("dialog:modal"))
         return;
       if (terminal.closing || (!dialog && terminal.keys(e))) return;
-      if (e.key === "F1" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      const inside = (selector: string) => e.target instanceof Element && !!e.target.closest(selector);
+      // Without a selected thread the workspace commands have nothing to act on and do nothing.
+      // A command that is not here, or has no action now, is left to the part that has focus.
+      const shortcuts: Partial<Record<CommandId, () => void>> = {
+        palette: () => commands(),
+        quickOpen: goToFile,
+        goToLine: inside("input, textarea, select, [contenteditable=true]") ? undefined : reviewLine,
+        back: history.back,
+        forward: history.forward,
+        sidebar: () => sidebar(!left),
+        // The issue list has a side panel of its own.
+        panel: panel === "Issues" ? undefined : () => rightPane(!right),
+        explorer: () => view("Explorer"),
+        search: () => view("Search"),
+        replaceInFiles: () => view("Search", true),
+        changes: () => view("Source Control"),
+        extensions: () => view("Extensions"),
+        usage: tools.usage,
+        conversation: () => view("Threads"),
+        pulls: s && (() => showPulls(null)),
+        issues: () => view("Issues"),
+        connect: tools.connect,
+        settings: () => view("Settings"),
+        newThread: () => void newThread(),
+        addProject,
+        worktrees: hasWorktrees && !dialog ? () => showWorktrees(true) : undefined,
+        switchThread,
+        save: () => s?.save(),
+      };
+      const id = commandOf(e);
+      if (id) {
+        const run = shortcuts[id];
+        if (!run) return;
         e.preventDefault();
         e.stopPropagation();
-        commands();
-        return;
-      }
-      if (e.isComposing || (!e.ctrlKey && !e.metaKey)) return;
-      const rawKey = e.key.toLowerCase();
-      // The editor owns indentation and the Ctrl+K, Ctrl+I quick-info chord.
-      if (
-        !e.altKey &&
-        !e.shiftKey &&
-        e.target instanceof Element &&
-        e.target.closest(".we-input") &&
-        ["[", "]", "k"].includes(rawKey)
-      )
-        return;
-      if (panel === "Issues" && e.altKey && rawKey === "b") return;
-      if (
-        hasWorktrees &&
-        rawKey === "l" &&
-        e.shiftKey &&
-        !e.altKey &&
-        !dialog &&
-        !(e.target instanceof Element && e.target.closest(".we-editor, .xterm"))
-      ) {
-        e.preventDefault();
-        e.stopPropagation();
-        showWorktrees(true);
-        return;
-      }
-      if (e.shiftKey && rawKey === "h") {
-        e.preventDefault();
-        view("Search", true);
+        run();
         return;
       }
       const key = chord(e);
-      if (!key) return;
-      // Without a selected thread the workspace commands have nothing to act on and do nothing.
-      const shortcuts: Record<CommandId, () => void> = {
-        palette: commands,
-        quickOpen: goToFile,
-        sidebar: () => sidebar(!left),
-        newThread: () => void newThread(),
-        save: () => s?.save(),
-        search: () => view("Search"),
-        explorer: () => view("Explorer"),
-        extensions: () => view("Extensions"),
-        settings: () => view("Settings"),
-        changes: () => view("Source Control"),
-        panel: () => rightPane(!right),
-      };
-      const id = (Object.keys(bindings) as CommandId[]).find((id) => hint(id) === key);
-      const action = actions.find((item) => item.shortcut === key && !isFixedShortcut(key));
-      if (id) {
-        e.preventDefault();
-        e.stopPropagation();
-        shortcuts[id]();
-      } else if (action) {
-        // The tooltip is a popover too. It holds no keys and is still closing here.
-        if (dialog || document.querySelector(":popover-open:not([role=tooltip])")) return;
-        e.preventDefault();
-        e.stopPropagation();
-        if (!e.repeat) terminal.run(action);
-      } else if (!e.altKey) {
-        const run = e.shiftKey
-          ? ({ p: commands, o: () => void newThread() } as Record<string, () => void>)[rawKey]
-          : (
-              {
-                k: commands,
-                g:
-                  e.target instanceof Element &&
-                  e.target.closest("input, textarea, select, [contenteditable=true]")
-                    ? undefined
-                    : reviewLine,
-                o: addProject,
-                "[": history.back,
-                "]": history.forward,
-                u: tools.usage,
-              } as Record<string, (() => void) | undefined>
-            )[rawKey];
-        if (run) {
-          e.preventDefault();
-          e.stopPropagation();
-          run();
-        }
-      }
+      const action =
+        !e.isComposing && actions.find((item) => item.shortcut === key && !isFixedShortcut(key));
+      if (!action || inside(".xterm")) return;
+      // The tooltip is a popover too. It holds no keys and is still closing here.
+      if (dialog || document.querySelector(":popover-open:not([role=tooltip])")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) terminal.run(action);
     }
     keyHandler.current = keys;
   });
@@ -1342,7 +1309,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                     <strong>{s.ws.name}</strong>
                     <button onClick={() => view("Explorer")}>
                       <Files />
-                      Browse files<kbd>Ctrl+Shift+E</kbd>
+                      Browse files<kbd>{shortcutText(shownKey("explorer"))}</kbd>
                     </button>
                     <button onClick={s.newFile}>
                       <FilePlus2 />
@@ -1350,7 +1317,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                     </button>
                     <button onClick={() => commands()}>
                       <Command />
-                      Commands<kbd>Ctrl+Shift+P</kbd>
+                      Commands<kbd>{shortcutText(shownKey("palette"))}</kbd>
                     </button>
                     <button onClick={() => view("Threads")}>
                       <SquarePen />
@@ -1368,12 +1335,12 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 {projects.length > 0 && (
                   <button onClick={() => void newThread()}>
                     <SquarePen />
-                    New Thread<kbd>Ctrl+N</kbd>
+                    New Thread<kbd>{shortcutText(shownKey("newThread"))}</kbd>
                   </button>
                 )}
                 <button onClick={addProject}>
                   <FolderPlus />
-                  Add Project<kbd>Ctrl+O</kbd>
+                  Add Project<kbd>{shortcutText(shownKey("addProject"))}</kbd>
                 </button>
               </div>
             </section>
@@ -1487,7 +1454,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           {hasWorktrees && (
             <button
               data-tip="Manage Worktrees"
-              aria-keyshortcuts="Control+Shift+L"
+              aria-keyshortcuts={ariaKey("worktrees")}
               onClick={() => showWorktrees(true)}
             >
               <GitFork /> Worktrees
@@ -1499,7 +1466,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 <button
                   onClick={goToReviewLine}
                   data-tip="Go to Line/Column"
-                  aria-keyshortcuts="Control+G"
+                  aria-keyshortcuts={ariaKey("goToLine")}
                 >
                   {positionLabel(reviewPosition.line, reviewPosition.column, reviewPosition.selected)}
                 </button>
@@ -1592,6 +1559,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   );
   return <PreferencesContext value={preferences}>{workbench}</PreferencesContext>;
 }
+installKeymap();
 const root = createRoot(document.getElementById("root")!);
 call("init")
   .then((info) => root.render(<Workbench info={info} />))

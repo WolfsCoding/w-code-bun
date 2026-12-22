@@ -18,12 +18,12 @@ import {
   Wrench,
 } from "lucide-react";
 import {
-  commands,
   projectKeys,
   type NumericKey,
   type Preferences,
   type Scope,
 } from "../../../packages/preferences";
+import { commandIds, commands } from "../../../packages/preferences/keymap";
 import { permissionLabels } from "../chat/permissions";
 
 export const sections = {
@@ -31,7 +31,7 @@ export const sections = {
   Appearance: Palette,
   Chat: MessageSquareText,
   "Diffs & pull requests": FileDiff,
-  Keybindings: Keyboard,
+  Hotkeys: Keyboard,
   Providers: Bot,
   Threads: MessagesSquare,
   "MCP servers": Plug,
@@ -51,7 +51,7 @@ export const groups: { label: string; hidden?: true; pages: Page[] }[] = [
   {
     label: "Preferences",
     hidden: true,
-    pages: ["General", "Appearance", "Chat", "Diffs & pull requests", "Keybindings"],
+    pages: ["General", "Appearance", "Chat", "Diffs & pull requests", "Hotkeys"],
   },
   { label: "Agents", pages: ["Providers", "Threads", "MCP servers", "Scheduled tasks"] },
   { label: "Code", pages: ["Projects", "Source control & issues", "Worktrees"] },
@@ -63,7 +63,7 @@ export const scoped = new Set<Page>([
   "Threads",
   "Source control & issues",
   "Worktrees",
-  "Keybindings",
+  "Hotkeys",
 ]);
 
 /** What decides whether a row applies: the app it runs in and the settings being edited. */
@@ -778,23 +778,6 @@ export function applies(field: Field, context: Context) {
   return (context.scope === "device" || projectKeys.has(field.id)) && (field.when?.(context) ?? true);
 }
 
-/** Bindings under the headings T3 Code uses. */
-export const bindingGroups = {
-  Navigation: [
-    "settings",
-    "palette",
-    "quickOpen",
-    "sidebar",
-    "search",
-    "explorer",
-    "extensions",
-    "changes",
-    "panel",
-  ],
-  Threads: ["newThread"],
-  Other: ["save"],
-} as const satisfies Record<string, (keyof typeof commands)[]>;
-
 export type Result = {
   page: Page;
   id: string;
@@ -838,11 +821,11 @@ const searchItems: Result[] = [
     title: "MCP servers",
     terms: "add tools model context protocol stdio http command url header secret permissions approval",
   },
-  ...Object.entries(commands).map(([id, [title, shortcut]]) => ({
-    page: "Keybindings" as const,
-    id,
-    title,
-    terms: "keyboard hotkeys shortcuts " + shortcut,
+  ...commandIds.map((id) => ({
+    page: "Hotkeys" as const,
+    id: "key-" + id,
+    title: commands[id].title,
+    terms: "keyboard keybindings shortcuts " + commands[id].rules.map(({ key }) => key).join(" "),
   })),
   {
     page: "Projects",

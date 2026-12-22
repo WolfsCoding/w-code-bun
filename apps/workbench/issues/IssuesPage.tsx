@@ -6,6 +6,7 @@ import {
   type IssuePreferences,
   type IssueRef,
 } from "../../../packages/issues/types";
+import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import type { State } from "../../../packages/protocol";
 import { useWorkspace } from "../workspace";
 import { usePreferences } from "../settings/context";
@@ -51,7 +52,10 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
     if (!data?.next) return;
     const cursor = data.next;
     void list.run(
-      async () => ({ ...append(data, await ws.call("issueList", filters, cursor)), pages: data.pages + 1 }),
+      async () => ({
+        ...append(data, await ws.call("issueList", filters, cursor)),
+        pages: data.pages + 1,
+      }),
       "more",
     );
   }
@@ -79,7 +83,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
     function keys(e: KeyboardEvent) {
       if (!issue || e.defaultPrevented || document.querySelector(":popover-open,dialog[open],.overlay"))
         return;
-      if ((e.ctrlKey || e.metaKey) && e.altKey && e.key.toLowerCase() === "b") {
+      if (commandOf(e) === "panel") {
         e.preventDefault();
         toggle((v) => !v);
       }
@@ -98,7 +102,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
           <button
             aria-label="Toggle right panel"
             data-tip={issue ? "Toggle right panel" : "Select an issue first"}
-            aria-keyshortcuts="Control+Alt+B"
+            aria-keyshortcuts={ariaKey("panel")}
             disabled={!issue}
             aria-pressed={open}
             onClick={() => toggle(!expanded)}

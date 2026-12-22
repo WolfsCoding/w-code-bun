@@ -180,19 +180,3 @@ export function useSettings(
   };
 }
 export type SettingsController = ReturnType<typeof useSettings>;
-
-export function chord(
-  event: Pick<KeyboardEvent, "key" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">,
-) {
-  const { key, ctrlKey, metaKey, altKey, shiftKey } = event;
-  if (["Shift", "Control", "Meta", "Alt", "AltGraph", "Dead", "Process", "Unidentified"].includes(key))
-    return "";
-  return [
-    ctrlKey || metaKey ? "Ctrl" : "",
-    altKey ? "Alt" : "",
-    shiftKey ? "Shift" : "",
-    key === " " ? "Space" : key.length === 1 ? key.toUpperCase() : key,
-  ]
-    .filter(Boolean)
-    .join("+");
-}
