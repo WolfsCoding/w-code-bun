@@ -12,6 +12,7 @@ import type {
   ToolStep,
 } from "../agents";
 import type { ProviderLimits, UsageWindow } from "../agents/limits";
+import type { McpServerEntry, McpServerInput } from "../mcp";
 import type { PullDetail, PullFile, PullFilters, PullLink, PullPage, PullRef } from "../pulls/model";
 export type { Access, RunAccess, Provider, AgentEvent, TokenUsage };
 export type Attachment = { name: string; text?: string; image?: string };
@@ -379,6 +380,12 @@ export type Methods = {
    */
   usageLimits: (fresh?: boolean) => ProviderLimits[];
   sourceControl: () => SourceControlStatus;
+  /** The MCP servers agents get, and what the CLIs last said about them. Never a secret. */
+  mcpServers: () => McpServerEntry[];
+  /** Adds a server, or replaces the one with the same id. */
+  saveMcpServer: (server: McpServerInput) => McpServerEntry[];
+  enableMcpServer: (id: string, enabled: boolean) => McpServerEntry[];
+  removeMcpServer: (id: string) => McpServerEntry[];
   windowTitle: (title: string) => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
   cancel: (id: string) => boolean;

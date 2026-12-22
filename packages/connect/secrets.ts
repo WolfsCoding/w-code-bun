@@ -7,13 +7,13 @@ export type SecretStore = {
 };
 
 /**
- * One entry per profile directory in the operating system's credential store
+ * One entry per profile directory and kind in the operating system's credential store
  * (Windows Credential Manager, macOS Keychain, libsecret). Never the SQLite state.
  */
-export function osSecrets(profile: string): SecretStore {
+export function osSecrets(profile: string, kind = "connect"): SecretStore {
   const id = {
     service: "W Code Bun",
-    name: "connect-" + createHash("sha256").update(profile).digest("hex").slice(0, 16),
+    name: kind + "-" + createHash("sha256").update(profile).digest("hex").slice(0, 16),
   };
   return {
     get: () => Bun.secrets.get(id),

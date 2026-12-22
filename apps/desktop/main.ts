@@ -7,6 +7,7 @@ import { startHost, assetPath, ProfileInUse } from "../../packages/host";
 import { watchFrontend } from "./frontendReload";
 import { WindowDirectory } from "../../packages/connect";
 import { desktopAccount } from "../../packages/connect/desktop";
+import { osSecrets } from "../../packages/connect/secrets";
 
 const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");
 mkdirSync(profile, { recursive: true, mode: 0o700 });
@@ -45,6 +46,7 @@ function openWindow(folder?: string, assets = bundled) {
     assets,
     frontend: builtin ? undefined : assets,
     terminal: builtin,
+    mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
     windows: chrome,
     revealEntry: showItemInFolder,
     database: join(profile, "state.sqlite"),

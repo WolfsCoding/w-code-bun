@@ -22,6 +22,7 @@ import { generateText, TextError } from "../agents/textGeneration";
 import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from "../agents/textPrompts";
 import { textWriter } from "./texts";
 import { usageLedger } from "./usage";
+import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
 import { isRunAccess } from "../agents/access";
 import type {
   ActiveTurn,
@@ -62,6 +63,8 @@ export type HostOptions = {
   run?: typeof runAgent;
   /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
   limits?: typeof readLimits;
+  /** Where the secrets of MCP servers are kept. Without it none can be saved. */
+  mcpSecrets?: McpSecrets;
   /** Writes titles and commit messages. A host with its own `run` calls no model for them unless it passes this. */
   generate?: typeof generateText;
 };
@@ -128,6 +131,15 @@ export function startHost(options: HostOptions) {
       console.error("Could not record a text's usage.", error);
     }
   });
+  // A server runs a command on this computer, so only the built-in Settings can name one.
+  const mcp =
+    options.frontend === undefined
+      ? mcpStore(db, options.mcpSecrets ?? noSecrets, (id) => !!store.find(id))
+      : undefined;
+  function mcpServers() {
+    if (!mcp) throw Error("MCP servers require the built-in workbench.");
+    return mcp;
+  }
   // Worktree threads live in the built-in workbench's project list.
   const worktreeSupport = options.frontend === undefined;
   db.run(
@@ -510,6 +522,10 @@ export function startHost(options: HostOptions) {
       return limits(fresh === true);
     },
     sourceControl,
+    mcpServers: async () => mcpServers().entries(),
+    saveMcpServer: async (server) => mcpServers().save(server),
+    enableMcpServer: async (id, enabled) => mcpServers().enable(id, enabled),
+    removeMcpServer: async (id) => mcpServers().remove(id),
     async windowTitle(title) {
       if (typeof title !== "string") throw Error("Invalid title");
       options.setTitle?.(title.slice(0, 300));
@@ -762,8 +778,13 @@ export function startHost(options: HostOptions) {
             } finally {
               job.signal.removeEventListener("abort", cancel);
             }
+            // A read-only turn could use none of their tools, so no server is started for it.
+            const servers =
+              access === "read-only" ? undefined : await mcp?.forTurn(owner(root), provider);
+            job.signal.throwIfAborted();
             await (options.run ?? runAgent)(
               {
+                ...(servers ? { mcp: servers } : {}),
                 cwd: root,
                 ask: channel.ask,
                 images: body.images,
