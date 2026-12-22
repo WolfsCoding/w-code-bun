@@ -365,8 +365,8 @@ export const pages: Partial<Record<Page, Section[]>> = {
           description: "Choose when Enter sends a prompt or inserts a new line.",
           options: {
             enter: "Enter",
-            "mod-enter-multiline": "Ctrl + Enter for multiline prompts",
-            "mod-enter": "Ctrl + Enter always",
+            "mod-enter-multiline": "Ctrl+Enter for multiline prompts",
+            "mod-enter": "Ctrl+Enter always",
           },
         },
         {

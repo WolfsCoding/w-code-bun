@@ -1,18 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { place } from "../popover";
+import { shortcutText } from "./shortcut";
 import "./ui.css";
 
 const OPEN_DELAY = 600;
 const REOPEN_WINDOW = 400;
 const LONGEST = 1000;
-const names: Record<string, string> = {
-  Control: "Ctrl",
-  Escape: "Esc",
-  ArrowUp: "↑",
-  ArrowDown: "↓",
-  ArrowLeft: "←",
-  ArrowRight: "→",
-};
 
 type Tip = { anchor: HTMLElement; text: string; keys: string[]; instant: boolean };
 
@@ -25,12 +18,7 @@ function read(anchor: HTMLElement) {
   const keys = anchor.getAttribute("aria-keyshortcuts")?.split(" ") ?? [];
   return {
     text: text.slice(0, LONGEST),
-    keys: keys.map((chord) =>
-      chord
-        .split("+")
-        .map((key) => names[key] ?? key)
-        .join("+"),
-    ),
+    keys: keys.map(shortcutText),
   };
 }
 

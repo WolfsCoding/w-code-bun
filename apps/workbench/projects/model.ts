@@ -7,6 +7,7 @@ import {
   type ProjectColor,
   type ProjectIcon,
 } from "../../../packages/protocol/project";
+import { shortcutText } from "../ui/shortcut";
 
 /** The name a project has until it is given one. */
 export const folderName = (root: string) => root.split(/[\\/]/).filter(Boolean).pop() ?? root;
@@ -97,10 +98,11 @@ export function actionProblem(
   if (!action.name.trim()) return "Enter a name.";
   if (!action.command.trim()) return "Enter a command.";
   if (!action.shortcut) return;
-  if (isFixedShortcut(action.shortcut)) return action.shortcut + " is built in and cannot be assigned.";
+  const shown = shortcutText(action.shortcut);
+  if (isFixedShortcut(action.shortcut)) return shown + " is built in and cannot be assigned.";
   const other =
     command ?? saved.find((item) => item.id !== action.id && item.shortcut === action.shortcut)?.name;
-  return other === undefined ? undefined : `${action.shortcut} is already assigned to ${other}.`;
+  return other === undefined ? undefined : `${shown} is already assigned to ${other}.`;
 }
 
 /** `saved` with `action` in place of the one it edits, or at the end. */

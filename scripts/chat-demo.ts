@@ -579,9 +579,9 @@ try {
   await page.waitForFunction(
     () =>
       getComputedStyle(document.querySelector(".agent-chat .submit")!).backgroundColor ===
-      "rgb(96, 69, 255)",
+      "rgb(53, 116, 204)",
   );
-  assert.equal(await send.evaluate((b) => getComputedStyle(b).backgroundColor), "rgb(96, 69, 255)");
+  assert.equal(await send.evaluate((b) => getComputedStyle(b).backgroundColor), "rgb(53, 116, 204)");
   assert.equal(await input.evaluate((b) => getComputedStyle(b).fontSize), "14px");
   assert.equal(
     await page.locator(".composer").evaluate((b) => getComputedStyle(b).borderColor.includes("0.09")),
@@ -591,9 +591,9 @@ try {
   await page.waitForFunction(
     () =>
       getComputedStyle(document.querySelector(".agent-chat .submit")!).backgroundColor ===
-      "rgb(115, 90, 255)",
+      "rgb(47, 102, 180)",
   );
-  assert.equal(await send.evaluate((b) => getComputedStyle(b).backgroundColor), "rgb(115, 90, 255)");
+  assert.equal(await send.evaluate((b) => getComputedStyle(b).backgroundColor), "rgb(47, 102, 180)");
   await input.fill("@sea");
   await page.getByRole("option", { name: /src\/search.ts/ }).waitFor();
   await capture("mentions");
@@ -1578,7 +1578,7 @@ try {
   );
   console.log("Approval geometry", JSON.stringify({ card, acceptBox, declineBox }));
   for (const [button, background] of [
-    [approve, "rgb(61, 126, 219)"],
+    [approve, "rgb(47, 102, 180)"],
     [decline, "rgb(52, 54, 58)"],
   ] as const) {
     await button.hover();

@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { ArrowDown, ArrowUp, Columns2, Search } from "lucide-react";
 import type { Destination } from "../../packages/editor/goto";
 import { ActionMenu } from "./popover";
+import { shortcutText } from "./ui/shortcut";
 import "./dialogs.css";
 
 export { ActionMenu, Popover, type MenuItem } from "./popover";
@@ -361,8 +362,7 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
               onClick={() => select(fn)}
             >
               <span className="clip">{name}</span>
-              {hint &&
-                (hint.includes("+") ? <kbd>{hint.replaceAll("+", " ")}</kbd> : <small>{hint}</small>)}
+              {hint && (hint.includes("+") ? <kbd>{shortcutText(hint)}</kbd> : <small>{hint}</small>)}
             </div>
           ))}
           {picks.map((pick, i) => (

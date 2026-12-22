@@ -6,6 +6,7 @@ import { actionIcons } from "../../../packages/protocol/project";
 import { Modal } from "../dialogs";
 import { usePreferences } from "../settings/context";
 import { chord } from "../settings/preferences";
+import { shortcutText } from "../ui/shortcut";
 import { actionGlyphs } from "./ActionButtons";
 import { actionProblem, glyphLabel } from "./model";
 
@@ -110,7 +111,7 @@ export function ActionEditor({
               readOnly
               aria-label="Shortcut"
               placeholder="Press shortcut"
-              value={draft.shortcut?.split("+").join(" + ") ?? ""}
+              value={draft.shortcut ? shortcutText(draft.shortcut) : ""}
               onKeyDown={record}
             />
             <small>Optional. Backspace clears it.</small>

@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Panel } from "../state";
+import { shortcutText } from "../ui/shortcut";
 import type { Menu, NavigationTools } from "./commands";
 import "./navigation.css";
 
@@ -176,7 +177,7 @@ function ApplicationMenu({ menus }: { menus: Menu[] }) {
           <div role="menu" aria-label={selected.label} className="wc-menu scroll" key={selected.label}>
             {selected.groups.map((group, i) => (
               <div key={i} role="group">
-                {group.map(([name, run, hint]) => (
+                {group.map(([Glyph, name, run, hint]) => (
                   <button
                     tabIndex={-1}
                     role="menuitem"
@@ -187,8 +188,9 @@ function ApplicationMenu({ menus }: { menus: Menu[] }) {
                       run();
                     }}
                   >
+                    {Glyph ? <Glyph /> : <span className="wc-check-space" />}
                     {name}
-                    {hint && <kbd>{hint}</kbd>}
+                    {hint && <kbd>{shortcutText(hint)}</kbd>}
                   </button>
                 ))}
               </div>

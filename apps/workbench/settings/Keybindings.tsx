@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Pencil, Search, X } from "lucide-react";
 import { binding, commands, resolvePreferences, type Command } from "../../../packages/preferences";
+import { shortcutText } from "../ui/shortcut";
 import { Group, Row, type ControlProps } from "./Controls";
 import { bindingGroups } from "./catalog";
 import { chord } from "./preferences";
@@ -18,7 +19,7 @@ export function Keybindings({ controller, scope }: ControlProps) {
     const next = value ?? inherited;
     const conflict = ids.find((other) => other !== id && next && binding(prefs, other) === next);
     if (conflict) {
-      warn(next + " is already assigned to " + commands[conflict][0] + ".");
+      warn(shortcutText(next) + " is already assigned to " + commands[conflict][0] + ".");
       return;
     }
     const bindings = { ...stored[scope].bindings };
@@ -79,7 +80,7 @@ export function Keybindings({ controller, scope }: ControlProps) {
               warn("");
             }}
           >
-            {shortcut ? <kbd>{shortcut.split("+").join(" + ")}</kbd> : "Unassigned"}
+            {shortcut ? <kbd>{shortcutText(shortcut)}</kbd> : "Unassigned"}
             <Pencil />
           </button>
         )}

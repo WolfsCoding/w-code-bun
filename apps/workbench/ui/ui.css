@@ -70,6 +70,88 @@
   flex: none;
   width: 16px;
 }
+.wc-color-button {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+}
+.wc-color:popover-open {
+  display: grid;
+  gap: 12px;
+  width: 232px;
+  padding: 12px;
+}
+.wc-color-square {
+  position: relative;
+  height: 132px;
+  border-radius: 6px;
+  background-image:
+    linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, transparent);
+  cursor: crosshair;
+  touch-action: none;
+}
+.wc-color :is(.wc-color-square, .wc-color-hue):focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+/* The thumbs sit on any color, so they carry a light and a dark ring of their own. */
+.wc-color-square > span {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  translate: -50% -50%;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #0006;
+  pointer-events: none;
+}
+.workbench .wc-color-hue {
+  appearance: none;
+  width: 100%;
+  height: 10px;
+  margin: 3px 0;
+  border-radius: 5px;
+  background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  cursor: pointer;
+}
+.wc-color-hue::-webkit-slider-thumb {
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 0 1px #0006;
+}
+.wc-color-hex {
+  height: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--input-edge);
+  border-radius: 6px;
+  background: var(--raised);
+}
+.wc-color-hex[aria-invalid="true"] {
+  border-color: var(--negative);
+}
+.wc-color-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.workbench .wc-color-swatches > button {
+  width: 20px;
+  min-height: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--input-edge);
+}
+.wc-color-swatches > [aria-pressed="true"] {
+  box-shadow:
+    0 0 0 1px var(--menu),
+    0 0 0 3px var(--fg);
+}
 @media (prefers-reduced-motion: no-preference) {
   .wc-tooltip:popover-open:not([data-instant="true"]) {
     animation: wc-popup-in 100ms ease-out;

@@ -1,5 +1,5 @@
 import { Fragment, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Columns2, Ellipsis, Pin, Save, X } from "lucide-react";
+import { Columns2, Combine, Ellipsis, PanelRight, Pin, PinOff, Save, X } from "lucide-react";
 import { Editor, FindSession, type EditorProps, type FindOptions } from "../../packages/editor";
 import { groupsOf, type GroupAction, type EditorGroup } from "../../packages/editor/groups";
 import type { Thread, State, Repo } from "../../packages/protocol";
@@ -195,16 +195,31 @@ function GroupView({
           {menu && (
             <>
               <button autoFocus onClick={() => dispatch({ type: "pin", id, path: menu })}>
+                {pinned.includes(menu) ? <PinOff /> : <Pin />}
                 {pinned.includes(menu) ? "Unpin tab" : "Pin tab"}
               </button>
-              <button onClick={() => close(menu, id)}>Close {nameOf(menu)}</button>
+              <button onClick={() => close(menu, id)}>
+                <X />
+                Close {nameOf(menu)}
+              </button>
             </>
           )}
-          {file && <button onClick={split}>Split Editor Right</button>}
-          {(thread.editorGroups?.length ?? 0) > 1 && (
-            <button onClick={() => dispatch({ type: "join", id })}>Join All Editor Groups</button>
+          {file && (
+            <button onClick={split}>
+              <Columns2 />
+              Split Editor Right
+            </button>
           )}
-          <button onClick={togglePanel}>Toggle side panel</button>
+          {(thread.editorGroups?.length ?? 0) > 1 && (
+            <button onClick={() => dispatch({ type: "join", id })}>
+              <Combine />
+              Join All Editor Groups
+            </button>
+          )}
+          <button onClick={togglePanel}>
+            <PanelRight />
+            Toggle side panel
+          </button>
         </div>
       )}
       <div className="fill editor-space" ref={input}>

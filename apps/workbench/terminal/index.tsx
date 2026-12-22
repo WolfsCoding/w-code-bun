@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { ChevronDown, EllipsisVertical, Minus, Plus, SquareTerminal, X } from "lucide-react";
 import type { Look } from "../../../packages/themes";
+import { shortcutText } from "../ui/shortcut";
 import { Session, type Tab } from "./Session";
 import { label, useTerminal, type Pane } from "./useTerminal";
 import "./terminal.css";
@@ -94,7 +95,7 @@ function Popup({ menu, dismiss }: { menu: Menu; dismiss: () => void }) {
           }}
         >
           {name}
-          <kbd>{key}</kbd>
+          <kbd>{key && shortcutText(key)}</kbd>
         </button>
       ))}
     </div>
@@ -133,12 +134,12 @@ function Header({
       items: profiles
         ? terminal.profiles.map((profile) => [profile, () => terminal.add(target.id, profile)])
         : [
-            ["New Terminal", () => terminal.add(target.id), "Ctrl N"],
-            ["Split Right", () => terminal.add(target.id, tab.profile, "right"), "Ctrl D"],
-            ["Split Down", () => terminal.add(target.id, tab.profile, "below"), "Ctrl Shift D"],
+            ["New Terminal", () => terminal.add(target.id), "Ctrl+N"],
+            ["Split Right", () => terminal.add(target.id, tab.profile, "right"), "Ctrl+D"],
+            ["Split Down", () => terminal.add(target.id, tab.profile, "below"), "Ctrl+Shift+D"],
             ["Clear Terminal", () => tab.terminal.current?.clear()],
-            ["Select All", () => tab.terminal.current?.selectAll(), "Ctrl Shift A"],
-            ["Close Terminal", () => terminal.confirmClose(tab), "Ctrl W"],
+            ["Select All", () => tab.terminal.current?.selectAll(), "Ctrl+Shift+A"],
+            ["Close Terminal", () => terminal.confirmClose(tab), "Ctrl+W"],
           ],
     });
   }

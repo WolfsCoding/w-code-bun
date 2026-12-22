@@ -100,12 +100,13 @@ html.wc-maximized .workbench [data-window-action="maximize"] {
   height: auto;
   border-radius: 5px;
   cursor: default;
-  gap: 30px;
+  gap: 8px;
   transition: none;
 }
 .wc-menu button kbd {
   font: inherit;
   margin-left: auto;
+  padding-left: 22px;
 }
 .wc-thread-tools {
   display: flex;

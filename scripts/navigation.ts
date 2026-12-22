@@ -416,8 +416,16 @@ export async function verifyNavigation(page: Page, native = false) {
   await shot("navigation");
   await button("Application Menu").click();
   await page.getByRole("menu", { name: "File" }).waitFor();
+  assert.equal(await menu.getByText("New File…").count(), 0);
+  // Every row leads with an icon or an empty slot of the same width.
+  const icons = () =>
+    menu
+      .getByRole("menuitem")
+      .evaluateAll((rows) => rows.map((row) => row.firstElementChild!.getBoundingClientRect().width));
+  assert.deepEqual([...new Set(await icons())], [16]);
   await press("ArrowRight");
   await page.getByRole("menu", { name: "Edit" }).waitFor();
+  assert.deepEqual([...new Set(await icons())], [16]);
   await press("ArrowLeft");
   await press("End");
   assert.match(await page.locator(":focus").innerText(), /Settings/);
@@ -444,6 +452,8 @@ export async function verifyNavigation(page: Page, native = false) {
   }
   await press("Control+k");
   const input = page.locator('input[aria-label="Type a command"]');
+  await input.fill("New File…");
+  await page.getByRole("option", { name: "New File…", exact: true }).waitFor();
   await input.fill("keyboard shortcuts");
   await press("Escape");
   await press("Control+Shift+p");
