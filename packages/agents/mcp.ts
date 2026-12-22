@@ -2,13 +2,14 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { valuesOf, type McpReport, type ReadyServer } from "../mcp";
-import type { AgentEvent, RunInput } from "./index";
+import type { AgentEvent, AgentRequest, RunInput } from "./index";
 
 export type ServersForTurn = {
   servers: ReadyServer[];
   /** Told what the CLI says about each server, without any secret in it. */
   report: (reports: McpReport[]) => void;
 };
+type Ask = NonNullable<RunInput["ask"]>;
 type Env = Record<string, string | undefined>;
 type Target = Pick<RunInput, "provider" | "access">;
 
@@ -181,6 +182,21 @@ export function redactEvents(mcp: ServersForTurn, emit: (event: AgentEvent) => v
     held = { type: "text", value: value.slice(cut), ...(next.commentary && { commentary: true }) };
   };
   return { send, end };
+}
+
+/** Asks the user without secrets. Answers go back under the questions Claude put. */
+export function redactAsk(mcp: ServersForTurn, ask: Ask): Ask {
+  const redact = redactor(mcp);
+  return async (request) => {
+    const shown: AgentRequest = { ...JSON.parse(redact(JSON.stringify(request))), id: request.id };
+    const { answers, ...reply } = await ask(shown);
+    if (!answers || !request.questions || !shown.questions) return reply;
+    const keys = shown.questions.map((item) => item.question);
+    return {
+      ...reply,
+      answers: Object.fromEntries(request.questions.map((item, i) => [item.question, answers[keys[i]]])),
+    };
+  };
 }
 
 /** What Codex logged about servers that did not start. It says nothing about the others. */

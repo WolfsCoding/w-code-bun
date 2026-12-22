@@ -6,6 +6,7 @@ import {
   buildArgs,
   runAgentWith,
   type AgentEvent,
+  type AgentRequest,
   type Provider,
   type RunAccess,
   type RunInput,
@@ -317,4 +318,34 @@ test("a turn with servers runs through the CLI and keeps their secrets out of it
       failing: { state: "failed", error: "Connection closed" },
     });
   }
+});
+
+test("what Claude asks the user holds no secret, and Claude gets its own input back", async () => {
+  const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
+  const events: AgentEvent[] = [];
+  const requests: AgentRequest[] = [];
+  await runAgentWith(
+    {
+      ...input("claude", "approval-required"),
+      ask: async (request) => {
+        requests.push(request);
+        return { allow: true, answers: { [request.questions?.[0].question ?? ""]: "Yes" } };
+      },
+      mcp,
+    },
+    (event) => events.push(event),
+    [process.execPath, fake, "claude", "mcp-ask"],
+  );
+  expect(requests).toEqual([
+    { id: "Bash", name: "Command", detail: "curl -H notes:•••• tracker:••••" },
+    {
+      id: "AskUserQuestion",
+      name: "AskUserQuestion",
+      detail: "",
+      questions: [{ question: "Send notes:•••• tracker:••••?" }],
+    },
+  ]);
+  expect(events.flatMap((event) => (event.type === "text" ? event.value : [])).join("")).toBe(
+    "notes:•••• tracker:••••\n\nran its own command: true, answer: Yes",
+  );
 });

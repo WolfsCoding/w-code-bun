@@ -74,8 +74,9 @@ if (mode === "text") {
 }
 
 // Loads its MCP servers as each CLI does, lists them with the secrets it got, and answers. A
-// server with the argument `fail` does not start.
-if (mode === "mcp") {
+// server with the argument `fail` does not start. In `mcp-ask`, Claude then asks to run a
+// command and puts a question, both with the secrets in them.
+if (mode === "mcp" || mode === "mcp-ask") {
   type Server = { args?: string[]; env?: Record<string, string>; headers?: Record<string, string> };
   let servers: Record<string, Server> = {};
   if (provider === "codex") {
@@ -122,6 +123,19 @@ if (mode === "mcp") {
       out({ type: "control_response", response: { request_id, response: { mcpServers } } });
     }
     out({ type: "assistant", message: { content: [{ type: "text", text }] } });
+    if (mode === "mcp-ask") {
+      const ask = async (tool_name: string, input: Record<string, unknown>) => {
+        const request = { subtype: "can_use_tool", tool_name, input };
+        out({ type: "control_request", request_id: tool_name, request });
+        return JSON.parse((await lines.next()).value).response.response.updatedInput;
+      };
+      const command = "curl -H " + text;
+      const question = `Send ${text}?`;
+      const ran = await ask("Bash", { command });
+      const answered = await ask("AskUserQuestion", { questions: [{ question }] });
+      const report = `ran its own command: ${ran?.command === command}, answer: ${answered?.answers[question]}`;
+      out({ type: "assistant", message: { content: [{ type: "text", text: report }] } });
+    }
     out({ type: "result", subtype: "success" });
   }
   process.exit(0);

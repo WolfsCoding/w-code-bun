@@ -8,7 +8,7 @@ import {
   type ControlRequest,
 } from "./requests";
 import { claudeMessage, prepareInput } from "./media";
-import { prepareServers, redactEvents, type ServersForTurn } from "./mcp";
+import { prepareServers, redactAsk, redactEvents, type ServersForTurn } from "./mcp";
 import type { Access, RunAccess } from "./access";
 import { addUsage, claudeUsage, codexUsage, type TokenUsage } from "./usage";
 export type { AgentRequest, AgentReply, ToolStep, Access, RunAccess, TokenUsage };
@@ -294,8 +294,9 @@ export async function runAgentWith(input: RunInput, emit: Emit, executable: stri
   if (!input.mcp) return runCli(input, emit, executable);
   const mcp = await prepareServers(input, buildArgs(input), input.mcp);
   const events = redactEvents(input.mcp, emit);
+  const ask = input.ask && redactAsk(input.mcp, input.ask);
   try {
-    await runCli(input, events.send, executable, mcp);
+    await runCli({ ...input, ask }, events.send, executable, mcp);
   } catch (error) {
     throw new Error(mcp.redact(error instanceof Error ? error.message : String(error)));
   } finally {
