@@ -26,7 +26,7 @@ const db = new Database(project.database);
 const saved: { threads: Thread[] } = JSON.parse(
   db.query<{ data: string }, [string]>("SELECT data FROM projects WHERE root=?").get(orbit)!.data,
 );
-Object.assign(saved.threads[0], { provider: "claude", model: "" });
+Object.assign(saved.threads[0], { provider: "claude", model: "", access: "approval-required" });
 db.run("UPDATE projects SET data=? WHERE root=?", [JSON.stringify(saved), orbit]);
 const { project: _, ...launch } = createThread("claude", { project: "" });
 db.run("INSERT INTO projects VALUES (?,?)", [
@@ -49,6 +49,7 @@ db.run("INSERT INTO projects VALUES (?,?)", [
 db.close();
 
 const review = "Review the search module";
+const summary = "Summarize the search module";
 const asked = (input: RunInput) => input.prompt.split("Current request:\n").at(-1)!;
 const runs: RunInput[] = [];
 // A turn whose request starts with "Hold" waits here before its CLI starts.
@@ -66,7 +67,7 @@ const host = startHost({
   run: async (input, emit) => {
     runs.push(input);
     if (asked(input).startsWith("Hold")) await hold.promise;
-    const mode = asked(input) === review ? "steer" : "ok";
+    const mode = { [review]: "steer", [summary]: "steer-late" }[asked(input)] ?? "ok";
     await runAgentWith(
       input,
       (event) => {
@@ -298,6 +299,24 @@ try {
   await idle();
   assert.equal(await queue.count(), 0);
   assert.equal(runs.length, turns);
+
+  // A message sent during Claude's last reply gets a turn of its own in the same run, and
+  // the approval that turn asks for is shown and answered.
+  const approval = chat.getByRole("group", { name: "Approval required", exact: true });
+  await send(summary);
+  await chat.locator(".answer").filter({ hasText: "Answer to" }).waitFor();
+  await send("Also fix the casing", "Control+Enter");
+  await steers.getByText("Also fix the casing", { exact: true }).waitFor();
+  await approval.getByText("src/search.ts").waitFor();
+  await shot("late-steer-approval");
+  await approval.getByRole("button", { name: "Approve", exact: true }).click();
+  await chat
+    .locator(".answer")
+    .getByText("Answer to Also fix the casing, edit made", { exact: true })
+    .waitFor();
+  await idle();
+  assert.equal(await queue.count(), 0);
+  assert.equal(runs.length, turns + 1);
 
   // Every turn ran in the first project. The other project's thread is as it was.
   assert.ok(runs.every((run) => run.cwd === orbit));

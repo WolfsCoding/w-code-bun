@@ -52,23 +52,41 @@ test("a message sent while Claude works joins the turn, which ends with one resu
   expect(offers[0]!("Too late")).toBeFalse();
 });
 
-test("a message Claude answers in a further turn keeps the run open and adds to its usage", async () => {
-  const { events, offers, promise, seen } = run("claude", "steer-late");
+test("a message Claude answers in a further turn keeps the run open for its approvals", async () => {
+  const asked: string[] = [];
+  const { events, offers, promise, seen } = run("claude", "steer-late", {
+    access: "approval-required",
+    // The request comes in the further turn. The first result ended nothing.
+    ask: async (request) => {
+      asked.push(request.name);
+      expect(count(events, "usage")).toBe(1);
+      expect(count(events, "status", "done")).toBe(0);
+      expect(offers).toHaveLength(1);
+      expect(offers[0]!("two")).toBeTrue();
+      return { allow: true };
+    },
+  });
   await seen((event) => event.type === "text");
   expect(offers[0]!("one")).toBeTrue();
-  // The first result says a message is still to be answered. The run goes on reading.
-  await seen((event) => event.type === "usage");
-  expect(count(events, "status", "done")).toBe(0);
-  expect(offers).toHaveLength(1);
-  expect(offers[0]!("two")).toBeTrue();
   await promise;
-  expect(texts(events)).toBe("Answer to hi\n\nAnswer to one and two");
+  expect(asked).toEqual(["Edit"]);
+  expect(texts(events)).toBe("Answer to hi\n\nAnswer to one and two, edit made");
   expect(events.filter((event) => event.type === "usage").map((event) => event.value)).toEqual([
     { input: 10, output: 5 },
     { input: 30, output: 12 },
   ]);
   expect(count(events, "status", "done")).toBe(1);
   expect(events.at(-1)).toEqual({ type: "status", value: "done" });
+});
+
+test("Stop ends a run at once while a message waits for its answer", async () => {
+  const stop = new AbortController();
+  const { offers, promise, seen } = run("claude", "hang", { signal: stop.signal });
+  await seen((event) => event.type === "session");
+  expect(offers[0]!("one")).toBeTrue();
+  stop.abort();
+  expect(await promise.catch(String)).toBe("Error: Aborted");
+  expect(offers.at(-1)).toBeUndefined();
 });
 
 test("Codex and an unattended Claude turn offer no way to send a message", async () => {

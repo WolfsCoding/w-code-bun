@@ -64,7 +64,7 @@ test("without servers each CLI starts with the arguments it always had", async (
       "--output-format stream-json --verbose --include-partial-messages --restricted --strict-mcp-config " +
       "--disable-slash-commands --tools Read,Grep,Glob,LS,Edit,MultiEdit,Write,NotebookEdit,Bash,PowerShell,AskUserQuestion " +
       "--permission-mode manual --permission-prompts host --permission-prompt-tool stdio " +
-      "--allowedTools Read,Grep,Glob,LS,Edit,MultiEdit,Write,NotebookEdit,Bash,PowerShell --input-format stream-json",
+      "--allowedTools Read,Grep,Glob,LS,Edit,MultiEdit,Write,NotebookEdit,Bash,PowerShell --input-format stream-json --replay-user-messages",
   };
   for (const provider of ["codex", "claude"] as const) {
     let text = "";

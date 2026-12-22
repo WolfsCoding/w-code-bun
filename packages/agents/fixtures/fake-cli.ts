@@ -163,12 +163,23 @@ if (mode === "messages") {
 if (mode === "steer" || mode === "steer-late") {
   // Like Claude with stream-json input: a message that arrives while a turn runs joins it,
   // and one that arrives after its last reply gets a turn and a result of its own.
+  type Message = {
+    type: string;
+    priority?: string;
+    uuid?: string;
+    message: { content: { text: string }[] };
+  };
   const read = async () => {
     const line = await lines.next();
     if (line.done) throw Error("Input closed while a message was expected");
-    const message = JSON.parse(line.value);
+    const message: Message = JSON.parse(line.value);
     if (message.type !== "user" || message.priority !== "next") throw Error("Not a steer");
-    return message.message.content.at(-1).text as string;
+    return message;
+  };
+  const text = (message: Message) => message.message.content.at(-1)!.text;
+  // Claude echoes a message in the turn that takes it, and only when asked to.
+  const echo = ({ uuid, message }: Message) => {
+    if (args.includes("--replay-user-messages")) out({ type: "user", uuid, message, isReplay: true });
   };
   const say = (text: string) => {
     out({
@@ -177,13 +188,14 @@ if (mode === "steer" || mode === "steer-late") {
     });
     out({ type: "assistant", message: { content: [{ type: "text", text }] } });
   };
-  const result = (input_tokens: number, output_tokens: number, queued_turn_count: number) =>
+  // Claude Code 2.1.355 reports no queued turn even when it goes on to answer a message in one.
+  const result = (input_tokens: number, output_tokens: number) =>
     out({
       type: "result",
       subtype: "success",
       is_error: false,
       usage: { input_tokens, output_tokens },
-      queued_turn_count,
+      queued_turn_count: 0,
     });
   if (!interactive) throw Error("A steer needs stream-json input");
   out({ type: "system", subtype: "init", session_id: "sess-steer" });
@@ -198,15 +210,54 @@ if (mode === "steer" || mode === "steer-late") {
       type: "user",
       message: { content: [{ type: "tool_result", tool_use_id: "read", content: "Read" }] },
     });
-    say("Steered: " + steer);
-    result(10, 5, 0);
+    echo(steer);
+    say("Steered: " + text(steer));
+    result(10, 5);
   } else {
     say("Answer to " + prompt);
     const late = await read();
-    result(10, 5, 1);
+    result(10, 5);
     out({ type: "system", subtype: "init", session_id: "sess-steer" });
-    say("Answer to " + late + " and " + (await read()));
-    result(20, 7, 0);
+    echo(late);
+    const input = { file_path: "src/search.ts", old_string: "left", new_string: "right" };
+    out({
+      type: "assistant",
+      message: { content: [{ type: "tool_use", id: "edit", name: "Edit", input }] },
+    });
+    out({
+      type: "control_request",
+      request_id: "edit-1",
+      request: { subtype: "can_use_tool", tool_name: "Edit", input },
+    });
+    // Messages that arrive while the edit waits join this turn after it.
+    const taken = [late];
+    let allowed = false;
+    for (;;) {
+      const line = await lines.next();
+      if (line.done) break;
+      const frame = JSON.parse(line.value);
+      if (frame.type === "user") taken.push(frame);
+      else {
+        allowed = frame.response.response.behavior === "allow";
+        break;
+      }
+    }
+    out({
+      type: "user",
+      message: {
+        content: [
+          {
+            type: "tool_result",
+            tool_use_id: "edit",
+            is_error: !allowed,
+            content: allowed ? "Updated" : "Stream closed",
+          },
+        ],
+      },
+    });
+    taken.slice(1).forEach(echo);
+    say(`Answer to ${taken.map(text).join(" and ")}, edit ${allowed ? "made" : "refused"}`);
+    result(20, 7);
   }
   process.exit(0);
 }

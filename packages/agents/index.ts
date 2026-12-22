@@ -333,6 +333,8 @@ async function runCli(
     // Whether Claude still reads messages, and whether it has one left to answer.
     let reading = interactive;
     let owed = false;
+    // The messages sent into the turn that Claude has not echoed yet, oldest first.
+    const unechoed: string[] = [];
     try {
       child.stdin.write(prompt);
       if (interactive) await child.stdin.flush();
@@ -340,8 +342,10 @@ async function runCli(
       if (interactive)
         input.steering?.((text, images) => {
           if (!reading || child.exitCode !== null || input.signal.aborted) return false;
-          child.stdin.write(claudeMessage(text, images, "next"));
+          const uuid = crypto.randomUUID();
+          child.stdin.write(claudeMessage(text, images, uuid));
           void child.stdin.flush();
+          unechoed.push(uuid);
           return true;
         });
       const decoder = new TextDecoder();
@@ -360,7 +364,8 @@ async function runCli(
           type?: string;
           subtype?: string;
           is_error?: boolean;
-          queued_turn_count?: unknown;
+          isReplay?: boolean;
+          uuid?: string;
         };
         if (interactive && frame.type === "control_request") {
           void permission(frame, input)
@@ -385,14 +390,15 @@ async function runCli(
           void child.stdin.flush();
         };
         if (mcp?.frame(parsed, interactive ? send : undefined)) return;
+        // Claude echoes a message in the turn that takes it. Several taken together share the
+        // echo of the newest.
+        if (interactive && frame.type === "user" && frame.isReplay && frame.uuid)
+          unechoed.splice(0, unechoed.indexOf(frame.uuid) + 1);
         if (interactive && frame.type === "result") {
-          // Claude counts the messages it took in too late for this turn. Each gets a turn
-          // and a result of its own, so only the last result ends the run.
-          owed =
-            !frame.is_error &&
-            frame.subtype === "success" &&
-            typeof frame.queued_turn_count === "number" &&
-            frame.queued_turn_count > 0;
+          // A message Claude took in too late for this turn gets a turn and a result of its
+          // own, yet Claude Code 2.1.355 reports queued_turn_count 0 before it. So the run
+          // ends with the first result that leaves no message without its echo.
+          owed = !frame.is_error && frame.subtype === "success" && unechoed.length > 0;
           if (!owed) {
             reading = false;
             input.steering?.();
