@@ -99,6 +99,8 @@ export function terminalServer(open: (root: string) => boolean, token: string) {
   };
   return {
     websocket,
+    /** The workspace roots with an open shell. */
+    folders: () => [...clients].flatMap((ws) => ws.data.cwd ?? []),
     /** Ends every shell, or only the shells started in the given workspace roots. */
     close(roots?: string[]) {
       for (const ws of clients) {

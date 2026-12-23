@@ -175,3 +175,103 @@
   margin: 0;
   accent-color: var(--button);
 }
+.worktrees .wt-row {
+  display: flex;
+  align-items: center;
+}
+.worktrees .wt-row > .wt-tree {
+  flex: 1;
+  min-width: 0;
+}
+.worktrees .scroll .wt-row > button:last-child {
+  width: auto;
+  padding: 7px;
+  color: var(--muted);
+}
+.worktrees .scroll .wt-row > button:last-child:is(:hover, :focus-visible) {
+  color: var(--negative);
+}
+.worktrees .wt-removal .wt-path {
+  margin: 0;
+  font-size: 12px;
+}
+.worktrees .wt-removal .wt-verdict {
+  margin: 10px 0;
+  color: var(--fg);
+}
+.worktrees .wt-removal .wt-losses {
+  max-height: 46vh;
+  overflow: auto;
+}
+.worktrees .wt-lost {
+  margin: 0 0 12px;
+}
+.worktrees .wt-lost pre {
+  margin: 4px 0 0;
+  padding: 7px 9px;
+  max-height: 148px;
+  overflow: auto;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--raised);
+  font: 12px/1.5 var(--font-mono, Consolas, monospace);
+  user-select: text;
+}
+.worktrees .wt-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+.worktrees .wt-check input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--button);
+}
+.worktrees .wt-cleanup {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.worktrees .wt-cleanup li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--edge);
+}
+.worktrees .wt-cleanup .wt-check {
+  flex: 1;
+  min-width: 0;
+}
+.worktrees .wt-cleanup .wt-check > span {
+  flex: none;
+  max-width: 45%;
+}
+.worktrees .wt-cleanup .wt-check svg {
+  color: var(--muted);
+}
+.worktrees .wt-cleanup li > button {
+  width: auto;
+  flex: none;
+  color: var(--blue);
+}
+.worktrees .wt-actions .wt-danger {
+  border: 1px solid color-mix(in srgb, var(--negative) 30%, transparent);
+  background: color-mix(in srgb, var(--negative) 12%, transparent);
+  color: var(--negative);
+}
+.worktrees .wt-actions .wt-danger:not(:disabled):hover {
+  background: color-mix(in srgb, var(--negative) 22%, transparent);
+}
+.wt-removed {
+  gap: 10px;
+  margin: 8px 14px;
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  color: var(--muted);
+}
+.wt-removed button {
+  flex: none;
+  color: var(--fg);
+}

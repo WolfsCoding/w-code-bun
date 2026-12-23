@@ -88,6 +88,11 @@ export type Preferences = {
   worktreeFolder: string;
   worktreeFromRemote: boolean;
   worktreeSubmodules: "none" | "top-level" | "recursive";
+  worktreeCleanup: boolean;
+  /** Days without activity, and days since its threads settled. 0 turns a rule off. */
+  worktreeCleanupDays: number;
+  worktreeCleanupSettledDays: number;
+  worktreeCleanupMerged: boolean;
   branchPrefix: string;
   keepAwake: boolean;
   gitFetchSeconds: number;
@@ -178,6 +183,10 @@ export const defaults: Preferences = {
   worktreeFolder: "",
   worktreeFromRemote: false,
   worktreeSubmodules: "none",
+  worktreeCleanup: false,
+  worktreeCleanupDays: 30,
+  worktreeCleanupSettledDays: 7,
+  worktreeCleanupMerged: true,
   branchPrefix: "",
   keepAwake: true,
   gitFetchSeconds: 0,
@@ -195,6 +204,8 @@ export const ranges = {
   terminalFontSize: [8, 24],
   providerCheckSeconds: [0, 86400],
   autoSettleDays: [1, 90],
+  worktreeCleanupDays: [0, 365],
+  worktreeCleanupSettledDays: [0, 365],
   gitFetchSeconds: [0, 86400],
 } as const;
 export type NumericKey = keyof typeof ranges;
@@ -225,6 +236,10 @@ export const projectKeys = new Set<keyof Preferences>([
   "commitInstructions",
   "worktreeFromRemote",
   "worktreeSubmodules",
+  "worktreeCleanup",
+  "worktreeCleanupDays",
+  "worktreeCleanupSettledDays",
+  "worktreeCleanupMerged",
   "branchPrefix",
   "bindings",
 ]);

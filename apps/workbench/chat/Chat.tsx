@@ -93,6 +93,8 @@ type ChatProps = {
   /** Absent where there is no terminal to run them in. */
   projectActions?: ComponentProps<typeof ActionButtons>;
   openParent: () => void;
+  /** Shown above the message box. */
+  notice?: React.ReactNode;
   editorText?: string;
   branch: string;
   open: (path: string, line?: number) => void;
@@ -465,6 +467,7 @@ export function Chat(props: ChatProps) {
         </button>
       )}
       {!draft && <Timeline thread={t} busy={shownStatus} actions={actions} reuse={reuse} />}
+      {props.notice}
       {t.settled ? (
         <button className="restore" onClick={() => patch({ settled: false })}>
           <ArchiveRestore />

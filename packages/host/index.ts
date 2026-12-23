@@ -26,6 +26,7 @@ import { textWriter } from "./texts";
 import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
+import { within, worktreeCleanup } from "./worktreeCleanup";
 import { isRunAccess } from "../agents/access";
 import type {
   ActiveTurn,
@@ -288,6 +289,7 @@ export function startHost(options: HostOptions) {
   }
   async function checkout(root: unknown) {
     if (typeof root !== "string" || !isAbsolute(root)) throw Error("Unknown workspace");
+    created?.requireKept(root);
     if (!owner(root)) {
       // A thread saved in an earlier session names its worktree. Ask Git before trusting it.
       const verified = await Promise.all(
@@ -300,7 +302,13 @@ export function startHost(options: HostOptions) {
       );
       const project = verified.find(Boolean);
       requireOpen();
-      if (!project) throw Error("Unknown workspace");
+      created?.requireKept(root);
+      if (!project)
+        throw Error(
+          created?.removed().some((item) => item.root === root)
+            ? "This worktree was removed."
+            : "Unknown workspace",
+        );
       worktreeOwners.set(root, project);
     }
     return mount(root);
@@ -342,6 +350,7 @@ export function startHost(options: HostOptions) {
   type Running = {
     stop: AbortController;
     root: string;
+    folders?: string[];
     /** Present while the provider reads further messages for this turn. */
     steer?: (message: SteerMessage) => boolean;
   };
@@ -372,7 +381,10 @@ export function startHost(options: HostOptions) {
   const accountOrigin = options.connect?.account?.origin;
   const token = crypto.randomUUID();
   const catalog = new Map<string, ReturnType<typeof discoverModels>>();
-  const terminals = terminalServer((root) => checkouts.has(root), token);
+  const terminals = terminalServer((root) => {
+    created?.requireKept(root);
+    return checkouts.has(root);
+  }, token);
   const preferenceSnapshot = () => ({
     device: preferences.read().device,
     projects: Object.fromEntries(
@@ -381,6 +393,33 @@ export function startHost(options: HostOptions) {
   });
   const settingsAt = (at: Checkout) =>
     resolvePreferences(preferences.read(store.find(owner(at.root) ?? "")?.root));
+  // Worktrees live in the built-in workbench, so only its host may remove them.
+  const created = worktreeSupport
+    ? worktreeCleanup(db, {
+        clock: options.clock,
+        find: store.find,
+        open: store.open,
+        state: store.read,
+        preferences: preferences.read,
+        busy(folder) {
+          if ([...jobs.values()].some((job) => [job.root, ...(job.folders ?? [])].some(within(folder))))
+            return "An agent is working in it. Stop it or wait until it is done.";
+          if (terminals.folders().some(within(folder)))
+            return "A terminal is open in it. Close the terminal first.";
+        },
+        release(folder) {
+          for (const root of [...checkouts.keys(), ...worktreeOwners.keys()].filter(within(folder))) {
+            checkouts.get(root)?.search?.abort();
+            checkouts.delete(root);
+            worktreeOwners.delete(root);
+          }
+        },
+      })
+    : undefined;
+  function createdWorktrees() {
+    if (!created) throw Error("Worktrees require the built-in workbench.");
+    return created;
+  }
   const scoped: {
     [M in keyof WorkspaceMethods]: (
       at: Checkout,
@@ -446,6 +485,7 @@ export function startHost(options: HostOptions) {
       for (const tree of catalog.trees) {
         if (tree.path === source) tree.link = "Source checkout";
         else if (linked.has(tree.path)) tree.link = "From this thread";
+        if (created?.made(tree.path)) tree.created = true;
       }
       return { ...catalog, context: worktreeContext(thread) };
     },
@@ -460,8 +500,13 @@ export function startHost(options: HostOptions) {
         at.root,
         request,
         resolvePreferences(preferences.read(store.find(project)?.root)),
+        (root, commit) => {
+          requireOpen();
+          if (request.kind === "create") created?.record(root, project, request.branch, commit);
+        },
       );
       requireOpen();
+      created?.requireKept(root);
       if (!store.find(project)) throw Error("Unknown workspace");
       if (reviewed)
         db.run("INSERT OR IGNORE INTO worktreeLinks(root,source,thread) VALUES(?,?,?)", [
@@ -474,6 +519,12 @@ export function startHost(options: HostOptions) {
       mount(root);
       return { root, draft: reviewed?.text };
     },
+    worktreeLoss: (at, path) => createdWorktrees().inspect(owner(at.root), path),
+    worktreeLosses: (at) => createdWorktrees().losses(owner(at.root)),
+    removeWorktree: (at, path, removal) => createdWorktrees().remove(owner(at.root), path, removal),
+    restoreWorktree: async (at, path) => ({
+      root: await createdWorktrees().restore(owner(at.root), path),
+    }),
     diff: (at, p, scope, from) => at.workspace.diff(p, scope, from),
     indexIndentation: (at, p) => at.workspace.indexIndentation(p),
     sourceFiles: (at, request) => at.workspace.sourceFiles(request),
@@ -632,6 +683,9 @@ export function startHost(options: HostOptions) {
       }
       return preferenceSnapshot();
     },
+    removedWorktrees: async () => created?.removed() ?? [],
+    cleanWorktrees: async (run) =>
+      (run === true ? await createdWorktrees().run() : created?.last()) ?? null,
     checkProviders: availableProviders,
     async usage() {
       return ledger.list();
@@ -890,7 +944,7 @@ export function startHost(options: HostOptions) {
       return at.journal.start(body);
     })();
     const job = new AbortController();
-    const running: Running = { stop: job, root };
+    const running: Running = { stop: job, root, folders };
     jobs.set(id, running);
     syncAwake();
     let closed = false;
@@ -1165,6 +1219,7 @@ export function startHost(options: HostOptions) {
       limitsStop.abort();
       texts.close();
       tasks.close();
+      created?.close();
       for (const job of jobs.values()) job.stop.abort();
       for (const at of checkouts.values()) {
         at.search?.abort();

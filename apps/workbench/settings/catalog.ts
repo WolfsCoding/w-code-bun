@@ -729,6 +729,44 @@ export const pages: Partial<Record<Page, Section[]>> = {
         },
       ],
     },
+    {
+      title: "Cleanup",
+      fields: [
+        {
+          kind: "switch",
+          id: "worktreeCleanup",
+          title: "Remove old worktrees automatically",
+          description:
+            "Checks once an hour for worktrees W Code made that a rule below picks. Only ones with nothing to lose are removed. Any uncommitted, untracked, ignored or unsaved file keeps a worktree, and branches always stay.",
+          terms: "delete storage disk",
+        },
+        {
+          kind: "number",
+          id: "worktreeCleanupDays",
+          title: "Days without activity",
+          description:
+            "Removes a worktree no thread or file changed in for this long. Set to 0 to disable.",
+          unit: "days",
+          when: ({ preferences }) => preferences.worktreeCleanup,
+        },
+        {
+          kind: "number",
+          id: "worktreeCleanupSettledDays",
+          title: "Days after settling",
+          description:
+            "Removes a worktree once all its threads have been settled for this long. Set to 0 to disable.",
+          unit: "days",
+          when: ({ preferences }) => preferences.worktreeCleanup,
+        },
+        {
+          kind: "switch",
+          id: "worktreeCleanupMerged",
+          title: "After its pull request merges",
+          description: "Removes a worktree once the pull requests linked to its threads are merged.",
+          when: ({ preferences }) => preferences.worktreeCleanup,
+        },
+      ],
+    },
   ],
 };
 export const healthCheck: Field = {

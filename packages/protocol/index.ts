@@ -1,6 +1,7 @@
 import type { SearchOptions, SearchResults } from "./search";
 import type { SourceReply, SourceRequest } from "./sourceFiles";
 import type { Project, ProjectPatch } from "./project";
+import type { CleanupReport, RemovedWorktree, WorktreeLoss, WorktreeRemoval } from "./worktree";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
 import type { TaskList, TaskSettings } from "../tasks";
@@ -250,6 +251,8 @@ export type Worktree = {
   current: boolean;
   locked: boolean;
   unavailable: boolean;
+  /** W Code made it, so W Code can remove it. */
+  created?: true;
 };
 export type WorktreeCatalog = {
   trees: Worktree[];
@@ -405,6 +408,17 @@ export type WorkspaceMethods = IssueMethods & {
   worktrees: (thread?: string) => WorktreeCatalog;
   /** Returns the root of the checkout, for a thread to name as its `worktree`. */
   openWorktree: (request: WorktreeRequest) => { root: string; draft?: string };
+  /** What removing a worktree would delete. Changes nothing. */
+  worktreeLoss: (path: string) => WorktreeLoss;
+  /** The same for every worktree W Code made for this project. */
+  worktreeLosses: () => WorktreeLoss[];
+  /** Removes a worktree W Code made, once its reviewed loss still matches. */
+  removeWorktree: (
+    path: string,
+    removal: WorktreeRemoval,
+  ) => { removed: RemovedWorktree; warning?: string };
+  /** Makes a removed worktree again at the same path, from its branch. */
+  restoreWorktree: (path: string) => { root: string };
   diff: (path: string, scope?: GitScope, from?: string | null) => string;
   indexIndentation: (path: string) => { label: string; tabSize: number } | null;
   /** Files and folders for language services, node_modules included. Read-only. */
@@ -506,6 +520,10 @@ export type Methods = {
   useFrontend: () => boolean;
   /** Forgets the custom frontend and shows the bundled workbench. */
   restoreFrontend: () => boolean;
+  /** Worktrees W Code removed. Threads that worked in one keep naming it. */
+  removedWorktrees: () => RemovedWorktree[];
+  /** Runs the cleanup rules now, or only returns the last result. Null when none ran yet. */
+  cleanWorktrees: (run?: boolean) => CleanupReport | null;
   checkProviders: () => Info["providers"];
   /** Every turn's recorded usage, including turns of threads that are no longer listed. */
   usage: () => UsageRecord[];

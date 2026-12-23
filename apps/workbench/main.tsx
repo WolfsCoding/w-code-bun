@@ -105,6 +105,8 @@ import { Tooltip } from "./ui/Tooltip";
 import { PullRequests } from "./pulls";
 import { samePull, type PullLink, type PullRef } from "../../packages/pulls/model";
 import { WorkspaceContext, workspaceOf, type ProjectActions, type Workspace } from "./workspace";
+import type { RemovedWorktree } from "../../packages/protocol/worktree";
+import { RestoreWorktree, useRemovedWorktree } from "./WorktreeRemoval";
 
 type BufferState = { text: string; saved: string; version: string };
 type OpenFiles = Record<string, BufferState>;
@@ -354,6 +356,12 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       .sort((a, b) => b.updated - a.updated)[0];
     if (existing && draft === undefined) select(existing.id);
     else newThread(home, draft === undefined ? undefined : { draft, access: "approval-required" });
+  }
+  const [removedWorktree, checkWorktree] = useRemovedWorktree(selected?.worktree, at);
+  function worktreeRemoved({ root }: RemovedWorktree) {
+    setBuffers(({ [root]: _, ...rest }) => rest);
+    setRepos(({ [root]: _, ...rest }) => rest);
+    checkWorktree();
   }
   function load({ project, threads, preferences: overrides, recovery, activeTurns }: AddedProject) {
     if (overrides) settings.adopt(project.id, overrides);
@@ -1593,6 +1601,17 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   cancel={() => call("cancel", chatThread.id).catch(report)}
                   fork={(through) => fork(chatThread, through)}
                   openParent={() => select(chatThread.parent!)}
+                  notice={
+                    removedWorktree && (
+                      <RestoreWorktree
+                        worktree={removedWorktree}
+                        restored={() => {
+                          checkWorktree();
+                          void refresh(removedWorktree.root);
+                        }}
+                      />
+                    )
+                  }
                 />
               </WorkspaceContext.Provider>
             )}
@@ -1747,6 +1766,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             open={(root, draft) => openWorktree(s.thread, root, draft)}
             preferences={preferences}
             startCreating={worktreesOpen === "new"}
+            removal={{ project: s.ws.project, flush: save, removed: worktreeRemoved }}
             close={() => showWorktrees(false)}
           />
         )}

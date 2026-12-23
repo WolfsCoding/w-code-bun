@@ -23,6 +23,7 @@ import { dateTime } from "../time";
 import type { ProjectActions } from "../workspace";
 import { Advanced, FieldControl, Group, ModelInput, Row, Switch, type ControlProps } from "./Controls";
 import { applies, background, folderRows, healthCheck, type Page } from "./catalog";
+import { CleanupResult } from "./CleanupResult";
 
 const licenses = {
   "Code - OSS": codeOss,
@@ -364,6 +365,7 @@ export function LocalPages(props: Props) {
         </Group>
       )}
       {page === "Source control & issues" && scope === "device" && <SourceControl />}
+      {page === "Worktrees" && prefs.worktreeCleanup && <CleanupResult />}
       {page === "Environments" && (
         <Group title="Environments">
           <Row

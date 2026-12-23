@@ -7,9 +7,9 @@ import type { Worktree, WorktreeCatalog, WorktreeRequest } from "../protocol";
 import type { Preferences } from "../preferences";
 
 const execute = promisify(execFile);
-const same = (left: string, right: string) => relative(left, right) === "";
+export const same = (left: string, right: string) => relative(left, right) === "";
 
-const git = (root: string, ...args: string[]) => run(root, args);
+export const git = (root: string, ...args: string[]) => run(root, args);
 // Only a fetch the user turned on may reach a remote. "file" stays out of submodule
 // clones, as in Git's own default for them.
 const network = (root: string, protocols: string, ...args: string[]) => run(root, args, protocols);
@@ -37,7 +37,7 @@ async function run(root: string, args: string[], protocols = "") {
     {
       cwd: root,
       windowsHide: true,
-      timeout: protocols || args[1] === "add" ? 120000 : 10000,
+      timeout: protocols || args[1] === "add" || args[0] === "status" ? 120000 : 10000,
       maxBuffer: 8 * 1024 * 1024,
       env: {
         ...env,
@@ -52,7 +52,7 @@ async function run(root: string, args: string[], protocols = "") {
   return stdout;
 }
 
-async function repository(root: string) {
+export async function repository(root: string) {
   const [top, common] = await Promise.all([
     git(root, "rev-parse", "--show-toplevel"),
     git(root, "rev-parse", "--path-format=absolute", "--git-common-dir"),
@@ -63,7 +63,7 @@ async function repository(root: string) {
 }
 
 // As in W Code's project.ts, use NUL records to preserve whitespace and non-ASCII paths.
-async function checkouts(root: string) {
+export async function checkouts(root: string) {
   const records = await git(root, "worktree", "list", "--porcelain", "-z");
   return records
     .split("\0\0")
@@ -208,6 +208,8 @@ export async function resolveWorktree(
   root: string,
   request: WorktreeRequest,
   options?: WorktreeOptions,
+  /** Told about a new worktree as soon as it exists, even if its submodules fail later. */
+  created?: (root: string, commit: string) => void,
 ) {
   const common = await repository(root);
   if (request?.kind === "open") return verified(root, request.path, common);
@@ -230,6 +232,7 @@ export async function resolveWorktree(
   const folder = join(parent, crypto.randomUUID().slice(0, 12));
   // Pin to a commit. Never reset a branch or remove partial work on failure.
   await git(root, "worktree", "add", "-b", branch, "--", folder, start);
+  created?.(await realpath(folder), start);
   const submodules = options?.worktreeSubmodules ?? "none";
   if (submodules !== "none")
     try {

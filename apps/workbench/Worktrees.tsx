@@ -9,12 +9,14 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
 import type { Preferences } from "../../packages/preferences";
 import type { Worktree, WorktreeCatalog, WorktreeRequest } from "../../packages/protocol";
 import { useWorkspace } from "./workspace";
 import { Select } from "./ui/Select";
+import { CleanUpWorktrees, removable, RemoveWorktree, type RemovalHost } from "./WorktreeRemoval";
 import "./worktrees.css";
 
 export function Worktrees({
@@ -22,6 +24,7 @@ export function Worktrees({
   open,
   preferences: { branchPrefix, worktreeFromRemote },
   startCreating,
+  removal,
   close,
 }: {
   thread: string;
@@ -29,6 +32,7 @@ export function Worktrees({
   open: (root: string, draft?: string) => void;
   preferences: Pick<Preferences, "branchPrefix" | "worktreeFromRemote">;
   startCreating: boolean;
+  removal: RemovalHost;
   close: () => void;
 }) {
   const ws = useWorkspace();
@@ -44,6 +48,9 @@ export function Worktrees({
   const [branch, setBranch] = useState(prefix);
   const [base, setBase] = useState("");
   const [copyContext, setCopyContext] = useState(false);
+  // The worktree under review, or all of them at once.
+  const [removing, remove] = useState<{ path?: string }>();
+  const left = useRef(false);
   const selectedBase = catalog?.bases.find((item) => item.ref === base);
 
   async function refresh() {
@@ -98,6 +105,32 @@ export function Worktrees({
     setError("");
     create(value);
   }
+  const subpage = creating || !!removing;
+  function back() {
+    if (!removing) return switchMode(false);
+    remove(undefined);
+    setError("");
+  }
+  const removals = {
+    host: {
+      ...removal,
+      removed(worktree) {
+        removal.removed(worktree);
+        if (worktree.root === ws.root) left.current = true;
+      },
+    } satisfies RemovalHost,
+    busy,
+    setBusy,
+    async done(warning?: string) {
+      setBusy("");
+      // The open thread keeps naming the folder, and its chat offers to bring it back.
+      if (left.current && !warning) return close();
+      remove(undefined);
+      if (left.current) return setError(warning!);
+      await refresh();
+      setError(warning ?? "");
+    },
+  };
   const filtered = (catalog?.trees ?? []).filter((tree) =>
     [tree.branch, tree.path, tree.head, tree.status, tree.link]
       .join(" ")
@@ -116,39 +149,58 @@ export function Worktrees({
     <dialog
       ref={dialog}
       className="worktrees"
-      data-creating={creating}
+      data-creating={subpage}
       aria-labelledby="worktrees-title"
       onMouseDown={(event) => {
         if (event.target === dialog.current && !busy) close();
       }}
       onCancel={(event) => {
         event.preventDefault();
-        if (!busy) creating ? switchMode(false) : close();
+        if (!busy) subpage ? back() : close();
       }}
     >
       <div className="wt-content">
         <div className="row wt-title">
-          {creating && (
-            <button
-              data-tip
-              aria-label="Back to worktrees"
-              disabled={!!busy}
-              onClick={() => switchMode(false)}
-            >
+          {subpage && (
+            <button data-tip aria-label="Back to worktrees" disabled={!!busy} onClick={back}>
               <ArrowLeft />
             </button>
           )}
           <strong id="worktrees-title" className="fill">
-            {creating ? "New Worktree" : "Manage Worktrees"}
+            {removing
+              ? removing.path
+                ? "Remove Worktree"
+                : "Clean Up Worktrees"
+              : creating
+                ? "New Worktree"
+                : "Manage Worktrees"}
           </strong>
-          <button data-tip aria-label="Refresh worktrees" disabled={!!busy} onClick={refresh}>
-            <RefreshCw />
-          </button>
+          {!subpage && removable(catalog) && (
+            <button
+              data-tip
+              aria-label="Clean up worktrees"
+              disabled={!!busy}
+              onClick={() => remove({})}
+            >
+              <Trash2 />
+            </button>
+          )}
+          {!removing && (
+            <button data-tip aria-label="Refresh worktrees" disabled={!!busy} onClick={refresh}>
+              <RefreshCw />
+            </button>
+          )}
           <button data-tip aria-label="Close worktrees" disabled={!!busy} onClick={close}>
             <X />
           </button>
         </div>
-        {creating ? (
+        {removing ? (
+          removing.path ? (
+            <RemoveWorktree {...removals} path={removing.path} />
+          ) : (
+            <CleanUpWorktrees {...removals} review={(path) => remove({ path })} />
+          )
+        ) : creating ? (
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -261,7 +313,7 @@ export function Worktrees({
             <div id="wt-results" className="scroll" role="listbox" aria-label="Worktrees">
               {filtered.map((tree) => {
                 const i = choices.indexOf(tree);
-                return (
+                const row = (
                   <button
                     type="button"
                     key={tree.path}
@@ -295,6 +347,21 @@ export function Worktrees({
                     )}
                   </button>
                 );
+                if (!tree.created) return row;
+                return (
+                  <div key={tree.path} role="none" className="wt-row">
+                    {row}
+                    <button
+                      type="button"
+                      data-tip="Remove Worktree…"
+                      aria-label={"Remove worktree " + (tree.branch || tree.path)}
+                      disabled={!!busy}
+                      onClick={() => remove({ path: tree.path })}
+                    >
+                      <Trash2 />
+                    </button>
+                  </div>
+                );
               })}
               {catalog && !filtered.length && <p>No matching worktrees</p>}
               {canCreate && (
@@ -315,7 +382,7 @@ export function Worktrees({
           </>
         )}
         {busy && <p role="status">{busy}</p>}
-        {catalog && !canCreate && <p>Make a first commit before creating a worktree.</p>}
+        {catalog && !canCreate && !removing && <p>Make a first commit before creating a worktree.</p>}
         {error && <p role="alert">{error}</p>}
       </div>
     </dialog>
