@@ -1,0 +1,44 @@
+# Built-in browser
+
+Use the globe in the rail or **Ctrl+Shift+J** to open web pages beside a thread's conversation. Each thread has its own tabs, and they come back after a restart. The start page lists the dev servers that run on this computer. It needs Microsoft Edge, Google Chrome or Chromium installed.
+
+| Action             | Windows             |
+| ------------------ | ------------------- |
+| Show or hide       | Ctrl+Shift+J        |
+| New tab, close tab | Ctrl+T, Ctrl+W      |
+| Address            | Ctrl+L              |
+| Reload             | Ctrl+R or F5        |
+| Back, forward      | Alt+Left, Alt+Right |
+
+**Settings → Open links in** chooses where links of the conversation open. Ctrl-click uses the other place.
+
+The buttons beside the address pick an element for the agent, record a video, set the page size, set light or dark, and show the console. A picked element goes into the message with its selector, its source file when the page's framework names it, and a picture. A recording ends when you stop it or show another tab. It is an MP4 where the window can write one and a WebM otherwise, and is kept in `browser-recordings` in the profile folder.
+
+## Agents
+
+An agent can open, read, click, type, wait and take pictures in its thread's tabs. The panel shows each step and the agent's pointer, and **Stop** takes the browser away until you give it back. Reading is always allowed. Acting follows the thread's permission mode:
+
+| Mode                          | Acting on a page                                         |
+| ----------------------------- | -------------------------------------------------------- |
+| Full access                   | Allowed                                                  |
+| Auto                          | Allowed on pages from this computer, asks for others     |
+| Supervised, Auto-accept edits | Asks. **Always on this site** lasts until the app closes |
+| Read-only                     | Refused                                                  |
+
+`packages/browser/tools.ts` holds the tools as plain descriptions with a `call`, for the MCP server to register. Everything a page says reaches the agent marked as data.
+
+## Sign-ins
+
+The browser has its own cookies, shared by all threads. **Import sign-ins…** on the start page copies the cookies of sites you choose from a Firefox or Zen profile. The other browser has to be closed. Its file is read into memory, so it is neither changed nor copied to disk. Containers and private windows are left out. Chrome and Edge lock their cookies to themselves, and the app does not get around that. An imported site is open to agents as described above. **Remove all cookies** in the same dialog takes everything back.
+
+## What a page can reach
+
+Pages are untrusted. The host starts the installed browser without a window, with its own profile folder and no debugging port, and controls it through inherited pipes. The workbench only gets pictures of the page over a socket that needs the window's token, and sends the pointer and keys back. So no page runs inside the app's window, near its token or Electrobun's bridge. Only `http` and `https` addresses open. Downloads, and permissions such as camera, location and notifications, are refused. Requests to the host from a page fail its Host, Origin and token checks.
+
+Electrobun's own page views are not used. In version 2.0.8 on Windows they run with web security turned off, expose native objects to every page, and cannot be covered by menus and dialogs.
+
+There is no zoom, find in page or file upload. The outline an agent reads leaves out frames of other sites.
+
+## Verification
+
+Run `bun test packages/browser` for the real browser, including a hostile page. Run `bun run build:web` followed by `bun scripts/browser.ts` for the whole panel in the workbench. Add `--sharp` for a scaled display, or `--native` for the desktop window after `bun run build` with `WCB_VERIFY_BUILD=1`. Sign-ins are only tested with a made-up profile. macOS and Linux have not been verified.
