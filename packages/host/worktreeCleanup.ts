@@ -77,6 +77,7 @@ export function worktreeCleanup(db: Database, { clock = systemClock, ...deps }: 
       folderIdentity(root),
       clock.now(),
     ]);
+    if (!cancel) schedule(hour);
   }
   const inUse = (root: string) =>
     deps.busy(root) ??
@@ -220,9 +221,9 @@ export function worktreeCleanup(db: Database, { clock = systemClock, ...deps }: 
     }
   }
   const ready = recover().catch((error) => console.error("Could not read worktrees.", error));
-  let cancel = () => {};
+  let cancel: (() => void) | undefined;
   function schedule(ms: number) {
-    cancel();
+    cancel?.();
     cancel = clock.after(ms, () => {
       void ready
         .then(run)
@@ -230,7 +231,8 @@ export function worktreeCleanup(db: Database, { clock = systemClock, ...deps }: 
         .finally(() => !closed && schedule(hour));
     });
   }
-  schedule(60_000);
+  // Until there is a worktree to look after, nothing wakes up for one.
+  if (rows.all().length) schedule(60_000);
 
   return {
     /** Remembers a worktree W Code just made. Nothing else can be removed later. */
@@ -277,7 +279,7 @@ export function worktreeCleanup(db: Database, { clock = systemClock, ...deps }: 
     last: () => last,
     close() {
       closed = true;
-      cancel();
+      cancel?.();
     },
   };
 }

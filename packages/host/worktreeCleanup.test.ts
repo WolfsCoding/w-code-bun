@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, realpath, rename, rm, symlink } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -9,6 +9,8 @@ import { startHost, type HostOptions } from "./index";
 
 const assets = resolve(import.meta.dir, "../../examples/frontend");
 const day = 86_400_000;
+// Each test runs dozens of Git commands.
+setDefaultTimeout(20_000);
 type Host = ReturnType<typeof startHost>;
 let project: Awaited<ReturnType<typeof worktreeFixture>>;
 let root: string;
