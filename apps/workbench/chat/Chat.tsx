@@ -672,6 +672,7 @@ export function Chat(props: ChatProps) {
             <PromptEditor
               ref={input}
               placeholder="Ask anything. @ mention, # pull request, $ skill, / command"
+              rich={preferences.richComposer}
               value={t.draft}
               onPaste={(e) => {
                 const { files } = e.clipboardData!;
@@ -734,6 +735,7 @@ export function Chat(props: ChatProps) {
                   }
                 }
                 if (by && !token && !picker && stepHistory(by)) return true;
+                if (e.key === "Enter" && plain && input.current!.takesEnter()) return false;
                 const intent =
                   e.key === "Enter" &&
                   enterIntent(preferences.sendShortcut, t.draft, e.ctrlKey || e.metaKey, e.shiftKey);

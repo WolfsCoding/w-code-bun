@@ -46,6 +46,7 @@ export type Preferences = {
   confirmArchive: boolean;
   confirmDelete: boolean;
   confirmTerminalClose: boolean;
+  richComposer: boolean;
   sendShortcut: "enter" | "mod-enter" | "mod-enter-multiline";
   /** What a message sent while a turn runs does unless the other is asked for. */
   followUpBehavior: "steer" | "queue";
@@ -131,6 +132,7 @@ export const defaults: Preferences = {
   confirmArchive: false,
   confirmDelete: true,
   confirmTerminalClose: true,
+  richComposer: true,
   sendShortcut: "enter",
   followUpBehavior: "steer",
   resizeImages: true,

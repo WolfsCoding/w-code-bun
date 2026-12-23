@@ -3,6 +3,7 @@ import { history, isolateHistory, redo, selectAll, standardKeymap, undo } from "
 import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
 import { EditorView, keymap, placeholder as hint } from "@codemirror/view";
 import { commandOf } from "../../../packages/preferences/keys";
+import { continueBlock, indentBlock, liveMarkdown, takesEnter } from "./liveMarkdown";
 import { mentionChips } from "./mentionChips";
 
 export type PromptHandle = {
@@ -12,6 +13,8 @@ export type PromptHandle = {
   readonly cursor: number;
   /** Whether the cursor is on the first or the last line, as they wrap on screen. */
   atEdge: (edge: "start" | "end") => boolean;
+  /** Whether Enter goes on with a code block instead of sending. */
+  takesEnter: () => boolean;
   /** Replaces a part of the text as one undo step and leaves the cursor behind it. */
   replace: (from: number, to: number, text: string) => void;
   /** Replaces the selection. */
@@ -21,6 +24,8 @@ type Props = {
   ref?: Ref<PromptHandle>;
   value: string;
   placeholder: string;
+  /** Shows Markdown as it reads and helps with lists and code blocks. */
+  rich: boolean;
   onChange: (text: string, cursor: number) => void;
   onSelect: (cursor: number) => void;
   onBlur: () => void;
@@ -51,7 +56,7 @@ function newline(view: EditorView) {
  * agent gets. What it shows differently is decoration.
  */
 export function PromptEditor(props: Props) {
-  const { value, placeholder } = props;
+  const { value, placeholder, rich } = props;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   const latest = useRef(props);
@@ -59,8 +64,13 @@ export function PromptEditor(props: Props) {
   // What the box last reported or was given, so its own change coming back is not a new one.
   const shown = useRef(value);
   const placeholders = useRef(new Compartment());
+  const markdown = useRef(new Compartment());
+  /** Whether the last change was typed, not pasted, recalled or restored. */
+  const typed = useRef(false);
 
   useLayoutEffect(() => {
+    const lineBreak = (view: EditorView) =>
+      (latest.current.rich && continueBlock(view)) || newline(view);
     const emptyCopy = (_: Event, view: EditorView) => view.state.selection.main.empty;
     const editor = new EditorView({
       parent: host.current!,
@@ -72,6 +82,7 @@ export function PromptEditor(props: Props) {
           EditorView.lineWrapping,
           mentionChips,
           placeholders.current.of(hint(placeholder)),
+          markdown.current.of(rich ? liveMarkdown : []),
           EditorView.contentAttributes.of({
             "aria-label": "Message agent",
             "aria-autocomplete": "list",
@@ -98,13 +109,20 @@ export function PromptEditor(props: Props) {
           keymap.of([
             {
               key: "Enter",
-              run: newline,
-              shift: newline,
+              run: lineBreak,
+              shift: lineBreak,
+            },
+            {
+              key: "Tab",
+              run: (view) => latest.current.rich && indentBlock(view, 1),
+              shift: (view) => latest.current.rich && indentBlock(view, -1),
             },
             ...standardKeymap,
           ]),
           EditorView.updateListener.of((update) => {
             const { head } = update.state.selection.main;
+            if (update.docChanged)
+              typed.current = update.transactions.some((tr) => tr.isUserEvent("input.type"));
             if (update.docChanged && !update.transactions.some((tr) => tr.annotation(external))) {
               shown.current = update.state.doc.toString();
               latest.current.onChange(shown.current, head);
@@ -135,6 +153,9 @@ export function PromptEditor(props: Props) {
   useLayoutEffect(() => {
     view.current!.dispatch({ effects: placeholders.current.reconfigure(hint(placeholder)) });
   }, [placeholder]);
+  useLayoutEffect(() => {
+    view.current!.dispatch({ effects: markdown.current.reconfigure(rich ? liveMarkdown : []) });
+  }, [rich]);
 
   useImperativeHandle(props.ref, () => {
     const replace = (from: number, to: number, text: string) =>
@@ -160,6 +181,7 @@ export function PromptEditor(props: Props) {
         // Lines wrap, so only the position on screen tells the first and the last one.
         return !!at && !!end && Math.abs(at.top - end.top) < 4;
       },
+      takesEnter: () => latest.current.rich && takesEnter(view.current!.state, typed.current),
       replace,
       insert(text) {
         const { from, to } = view.current!.state.selection.main;

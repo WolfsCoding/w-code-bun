@@ -372,6 +372,13 @@ export const pages: Partial<Record<Page, Section[]>> = {
       title: "Composer",
       fields: [
         {
+          kind: "switch",
+          id: "richComposer",
+          title: "Rich text composer",
+          description: "Show formatted Markdown as you type.",
+          terms: "markdown bold italic list code block format",
+        },
+        {
           kind: "choice",
           id: "sendShortcut",
           title: "Send shortcut",
