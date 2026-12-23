@@ -536,9 +536,15 @@ export type Methods = {
   pauseTasks: (paused: boolean) => TaskList;
   /**
    * Answers once tasks or their runs changed after version `seen`, with the threads that runs
-   * created and no saved state holds yet.
+   * created and no saved state holds yet. `continued` has the turns they started in other threads
+   * and no saved state shows yet, whether or not they still run.
    */
-  taskEvents: (seen: number) => { version: number; threads: Thread[]; activeTurns: ActiveTurn[] };
+  taskEvents: (seen: number) => {
+    version: number;
+    threads: Thread[];
+    activeTurns: ActiveTurn[];
+    continued: ActiveTurn[];
+  };
   windowTitle: (title: string) => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
   /**

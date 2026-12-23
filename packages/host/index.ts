@@ -25,6 +25,7 @@ import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from 
 import { textWriter } from "./texts";
 import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
+import { threadBusy } from "../tasks";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
 import { isRunAccess } from "../agents/access";
 import type {
@@ -597,6 +598,24 @@ export function startHost(options: HostOptions) {
     // A host with its own `run` has no CLI to look for.
     providers: options.run ? async () => ({ codex: true, claude: true }) : availableProviders,
     start: async (job, claim) => ({ done: lastEvent(await run(job, claim)) }),
+    async thread(id) {
+      const listed = [...store.read().threads, ...tasks.unsaved(store.open())];
+      const owner = listed.find((thread) => thread.id === id)?.project;
+      const project = store.open().find((item) => item.id === owner);
+      if (!project) return;
+      const { threads } = store.saved(project);
+      await restore([project], threads);
+      const thread = threads.find((item) => item.id === id);
+      const workspace = thread && rootOf(thread);
+      if (!workspace) return;
+      // The model and level the composer would send.
+      const models = await methods.models(thread.provider);
+      const model = thread.model || models[0]?.id || "";
+      const levels = models.find((item) => item.id === model)?.efforts;
+      const known = !levels || levels.some((level) => level.id === thread.effort);
+      return { thread: { ...thread, model, effort: known ? thread.effort : undefined }, workspace };
+    },
+    busy: (thread) => jobs.has(thread),
   });
   const methods: {
     [M in Exclude<keyof Methods, keyof WorkspaceMethods>]: (
@@ -616,7 +635,12 @@ export function startHost(options: HostOptions) {
       // The journal also rebuilds threads the workbench has open and not saved yet.
       const created = threads.filter((thread) => thread.scheduled !== undefined);
       const ids = new Set(created.map((thread) => thread.id));
-      return { version, threads: created, activeTurns: turns.filter((turn) => ids.has(turn.thread)) };
+      return {
+        version,
+        threads: created,
+        activeTurns: turns.filter((turn) => ids.has(turn.thread)),
+        continued: tasks.continued(),
+      };
     },
     async connect(action) {
       if (!connections) throw Error("W Connect is unavailable in this frontend.");
@@ -825,6 +849,7 @@ export function startHost(options: HostOptions) {
         tasks.delivered(state.threads);
         for (const at of checkouts.values()) at.journal.acknowledge(state.threads);
       })();
+      tasks.resume(state.threads.flatMap((thread) => (thread.queue?.length ? [] : [thread.id])));
       return true;
     },
     // The thread's folder can be gone, so this never opens the checkout.
@@ -884,7 +909,7 @@ export function startHost(options: HostOptions) {
       throw Error("Invalid job");
     const at = await checkout(body.workspace);
     const { root, workspace } = at;
-    if (jobs.has(id)) throw Error("This thread is already working");
+    if (jobs.has(id)) throw Error(threadBusy);
     const turn = db.transaction(() => {
       claim?.();
       return at.journal.start(body);
@@ -1065,6 +1090,7 @@ export function startHost(options: HostOptions) {
             replies.delete(id);
             jobs.delete(id);
             syncAwake();
+            tasks.resume([id]);
           });
       },
       cancel() {

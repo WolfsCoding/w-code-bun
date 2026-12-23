@@ -57,7 +57,7 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
   }
   const format = controller.preferences.timeFormat;
   const names = new Map([...projects.list, ...projects.archived].map((item) => [item.id, item.name]));
-  const known = new Set(threads.map((thread) => thread.id));
+  const titles = new Map(threads.map((thread) => [thread.id, thread.title]));
   const settings = ({ id: _, next: __, runs: ___, ...task }: ScheduledTask): TaskSettings => task;
   if (!list) return failure ? <p role="alert">{failure}</p> : null;
   const { paused, zone, tasks } = list;
@@ -94,6 +94,11 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
               <p>
                 {scheduleLabel(task.schedule, zone, format)} ·{" "}
                 {names.get(task.project) ?? "Removed project"}
+                {task.thread !== undefined &&
+                  " · Continues " +
+                    (task.thread
+                      ? "“" + (titles.get(task.thread) ?? "a thread") + "”"
+                      : "its first thread")}
               </p>
               <p className="st-status">{status(task)}</p>
             </div>
@@ -131,8 +136,8 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
                         {run.slot === undefined && "Run by hand. "}
                         {runLabel(run)}
                       </span>
-                      {run.outcome !== "skipped" &&
-                        (known.has(run.thread) ? (
+                      {"thread" in run &&
+                        (titles.has(run.thread) ? (
                           <button className="pref-action" onClick={() => open(run.thread)}>
                             Open thread
                           </button>
@@ -150,13 +155,13 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
           <div className="pref-empty">
             <CalendarClock />
             <h3>No scheduled tasks</h3>
-            <p>A task sends a prompt to a new thread at the times you choose.</p>
+            <p>A task sends a prompt to a new thread, or on to the same one, at the times you choose.</p>
           </div>
         )}
         <Row
           id="tasks"
           title="Add a task"
-          description="A prompt, the project it runs in, and when. Each run shows in the sidebar as its own thread."
+          description="A prompt, the project it runs in, and when. Runs show in the sidebar as threads."
         >
           <button className="pref-action" disabled={!projects.list.length} onClick={() => edit({})}>
             <Plus />
@@ -172,6 +177,7 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
             ...projects.archived.map((item) => [item.id, item.name + " (archived)"] as const),
           ]}
           providers={providers}
+          threads={threads}
           defaults={(project) =>
             taskDefaults(project, controller.preferencesOf(project), threads[0]?.provider ?? "codex")
           }

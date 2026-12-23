@@ -40,6 +40,9 @@ function session(db = new Database(":memory:"), time = start) {
     /** How long the timer was set for, or undefined when none is set. */
     delay: undefined as number | undefined,
     started: [] as Job[],
+    /** The threads the workbench saved, and the ones with a turn the user started. */
+    threads: [] as Thread[],
+    busy: new Set<string>(),
     /** Turns that are asked for hang before anything is saved, as when the app dies there. */
     stuck: false,
   };
@@ -69,6 +72,12 @@ function session(db = new Database(":memory:"), time = start) {
       world.started.push(job);
       return { done: new Promise<Ending>((resolve) => endings.set(job.id, resolve)) };
     },
+    async thread(id) {
+      const thread = [...world.threads, ...tasks.unsaved(world.projects)].find((t) => t.id === id);
+      const project = world.projects.find((item) => item.id === thread?.project && !item.archived);
+      return thread && project && { thread, workspace: project.root };
+    },
+    busy: (thread) => world.busy.has(thread),
   });
   open.push(tasks);
   open.push(db);
@@ -459,6 +468,184 @@ test("saving keeps a task's place in its schedule unless the schedule changes", 
   expect(s.world.delay).toBeUndefined();
 });
 
+const thread = (patch: Partial<Thread> = {}): Thread => ({
+  id: "thread-1",
+  project: orbit.id,
+  title: "Release notes",
+  provider: "codex",
+  model: "gpt-test-1",
+  access: "auto-accept-edits",
+  sessionId: "session-1",
+  messages: [{ role: "user", text: "Start the notes." }],
+  settled: false,
+  pinned: false,
+  updated: start,
+  tabs: [],
+  active: "",
+  draft: "",
+  ...patch,
+});
+
+test("a task continues the thread its first run started", async () => {
+  const s = session();
+  await s.saveTask(task({ thread: null }));
+  await s.advance(start + 30 * MINUTE);
+  const [first] = s.world.started;
+  expect(first).toMatchObject({ prepareWorkspace: true, model: "claude-test-1" });
+  expect((await s.only()).thread).toBe(first.id);
+  // It is handed over as a new thread, not as a turn in one the workbench holds.
+  expect(s.scheduler.unsaved([orbit]).map((item) => item.id)).toEqual([first.id]);
+  expect(s.scheduler.continued()).toEqual([]);
+  await s.finish(first);
+
+  const saved = { ...s.scheduler.unsaved([orbit])[0], sessionId: "session-9", title: "Renamed" };
+  s.world.threads = [saved];
+  s.scheduler.delivered([saved]);
+  await s.advance(start + 60 * MINUTE);
+  const second = s.world.started[1];
+  expect(second).toMatchObject({ id: first.id, sessionId: "session-9", prompt: task().prompt });
+  expect(second.prepareWorkspace).toBeUndefined();
+  expect(s.scheduler.unsaved([orbit])).toEqual([]);
+  expect(s.scheduler.continued()).toMatchObject([
+    { id: second.turnId, thread: first.id, workspace: orbit.root, userText: task().prompt },
+  ]);
+  // The turn is handed over until a saved state shows it.
+  const user = { role: "user" as const, text: task().prompt, turnId: second.turnId };
+  s.scheduler.delivered([{ ...saved, messages: [user] }]);
+  expect(s.scheduler.continued()).toEqual([]);
+});
+
+test("a run in the user's own thread takes the thread's provider, model, mode and session", async () => {
+  const s = session();
+  s.world.threads = [
+    thread({ effort: "high", folders: ["/shared"], resumeSessionAt: "message-3" }),
+    thread({ id: "thread-2", sessionId: undefined }),
+  ];
+  const { tasks: listed } = await s.saveTask(task({ thread: "thread-1" }));
+  await s.saveTask(task({ name: "No session", thread: "thread-2" }));
+  await s.advance(start + 30 * MINUTE, () => s.world.started.length === 2);
+  expect(s.world.started[0]).toEqual({
+    id: "thread-1",
+    turnId: expect.any(String),
+    workspace: orbit.root,
+    project: orbit.id,
+    provider: "codex",
+    model: "gpt-test-1",
+    access: "auto-accept-edits",
+    effort: "high",
+    folders: ["/shared"],
+    sessionId: "session-1",
+    resumeSessionAt: "message-3",
+    prompt: task().prompt,
+    userText: task().prompt,
+  });
+  // Without a session the conversation goes along, and the thread shows only the prompt.
+  expect(s.world.started[1].prompt).toContain("user: Start the notes.");
+  expect(s.world.started[1].userText).toBe(task().prompt);
+  expect(listed[0].thread).toBe("thread-1");
+});
+
+test("a run waits for a busy thread, once, and starts when the thread is free", async () => {
+  const s = session();
+  s.world.threads = [thread()];
+  await s.saveTask(task({ thread: "thread-1" }));
+  s.world.busy.add("thread-1");
+  await s.advance(start + 30 * MINUTE);
+  expect((await s.only()).runs).toMatchObject([
+    {
+      outcome: "waiting",
+      slot: start + 30 * MINUTE,
+      reason: "The thread is busy. This run starts when it is free.",
+    },
+  ]);
+  // The slots that pass meanwhile add no second copy of the prompt.
+  await s.advance(start + 60 * MINUTE);
+  await s.advance(start + 90 * MINUTE);
+  expect((await s.only()).runs.map((run) => [run.outcome, run.reason])).toEqual([
+    ["skipped", "The previous run was still waiting."],
+    ["skipped", "The previous run was still waiting."],
+    ["waiting", "The thread is busy. This run starts when it is free."],
+  ]);
+  expect(s.world.started).toEqual([]);
+
+  // The user's own follow-ups go first.
+  s.world.threads = [thread({ queue: [{ id: "f", text: "One more thing" }] })];
+  s.world.busy.clear();
+  let version = await s.scheduler.until(-1);
+  s.scheduler.resume(["thread-1"]);
+  await s.scheduler.until(version);
+  expect(s.world.started).toEqual([]);
+  expect((await s.only()).runs.at(-1)?.outcome).toBe("waiting");
+  s.world.threads = [thread()];
+  version = await s.scheduler.until(-1);
+  s.scheduler.resume(["another-thread"]);
+  s.scheduler.resume(["thread-1"]);
+  await s.scheduler.until(version);
+  expect(s.world.started.length).toBe(1);
+  expect((await s.only()).runs.at(-1)).toMatchObject({
+    outcome: "running",
+    slot: start + 30 * MINUTE,
+    started: start + 90 * MINUTE,
+    thread: "thread-1",
+  });
+});
+
+test("a waiting run ends with the app, a pause or a switched off task", async () => {
+  const db = new Database(join(folder, "state.sqlite"));
+  const first = session(db);
+  first.world.threads = [thread()];
+  first.world.busy.add("thread-1");
+  await first.saveTask(task({ thread: "thread-1" }));
+  await first.advance(start + 30 * MINUTE);
+  first.scheduler.close();
+
+  const s = session(db, start + 31 * MINUTE);
+  s.world.threads = [thread()];
+  expect((await s.only()).runs).toMatchObject([
+    { outcome: "skipped", reason: "W Code closed before this run started." },
+  ]);
+  s.world.busy.add("thread-1");
+  await s.advance(start + 60 * MINUTE);
+  await s.pauseTasks(true);
+  s.world.busy.clear();
+  const version = await s.scheduler.until(-1);
+  s.scheduler.resume(["thread-1"]);
+  await s.scheduler.until(version);
+  expect(s.world.started).toEqual([]);
+  expect((await s.only()).runs[0]).toMatchObject({
+    outcome: "skipped",
+    reason: "The task was off or paused when its thread was free.",
+  });
+});
+
+test("an archived, removed or newly unrestricted thread gets no run", async () => {
+  const s = session();
+  s.world.threads = [thread()];
+  const { id } = (await s.saveTask(task({ thread: "thread-1" }))).tasks[0];
+  const refused = async (minutes: number, reason: string) => {
+    await s.advance(start + minutes * MINUTE);
+    expect((await s.only()).runs[0]).toMatchObject({ outcome: "skipped", reason });
+  };
+  s.world.threads = [thread({ archivedAt: start })];
+  await refused(30, "The thread is archived.");
+  // The task stays editable, but no other task can pick the archived thread.
+  await s.saveTask(task({ name: "Renamed", thread: "thread-1" }), id);
+  expect(s.saveTask(task({ thread: "thread-1" }))).rejects.toThrow("That thread is archived.");
+  expect(s.saveTask(task({ thread: "thread-9" }))).rejects.toThrow("That thread no longer exists.");
+  s.world.threads = [thread({ access: "full-access" })];
+  await refused(60, "The thread was switched to Full access. Save the task again to allow that.");
+  await s.saveTask(task({ thread: "thread-1", access: "full-access" }), id);
+  await s.advance(start + 90 * MINUTE);
+  expect(s.world.started).toMatchObject([{ access: "full-access" }]);
+  await s.finish(s.world.started[0]);
+  s.world.threads = [];
+  await refused(120, "The thread no longer exists.");
+  // Deleting the thread deletes the task with it.
+  s.scheduler.forget("thread-1");
+  expect((await s.tasks()).tasks).toEqual([]);
+  expect(s.world.delay).toBeUndefined();
+});
+
 test("a custom frontend has no scheduled tasks", async () => {
   const db = new Database(":memory:");
   open.push(db);
@@ -469,6 +656,8 @@ test("a custom frontend has no scheduled tasks", async () => {
     start: async () => {
       throw Error("never");
     },
+    thread: async () => undefined,
+    busy: () => false,
   });
   expect(tasks.methods.tasks()).rejects.toThrow("Scheduled tasks need the built-in workbench.");
   expect(tasks.unsaved([orbit])).toEqual([]);

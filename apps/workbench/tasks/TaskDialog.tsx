@@ -1,15 +1,16 @@
 // Follows the task dialog of T3 Code's ScheduledTasksSettings.
 import { useState, type FormEvent } from "react";
 import { TriangleAlert } from "lucide-react";
-import type { Info, Provider } from "../../../packages/protocol";
+import type { Info, Provider, Thread } from "../../../packages/protocol";
 import { maxTaskName, maxTaskPrompt, type TaskSettings } from "../../../packages/tasks";
 import { nextRun, type TimeOfDay } from "../../../packages/tasks/schedule";
-import { permissionOptions } from "../chat/permissions";
+import { permissionLabels, permissionOptions } from "../chat/permissions";
 import { Modal } from "../dialogs";
 import { models } from "../settings/Controls";
 import { clock, type TimeFormat } from "../time";
 import { Select, SuggestInput } from "../ui/Select";
 import {
+  continuable,
   daysIn,
   draftOf,
   months,
@@ -32,6 +33,77 @@ const kinds = [
   ["once", "Once"],
 ] as const;
 const providerNames = { codex: "Codex", claude: "Claude Code" };
+const destinations = [
+  ["new", "New thread each run"],
+  ["one", "One thread, continuing the conversation"],
+] as const;
+
+type Agent = Pick<TaskSettings, "provider" | "model" | "access">;
+/** What a permission mode means for a run that nobody watches. */
+function AccessNote({ provider, access }: Omit<Agent, "model">) {
+  return access === "full-access" ? (
+    <p className="st-warning" role="note">
+      <TriangleAlert />
+      <span>
+        Full access runs commands and changes files without asking. Nobody is watching when a scheduled
+        run starts, so only use it for a prompt you would run unattended. The run also gets the MCP
+        servers that are on for this project.
+      </span>
+    </p>
+  ) : (
+    <p className="st-note">
+      {permissionOptions(provider).find((item) => item.mode === access)?.description}
+      {provider === "claude" && " A run that has to ask waits in its thread until you answer."}
+    </p>
+  );
+}
+type AgentProps = {
+  value: Agent;
+  providers: Info["providers"];
+  change: (patch: Partial<Agent>) => void;
+};
+function AgentFields({ value: { provider, model, access }, providers, change }: AgentProps) {
+  return (
+    <>
+      <div className="st-pair">
+        <div className="st-field">
+          <span className="pj-picker-label">Provider</span>
+          <Select<Provider>
+            label="Provider"
+            value={provider}
+            options={(["codex", "claude"] as const).map((id) => [
+              id,
+              providerNames[id] + (providers[id] ? "" : " (not installed)"),
+            ])}
+            onChange={(provider) => change({ provider, model: "" })}
+          />
+        </div>
+        <div className="st-field">
+          <span className="pj-picker-label">Model</span>
+          <SuggestInput
+            type="text"
+            label="Model"
+            placeholder="CLI default"
+            maxLength={200}
+            value={model}
+            suggestions={models[provider]}
+            onValue={(model) => change({ model })}
+          />
+        </div>
+      </div>
+      <div className="st-field">
+        <span className="pj-picker-label">Permission mode</span>
+        <Select
+          label="Permission mode"
+          value={access}
+          options={permissionOptions(provider).map((item) => [item.mode, item.label] as const)}
+          onChange={(access) => change({ access })}
+        />
+        <AccessNote {...{ provider, access }} />
+      </div>
+    </>
+  );
+}
 
 type TimeProps = { value: TimeOfDay; format: TimeFormat; change: (time: TimeOfDay) => void };
 function TimeField({ value, format, change }: TimeProps) {
@@ -92,6 +164,8 @@ type Props = {
   /** Every project a task can run in, by id. */
   projects: (readonly [id: string, name: string])[];
   providers: Info["providers"];
+  /** The threads the workbench holds, which a task can continue. */
+  threads: Thread[];
   /** What a new task in this project starts with. */
   defaults: (project: string) => Start;
   /** The time zone the host counts daily and weekly runs in. */
@@ -100,7 +174,8 @@ type Props = {
   save: (task: TaskSettings) => Promise<unknown>;
   close: () => void;
 };
-export function TaskDialog({ task, projects, providers, defaults, zone, format, save, close }: Props) {
+export function TaskDialog(props: Props) {
+  const { task, projects, providers, threads, defaults, zone, format, save, close } = props;
   const [now] = useState(Date.now);
   const [draft, setDraft] = useState<Draft>(() =>
     task ? draftOf(task, now, zone) : newDraft(defaults(projects[0]?.[0] ?? ""), now, zone),
@@ -121,7 +196,8 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
     if (typeof settings === "string") return setProblem(settings);
     setSaving(true);
     try {
-      await save(settings);
+      const agent = bound && { provider: bound.provider, model: bound.model, access: bound.access };
+      await save({ ...settings, ...agent });
       close();
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
@@ -138,16 +214,17 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
         : next === null
           ? "This time has passed."
           : `Next run ${whenLabel(next, zone, format)} (${relativeLabel(next, now)}). Times are in ${zone}.`;
-  const modes = permissionOptions(draft.provider);
-  const mode = modes.find((item) => item.mode === draft.access);
-  const unattended = draft.access === "full-access";
+  // A run in a thread that is already there takes the thread's provider, model and mode.
+  const bound = draft.thread ? threads.find((item) => item.id === draft.thread) : undefined;
   const known = projects.some(([id]) => id === draft.project);
+  const listed = continuable(threads, draft.project).map((item) => [item.id, item.title] as const);
+  const missing = draft.thread && !listed.some(([id]) => id === draft.thread);
   return (
     <Modal label={title} className="wc-confirm pj-action st-dialog" dismissable={false} close={close}>
       <form onSubmit={submit}>
         <div className="wc-confirm-copy">
           <h2>{title}</h2>
-          <p>Each run starts a new thread in the project and sends the prompt, while W Code is open.</p>
+          <p>Each run sends the prompt to an agent in the project, while W Code is open.</p>
         </div>
         <div className="pj-picker-body">
           <label className="st-field">
@@ -178,69 +255,61 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
               label="Project"
               value={draft.project}
               options={known ? projects : [...projects, [draft.project, "Removed project"] as const]}
-              onChange={(project) => edit(follows ? defaults(project) : { project })}
+              onChange={(project) =>
+                edit({ ...(follows ? defaults(project) : { project }), thread: draft.thread && null })
+              }
             />
-          </div>
-          <div className="st-pair">
-            <div className="st-field">
-              <span className="pj-picker-label">Provider</span>
-              <Select<Provider>
-                label="Provider"
-                value={draft.provider}
-                options={(["codex", "claude"] as const).map((id) => [
-                  id,
-                  providerNames[id] + (providers[id] ? "" : " (not installed)"),
-                ])}
-                onChange={(provider) => {
-                  follow(false);
-                  edit({ provider, model: "" });
-                }}
-              />
-            </div>
-            <div className="st-field">
-              <span className="pj-picker-label">Model</span>
-              <SuggestInput
-                type="text"
-                label="Model"
-                placeholder="CLI default"
-                maxLength={200}
-                value={draft.model}
-                suggestions={models[draft.provider]}
-                onValue={(model) => {
-                  follow(false);
-                  edit({ model });
-                }}
-              />
-            </div>
           </div>
           <div className="st-field">
-            <span className="pj-picker-label">Permission mode</span>
-            <Select
-              label="Permission mode"
-              value={draft.access}
-              options={modes.map((item) => [item.mode, item.label] as const)}
-              onChange={(access) => {
+            <span className="pj-picker-label">Destination</span>
+            <div className="st-pair">
+              <Select
+                label="Destination"
+                value={draft.thread === undefined ? "new" : "one"}
+                options={destinations}
+                onChange={(kind) => edit({ thread: kind === "one" ? null : undefined })}
+              />
+              {draft.thread !== undefined && (
+                <Select
+                  label="Thread"
+                  value={draft.thread ?? ""}
+                  options={[
+                    ["", "Start one on the first run"],
+                    ...listed,
+                    ...(missing ? [[draft.thread!, bound?.title ?? "Removed thread"] as const] : []),
+                  ]}
+                  onChange={(id) => edit({ thread: id || null })}
+                />
+              )}
+            </div>
+            <p className="st-note">
+              {draft.thread === undefined
+                ? "Each run starts a new thread."
+                : (draft.thread
+                    ? "Each run continues this conversation, in its workspace and with its current model."
+                    : "The first run starts a thread. Later runs continue that conversation.") +
+                  " A run waits while the thread is busy. Deleting the thread also deletes this task."}
+            </p>
+          </div>
+          {bound ? (
+            <div className="st-field">
+              <span className="pj-picker-label">Permission mode</span>
+              <p className="st-note">
+                {permissionLabels[bound.access]}, with {providerNames[bound.provider]}, as set in the
+                thread.
+              </p>
+              <AccessNote {...bound} />
+            </div>
+          ) : (
+            <AgentFields
+              value={draft}
+              providers={providers}
+              change={(patch) => {
                 follow(false);
-                edit({ access });
+                edit(patch);
               }}
             />
-            {unattended ? (
-              <p className="st-warning" role="note">
-                <TriangleAlert />
-                <span>
-                  Full access runs commands and changes files without asking. Nobody is watching when a
-                  scheduled run starts, so only use it for a prompt you would run unattended. The run
-                  also gets the MCP servers that are on for this project.
-                </span>
-              </p>
-            ) : (
-              <p className="st-note">
-                {mode?.description}
-                {draft.provider === "claude" &&
-                  " A run that has to ask waits in its thread until you answer."}
-              </p>
-            )}
-          </div>
+          )}
           <div className="st-field">
             <span className="pj-picker-label">Schedule</span>
             <div className="st-when" role="group" aria-label="Schedule">

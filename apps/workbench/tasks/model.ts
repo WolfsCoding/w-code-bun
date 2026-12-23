@@ -1,6 +1,6 @@
 // Labels follow T3 Code's scheduledTasksSettings.logic.
 import type { Preferences } from "../../../packages/preferences";
-import type { Methods, Provider } from "../../../packages/protocol";
+import type { Methods, Provider, Thread } from "../../../packages/protocol";
 import { tasksUnavailable, type TaskRun, type TaskSettings } from "../../../packages/tasks";
 import {
   maxIntervalMinutes,
@@ -54,12 +54,13 @@ export function newDraft(start: Start, now: number, zone: string): Draft {
   };
 }
 export function draftOf(task: TaskSettings, now: number, zone: string): Draft {
-  const { name, prompt, project, provider, model, access, enabled, schedule } = task;
+  const { name, prompt, project, provider, model, access, enabled, schedule, thread } = task;
   const draft: Draft = {
     ...newDraft({ project, provider, model, access }, now, zone),
     name,
     prompt,
     enabled,
+    thread,
     kind: schedule.kind,
   };
   if (schedule.kind === "interval") {
@@ -98,14 +99,22 @@ export function scheduleOf(draft: Draft, zone: string): Schedule | string {
 }
 /** The task a draft asks for, or why it cannot be saved yet. */
 export function settingsOf(draft: Draft, zone: string): TaskSettings | string {
-  const { name, prompt, project, provider, model, access, enabled } = draft;
+  const { name, prompt, project, provider, model, access, enabled, thread } = draft;
   if (!name.trim()) return "Enter a name.";
   if (!prompt.trim()) return "Enter a prompt.";
   if (!project) return "Choose a project.";
   const schedule = scheduleOf(draft, zone);
   if (typeof schedule === "string") return schedule;
-  return { name, prompt, project, provider, model: model.trim(), access, enabled, schedule };
+  return {
+    ...{ name, prompt, project, provider, model: model.trim(), access, enabled, schedule },
+    ...(thread === undefined ? {} : { thread }),
+  };
 }
+/** The threads of a project that a task can continue, the latest first. */
+export const continuable = (threads: Thread[], project: string) =>
+  threads
+    .filter((thread) => thread.project === project && !thread.archivedAt && thread.messages.length)
+    .sort((a, b) => b.updated - a.updated);
 
 export const timeLabel = ({ hour, minute }: TimeOfDay, format?: TimeFormat) =>
   clock(Date.UTC(2000, 0, 1, hour, minute), format, {
@@ -146,6 +155,7 @@ export function relativeLabel(time: number, now: number) {
   return minutes < 2 ? "just now" : amount + " ago";
 }
 const outcomes: Record<TaskRun["outcome"], string> = {
+  waiting: "Waiting",
   running: "Running",
   completed: "Completed",
   failed: "Failed",
@@ -155,7 +165,7 @@ const outcomes: Record<TaskRun["outcome"], string> = {
 };
 export const runLabel = (run: TaskRun) => outcomes[run.outcome] + (run.reason ? ": " + run.reason : "");
 
-type TaskEvents = ReturnType<Methods["taskEvents"]>;
+export type TaskEvents = ReturnType<Methods["taskEvents"]>;
 /**
  * Hands `on` what the host's scheduler reports for as long as `live` holds. A call that fails
  * is made again after `pause`, from the version the last answer had, so no run is missed.

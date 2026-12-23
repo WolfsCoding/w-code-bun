@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { statSync } from "node:fs";
-import type { Job, Project, Thread, WireEvent } from "../protocol";
+import type { ActiveTurn, Job, Project, Thread, WireEvent } from "../protocol";
+import { promptFor } from "../protocol/transcript";
 import { parseTask, tasksUnavailable, type TaskList, type TaskRun, type TaskSettings } from "../tasks";
 import { due, nextRun, sameSchedule } from "../tasks/schedule";
 
@@ -31,6 +32,10 @@ type Deps = {
    * turn, so a run and its turn are saved together or not at all.
    */
   start: (job: Job, claim: () => void) => Promise<{ done: Promise<Ending> }>;
+  /** A saved thread of an open project, brought up to date with its turns, and its folder. */
+  thread: (id: string) => Promise<{ thread: Thread; workspace: string } | undefined>;
+  /** Whether a turn runs in this thread. */
+  busy: (thread: string) => boolean;
 };
 type Task = TaskSettings & { id: string; cursor: number };
 type TaskRow = { id: string; data: string; cursor: number };
@@ -44,6 +49,8 @@ type RunRow = {
 };
 /** The run a schedule asked for and the cursor that settles it. Absent for a run by hand. */
 type Slot = { slot: number; cursor: number };
+/** A recorded run that has not started, because its thread was working or had follow-ups queued. */
+type Waiting = { task: string; at?: Slot };
 
 // The longest the timer sleeps, so a changed system clock or time zone is noticed.
 const HEARTBEAT = 30000;
@@ -70,14 +77,17 @@ const unavailable = {
   methods: { tasks: refuse, saveTask: refuse, removeTask: refuse, runTask: refuse, pauseTasks: refuse },
   until: refuse,
   unsaved: (): Thread[] => [],
+  continued: (): ActiveTurn[] => [],
   delivered() {},
+  resume() {},
   forget() {},
   close() {},
 };
 
 /**
  * The scheduled tasks of a profile and the one timer that runs them. Tasks only come from
- * `saveTask`. A run starts a turn in a new thread, which the workbench picks up from `unsaved`.
+ * `saveTask`. A run starts a turn in a new thread, which the workbench picks up from `unsaved`,
+ * or in the thread its task continues, which it picks up from `continued`.
  */
 export function scheduledTasks(db: Database, deps: Deps) {
   if (deps.frontend !== undefined) return unavailable;
@@ -98,6 +108,9 @@ export function scheduledTasks(db: Database, deps: Deps) {
   db.run("UPDATE scheduledRuns SET outcome='interrupted',reason=? WHERE outcome='running'", [
     "W Code closed during this run.",
   ]);
+  db.run("UPDATE scheduledRuns SET outcome='skipped',reason=? WHERE outcome='waiting'", [
+    "W Code closed before this run started.",
+  ]);
   const rows = db.query<TaskRow, []>("SELECT id,data,cursor FROM scheduledTasks ORDER BY rowid");
   const row = db.query<TaskRow, [string]>("SELECT id,data,cursor FROM scheduledTasks WHERE id=?");
   const saveRow = db.query(
@@ -110,17 +123,25 @@ export function scheduledTasks(db: Database, deps: Deps) {
     "INSERT INTO scheduledRuns(task,slot,started,outcome,reason,thread) VALUES(?,?,?,?,?,?)",
   );
   const trimRuns = db.query(
-    `DELETE FROM scheduledRuns WHERE task=?1 AND outcome<>'running' AND id NOT IN
+    `DELETE FROM scheduledRuns WHERE task=?1 AND outcome NOT IN ('running','waiting') AND id NOT IN
       (SELECT id FROM scheduledRuns WHERE task=?1 ORDER BY id DESC LIMIT ${KEPT_RUNS})`,
   );
+  const setRun = db.query(
+    "UPDATE scheduledRuns SET started=?,outcome=?,reason=?,thread=? WHERE id=? AND outcome='waiting'",
+  );
   const endRun = db.query(
-    "UPDATE scheduledRuns SET outcome=?,reason=? WHERE thread=? AND outcome='running'",
+    "UPDATE scheduledRuns SET outcome=?,reason=? WHERE id=? AND outcome='running'",
   );
   const runsOf = db.query<RunRow, [string]>(
     `SELECT id,slot,started,outcome,reason,thread FROM scheduledRuns
       WHERE task=? ORDER BY id DESC LIMIT ${SHOWN_RUNS}`,
   );
-  const working = db.query("SELECT 1 FROM scheduledRuns WHERE task=? AND outcome='running'");
+  /** The run a task has going, or else one that waits. */
+  const open = db.query<{ outcome: "running" | "waiting" }, [string]>(
+    `SELECT outcome FROM scheduledRuns WHERE task=? AND outcome IN ('running','waiting')
+      ORDER BY outcome LIMIT 1`,
+  );
+  const working = (task: string) => open.get(task)?.outcome === "running";
   const taken = db.query("SELECT 1 FROM scheduledRuns WHERE task=? AND slot=?");
   const seeds = db.query<{ project: string; data: string }, []>(
     "SELECT project,data FROM scheduledThreads ORDER BY rowid",
@@ -136,26 +157,44 @@ export function scheduledTasks(db: Database, deps: Deps) {
     const found = typeof id === "string" ? row.get(id) : null;
     return found ? decode(found) : undefined;
   }
-  function record(
-    task: string,
-    at: Slot | undefined,
-    outcome: string,
-    reason?: string,
-    thread?: string,
-  ) {
-    addRun.run(task, at?.slot ?? null, clock.now(), outcome, reason ?? null, thread ?? null);
-    trimRuns.run(task);
-  }
-  const skip = db.transaction((task: Task, at: Slot | undefined, reason: string) => {
-    if (!at || !taken.get(task.id, at.slot)) record(task.id, at, "skipped", reason);
-    if (at) moveCursor.run(at.cursor, task.id);
+  /** Records a run, or moves on the one that waited as `run`, and settles its slot. */
+  const record = db.transaction(
+    (
+      task: string,
+      at: Slot | undefined,
+      run: number | undefined,
+      outcome: TaskRun["outcome"],
+      reason: string | null,
+      thread: string | null = null,
+    ) => {
+      if (run !== undefined) {
+        setRun.run(clock.now(), outcome, reason, thread, run);
+        return run;
+      }
+      if (at) moveCursor.run(at.cursor, task);
+      const slot = at?.slot ?? null;
+      const { lastInsertRowid } = addRun.run(task, slot, clock.now(), outcome, reason, thread);
+      trimRuns.run(task);
+      return Number(lastInsertRowid);
+    },
+  );
+  const remove = db.transaction((task: string) => {
+    dropRow.run(task);
+    dropRuns.run(task);
   });
+  function skip(task: Task, at: Slot | undefined, reason: string, run?: number) {
+    if (run === undefined && at && taken.get(task.id, at.slot)) moveCursor.run(at.cursor, task.id);
+    else record(task.id, at, run, "skipped", reason);
+  }
 
   let closed = false;
   let version = 0;
   let cancel: (() => void) | undefined;
   const waiters = new Set<() => void>();
   const firing = new Set<string>();
+  const waiting = new Map<number, Waiting>();
+  // Turns that runs started in threads the workbench holds, until a saved state shows them.
+  const continued = new Map<string, ActiveTurn>();
   function arm() {
     cancel?.();
     cancel = undefined;
@@ -174,82 +213,150 @@ export function scheduledTasks(db: Database, deps: Deps) {
     waiters.clear();
     arm();
   }
-  /** Why a task cannot run now, or the project it runs in. */
-  async function blocked(task: Task) {
-    const project = deps.projects().find((item) => item.id === task.project);
+  /** Why a task cannot run now, or where it runs. `run` is the one that waited for its turn. */
+  async function destination(task: Task, run?: number) {
+    const found = task.thread ? await deps.thread(task.thread) : undefined;
+    // A thread can be in another project by now. Its run follows it there.
+    const id = found?.thread.project ?? task.project;
+    const project = deps.projects().find((item) => item.id === id);
     if (!project) return "The project is no longer in the list.";
     if (project.archived) return "The project is archived.";
-    if (working.get(task.id)) return "The previous run was still working.";
+    if (task.thread && !found) return "The thread no longer exists.";
+    if (found?.thread.archivedAt) return "The thread is archived.";
+    if (found?.thread.access === "full-access" && task.access !== "full-access")
+      return "The thread was switched to Full access. Save the task again to allow that.";
+    if (working(task.id)) return "The previous run was still working.";
+    if (run === undefined && open.get(task.id)) return "The previous run was still waiting.";
+    const workspace = found?.workspace ?? project.root;
     try {
-      if (!statSync(project.root).isDirectory()) throw Error();
+      if (!statSync(workspace).isDirectory()) throw Error();
     } catch {
-      return "The project folder is missing.";
+      return found?.thread.worktree ? "The worktree is missing." : "The project folder is missing.";
     }
-    if (!(await deps.providers())[task.provider])
-      return (task.provider === "codex" ? "Codex" : "Claude Code") + " is not installed.";
-    return project;
+    const provider = found?.thread.provider ?? task.provider;
+    if (!(await deps.providers())[provider])
+      return (provider === "codex" ? "Codex" : "Claude Code") + " is not installed.";
+    return { project, workspace, thread: found?.thread };
   }
-  async function fire(task: Task, at?: Slot) {
+  /** What a run sends into a new thread, or into the one its task continues. */
+  function turn(task: Task, workspace: string, project: string, bound?: Thread) {
+    const now = clock.now();
+    const thread: Thread = bound ?? {
+      id: crypto.randomUUID(),
+      project,
+      title: task.name,
+      provider: task.provider,
+      model: task.model,
+      access: task.access,
+      scheduled: task.name,
+      messages: [],
+      tabs: [],
+      active: "",
+      pinned: false,
+      settled: false,
+      unread: true,
+      updated: now,
+      createdAt: now,
+      draft: "",
+    };
+    const { id, provider, model, access } = thread;
+    const turnId = crypto.randomUUID();
+    const job: Job = {
+      ...{ id, workspace, turnId, provider, model, access },
+      prompt: promptFor(thread, task.prompt),
+      userText: task.prompt,
+      ...(bound
+        ? {
+            project: thread.project,
+            effort: thread.effort,
+            sessionId: thread.sessionId,
+            resumeSessionAt: thread.sessionId && thread.resumeSessionAt,
+            folders: thread.folders,
+          }
+        : { prepareWorkspace: true }),
+    };
+    const active: ActiveTurn = {
+      ...{ id: turnId, thread: id, workspace, provider, access },
+      userText: task.prompt,
+      started: now,
+    };
+    return { thread, job, active };
+  }
+  async function fire(task: Task, at?: Slot, waited?: number) {
     firing.add(task.id);
+    let waits = false;
     try {
-      const project = await blocked(task);
+      const target = await destination(task, waited);
       if (closed) return;
       const current = read(task.id);
       // The task can be removed, switched off, paused or saved again while the checks ran.
-      if (!current || (at && (!current.enabled || paused() || current.cursor !== task.cursor))) return;
-      if (typeof project === "string") return skip(task, at, project);
-      if (at && taken.get(task.id, at.slot)) return void moveCursor.run(at.cursor, task.id);
-      const now = clock.now();
-      const thread: Thread = {
-        id: crypto.randomUUID(),
-        project: project.id,
-        title: task.name,
-        provider: task.provider,
-        model: task.model,
-        access: task.access,
-        scheduled: task.name,
-        messages: [],
-        tabs: [],
-        active: "",
-        pinned: false,
-        settled: false,
-        unread: true,
-        updated: now,
-        createdAt: now,
-        draft: "",
+      if (!current) return;
+      const off = at && (!current.enabled || paused());
+      if (waited === undefined) {
+        if (off || (at && current.cursor !== task.cursor)) return;
+        if (at && taken.get(task.id, at.slot)) return void moveCursor.run(at.cursor, task.id);
+      } else if (off) {
+        return skip(task, at, "The task was off or paused when its thread was free.", waited);
+      }
+      if (typeof target === "string") return skip(task, at, target, waited);
+      const { project, workspace } = target;
+      const bound = target.thread;
+      // Follow-ups the user queued go first, as they were there first.
+      const wait = () => {
+        waits = true;
+        const reason = "The thread is busy. This run starts when it is free.";
+        const run = waited ?? record(task.id, at, undefined, "waiting", reason);
+        waiting.set(run, { task: task.id, at });
       };
-      const job: Job = {
-        id: thread.id,
-        workspace: project.root,
-        turnId: crypto.randomUUID(),
-        provider: task.provider,
-        model: task.model,
-        access: task.access,
-        prompt: task.prompt,
-        userText: task.prompt,
-        prepareWorkspace: true,
-      };
+      if (bound && (deps.busy(bound.id) || bound.queue?.length)) return wait();
+      const { thread, job, active } = turn(task, workspace, project.id, bound);
+      let run = 0;
       try {
         const { done } = await deps.start(job, () => {
-          record(task.id, at, "running", undefined, thread.id);
-          if (at) moveCursor.run(at.cursor, task.id);
+          run = record(task.id, at, waited, "running", null, thread.id);
+          if (bound) return;
           saveSeed.run(thread.id, thread.project, JSON.stringify(thread));
+          if (current.thread !== null) return;
+          const { id, cursor, ...settings } = read(task.id)!;
+          saveRow.run(id, JSON.stringify({ ...settings, thread: thread.id }), cursor);
         });
+        if (bound) continued.set(active.id, active);
         const end = (event: Ending) => {
           // A closing host interrupts the turn. The next start records that.
           if (closed) return;
           const failure = event.type === "end" ? null : event.value || "The agent stopped.";
           const outcome = failure === null ? "completed" : event.stoppedByUser ? "stopped" : "failed";
-          endRun.run(outcome, failure, thread.id);
+          endRun.run(outcome, failure, run);
           changed();
+          pump();
         };
         void done.then(end, (error) => end({ type: "error", value: String(error) }));
       } catch (error) {
-        if (!closed) skip(task, at, error instanceof Error ? error.message : String(error));
+        if (closed) return;
+        // The user can send a message while the run was being checked.
+        if (bound && deps.busy(bound.id)) return wait();
+        skip(task, at, error instanceof Error ? error.message : String(error), waited);
       }
     } finally {
       firing.delete(task.id);
-      if (!closed) changed();
+      if (!closed) {
+        changed();
+        if (!waits) pump();
+      }
+    }
+  }
+  /** Starts the runs that waited and can start now. `free` limits it to these threads. */
+  function pump(free?: Set<string>) {
+    if (closed) return;
+    for (const [run, { task: id, at }] of waiting) {
+      const task = read(id);
+      if (!task) waiting.delete(run);
+      else if (firing.has(id) || working(id)) continue;
+      else if (task.thread && (deps.busy(task.thread) || (free && !free.has(task.thread)))) continue;
+      else {
+        waiting.delete(run);
+        void fire(task, at, run);
+      }
     }
   }
   function tick() {
@@ -273,8 +380,8 @@ export function scheduledTasks(db: Database, deps: Deps) {
   }
   function run({ id, slot, started, outcome, reason, thread }: RunRow): TaskRun {
     const base = { id, started, ...(slot === null ? {} : { slot }) };
-    return outcome === "skipped" || thread === null
-      ? { ...base, outcome: "skipped", reason: reason ?? "" }
+    return outcome === "skipped" || outcome === "waiting" || thread === null
+      ? { ...base, outcome: outcome === "waiting" ? outcome : "skipped", reason: reason ?? "" }
       : { ...base, outcome, thread, ...(reason ? { reason } : {}) };
   }
   function list(): TaskList {
@@ -301,6 +408,15 @@ export function scheduledTasks(db: Database, deps: Deps) {
         if (id != null && !previous) throw Error("This task no longer exists.");
         if (!deps.projects().some((project) => project.id === settings.project))
           throw Error("Choose a project.");
+        // A thread that was fine when it was chosen is not checked again, so its task stays editable.
+        if (settings.thread && settings.thread !== previous?.thread) {
+          const found = await deps.thread(settings.thread);
+          if (!found) throw Error("That thread no longer exists.");
+          if (found.thread.archivedAt)
+            throw Error("That thread is archived. Unarchive it or pick another one.");
+          if (found.thread.project !== settings.project)
+            throw Error("That thread belongs to a different project.");
+        }
         const now = clock.now();
         // A new schedule, or a task switched back on, counts from now. Runs it passed stay passed.
         const restart =
@@ -318,10 +434,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
         return list();
       },
       async removeTask(id: string) {
-        db.transaction(() => {
-          dropRow.run(id);
-          dropRuns.run(id);
-        })();
+        remove(id);
         changed();
         return list();
       },
@@ -353,12 +466,28 @@ export function scheduledTasks(db: Database, deps: Deps) {
       const ids = new Set(projects.map((project) => project.id));
       return seeds.all().flatMap((seed) => (ids.has(seed.project) ? [JSON.parse(seed.data)] : []));
     },
+    /** The turns runs started in saved threads that no saved state shows yet. */
+    continued: () => [...continued.values()],
     /** Called in the transaction that saves these threads. */
     delivered(threads: Thread[]) {
-      for (const thread of threads) if (thread.scheduled !== undefined) dropSeed.run(thread.id);
+      for (const thread of threads) {
+        if (thread.scheduled !== undefined) dropSeed.run(thread.id);
+        for (const turn of continued.values())
+          if (turn.thread === thread.id && thread.messages.some((m) => m.turnId === turn.id))
+            continued.delete(turn.id);
+      }
     },
+    /** Called when these threads may have become free: a turn ended or a queue was emptied. */
+    resume(threads: string[]) {
+      if (waiting.size) pump(new Set(threads));
+    },
+    /** A deleted thread takes the tasks that continue it along, as in T3 Code. */
     forget(thread: string) {
       dropSeed.run(thread);
+      for (const turn of continued.values()) if (turn.thread === thread) continued.delete(turn.id);
+      const bound = all().filter((task) => task.thread === thread);
+      for (const task of bound) remove(task.id);
+      if (bound.length) changed();
     },
     close() {
       closed = true;

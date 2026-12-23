@@ -101,7 +101,7 @@ test("a failed call is made again and loses no run; only a host without tasks en
       asked.push(seen);
       const answer = answers.shift()!;
       if (answer instanceof Error) throw answer;
-      return { version: answer, threads: [], activeTurns: [] };
+      return { version: answer, threads: [], activeTurns: [], continued: [] };
     },
     (events) => got.push(events.version),
     async () => void pauses++,

@@ -1,10 +1,21 @@
-import type { AgentEvent, Message } from "./index";
+import type { AgentEvent, Message, Thread } from "./index";
 import type { ToolStep } from "../agents";
 
 // Match wc-threads launch.ts for both new requests and journal replay.
 export function titleSeed(value: string) {
   const firstLine = value.trim().split(/\r?\n/, 1)[0];
   return Array.from(firstLine).slice(0, 100).join("").trim() || "New thread";
+}
+
+/** A prompt for a thread. Without a provider session, the conversation so far goes along. */
+export function promptFor(thread: Pick<Thread, "sessionId" | "messages">, prompt: string) {
+  if (thread.sessionId || !thread.messages.length) return prompt;
+  const prior = thread.messages
+    .filter((m) => m.role !== "error")
+    .map((m) => m.role + ": " + m.text)
+    .join("\n")
+    .slice(-24000);
+  return "Earlier conversation for context:\n" + prior + "\n\nCurrent request:\n" + prompt;
 }
 
 export function isPreparation(step: ToolStep) {

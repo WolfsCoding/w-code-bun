@@ -9,6 +9,7 @@ import type {
   ProviderStatus,
 } from "../../../packages/protocol";
 import { appendReplyText, appendSteer } from "../../../packages/protocol/transcript";
+import { threadBusy } from "../../../packages/tasks";
 import { call, run } from "../api";
 import { promptFor, titleSeed } from "../state";
 import { attachedFolders, attachmentLabel, attachmentPrompt } from "./attachments";
@@ -51,6 +52,8 @@ export function useChatRuns(
   const active = useRef(new Set<string>());
   // Threads whose turn completed while this window watched. A queue saved without one waits.
   const advance = useRef(new Set<string>());
+  // Turns the host started in a thread that was still busy with its last one here.
+  const next = useRef(new Map<string, ActiveTurn>());
   // Subscribes to turns the host is still running. No prompt is sent again.
   function follow(turns: ActiveTurn[], threads: Thread[]) {
     for (const turn of turns) {
@@ -65,6 +68,7 @@ export function useChatRuns(
     const { id: model, model: listed } = threadModel(thread, liveModels());
     const effort = threadEffort(listed, thread.effort);
     const workspace = resume?.workspace ?? rootOf(thread);
+    if (resume && active.current.has(id)) next.current.set(id, resume);
     if (!workspace || active.current.has(id) || (thread.settled && !resume)) return;
     const turnId = resume?.id ?? crypto.randomUUID();
     const access = resume?.access ?? thread.access;
@@ -90,11 +94,20 @@ export function useChatRuns(
     working("Starting…");
     if (resume)
       patch(
-        (t) => ({
-          messages: t.messages.map((m) =>
-            m.turnId === turnId && m.role === "assistant" ? assistant : m,
-          ),
-        }),
+        (t) =>
+          t.messages.some((m) => m.turnId === turnId)
+            ? {
+                messages: t.messages.map((m) =>
+                  m.turnId === turnId && m.role === "assistant" ? assistant : m,
+                ),
+              }
+            : {
+                // A scheduled task continued this thread.
+                updated: now,
+                settled: false,
+                snoozedUntil: undefined,
+                messages: [...t.messages, user, assistant],
+              },
         id,
       );
     else {
@@ -130,6 +143,7 @@ export function useChatRuns(
     }
     const providerStatuses: ProviderStatus[] = [];
     let failure = "";
+    let refused = false;
     let timing:
       | { startedAt?: number; finishedAt?: number; stoppedByUser?: boolean; messageRecorded?: boolean }
       | undefined;
@@ -208,56 +222,72 @@ export function useChatRuns(
       else advance.current.add(id);
     } catch (e) {
       failure = e instanceof Error ? e.message : String(e);
+      refused = !resume && failure === threadBusy;
     } finally {
       const finishedAt = timing?.finishedAt ?? Date.now();
-      patch(
-        (t) => ({
-          updated: finishedAt,
-          // A session event only says the provider started. Its session ends at the
-          // rewind point once it recorded a message of its own. Until then the cursor
-          // is sent again, or a plain resume could load the removed turns.
-          ...(timing?.messageRecorded ? { resumeSessionAt: undefined } : {}),
-          messages: t.messages.flatMap<Message>((m) => {
-            if (m.turnId !== turnId || m.role !== "assistant") return [m];
-            const steps = m.steps?.map((step) =>
-              step.status === "running" ? { ...step, status: "interrupted" as const } : step,
-            );
-            const done: Message = {
-              ...m,
-              steps,
-              createdAt: timing?.startedAt ?? m.createdAt,
-              finishedAt,
-            };
-            // Match journal recovery. Lifecycle flags carry no work item details.
-            const statuses =
-              !failure && !steps?.length
-                ? providerStatuses
-                : providerStatuses.filter((status) => status === "reasoning");
-            if (statuses.length) done.providerStatuses = statuses;
-            if (!failure) return [{ ...done, text: completedText(done) }];
-            return [
-              ...(m.text || steps?.length || m.workMessages?.length ? [done] : []),
-              {
-                role: "error",
-                text: failure,
-                turnId,
-                createdAt: finishedAt,
-                stoppedByUser: !!timing?.stoppedByUser,
-              },
-            ];
+      // A scheduled task took the thread first. The message waits for that turn as a follow-up.
+      if (refused)
+        patch(
+          (t) => ({
+            ...enqueue(t, draft, true),
+            messages: t.messages.filter((m) => m.turnId !== turnId),
           }),
-        }),
-        id,
-      );
+          id,
+        );
+      else
+        patch(
+          (t) => ({
+            updated: finishedAt,
+            // A session event only says the provider started. Its session ends at the
+            // rewind point once it recorded a message of its own. Until then the cursor
+            // is sent again, or a plain resume could load the removed turns.
+            ...(timing?.messageRecorded ? { resumeSessionAt: undefined } : {}),
+            messages: t.messages.flatMap<Message>((m) => {
+              if (m.turnId !== turnId || m.role !== "assistant") return [m];
+              const steps = m.steps?.map((step) =>
+                step.status === "running" ? { ...step, status: "interrupted" as const } : step,
+              );
+              const done: Message = {
+                ...m,
+                steps,
+                createdAt: timing?.startedAt ?? m.createdAt,
+                finishedAt,
+              };
+              // Match journal recovery. Lifecycle flags carry no work item details.
+              const statuses =
+                !failure && !steps?.length
+                  ? providerStatuses
+                  : providerStatuses.filter((status) => status === "reasoning");
+              if (statuses.length) done.providerStatuses = statuses;
+              if (!failure) return [{ ...done, text: completedText(done) }];
+              return [
+                ...(m.text || steps?.length || m.workMessages?.length ? [done] : []),
+                {
+                  role: "error",
+                  text: failure,
+                  turnId,
+                  createdAt: finishedAt,
+                  stoppedByUser: !!timing?.stoppedByUser,
+                },
+              ];
+            }),
+          }),
+          id,
+        );
       active.current.delete(id);
       updateRequests((prev) => ({ ...prev, [id]: [] }));
-      set((s) => ({
-        ...s,
-        threads: s.threads.map((t) => (t.id === id ? { ...t, unread: s.current !== id } : t)),
-      }));
-      alert(id, thread.title + (failure ? " failed" : " finished"));
+      if (!refused) {
+        set((s) => ({
+          ...s,
+          threads: s.threads.map((t) => (t.id === id ? { ...t, unread: s.current !== id } : t)),
+        }));
+        alert(id, thread.title + (failure ? " failed" : " finished"));
+      }
       working("");
       refresh(workspace);
+      const later = next.current.get(id);
+      next.current.delete(id);
+      if (later && later.id !== turnId) follow([later], [thread]);
     }
   }
   useEffect(() => {

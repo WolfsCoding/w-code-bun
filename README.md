@@ -142,6 +142,10 @@ The status bar shows the line and column in a single-file diff when the modified
 
 Right-click a tab to pin it or use More Editor Actions to join split groups. Each thread remembers its groups, tabs, active file, selection and scroll position. Edits and undo history are shared across views of the same file. Undo history lasts until the last tab for the file closes or the app reloads.
 
+## Automate
+
+**Settings → Scheduled tasks** runs a prompt in a project on a schedule, while W Code is open. Each run starts a new thread, or continues one thread you choose, after the turn and queued prompts it is working on. Runs missed while the app is closed are not made up.
+
 ## Extend the app
 
 Choose **View → Extensions** from the application menu or press **Ctrl+Shift+X** to install, run and uninstall the four bundled extensions. To add your own agent command, use **Import JSON** and choose [the example manifest](examples/explain.json). Imported commands put a prompt into the composer. Inspect it before sending. The store is local, with no executable third-party plugins or remote marketplace.
