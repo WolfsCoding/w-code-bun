@@ -1,3 +1,5 @@
+import { previewAddress } from "./preview";
+
 export const projectColors = [
   "gray",
   "red",
@@ -40,6 +42,18 @@ export type ProjectAction = {
   icon: ActionIcon;
   /** A chord such as Ctrl+Alt+T. */
   shortcut?: string;
+  /** Runs by itself in each worktree W Code makes. */
+  runOnWorktreeCreate?: true;
+  /** With `runOnWorktreeCreate`, holds messages to the agent until the command has succeeded. */
+  async?: false;
+  /** Runs by itself in a worktree once the last thread in it settles. */
+  runOnSettle?: true;
+  /** Ends the action's terminals when their thread settles. */
+  stopOnSettle?: true;
+  /** What the command serves: an HTTPS address, or one on this computer. */
+  previewUrl?: string;
+  /** Opens the preview once its server answers. */
+  autoOpenPreview?: true;
 };
 
 /** A folder the user added. Its id is opaque to the workbench. */
@@ -124,10 +138,33 @@ export function parseProjectActions(value: unknown): ProjectAction[] | undefined
     if (!line(id, 64) || !line(name, 100) || !line(command, 4096)) return;
     if (!actionIcons.includes(icon as ActionIcon) || actions.some((other) => other.id === id)) return;
     if (shortcut !== undefined && !(line(shortcut, 40) && shortcut.startsWith("Ctrl+"))) return;
+    const options = parseActionOptions(item);
+    if (!options) return;
     const action = { id, name: name.trim(), command: command.trim(), icon: icon as ActionIcon };
-    actions.push(shortcut === undefined ? action : { ...action, shortcut });
+    actions.push({ ...action, ...(shortcut !== undefined && { shortcut }), ...options });
   }
   return actions;
+}
+
+type ActionOptions = Omit<ProjectAction, "id" | "name" | "command" | "icon" | "shortcut">;
+/** When an action runs by itself and what it previews. Only what differs from the default is kept. */
+function parseActionOptions(item: object): ActionOptions | undefined {
+  const { runOnWorktreeCreate, runOnSettle, stopOnSettle, previewUrl, autoOpenPreview } = item as Record<
+    string,
+    unknown
+  >;
+  const wait = "async" in item ? item.async : undefined;
+  const switches = [runOnWorktreeCreate, runOnSettle, stopOnSettle, autoOpenPreview, wait];
+  if (switches.some((value) => value !== undefined && typeof value !== "boolean")) return;
+  const preview = typeof previewUrl === "string" ? previewUrl.trim() : previewUrl;
+  if (preview !== undefined && preview !== "")
+    if (typeof preview !== "string" || preview.length > 2048 || !previewAddress(preview)) return;
+  return {
+    ...(runOnWorktreeCreate === true && { runOnWorktreeCreate, ...(wait === false && { async: wait }) }),
+    ...(runOnSettle === true && { runOnSettle }),
+    ...(stopOnSettle === true && { stopOnSettle }),
+    ...(preview && { previewUrl: preview, ...(autoOpenPreview === true && { autoOpenPreview }) }),
+  };
 }
 
 const isColor = (value: unknown): value is ProjectColor => projectColors.includes(value as ProjectColor);

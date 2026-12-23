@@ -9,6 +9,7 @@ import { fetchRemote, resolveWorktree, worktrees } from "../workspace/worktrees"
 import { issueMethods } from "../issues";
 import { terminalServer, profiles } from "./terminal";
 import { keepAwake } from "./awake";
+import { previewReady } from "./preview";
 import { preferenceStore } from "./preferences";
 import { resolvePreferences } from "../preferences";
 import { existingFolder, projectStore } from "./projects";
@@ -383,7 +384,10 @@ export function startHost(options: HostOptions) {
   const catalog = new Map<string, ReturnType<typeof discoverModels>>();
   const terminals = terminalServer((root) => {
     created?.requireKept(root);
-    return checkouts.has(root);
+    if (!checkouts.has(root)) return;
+    const project = store.find(owner(root) ?? "")?.root ?? root;
+    // A setup command can copy what Git leaves out, such as .env, from the project's own folder.
+    return { WCODE_PROJECT_ROOT: project, WCODE_WORKTREE_PATH: project === root ? "" : root };
   }, token);
   const preferenceSnapshot = () => ({
     device: preferences.read().device,
@@ -683,6 +687,7 @@ export function startHost(options: HostOptions) {
       }
       return preferenceSnapshot();
     },
+    previewReady: (address) => previewReady(address, limitsStop.signal),
     removedWorktrees: async () => created?.removed() ?? [],
     cleanWorktrees: async (run) =>
       (run === true ? await createdWorktrees().run() : created?.last()) ?? null,

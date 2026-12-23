@@ -520,6 +520,8 @@ export type Methods = {
   useFrontend: () => boolean;
   /** Forgets the custom frontend and shows the bundled workbench. */
   restoreFrontend: () => boolean;
+  /** Waits until the server of a preview on this computer answers. False when it does not in time. */
+  previewReady: (address: string) => boolean;
   /** Worktrees W Code removed. Threads that worked in one keep naming it. */
   removedWorktrees: () => RemovedWorktree[];
   /** Runs the cleanup rules now, or only returns the last result. Null when none ran yet. */

@@ -1,5 +1,13 @@
 import { expect, test } from "bun:test";
-import { firstEmoji, imageType, monogramText, parseProjectActions, parseProjectIcon } from "./project";
+import { previewAddress } from "./preview";
+import {
+  firstEmoji,
+  imageType,
+  monogramText,
+  parseProjectActions,
+  parseProjectIcon,
+  type ProjectAction,
+} from "./project";
 
 test("a monogram is one or two letters or numbers, in capitals", () => {
   expect(monogramText(" wc ")).toBe("WC");
@@ -72,4 +80,50 @@ test("an image type comes from the file extension", () => {
   expect(imageType("logo.svg")).toBe("image/svg+xml");
   expect(imageType("logo")).toBeUndefined();
   expect(imageType("notes.md")).toBeUndefined();
+});
+
+test("an action keeps when it runs by itself and what it previews, and nothing that is off", () => {
+  const setup = { id: "a", name: "Setup", command: "bun install", icon: "configure" } as const;
+  const all = {
+    runOnWorktreeCreate: true,
+    async: false,
+    runOnSettle: true,
+    stopOnSettle: true,
+    previewUrl: "http://localhost:3000",
+    autoOpenPreview: true,
+  };
+  expect(parseProjectActions([{ ...setup, ...all }])).toEqual([{ ...setup, ...all } as ProjectAction]);
+  expect(
+    parseProjectActions([
+      { ...setup, runOnWorktreeCreate: false, async: false, previewUrl: " ", autoOpenPreview: true },
+    ]),
+  ).toEqual([setup]);
+  for (const patch of [
+    { runOnSettle: "yes" },
+    { async: 1 },
+    { previewUrl: "http://example.com" },
+    { previewUrl: "javascript:alert(1)" },
+    { previewUrl: 3000 },
+  ])
+    expect(parseProjectActions([{ ...setup, ...patch }])).toBeUndefined();
+});
+
+test("a preview is an HTTPS page or a server on this computer", () => {
+  for (const local of [
+    "http://localhost:3000/a?b#c",
+    "http://127.0.0.1",
+    "https://[::1]:8443",
+    "http://app.localhost",
+  ])
+    expect(previewAddress(local)?.local).toBeTrue();
+  expect(previewAddress("https://example.com")?.local).toBeFalse();
+  for (const text of [
+    "localhost:3000",
+    "http://example.com",
+    "http://localhost.example.com",
+    "http://user:pass@localhost",
+    "file:///C:/index.html",
+    "",
+  ])
+    expect(previewAddress(text)).toBeUndefined();
 });

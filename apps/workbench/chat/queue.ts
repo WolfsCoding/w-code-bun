@@ -93,3 +93,14 @@ export function sendLabel(
   if (action === "steer") return { name: "Steer message", tip: "Steer message · queue it instead with" };
   return { name: "Queue message", tip: "Queue message · " + (block ?? "steer it instead with") };
 }
+
+/** Moves the unsent message into the queue, where it waits until something starts it. */
+export function holdDraft(thread: Thread): Partial<Thread> {
+  const { draft: text, attachments } = thread;
+  if (!text.trim()) return {};
+  return {
+    ...enqueue(thread, { id: crypto.randomUUID(), text, attachments }),
+    draft: "",
+    attachments: [],
+  };
+}

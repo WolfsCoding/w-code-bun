@@ -9,6 +9,25 @@ import { shortcutText } from "../ui/shortcut";
 import { actionGlyphs } from "./ActionButtons";
 import { actionProblem, glyphLabel } from "./model";
 
+function Option({
+  label,
+  value,
+  nested,
+  update,
+}: {
+  label: string;
+  value: boolean;
+  nested?: boolean;
+  update: (value: boolean) => void;
+}) {
+  return (
+    <label className="pj-option" data-nested={nested}>
+      <input type="checkbox" checked={value} onChange={(e) => update(e.target.checked)} />
+      {label}
+    </label>
+  );
+}
+
 export function ActionEditor({
   action,
   saved,
@@ -117,6 +136,52 @@ export function ActionEditor({
             />
             <small>Optional. Backspace clears it.</small>
           </label>
+          <fieldset className="pj-options">
+            <legend className="pj-picker-label">Run by itself</legend>
+            <Option
+              label="When a worktree is created"
+              value={!!draft.runOnWorktreeCreate}
+              update={(on) => edit({ runOnWorktreeCreate: on || undefined, async: undefined })}
+            />
+            {draft.runOnWorktreeCreate && (
+              <Option
+                nested
+                label="Hold messages until it succeeds"
+                value={draft.async === false}
+                update={(on) => edit({ async: on ? false : undefined })}
+              />
+            )}
+            <Option
+              label="When the last thread in a worktree settles"
+              value={!!draft.runOnSettle}
+              update={(on) => edit({ runOnSettle: on || undefined })}
+            />
+          </fieldset>
+          <Option
+            label="Stop it when its thread settles"
+            value={!!draft.stopOnSettle}
+            update={(on) => edit({ stopOnSettle: on || undefined })}
+          />
+          <label className="pj-picker-field">
+            <span className="pj-picker-label">Preview address</span>
+            <input
+              type="text"
+              className="pj-command"
+              placeholder="http://localhost:3000"
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={2048}
+              value={draft.previewUrl ?? ""}
+              onChange={(e) => edit({ previewUrl: e.target.value || undefined })}
+            />
+          </label>
+          {draft.previewUrl && (
+            <Option
+              label="Open the preview once its server answers"
+              value={!!draft.autoOpenPreview}
+              update={(on) => edit({ autoOpenPreview: on || undefined })}
+            />
+          )}
           {problem && <p role="alert">{problem}</p>}
         </div>
         <div className="wc-confirm-actions">

@@ -26,6 +26,10 @@ test("an action needs a name, a command and a shortcut nothing else has", () => 
     "Ctrl+P is already assigned to Go to file.",
   );
   expect(actionProblem(dev, [dev, check], undefined)).toBeUndefined();
+  expect(
+    actionProblem({ ...check, previewUrl: "http://localhost:3000" }, [], undefined),
+  ).toBeUndefined();
+  expect(actionProblem({ ...check, previewUrl: "http://example.com" }, [], undefined)).toMatch(/HTTPS/);
 
   expect(saveAction([dev], check)).toEqual([dev, check]);
   expect(saveAction([dev, check], { ...dev, name: "Serve" })).toEqual([

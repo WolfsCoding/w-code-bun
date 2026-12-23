@@ -50,6 +50,7 @@ import { AddProject } from "./projects/AddProject";
 import { isFixedShortcut, orderProjects } from "./projects/model";
 import { actionGlyphs } from "./projects/ActionButtons";
 import { ProjectIcon } from "./projects/ProjectIcon";
+import { useActionRuns } from "./projects/useActionRuns";
 import { Breadcrumbs } from "./Breadcrumbs";
 import {
   initial,
@@ -65,6 +66,7 @@ import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
 import { isPending } from "./chat/display";
 import { useChatRuns } from "./chat/useChatRuns";
+import { holdDraft } from "./chat/queue";
 import { firstMessage } from "./chat/titles";
 import { useTitles } from "./chat/useTitles";
 import { useAutoSettle } from "./threadbar/useAutoSettle";
@@ -347,7 +349,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     start(next);
   }
   // Opens a worktree of `thread`'s project as a workspace: the thread already there, or a new one.
-  function openWorktree(thread: Thread, root: string, draft?: string) {
+  function openWorktree(thread: Thread, root: string, draft: string | undefined, created: boolean) {
     const project = projects.find((item) => item.id === thread.project);
     if (!project) return;
     const home = { project: project.id, worktree: root === project.root ? undefined : root };
@@ -355,7 +357,13 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       .filter((x) => x.project === project.id && rootOf(x) === root && !x.archivedAt)
       .sort((a, b) => b.updated - a.updated)[0];
     if (existing && draft === undefined) select(existing.id);
-    else newThread(home, draft === undefined ? undefined : { draft, access: "approval-required" });
+    else {
+      const next = newThread(
+        home,
+        draft === undefined ? undefined : { draft, access: "approval-required" },
+      );
+      if (next && created) actionRuns.setUp(next, root);
+    }
   }
   const [removedWorktree, checkWorktree] = useRemovedWorktree(selected?.worktree, at);
   function worktreeRemoved({ root }: RemovedWorktree) {
@@ -670,6 +678,15 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     info.activeTurns,
   );
   useAutoSettle(state, set, status, preferences, rootOf);
+  const actionRuns = useActionRuns({
+    terminal,
+    threads: state.threads,
+    rootOf,
+    actionsOf: (id) =>
+      (terminal.profiles.length && projects.find((project) => project.id === id)?.actions) || [],
+    sendQueued,
+    notify,
+  });
   // The host starts a scheduled run and keeps its thread until a saved state holds it.
   const taskVersion = useTaskEvents((threads, turns) => {
     const known = new Set(latestState.current.threads.map((x) => x.id));
@@ -1281,7 +1298,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         ["Issues", () => view("Issues"), undefined, <CircleDot />],
         ...actions.map((item): Action => [
           "Run " + item.name,
-          () => terminal.run(item),
+          () => actionRuns.run(item),
           item.shortcut,
           createElement(actionGlyphs[item.icon]),
         ]),
@@ -1369,7 +1386,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       if (dialog || document.querySelector(":popover-open:not([role=tooltip])")) return;
       e.preventDefault();
       e.stopPropagation();
-      if (!e.repeat) terminal.run(action);
+      if (!e.repeat) actionRuns.run(action);
     }
     keyHandler.current = keys;
   });
@@ -1575,7 +1592,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   open={(path, line) => s?.open(path, line)}
                   requests={requests[chatThread.id] ?? []}
                   respond={(id, answer) => respond(chatThread.id, id, answer)}
-                  send={(how) => send(chatThread, how)}
+                  send={(how) =>
+                    actionRuns.waiting(chatThread.id)
+                      ? patch(holdDraft, chatThread.id)
+                      : send(chatThread, how)
+                  }
                   sendQueued={(item) => sendQueued(chatThread, item)}
                   editorText={s?.file?.text}
                   branch={(listed && s?.repo.branch) || ""}
@@ -1585,7 +1606,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                     s && terminal.profiles.length
                       ? {
                           actions,
-                          run: terminal.run,
+                          run: actionRuns.run,
                           edit: () => settings.openPage("Projects", s.ws.project),
                         }
                       : undefined
@@ -1602,7 +1623,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   fork={(through) => fork(chatThread, through)}
                   openParent={() => select(chatThread.parent!)}
                   notice={
-                    removedWorktree && (
+                    removedWorktree ? (
                       <RestoreWorktree
                         worktree={removedWorktree}
                         restored={() => {
@@ -1610,6 +1631,12 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                           void refresh(removedWorktree.root);
                         }}
                       />
+                    ) : (
+                      actionRuns.waiting(chatThread.id) && (
+                        <div className="row wt-removed" role="status">
+                          This worktree is being set up. Messages wait in the queue until it is ready.
+                        </div>
+                      )
                     )
                   }
                 />
@@ -1763,7 +1790,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           <Worktrees
             key={s.thread.id}
             thread={s.thread.id}
-            open={(root, draft) => openWorktree(s.thread, root, draft)}
+            open={(root, draft, created) => openWorktree(s.thread, root, draft, created)}
             preferences={preferences}
             startCreating={worktreesOpen === "new"}
             removal={{ project: s.ws.project, flush: save, removed: worktreeRemoved }}

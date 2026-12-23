@@ -29,7 +29,7 @@ export function Worktrees({
 }: {
   thread: string;
   /** Starts a thread that works in the worktree at `root`. */
-  open: (root: string, draft?: string) => void;
+  open: (root: string, draft: string | undefined, created: boolean) => void;
   preferences: Pick<Preferences, "branchPrefix" | "worktreeFromRemote">;
   startCreating: boolean;
   removal: RemovalHost;
@@ -92,7 +92,7 @@ export function Worktrees({
     setError("");
     try {
       const { root, draft } = await ws.call("openWorktree", request);
-      open(root, draft);
+      open(root, draft, request.kind === "create");
       close();
     } catch (e) {
       setError((e as Error).message);

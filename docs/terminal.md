@@ -2,6 +2,10 @@
 
 Use **Terminal** from the command palette, the rail above Settings, or Ctrl+J. A tab starts in the folder of the selected thread, and each thread has its own tabs. Without a selected thread there is no terminal. On Windows the default is Windows PowerShell without a startup profile. The chevron also offers Command Prompt with AutoRun disabled. A project action runs in Command Prompt on Windows, where `a && b` works as in other shells, or in PowerShell when the thread works in a network folder. The shell runs as the current OS user and can access files outside the project. Use trusted projects and keep the local workbench URL private.
 
+An action can also run by itself: when a worktree is created, when the last open thread in a worktree settles, or both. **Hold messages until it succeeds** keeps what you send in the queue until the setup ends with exit code 0. If it fails, the message stays there, and **Relaunch** in the terminal or **Resume** in the queue continues. These commands run in a terminal of the thread that ends with them, so their output and exit code stay visible. The tab of a settle action closes when it succeeds. Settle actions never run in the project folder. **Stop it when its thread settles** ends a server with its thread. An action with a preview address has **Open preview** in the actions menu, and can open the page once its server answers. The address is HTTPS or on this computer.
+
+Every terminal has `WCODE_PROJECT_ROOT`, the project folder, and `WCODE_WORKTREE_PATH`, the worktree, which is empty in the project folder.
+
 | Action | Windows |
 | --- | --- |
 | Show or hide | Ctrl+J or Ctrl+backtick |

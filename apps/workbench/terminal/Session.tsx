@@ -18,7 +18,12 @@ export type Tab = {
   /** The workspace root of the thread that opened the shell. */
   cwd: string;
   /** The project action the shell runs when it starts, which also names the tab. */
-  action?: Pick<ProjectAction, "name" | "command">;
+  action?: Pick<ProjectAction, "id" | "name" | "command">;
+  /**
+   * Present when the action started by itself. The terminal then ends with the command, and
+   * this gets its exit code each time, or nothing when it was cut off.
+   */
+  finished?: (code?: number) => void;
   terminal: RefObject<Terminal | null>;
 };
 
@@ -65,11 +70,14 @@ export function Session({
     refit.current = resize;
     const observer = new ResizeObserver(resize);
     observer.observe(element);
-    const connection = connectTerminal(tab.profile, tab.cwd, () => ({
-      cols: term.cols,
-      rows: term.rows,
-    }));
-    if (tab.action) connection.input(tab.action.command + "\r");
+    const connection = connectTerminal(
+      tab.profile,
+      tab.cwd,
+      () => ({ cols: term.cols, rows: term.rows }),
+      tab.finished && tab.action?.command,
+    );
+    let ended = false;
+    if (tab.action && !tab.finished) connection.input(tab.action.command + "\r");
     const { socket } = connection;
     term.onResize(connection.resize);
     term.onData((data) => {
@@ -84,6 +92,8 @@ export function Session({
           ? "Process exited with code " + event.reason
           : event.reason || "Terminal disconnected",
       );
+      ended = true;
+      tab.finished?.(event.code === 1000 ? Number(event.reason) : undefined);
     };
     if (generation) term.focus();
     return () => {
@@ -92,6 +102,7 @@ export function Session({
       socket.close();
       tab.terminal.current = null;
       term.dispose();
+      if (!ended) tab.finished?.();
     };
   }, [tab.id, generation]);
   useLayoutEffect(() => {

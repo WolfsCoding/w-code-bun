@@ -462,3 +462,29 @@
 .workbench .pj-add .wc-command-help button:hover {
   color: var(--fg);
 }
+.pj-action .pj-options {
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.pj-action .pj-options legend {
+  padding: 0;
+}
+.pj-action .pj-option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  cursor: pointer;
+}
+.pj-action .pj-option[data-nested="true"] {
+  padding-left: 22px;
+}
+.pj-action .pj-option input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--button);
+}
+.pj-action .pj-picker-body {
+  overflow-y: auto;
+}
