@@ -8,6 +8,7 @@ import {
 } from "../themes";
 import type { Bindings } from "./keymap";
 import type { SnoozePreset } from "./snooze";
+import type { CustomShell } from "./shells";
 
 export type Preferences = {
   mode: Appearance | "system";
@@ -46,6 +47,9 @@ export type Preferences = {
   confirmArchive: boolean;
   confirmDelete: boolean;
   confirmTerminalClose: boolean;
+  /** The name of the shell new terminals start, or empty for the host's own choice. */
+  terminalShell: string;
+  terminalShells: CustomShell[];
   sendShortcut: "enter" | "mod-enter" | "mod-enter-multiline";
   /** What a message sent while a turn runs does unless the other is asked for. */
   followUpBehavior: "steer" | "queue";
@@ -131,6 +135,8 @@ export const defaults: Preferences = {
   confirmArchive: false,
   confirmDelete: true,
   confirmTerminalClose: true,
+  terminalShell: "",
+  terminalShells: [],
   sendShortcut: "enter",
   followUpBehavior: "steer",
   resizeImages: true,

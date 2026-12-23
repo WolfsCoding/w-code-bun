@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Preferences } from "../../../packages/preferences";
 import type { Command } from "../../../packages/preferences/keymap";
 import { commandOf } from "../../../packages/preferences/keys";
 import type { Info, ProjectAction } from "../../../packages/protocol";
 import { call } from "../api";
 import { empty, freeNumber, layoutOf, restoreDrawers, viewOf, type Drawer, type Tab } from "./layout";
+import { actionShell, defaultShell, shellNames } from "./profiles";
 
 const isPasteKey = (e: KeyboardEvent) =>
   (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "v";
@@ -13,8 +15,9 @@ export const label = (tab: Tab) =>
 
 // A drawer of shells per thread. New shells start in `cwd`, the selected thread's workspace
 // root. Without a selected thread there is no drawer, while other threads' shells keep running.
-export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?: string) {
-  const profiles = info.terminalProfiles ?? [];
+export function useTerminal(info: Info, preferences: Preferences, thread?: string, cwd?: string) {
+  const found = info.terminalProfiles ?? [];
+  const profiles = shellNames(found, preferences);
   const [drawers, set] = useState(() => {
     const threads = new Set(info.state.threads.map((item) => item.id));
     return info.terminals ? restoreDrawers(info.terminals, threads) : new Map<string, Drawer>();
@@ -45,7 +48,7 @@ export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?
   const [focus, requestFocus] = useState(0);
   const [closing, setClosing] = useState<Tab | null>(null);
   function confirmClose(tab: Tab) {
-    if (confirms) setClosing(tab);
+    if (preferences.confirmTerminalClose) setClosing(tab);
     else close(tab);
   }
   function cancelClose() {
@@ -81,7 +84,7 @@ export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?
   }
   function add(
     paneId?: string,
-    profile = profiles[0],
+    profile = defaultShell(found, preferences),
     split?: "right" | "below",
     action?: Tab["action"],
   ) {
@@ -174,6 +177,8 @@ export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?
   }
   return {
     profiles,
+    /** Whether the host runs its shells in ConPTY. */
+    windows: found.includes("Command Prompt"),
     thread,
     drawer,
     drawers,
@@ -184,9 +189,7 @@ export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?
     add,
     /** Runs a project action in a new shell of the selected thread. */
     run(action: ProjectAction) {
-      // Windows PowerShell rejects `a && b`. Command Prompt cannot start in a network folder.
-      const cmd = cwd?.startsWith("\\\\") ? undefined : profiles.find((p) => p === "Command Prompt");
-      add(undefined, cmd, undefined, action);
+      add(undefined, actionShell(found, cwd), undefined, action);
     },
     hide,
     keys,

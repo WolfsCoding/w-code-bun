@@ -1,30 +1,20 @@
 import { realpathSync } from "node:fs";
-import { isAbsolute, join } from "node:path";
 import { SerializeAddon } from "@xterm/addon-serialize";
 import { Terminal } from "@xterm/headless";
 import type { ServerWebSocket, WebSocketHandler } from "bun";
 import {
   terminalTaken,
   type TerminalLayout,
-  type TerminalProfile,
   type TerminalRequest,
   type TerminalScreen,
   type TerminalState,
 } from "../protocol/terminal";
+import { splitArgs, type CustomShell } from "../preferences/shells";
+import { foundShells, type Shell } from "./shells";
 
 const windows = process.platform === "win32";
-export const profiles: TerminalProfile[] = windows ? ["PowerShell", "Command Prompt"] : ["Shell"];
-
-function command(profile: TerminalProfile) {
-  if (!profiles.includes(profile)) throw Error("Unknown shell");
-  const shell = process.env.SHELL;
-  if (!windows) return [shell && isAbsolute(shell) ? shell : "/bin/sh", "-i"];
-  // Never search the project directory for a shell or load a project-supplied profile.
-  const system = join(process.env.SystemRoot || "C:\\Windows", "System32");
-  return profile === "PowerShell"
-    ? [join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoLogo", "-NoProfile"]
-    : [join(system, "cmd.exe"), "/d"];
-}
+/** A failure the page may show, unlike a request that breaks the rules. */
+class ShellError extends Error {}
 
 const maxSockets = 64;
 const maxShells = 32;
@@ -35,7 +25,7 @@ const scrollback = 5000;
 type Session = {
   id: string;
   thread: string;
-  profile: TerminalProfile;
+  profile: string;
   cwd: string;
   process: Bun.Subprocess;
   /** Follows what the shell prints, so a page that attaches gets the screen instead of a log. */
@@ -62,9 +52,23 @@ const validId = (id: unknown): id is string => typeof id === "string" && /^[\w-]
 
 /**
  * Shells belong to the host. A socket shows one and sends it input, and a page that reloads
- * attaches to it again. They end when a page asks, their project closes or the host does.
+ * attaches to it again. They end when a page asks, their project closes or the host does. A page
+ * only names a shell. What it runs comes from this computer or from `custom`, the user's settings.
  */
-export function terminalServer(open: (root: string) => boolean, token: string) {
+export function terminalServer(
+  open: (root: string) => boolean,
+  token: string,
+  custom: () => CustomShell[],
+) {
+  let found: Shell[] | undefined;
+  const shells = () => (found ??= foundShells());
+  function command(profile: string) {
+    const known = shells().find((shell) => shell.name === profile);
+    if (known) return known.argv;
+    const own = custom().find((shell) => shell.name === profile);
+    if (!own) throw new ShellError("This shell is no longer in Settings");
+    return [own.path, ...(splitArgs(own.args) ?? [])];
+  }
   const clients = new Set<Socket>();
   const sessions = new Map<string, Session>();
   const layouts = new Map<string, TerminalLayout>();
@@ -107,25 +111,33 @@ export function terminalServer(open: (root: string) => boolean, token: string) {
     });
     const serializer = new SerializeAddon();
     screen.loadAddon(serializer);
-    const child = Bun.spawn(argv, {
-      cwd,
-      env: { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor" },
-      terminal: {
-        cols,
-        rows,
-        data(_, data) {
-          if (sessions.get(id) !== session) return;
-          try {
-            screen.write(data);
-          } catch {
-            // xterm refuses output it cannot keep up with. Only a later screen misses it.
-          }
-          const viewer = session.viewer;
-          if (viewer?.data.waiting) viewer.data.waiting.push(data);
-          else if (viewer?.readyState === 1) viewer.sendBinary(data);
+    const spawn = () =>
+      Bun.spawn(argv, {
+        cwd,
+        env: { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor" },
+        terminal: {
+          cols,
+          rows,
+          data(_, data) {
+            if (sessions.get(id) !== session) return;
+            try {
+              screen.write(data);
+            } catch {
+              // xterm refuses output it cannot keep up with. Only a later screen misses it.
+            }
+            const viewer = session.viewer;
+            if (viewer?.data.waiting) viewer.data.waiting.push(data);
+            else if (viewer?.readyState === 1) viewer.sendBinary(data);
+          },
         },
-      },
-    });
+      });
+    let child: ReturnType<typeof spawn>;
+    try {
+      child = spawn();
+    } catch {
+      screen.dispose();
+      throw new ShellError("This shell could not start. Check its path in Settings");
+    }
     const session: Session = { id, thread, profile, cwd, process: child, screen, serializer };
     if (previous) end(previous);
     sessions.set(id, session);
@@ -210,15 +222,17 @@ export function terminalServer(open: (root: string) => boolean, token: string) {
           restore(ws, running);
         }
         clearTimeout(ws.data.timer);
-      } catch {
+      } catch (error) {
         detach(ws);
-        ws.close(1008, "Terminal request failed");
+        ws.close(1008, error instanceof ShellError ? error.message : "Terminal request failed");
       }
     },
     close: detach,
   };
   return {
     websocket,
+    /** The names of the shells of this computer, the default first. */
+    profiles: () => shells().map((shell) => shell.name),
     state(): TerminalState {
       return {
         sessions: [...sessions.values()].map(({ id, thread, profile, cwd }) => ({

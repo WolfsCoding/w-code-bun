@@ -1,4 +1,3 @@
-export type TerminalProfile = "PowerShell" | "Command Prompt" | "Shell";
 export type TerminalSize = { cols: number; rows: number };
 /**
  * The first frame signs in and names a terminal. `open` starts its shell, also in place of one
@@ -10,7 +9,7 @@ export type TerminalRequest =
       token: string;
       id: string;
       thread: string;
-      profile: TerminalProfile;
+      profile: string;
       cwd: string;
     } & TerminalSize)
   | { type: "attach"; token: string; id: string }
@@ -28,7 +27,7 @@ export const terminalTaken = 4000;
 export type TerminalTab = {
   id: string;
   number: number;
-  profile: TerminalProfile;
+  profile: string;
   /** The workspace root of the thread that opened the shell. */
   cwd: string;
   /** The project action the shell runs when it starts, which also names the tab. */

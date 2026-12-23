@@ -285,7 +285,8 @@ export type AddedProject = {
 export type Info = {
   activeTurns?: ActiveTurn[];
   worktrees?: boolean;
-  terminalProfiles?: import("./terminal").TerminalProfile[];
+  /** The names of the shells the host found, its default first. Settings can add more. */
+  terminalProfiles?: string[];
   /** The shells that run already, for a page that loads again. */
   terminals?: import("./terminal").TerminalState;
   preferences?: PreferenceSnapshot;

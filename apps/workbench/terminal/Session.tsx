@@ -19,6 +19,7 @@ export function Session({
   tab,
   thread,
   look,
+  windows,
   selected,
   shown,
   activate,
@@ -27,6 +28,8 @@ export function Session({
   tab: Tab;
   thread: string;
   look: Look;
+  /** Whether the host runs the shell in ConPTY. */
+  windows: boolean;
   /** The tab its pane shows. It is `shown` when the panel shows that pane too. */
   selected: boolean;
   shown: boolean;
@@ -58,7 +61,7 @@ export function Session({
       theme: terminalTheme(look),
       cursorBlink: true,
       allowProposedApi: false,
-      windowsPty: tab.profile === "Shell" ? undefined : { backend: "conpty" },
+      windowsPty: windows ? { backend: "conpty" } : undefined,
     });
     tab.terminal.current = term;
     const fit = new FitAddon();
@@ -66,9 +69,7 @@ export function Session({
     term.open(element);
     addLinks(term, tab.cwd, (...place) => openFile.current(...place));
     // Let the browser dispatch paste to xterm, instead of sending ^V to ConPTY.
-    term.attachCustomKeyEventHandler(
-      (e) => !(tab.profile !== "Shell" && e.ctrlKey && commandOf(e) === "pasteTerminal"),
-    );
+    term.attachCustomKeyEventHandler((e) => !(windows && e.ctrlKey && commandOf(e) === "pasteTerminal"));
     const resize = () => {
       if (element.clientWidth && element.clientHeight) fit.fit();
     };

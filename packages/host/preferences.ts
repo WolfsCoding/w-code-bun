@@ -13,6 +13,7 @@ import {
   type StoredPreferences,
 } from "../preferences";
 import { validBindings } from "../preferences/keymap";
+import { validShellName, validShells } from "../preferences/shells";
 import { validSnoozePresets } from "../preferences/snooze";
 import { isCustomTheme, isThemeId, maxCustomThemes } from "../themes";
 
@@ -98,6 +99,10 @@ function valid(key: keyof Preferences, value: unknown) {
     case "commitInstructions":
     case "titleInstructions":
       return typeof value === "string" && value.length <= 4000 && !/[^\P{Cc}\n\t]/u.test(value);
+    case "terminalShell":
+      return value === "" || validShellName(value);
+    case "terminalShells":
+      return validShells(value);
     case "snoozePresets":
       return validSnoozePresets(value);
     case "bindings":

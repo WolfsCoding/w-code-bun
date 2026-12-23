@@ -290,6 +290,7 @@ export function TerminalPanel({
                     tab={tab}
                     thread={id}
                     look={look}
+                    windows={terminal.windows}
                     selected={pane.selected === tab.id}
                     shown={thread === id && drawer.open && pane.selected === tab.id}
                     activate={() => terminal.select(tab, false)}

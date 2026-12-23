@@ -88,6 +88,8 @@ export type Field = Base &
     | { kind: "font"; id: FontKey; size: NumericKey; placeholder: string }
     | { kind: "entries"; id: "hiddenNavigationEntries" }
     | { kind: "snooze"; id: "snoozePresets" }
+    | { kind: "shell"; id: "terminalShell" }
+    | { kind: "shells"; id: "terminalShells" }
     | { kind: "model"; id: "defaultProvider" }
     | { kind: "textModel"; id: "textProvider" }
     | { kind: "prose"; id: ProseKey; placeholder: string }
@@ -171,6 +173,27 @@ export const pages: Partial<Record<Page, Section[]>> = {
           description:
             "Choose whether the sidebar opens at startup. Automatic follows the window width.",
           options: { auto: "Automatic", open: "Open", closed: "Closed" },
+        },
+      ],
+    },
+    {
+      title: "Terminal",
+      fields: [
+        {
+          kind: "shell",
+          id: "terminalShell",
+          title: "Default shell",
+          description:
+            "The shell of new terminals. Agent commands and project actions keep using their own.",
+          terms: "powershell pwsh bash git wsl command prompt cmd profile",
+        },
+        {
+          kind: "shells",
+          id: "terminalShells",
+          title: "Your shells",
+          description:
+            "Add any shell on this computer, with arguments. It joins the shells W Code found in the menu next to New Terminal.",
+          terms: "custom executable arguments fish zsh nushell pwsh bash",
         },
       ],
     },

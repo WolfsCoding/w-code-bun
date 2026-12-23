@@ -7,7 +7,7 @@ import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "nod
 import { Workspace } from "../workspace";
 import { fetchRemote, resolveWorktree, worktrees } from "../workspace/worktrees";
 import { issueMethods } from "../issues";
-import { terminalServer, profiles } from "./terminal";
+import { terminalServer } from "./terminal";
 import { keepAwake } from "./awake";
 import { preferenceStore } from "./preferences";
 import { resolvePreferences } from "../preferences";
@@ -372,7 +372,11 @@ export function startHost(options: HostOptions) {
   const accountOrigin = options.connect?.account?.origin;
   const token = crypto.randomUUID();
   const catalog = new Map<string, ReturnType<typeof discoverModels>>();
-  const terminals = terminalServer((root) => checkouts.has(root), token);
+  const terminals = terminalServer(
+    (root) => checkouts.has(root),
+    token,
+    () => resolvePreferences(preferences.read(), "device").terminalShells,
+  );
   const preferenceSnapshot = () => ({
     device: preferences.read().device,
     projects: Object.fromEntries(
@@ -808,7 +812,7 @@ export function startHost(options: HostOptions) {
         newProjectsFolder,
         scratch,
         worktrees: worktreeSupport,
-        terminalProfiles: options.terminal ? profiles : [],
+        terminalProfiles: options.terminal ? terminals.profiles() : [],
         terminals: options.terminal ? terminals.state() : undefined,
         windows: !!options.windows,
         frontend: options.customFrontend && {

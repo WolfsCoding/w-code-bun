@@ -186,12 +186,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const change = (patch: Partial<State>) => set((s) => ({ ...s, ...patch }));
   const settings = useSettings(info, state, change, report, workspace?.project);
   const { preferences } = settings;
-  const terminal = useTerminal(
-    info,
-    preferences.confirmTerminalClose,
-    workspace && selected.id,
-    workspace?.root,
-  );
+  const terminal = useTerminal(info, preferences, workspace && selected.id, workspace?.root);
   const activeThread = useRef({ id: at, preferences });
   activeThread.current = { id: at, preferences };
   const toggleHiddenFiles = () =>

@@ -286,6 +286,45 @@ test.if(windows)(
   },
   20000,
 );
+test.if(windows)(
+  "a shell from Settings starts with its arguments and only by its name",
+  async () => {
+    const powershell = resolve(
+      process.env.SystemRoot!,
+      "System32/WindowsPowerShell/v1.0/powershell.exe",
+    );
+    const terminalShells = [
+      {
+        name: "Mine",
+        path: powershell,
+        args: `-NoProfile -NoExit -Command "'sett' + 'ings=' + $PID + ';'"`,
+      },
+      { name: "Gone", path: resolve(project.profile, "gone.exe"), args: "" },
+    ];
+    expect((await api("preferences", ["device", { terminalShells }])).ok).toBeTrue();
+    const mine = connect();
+    expect(await mine.opened).toBeTrue();
+    mine.open({ profile: "Mine" });
+    const pattern = /settings=(\d+);/;
+    await until(() => pattern.test(mine.output()) && mine.output().includes("orbit>"));
+    for (const [profile, reason] of [
+      ["Gone", "This shell could not start. Check its path in Settings"],
+      ["Removed", "This shell is no longer in Settings"],
+      [powershell, "This shell is no longer in Settings"],
+    ]) {
+      const client = connect();
+      expect(await client.opened).toBeTrue();
+      const closed = new Promise<string>((resolve) =>
+        client.ws.addEventListener("close", (e) => resolve(e.reason)),
+      );
+      client.open({ profile });
+      expect(await closed).toBe(reason);
+    }
+    host.close();
+    await until(() => !running(Number(pattern.exec(mine.output())![1])));
+  },
+  20000,
+);
 test("keeps how a thread's terminals are arranged for the next page", async () => {
   const layout = { panes: [], active: "", open: true, stacked: false };
   expect(await (await api("arrangeTerminals", ["thread", layout])).json()).toBeTrue();
