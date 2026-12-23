@@ -42,7 +42,7 @@ import { clock } from "../time";
 import type { ProjectActions } from "../workspace";
 import { firstMessage } from "../chat/titles";
 import type { Titles } from "../chat/useTitles";
-import { isBlank } from "../state";
+import { isListed } from "../state";
 import { Menu, type MenuItem, type MenuState } from "./Menu";
 import {
   finishRun,
@@ -99,7 +99,7 @@ export function Sidebar({
   report,
 }: Props) {
   const { current, threadbar: local = {} } = state;
-  const threads = inScope(state.threads, projects.scope).filter((thread) => !isBlank(thread));
+  const threads = inScope(state.threads, projects.scope).filter(isListed);
   const listed = projects.scope?.length
     ? projects.list.filter((project) => projects.scope!.includes(project.id))
     : projects.list;

@@ -55,6 +55,7 @@ import {
   initial,
   createThread,
   isBlank,
+  isListed,
   isPage,
   nameOf,
   positionLabel,
@@ -72,6 +73,8 @@ import { useTaskEvents } from "./tasks/useTaskEvents";
 import { Sidebar } from "./threadbar/Sidebar";
 import { placement } from "./threadbar/model";
 import { ImportDialog } from "./threads/ImportDialog";
+import { SideChatHead, SideChatPane, SideChatsButton } from "./threads/SideChat";
+import { useSideChats } from "./threads/useSideChats";
 import { GlobalPanel, Panels } from "./panels";
 import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
 import { ChangesDiff, type DiffMetadata, type Review } from "./changes-diff";
@@ -194,8 +197,6 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     workspace && selected.id,
     workspace?.root,
   );
-  const activeThread = useRef({ id: at, preferences });
-  activeThread.current = { id: at, preferences };
   const toggleHiddenFiles = () =>
     settings.write("device", { showHiddenFiles: !preferences.showHiddenFiles });
   const rootOf = (thread: Home) =>
@@ -208,6 +209,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       ),
     }));
   }
+  const sides = useSideChats(state, set, patch);
+  const side = sides.shown(at);
+  const activeThread = useRef({ id: at, side: side?.id, preferences });
+  activeThread.current = { id: at, side: side?.id, preferences };
   function view(name: Panel, replace = false, id = at) {
     if (name === "Settings") {
       show(null);
@@ -231,6 +236,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   function select(id: string) {
     const target = state.threads.find((item) => item.id === id);
     if (!target) return;
+    if (target.side && target.parent) {
+      sides.show(target.parent, target);
+      if (target.parent !== at) select(target.parent);
+      return;
+    }
     if (
       target.unread ||
       target.archivedAt ||
@@ -309,7 +319,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     if (!target) return addProject();
     const next = freshThread(target);
     const blank = state.threads.find(
-      (x) => isBlank(x) && x.project === next.project && x.worktree === next.worktree,
+      (x) => !x.side && isBlank(x) && x.project === next.project && x.worktree === next.worktree,
     );
     if (blank) next.id = blank.id;
     start(Object.assign(next, extra));
@@ -319,7 +329,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     change({ projectScope: [project] });
     if (project === workspace?.project) return;
     const latest = state.threads
-      .filter((x) => x.project === project && !x.settled && !x.archivedAt && !isBlank(x))
+      .filter((x) => x.project === project && !x.settled && !x.archivedAt && isListed(x))
       .sort((a, b) => b.updated - a.updated)[0];
     const next = latest ?? newThread({ project });
     if (!next) return;
@@ -339,9 +349,29 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       change({ projectScope: [project] });
     return next;
   }
+  function askAside(parent: Thread, question?: string) {
+    const next = sides.start(parent);
+    if (question) send({ ...next, draft: question });
+  }
+  function removeSide(target: Thread) {
+    show({
+      title: "Delete side chat?",
+      description: `“${target.title}” is deleted. The thread and its files stay as they are.`,
+      confirmLabel: "Delete",
+      destructive: true,
+      onConfirm: () => removeThread(target.id),
+    });
+  }
   function fork(source: Thread, through?: number) {
     const next = createThread(source.provider, source, source);
     if (through !== undefined) next.messages = next.messages.slice(0, through + 1);
+    if (source.side) {
+      // It becomes a thread of its own, with the part of the parent the side chat knew.
+      const parent = state.threads.find((x) => x.id === source.parent);
+      const known = parent?.messages.filter((m) => (m.createdAt ?? 0) < (source.createdAt ?? 0));
+      next.messages = [...(known ?? []), ...next.messages];
+      next.parent = parent?.id;
+    }
     next.editorGroups = source.editorGroups;
     next.activeGroup = source.activeGroup;
     start(next);
@@ -352,7 +382,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     if (!project) return;
     const home = { project: project.id, worktree: root === project.root ? undefined : root };
     const existing = state.threads
-      .filter((x) => x.project === project.id && rootOf(x) === root && !x.archivedAt)
+      .filter((x) => x.project === project.id && rootOf(x) === root && !x.archivedAt && !x.side)
       .sort((a, b) => b.updated - a.updated)[0];
     if (existing && draft === undefined) select(existing.id);
     else newThread(home, draft === undefined ? undefined : { draft, access: "approval-required" });
@@ -371,7 +401,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     const { project, threads } = added;
     const source = draft && latestState.current.threads.find((x) => x.id === draft);
     const latest =
-      !source && threads.filter((x) => !x.archivedAt).sort((a, b) => b.updated - a.updated)[0];
+      !source &&
+      threads.filter((x) => !x.archivedAt && !x.side).sort((a, b) => b.updated - a.updated)[0];
     if (latest) {
       change({ current: latest.id });
       return;
@@ -465,7 +496,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         ({ id }) =>
           id !== scratch ||
           state.projectScope?.includes(id) ||
-          state.threads.some((thread) => thread.project === id && !isBlank(thread)),
+          state.threads.some((thread) => thread.project === id && isListed(thread)),
       ),
     ),
     archived: everyProject.filter((project) => project.archived),
@@ -649,7 +680,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     (id, message) => {
       const current = activeThread.current;
       if (document.hasFocus()) {
-        if (current.preferences.notifications && current.id !== id) notify(message);
+        if (current.preferences.notifications && current.id !== id && current.side !== id)
+          notify(message);
       } else {
         try {
           threadAlert(current.preferences, message, id, () => select(id));
@@ -686,6 +718,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     if (info.desktop) call("windowTitle", windowTitle).catch(report);
   }, [windowTitle]);
   async function removeThread(id: string) {
+    for (const x of latestState.current.threads) if (x.side && x.parent === id) await removeThread(x.id);
     const thread = state.threads.find((x) => x.id === id);
     const root = thread && rootOf(thread);
     if (root) await call("forgetThread", root, id);
@@ -1115,7 +1148,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                           x.project === t.project &&
                           !x.settled &&
                           !x.archivedAt &&
-                          !isBlank(x),
+                          isListed(x),
                       );
                       other ? select(other.id) : change({ current: null });
                     }
@@ -1166,7 +1199,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     show({
       title: "Switch thread",
       items: state.threads
-        .filter((thread) => !thread.settled && !isBlank(thread))
+        .filter((thread) => !thread.settled && isListed(thread))
         .map((thread) => [
           thread.title,
           () => select(thread.id),
@@ -1301,7 +1334,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         if (state.installed.includes(ext.id))
           items.push([ext.command, () => s.activate(ext), "Extension", <Blocks />]);
     for (const thread of state.threads)
-      if (!thread.settled && !isBlank(thread))
+      if (!thread.settled && isListed(thread))
         items.push([thread.title, () => select(thread.id), "Thread", <MessageSquare />]);
     if (s?.file && !s.review)
       items.push([
@@ -1596,6 +1629,18 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   cancel={() => call("cancel", chatThread.id).catch(report)}
                   fork={(through) => fork(chatThread, through)}
                   openParent={() => select(chatThread.parent!)}
+                  askAside={s && ((question) => askAside(chatThread, question))}
+                  tools={
+                    listed &&
+                    chatThread.messages.length > 0 && (
+                      <SideChatsButton
+                        chats={sides.list(at)}
+                        shown={side?.id}
+                        status={status}
+                        open={(id) => (id ? select(id) : askAside(chatThread))}
+                      />
+                    )
+                  }
                 />
               </WorkspaceContext.Provider>
             )}
@@ -1650,6 +1695,42 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               </div>
             )}
           </aside>
+          {s && side && !page && (
+            <SideChatPane id={side.id}>
+              <Chat
+                key={side.id}
+                {...{ info, thread: side, status }}
+                patch={(change) => patch(change, side.id)}
+                head={
+                  <SideChatHead
+                    thread={side}
+                    busy={!!status[side.id]}
+                    bring={() => {
+                      sides.bring(side);
+                      notify("Added to the next message.");
+                    }}
+                    remove={() => removeSide(side)}
+                    close={() => sides.show(at)}
+                  />
+                }
+                projects={projectActions}
+                moveTo={() => {}}
+                titling={titles.writing[side.id]}
+                setFavoriteModels={(favoriteModels) => settings.write("device", { favoriteModels })}
+                open={s.open}
+                requests={requests[side.id] ?? []}
+                respond={(id, answer) => respond(side.id, id, answer)}
+                send={(how) => send(side, how)}
+                sendQueued={(item) => sendQueued(side, item)}
+                editorText={s.file?.text}
+                branch=""
+                onFilesRestored={s.checkpointChanged}
+                cancel={() => call("cancel", side.id).catch(report)}
+                fork={(through) => fork(side, through)}
+                openParent={() => sides.show(at)}
+              />
+            </SideChatPane>
+          )}
           <TerminalPanel terminal={terminal} look={settings.look} />
           <ActivityRail
             panel={right ? panel : null}

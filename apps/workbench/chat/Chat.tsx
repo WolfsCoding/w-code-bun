@@ -8,6 +8,7 @@ import {
   useCallback,
   type ComponentProps,
   type CSSProperties,
+  type ReactNode,
   type Ref,
 } from "react";
 import { flushSync } from "react-dom";
@@ -71,6 +72,7 @@ import { SecretDialog, type SecretDraft } from "./SecretDialog";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import { usePreferences } from "../settings/context";
 import type { SendMode } from "./useChatRuns";
+import { sideQuestion } from "../threads/sideChats";
 import "./chat.css";
 
 type ChatProps = {
@@ -90,6 +92,12 @@ type ChatProps = {
   /** Absent while the thread is not on the list. It joins the list with its first change. */
   menu?: (event?: React.MouseEvent<HTMLButtonElement>) => void;
   menuOpen?: boolean;
+  /** More buttons for the header. */
+  tools?: ReactNode;
+  /** Replaces the header. A side chat has its own. */
+  head?: ReactNode;
+  /** Opens a side chat, and asks the question there if there is one. */
+  askAside?: (question?: string) => void;
   /** Absent where there is no terminal to run them in. */
   projectActions?: ComponentProps<typeof ActionButtons>;
   openParent: () => void;
@@ -178,7 +186,7 @@ export function Chat(props: ChatProps) {
   }
   useImperativeHandle(props.ref, () => ({
     forks() {
-      const { thread, openParent } = latest.current;
+      const { thread, openParent, askAside } = latest.current;
       const actions = (["edit", "rewind", "fork"] as const).filter(
         (action) => action === "fork" || !thread.settled,
       );
@@ -186,6 +194,7 @@ export function Chat(props: ChatProps) {
         title: thread.title,
         items: [
           ...actions.map((action): Action => [forkActions[action], () => void pickMessage(action)]),
+          ...(askAside ? [["Ask in a Side Chat", () => askAside()] as Action] : []),
           ...(thread.parent ? [["Open Parent", openParent] as Action] : []),
         ],
       });
@@ -277,7 +286,8 @@ export function Chat(props: ChatProps) {
       : "Needs approval"
     : busy;
   const draft = t.messages.length === 0 && !t.settled;
-  const showContext = t.project !== props.projects.scratch && (draft || preferences.composerContext);
+  const showContext =
+    !t.side && t.project !== props.projects.scratch && (draft || preferences.composerContext);
   const queued = !!busy || !!t.queue?.length;
   const valid = !!t.draft.trim() && info.providers[t.provider] && !reading;
   const attachments = t.attachments ?? [];
@@ -305,6 +315,12 @@ export function Chat(props: ChatProps) {
     if (pending || !valid) return;
     close();
     warn("");
+    const question = props.askAside && sideQuestion(t.draft);
+    if (question !== undefined) {
+      patch({ draft: "" });
+      props.askAside!(question);
+      return;
+    }
     send(followUp(other) === "steer" ? "steer" : "send");
   }
   function startQueued(item?: string) {
@@ -391,6 +407,9 @@ export function Chat(props: ChatProps) {
         case "attach":
           pick("attach");
           break;
+        case "side":
+          props.askAside?.();
+          break;
       }
     } else if (item.path) {
       load(true);
@@ -409,7 +428,8 @@ export function Chat(props: ChatProps) {
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
-      if (pending) return;
+      // With a side chat open there are two composers. The keys are for the one in use.
+      if (pending || !!document.activeElement?.closest(".side-chat") !== !!t.side) return;
       if (e.key === "Escape" && (picker || token)) {
         e.preventDefault();
         close();
@@ -428,37 +448,40 @@ export function Chat(props: ChatProps) {
       className={"agent-chat" + (draft ? " draft" : "")}
       style={{ "--chat-size": preferences.chatFontSize + "px" } as CSSProperties}
     >
-      <div className="row chat-head">
-        <ProjectIcon project={{ id: ws.project, name: ws.name, icon: ws.icon }} />
-        <span className="clip project">{ws.name}</span>
-        <span className="slash">/</span>
-        <strong className={"clip fill" + (props.titling ? " titling" : "")} aria-busy={props.titling}>
-          {t.title}
-        </strong>
-        {pending && (
-          <button data-tip aria-label="Stop agent" onClick={cancel}>
-            <Square fill="currentColor" />
-          </button>
-        )}
-        {props.projectActions && <ActionButtons {...props.projectActions} />}
-        {menu && (
-          <>
-            <button
-              data-tip
-              aria-label="Thread actions"
-              onClick={menu}
-              aria-haspopup="menu"
-              aria-expanded={!!props.menuOpen}
-            >
-              <Ellipsis />
+      {props.head ?? (
+        <div className="row chat-head">
+          <ProjectIcon project={{ id: ws.project, name: ws.name, icon: ws.icon }} />
+          <span className="clip project">{ws.name}</span>
+          <span className="slash">/</span>
+          <strong className={"clip fill" + (props.titling ? " titling" : "")} aria-busy={props.titling}>
+            {t.title}
+          </strong>
+          {pending && (
+            <button data-tip aria-label="Stop agent" onClick={cancel}>
+              <Square fill="currentColor" />
             </button>
-            <button data-tip aria-label="Fork thread with context" onClick={() => props.fork()}>
-              <GitFork />
-            </button>
-          </>
-        )}
-      </div>
-      {t.parent && (
+          )}
+          {props.projectActions && <ActionButtons {...props.projectActions} />}
+          {menu && (
+            <>
+              <button
+                data-tip
+                aria-label="Thread actions"
+                onClick={menu}
+                aria-haspopup="menu"
+                aria-expanded={!!props.menuOpen}
+              >
+                <Ellipsis />
+              </button>
+              <button data-tip aria-label="Fork thread with context" onClick={() => props.fork()}>
+                <GitFork />
+              </button>
+            </>
+          )}
+          {props.tools}
+        </div>
+      )}
+      {t.parent && !t.side && (
         <button className="parent" onClick={props.openParent}>
           <GitFork />
           Go to parent thread
@@ -474,7 +497,14 @@ export function Chat(props: ChatProps) {
         <div className="chat-compose">
           {draft && (
             <div className="chat-intro">
-              <DraftHeading projects={props.projects} current={t.project} moveTo={props.moveTo} />
+              {t.side ? (
+                <p className="th-side-note">
+                  This chat knows the thread so far. The thread goes on and does not see what you ask
+                  here.
+                </p>
+              ) : (
+                <DraftHeading projects={props.projects} current={t.project} moveTo={props.moveTo} />
+              )}
             </div>
           )}
           {!info.providers[t.provider] && (
@@ -572,7 +602,7 @@ export function Chat(props: ChatProps) {
               ref={input}
               rows={2}
               placeholder="Ask anything. @ files, $ skills, / commands"
-              aria-label="Message agent"
+              aria-label={t.side ? "Message side chat" : "Message agent"}
               value={t.draft}
               aria-autocomplete="list"
               onPaste={(e) => {
@@ -635,7 +665,7 @@ export function Chat(props: ChatProps) {
               >
                 <Paperclip />
               </button>
-              {draft && (
+              {draft && !t.side && (
                 <span className="row chat-local">
                   <Monitor />
                   Local

@@ -14,7 +14,7 @@ export function settleInactive(
 ): State {
   let changed = false;
   const threads = state.threads.map((t) => {
-    if (t.autoSettled === t.updated) return t;
+    if (t.side || t.autoSettled === t.updated) return t;
     if (t.settled || t.snoozedUntil) {
       changed = true;
       return { ...t, autoSettled: t.updated };

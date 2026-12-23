@@ -229,7 +229,7 @@ function ThreadActions({ item, props }: { item: PullDetail; props: PullProps }) 
   const { thread, state, patch, select, draft } = props;
   const [search, filter] = useState("");
   const linked = state.threads.filter((t) => t.pullRequests?.some((link) => samePull(link, item)));
-  const choices = [thread, ...state.threads.filter((t) => t !== thread)].filter((t) =>
+  const choices = [thread, ...state.threads.filter((t) => t !== thread && !t.side)].filter((t) =>
     t.title.toLowerCase().includes(search.toLowerCase()),
   );
   function toggle(id: string) {

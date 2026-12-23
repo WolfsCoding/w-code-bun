@@ -81,3 +81,45 @@
 .workbench .th-import .wc-confirm-actions button:disabled {
   opacity: 0.5;
 }
+
+/* A side chat stands beside its thread. Without the room for both it covers it. */
+.pane.side-chat {
+  flex: none;
+  width: min(400px, 30vw);
+  margin-left: 4px;
+}
+.side-chat .agent-chat .chat-head > svg.lucide {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.th-side-button {
+  position: relative;
+}
+.th-side-button[data-waiting]::after {
+  position: absolute;
+  top: 5px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--blue);
+  content: "";
+}
+.th-side-note {
+  margin: 0;
+  color: var(--muted);
+  text-align: center;
+  text-wrap: balance;
+}
+@media (max-width: 1240px) {
+  .pane.side-chat {
+    position: absolute;
+    top: 0;
+    right: 44px;
+    bottom: 0;
+    z-index: 8;
+    width: min(400px, 100% - 88px);
+    box-shadow: 0 6px 15px var(--shadow);
+  }
+}

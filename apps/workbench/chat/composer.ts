@@ -53,6 +53,7 @@ const commands = [
   ["actions", "Browse thread actions"],
   ["permissions", "Choose permissions"],
   ["fork", "Fork thread with context"],
+  ["side", "Ask in a side chat, next to this thread"],
 ];
 export type Suggestion = { name: string; path?: string; hint?: string; directory?: boolean };
 

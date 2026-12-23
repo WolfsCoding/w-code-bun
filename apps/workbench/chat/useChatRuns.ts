@@ -11,6 +11,7 @@ import type {
 import { appendReplyText, appendSteer } from "../../../packages/protocol/transcript";
 import { call, run } from "../api";
 import { promptFor, titleSeed } from "../state";
+import { sidePrompt, sideRun } from "../threads/sideChats";
 import { attachedFolders, attachmentLabel, attachmentPrompt } from "./attachments";
 import { completedText } from "./work";
 import { enqueue, nextQueued, removeQueued } from "./queue";
@@ -68,7 +69,14 @@ export function useChatRuns(
     if (!workspace || active.current.has(id) || (thread.settled && !resume)) return;
     const turnId = resume?.id ?? crypto.randomUUID();
     const access = resume?.access ?? thread.access;
-    const sessionId = access === thread.access ? thread.sessionId : undefined;
+    const from = { ...thread, sessionId: access === thread.access ? thread.sessionId : undefined };
+    const { sessionId, forkSession, resumeSessionAt, messages } = thread.side
+      ? sideRun(
+          from,
+          state.threads.find((t) => t.id === thread.parent),
+        )
+      : from;
+    const prompt = composePrompt({ ...thread, sessionId, messages }, draft);
     const attached = [...new Set([...(thread.folders ?? []), ...attachedFolders(draft)])];
     const folders = attached.length ? attached : undefined;
     const now = resume?.started ?? Date.now();
@@ -112,8 +120,9 @@ export function useChatRuns(
           messages: [...t.messages, user, assistant],
           folders,
           sessionId,
+          forkSession: sessionId ? forkSession : undefined,
           // A rewind point belongs to the session it was recorded in.
-          resumeSessionAt: sessionId ? t.resumeSessionAt : undefined,
+          resumeSessionAt: sessionId ? resumeSessionAt : undefined,
         }),
         id,
       );
@@ -145,9 +154,9 @@ export function useChatRuns(
           effort,
           access,
           sessionId,
-          forkSession: sessionId ? thread.forkSession : undefined,
-          resumeSessionAt: sessionId ? thread.resumeSessionAt : undefined,
-          prompt: composePrompt({ ...thread, sessionId }, draft),
+          forkSession: sessionId ? forkSession : undefined,
+          resumeSessionAt: sessionId ? resumeSessionAt : undefined,
+          prompt: thread.side ? sidePrompt(prompt, { sessionId, forkSession }) : prompt,
           userText: draft.text,
           prepareWorkspace: !thread.messages.length && !sessionId,
           images: images(draft),

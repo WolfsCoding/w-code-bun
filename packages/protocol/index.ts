@@ -93,6 +93,8 @@ export type Thread = {
   /** Set by a rewind. The next Claude request resumes the session after this assistant message. */
   resumeSessionAt?: string;
   parent?: string;
+  /** A side chat of its parent. It shows beside the parent and on no list of threads. */
+  side?: true;
   settled: boolean;
   pinned: boolean;
   createdAt?: number;
