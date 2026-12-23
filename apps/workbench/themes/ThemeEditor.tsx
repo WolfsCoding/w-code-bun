@@ -136,7 +136,7 @@ export function ThemeEditor({
 
   return (
     <Modal
-      label={created ? "Create theme" : "Edit theme"}
+      label={created ? t("Create theme") : t("Edit theme")}
       className="theme-editor"
       dismissable={false}
       close={close}
@@ -156,22 +156,22 @@ export function ThemeEditor({
         }}
       >
         <header onPointerDown={drag}>
-          <h2>{created ? "Create theme" : "Edit theme"}</h2>
+          <h2>{created ? t("Create theme") : t("Edit theme")}</h2>
         </header>
         <div className="theme-fields scroll">
-          <label htmlFor={nameId}>Name</label>
+          <label htmlFor={nameId}>{t("Name")}</label>
           <input
             id={nameId}
             data-initial-focus
             required
             pattern=".*\S.*"
             maxLength={maxThemeName}
-            placeholder="My theme"
+            placeholder={t("My theme")}
             autoComplete="off"
             value={name}
             onChange={(e) => setDraft({ ...draft, name: e.target.value })}
           />
-          <div className="theme-halves" role="group" aria-label="Theme version">
+          <div className="theme-halves" role="group" aria-label={t("Theme version")}>
             {appearances.map((value) => (
               <button
                 key={value}
@@ -179,17 +179,23 @@ export function ThemeEditor({
                 aria-pressed={mode === value}
                 onClick={() => switchTo(value)}
               >
-                {(draft[value] ? "" : "Add ") + (value === "light" ? "Light" : "Dark")}
+                {value === "light"
+                  ? draft.light
+                    ? t("Light")
+                    : t("Add Light")
+                  : draft.dark
+                    ? t("Dark")
+                    : t("Add Dark")}
               </button>
             ))}
           </div>
           {groups.map(({ title, fields }) => (
-            <fieldset key={title} aria-label={title || "Colors"}>
-              {title && <h3>{title}</h3>}
+            <fieldset key={title} aria-label={title ? t(title) : t("Colors")}>
+              {title && <h3>{t(title)}</h3>}
               {fields.map(({ role, label }) => (
                 <ColorField
                   key={mode + role}
-                  label={label}
+                  label={t(label)}
                   value={palette.colors[role]}
                   swatches={swatches}
                   change={(value) => edit(role, value)}
@@ -199,9 +205,9 @@ export function ThemeEditor({
               ))}
             </fieldset>
           ))}
-          {!advanced && <p>Every other color follows from these two.</p>}
+          {!advanced && <p>{t("Every other color follows from these two.")}</p>}
           <label className="theme-advanced">
-            Set each color
+            {t("Set each color")}
             <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
           </label>
           <details className="theme-css" open={!!initial.css}>
@@ -227,15 +233,17 @@ export function ThemeEditor({
               className="pref-action"
               onClick={() => setDraft({ ...draft, mode: other, [mode]: undefined })}
             >
-              Remove {mode} version
+              {mode === "light" ? t("Remove light version") : t("Remove dark version")}
             </button>
           )}
         </div>
         <footer>
           <button type="button" className="pref-action" onClick={close}>
-            Cancel
+            {t("Cancel")}
           </button>
-          <button className="pref-action primary">{created ? "Create theme" : "Save theme"}</button>
+          <button className="pref-action primary">
+            {created ? t("Create theme") : t("Save theme")}
+          </button>
         </footer>
       </form>
     </Modal>

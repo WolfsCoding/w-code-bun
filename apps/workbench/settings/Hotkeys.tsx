@@ -1,6 +1,7 @@
 // Follows W Code's Hotkeys page, which adapts T3 Code's KeybindingsSettings.
 import { useState, type KeyboardEvent, type ReactNode } from "react";
 import { ChevronDown, Ellipsis, Keyboard, Plus, Search, TriangleAlert, Undo2, X } from "lucide-react";
+import { numbered, t } from "../i18n";
 import { resolvePreferences, sameValue } from "../../../packages/preferences";
 import {
   chord,
@@ -23,8 +24,8 @@ import "./hotkeys.css";
 
 /** One shortcut of a command, or a command that has none. */
 type Entry = { id: Command; index: number; rule?: Rule; changed: boolean };
-const filters = { all: "All commands", changed: "Changed", unassigned: "Unassigned" };
-const titles = commandIds.map((id) => commands[id].title);
+type Filter = "all" | "changed" | "unassigned";
+const titleOf = (id: Command) => numbered(commands[id].title);
 
 /** The shortcut a key press records. A digit is named by its key, as Shift types a symbol there. */
 function recorded(e: KeyboardEvent) {
@@ -78,12 +79,11 @@ function KeyRow({
   const [menu, openMenu] = useState<HTMLElement | null>(null);
   const dirty = key !== (rule?.key ?? "") || (!!rule && when.trim() !== start);
   const draft: Rule = { key, ...(when.trim() && { when: when.trim() }) };
-  const shared =
-    id && key && validWhen(when)
-      ? conflicts(bindings, id, draft).map((other) => commands[other].title)
-      : [];
+  const shared = id && key && validWhen(when) ? conflicts(bindings, id, draft).map(titleOf) : [];
   const warning = shared.length
-    ? "Also used by " + shared.join(", ") + ". The last one you changed runs when both apply."
+    ? t("Also used by {list}. The last one you changed runs when both apply.", {
+        list: shared.join(", "),
+      })
     : "";
   const input = dirty || recording || cancel;
   return (
@@ -92,14 +92,14 @@ function KeyRow({
         {heading}
         {(rule || dirty || cancel) && (
           <div className="key-when">
-            When
+            {t("When")}
             <button
               type="button"
-              aria-label={"Edit when clause for " + title}
+              aria-label={t("Edit when clause for {title}", { title })}
               aria-expanded={!!condition}
               onClick={(e) => openCondition(condition ? null : e.currentTarget)}
             >
-              <span className="clip">{when.trim() || "Always"}</span>
+              <span className="clip">{when.trim() || t("Always")}</span>
               <ChevronDown />
             </button>
             {condition && (
@@ -113,7 +113,9 @@ function KeyRow({
           </div>
         )}
         {warning && dirty && <p className="key-warning">{warning}</p>}
-        {dirty && key && isPlain(key) && <p>Typing in a text field does not run this shortcut.</p>}
+        {dirty && key && isPlain(key) && (
+          <p>{t("Typing in a text field does not run this shortcut.")}</p>
+        )}
       </div>
       <div className="pref-control key-control">
         {warning && !dirty && (
@@ -125,7 +127,7 @@ function KeyRow({
           <button
             type="button"
             className="key-more"
-            aria-label={"Actions for " + title}
+            aria-label={t("Actions for {title}", { title })}
             aria-haspopup="menu"
             aria-expanded={!!menu}
             onClick={(e) => openMenu(menu ? null : e.currentTarget)}
@@ -142,9 +144,13 @@ function KeyRow({
             autoFocus={recording === "first"}
             data-recording={recording ?? undefined}
             className="key-capture"
-            aria-label={"Shortcut for " + title}
+            aria-label={t("Shortcut for {title}", { title })}
             placeholder={
-              recording === "second" ? "Press second key" : recording ? "Press shortcut" : "Unassigned"
+              recording === "second"
+                ? t("Press second key")
+                : recording
+                  ? t("Press shortcut")
+                  : t("Unassigned")
             }
             value={recording ? "" : shortcutText(key)}
             onFocus={() => record((now) => now ?? "first")}
@@ -169,17 +175,20 @@ function KeyRow({
           <button
             type="button"
             className="key-pill"
-            aria-label={"Edit shortcut for " + title + ": " + (rule ? shortcutText(key) : "Unassigned")}
+            aria-label={t("Edit shortcut for {title}: {key}", {
+              title,
+              key: rule ? shortcutText(key) : t("Unassigned"),
+            })}
             onClick={() => record("first")}
           >
-            {rule ? <Keys value={key} /> : "Unassigned"}
+            {rule ? <Keys value={key} /> : t("Unassigned")}
           </button>
         )}
         {!input && another && (
           <button
             type="button"
-            data-tip="Add another shortcut"
-            aria-label={"Add another shortcut for " + title}
+            data-tip={t("Add another shortcut")}
+            aria-label={t("Add another shortcut for {title}", { title })}
             onClick={another}
           >
             <Plus />
@@ -188,13 +197,13 @@ function KeyRow({
         {input && key && !recording && !key.includes(" ") && (
           <button
             type="button"
-            data-tip="Press this shortcut, then a second key"
+            data-tip={t("Press this shortcut, then a second key")}
             onClick={(e) => {
               record("second");
               e.currentTarget.parentElement?.querySelector("input")?.focus();
             }}
           >
-            Add second key
+            {t("Add second key")}
           </button>
         )}
         {input && (dirty || cancel) && (
@@ -204,14 +213,14 @@ function KeyRow({
             disabled={!id || !key || !!recording || !validWhen(when)}
             onClick={() => save(draft)}
           >
-            Save
+            {t("Save")}
           </button>
         )}
         {(cancel || (dirty && !recording)) && (
           <button
             type="button"
             data-tip
-            aria-label="Cancel"
+            aria-label={t("Cancel")}
             onClick={() => {
               setKey(rule?.key ?? "");
               setWhen(undefined);
@@ -236,21 +245,21 @@ function NewKey({
   cancel: () => void;
 }) {
   const [name, setName] = useState("");
-  const id = commandIds.find((id) => commands[id].title === name);
+  const id = commandIds.find((id) => titleOf(id) === name);
   return (
     <div className="pref-group">
       <div className="pref-row key-row">
         <KeyRow
           id={id}
-          title="new shortcut"
+          title={t("new shortcut")}
           bindings={bindings}
           heading={
             <SuggestInput
-              label="Command"
-              placeholder="Choose a command"
+              label={t("Command")}
+              placeholder={t("Choose a command")}
               autoFocus
               value={name}
-              suggestions={titles}
+              suggestions={commandIds.map(titleOf)}
               onValue={setName}
             />
           }
@@ -267,7 +276,7 @@ export function Hotkeys({ controller, scope }: ControlProps) {
   const [query, search] = useState("");
   const [finding, find] = useState(false);
   const [exact, setExact] = useState("");
-  const [filter, setFilter] = useState<keyof typeof filters>("all");
+  const [filter, setFilter] = useState<Filter>("all");
   const [adding, add] = useState(false);
   const [extending, extend] = useState<Command>();
   const { bindings } = resolvePreferences(stored, scope);
@@ -298,7 +307,14 @@ export function Hotkeys({ controller, scope }: ControlProps) {
     if (filter === "changed" ? !changed : filter === "unassigned" && rule) return false;
     if (exact) return !!rule && normalKey(rule.key)?.split(" ")[0] === normalKey(exact);
     const { title, group } = commands[id];
-    const text = [title, group, rule && shortcutText(rule.key) + " " + rule.key, rule?.when]
+    const text = [
+      title,
+      group,
+      titleOf(id),
+      t(group),
+      rule && shortcutText(rule.key) + " " + rule.key,
+      rule?.when,
+    ]
       .join(" ")
       .toLowerCase();
     return words.every((word) => text.includes(word));
@@ -306,13 +322,13 @@ export function Hotkeys({ controller, scope }: ControlProps) {
   const groups = Map.groupBy(shown, ({ id }) => commands[id].group);
 
   function row({ id, index, rule, changed }: Entry) {
-    const { title } = commands[id];
+    const title = titleOf(id);
     const rules = rulesOf(bindings, id);
     const options: MenuItem[] = [];
-    if (rule) options.push(["Remove shortcut", () => save(id, rules.toSpliced(index, 1))]);
+    if (rule) options.push([t("Remove shortcut"), () => save(id, rules.toSpliced(index, 1))]);
     if (changed)
       options.push([
-        scope === "project" ? "Reset to all projects" : "Reset to default",
+        scope === "project" ? t("Reset to all projects") : t("Reset to default"),
         () => reset(id),
       ]);
     return (
@@ -328,7 +344,7 @@ export function Hotkeys({ controller, scope }: ControlProps) {
             <h3>
               {title}
               {changed && !rulesOf(inherited, id).some((other) => sameValue(other, rule)) && (
-                <small>Changed</small>
+                <small>{t("Changed")}</small>
               )}
             </h3>
           }
@@ -339,12 +355,12 @@ export function Hotkeys({ controller, scope }: ControlProps) {
     );
   }
   function extraRow(id: Command) {
-    const { title } = commands[id];
+    const title = titleOf(id);
     return (
       <div key={"another " + id} className="pref-row key-row">
         <KeyRow
           id={id}
-          title={"another " + title}
+          title={t("another {title}", { title })}
           bindings={bindings}
           heading={<h3>{title}</h3>}
           save={(rule) => {
@@ -362,8 +378,8 @@ export function Hotkeys({ controller, scope }: ControlProps) {
         <div className="pref-search pref-filter">
           <Search />
           <input
-            placeholder={finding ? "Press shortcut" : "Search commands or shortcuts"}
-            aria-label="Search hotkeys"
+            placeholder={finding ? t("Press shortcut") : t("Search commands or shortcuts")}
+            aria-label={t("Search hotkeys")}
             readOnly={finding}
             data-recording={finding || undefined}
             value={exact ? shortcutText(exact) : query}
@@ -393,7 +409,7 @@ export function Hotkeys({ controller, scope }: ControlProps) {
           <button
             type="button"
             data-tip
-            aria-label="Search by pressing a shortcut"
+            aria-label={t("Search by pressing a shortcut")}
             aria-pressed={finding}
             onMouseDown={(e) => e.preventDefault()}
             onClick={(e) => {
@@ -408,18 +424,22 @@ export function Hotkeys({ controller, scope }: ControlProps) {
         </div>
         <span className="pref-choice">
           <Select
-            label="Filter shortcuts"
+            label={t("Filter shortcuts")}
             value={filter}
-            options={Object.entries(filters) as [keyof typeof filters, string][]}
+            options={[
+              ["all", t("All commands")],
+              ["changed", t("Changed")],
+              ["unassigned", t("Unassigned")],
+            ]}
             onChange={setFilter}
           />
         </span>
         <button type="button" className="pref-action" disabled={adding} onClick={() => add(true)}>
-          <Plus /> Add shortcut
+          <Plus /> {t("Add shortcut")}
         </button>
         {Object.keys(saved).length > 0 && (
           <button type="button" className="pref-action" onClick={() => write(scope, { bindings: null })}>
-            <Undo2 /> Reset all
+            <Undo2 /> {t("Reset all")}
           </button>
         )}
       </div>
@@ -434,7 +454,7 @@ export function Hotkeys({ controller, scope }: ControlProps) {
         />
       )}
       {[...groups].map(([title, list]) => (
-        <Group key={title} title={title}>
+        <Group key={title} title={t(title)}>
           {list.flatMap((entry, i) =>
             entry.id === extending && list[i + 1]?.id !== extending
               ? [row(entry), extraRow(extending)]
@@ -442,7 +462,7 @@ export function Hotkeys({ controller, scope }: ControlProps) {
           )}
         </Group>
       ))}
-      {!shown.length && <p>No hotkeys match your search.</p>}
+      {!shown.length && <p>{t("No hotkeys match your search.")}</p>}
     </>
   );
 }

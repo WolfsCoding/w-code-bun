@@ -24,6 +24,11 @@ export function t(text: string, values: Values = {}) {
   const found = active.messages[text];
   return fill(typeof found === "string" ? found : text, values);
 }
+/** `t` for a title that can end in a number: "Go to thread 3" is the text "Go to thread {n}". */
+export function numbered(title: string) {
+  const n = / (\d+)$/.exec(title)?.[1];
+  return n ? t(title.slice(0, -n.length) + "{n}", { n }) : t(title);
+}
 /** A text that depends on `{count}`. The plural English form is its key. */
 export function counted(count: number, one: string, other: string, values: Values = {}) {
   const found = active.messages[other];
@@ -38,6 +43,8 @@ export function rich(text: string, values: Record<string, ReactNode>): ReactNode
     .map((part, i) => createElement(Fragment, { key: i }, i % 2 ? values[part] : part));
 }
 
+/** The language of the texts, for names of days and months inside them. */
+export const textLocale = (): string => active.language;
 /** The locale dates and numbers use: the system's own, unless the user picked a language. */
 export const formatLocale = () => (active.chosen ? active.language : undefined);
 

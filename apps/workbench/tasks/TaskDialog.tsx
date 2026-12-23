@@ -1,6 +1,7 @@
 // Follows the task dialog of T3 Code's ScheduledTasksSettings.
 import { useState, type FormEvent } from "react";
 import { TriangleAlert } from "lucide-react";
+import { t } from "../i18n";
 import type { Info, Provider } from "../../../packages/protocol";
 import { maxTaskName, maxTaskPrompt, type TaskSettings } from "../../../packages/tasks";
 import { nextRun, type TimeOfDay } from "../../../packages/tasks/schedule";
@@ -25,12 +26,6 @@ import {
 
 const numbered = (count: number, first: number, label: (value: number) => string = String) =>
   Array.from({ length: count }, (_, i) => [String(first + i), label(first + i)] as const);
-const kinds = [
-  ["daily", "Every day"],
-  ["weekly", "On chosen days"],
-  ["interval", "At an interval"],
-  ["once", "Once"],
-] as const;
 const providerNames = { codex: "Codex", claude: "Claude Code" };
 
 type TimeProps = { value: TimeOfDay; format: TimeFormat; change: (time: TimeOfDay) => void };
@@ -39,15 +34,15 @@ function TimeField({ value, format, change }: TimeProps) {
     clock(Date.UTC(2000, 0, 1, at), format, { hour: "numeric", timeZone: "UTC" });
   return (
     <>
-      <span>at</span>
+      <span>{t("at")}</span>
       <Select
-        label="Hour"
+        label={t("Hour")}
         value={String(value.hour)}
         options={numbered(24, 0, hour)}
         onChange={(next) => change({ ...value, hour: +next })}
       />
       <Select
-        label="Minute"
+        label={t("Minute")}
         value={String(value.minute)}
         options={numbered(60, 0, (minute) => String(minute).padStart(2, "0"))}
         onChange={(next) => change({ ...value, minute: +next })}
@@ -64,19 +59,19 @@ function DateField({ value, year, change }: { value: Day; year: number; change: 
   return (
     <>
       <Select
-        label="Month"
+        label={t("Month")}
         value={String(value.month)}
-        options={numbered(12, 1, (month) => months[month - 1])}
+        options={months().map((name, i) => [String(i + 1), name] as const)}
         onChange={(month) => set({ month: +month })}
       />
       <Select
-        label="Day"
+        label={t("Day")}
         value={String(value.day)}
         options={numbered(daysIn(value), 1)}
         onChange={(day) => set({ day: +day })}
       />
       <Select
-        label="Year"
+        label={t("Year")}
         value={String(value.year)}
         options={numbered(year + 6 - first, first)}
         onChange={(next) => set({ year: +next })}
@@ -109,7 +104,7 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
   const [follows, follow] = useState(!task);
   const [problem, setProblem] = useState<string>();
   const [saving, setSaving] = useState(false);
-  const title = task ? "Edit scheduled task" : "Add scheduled task";
+  const title = task ? t("Edit scheduled task") : t("Add scheduled task");
   function edit(patch: Partial<Draft>) {
     setDraft({ ...draft, ...patch });
     setProblem(undefined);
@@ -124,7 +119,7 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
       await save(settings);
       close();
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
+      setProblem(error instanceof Error ? t(error.message) : String(error));
       setSaving(false);
     }
   }
@@ -134,10 +129,16 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
     typeof schedule === "string"
       ? schedule
       : schedule.kind === "interval"
-        ? "The first run comes one interval after you save. Runs missed while W Code is closed are not made up."
+        ? t(
+            "The first run comes one interval after you save. Runs missed while W Code is closed are not made up.",
+          )
         : next === null
-          ? "This time has passed."
-          : `Next run ${whenLabel(next, zone, format)} (${relativeLabel(next, now)}). Times are in ${zone}.`;
+          ? t("This time has passed.")
+          : t("Next run {when} ({relative}). Times are in {zone}.", {
+              when: whenLabel(next, zone, format),
+              relative: relativeLabel(next, now),
+              zone,
+            });
   const modes = permissionOptions(draft.provider);
   const mode = modes.find((item) => item.mode === draft.access);
   const unattended = draft.access === "full-access";
@@ -147,15 +148,19 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
       <form onSubmit={submit}>
         <div className="wc-confirm-copy">
           <h2>{title}</h2>
-          <p>Each run starts a new thread in the project and sends the prompt, while W Code is open.</p>
+          <p>
+            {t(
+              "Each run starts a new thread in the project and sends the prompt, while W Code is open.",
+            )}
+          </p>
         </div>
         <div className="pj-picker-body">
           <label className="st-field">
-            <span className="pj-picker-label">Name</span>
+            <span className="pj-picker-label">{t("Name")}</span>
             <input
               type="text"
               data-initial-focus
-              placeholder="Morning review"
+              placeholder={t("Morning review")}
               autoComplete="off"
               maxLength={maxTaskName}
               value={draft.name}
@@ -163,9 +168,9 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
             />
           </label>
           <label className="st-field">
-            <span className="pj-picker-label">Prompt</span>
+            <span className="pj-picker-label">{t("Prompt")}</span>
             <textarea
-              placeholder="What the agent should do on every run"
+              placeholder={t("What the agent should do on every run")}
               rows={4}
               maxLength={maxTaskPrompt}
               value={draft.prompt}
@@ -173,23 +178,25 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
             />
           </label>
           <div className="st-field">
-            <span className="pj-picker-label">Project</span>
+            <span className="pj-picker-label">{t("Project")}</span>
             <Select
-              label="Project"
+              label={t("Project")}
               value={draft.project}
-              options={known ? projects : [...projects, [draft.project, "Removed project"] as const]}
+              options={known ? projects : [...projects, [draft.project, t("Removed project")] as const]}
               onChange={(project) => edit(follows ? defaults(project) : { project })}
             />
           </div>
           <div className="st-pair">
             <div className="st-field">
-              <span className="pj-picker-label">Provider</span>
+              <span className="pj-picker-label">{t("Provider")}</span>
               <Select<Provider>
-                label="Provider"
+                label={t("Provider")}
                 value={draft.provider}
                 options={(["codex", "claude"] as const).map((id) => [
                   id,
-                  providerNames[id] + (providers[id] ? "" : " (not installed)"),
+                  providers[id]
+                    ? providerNames[id]
+                    : t("{agent} (not installed)", { agent: providerNames[id] }),
                 ])}
                 onChange={(provider) => {
                   follow(false);
@@ -198,11 +205,11 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
               />
             </div>
             <div className="st-field">
-              <span className="pj-picker-label">Model</span>
+              <span className="pj-picker-label">{t("Model")}</span>
               <SuggestInput
                 type="text"
-                label="Model"
-                placeholder="CLI default"
+                label={t("Model")}
+                placeholder={t("CLI default")}
                 maxLength={200}
                 value={draft.model}
                 suggestions={models[draft.provider]}
@@ -214,11 +221,11 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
             </div>
           </div>
           <div className="st-field">
-            <span className="pj-picker-label">Permission mode</span>
+            <span className="pj-picker-label">{t("Permission mode")}</span>
             <Select
-              label="Permission mode"
+              label={t("Permission mode")}
               value={draft.access}
-              options={modes.map((item) => [item.mode, item.label] as const)}
+              options={modes.map((item) => [item.mode, t(item.label)] as const)}
               onChange={(access) => {
                 follow(false);
                 edit({ access });
@@ -228,45 +235,50 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
               <p className="st-warning" role="note">
                 <TriangleAlert />
                 <span>
-                  Full access runs commands and changes files without asking. Nobody is watching when a
-                  scheduled run starts, so only use it for a prompt you would run unattended. The run
-                  also gets the MCP servers that are on for this project.
+                  {t(
+                    "Full access runs commands and changes files without asking. Nobody is watching when a scheduled run starts, so only use it for a prompt you would run unattended. The run also gets the MCP servers that are on for this project.",
+                  )}
                 </span>
               </p>
             ) : (
               <p className="st-note">
-                {mode?.description}
+                {mode && t(mode.description)}
                 {draft.provider === "claude" &&
-                  " A run that has to ask waits in its thread until you answer."}
+                  " " + t("A run that has to ask waits in its thread until you answer.")}
               </p>
             )}
           </div>
           <div className="st-field">
-            <span className="pj-picker-label">Schedule</span>
-            <div className="st-when" role="group" aria-label="Schedule">
+            <span className="pj-picker-label">{t("Schedule")}</span>
+            <div className="st-when" role="group" aria-label={t("Schedule")}>
               <Select
-                label="Repeat"
+                label={t("Repeat")}
                 value={draft.kind}
-                options={kinds}
+                options={[
+                  ["daily", t("Every day")],
+                  ["weekly", t("On chosen days")],
+                  ["interval", t("At an interval")],
+                  ["once", t("Once")],
+                ]}
                 onChange={(kind) => edit({ kind })}
               />
               {draft.kind === "interval" ? (
                 <>
-                  <span>every</span>
+                  <span>{t("every")}</span>
                   <input
                     type="text"
                     inputMode="numeric"
-                    aria-label="Interval"
+                    aria-label={t("Interval")}
                     maxLength={6}
                     value={draft.every}
                     onChange={(e) => edit({ every: e.target.value })}
                   />
                   <Select
-                    label="Interval unit"
+                    label={t("Interval unit")}
                     value={draft.unit}
                     options={[
-                      ["minutes", "minutes"],
-                      ["hours", "hours"],
+                      ["minutes", t("minutes")],
+                      ["hours", t("hours")],
                     ]}
                     onChange={(unit) => edit({ unit })}
                   />
@@ -285,8 +297,8 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
               )}
             </div>
             {draft.kind === "weekly" && (
-              <div className="st-days" role="group" aria-label="Days">
-                {weekdays.map((name, day) => (
+              <div className="st-days" role="group" aria-label={t("Days")}>
+                {weekdays().map((name, day) => (
                   <button
                     key={name}
                     type="button"
@@ -310,10 +322,10 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
         </div>
         <div className="wc-confirm-actions">
           <button type="button" onClick={close}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button className="wc-primary" aria-disabled={saving}>
-            {task ? "Save task" : "Add task"}
+            {task ? t("Save task") : t("Add task")}
           </button>
         </div>
       </form>

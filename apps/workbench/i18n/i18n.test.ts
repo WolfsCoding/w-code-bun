@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { languages, resolveLanguage } from "../../../packages/preferences/languages";
 import { check, readMessages, sourceTexts } from "../../../scripts/i18n";
-import { counted, t } from ".";
+import { counted, numbered, t } from ".";
 
 test("follows the system language down to its base, and falls back to English", () => {
   expect(resolveLanguage("system", ["de-AT", "en"])).toBe("de");
@@ -16,6 +16,7 @@ test("shows the English text, filled in, when there is no translation", () => {
   expect(t("Keep {other}", { name: "a" })).toBe("Keep {other}");
   expect(counted(1, "{count} file", "{count} files")).toBe("1 file");
   expect(counted(3, "{count} file", "{count} files")).toBe("3 files");
+  expect(numbered("Go to thread 3")).toBe("Go to thread 3");
 });
 
 test("every translation keeps the placeholders and plural forms of its text", async () => {

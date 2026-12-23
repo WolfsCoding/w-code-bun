@@ -26,6 +26,7 @@ import {
 import { commandIds, commands } from "../../../packages/preferences/keymap";
 import { languages } from "../../../packages/preferences/languages";
 import { permissionLabels } from "../chat/permissions";
+import { numbered } from "../i18n";
 
 export const sections = {
   General: Settings2,
@@ -799,6 +800,8 @@ export type Result = {
   page: Page;
   id: string;
   title: string;
+  /** Texts of the row that a search finds in English and in the chosen language. */
+  texts?: string[];
   terms?: string;
   when?: Base["when"];
 };
@@ -807,14 +810,10 @@ const result = (page: Page, group: string, field: Field): Result => ({
   id: field.id,
   title: field.title,
   when: field.when,
-  terms: [
-    group,
-    field.description,
-    field.terms,
-    ...("options" in field ? Object.values(field.options) : []),
-  ].join(" "),
+  texts: [group, field.description, ...("options" in field ? Object.values(field.options) : [])],
+  terms: field.terms,
 });
-const searchItems: Result[] = [
+export const searchItems: Result[] = [
   ...Object.entries(pages).flatMap(([page, groups]) =>
     groups.flatMap(({ title, fields, advanced = [] }) =>
       [...fields, ...advanced].map((field) => result(page as Page, title, field)),
@@ -906,7 +905,8 @@ export function searchSettings(query: string, context: Omit<Context, "scope">) {
   const words = query.trim().toLowerCase().split(/\s+/);
   return searchItems
     .filter((item) => {
-      const text = [item.title, item.page, item.terms].join(" ").toLowerCase();
+      const texts = [item.title, item.page, ...(item.texts ?? [])];
+      const text = [...texts, ...texts.map(numbered), item.terms].join(" ").toLowerCase();
       return (
         words.every((word) => text.includes(word)) &&
         (item.when?.({ ...context, scope: "device" }) ?? true)
@@ -914,7 +914,7 @@ export function searchSettings(query: string, context: Omit<Context, "scope">) {
     })
     .sort(
       (a, b) =>
-        Number(b.title.toLowerCase().startsWith(words[0])) -
-        Number(a.title.toLowerCase().startsWith(words[0])),
+        Number(numbered(b.title).toLowerCase().startsWith(words[0])) -
+        Number(numbered(a.title).toLowerCase().startsWith(words[0])),
     );
 }

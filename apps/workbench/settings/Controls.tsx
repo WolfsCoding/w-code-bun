@@ -12,6 +12,7 @@ import {
   sameValue,
   textModels,
 } from "../../../packages/preferences";
+import { t } from "../i18n";
 import { Select, SuggestInput } from "../ui/Select";
 import type { Field } from "./catalog";
 import type { SettingsController } from "./preferences";
@@ -61,7 +62,11 @@ export function Row({
         <h3>
           {title}
           {reset && (
-            <button data-tip="Reset to default" aria-label={"Reset " + title} onClick={reset}>
+            <button
+              data-tip={t("Reset to default")}
+              aria-label={t("Reset {title}", { title })}
+              onClick={reset}
+            >
               <Undo2 />
             </button>
           )}
@@ -80,7 +85,7 @@ export function Advanced({ open: start, children }: { open: boolean; children: R
     <>
       <button className="pref-advanced" aria-expanded={open} onClick={() => setOpen(!open)}>
         <ChevronRight />
-        Advanced
+        {t("Advanced")}
       </button>
       {open && children}
     </>
@@ -252,7 +257,7 @@ export function NumberInput({
       check={(text) =>
         /^\d{1,9}$/.test(text) && +text >= min && +text <= max
           ? undefined
-          : `Enter a whole number from ${min} to ${max}.`
+          : t("Enter a whole number from {min} to {max}.", { min, max })
       }
       save={(text) => save(+text)}
     />
@@ -262,7 +267,7 @@ export function NumberInput({
 export type ControlProps = { controller: SettingsController; scope: Scope };
 function Entries({ hidden, update }: { hidden: string[]; update: (hidden: string[]) => void }) {
   const [open, setOpen] = useState(false);
-  const links = { pullRequests: "Pull requests", issues: "Issues", usage: "Usage" };
+  const links = { pullRequests: t("Pull requests"), issues: t("Issues"), usage: t("Usage") };
   return (
     <div
       className="pref-links"
@@ -280,11 +285,11 @@ function Entries({ hidden, update }: { hidden: string[]; update: (hidden: string
     >
       <button
         className="pref-action"
-        aria-label="Navigation entries"
+        aria-label={t("Navigation entries")}
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        {3 - hidden.length} of 3 on
+        {t("{shown} of {all} on", { shown: 3 - hidden.length, all: 3 })}
         <ChevronDown />
       </button>
       {open && (
@@ -329,7 +334,7 @@ export const models = {
   claude: ["claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5"],
 };
 const checkModel = (text: string) =>
-  text && !modelPattern.test(text) ? "Enter a valid model ID without spaces." : undefined;
+  text && !modelPattern.test(text) ? t("Enter a valid model ID without spaces.") : undefined;
 export function ModelInput({
   title,
   value,
@@ -343,9 +348,9 @@ export function ModelInput({
 }) {
   return (
     <TextInput
-      label={title + " default model"}
+      label={t("{agent} default model", { agent: title })}
       value={value}
-      placeholder="CLI default"
+      placeholder={t("CLI default")}
       options={models[provider]}
       check={checkModel}
       save={save}
@@ -358,8 +363,8 @@ function NewThreadModel({ prefs, update }: ModelProps) {
   return (
     <div className="pref-stack">
       <Choice
-        title="Default provider"
-        options={{ last: "Last used", codex: "Codex", claude: "Claude Code" }}
+        title={t("Default provider")}
+        options={{ last: t("Last used"), codex: "Codex", claude: "Claude Code" }}
         value={provider}
         select={(value) => update({ defaultProvider: value as Preferences["defaultProvider"] })}
       />
@@ -372,8 +377,13 @@ function NewThreadModel({ prefs, update }: ModelProps) {
         />
       )}
       <Choice
-        title="Reasoning effort"
-        options={{ "": "Default effort", low: "Low", medium: "Medium", high: "High" }}
+        title={t("Reasoning effort")}
+        options={{
+          "": t("Default effort"),
+          low: t("Low"),
+          medium: t("Medium"),
+          high: t("High"),
+        }}
         value={prefs.effort}
         select={(value) => update({ effort: value as Preferences["effort"] })}
       />
@@ -387,8 +397,8 @@ function TextModel({ prefs, update }: ModelProps) {
   return (
     <div className="pref-stack">
       <Choice
-        title="Text generation provider"
-        options={{ thread: "The thread’s provider", codex: "Codex", claude: "Claude Code" }}
+        title={t("Text generation provider")}
+        options={{ thread: t("The thread’s provider"), codex: "Codex", claude: "Claude Code" }}
         value={provider}
         select={(value) => update({ textProvider: value as Preferences["textProvider"] })}
       />
@@ -397,7 +407,7 @@ function TextModel({ prefs, update }: ModelProps) {
         return (
           <TextInput
             key={id}
-            label={(id === "codex" ? "Codex" : "Claude Code") + " text model"}
+            label={t("{agent} text model", { agent: id === "codex" ? "Codex" : "Claude Code" })}
             value={prefs[key]}
             placeholder={textModels[id]}
             options={[textModels[id], ...models[id]]}
@@ -419,7 +429,8 @@ export function fieldKeys(field: Field): (keyof Preferences)[] {
 }
 
 export function FieldControl({ field, controller, scope }: ControlProps & { field: Field }) {
-  const { id, title, description } = field;
+  const { id } = field;
+  const title = t(field.title);
   const [warning, warn] = useState("");
   const { stored } = controller;
   const prefs = resolvePreferences(stored, scope);
@@ -441,7 +452,7 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
       try {
         await enableAlerts(value);
       } catch (error) {
-        warn(String(error));
+        warn(error instanceof Error ? t(error.message) : String(error));
         return;
       }
     }
@@ -452,13 +463,22 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
       case "switch":
         return <Switch title={title} value={prefs[field.id]} update={set} />;
       case "choice":
-        return <Choice title={title} options={field.options} value={prefs[field.id]} select={select} />;
+        return (
+          <Choice
+            title={title}
+            options={Object.fromEntries(
+              Object.entries(field.options).map(([value, label]) => [value, t(label)]),
+            )}
+            value={prefs[field.id]}
+            select={select}
+          />
+        );
       case "slider": {
         const value = prefs[field.id];
         const [min, max] = ranges[field.id];
         return (
           <>
-            <output>{value || !field.zero ? value + field.unit : field.zero}</output>
+            <output>{value || !field.zero ? value + field.unit : t(field.zero)}</output>
             <input
               type="range"
               {...{ min, max, value }}
@@ -474,7 +494,7 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
         return (
           <>
             <NumberInput label={title} value={prefs[field.id]} {...{ min, max }} save={set} />
-            <span className="pref-unit">{field.unit}</span>
+            <span className="pref-unit">{t(field.unit)}</span>
           </>
         );
       }
@@ -483,14 +503,14 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
           <TextInput
             label={title}
             value={prefs[field.id]}
-            placeholder={field.placeholder}
+            placeholder={t(field.placeholder)}
             check={(text) =>
               field.id === "branchPrefix"
                 ? /^-|[\s~^:?*[\\]|\.\.|\/\//.test(text)
-                  ? "Use characters that Git allows in a branch name."
+                  ? t("Use characters that Git allows in a branch name.")
                   : undefined
                 : text && !/^(~($|[\\/])|[a-z]:[\\/]|[\\/])/i.test(text)
-                  ? "Enter a full path, or one that starts with ~/."
+                  ? t("Enter a full path, or one that starts with ~/.")
                   : undefined
             }
             save={set}
@@ -504,17 +524,17 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
             <TextInput
               label={title}
               value={prefs[field.id]}
-              placeholder={field.placeholder}
+              placeholder={t(field.placeholder)}
               options={field.id === "interfaceFont" || field.id === "promptFont" ? textFonts : codeFonts}
               check={(text) =>
                 text && (!fontPattern.test(text) || !fontAvailable(text))
-                  ? "This font is not installed."
+                  ? t("This font is not installed.")
                   : undefined
               }
               save={set}
             />
             <Choice
-              title={title + " size"}
+              title={t("{font} size", { font: title })}
               options={Object.fromEntries(sizes.map((size) => [size, size + " px"]))}
               value={String(prefs[field.size])}
               select={(value) => update({ [field.size]: +value })}
@@ -533,13 +553,18 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
   return (
     <Row
       {...{ id, title }}
-      description={warning || description}
+      description={warning || t(field.description)}
       reset={changed ? reset : undefined}
       below={
         field.kind === "snooze" ? (
           <SnoozeEditor presets={prefs.snoozePresets} format={prefs.timeFormat} save={set} />
         ) : field.kind === "prose" ? (
-          <ProseInput label={title} value={prefs[field.id]} placeholder={field.placeholder} save={set} />
+          <ProseInput
+            label={title}
+            value={prefs[field.id]}
+            placeholder={t(field.placeholder)}
+            save={set}
+          />
         ) : undefined
       }
     >

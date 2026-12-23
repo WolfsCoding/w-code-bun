@@ -1,6 +1,7 @@
 // The page follows T3 Code's ScheduledTasksSettings.
 import { useEffect, useState } from "react";
 import { CalendarClock, ChevronRight, Pencil, Play, Plus, Trash2 } from "lucide-react";
+import { t } from "../i18n";
 import type { Info, Thread } from "../../../packages/protocol";
 import type { ScheduledTask, TaskList, TaskSettings } from "../../../packages/tasks";
 import { call } from "../api";
@@ -32,7 +33,7 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
     let live = true;
     call("tasks").then(
       (next) => live && show(next),
-      (error) => live && setFailure(error.message),
+      (error) => live && setFailure(t(error.message)),
     );
     return () => {
       live = false;
@@ -52,7 +53,7 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
     try {
       show(await request);
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error));
+      setFailure(error instanceof Error ? t(error.message) : String(error));
     }
   }
   const format = controller.preferences.timeFormat;
@@ -64,25 +65,32 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
   function status(task: ScheduledTask) {
     const [last] = task.runs;
     const next = !task.enabled
-      ? "Off"
+      ? t("Off")
       : task.next === null
-        ? "No run left"
+        ? t("No run left")
         : paused
-          ? "Paused"
-          : `Next run ${whenLabel(task.next, zone, format)} (${relativeLabel(task.next, now)})`;
-    return last ? `${next} · Last run ${relativeLabel(last.started, now)}: ${runLabel(last)}` : next;
+          ? t("Paused")
+          : t("Next run {when} ({relative})", {
+              when: whenLabel(task.next, zone, format),
+              relative: relativeLabel(task.next, now),
+            });
+    if (!last) return next;
+    const relative = relativeLabel(last.started, now);
+    return next + " · " + t("Last run {relative}: {outcome}", { relative, outcome: runLabel(last) });
   }
   return (
     <>
       {failure && <p role="alert">{failure}</p>}
-      <Group title="Scheduled tasks" hideTitle>
+      <Group title={t("Scheduled tasks")} hideTitle>
         <Row
           id="tasks-pause"
-          title="Pause all scheduled tasks"
-          description="Nothing starts on a schedule while this is on. Run now still works. Tasks only run while W Code is open."
+          title={t("Pause all scheduled tasks")}
+          description={t(
+            "Nothing starts on a schedule while this is on. Run now still works. Tasks only run while W Code is open.",
+          )}
         >
           <Switch
-            title="Pause all scheduled tasks"
+            title={t("Pause all scheduled tasks")}
             value={paused}
             update={(value) => apply(call("pauseTasks", value))}
           />
@@ -93,27 +101,35 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
               <h3>{task.name}</h3>
               <p>
                 {scheduleLabel(task.schedule, zone, format)} ·{" "}
-                {names.get(task.project) ?? "Removed project"}
+                {names.get(task.project) ?? t("Removed project")}
               </p>
               <p className="st-status">{status(task)}</p>
             </div>
             <div className="pref-control pj-controls">
               <Switch
-                title={"Run " + task.name + " on its schedule"}
+                title={t("Run {name} on its schedule", { name: task.name })}
                 value={task.enabled}
                 update={(enabled) => apply(call("saveTask", { ...settings(task), enabled }, task.id))}
               />
               <button
-                data-tip="Run now"
-                aria-label={"Run " + task.name + " now"}
+                data-tip={t("Run now")}
+                aria-label={t("Run {name} now", { name: task.name })}
                 onClick={() => apply(call("runTask", task.id))}
               >
                 <Play />
               </button>
-              <button data-tip aria-label={"Edit " + task.name} onClick={() => edit({ task })}>
+              <button
+                data-tip
+                aria-label={t("Edit {name}", { name: task.name })}
+                onClick={() => edit({ task })}
+              >
                 <Pencil />
               </button>
-              <button data-tip aria-label={"Remove " + task.name} onClick={() => confirm(task)}>
+              <button
+                data-tip
+                aria-label={t("Remove {name}", { name: task.name })}
+                onClick={() => confirm(task)}
+              >
                 <Trash2 />
               </button>
             </div>
@@ -121,23 +137,23 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
               <details className="pref-licenses st-runs">
                 <summary>
                   <ChevronRight />
-                  Recent runs
+                  {t("Recent runs")}
                 </summary>
-                <ul aria-label={"Recent runs of " + task.name}>
+                <ul aria-label={t("Recent runs of {name}", { name: task.name })}>
                   {task.runs.map((run) => (
                     <li key={run.id} data-outcome={run.outcome}>
                       <span>{whenLabel(run.started, zone, format)}</span>
                       <span className="st-outcome">
-                        {run.slot === undefined && "Run by hand. "}
+                        {run.slot === undefined && t("Run by hand.") + " "}
                         {runLabel(run)}
                       </span>
                       {run.outcome !== "skipped" &&
                         (known.has(run.thread) ? (
                           <button className="pref-action" onClick={() => open(run.thread)}>
-                            Open thread
+                            {t("Open thread")}
                           </button>
                         ) : (
-                          <span className="st-gone">Thread removed</span>
+                          <span className="st-gone">{t("Thread removed")}</span>
                         ))}
                     </li>
                   ))}
@@ -149,18 +165,20 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
         {tasks.length === 0 && (
           <div className="pref-empty">
             <CalendarClock />
-            <h3>No scheduled tasks</h3>
-            <p>A task sends a prompt to a new thread at the times you choose.</p>
+            <h3>{t("No scheduled tasks")}</h3>
+            <p>{t("A task sends a prompt to a new thread at the times you choose.")}</p>
           </div>
         )}
         <Row
           id="tasks"
-          title="Add a task"
-          description="A prompt, the project it runs in, and when. Each run shows in the sidebar as its own thread."
+          title={t("Add a task")}
+          description={t(
+            "A prompt, the project it runs in, and when. Each run shows in the sidebar as its own thread.",
+          )}
         >
           <button className="pref-action" disabled={!projects.list.length} onClick={() => edit({})}>
             <Plus />
-            Add task
+            {t("Add task")}
           </button>
         </Row>
       </Group>
@@ -169,7 +187,9 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
           task={editing.task && settings(editing.task)}
           projects={[
             ...projects.list.map((item) => [item.id, item.name] as const),
-            ...projects.archived.map((item) => [item.id, item.name + " (archived)"] as const),
+            ...projects.archived.map(
+              (item) => [item.id, t("{name} (archived)", { name: item.name })] as const,
+            ),
           ]}
           providers={providers}
           defaults={(project) =>
@@ -187,10 +207,11 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
         <ConfirmDialog
           close={() => confirm(undefined)}
           dialog={{
-            title: `Remove “${removing.name}”?`,
-            description:
+            title: t("Remove “{name}”?", { name: removing.name }),
+            description: t(
               "It stops running and its list of runs is removed. The threads it created stay.",
-            confirmLabel: "Remove task",
+            ),
+            confirmLabel: t("Remove task"),
             destructive: true,
             onConfirm: () => apply(call("removeTask", removing.id)),
           }}

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Plus, X } from "lucide-react";
+import { counted, formatLocale, t } from "../i18n";
 import { defaults } from "../../../packages/preferences";
 import {
   maxSnoozeMinutes,
@@ -17,7 +18,14 @@ type Unit = keyof typeof units;
 const unitOf = (minutes: number): Unit =>
   minutes % units.days === 0 ? "days" : minutes % units.hours === 0 ? "hours" : "minutes";
 const capital = (text: string) => text[0].toUpperCase() + text.slice(1);
-const when = { after: "In", ...Object.fromEntries(snoozeDays.map((day) => [day, capital(day)])) };
+/** The label of `resolveSnooze` in the chosen language. */
+function translated(label: string) {
+  const [, amount, unit] = /^In (\d+) (day|hour|minute)/.exec(label) ?? [];
+  if (unit === "day") return counted(+amount, "In {count} day", "In {count} days");
+  if (unit === "hour") return counted(+amount, "In {count} hour", "In {count} hours");
+  if (unit) return counted(+amount, "In {count} minute", "In {count} minutes");
+  return t(label);
+}
 
 // Offered in order when adding, skipping any already in the list.
 const candidates: SnoozePreset[] = [
@@ -38,7 +46,7 @@ function Fields({ preset, change }: { preset: SnoozePreset; change: (preset: Sno
         <When preset={preset} change={change} />
         <input
           type="time"
-          aria-label="Snooze time"
+          aria-label={t("Snooze time")}
           value={preset.time}
           onChange={(e) => e.target.value && change({ ...preset, time: e.target.value })}
         />
@@ -50,15 +58,15 @@ function Fields({ preset, change }: { preset: SnoozePreset; change: (preset: Sno
     <>
       <When preset={preset} change={change} />
       <NumberInput
-        label="Snooze amount"
+        label={t("Snooze amount")}
         value={preset.minutes / units[unit]}
         min={1}
         max={max}
         save={(amount) => change({ kind: "after", minutes: amount * units[unit] })}
       />
       <Choice
-        title="Snooze unit"
-        options={{ minutes: "minutes", hours: "hours", days: "days" }}
+        title={t("Snooze unit")}
+        options={{ minutes: t("minutes"), hours: t("hours"), days: t("days") }}
         value={unit}
         select={(value) => {
           const next = value as Unit;
@@ -73,8 +81,11 @@ function Fields({ preset, change }: { preset: SnoozePreset; change: (preset: Sno
 function When({ preset, change }: { preset: SnoozePreset; change: (preset: SnoozePreset) => void }) {
   return (
     <Choice
-      title="Snooze until"
-      options={when}
+      title={t("Snooze until")}
+      options={{
+        after: t("In"),
+        ...Object.fromEntries(snoozeDays.map((day) => [day, t(capital(day))])),
+      }}
       value={preset.kind === "after" ? "after" : preset.day}
       select={(value) =>
         change(
@@ -104,25 +115,30 @@ export function SnoozeEditor({
   const seen = new Set<number>();
   function preview(preset: SnoozePreset) {
     const resolved = resolveSnooze(preset, now);
-    if (!resolved) return "Passed for today";
-    if (seen.has(resolved.time)) return "Same time as an option above";
+    if (!resolved) return t("Passed for today");
+    if (seen.has(resolved.time)) return t("Same time as an option above");
     seen.add(resolved.time);
-    const day = new Date(resolved.time).toLocaleDateString([], { weekday: "short" });
-    return resolved.label + " · " + day + " " + clock(resolved.time, format);
+    const day = new Date(resolved.time).toLocaleDateString(formatLocale(), { weekday: "short" });
+    return translated(resolved.label) + " · " + day + " " + clock(resolved.time, format);
   }
   const used = new Set(presets.map(idOf));
   return (
     <div className="pref-snooze">
       {presets.map((preset, i) => (
-        <div role="group" aria-label={"Snooze option " + (i + 1)} className="pref-control" key={i}>
+        <div
+          role="group"
+          aria-label={t("Snooze option {n}", { n: i + 1 })}
+          className="pref-control"
+          key={i}
+        >
           <Fields
             preset={preset}
             change={(next) => save(presets.map((old, at) => (at === i ? next : old)))}
           />
           <small>{preview(preset)}</small>
           <button
-            aria-label={"Remove snooze option " + (i + 1)}
-            data-tip="Remove"
+            aria-label={t("Remove snooze option {n}", { n: i + 1 })}
+            data-tip={t("Remove")}
             onClick={() => save(presets.filter((_, at) => at !== i))}
           >
             <X />
@@ -143,7 +159,7 @@ export function SnoozeEditor({
           }
         >
           <Plus />
-          Add option
+          {t("Add option")}
         </button>
       )}
     </div>

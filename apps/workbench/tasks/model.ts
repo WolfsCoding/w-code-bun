@@ -9,10 +9,17 @@ import {
   type Schedule,
   type TimeOfDay,
 } from "../../../packages/tasks/schedule";
+import { counted, formatLocale, t, textLocale } from "../i18n";
 import { clock, type TimeFormat } from "../time";
 
-export const weekdays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-export const months = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+const dayNames = (count: number, step: number, part: Intl.DateTimeFormatOptions) => {
+  const format = new Intl.DateTimeFormat(textLocale(), { ...part, timeZone: "UTC" });
+  // The second of January 2000 was a Sunday.
+  return Array.from({ length: count }, (_, i) => format.format(Date.UTC(2000, 0, 2 + i * step)));
+};
+/** Short names, Sunday first, and January first. */
+export const weekdays = () => dayNames(7, 1, { weekday: "short" });
+export const months = () => dayNames(12, 30, { month: "short" });
 export type Day = { year: number; month: number; day: number };
 export const daysIn = ({ year, month }: Omit<Day, "day">) =>
   new Date(Date.UTC(year, month, 0)).getUTCDate();
@@ -86,22 +93,24 @@ export function scheduleOf(draft: Draft, zone: string): Schedule | string {
       const minutes = +draft.every * (draft.unit === "hours" ? 60 : 1);
       return /^\d{1,6}$/.test(draft.every.trim()) && minutes >= 1 && minutes <= maxIntervalMinutes
         ? { kind: "interval", minutes }
-        : "Enter a whole number of " + draft.unit + ", 1 or more.";
+        : draft.unit === "hours"
+          ? t("Enter a whole number of hours, 1 or more.")
+          : t("Enter a whole number of minutes, 1 or more.");
     }
     case "daily":
       return { kind: "daily", time: draft.time };
     case "weekly":
       return draft.days.length
         ? { kind: "weekly", time: draft.time, days: draft.days }
-        : "Choose at least one day.";
+        : t("Choose at least one day.");
   }
 }
 /** The task a draft asks for, or why it cannot be saved yet. */
 export function settingsOf(draft: Draft, zone: string): TaskSettings | string {
   const { name, prompt, project, provider, model, access, enabled } = draft;
-  if (!name.trim()) return "Enter a name.";
-  if (!prompt.trim()) return "Enter a prompt.";
-  if (!project) return "Choose a project.";
+  if (!name.trim()) return t("Enter a name.");
+  if (!prompt.trim()) return t("Enter a prompt.");
+  if (!project) return t("Choose a project.");
   const schedule = scheduleOf(draft, zone);
   if (typeof schedule === "string") return schedule;
   return { name, prompt, project, provider, model: model.trim(), access, enabled, schedule };
@@ -115,7 +124,7 @@ export const timeLabel = ({ hour, minute }: TimeOfDay, format?: TimeFormat) =>
   });
 /** A moment as the clocks in `zone` show it. */
 export function whenLabel(time: number, zone: string, format?: TimeFormat) {
-  const day = new Date(time).toLocaleDateString([], {
+  const day = new Date(time).toLocaleDateString(formatLocale(), {
     timeZone: zone,
     weekday: "short",
     month: "short",
@@ -123,29 +132,33 @@ export function whenLabel(time: number, zone: string, format?: TimeFormat) {
   });
   return day + ", " + clock(time, format, { hour: "numeric", minute: "2-digit", timeZone: zone });
 }
-const count = (amount: number, unit: string) =>
-  amount === 1 ? "Every " + unit : `Every ${amount} ${unit}s`;
 export function scheduleLabel(schedule: Schedule, zone: string, format?: TimeFormat) {
-  if (schedule.kind === "once") return "Once, " + whenLabel(schedule.at, zone, format);
+  if (schedule.kind === "once") return t("Once, {when}", { when: whenLabel(schedule.at, zone, format) });
   if (schedule.kind === "interval")
     return schedule.minutes % 60
-      ? count(schedule.minutes, "minute")
-      : count(schedule.minutes / 60, "hour");
+      ? counted(schedule.minutes, "Every minute", "Every {count} minutes")
+      : counted(schedule.minutes / 60, "Every hour", "Every {count} hours");
   const time = timeLabel(schedule.time, format);
-  if (schedule.kind === "daily" || schedule.days.length === 7) return "Daily at " + time;
-  if (schedule.days.join() === "1,2,3,4,5") return "Weekdays at " + time;
-  return schedule.days.map((day) => weekdays[day]).join(", ") + " at " + time;
+  if (schedule.kind === "daily" || schedule.days.length === 7) return t("Daily at {time}", { time });
+  if (schedule.days.join() === "1,2,3,4,5") return t("Weekdays at {time}", { time });
+  const names = weekdays();
+  return t("{days} at {time}", { days: schedule.days.map((day) => names[day]).join(", "), time });
 }
 /** How far a time is from now, in the largest unit that fits. */
 export function relativeLabel(time: number, now: number) {
   const minutes = Math.ceil(Math.abs(time - now) / 60000);
   const hours = Math.round(minutes / 60);
-  const amount =
-    minutes < 60 ? minutes + " min" : hours < 24 ? hours + " h" : Math.round(hours / 24) + " d";
-  if (time > now) return minutes < 2 ? "in under a minute" : "in " + amount;
-  return minutes < 2 ? "just now" : amount + " ago";
+  const days = Math.round(hours / 24);
+  if (time > now) {
+    if (minutes < 2) return t("in under a minute");
+    if (minutes < 60) return t("in {n} min", { n: minutes });
+    return hours < 24 ? t("in {n} h", { n: hours }) : t("in {n} d", { n: days });
+  }
+  if (minutes < 2) return t("just now");
+  if (minutes < 60) return t("{n} min ago", { n: minutes });
+  return hours < 24 ? t("{n} h ago", { n: hours }) : t("{n} d ago", { n: days });
 }
-const outcomes: Record<TaskRun["outcome"], string> = {
+export const outcomes: Record<TaskRun["outcome"], string> = {
   running: "Running",
   completed: "Completed",
   failed: "Failed",
@@ -153,7 +166,8 @@ const outcomes: Record<TaskRun["outcome"], string> = {
   interrupted: "Interrupted",
   skipped: "Skipped",
 };
-export const runLabel = (run: TaskRun) => outcomes[run.outcome] + (run.reason ? ": " + run.reason : "");
+export const runLabel = (run: TaskRun) =>
+  t(outcomes[run.outcome]) + (run.reason ? ": " + t(run.reason) : "");
 
 type TaskEvents = ReturnType<Methods["taskEvents"]>;
 /**

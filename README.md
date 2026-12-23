@@ -25,6 +25,10 @@ For browser development, `bun run web` starts the same workbench with a loopback
 
 A new profile opens on a setup page. It shows whether Codex and Claude Code are installed and signed in, with the command for the step that is missing, and adds your first project. One agent is enough, and you can start without any. The page checks again when you come back from a terminal. A profile you already used never opens on it. Find it again under **Settings → About → Welcome page**.
 
+## Languages
+
+The setup page and Settings are shown in the language of your system: English, German, Spanish, French, Japanese, Korean, Polish, Portuguese, Russian, Swedish or Chinese. **Settings → General → Language** picks another one. The rest of the workbench is still in English.
+
 ## Updates
 
 A released copy looks for a new version every hour, downloads it and tells you. It installs when you choose **Restart now** or start the app the next time, and never while an agent works. **Settings → About** shows the state, checks at once and turns the automatic download off. This repository names no update server, so a copy you build yourself does not look for updates.
