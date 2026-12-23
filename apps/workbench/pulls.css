@@ -46,8 +46,7 @@
   gap: 6px;
 }
 .pr-bar {
-  min-height: 42px;
-  padding: 6px 16px;
+  padding: 0 16px;
 }
 .pr-bar h1 {
   font-size: 14px;
@@ -260,7 +259,7 @@
   margin: 8px auto 16px;
 }
 .pr-detail .pr-bar {
-  padding: 8px 12px;
+  padding: 0 12px;
   gap: 4px;
   font-weight: 500;
 }

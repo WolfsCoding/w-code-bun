@@ -9,13 +9,29 @@ import {
   type DragEvent,
 } from "react";
 import {
+  Archive,
+  ArchiveRestore,
+  Bell,
+  Check,
   ChevronRight,
-  CircleDot,
+  Clock,
+  CornerLeftUp,
   Ellipsis,
+  FolderMinus,
+  FolderPlus,
+  GitFork,
   GitPullRequest,
+  History,
+  Mail,
+  MailOpen,
+  Pencil,
+  Pin,
+  PinOff,
   Plus,
+  RefreshCw,
   Search,
   SquarePen,
+  Trash2,
 } from "lucide-react";
 import { defaults } from "../../../packages/preferences";
 import { commandOf, shownKey } from "../../../packages/preferences/keys";
@@ -26,6 +42,7 @@ import { clock } from "../time";
 import type { ProjectActions } from "../workspace";
 import { firstMessage } from "../chat/titles";
 import type { Titles } from "../chat/useTitles";
+import { isBlank } from "../state";
 import { Menu, type MenuItem, type MenuState } from "./Menu";
 import {
   finishRun,
@@ -57,9 +74,11 @@ type Props = {
   select: (id: string) => void;
   fork: (thread: Thread) => void;
   titles: Titles;
-  /** Shows the pull requests of `thread`'s project, or of the selected thread's. */
-  openPullRequests: (link?: ReturnType<typeof linkedPull>, thread?: string) => void;
-  openIssues: () => void;
+  /** Shows a pull request linked to `thread`. */
+  openPullRequest: (link: NonNullable<ReturnType<typeof linkedPull>>, thread: string) => void;
+  /** Deletes a thread and its turn history. */
+  remove: (id: string) => Promise<void>;
+  report: (error: unknown) => void;
 };
 type Shelf = "Pinned" | "Active" | "Settled" | "Archived";
 const verbs = { Pinned: "Pinned", Active: "Moved to active", Settled: "Settled", Archived: "Archived" };
@@ -75,11 +94,12 @@ export function Sidebar({
   select,
   fork,
   titles,
-  openPullRequests,
-  openIssues,
+  openPullRequest,
+  remove,
+  report,
 }: Props) {
   const { current, threadbar: local = {} } = state;
-  const threads = inScope(state.threads, projects.scope);
+  const threads = inScope(state.threads, projects.scope).filter((thread) => !isBlank(thread));
   const listed = projects.scope?.length
     ? projects.list.filter((project) => projects.scope!.includes(project.id))
     : projects.list;
@@ -97,7 +117,6 @@ export function Sidebar({
   }, [status, update]);
   const {
     projectOrder = "updated_at",
-    hiddenNavigationEntries = [],
     snoozePresets = defaults.snoozePresets,
     timeFormat,
   } = preferences;
@@ -107,8 +126,6 @@ export function Sidebar({
     sort: local.sort ?? projectOrder,
     workingSection: preferences.workingSection,
   };
-  const pulls = !hiddenNavigationEntries.includes("pullRequests");
-  const issues = !hiddenNavigationEntries.includes("issues");
   const [query, filter] = useState("");
   const [searchOpen, setSearchOpen] = useState<Record<string, boolean>>({});
   const [limit, setLimit] = useState(initialLimit);
@@ -119,6 +136,7 @@ export function Sidebar({
     label: string;
     targets: string[];
   }>();
+  const [deleting, askDelete] = useState<{ ids: string[]; title: string }>();
   const [renaming, rename] = useState<string>();
   const [selection, mark] = useState<string[]>([]);
   const anchor = useRef<string>(undefined);
@@ -224,6 +242,11 @@ export function Sidebar({
     if ((section === "Settled" || section === "Archived") && ids.some((id) => status[id])) return;
     edit(ids, placement(section, Date.now()), verbs[section]);
   }
+  async function removeAll(ids: string[]) {
+    announce(undefined);
+    mark([]);
+    for (const id of ids) await remove(id);
+  }
   function open(e: MouseEvent, t: Thread) {
     const multi = e.ctrlKey || e.metaKey;
     if ((multi || e.shiftKey) && !t.archivedAt) {
@@ -254,11 +277,10 @@ export function Sidebar({
       x: e.clientX || rect.left + 12,
       y: e.clientY || rect.bottom,
     };
-    const items: MenuItem[] = [];
     if (t) {
       const ids = targets(t.id);
       const single = ids.length === 1;
-      const sleeping = (t.snoozedUntil ?? 0) > now;
+      const busy = ids.some((id) => status[id]);
       const presets = () =>
         show({
           ...point,
@@ -268,73 +290,110 @@ export function Sidebar({
           })),
         });
       if (snooze) {
-        if (!ids.some((id) => status[id])) presets();
+        if (!busy) presets();
         return;
       }
-      if (t.archivedAt) items.push({ label: "Restore Thread", run: () => move(ids, "Active") });
+      const place: MenuItem[] = [];
+      const change: MenuItem[] = [];
+      const go: MenuItem[] = [];
+      const leave: MenuItem[] = [];
+      if (t.archivedAt)
+        place.push({
+          label: "Restore Thread",
+          icon: <ArchiveRestore />,
+          run: () => move(ids, "Active"),
+        });
       else {
-        items.push({
+        place.push({
           label: t.pinned ? "Unpin" : "Pin",
+          icon: t.pinned ? <PinOff /> : <Pin />,
           shortcut: single && t.id === current ? shownKey("pinThread") : undefined,
           run: () => move(ids, t.pinned ? "Active" : "Pinned"),
         });
-        if (!ids.some((id) => status[id])) {
-          if (!t.settled && (sleeping || snoozes().length))
-            items.push(
-              sleeping
-                ? { label: "Wake Thread", run: () => move(ids, "Wake") }
-                : { label: "Snooze", sub: true, run: presets },
-            );
-          items.push({
+        if (!busy) {
+          if (!t.settled && (t.snoozedUntil ?? 0) > now)
+            place.push({ label: "Wake Thread", icon: <Bell />, run: () => move(ids, "Wake") });
+          else if (!t.settled && snoozes().length)
+            place.push({ label: "Snooze", icon: <Clock />, sub: true, run: presets });
+          place.push({
             label: t.settled ? "Un-settle" : "Settle",
+            icon: t.settled ? <History /> : <Check />,
             run: () => move(ids, t.settled ? "Active" : "Settled"),
           });
           if (!ids.includes(current ?? "") && ids.every((id) => byId.get(id)?.settled))
-            items.push({ label: "Archive Thread", run: () => move(ids, "Archived") });
+            leave.push({
+              label: "Archive Thread",
+              icon: <Archive />,
+              run: () => move(ids, "Archived"),
+            });
         }
         const read = t.unread ? "Mark as Read" : "Mark as Unread";
-        items.push({ label: read, run: () => edit(ids, { unread: !t.unread }, read) });
+        place.push({
+          label: read,
+          icon: t.unread ? <MailOpen /> : <Mail />,
+          run: () => edit(ids, { unread: !t.unread }, read),
+        });
         if (single) {
-          items.push(
-            { label: "Rename Thread", divider: true, run: () => rename(t.id) },
-            ...(firstMessage(t)
-              ? [
-                  {
-                    label: titles.writing[t.id] ? "Regenerating Title…" : "Regenerate Title",
-                    disabled: titles.writing[t.id],
-                    run: () => titles.regenerate(t),
-                  },
-                ]
-              : []),
-            {
-              label: "Fork Thread with Context",
-              run: () => {
-                search("");
-                fork(t);
-              },
+          change.push({ label: "Rename Thread", icon: <Pencil />, run: () => rename(t.id) });
+          if (firstMessage(t))
+            change.push({
+              label: titles.writing[t.id] ? "Regenerating Title…" : "Regenerate Title",
+              icon: <RefreshCw />,
+              disabled: titles.writing[t.id],
+              run: () => titles.regenerate(t),
+            });
+          change.push({
+            label: "Fork Thread with Context",
+            icon: <GitFork />,
+            run: () => {
+              search("");
+              fork(t);
             },
-          );
+          });
           if (t.parent && byId.has(t.parent))
-            items.push({ label: "Go to Parent Thread", run: () => select(t.parent!) });
+            go.push({
+              label: "Go to Parent Thread",
+              icon: <CornerLeftUp />,
+              run: () => select(t.parent!),
+            });
           const pr = linkedPull(t);
           if (pr)
-            items.push({
+            go.push({
               label: "Open Pull Request #" + pr.number,
-              run: () => openPullRequests(pr, t.id),
+              icon: <GitPullRequest />,
+              run: () => openPullRequest(pr, t.id),
             });
         }
       }
+      leave.push({
+        label: single ? "Delete Thread" : "Delete " + ids.length + " Threads",
+        icon: <Trash2 />,
+        destructive: true,
+        disabled: busy,
+        run: () =>
+          preferences.confirmDelete
+            ? askDelete({ ids, title: t.title })
+            : void removeAll(ids).catch(report),
+      });
+      const items = [place, change, go, leave].flatMap((group, i) =>
+        group.map((item, j) => ({ ...item, divider: i > 0 && j === 0 })),
+      );
+      return show({ ...point, items });
     }
-    const home = project ?? projects.list.find((item) => item.id === t?.project);
-    items.push(
+    const items: MenuItem[] = [
       {
-        label: home ? "New Thread in " + home.name : "New Thread",
-        divider: !!t,
-        run: () => startThread(home?.id),
+        label: project ? "New Thread in " + project.name : "New Thread",
+        icon: <SquarePen />,
+        run: () => startThread(project?.id),
       },
-      { label: "Add Project…", run: projects.add },
-    );
-    if (project) items.push({ label: "Remove " + project.name, run: () => projects.remove(project.id) });
+      { label: "Add Project…", icon: <FolderPlus />, run: projects.add },
+    ];
+    if (project)
+      items.push({
+        label: "Remove " + project.name,
+        icon: <FolderMinus />,
+        run: () => projects.remove(project.id),
+      });
     items.push(
       {
         label: "Project Folders",
@@ -385,6 +444,7 @@ export function Sidebar({
         e.isComposing ||
         menu ||
         pending ||
+        deleting ||
         renaming ||
         document.querySelector(".overlay, dialog[open], [aria-modal=true], :popover-open")
       )
@@ -686,25 +746,31 @@ export function Sidebar({
         )}
         {sections.slice(2).map(renderSection)}
       </div>
-      {(pulls || issues) && (
-        <nav className="tb-nav" aria-label="Pages">
-          {pulls && (
-            <button disabled={current === null} onClick={() => openPullRequests()}>
-              <GitPullRequest />
-              <span>Pull Requests</span>
-            </button>
-          )}
-          {issues && (
-            <button disabled={current === null} onClick={openIssues}>
-              <CircleDot />
-              <span>Issues</span>
-            </button>
-          )}
-        </nav>
-      )}
       {menu && <Menu menu={menu} close={() => show(null)} />}
     </aside>
   );
+  if (deleting) {
+    const count = deleting.ids.length;
+    return (
+      <>
+        {bar}
+        <ConfirmDialog
+          close={() => askDelete(undefined)}
+          dialog={{
+            title: count === 1 ? "Delete thread?" : "Delete selected threads?",
+            description:
+              (count === 1
+                ? `“${deleting.title}” and its turn history`
+                : count + " threads and their turn history") +
+              " will be removed. This cannot be undone.",
+            confirmLabel: "Delete",
+            destructive: true,
+            onConfirm: () => removeAll(deleting.ids),
+          }}
+        />
+      </>
+    );
+  }
   if (!pending) return bar;
   const target = byId.get(pending.targets[0]);
   return (

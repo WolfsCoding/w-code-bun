@@ -16,7 +16,8 @@ export function setAppIdentity() {
   }
 }
 
-export function installWindowControls(win: BrowserWindow, origin: string, icon: string) {
+/** Without one, a window shows the icon of the Bun executable that runs the app. */
+export function setWindowIcon(win: BrowserWindow, icon: string) {
   if (!win.ptr) throw new Error("Missing W Code window handle");
   const hwnd = win.ptr;
   const user = dlopen("user32.dll", {
@@ -39,12 +40,24 @@ export function installWindowControls(win: BrowserWindow, origin: string, icon: 
     ui.SendMessageW(hwnd, 0x80 /* WM_SETICON */, kind, handle);
     return handle;
   });
+  win.on("close", () => {
+    for (const handle of icons) ui.DestroyIcon(handle);
+    user.close();
+  });
+}
 
+/** Calls `missing` when a loaded page has drawn no window controls after ten seconds. */
+export function installWindowControls(win: BrowserWindow, origin: string, missing?: () => void) {
   // Sandboxed views have an event-only bridge. Bind a capability to the main
   // workbench document, never to extension frames or arbitrary navigations.
   const channel = "host-message-" + win.webview.id;
   let key = "";
   let maximized: boolean | undefined;
+  let deadline: ReturnType<typeof setTimeout> | undefined;
+  function expectControls() {
+    clearTimeout(deadline);
+    if (missing) deadline = setTimeout(missing, 10_000);
+  }
   function reflectState() {
     const next = win.isMaximized();
     if (maximized === next) return;
@@ -54,6 +67,9 @@ export function installWindowControls(win: BrowserWindow, origin: string, icon: 
   function onAction({ data }: { data: { detail: { key?: string; action?: string } } }) {
     if (!key || data.detail?.key !== key) return;
     switch (data.detail.action) {
+      case "ready":
+        clearTimeout(deadline);
+        break;
       case "minimize":
         win.minimize();
         break;
@@ -70,7 +86,9 @@ export function installWindowControls(win: BrowserWindow, origin: string, icon: 
   }
   electrobunEventEmitter.on(channel, onAction);
   win.on("resize", reflectState);
+  expectControls();
   win.webview.on("dom-ready", () => {
+    expectControls();
     key = crypto.randomUUID();
     maximized = undefined;
     reflectState();
@@ -82,11 +100,14 @@ export function installWindowControls(win: BrowserWindow, origin: string, icon: 
 				const control = event.target.closest(".wc-window-controls button");
 				if (event.isTrusted && control) action(control.dataset.windowAction);
 			}, true);
+			const ready = () => document.querySelector(".wc-window-controls") && (action("ready"), true);
+			if (!ready())
+				new MutationObserver((_, observer) => ready() && observer.disconnect())
+					.observe(document, { childList: true, subtree: true });
 		})()`);
   });
   win.on("close", () => {
+    clearTimeout(deadline);
     electrobunEventEmitter.off(channel, onAction);
-    for (const handle of icons) ui.DestroyIcon(handle);
-    user.close();
   });
 }

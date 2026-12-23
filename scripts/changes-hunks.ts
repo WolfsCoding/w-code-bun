@@ -78,16 +78,20 @@ try {
     await page.screenshot({ path: join(process.argv[2], name + ".png") });
   };
   const preview = page.getByRole("region", { name: "Changes preview" });
-  const choose = (group: string, path = file) =>
-    page
-      .locator("section")
-      .and(page.getByLabel(group, { exact: true }))
-      .getByRole("button", { name: "Show Changes " + path, exact: true })
-      .click();
+  // A partly staged file opens with what is left. Its staged part has a button of its own.
+  const choose = async (side: "Changes" | "Staged Changes", path = file) => {
+    const row = page.getByRole("button", { name: "Show Changes " + path, exact: true });
+    const part = page.getByRole("button", { name: "Show Staged Part " + path, exact: true });
+    await row.hover();
+    await (side === "Staged Changes" && (await part.count()) ? part : row).click();
+  };
+  const box = (state: string) => page.locator(`.changes-file [aria-label="Stage ${file}"]${state}`);
   const stage = preview.getByRole("button", { name: "Stage Hunk", exact: true });
   const unstage = preview.getByRole("button", { name: "Unstage Hunk", exact: true });
   await page.goto(host.url);
   await page.locator(".we-input").first().waitFor();
+  // The side panes took their widths from 1550. The other 40 are the bar on the left.
+  await page.setViewportSize({ width: 1590, height: 832 });
   await tip(page, "Source Control").click();
   await choose("Changes", "README.md");
   await preview.getByText("# Orbit", { exact: true }).waitFor();
@@ -445,7 +449,7 @@ try {
   await Bun.write(disk, original);
   git("add", file);
   await Bun.write(disk, both);
-  await page.setViewportSize({ width: 1550, height: 832 });
+  await page.setViewportSize({ width: 1590, height: 832 });
   await refresh();
   await choose("Changes");
   await stage.nth(1).waitFor();
@@ -520,10 +524,10 @@ try {
   assert.equal(await cellWidth(), beforeGutter);
   assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
   await scroller.evaluate((node) => node.style.removeProperty("padding-right"));
-  await page.setViewportSize({ width: 1850, height: 832 });
+  await page.setViewportSize({ width: 1890, height: 832 });
   await addedLines.first().locator(".patch-break").waitFor({ state: "detached" });
   assert.deepEqual((await wraps()).slice(0, 3), [[], [], []]);
-  await page.setViewportSize({ width: 1550, height: 832 });
+  await page.setViewportSize({ width: 1590, height: 832 });
   await addedLines.first().locator(".patch-break").waitFor({ state: "attached" });
   assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
   await chooseMode("Split");
@@ -624,13 +628,13 @@ try {
   await preview.locator(".patch-code.split").getByText("// Match names and tags.").waitFor();
   await assertReveal(14, 50, 346);
   await capture("whole-lines-split-reopen");
-  await page.setViewportSize({ width: 1550, height: 732 });
+  await page.setViewportSize({ width: 1590, height: 732 });
   await assertReveal(14, 50, 346);
   await closeDiff();
   await choose("Changes");
   await assertReveal(14, 100, 296);
   await capture("whole-lines-short-reopen");
-  await page.setViewportSize({ width: 1550, height: 832 });
+  await page.setViewportSize({ width: 1590, height: 832 });
   await preview.getByLabel("Stacked diff view").click();
   assert.equal(await disk.text(), oneSided);
   assert.equal(index(), original);
@@ -640,7 +644,7 @@ try {
   await preview.getByText("limit = 20", { exact: false }).waitFor();
   await stage.nth(1).waitFor();
   await stage.nth(1).click();
-  await page.locator('section[aria-label="Staged Changes"]').waitFor();
+  await box(":indeterminate").waitFor();
   await preview.getByText("limit = 20", { exact: false }).waitFor();
   assert.equal(await stage.count(), 1);
   assert.equal(index(), last);
@@ -672,10 +676,7 @@ try {
   }
   await capture("unstage-hunks");
   await unstage.first().click();
-  await page
-    .locator('section[aria-label="Changes"]')
-    .getByRole("button", { name: "Show Changes " + file, exact: true })
-    .waitFor();
+  await box(":indeterminate").waitFor();
   await preview.getByText("tag.trim()", { exact: false }).waitFor();
   assert.equal(await unstage.count(), 1);
   assert.equal(index(), last);
@@ -719,7 +720,7 @@ try {
   assert(await stage.isDisabled());
   await capture("stage-lines");
   await stageLines.click();
-  await page.locator('section[aria-label="Staged Changes"]').waitFor();
+  await box(":indeterminate").waitFor();
   await line("added", 13).waitFor();
   assert.equal(await preview.getByRole("checkbox").count(), 2);
   assert.equal(index(), first);
@@ -738,10 +739,7 @@ try {
   assert.equal(await preview.getByRole("checkbox", { checked: true }).count(), 2);
   await capture("unstage-lines");
   await unstageLines.click();
-  await page
-    .locator('section[aria-label="Changes"]')
-    .getByRole("button", { name: "Show Changes " + file, exact: true })
-    .waitFor();
+  await box(":indeterminate").waitFor();
   await line("added", 12).waitFor();
   assert.equal(index(), first);
   assert.equal(await disk.text(), adjacent);
@@ -1304,6 +1302,7 @@ try {
   assert.equal(git("show", ":" + otherFile), wrapped(flat, "  return items.size;", "changed();"));
   assert.deepEqual([requests.at(-1)!.kind, requests.at(-1)!.lines], ["stageLines", [8, 9]]);
   // With that line staged W Code picks the same brace as Git. The reindent stays hidden.
+  await preview.locator(".patch-text.measured").first().waitFor();
   assert.deepEqual(await edits(), ["+  if (items) {", "+    }"]);
   assert.deepEqual([await stage.count(), await boxes.count(), await hiddenHunk.count()], [0, 2, 1]);
   assert.equal(await otherDisk.text(), wrapped(nested, "  return items.size;", "changed();"));

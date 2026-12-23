@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { RefreshCw, Search, FlaskConical, Braces, ScanEye, Eraser } from "lucide-react";
 import { available, parseExtension, type Extension } from "../../packages/extensions";
 import type { Info, State, Repo, Thread } from "../../packages/protocol";
+import type { PullLink } from "../../packages/pulls/model";
 import { SearchView } from "./search";
 import type { ApplySearchEdits } from "./searchReplace";
 import type { SearchBuffers } from "../../packages/workspace/searchText";
@@ -36,6 +37,8 @@ type Props = GlobalProps & {
   applySearchEdits: ApplySearchEdits;
   review: Review | null;
   setReview: (review: Review | null) => void;
+  linkPull: (pull: PullLink) => void;
+  openPull: (pull: PullLink) => void;
   revision: number;
 };
 function Store({ state, change, activate, error }: GlobalProps) {

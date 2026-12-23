@@ -127,11 +127,18 @@ try {
   await title("Select agent and model").click();
   await page.getByRole("radio", { name: "High", exact: true }).click();
   await page.keyboard.press("Escape");
-  await input.fill("compare test");
-  await title("Ask both agents in parallel (read-only)").click();
-  await page.locator(".answer").filter({ hasText: "sandbox_mode=read-only" }).waitFor();
+  await input.fill("codex test");
+  await title("Send message").click();
+  await page.locator(".answer").filter({ hasText: "sandbox_mode=" }).waitFor();
   assert((await page.locator(".answer").last().innerText()).includes("model_reasoning_effort"));
-  await page.getByText("Compare · compare test", { exact: true }).click();
+  await title("Fork thread with context").click();
+  await page.getByText("Go to parent thread", { exact: true }).waitFor();
+  await title("Select agent and model").click();
+  await title("Claude Code").click();
+  await page.getByRole("option").first().click();
+  await page.keyboard.press("Escape");
+  await input.fill("claude test");
+  await title("Send message").click();
   await page.locator(".answer").filter({ hasText: "--restricted" }).waitFor();
   await title("Thread actions").click();
   await page.getByText("Copy reply into parent draft", { exact: true }).click();
@@ -160,12 +167,22 @@ try {
     .getByText("Agent changed this file", { exact: false })
     .first()
     .waitFor();
-  await page.keyboard.press("Control+n");
-  await page
-    .locator(".we-source")
-    .getByText("Agent changed this file", { exact: false })
-    .first()
-    .waitFor();
+  // A new thread starts with the chat alone, also when a file was opened in the last unused one.
+  const tabs = page.locator(".tab");
+  assert((await tabs.count()) > 0);
+  const create = page.locator(".threadbar").getByRole("button", { name: "New Thread", exact: true });
+  await create.click();
+  await page.getByText("What should we build in orbit?").waitFor();
+  assert.equal(await tabs.count(), 0);
+  assert(await title("Explorer").isDisabled());
+  await composer.fill("Look around");
+  await title("Explorer").click();
+  await page.locator('.explorer:visible [data-item-path="src/project.ts"]').click();
+  await tabs.waitFor();
+  await title("Conversation").click();
+  await composer.fill("");
+  await create.click();
+  await tabs.waitFor({ state: "detached" });
   const custom = startHost({ ...project, assets: resolve("examples/frontend"), frontend: "local-test" });
   try {
     await page.goto(custom.url);

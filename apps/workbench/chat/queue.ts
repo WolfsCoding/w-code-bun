@@ -1,5 +1,6 @@
 import type { Preferences } from "../../../packages/preferences";
 import type { FollowUp, Message, Thread } from "../../../packages/protocol";
+import { attachedFolders } from "./attachments";
 import { isUserStop } from "./work";
 
 type Queued = Pick<Thread, "queue" | "queueHeld">;
@@ -34,14 +35,13 @@ export function editQueued(thread: Queued, id: string, text: string): Partial<Th
  * turns do not run on it.
  */
 export function steerBlock(
-  thread: Pick<Thread, "provider" | "messages">,
-  followUp: Pick<FollowUp, "plan">,
+  thread: Pick<Thread, "provider" | "folders">,
+  followUp: Pick<FollowUp, "attachments">,
 ) {
   if (thread.provider === "codex") return "Codex reads no messages while it works";
-  // A turn keeps the mode it started in, and a plan only reads.
-  const running = thread.messages.findLast((message) => message.role === "user");
-  if (!running?.plan !== !followUp.plan)
-    return followUp.plan ? "A plan needs a turn of its own" : "The running turn only plans";
+  // Claude is told which folders it may read when a turn starts.
+  if (attachedFolders(followUp).some((folder) => !thread.folders?.includes(folder)))
+    return "A new folder needs a turn of its own";
 }
 
 /** The follow-up that starts when a turn of this thread has completed. */

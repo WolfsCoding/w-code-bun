@@ -62,6 +62,13 @@ function git(...args: string[]) {
 }
 git("init", "-q", "-b", "main");
 const host = startHost({ ...project, assets: resolve("dist") });
+// A new thread that keeps the editor tabs puts one split file in two threads.
+const seeded = await fetch(host.origin + "/api/preferences", {
+  method: "POST",
+  headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
+  body: JSON.stringify(["device", { reuseTabs: true }]),
+});
+assert(seeded.ok);
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
 const errors: string[] = [];
@@ -227,6 +234,8 @@ try {
   await title("Split Editor Right").click();
   await input("src/utils/token.ts").nth(1).waitFor();
   await page.keyboard.press("Control+n");
+  // The files of a thread are out of reach until something is typed into it.
+  await page.locator(".composer textarea").fill("Look around");
   await title("Explorer").click();
   await row("src/utils/token.ts").waitFor();
   await input("src/utils/token.ts").nth(1).waitFor();

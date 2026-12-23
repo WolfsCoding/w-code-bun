@@ -16,7 +16,7 @@ Use **Terminal** from the command palette, the rail above Settings, or Ctrl+J. A
 
 Drag the top edge to resize the panel. Double-click to restore its default height. Drag between splits to resize them. Right-click a tab for terminal actions. The minus button hides the panel. Hiding or changing threads preserves running processes and up to 5,000 lines of local scrollback per tab. Closing the tab, reloading the page, or closing the window ends the session. A shell that exits can be relaunched in the same tab.
 
-The built-in desktop and local web entry points explicitly enable the terminal. Custom frontend hosts have it disabled. Each socket requires the exact loopback Host and Origin and the window's capability in its first frame. The host chooses the working directory and executable. Each authenticated socket controls one Bun PTY. Terminal history is outside the workbench database. The shell may store history according to its own settings.
+The built-in desktop and local web entry points explicitly enable the terminal. So does a custom frontend that replaces the workbench. One in a separate window has it disabled. Each socket requires the exact loopback Host and Origin and the window's capability in its first frame. The host chooses the working directory and executable. Each authenticated socket controls one Bun PTY. Terminal history is outside the workbench database. The shell may store history according to its own settings.
 
 ## Windows verification
 

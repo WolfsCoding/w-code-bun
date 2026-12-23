@@ -8,7 +8,7 @@ import "./dialogs.css";
 
 export { ActionMenu, Popover, type MenuItem } from "./popover";
 
-export type Action = [label: string, action: () => void, hint?: string];
+export type Action = [label: string, action: () => void, hint?: string, icon?: ReactNode];
 export type Dialog = {
   title: string;
   /** Shown in the empty input instead of the title. */
@@ -349,7 +349,7 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
       </div>
       {hasList && (
         <div role="listbox" id={listId} aria-label={d.title} className="wc-results scroll" tabIndex={-1}>
-          {list.map(([name, fn, hint], i) => (
+          {list.map(([name, fn, hint, icon], i) => (
             <div
               key={name + i}
               id={listId + "-" + i}
@@ -361,6 +361,7 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => select(fn)}
             >
+              {icon}
               <span className="clip">{name}</span>
               {hint && (hint.includes("+") ? <kbd>{shortcutText(hint)}</kbd> : <small>{hint}</small>)}
             </div>

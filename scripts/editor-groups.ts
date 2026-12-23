@@ -312,12 +312,13 @@ try {
     await node.press("Shift+End");
   };
   const workspace = { ...enabled, "Match whole word": false, "Use Regular Expression": false };
+  const pages = page.getByRole("navigation", { name: "Pages" });
   const visit = async (panel: "Issues" | "Pull Requests", index: number) => {
     const sibling = 1 - index;
     await groupFind(index).focus();
     const previous = await flags(sibling);
     const views = [await view(0), await view(1)];
-    await page.locator(".tb-nav").getByRole("button", { name: panel, exact: true }).click();
+    await pages.getByRole("button", { name: panel, exact: true }).click();
     const back = title(panel === "Issues" ? "Back to workspace" : "Close pull requests");
     await back.waitFor();
     assert.equal(await page.locator(".we-input, .we-find, .we-actions").count(), 0);
@@ -342,7 +343,7 @@ try {
   await visit("Pull Requests", 0);
   // Dismissing Find is independent of hiding the group.
   await groupFind(1).press("Escape");
-  await page.locator(".tb-nav").getByRole("button", { name: "Issues", exact: true }).click();
+  await pages.getByRole("button", { name: "Issues", exact: true }).click();
   await title("Back to workspace").click();
   await second.waitFor();
   assert.equal(await groupFind(1).count(), 0);

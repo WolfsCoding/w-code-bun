@@ -36,11 +36,11 @@
 .threadbar .tb-time svg.lucide {
   stroke-width: 1.7;
 }
-.tb-header {
+/* As tall as the other pane headers, but without their line. */
+.workbench .threadbar .tb-header {
   gap: 2px;
   margin-left: -1px;
-  padding-block: 4px;
-  flex: none;
+  border-color: transparent;
 }
 .tb-header button {
   min-height: 28px;
@@ -80,7 +80,7 @@
 .tb-list {
   display: flex;
   flex-direction: column;
-  padding-block: 1px;
+  padding-block: 6px 1px;
   overflow-x: hidden;
 }
 .tb-list > * {
@@ -190,7 +190,7 @@
 .tb-time[data-status="Input"] {
   color: var(--tb-input);
 }
-.tb-time:is([data-status="Done"], [data-status="Plan Ready"]) {
+.tb-time[data-status="Done"] {
   color: var(--positive);
 }
 .tb-time[data-status="Failed"] {
@@ -216,7 +216,7 @@
   padding: 0;
 }
 @supports (text-box: trim-both cap alphabetic) {
-  .threadbar :is(.tb-nav button, .tb-toggle, .tb-new) > span:not(.tb-tile),
+  .threadbar :is(.tb-toggle, .tb-new) > span:not(.tb-tile),
   .tb-heading > .clip {
     text-box: trim-both cap alphabetic;
     padding-block: calc((1lh - 1cap) / 2);
@@ -384,19 +384,6 @@
   background: var(--raised);
   min-width: 0;
 }
-.tb-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 8px 0;
-  border-top: 1px solid var(--edge);
-}
-.tb-nav button {
-  flex: 1;
-  min-width: max-content;
-  padding: 6px 8px;
-  font-size: 12px;
-}
 .tb-menu {
   position: fixed;
   z-index: 100;
@@ -425,6 +412,11 @@
 .tb-tick {
   width: 16px;
   height: 16px;
+  color: var(--muted);
+}
+.workbench .tb-menu button[data-destructive],
+.tb-menu button[data-destructive] .tb-tick {
+  color: var(--negative);
 }
 .tb-menu button > svg {
   margin-left: auto;
@@ -451,11 +443,29 @@
   margin-left: -4px;
   box-shadow: 0 0 0 2px var(--surface);
 }
+/* The title bar opens one too, outside the sidebar that sets the hover color. */
 .wc-popover.tb-picker {
+  --tb-hover: var(--thread-hover);
   width: min(288px, 100vw - 8px);
   padding: 0;
   overflow: hidden;
   font-size: 13px;
+  text-align: start;
+}
+.tb-picker:not(.tb-thread-picker) {
+  font-size: 14px;
+}
+.tb-picker:not(.tb-thread-picker) .tb-pick-search {
+  gap: 4px;
+  margin: 10px 12px 0;
+  padding: 0 0 6px;
+  border-bottom: 1px solid color-mix(in srgb, var(--fg) 7%, transparent);
+}
+.tb-picker:not(.tb-thread-picker) .tb-pick-search:focus-within {
+  border-color: var(--button);
+}
+.tb-picker:not(.tb-thread-picker) .tb-pick-search input {
+  height: 26px;
 }
 .tb-pick-body {
   display: flex;
@@ -476,12 +486,12 @@
   height: 34px;
   padding: 0;
 }
-.threadbar .tb-picker svg.lucide {
+.workbench .tb-picker svg.lucide {
   width: 16px;
   height: 16px;
   color: var(--muted);
 }
-.threadbar .tb-pick-search svg.lucide {
+.workbench .tb-pick-search svg.lucide {
   opacity: 0.8;
 }
 .tb-pick-empty {
@@ -506,12 +516,33 @@
 .tb-pick-list > [data-active] {
   background: var(--tb-hover);
 }
-.tb-pick-icon {
+.workbench .tb-picker .tb-pick-action {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  color: var(--muted);
+  padding: 0;
+  visibility: hidden;
+}
+.workbench .tb-picker [data-active] .tb-pick-action {
+  visibility: visible;
+}
+.workbench .tb-picker .tb-pick-action:hover {
+  color: var(--fg);
+  background: var(--tb-hover);
+}
+.workbench .tb-pick-action svg.lucide {
+  width: 14px;
+  height: 14px;
+  color: inherit;
+}
+.tb-pick-mark {
   position: relative;
   display: flex;
   flex: none;
 }
-.tb-pick-check {
+.tb-pick-badge {
   position: absolute;
   right: -4px;
   bottom: -4px;
@@ -523,32 +554,14 @@
   background: var(--button);
   box-shadow: 0 0 0 2px var(--menu);
 }
-.threadbar .tb-pick-check svg.lucide {
+.workbench .tb-pick-badge svg.lucide {
   width: 8px;
   height: 8px;
   color: white;
   stroke-width: 4;
 }
-.threadbar .tb-picker .tb-pick-action {
-  flex: none;
-  width: 24px;
-  min-height: 24px;
-  padding: 0;
-  visibility: hidden;
-}
-.threadbar .tb-picker [data-active] .tb-pick-action {
-  visibility: visible;
-}
-.threadbar .tb-picker .tb-pick-action:hover {
-  background: var(--tb-hover);
-}
-.threadbar .tb-pick-action svg.lucide {
-  width: 14px;
-  height: 14px;
-  color: inherit;
-}
 /* A pin always shows on a pinned project, and turns into Unpin under the pointer. */
-.threadbar .tb-picker .tb-pick-pin[data-pinned] {
+.workbench .tb-picker .tb-pick-pin[data-pinned] {
   visibility: visible;
 }
 .tb-pick-pin:not(:hover) > .lucide-pin-off,
@@ -626,7 +639,7 @@
   font-size: 12px;
   font-weight: 500;
 }
-.threadbar .tb-pick-footer svg.lucide {
+.workbench .tb-pick-footer svg.lucide {
   width: 12px;
   height: 12px;
   color: inherit;
@@ -634,10 +647,6 @@
 @container (max-width:215px) {
   .tb-tools button span {
     display: none;
-  }
-  .tb-nav button {
-    padding-inline: 3px;
-    gap: 4px;
   }
 }
 @media (prefers-reduced-motion: no-preference) {

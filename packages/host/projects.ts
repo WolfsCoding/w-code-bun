@@ -22,6 +22,18 @@ type Details = Partial<Omit<Project, "id" | "root">>;
 
 const fresh: Shared = { current: null, installed: [], theme: "midnight", fontSize: 13, wordWrap: false };
 
+export function existingFolder(folder: unknown) {
+  if (typeof folder !== "string" || !isAbsolute(folder)) throw Error("Enter the full path of a folder.");
+  try {
+    // The native call returns the name as the disk has it, whatever case was typed.
+    const root = realpathSync.native(folder);
+    if (statSync(root).isDirectory()) return root;
+  } catch {
+    // Reported below.
+  }
+  throw Error("Folder not found: " + folder);
+}
+
 /**
  * The project list and the saved threads of one frontend. A custom frontend names itself and
  * never reads the built-in workbench's rows.
@@ -166,16 +178,7 @@ export function projectStore(db: Database, frontend?: string) {
       return project(root, JSON.parse(data));
     },
     add(folder: string) {
-      if (typeof folder !== "string" || !isAbsolute(folder))
-        throw Error("Enter the full path of a folder.");
-      let root: string;
-      try {
-        // The native call returns the name as the disk has it, whatever case was typed.
-        root = realpathSync.native(folder);
-        if (!statSync(root).isDirectory()) throw Error();
-      } catch {
-        throw Error("Folder not found: " + folder);
-      }
+      const root = existingFolder(folder);
       // An older build may have saved this folder in the case it was typed in.
       const known = list().find((item) => {
         try {

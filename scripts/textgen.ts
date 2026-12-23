@@ -74,7 +74,7 @@ try {
   }
   async function start(text: string) {
     await page.keyboard.press("Control+n");
-    await bar.locator('.tb-open[aria-current="page"][aria-label="New thread"]').waitFor();
+    await page.getByText(/^What should we build in/).waitFor();
     await composer.fill(text);
     await composer.press("Enter");
   }
@@ -179,7 +179,7 @@ try {
 
   git("add", "src/project.ts");
   await page.locator(".changes").getByLabel("Refresh").click();
-  await page.getByLabel("Staged Changes", { exact: true }).first().waitFor();
+  await page.locator('.changes-file [aria-label="Stage src/project.ts"]:checked').waitFor();
   await message.fill("");
   await write.click();
   await messageIs(generated);
@@ -202,7 +202,7 @@ try {
   await write.waitFor();
   assert.equal(await message.inputValue(), "");
   mode = "text";
-  await tip(page, "Threads").first().click();
+  await tip(page, "Conversation").click();
 
   // Settings are saved, reach the next call and can be overridden for one project.
   await settings("Threads");
@@ -243,7 +243,7 @@ try {
   await messageIs(generated);
   assert(calls.at(-1)!.prompt.includes("Use Conventional Commits"));
   assert(!calls.at(-1)!.prompt.includes("Start with the area."));
-  await tip(page, "Threads").first().click();
+  await tip(page, "Conversation").click();
 
   // Switched off, a new thread asks no model.
   await settings("Threads");

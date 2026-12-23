@@ -37,7 +37,6 @@ const statuses = {
   Waiting: Clock,
   Approval: ShieldAlert,
   Input: InputIcon,
-  "Plan Ready": CircleCheck,
   Done: CircleCheck,
   Failed: CircleAlert,
   Woke: Bell,

@@ -45,9 +45,13 @@ try {
   page.setDefaultTimeout(5000);
   const title = (name: string) => tip(page, name);
   const group = (name: string) => page.locator("section").and(page.getByLabel(name, { exact: true }));
-  const index = group("Staged Changes"),
-    work = group("Changes");
+  const tracked = group("Changes"),
+    unversioned = group("Unversioned Files");
   const file = (path: string) => page.getByRole("button", { name: "Show Changes " + path, exact: true });
+  const box = (name: string) => page.getByRole("checkbox", { name: "Stage " + name, exact: true });
+  const state = (name: string) =>
+    box(name).evaluate((el: HTMLInputElement) => (el.indeterminate ? "partly" : el.checked));
+  const idle = () => page.locator('.changes:not([aria-busy="true"])').waitFor();
   const message = page.getByLabel("Commit Message", { exact: true });
   const capture = async (name: string) => {
     if (!shots) return;
@@ -58,10 +62,11 @@ try {
   await page.goto(host.url);
   await page.locator(".we-input").first().waitFor();
   await title("Source Control").click();
-  await work.waitFor();
+  await unversioned.waitFor();
   await page.mouse.move(900, 600);
-  assert.equal(await work.locator(".changes-file").count(), 2);
-  assert.equal((await work.locator(".changes-file").first().boundingBox())?.height, 30);
+  assert.equal(await tracked.count(), 0);
+  assert.equal(await unversioned.locator(".changes-file").count(), 2);
+  assert.equal((await unversioned.locator(".changes-file").first().boundingBox())?.height, 30);
   await capture("matched");
   await title("Maximize Panel").click();
   assert((await page.locator(".changes").boundingBox())!.width > 1300);
@@ -89,10 +94,24 @@ try {
   await write("README.md", "# Orbit\n\nSearch by project name or tag.\n");
   await write("tests/search.test.ts", "import { test, expect } from 'bun:test';\n");
   await page.locator(".changes").getByLabel("Refresh").click();
-  await index.waitFor();
-  await work.waitFor();
-  assert.equal(await index.locator(".changes-count").textContent(), "3");
-  assert.equal(await work.locator(".changes-count").textContent(), "4");
+  await tracked.waitFor();
+  assert.equal(await tracked.locator(".changes-count").textContent(), "4 files");
+  assert.equal(await unversioned.locator(".changes-count").textContent(), "2 files");
+  assert.deepEqual(
+    await Promise.all(
+      [
+        "all Changes",
+        "README.md",
+        "src/legacy.ts",
+        "src/project.ts",
+        "src/search.ts",
+        "all Unversioned Files",
+        "src/tags.ts",
+        "tests/search.test.ts",
+      ].map(state),
+    ),
+    ["partly", false, false, true, "partly", "partly", true, false],
+  );
 
   await title("Generate commit message").click();
   await page.waitForFunction(
@@ -105,18 +124,19 @@ try {
   await page.getByText("Review Staged Changes", { exact: true }).click();
   assert.equal(await page.locator(".changes-preview article").count(), 3);
   await title("Close diff").click();
-  await work.locator(".changes-group").click();
-  assert.equal(await work.locator(".changes-file").count(), 0);
-  await work.locator(".changes-group").click();
-  await work.locator(".changes-file").last().hover();
+  await tracked.locator(".changes-group").click();
+  assert.equal(await tracked.locator(".changes-file").count(), 0);
+  assert.equal(await unversioned.locator(".changes-file").count(), 2);
+  await tracked.getByRole("button", { name: "Toggle Changes", exact: true }).click();
+  await file("src/search.ts").hover();
   await capture("changes");
-  await index.locator(file("src/search.ts")).click();
+  await page.getByRole("button", { name: "Show Staged Part src/search.ts", exact: true }).click();
   const diff = page.locator(".changes-preview");
   await diff.getByText("function matches", { exact: false }).first().waitFor();
   assert(!(await diff.innerText()).includes("query.trim()"));
   await title("Split diff view").click();
   await capture("staged-split");
-  await work.locator(file("src/search.ts")).click();
+  await file("src/search.ts").click();
   await diff.getByText("query.trim()", { exact: false }).waitFor();
   // Staged-only code can now appear as unchanged context in either layout.
   const matches = diff.locator(".patch-line").filter({ hasText: "function matches(" });
@@ -126,34 +146,60 @@ try {
   );
   await title("Stacked diff view").click();
   await capture("working-tree");
-  await work.locator(".changes-group").hover();
-  await work.getByLabel("View All Changes").click();
+  await title("Git Actions").click();
+  await page.getByText("Review Unstaged Changes", { exact: true }).click();
   await diff.getByText("export const searchLimit", { exact: false }).waitFor();
   assert.equal(await diff.locator("article").count(), 4);
   await capture("review-all");
-  await title("Close diff").click();
-  await work.locator(file("src/search.ts")).hover();
-  await work.getByLabel("Stage src/search.ts", { exact: true }).click();
-  await work.locator(file("src/search.ts")).waitFor({ state: "detached" });
+
+  // Checking a partly staged file stages the rest, and its open diff moves along.
+  await file("src/search.ts").click();
+  await diff.getByText("query.trim()", { exact: false }).waitFor();
+  await box("src/search.ts").click();
+  await diff.getByRole("button", { name: "Unstage Hunk" }).first().waitFor();
+  await idle();
   assert.equal(git("show", ":src/search.ts"), source);
-  await index.locator(file("src/search.ts")).hover();
-  await index.getByLabel("Unstage src/search.ts", { exact: true }).click();
-  await index.locator(file("src/search.ts")).waitFor({ state: "detached" });
+  assert.equal(await state("src/search.ts"), true);
+  await box("src/search.ts").click();
+  await diff.getByRole("button", { name: "Stage Hunk", exact: true }).first().waitFor();
+  await idle();
+  assert.equal(await state("src/search.ts"), false);
   assert.equal(await Bun.file(join(root, "src/search.ts")).text(), source);
-  await title("Git Actions").click();
-  await page.getByText("Stage Selected Files", { exact: true }).click();
-  await page.getByLabel("README.md", { exact: true }).check();
-  await page.getByText("Stage (1)", { exact: true }).click();
-  await index.locator(file("README.md")).waitFor();
-  await index.locator(".changes-group").hover();
-  await title("Unstage All Changes").click();
-  await index.waitFor({ state: "detached" });
-  assert.equal(git("diff", "--cached"), "");
-  await work.locator(".changes-group").hover();
-  await title("Stage All Changes").click();
-  await work.waitFor({ state: "detached" });
+  await title("Close diff").click();
+
+  // Boxes clicked in one go all count, although Git is still busy with the first.
+  await page.evaluate(
+    (names) => {
+      for (const name of names)
+        document.querySelector<HTMLInputElement>(`.changes-file [aria-label="Stage ${name}"]`)!.click();
+    },
+    ["README.md", "src/project.ts", "tests/search.test.ts"],
+  );
+  assert.equal(await state("README.md"), true);
+  await page.waitForFunction(() => !document.querySelector('.changes[aria-busy="true"]'));
+  await tracked.waitFor();
+  await page.locator('.changes-file [aria-label="Stage src/project.ts"]:not(:checked)').waitFor();
+  const cached = () => git("diff", "--cached", "--name-only").trim().split("\n");
+  await idle();
+  assert.deepEqual(cached(), ["README.md", "src/tags.ts", "tests/search.test.ts"]);
+  // A new file keeps its row when it is checked.
+  assert.equal(await unversioned.locator(".changes-file").count(), 2);
+  assert.equal(await state("all Unversioned Files"), true);
+
+  // A group's box covers its own files only.
+  await box("all Changes").click();
+  await page.locator('[aria-label="Stage all Changes"]:checked').waitFor();
+  await idle();
+  assert.equal(cached().length, 6);
+  await box("all Unversioned Files").click();
+  await idle();
+  assert.deepEqual(cached(), ["README.md", "src/legacy.ts", "src/project.ts", "src/search.ts"]);
+  await capture("group");
+  await box("all Unversioned Files").click();
+  await idle();
+  assert.equal(git("diff", "--name-only"), "");
   await title("Commit Settings").click();
-  await page.getByLabel("Sign off commit").check();
+  await page.getByLabel("Sign off commit", { exact: true }).check();
   await page.keyboard.press("Escape");
   await message.press("Control+Enter");
   await page.getByText("No changes.", { exact: true }).waitFor();
@@ -162,28 +208,38 @@ try {
   assert.equal(await message.inputValue(), "");
   await write("src/search.ts", source + "// external\n");
   await page.locator(".changes").getByLabel("Refresh").click();
-  await work.locator(file("src/search.ts")).waitFor();
+  await file("src/search.ts").waitFor();
   await write("src/search.ts", source + "// external edit after refresh\n");
-  await work.locator(file("src/search.ts")).hover();
-  await work.getByLabel("Stage src/search.ts", { exact: true }).click();
+  await box("src/search.ts").click();
   await page.getByText("Git status changed.", { exact: false }).click();
+  await idle();
+  assert.equal(await state("src/search.ts"), false);
   assert.equal(git("diff", "--cached"), "");
   await page.locator(".we-input").first().click();
   await page.keyboard.press("Control+Home");
   await page.keyboard.type("// unsaved");
   await page.locator(".dot").waitFor();
-  await work.locator(file("src/search.ts")).hover();
-  await work.getByLabel("Stage src/search.ts", { exact: true }).click();
+  await box("src/search.ts").click();
   await page.getByText("Save unsaved edits", { exact: false }).waitFor();
+  assert.equal(await state("src/search.ts"), false);
   assert.equal(git("diff", "--cached"), "");
-  await work.locator(file("src/search.ts")).click();
+  await file("src/search.ts").click();
   await diff.getByText("Unsaved editor changes", { exact: false }).waitFor();
   await diff.getByLabel("Open File").click();
   await diff.waitFor({ state: "detached" });
   await page.locator(".dot").waitFor();
+  // One click shows a file's changes. Two open the file.
+  await write(".github/notes.md", "# Notes\n");
+  await page.locator(".changes").getByLabel("Refresh").click();
+  await file(".github/notes.md").click();
+  await diff.waitFor();
+  await file(".github/notes.md").dblclick();
+  await diff.waitFor({ state: "detached" });
+  await page.locator(".tab.active").getByText("notes.md", { exact: true }).waitFor();
+  await capture("opened");
   assert.deepEqual(failures, []);
   console.log(
-    "Changes UI passed: groups, scoped previews, selection, index updates, commit, refresh, dirty buffers.",
+    "Changes UI passed: groups, checkboxes, scoped previews, index updates, commit, refresh, dirty buffers.",
   );
 } finally {
   await browser.close();

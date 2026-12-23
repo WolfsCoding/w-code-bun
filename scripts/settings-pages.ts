@@ -232,7 +232,7 @@ export async function everyPage(browser: Browser, shots?: string) {
     await page.getByText("In 37 minutes").waitFor();
     await page.keyboard.press("Escape");
 
-    // This thread has no open files, so its chat fills the window. New ones follow it.
+    // A new thread has no open files, so its chat fills the window.
     await thread(kept).click();
     await title("New Thread").click();
     await page.getByRole("img", { name: "High effort" }).waitFor();
@@ -262,9 +262,8 @@ export async function everyPage(browser: Browser, shots?: string) {
     await pick("Default diff file state", "collapsed");
     await close();
     await title("Source Control").click();
-    const changes = page.locator("section").and(page.getByLabel("Changes", { exact: true }));
-    await changes.locator(".changes-group").hover();
-    await tip(changes, "View All Changes").click();
+    await title("Git Actions").click();
+    await page.getByText("Review Unstaged Changes", { exact: true }).click();
     const files = page.locator(".patch-file-title button[aria-expanded]");
     await files.nth(1).waitFor();
     assert.deepEqual(
@@ -324,7 +323,7 @@ export async function everyPage(browser: Browser, shots?: string) {
     const { root } = (await created.json()) as { root: string };
     assert(root.startsWith(join(folder, "orbit")), root);
     assert.equal(project.git("rev-parse", "team/tags"), project.ahead);
-    await page.locator("footer").getByText("team/tags").waitFor();
+    await page.getByRole("button", { name: "Branch: team/tags" }).waitFor();
 
     await settings("Labs");
     await flip("Boring sidebar");

@@ -241,6 +241,32 @@ main {
   max-width: 31vw;
 }
 
+/* Every pane starts with a header of one height, so their lines meet across the window. */
+.workbench {
+  --pane-header: 41px;
+}
+.workbench
+  :is(
+    .tabs,
+    .chat-head,
+    .panel-title,
+    .explorer-toolbar,
+    .tb-header,
+    .term-header,
+    .is-header,
+    .todo-header,
+    .pr-bar,
+    .patch-title
+  ) {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: var(--pane-header);
+  min-height: 0;
+  padding-block: 0;
+  border-bottom: 1px solid var(--edge);
+}
+
 .project,
 .slash {
   color: var(--muted);
@@ -258,13 +284,11 @@ main {
   opacity: 0.85;
 }
 .tabs {
-  padding: 5px 6px;
+  padding: 0 6px;
   gap: 2px;
-  height: 41px;
   background: var(--surface);
   font-size: 13px;
   color: var(--muted);
-  flex: none;
 }
 .tab-strip {
   gap: 4px;
@@ -375,8 +399,7 @@ main {
 
 .chat-head,
 .panel-title {
-  min-height: 33px;
-  padding: 1px 7px 1px 10px;
+  padding: 0 7px 0 10px;
   gap: 5px;
   font-size: 14px;
 }
@@ -640,7 +663,6 @@ main {
 }
 .panel-title {
   font-weight: 550;
-  height: 38px;
 }
 .panel-view:not([hidden]) {
   display: flex;
@@ -649,7 +671,7 @@ main {
   flex: 1;
 }
 .panel-body {
-  padding: 2px 8px 10px;
+  padding: 4px 8px 10px;
 }
 .panel-body h4 {
   margin: 6px 9px 10px;
@@ -806,7 +828,7 @@ footer {
 @media (max-width: 850px) {
   .sidebar-host {
     position: absolute;
-    left: 4px;
+    left: 44px;
     top: 0;
     bottom: 0;
     z-index: 9;
@@ -825,12 +847,12 @@ footer {
   }
 }
 @media (max-width: 630px) {
-  .right {
+  .right:not(.full-chat) {
     position: absolute;
     right: 44px;
     bottom: 0;
     top: 0;
-    max-width: calc(100% - 48px);
+    max-width: calc(100% - 88px);
     width: 100% !important;
     z-index: 8;
   }

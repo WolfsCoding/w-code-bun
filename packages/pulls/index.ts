@@ -1,5 +1,16 @@
 import type { GitHub } from "../github";
-import type { PullDetail, PullFile, PullFilters, PullPage, PullRef, PullRow } from "./model";
+import type { Workspace } from "../workspace";
+import type {
+  NewPull,
+  PullDetail,
+  PullDraft,
+  PullFile,
+  PullFilters,
+  PullLink,
+  PullPage,
+  PullRef,
+  PullRow,
+} from "./model";
 
 // W Code desktop github.ts listing fields, plus T3's per-context checks on the head commit.
 const fields = `
@@ -252,4 +263,75 @@ export async function pullFiles(client: GitHub, ref: PullRef, page: number): Pro
     deletions,
     patch,
   }));
+}
+
+type RestPull = { number: number; title: string; draft?: boolean };
+type Branch = Pick<Workspace, "remoteBranches" | "comparison" | "push">;
+const linkTo = (client: GitHub, { number, title, draft }: RestPull, head: string): PullLink => ({
+  repository: client.repository,
+  number,
+  title,
+  url: "https://github.com/" + client.repository + "/pull/" + number,
+  state: "open",
+  draft: !!draft,
+  head,
+});
+
+/** The text comes from the commits alone, so nothing from the chat reaches GitHub. */
+export async function pullDraft(client: GitHub, work: Branch, base?: string): Promise<PullDraft> {
+  const [bases, main] = await Promise.all([
+    work.remoteBranches(),
+    client.get<{ default_branch: string }>("").then((repository) => repository.default_branch),
+  ]);
+  const target = base ?? (bases.includes(main) ? main : bases[0]);
+  if (!target)
+    throw Error("Fetch origin first. It has no branches here to open a pull request against.");
+  const { commits, ...compared } = await work.comparison(target);
+  const { branch } = compared;
+  const open = branch
+    ? await client.get<RestPull[]>("pulls", {
+        head: client.repository.split("/")[0] + ":" + branch,
+        state: "open",
+        per_page: "1",
+      })
+    : [];
+  return {
+    ...compared,
+    repository: client.repository,
+    base: target,
+    bases,
+    commits: commits.length,
+    title: commits[0]?.subject ?? "",
+    body:
+      commits.length > 1
+        ? commits.map(({ subject }) => "- " + subject).join("\n")
+        : (commits[0]?.body ?? ""),
+    existing: open[0] && linkTo(client, open[0], branch),
+  };
+}
+
+export async function createPull(client: GitHub, work: Branch, pull: NewPull): Promise<PullLink> {
+  const { head, branch, base, title, body, draft } = pull;
+  if (
+    [head, branch, base, title, body].some((value) => typeof value !== "string") ||
+    typeof draft !== "boolean" ||
+    title.length > 256 ||
+    body.length > 65536
+  )
+    throw Error("Invalid pull request.");
+  if (!title.trim()) throw Error("Enter a title.");
+  if (branch === base) throw Error("Choose a branch other than " + base + ".");
+  if (!(await work.comparison(base)).commits.length)
+    throw Error("There are no commits to propose. Commit your changes first.");
+  await work.push(head, branch);
+  const created = await client.createPull<RestPull>({
+    title: title.trim(),
+    body: body.trim(),
+    head: branch,
+    base,
+    draft,
+  });
+  if (!Number.isSafeInteger(created.number) || created.number < 1)
+    throw Error("GitHub gave no pull request number. Check GitHub before you retry.");
+  return linkTo(client, created, branch);
 }

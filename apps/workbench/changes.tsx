@@ -1,34 +1,23 @@
-import { useEffect, useRef, useState, type ComponentType } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType } from "react";
 import {
-  BookMarked,
-  Check,
+  ArrowUpFromLine,
   ChevronDown,
   ChevronRight,
-  Files,
-  FileSymlink,
-  GitBranch,
+  Ellipsis,
   GitCompare,
   LoaderCircle,
   Maximize,
   Minimize,
-  Minus,
-  Plus,
   RefreshCw,
-  Settings,
-  Sparkles,
-  X,
 } from "lucide-react";
-import type {
-  CommitOptions,
-  GitAction,
-  GitEntry,
-  GitScope,
-  Info,
-  Repo,
-  Thread,
-} from "../../packages/protocol";
+import type { GitAction, GitScope, Info, Repo, Thread } from "../../packages/protocol";
+import type { PullLink } from "../../packages/pulls/model";
 import { useWorkspace } from "./workspace";
 import type { Review } from "./changes-diff";
+import { allIncluded, changeGroups, included, type ChangedFile, type Included } from "./changes-files";
+import { CommitComposer, type CommitRequest } from "./changes-commit";
+import { PullDialog } from "./changes-pull";
+import { ActionMenu } from "./popover";
 import "./changes.css";
 
 type Props = {
@@ -43,22 +32,44 @@ type Props = {
   buffers: Readonly<Record<string, object>>;
   review: Review | null;
   setReview: (value: Review | null) => void;
+  linkPull: (pull: PullLink) => void;
+  openPull: (pull: PullLink) => void;
   error: (error: unknown) => void;
 };
-const scopes = ["staged", "unstaged"] as const;
-const labels = { staged: "Staged Changes", unstaged: "Changes" };
-const actions = { staged: "Unstage", unstaged: "Stage" };
-const settings = {
-  signOff: "Sign off commit",
-  whitespace: "Check whitespace and conflict markers",
-  todos: "Check new TODOs and FIXMEs",
-};
-const drafts = new Map<string, { message: string; options: CommitOptions }>();
+const groups = ["tracked", "unversioned"] as const;
+const labels = { tracked: "Changes", unversioned: "Unversioned Files" };
+
+/** Checked files go into the next commit. The choice is kept in Git's index, like staged lines. */
+function StageBox({
+  label,
+  state,
+  disabled,
+  change,
+}: {
+  label: string;
+  state: Included;
+  disabled: boolean;
+  change: (on: boolean) => void;
+}) {
+  return (
+    <input
+      type="checkbox"
+      className="wc-check"
+      aria-label={label}
+      data-tip={state === "partly" ? "Partly staged" : undefined}
+      ref={(node) => {
+        if (node) node.indeterminate = state === "partly";
+      }}
+      checked={state === true}
+      disabled={disabled}
+      onChange={(e) => change(e.target.checked)}
+    />
+  );
+}
 
 export function Changes({
   thread,
   repo,
-  info,
   visible,
   refresh,
   open,
@@ -66,48 +77,24 @@ export function Changes({
   buffers,
   review,
   setReview,
+  linkPull,
+  openPull,
   error,
   FileIcon,
 }: Props) {
   const ws = useWorkspace();
   const { checkout, branch } = repo;
-  const [collapsed, setCollapsed] = useState({ staged: false, unstaged: false });
-  const [busy, setBusy] = useState(false);
+  const [collapsed, setCollapsed] = useState({ tracked: false, unversioned: false });
+  const [busy, setBusy] = useState<"changing" | "pushing" | null>(null);
+  // Files checked or unchecked here that Git does not know about yet.
+  const [picks, setPicks] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [maximized, maximize] = useState(false);
-  const [popup, show] = useState<"actions" | "settings" | "commit" | GitScope | null>(null);
-  const [selection, select] = useState<string[]>([]);
-  const input = useRef<HTMLTextAreaElement>(null);
-  const stopped = useRef(false);
-  const key = JSON.stringify([ws.root, branch]);
-  const draft = drafts.get(key) ?? { message: "", options: {} };
-  const [, redraw] = useState(0);
-  const [writing, write] = useState(false);
-  const [note, tell] = useState("");
-  function update(patch: Partial<typeof draft>) {
-    drafts.set(key, { ...draft, ...patch });
-    redraw((n) => n + 1);
-  }
-  async function generate() {
-    write(true);
-    tell("");
-    try {
-      const { message, skipped } = await ws.call("generateCommitMessage", thread.id, thread.provider);
-      // Whatever was typed meanwhile stays.
-      const latest = drafts.get(key) ?? draft;
-      if (stopped.current || latest.message.trim()) return;
-      drafts.set(key, { ...latest, message });
-      if (skipped.length) tell("Not sent, because the name suggests secrets: " + skipped.join(", "));
-    } catch (e) {
-      if (!stopped.current) tell(e instanceof Error ? e.message : String(e));
-    } finally {
-      stopped.current = false;
-      write(false);
-    }
-  }
-  function stop() {
-    stopped.current = true;
-    ws.call("cancelCommitMessage", thread.id).catch(error);
-  }
+  const [menu, show] = useState<HTMLElement | null>(null);
+  const [proposing, propose] = useState(false);
+  const shown = useRef(review);
+  useLayoutEffect(() => {
+    shown.current = review;
+  });
   useEffect(() => {
     if (!visible) {
       show(null);
@@ -121,44 +108,70 @@ export function Changes({
     window.addEventListener("focus", focus);
     return () => window.removeEventListener("focus", focus);
   }, [visible]);
-  useEffect(() => {
-    show(null);
-  }, [checkout?.revision]);
-  useEffect(() => {
-    const field = input.current;
-    if (field) {
-      field.style.height = "auto";
-      field.style.height = field.scrollHeight + 2 + "px";
-    }
-  }, [draft.message, visible, !!checkout]);
-  const blocked = busy || !!checkout?.readOnly;
-  const canCommit = !blocked && !!checkout?.staged.length && !!draft.message.trim();
-  async function run(action: GitAction) {
-    if (blocked) return;
-    if (action.kind === "stage" && action.paths.some(dirty)) {
-      error("Save unsaved edits before staging these files.");
-      return;
-    }
-    show(null);
-    // A message for changes that are being committed would arrive too late.
-    if (action.kind === "commit" && writing) stop();
-    setBusy(true);
+  const blocked = !!busy || !!checkout?.readOnly;
+  const attached = branch !== "(detached)";
+  const published = checkout?.upstream === "origin/" + branch;
+  const canPush = !blocked && attached && !!checkout?.head && !(published && !checkout.ahead);
+  const pull = thread.pullRequests?.find((link) => link.head === branch && link.state === "open");
+
+  async function work(
+    state: "changing" | "pushing",
+    task: () => Promise<unknown>,
+    settle?: (done: boolean) => void,
+  ) {
+    if (blocked) return false;
+    setBusy(state);
+    let done = false;
     try {
-      await ws.call("gitAction", action);
-      if (action.kind === "commit") update({ message: "", options: { ...draft.options, author: "" } });
+      await task();
+      done = true;
     } catch (e) {
       error(e);
-    } finally {
-      await refresh();
-      setBusy(false);
     }
+    await refresh();
+    settle?.(done);
+    setBusy(null);
+    return done;
   }
-  function change(scope: GitScope, paths: string[]) {
-    if (checkout)
-      void run({ kind: scope === "staged" ? "unstage" : "stage", paths, revision: checkout.revision });
+  const run = (action: GitAction, settle?: (done: boolean) => void) =>
+    work("changing", () => ws.call("gitAction", action), settle);
+  function include(files: ChangedFile[], on: boolean) {
+    const paths = files.filter((file) => !file.unavailable).map((file) => file.path);
+    if (on && paths.some(dirty)) return error("Save unsaved edits before staging these files.");
+    setPicks(new Map([...picks, ...paths.map((path) => [path, on] as const)]));
   }
-  function commit() {
-    if (canCommit && checkout) void run({ kind: "commit", revision: checkout.revision, ...draft });
+  // Boxes checked while Git is still busy go into the next index update together.
+  useEffect(() => {
+    if (blocked || !checkout || !picks.size) return;
+    const [on] = picks.values();
+    const from = on ? "unstaged" : "staged";
+    const batch = [...picks.keys()].filter((path) => picks.get(path) === on);
+    const paths = batch.filter((path) => checkout[from].some((entry) => entry.path === path));
+    const settle = (done: boolean) => {
+      setPicks(
+        (now) => new Map([...now].filter(([path, pick]) => pick !== on || !batch.includes(path))),
+      );
+      // The open diff follows its file, which has nothing left to show on the other side.
+      const { scope, path } = shown.current ?? {};
+      if (done && path && scope === from && paths.includes(path))
+        preview(on ? "staged" : "unstaged", path);
+    };
+    if (paths.length)
+      void run({ kind: on ? "stage" : "unstage", paths, revision: checkout.revision }, settle);
+    else settle(false);
+  }, [picks, blocked]);
+  function push() {
+    if (canPush && checkout) void work("pushing", () => ws.call("push", checkout.head));
+  }
+  async function commit({ push, ...message }: CommitRequest) {
+    if (!checkout) return false;
+    const committed = await run({ kind: "commit", revision: checkout.revision, ...message });
+    if (committed && push)
+      void work("pushing", async () => {
+        const { checkout: next } = await ws.call("git");
+        if (next) await ws.call("push", next.head);
+      });
+    return committed;
   }
   function preview(scope: GitScope, path?: string) {
     show(null);
@@ -167,104 +180,86 @@ export function Changes({
       scope === "unstaged" && path && Object.hasOwn(buffers, path) ? buffers[path] : undefined;
     setReview({ scope, path, buffer, refresh, error });
   }
-  function renderGroup(scope: GitScope, files: GitEntry[]) {
-    if (!files.length) return null;
-    const Icon = scope === "staged" ? Minus : Plus;
-    const action = actions[scope];
+  const stateOf = (file: ChangedFile) => picks.get(file.path) ?? included(file);
+  function renderFile(file: ChangedFile) {
+    const { path, status, from, unavailable, deleted, staged, unstaged } = file;
+    const split = path.lastIndexOf("/");
     return (
-      <section key={scope} aria-label={labels[scope]}>
-        <div className="changes-row changes-group row">
+      <div
+        key={path}
+        className={"changes-row changes-file row" + (review?.path === path ? " selected" : "")}
+        data-status={status}
+      >
+        <StageBox
+          label={"Stage " + path}
+          state={stateOf(file)}
+          disabled={!!unavailable || !!checkout?.readOnly}
+          change={(on) => include([file], on)}
+        />
+        <button
+          className="fill"
+          data-tip={unavailable || (from ? from + " → " + path : path)}
+          aria-label={"Show Changes " + path}
+          onClick={() => preview(unstaged ? "unstaged" : "staged", path)}
+          onDoubleClick={() => {
+            if (!deleted && !unavailable) open(path);
+          }}
+        >
+          <FileIcon path={path} />
+          <span className="clip changes-name">{path.slice(split + 1)}</span>
+          <span className="fill" />
+          <span className="clip changes-path">
+            <bdi>{path.slice(0, Math.max(0, split))}</bdi>
+          </span>
+        </button>
+        {staged && unstaged && (
           <button
-            className="fill"
-            aria-expanded={!collapsed[scope]}
-            onClick={() => setCollapsed({ ...collapsed, [scope]: !collapsed[scope] })}
+            className="changes-part"
+            data-tip="Show Staged Part"
+            aria-label={"Show Staged Part " + path}
+            onClick={() => preview("staged", path)}
           >
-            {collapsed[scope] ? <ChevronRight /> : <ChevronDown />}
-            {labels[scope]}
-            <span className="fill" />
-            <span className="changes-count">{files.length}</span>
+            <GitCompare />
           </button>
-          <div className="changes-actions row">
-            <button data-tip aria-label="View All Changes" onClick={() => preview(scope)}>
-              <Files />
-            </button>
-            <button
-              data-tip
-              aria-label={action + " All Changes"}
-              disabled={blocked || files.some((f) => !!f.unavailable)}
-              onClick={() =>
-                change(
-                  scope,
-                  files.map((f) => f.path),
-                )
-              }
-            >
-              <Icon />
-            </button>
-          </div>
+        )}
+      </div>
+    );
+  }
+  function renderGroup(group: (typeof groups)[number], files: ChangedFile[]) {
+    if (!files.length) return null;
+    const label = labels[group];
+    const usable = files.filter((file) => !file.unavailable);
+    const fold = () => setCollapsed({ ...collapsed, [group]: !collapsed[group] });
+    return (
+      <section key={group} aria-label={label}>
+        <div className="changes-row changes-group row">
+          <button aria-label={"Toggle " + label} aria-expanded={!collapsed[group]} onClick={fold}>
+            {collapsed[group] ? <ChevronRight /> : <ChevronDown />}
+          </button>
+          <StageBox
+            label={"Stage all " + label}
+            state={allIncluded(usable.map(stateOf))}
+            disabled={!usable.length || !!checkout?.readOnly}
+            change={(on) => include(usable, on)}
+          />
+          <button className="fill" tabIndex={-1} onClick={fold}>
+            {label}
+            <span className="changes-count">
+              {files.length} {files.length === 1 ? "file" : "files"}
+            </span>
+          </button>
         </div>
-        {!collapsed[scope] &&
-          files.map((file) => {
-            const { path, status, from, unavailable, deleted } = file;
-            const split = path.lastIndexOf("/");
-            const selected = review?.scope === scope && review.path === path;
-            return (
-              <div
-                key={path}
-                className={"changes-row changes-file row" + (selected ? " selected" : "")}
-                data-status={status}
-              >
-                <button
-                  className="fill"
-                  data-tip={unavailable || (from ? from + " → " + path : path)}
-                  aria-label={"Show Changes " + path}
-                  onClick={() => preview(scope, path)}
-                >
-                  <FileIcon path={path} />
-                  <span className="clip">{path.slice(split + 1)}</span>
-                  <span className="fill" />
-                  <span className="clip changes-description">
-                    {split < 0 ? "" : path.slice(0, split) + " · "}
-                    {status === "?" ? "U" : status}
-                  </span>
-                </button>
-                <div className="changes-actions row">
-                  {!deleted && status !== "D" && !unavailable && (
-                    <button
-                      data-tip
-                      aria-label="Open File"
-                      onClick={() => {
-                        maximize(false);
-                        open(path);
-                      }}
-                    >
-                      <FileSymlink />
-                    </button>
-                  )}
-                  <button
-                    data-tip={unavailable || action + " Changes"}
-                    aria-label={action + " " + path}
-                    disabled={blocked || !!unavailable}
-                    onClick={() => change(scope, [path])}
-                  >
-                    <Icon />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+        {!collapsed[group] && files.map(renderFile)}
       </section>
     );
   }
+  const changes = checkout && changeGroups(checkout);
   return (
     <div
       className={"changes fill" + (maximized ? " maximized" : "")}
-      aria-busy={busy}
+      aria-busy={!!busy || !!picks.size}
       onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          if (popup) show(null);
-          else maximize(false);
-        }
+        if (e.key === "Escape") maximize(false);
       }}
     >
       <div className="panel-title row">
@@ -272,17 +267,28 @@ export function Changes({
         <span className="fill" />
         {checkout && (
           <button
-            data-tip
-            aria-label="Git Actions"
-            aria-expanded={popup === "actions"}
-            onClick={() => show("actions")}
+            data-tip={published || !attached ? "Push Branch" : "Publish Branch"}
+            aria-label="Push Branch"
+            disabled={!canPush}
+            onClick={push}
           >
-            <GitBranch />
+            {busy === "pushing" ? <LoaderCircle className="spin" /> : <ArrowUpFromLine />}
           </button>
         )}
-        <button data-tip aria-label="Refresh" disabled={busy} onClick={() => void refresh()}>
+        <button data-tip aria-label="Refresh" disabled={!!busy} onClick={() => void refresh()}>
           <RefreshCw />
         </button>
+        {checkout && (
+          <button
+            data-tip
+            aria-label="Git Actions"
+            aria-haspopup="menu"
+            aria-expanded={!!menu}
+            onClick={(e) => show(menu ? null : e.currentTarget)}
+          >
+            <Ellipsis />
+          </button>
+        )}
         <button
           data-tip
           aria-label={maximized ? "Restore Panel" : "Maximize Panel"}
@@ -291,236 +297,53 @@ export function Changes({
           {maximized ? <Minimize /> : <Maximize />}
         </button>
       </div>
-      {!checkout ? (
+      {!checkout || !changes ? (
         <p className="muted">This folder is not a Git repository.</p>
       ) : (
         <>
-          <div className="changes-repo row">
-            <BookMarked />
-            <span className="clip fill" data-tip={ws.name}>
-              {ws.name}
-            </span>
-            <GitBranch />
-            <span className="clip" data-tip={branch}>
-              {branch === "(detached)" ? "Detached HEAD" : branch}
-            </span>
-            {(checkout.ahead > 0 || checkout.behind > 0) && (
-              <span>
-                {checkout.behind}↓ {checkout.ahead}↑
-              </span>
-            )}
-          </div>
           <div className="changes-list scroll fill">
             {checkout.readOnly && <p className="muted">{checkout.readOnly}</p>}
             {!repo.changes.length && (
               <p className="muted">{checkout.head ? "No changes." : "No commits yet."}</p>
             )}
-            {scopes.map((scope) => renderGroup(scope, checkout[scope]))}
+            {groups.map((group) => renderGroup(group, changes[group]))}
           </div>
-          <div className="changes-commit">
-            <textarea
-              ref={input}
-              aria-label="Commit Message"
-              disabled={busy}
-              placeholder={writing ? "Writing a message…" : "Commit message (Ctrl+Enter)"}
-              value={draft.message}
-              onChange={(e) => {
-                tell("");
-                update({ message: e.target.value });
-              }}
-              onKeyDown={(e) => {
-                if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  commit();
-                }
-              }}
+          <CommitComposer
+            {...{ thread, branch, checkout, visible, commit, pull, error }}
+            busy={!!busy}
+            review={() => preview("staged")}
+            openPull={() => (pull ? openPull(pull) : propose(true))}
+          />
+          {menu && (
+            <ActionMenu
+              label="Git Actions"
+              anchor={menu}
+              align="end"
+              onClose={() => show(null)}
+              items={[
+                {
+                  label: "Review Staged Changes",
+                  icon: <GitCompare />,
+                  disabled: !checkout.staged.length,
+                  action: () => preview("staged"),
+                },
+                {
+                  label: "Review Unstaged Changes",
+                  icon: <GitCompare />,
+                  disabled: !checkout.unstaged.length,
+                  action: () => preview("unstaged"),
+                },
+              ]}
             />
-            {note && (
-              <p className="muted" role="status">
-                {note}
-              </p>
-            )}
-            <div className="row">
-              <div className="row changes-submit">
-                <button
-                  disabled={!canCommit}
-                  data-tip={
-                    checkout.staged.length ? "Commit Staged Changes" : "Stage changes before committing."
-                  }
-                  onClick={commit}
-                >
-                  <Check />
-                  Commit
-                </button>
-                <button
-                  data-tip
-                  aria-label="Commit Actions"
-                  disabled={busy}
-                  aria-expanded={popup === "commit"}
-                  onClick={() => show("commit")}
-                >
-                  <ChevronDown />
-                </button>
-              </div>
-              <span className="fill" />
-              <button
-                data-tip
-                aria-label={writing ? "Stop generating" : "Generate commit message"}
-                disabled={!writing && (blocked || !repo.changes.length || !!draft.message.trim())}
-                onClick={writing ? stop : generate}
-              >
-                {writing ? <LoaderCircle className="spin" /> : <Sparkles />}
-              </button>
-              <button
-                data-tip
-                aria-label="Commit Settings"
-                aria-expanded={popup === "settings"}
-                className={Object.values(draft.options).some(Boolean) ? "configured" : ""}
-                disabled={busy}
-                onClick={() => show("settings")}
-              >
-                <Settings />
-              </button>
-            </div>
-          </div>
-          {popup && (
-            <>
-              <div className="scrim" onMouseDown={() => show(null)} />
-              {popup === "settings" ? (
-                <div
-                  className="popup changes-settings scroll"
-                  role="dialog"
-                  aria-label="Commit Settings"
-                >
-                  <strong>Git</strong>
-                  <label>
-                    Author
-                    <input
-                      autoFocus
-                      placeholder="Name <email> or Git default"
-                      value={draft.options.author ?? ""}
-                      onChange={(e) => update({ options: { ...draft.options, author: e.target.value } })}
-                    />
-                  </label>
-                  {Object.entries(settings).map(([id, label]) => (
-                    <label key={id} className="row">
-                      <input
-                        type="checkbox"
-                        checked={!!draft.options[id as keyof typeof settings]}
-                        onChange={(e) =>
-                          update({ options: { ...draft.options, [id]: e.target.checked } })
-                        }
-                      />
-                      {label}
-                    </label>
-                  ))}
-                </div>
-              ) : popup === "commit" ? (
-                <div
-                  className="popup changes-menu changes-commit-menu"
-                  role="dialog"
-                  aria-label="Commit Actions"
-                >
-                  <button className="item" disabled={!canCommit} onClick={commit}>
-                    <Check />
-                    Commit
-                  </button>
-                  <button
-                    className="item"
-                    disabled={!checkout.staged.length}
-                    onClick={() => preview("staged")}
-                  >
-                    <GitCompare />
-                    Review Staged Changes
-                  </button>
-                  <button className="item" onClick={() => show("settings")}>
-                    <Settings />
-                    Commit Settings
-                  </button>
-                </div>
-              ) : popup === "actions" ? (
-                <div className="popup changes-menu" role="dialog" aria-label="Git Actions">
-                  {scopes.map((scope) => (
-                    <button
-                      key={scope}
-                      className="item"
-                      disabled={!checkout[scope].length}
-                      onClick={() => preview(scope)}
-                    >
-                      <GitCompare />
-                      Review {labels[scope]}
-                    </button>
-                  ))}
-                  <div className="rule" />
-                  {scopes.map((scope) => (
-                    <button
-                      key={scope}
-                      className="item"
-                      disabled={blocked || !checkout[scope].length}
-                      onClick={() => {
-                        select([]);
-                        show(scope);
-                      }}
-                    >
-                      {scope === "staged" ? <Minus /> : <Plus />}
-                      {actions[scope]} Selected Files
-                    </button>
-                  ))}
-                  <button
-                    className="item"
-                    disabled={blocked || !checkout.staged.length}
-                    onClick={() => {
-                      show(null);
-                      input.current?.focus();
-                    }}
-                  >
-                    <Check />
-                    Commit Staged Changes
-                  </button>
-                </div>
-              ) : (
-                <div
-                  className="popup changes-menu"
-                  role="dialog"
-                  aria-label={actions[popup] + " Selected Files"}
-                >
-                  <div className="row">
-                    <strong className="fill">{actions[popup]} Selected Files</strong>
-                    <button data-tip aria-label="Cancel" onClick={() => show(null)}>
-                      <X />
-                    </button>
-                  </div>
-                  <div className="scroll">
-                    {checkout[popup].map((file) => (
-                      <label className="row" key={file.path}>
-                        <input
-                          type="checkbox"
-                          disabled={!!file.unavailable}
-                          checked={selection.includes(file.path)}
-                          onChange={(e) =>
-                            select(
-                              e.target.checked
-                                ? [...selection, file.path]
-                                : selection.filter((p) => p !== file.path),
-                            )
-                          }
-                        />
-                        <span className="clip" data-tip={file.path}>
-                          {file.path}
-                        </span>
-                      </label>
-                    ))}
-                  </div>
-                  <button
-                    className="primary"
-                    disabled={!selection.length || blocked}
-                    onClick={() => change(popup, selection)}
-                  >
-                    {actions[popup]} ({selection.length})
-                  </button>
-                </div>
-              )}
-            </>
+          )}
+          {proposing && (
+            <PullDialog
+              uncommitted={repo.changes.length}
+              link={linkPull}
+              open={openPull}
+              refresh={refresh}
+              close={() => propose(false)}
+            />
           )}
         </>
       )}

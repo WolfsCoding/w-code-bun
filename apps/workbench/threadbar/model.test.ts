@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createThread } from "../state";
+import { createThread, isBlank } from "../state";
 import {
   finishRun,
   inScope,
@@ -20,6 +20,20 @@ const thread = (n: number) => ({
   title: "Item " + n,
   updated: n,
   createdAt: 100 - n,
+});
+test("a new thread is blank until it holds a draft, a message or anything else to return to", () => {
+  const blank = createThread("codex", { project: "/orbit" });
+  expect(isBlank(blank)).toBeTrue();
+  expect(isBlank({ ...blank, draft: " \n", attachments: [], queue: [], tabs: ["a.ts"] })).toBeTrue();
+  for (const change of [
+    { draft: "Fix" },
+    { attachments: [{ name: "/lib", folder: true as const }] },
+    { messages: [{ role: "user" as const, text: "Fix" }] },
+    { title: "Renamed" },
+    { pinned: true },
+    { archivedAt: 1 },
+  ])
+    expect(isBlank({ ...blank, ...change })).toBeFalse();
 });
 test("working, pinned, settled, archived and snoozed placement and wake times", () => {
   const threads = [
@@ -62,7 +76,6 @@ test("attention returns a sleeping thread to Active and linked PRs are searchabl
   for (const [status, label] of [
     ["Pending approval", "Approval"],
     ["Awaiting input", "Input"],
-    ["Plan ready", "Plan Ready"],
   ] as const) {
     const active = projectRows(threads, names, { 1: status }, {}, "#42", 200).get("Active")!;
     expect(active.map((r) => r.label)).toEqual([label]);

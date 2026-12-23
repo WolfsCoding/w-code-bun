@@ -63,12 +63,12 @@ export function Settings({
   const dialog = useRef<HTMLDialogElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const backdrop = useRef(false);
-  const [page, setPage] = useState<Page>(controller.startProject ? "Projects" : "General");
+  const [page, setPage] = useState<Page>(controller.startPage?.page ?? "General");
   const [scope, setScope] = useState<Scope>("device");
   const [target, reveal] = useState<{ id?: string }>({});
   const [confirm, setConfirm] = useState(false);
   const [sectionKey, remount] = useState(0);
-  const [panel, openPanel] = useState(controller.startProject);
+  const [panel, openPanel] = useState(controller.startPage?.project);
   if (panel !== undefined && ![...projects.list, ...projects.archived].some((item) => item.id === panel))
     openPanel(undefined);
   const device = resolvePreferences(controller.stored, "device");

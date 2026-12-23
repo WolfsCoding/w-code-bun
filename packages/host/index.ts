@@ -3,7 +3,7 @@ import { createReplies } from "./agentReplies";
 import { Database } from "bun:sqlite";
 import { createConnect, type WindowDirectory } from "../connect";
 import { realpathSync, statSync } from "node:fs";
-import { join, relative, isAbsolute, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
 import { fetchRemote, resolveWorktree, worktrees } from "../workspace/worktrees";
 import { issueMethods } from "../issues";
@@ -11,11 +11,12 @@ import { terminalServer, profiles } from "./terminal";
 import { keepAwake } from "./awake";
 import { preferenceStore } from "./preferences";
 import { resolvePreferences } from "../preferences";
-import { projectStore } from "./projects";
+import { existingFolder, projectStore } from "./projects";
+import { browseFolders, cloneRepository, createRepository, ensureFolder, fullPath } from "./newProject";
 import { findFavicon, imageUrl } from "./projectImage";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
-import { github, sourceControl } from "../github";
-import { pulls, pull, pullFiles } from "../pulls";
+import { findRepository, github, publishRepository, sourceControl } from "../github";
+import { createPull, pulls, pull, pullDraft, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
 import { cachedLimits, readLimits, redeemReset } from "../agents/limits";
 import { modelPrices } from "./prices";
@@ -37,6 +38,7 @@ import type {
   WireEvent,
   WorkspaceMethods,
 } from "../protocol";
+import { secretFiles } from "./secrets";
 import { forgetTurns, history } from "./history";
 import { changes, snapshot } from "./checkpoints";
 
@@ -51,17 +53,29 @@ export type HostOptions = {
   root?: string;
   assets: string;
   database: string;
+  /** Whether the page draws the window controls. Read again on each load. */
   windows?: boolean;
   revealEntry?: (absolutePath: string) => void;
   /** Names a custom frontend. It keeps its own project list, threads and preferences. */
   frontend?: string;
   /**
-   * The native folder dialog. With one, a frontend cannot add a folder by typing its path.
-   * startIn is the saved folder where Add Project begins, or empty for the default.
+   * The native folder dialog. With one, a custom frontend cannot add a folder by typing its path,
+   * and no frontend can attach one that way.
+   * startIn is the folder it begins in, or empty for the default.
    */
   chooseFolder?: (startIn: string) => Promise<string | undefined>;
   openFrontend?: (root: string) => Promise<boolean>;
   openBuiltin?: () => boolean;
+  /**
+   * A build folder the shell can show in place of `assets`, on the same projects, threads and
+   * agents. The shell asks for trust before `current` changes and then loads the window again.
+   */
+  customFrontend?: {
+    readonly saved?: string;
+    readonly current?: string;
+    choose: () => Promise<boolean>;
+    restore: () => void;
+  };
   setTitle?: (title: string) => void;
   run?: typeof runAgent;
   /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
@@ -84,6 +98,36 @@ export function assetPath(dir: string, path: string) {
   if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel) || !statSync(resolved).isFile())
     throw Error("Invalid asset");
   return resolved;
+}
+
+// Adapted from unavailableHtml in T3 Code. The window's own menu restores the bundled workbench.
+function unavailableFrontend(directory: string) {
+  return new Response(
+    `<!doctype html><html lang="en"><meta charset="utf-8"><title>Custom frontend unavailable</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.5 "Segoe UI", system-ui, sans-serif }
+  body { min-height: 100vh; margin: 0; display: grid; place-items: center }
+  main { max-width: 480px; padding: 24px }
+  h1 { margin: 0; font-size: 18px; font-weight: 600 }
+  code { overflow-wrap: anywhere }
+</style>
+<main>
+  <h1>Custom frontend unavailable</h1>
+  <p>There is no index.html in this folder. The window reloads when a build puts one there.</p>
+  <p><code>${Bun.escapeHTML(directory)}</code></p>
+  <p>To go back, choose <b>View → Restore Bundled Frontend</b>.</p>
+  <a href="/">Try again</a>
+</main></html>`,
+    {
+      status: 503,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Content-Security-Policy":
+          "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+      },
+    },
+  );
 }
 
 export class ProfileInUse extends Error {
@@ -123,6 +167,7 @@ export function startHost(options: HostOptions) {
   const store = projectStore(db, options.frontend);
   const preferences = preferenceStore(db, store.scope, options.frontend);
   const ledger = usageLedger(db, options.frontend);
+  const secrets = secretFiles(join(dirname(options.database), "secrets"));
   const limitsStop = new AbortController();
   // Each read starts the CLIs. A minute covers the app start, the dialog and its tabs.
   const limits = cachedLimits(
@@ -145,6 +190,15 @@ export function startHost(options: HostOptions) {
       console.error("Could not record a text's usage.", error);
     }
   });
+  const builtin = options.frontend === undefined;
+  // A custom frontend works in the folders it was given and cannot look for others.
+  function requireBuiltin() {
+    if (!builtin) throw Error("This requires the built-in workbench.");
+  }
+  const newProjectsFolder = resolve(dirname(options.database), "projects");
+  const scratch = builtin
+    ? join(realpathSync.native(resolve(dirname(options.database))), "scratch")
+    : undefined;
   // A server runs a command on this computer, so only the built-in Settings can name one.
   const mcp =
     options.frontend === undefined
@@ -369,6 +423,11 @@ export function startHost(options: HostOptions) {
       options.revealEntry(at.workspace.existingEntry(path));
       return true;
     },
+    async attachFolder(at, path) {
+      if (!options.chooseFolder) return existingFolder(path);
+      const folder = await options.chooseFolder(at.root);
+      return folder === undefined ? null : existingFolder(folder);
+    },
     read: (at, path) => at.workspace.read(path),
     save: (at, path, text, version) => at.workspace.save(path, text, version),
     search: (at, q) => at.workspace.search(q),
@@ -475,6 +534,25 @@ export function startHost(options: HostOptions) {
     pulls: async (at, filters, after) => pulls(await github(at.root), filters, after),
     pull: async (at, ref) => pull(await github(at.root), ref),
     pullFiles: async (at, ref, page) => pullFiles(await github(at.root), ref, page),
+    branches: (at) => at.workspace.branches(),
+    async branchAction(at, action) {
+      const wait = () => {
+        if ([...jobs.values()].some((job) => job.root === at.root))
+          throw Error("An agent is working in this folder. Try again when it is done.");
+      };
+      wait();
+      if (action.kind === "update") {
+        await fetchRemote(at.root);
+        wait();
+      }
+      return at.workspace.branchAction(action);
+    },
+    async push(at, head) {
+      await at.workspace.push(head);
+      return true;
+    },
+    pullDraft: async (at, base) => pullDraft(await github(at.root), at.workspace, base),
+    createPull: async (at, input) => createPull(await github(at.root), at.workspace, input),
     async fetchRemote(at) {
       await fetchRemote(at.root);
       return at.workspace.git();
@@ -602,16 +680,61 @@ export function startHost(options: HostOptions) {
     async projects() {
       return store.list();
     },
-    async addProject(path) {
+    async addProject(path, create) {
       let folder: string | undefined;
-      if (options.chooseFolder)
+      if (options.chooseFolder && (path == null || !builtin))
         folder = await options.chooseFolder(
           resolvePreferences(preferences.read(), "device").addProjectFolder,
         );
-      else if (typeof path === "string") folder = path;
-      else throw Error("Enter the full path of a folder.");
+      else folder = create && builtin ? ensureFolder(path) : fullPath(path);
       requireOpen();
       return folder === undefined ? null : attach(store.add(folder));
+    },
+    async browseFolders(path) {
+      requireBuiltin();
+      return browseFolders(path);
+    },
+    async pickFolder(startIn) {
+      if (!options.chooseFolder) throw Error("Choosing a folder is only available on desktop");
+      if (typeof startIn !== "string") throw Error("Invalid path");
+      return (await options.chooseFolder(startIn)) ?? null;
+    },
+    async newProject(name) {
+      requireBuiltin();
+      if (typeof name !== "string" || !name.trim()) throw Error("Enter a project name.");
+      if (name.length > 200) throw Error("Enter a shorter project name.");
+      const { root, commitError } = await createRepository(newProjectsFolder, name.trim());
+      requireOpen();
+      const { id } = store.add(root);
+      return { ...(await attach(store.update(id, { name })!)), commitError };
+    },
+    async openScratch() {
+      if (!scratch) throw Error("This requires the built-in workbench.");
+      const known = !!store.find(scratch);
+      const project = store.add(ensureFolder(scratch));
+      return attach(
+        known
+          ? project
+          : store.update(project.id, {
+              name: "No project",
+              icon: { kind: "glyph", name: "message-square", color: "gray" },
+            })!,
+      );
+    },
+    async publishProject(id) {
+      requireBuiltin();
+      const project = store.find(id);
+      if (!project) throw Error("Unknown project");
+      return publishRepository(project.root, basename(project.root));
+    },
+    async findRepository(name) {
+      return findRepository(name);
+    },
+    async cloneProject(url, destination) {
+      requireBuiltin();
+      const folder = await cloneRepository(url, destination);
+      requireOpen();
+      return attach(store.add(folder));
     },
     async removeProject(id) {
       const project = store.find(id);
@@ -659,11 +782,13 @@ export function startHost(options: HostOptions) {
         return null;
       }
     },
+    saveSecret: async (value) => secrets.save(value),
     async init() {
       const started = startProject;
       startProject = undefined;
       const providers = await availableProviders();
       requireOpen();
+      if (scratch && store.find(scratch)) ensureFolder(scratch);
       const state = store.read();
       const projects = store.list();
       const activeTurns = await restore(store.open(), state.threads);
@@ -679,9 +804,15 @@ export function startHost(options: HostOptions) {
         startProject: started,
         providers,
         desktop: !!options.chooseFolder,
+        newProjectsFolder,
+        scratch,
         worktrees: worktreeSupport,
         terminalProfiles: options.terminal ? profiles : [],
         windows: !!options.windows,
+        frontend: options.customFrontend && {
+          saved: options.customFrontend.saved,
+          active: !!options.customFrontend.current,
+        },
         state: { ...state, current },
         activeTurns,
       };
@@ -726,6 +857,13 @@ export function startHost(options: HostOptions) {
     async openBuiltin() {
       return options.openBuiltin?.() ?? false;
     },
+    async useFrontend() {
+      return (await options.customFrontend?.choose()) ?? false;
+    },
+    async restoreFrontend() {
+      options.customFrontend?.restore();
+      return !!options.customFrontend;
+    },
   };
   function streamResponse(stream: ReadableStream<Uint8Array>) {
     return new Response(stream, {
@@ -734,13 +872,14 @@ export function startHost(options: HostOptions) {
   }
   // `claim` records what started the turn. It saves with the turn or stops it from starting.
   async function run(body: Job, claim?: () => void) {
-    const { id, provider, prompt, access, model, sessionId, effort } = body;
+    const { id, provider, prompt, access, model, sessionId, effort, folders } = body;
     if (
       !id ||
       typeof prompt !== "string" ||
       !prompt.trim() ||
       !["codex", "claude"].includes(provider) ||
-      !isRunAccess(access)
+      !isRunAccess(access) ||
+      (folders && !(Array.isArray(folders) && folders.every((folder) => isAbsolute(folder))))
     )
       throw Error("Invalid job");
     const at = await checkout(body.workspace);
@@ -866,6 +1005,7 @@ export function startHost(options: HostOptions) {
                 cwd: root,
                 ask: channel.ask,
                 images: body.images,
+                folders,
                 provider,
                 prompt,
                 access,
@@ -955,9 +1095,10 @@ export function startHost(options: HostOptions) {
         return new Response(null, { status: 403 });
       }
       if (req.method === "GET") {
+        const custom = options.customFrontend?.current;
         try {
           const path = assetPath(
-            assets,
+            custom ?? assets,
             url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname.slice(1)),
           );
           return new Response(Bun.file(path), {
@@ -975,7 +1116,9 @@ export function startHost(options: HostOptions) {
             },
           });
         } catch {
-          return new Response(null, { status: 404 });
+          return custom && url.pathname === "/"
+            ? unavailableFrontend(custom)
+            : new Response(null, { status: 404 });
         }
       }
       // WebView2 can omit Origin on a same-origin POST. Require its Fetch Metadata then.
@@ -1017,6 +1160,7 @@ export function startHost(options: HostOptions) {
     close() {
       if (stopping) return stopping;
       connections?.close();
+      secrets.close();
       terminals.close();
       limitsStop.abort();
       texts.close();

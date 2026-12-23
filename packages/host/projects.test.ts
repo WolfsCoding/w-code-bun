@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { Database } from "bun:sqlite";
 import { copyFile, mkdir, mkdtemp, realpath, rename, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Workspace } from "../workspace";
+import { git } from "../workspace/git";
 import { startHost, type HostOptions } from "./index";
 import type {
   AddedProject,
+  FolderListing,
   Info,
   Match,
   PreferenceSnapshot,
@@ -493,26 +495,40 @@ test("a new search replaces the running search of its own project only", async (
   }
 });
 
-test("with a folder dialog Add Project ignores a typed path, and without one it takes only an existing folder", async () => {
+test("Add Project takes a typed path or asks for a folder, and a custom frontend always gets the dialog", async () => {
   const [a, b] = [await folder("alpha"), await folder("beta")];
   let picked: string | undefined = b;
   let asked = 0;
-  const desktop = start({
-    chooseFolder: async () => {
-      asked++;
-      return picked;
-    },
-  });
+  const chooseFolder = async () => {
+    asked++;
+    return picked;
+  };
+  const desktop = start({ chooseFolder });
   expect((await call<Info>(desktop, "init")).desktop).toBeTrue();
-  const added = await call<AddedProject>(desktop, "addProject", [a]);
-  expect(added.project).toMatchObject({ root: b, name: "beta" });
-  expect(await call(desktop, "projects")).toEqual([added.project]);
+  expect((await call<AddedProject>(desktop, "addProject", [a])).project).toMatchObject({ root: a });
+  expect(asked).toBe(0);
+  expect((await call<AddedProject>(desktop, "addProject")).project).toMatchObject({ root: b });
+  expect(await call<string>(desktop, "pickFolder", ["~/"])).toBe(b);
   picked = undefined;
-  expect(await call(desktop, "addProject", [a])).toBeNull();
   expect(await call(desktop, "addProject")).toBeNull();
-  expect(asked).toBe(3);
-  expect(await call(desktop, "projects")).toEqual([added.project]);
-  expect((await api(desktop, "read", [a, "notes.md"])).status).toBe(400);
+  expect(await call(desktop, "pickFolder", ["~/"])).toBeNull();
+  expect(asked).toBe(4);
+  await desktop.close();
+
+  // The frontend is someone else's code, so the user picks every folder it can reach.
+  picked = b;
+  const custom = start({ chooseFolder, frontend: assets, database: join(profile, "custom.sqlite") });
+  const added = await call<AddedProject>(custom, "addProject", [a, true]);
+  expect(added.project).toMatchObject({ root: b, name: "beta" });
+  expect(await call(custom, "projects")).toEqual([added.project]);
+  expect((await api(custom, "read", [a, "notes.md"])).status).toBe(400);
+  for (const [method, ...args] of [
+    ["browseFolders", profile],
+    ["newProject", "Gamma"],
+    ["cloneProject", a, join(profile, "copy")],
+    ["publishProject", b],
+  ])
+    expect(await refusal(custom, method, args)).toBe("This requires the built-in workbench.");
 
   const web = start({ database: join(profile, "web.sqlite") });
   expect((await call<Info>(web, "init")).desktop).toBeFalse();
@@ -525,6 +541,80 @@ test("with a folder dialog Add Project ignores a typed path, and without one it 
     root: a,
     name: "alpha",
   });
+  const fresh = join(profile, "deep", "fresh");
+  expect((await call<AddedProject>(web, "addProject", [fresh, true])).project).toMatchObject({
+    root: fresh,
+  });
+});
+
+test("browsing lists only the folders in a path", async () => {
+  const root = await folder("alpha");
+  for (const name of ["pkg10", "pkg2", ".cache"]) await mkdir(join(root, name));
+  const host = start();
+  const list = (path: string) => call<FolderListing | null>(host, "browseFolders", [path]);
+  expect(await list(root)).toEqual({ parent: root, folders: [".cache", "pkg2", "pkg10"] });
+  expect(await list(join(root, "missing"))).toBeNull();
+  expect(await list(join(root, "notes.md"))).toBeNull();
+  expect((await list("~/"))?.parent).toBe(homedir());
+  expect(await refusal(host, "browseFolders", ["alpha"])).toBe("Enter the full path of a folder.");
+});
+
+test("New Project starts a repository of its own and Clone copies one into an empty folder", async () => {
+  const home = process.env.HOME;
+  process.env.HOME = profile;
+  try {
+    await Bun.write(join(profile, ".gitconfig"), "[user]\n\tname = Test\n\temail = test@example.com\n");
+    const host = start();
+    const { newProjectsFolder } = await call<Info>(host, "init");
+    expect(newProjectsFolder).toBe(join(profile, "projects"));
+    const create = (name: string) =>
+      call<AddedProject & { commitError?: string }>(host, "newProject", [name]);
+    const { project, commitError } = await create("  Café Tools ");
+    expect(commitError).toBeUndefined();
+    expect(project).toMatchObject({ name: "Café Tools", root: join(newProjectsFolder, "cafe-tools") });
+    expect((await git(project.root, ["log", "--format=%s"])).trim()).toBe("Initial commit");
+    expect(await git(project.root, ["status", "--porcelain"])).toBe("");
+    // The same name again never writes into the first folder.
+    expect((await create("Café Tools")).project.root).toBe(join(newProjectsFolder, "cafe-tools-2"));
+    expect(await refusal(host, "newProject", [" "])).toBe("Enter a project name.");
+
+    const copy = join(profile, "copies", "tools");
+    const cloned = await call<AddedProject>(host, "cloneProject", [project.root, copy]);
+    expect(cloned.project).toMatchObject({ root: copy, name: "tools" });
+    expect(await Bun.file(join(copy, "README.md")).text()).toContain("# Café Tools");
+    expect(await refusal(host, "cloneProject", [project.root, copy])).toBe(
+      "Destination path already exists and is not empty.",
+    );
+    const missing = join(profile, "missing");
+    expect(await refusal(host, "cloneProject", [missing, join(profile, "never")])).toStartWith(
+      "Clone failed. ",
+    );
+    expect(await call<Project[]>(host, "projects")).toHaveLength(3);
+  } finally {
+    if (home === undefined) delete process.env.HOME;
+    else process.env.HOME = home;
+  }
+});
+
+test("threads without a project share one folder in the profile, which comes back when it is gone", async () => {
+  const host = start();
+  const { scratch, projects } = await call<Info>(host, "init");
+  expect(scratch).toBe(join(profile, "scratch"));
+  expect(projects).toEqual([]);
+  const { project } = await call<AddedProject>(host, "openScratch");
+  expect(project).toMatchObject({ id: scratch, root: scratch, name: "No project" });
+  expect((await call<AddedProject>(host, "openScratch")).project).toEqual(project);
+  expect(await call(host, "list", [scratch, ""])).toEqual([]);
+  await host.close();
+
+  await rm(project.root, { recursive: true });
+  const next = start();
+  expect((await call<Info>(next, "init")).projects).toEqual([project]);
+  expect(await call(next, "list", [scratch, ""])).toEqual([]);
+
+  const custom = start({ frontend: assets, database: join(profile, "custom.sqlite") });
+  expect(await call<Info>(custom, "init")).not.toHaveProperty("scratch");
+  expect(await refusal(custom, "openScratch")).toBe("This requires the built-in workbench.");
 });
 
 // Another process on the same database, as a second start of the app would be.

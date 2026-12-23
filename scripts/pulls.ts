@@ -215,7 +215,10 @@ try {
   await page.goto(host.url);
   await page.locator(".we-input").first().waitFor();
   const first = pulls.locator(".pr-row").first();
-  await sidebar.getByRole("button", { name: "Pull Requests", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Pages" })
+    .getByRole("button", { name: "Pull Requests", exact: true })
+    .click();
   await first.waitFor();
   assert.equal(await pulls.locator(".pr-detail").count(), 0);
   await shot("list");

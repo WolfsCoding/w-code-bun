@@ -9,6 +9,7 @@ import {
 } from "../../../packages/preferences";
 import { resolveLook, type Look } from "../../../packages/themes";
 import { call } from "../api";
+import type { Page } from "./catalog";
 
 export function withLegacyDefaults(
   preferences: PreferenceSnapshot | undefined,
@@ -60,7 +61,7 @@ export function useSettings(
   const pending = useRef<Write[]>([]);
   const [failure, setFailure] = useState("");
   const [open, setOpen] = useState(false);
-  const [startProject, startAt] = useState<string>();
+  const [startPage, startAt] = useState<{ page: Page; project?: string }>();
   const [light, setLight] = useState(() => matchMedia("(prefers-color-scheme: light)").matches);
   // The project the settings dialog edits. It starts as the selected thread's project.
   const [chosen, choose] = useState<string>();
@@ -167,11 +168,11 @@ export function useSettings(
       startAt(undefined);
       setOpen(value);
     },
-    /** The project whose panel the dialog opens with, instead of its first page. */
-    startProject,
-    openProject(id: string) {
+    /** The page the dialog opens with, and the project whose panel it opens there. */
+    startPage,
+    openPage(page: Page, project?: string) {
       choose(undefined);
-      startAt(id);
+      startAt({ page, project });
       setOpen(true);
     },
     failure,

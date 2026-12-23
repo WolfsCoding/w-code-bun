@@ -1,0 +1,70 @@
+import { expect, test } from "bun:test";
+import {
+  cloneFolder,
+  cloneName,
+  cloneUrl,
+  completeFolder,
+  exactFolder,
+  isPath,
+  matchFolders,
+  newProjectPath,
+  parentFolder,
+  pastedPath,
+  repositoryName,
+  splitPath,
+  startFolder,
+} from "./paths";
+
+test("tells a path from a search", () => {
+  for (const path of ["/", "/srv/app", "~/code", "C:", "c:\\code", "D:/code", "\\\\nas\\share"])
+    expect(isPath(path)).toBeTrue();
+  for (const text of ["", "orbit", "~", "owner/name", "https://github.com/a/b", "C:code"])
+    expect(isPath(text)).toBeFalse();
+});
+
+test("walks folders with the separator the path uses", () => {
+  expect(splitPath("~/code/or")).toEqual({ folder: "~/code/", name: "or" });
+  expect(splitPath("C:\\code\\or")).toEqual({ folder: "C:\\code\\", name: "or" });
+  expect(splitPath("C:")).toEqual({ folder: "C:\\", name: "" });
+  expect(parentFolder("C:\\code\\orbit\\")).toBe("C:\\code\\");
+  expect(parentFolder("~/code/")).toBe("~/");
+  for (const root of ["/", "~/", "C:\\", "\\\\nas\\share\\"]) expect(parentFolder(root)).toBeUndefined();
+  expect(startFolder("")).toBe("~/");
+  expect(startFolder("code/work")).toBe("~/code/work/");
+  expect(startFolder("D:\\code")).toBe("D:\\code\\");
+  expect(newProjectPath("C:\\p", "Café Tools")).toBe("C:\\p\\cafe-tools");
+});
+
+test("ranks folders and hides dot folders until a dot is typed", () => {
+  const folders = [".git", "my-app", "App", "apple", "zap"];
+  expect(matchFolders(folders, "")).toEqual(["my-app", "App", "apple", "zap"]);
+  expect(matchFolders(folders, "app")).toEqual(["App", "apple", "my-app"]);
+  expect(matchFolders(folders, ".g")).toEqual([".git"]);
+  expect(exactFolder(folders, "APP", "C:\\app")).toBe("App");
+  expect(exactFolder(folders, "APP", "/srv/app")).toBeUndefined();
+});
+
+test("Tab completes the only match, or the part all matches share", () => {
+  expect(completeFolder(["orbit", "comet"], "or")).toEqual({ name: "orbit", whole: true });
+  expect(completeFolder(["orbit-web", "Orbit-api"], "or")).toEqual({ name: "orbit-", whole: false });
+  expect(completeFolder(["orbit-web", "orbit-api"], "orbit-")).toBeUndefined();
+  expect(completeFolder(["comet"], "or")).toBeUndefined();
+});
+
+test("a pasted path replaces what was there and loses its quotes", () => {
+  expect(pastedPath("~/", '~/"C:\\code\\orbit"')).toBe("C:\\code\\orbit");
+  expect(pastedPath("~/cod", "~/code")).toBe("~/code");
+  expect(pastedPath("~/", "~/some text")).toBe("~/some text");
+});
+
+test("reads repositories from names, pages and clone addresses", () => {
+  for (const text of ["a/b", "https://github.com/a/b/tree/main", "git@github.com:a/b.git"])
+    expect(repositoryName(text)).toBe("a/b");
+  expect(cloneUrl("a/b")).toBe("https://github.com/a/b.git");
+  expect(cloneUrl(" ssh://git@host/x/y.git ")).toBe("ssh://git@host/x/y.git");
+  expect(cloneName("git@host:x/y.git")).toBe("y");
+  expect(cloneName("https://host/x/y/?ref=1")).toBe("y");
+  expect(cloneName("https://host")).toBe("");
+  expect(cloneFolder("C:\\code\\", "y")).toBe("C:\\code\\y");
+  expect(cloneFolder("~/code/y/", "y")).toBe("~/code/y/");
+});

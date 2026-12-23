@@ -31,6 +31,8 @@ export type RunInput = {
   resumeSessionAt?: string;
   signal: AbortSignal;
   images?: string[];
+  /** Folders outside `cwd` that Claude's file tools may use. Codex reads them without being told. */
+  folders?: string[];
   ask?: (request: AgentRequest) => Promise<AgentReply>;
   /**
    * Called with a way to send the running turn a further message, and with nothing once the
@@ -107,6 +109,7 @@ export function buildArgs(input: RunInput, platform = process.platform): string[
     "--restricted",
     "--strict-mcp-config",
     "--disable-slash-commands",
+    ...(input.folders?.length ? ["--add-dir", ...input.folders] : []),
     "--tools",
     (input.ask ? [...tools, "AskUserQuestion"] : tools).join(","),
     "--permission-mode",
@@ -315,6 +318,10 @@ async function runCli(
   if (input.signal.aborted) throw new Error("Aborted");
   const [binary, ...prefix] = executable;
   if (!binary) throw new Error(`${input.provider} CLI not found`);
+  // cmd.exe would act on these characters in the arguments of a shim.
+  const unsafe = /\.(cmd|bat)$/i.test(binary) && input.folders?.find((path) => /[&|<>^%!"]/.test(path));
+  if (unsafe)
+    throw Error(`This ${input.provider} installation cannot open the attached folder ${unsafe}`);
   const args = mcp?.args ?? buildArgs(input);
   const { prompt, clean } = await prepareInput(input, binary, args);
   try {

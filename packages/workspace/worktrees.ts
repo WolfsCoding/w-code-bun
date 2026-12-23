@@ -136,7 +136,13 @@ async function verified(root: string, path: string, common: string) {
 }
 
 export async function fetchRemote(root: string) {
-  await network(root, remotes + ":file", "fetch", "--quiet", "--no-recurse-submodules");
+  try {
+    await network(root, remotes + ":file", "fetch", "--quiet", "--no-recurse-submodules");
+  } catch (error) {
+    // Git can repeat the remote's address, which may hold a password.
+    const reason = String((error as { stderr?: string }).stderr ?? "").replace(/\/\/[^/@\s]*@/g, "//");
+    throw Error("Fetch failed. " + (reason.trim() || "Check your connection."));
+  }
 }
 
 // The tracked branch, else the same name on origin. Undefined when the remote has neither.

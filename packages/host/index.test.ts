@@ -2,7 +2,7 @@ import { afterEach, beforeEach, test, expect, spyOn } from "bun:test";
 import { Workspace } from "../workspace";
 import * as agents from "../agents";
 import { mkdir, realpath, rename, rm } from "node:fs/promises";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fixture } from "../../scripts/fixture";
 import { startHost, assetPath } from "./index";
 import { parseExtension } from "../extensions";
@@ -175,12 +175,55 @@ test("runs separate threads, blocks duplicate turns and cancels one stream", asy
   expect(await (await api("cancel", ["a"])).json()).toBeTrue();
   expect(await a.text()).toContain("Stopped");
 });
+test("an attached folder is one that exists, and a turn gets the folders of its thread", async () => {
+  const lib = resolve(project.profile, "lib");
+  await mkdir(lib);
+  const folder = await realpath(lib);
+  expect(await (await api("attachFolder", [root, lib])).json()).toBe(folder);
+  for (const path of [undefined, "lib", resolve(root, "missing"), resolve(root, "src/project.ts")])
+    expect((await api("attachFolder", [root, path])).status).toBe(400);
+
+  let answer: string | undefined = lib;
+  const asked: string[] = [];
+  const got: (string[] | undefined)[] = [];
+  const desktop = startHost({
+    ...project,
+    assets,
+    run: async (input) => void got.push(input.folders),
+    chooseFolder: async (startIn) => {
+      asked.push(startIn);
+      return answer;
+    },
+  });
+  try {
+    // With a native dialog, the page cannot name a folder itself.
+    expect(await (await api("attachFolder", [root, project.profile], desktop)).json()).toBe(folder);
+    answer = undefined;
+    expect(await (await api("attachFolder", [root], desktop)).json()).toBeNull();
+    expect(asked).toEqual([root, root]);
+
+    const job = { workspace: root, provider: "claude", access: "read-only", id: "a", prompt: "hi" };
+
+    await (await api("run", { ...job, folders: [folder] }, desktop)).text();
+    expect(got).toEqual([[folder]]);
+    for (const folders of [["lib"], folder, [1]])
+      expect((await api("run", { ...job, folders }, desktop)).status).toBe(400);
+  } finally {
+    desktop.close();
+  }
+});
+test("a saved secret is a file in the profile that only its path names", async () => {
+  const path: string = await (await api("saveSecret", ["s3cret"])).json();
+  expect(dirname(path)).toBe(resolve(project.profile, "secrets"));
+  expect(await Bun.file(path).text()).toBe("s3cret");
+  expect((await api("saveSecret", [""])).status).toBe(400);
+});
 test("queued follow-ups return with their thread after a restart and start no turn", async () => {
   const info: Info = await (await api("init")).json();
   const [first] = info.state.threads;
   first.queue = [
     { id: "q1", text: "Run the tests" },
-    { id: "q2", text: "Then plan the release", plan: true },
+    { id: "q2", text: "Then read it", attachments: [{ name: root, folder: true }] },
   ];
   first.queueHeld = true;
   expect(await (await api("persist", [info.state, [info.projects[0].id]])).json()).toBeTrue();
@@ -356,6 +399,26 @@ test("initialization suspended across shutdown stops before reading the closed d
     resume.resolve();
     lookup.mockRestore();
   }
+});
+test("a branch is not switched under a running turn", async () => {
+  const git = (...args: string[]) =>
+    Bun.spawnSync(["git", "-c", "user.name=a", "-c", "user.email=a@example.invalid", ...args], {
+      cwd: root,
+    });
+  git("init", "-q", "-b", "main");
+  git("commit", "-q", "--allow-empty", "-m", "Start");
+  const create = [root, { kind: "create", name: "next" }];
+  const job = { workspace: root, provider: "codex", access: "read-only", id: "a", prompt: "stop" };
+  const turn = await api("run", job);
+  const refused = await api("branchAction", create);
+  expect([refused.status, await refused.text()]).toEqual([
+    400,
+    "An agent is working in this folder. Try again when it is done.",
+  ]);
+  await api("cancel", ["a"]);
+  await turn.text();
+  expect((await api("branchAction", create)).ok).toBeTrue();
+  expect(git("branch", "--show-current").stdout.toString().trim()).toBe("next");
 });
 test("closing the workspace delivers the recorded interruption to a reconnected client", async () => {
   const ids = { workspace: root, id: "shutdown", turnId: "active" };

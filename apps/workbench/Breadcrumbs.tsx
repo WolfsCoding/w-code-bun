@@ -13,14 +13,14 @@ export function Breadcrumbs({
 }: {
   ws: Workspace;
   path?: string;
-  explore: () => void;
+  explore?: () => void;
   reveal?: () => void;
 }) {
   const names = path?.split("/") ?? [];
   const Crumb = reveal ? "button" : "span";
   return (
     <nav className="row fill crumbs" aria-label="Breadcrumbs">
-      <button data-tip={ws.root} onClick={explore}>
+      <button data-tip={ws.root} disabled={!explore} onClick={explore}>
         <ProjectIcon project={{ id: ws.project, name: ws.name, icon: ws.icon }} />
         {ws.name}
       </button>

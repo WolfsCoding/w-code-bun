@@ -14,8 +14,7 @@
   z-index: 12;
 }
 .explorer-toolbar {
-  height: 34px;
-  flex: none;
+  margin-bottom: 8px;
   padding: 0 3px 0 5px;
   gap: 2px;
   color: var(--fg);

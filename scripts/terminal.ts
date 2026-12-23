@@ -63,7 +63,10 @@ export async function verifyTerminal(page: Page, shots?: string) {
   await output("search.ts");
   await command("Get-Content src/project.ts");
   await output("interface Project");
-  assert.equal(await page.locator(".term-header:visible").evaluate((el) => el.clientHeight), 41);
+  assert.equal(
+    await page.locator(".term-header:visible").evaluate((el: HTMLElement) => el.offsetHeight),
+    41,
+  );
   assert.equal(
     await page
       .locator(".term-tab[data-active=true]:visible")

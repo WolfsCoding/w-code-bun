@@ -257,9 +257,9 @@ export function LocalPages(props: Props) {
       setBusy(false);
     }
   }
-  function openFrontend(root: string) {
+  function frontend(change: () => Promise<boolean>) {
     setMessage("");
-    callIn(root, "openFrontend").catch((error) => setMessage(String(error)));
+    change().catch((error) => setMessage(String(error)));
   }
   const refresh = (
     <button data-tip aria-label="Refresh provider status" disabled={busy} onClick={check}>
@@ -303,22 +303,45 @@ export function LocalPages(props: Props) {
   const folders = !!state.threadbar?.folders;
   return (
     <>
-      {page === "General" && info.desktop && project && (
+      {page === "General" && info.desktop && (info.frontend || project) && (
         <Group title="Desktop">
-          <Row
-            id="frontend"
-            title="Custom frontend"
-            description={
-              "Choose a trusted folder containing a built index.html. It will have access to " +
-              project.name +
-              " and your agents."
-            }
-          >
-            <button className="pref-action" onClick={() => openFrontend(project.root)}>
-              <PanelTop />
-              Open custom frontend…
-            </button>
-          </Row>
+          {info.frontend && (
+            <Row
+              id="frontend"
+              title="Custom frontend"
+              description={
+                info.frontend.saved
+                  ? (info.frontend.active ? "This window shows " : "Not available at the last start: ") +
+                    info.frontend.saved
+                  : "Replace this workbench with a trusted build folder, such as the dist folder of your own W Code Bun checkout. Your projects, threads and running agents stay."
+              }
+              reset={info.frontend.saved ? () => frontend(() => call("restoreFrontend")) : undefined}
+            >
+              <button className="pref-action" onClick={() => frontend(() => call("useFrontend"))}>
+                <PanelTop />
+                Use custom frontend…
+              </button>
+            </Row>
+          )}
+          {project && (
+            <Row
+              id="frontend-window"
+              title="Separate frontend window"
+              description={
+                "Open a trusted build folder in a window of its own, with its own threads and settings. It will have access to " +
+                project.name +
+                " and your agents."
+              }
+            >
+              <button
+                className="pref-action"
+                onClick={() => frontend(() => callIn(project.root, "openFrontend"))}
+              >
+                <PanelTop />
+                Open in new window…
+              </button>
+            </Row>
+          )}
         </Group>
       )}
       {page === "Providers" && (

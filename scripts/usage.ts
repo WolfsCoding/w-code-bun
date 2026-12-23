@@ -157,7 +157,7 @@ try {
 
   const bar = page.locator(".threadbar");
   const usage = page.getByRole("dialog", { name: "Usage", exact: true });
-  const idle = page.getByRole("region", { name: "No thread selected" });
+  const idle = page.getByRole("heading", { name: "What should we work on?" });
   const tooltip = page.locator(".wc-tooltip:popover-open");
   const footer = (name: string) => page.locator("footer").getByRole("button", { name, exact: true });
   const open = page
@@ -218,7 +218,7 @@ try {
 
   // No thread is selected. The ring on the thread rail is empty while no limit is known and
   // opens the dialog all the same. The sidebar has no button for it.
-  await idle.getByText("No thread selected").waitFor();
+  await idle.waitFor();
   assert.equal(await bar.locator("[data-thread]").count(), 6);
   assert.equal(await bar.getByRole("button", { name: "Usage" }).count(), 0);
   assert(await open.isEnabled());
@@ -600,7 +600,10 @@ try {
   assert((await hidden).ok());
   await closeSettings();
   await open.waitFor({ state: "detached" });
-  await bar.locator(".tb-nav").getByRole("button", { name: "Issues", exact: true }).waitFor();
+  await page
+    .getByRole("navigation", { name: "Pages" })
+    .getByRole("button", { name: "Issues", exact: true })
+    .waitFor();
   await page.keyboard.press("Control+u");
   await totalIs("11,250");
   await page.keyboard.press("Control+u");

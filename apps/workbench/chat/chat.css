@@ -30,8 +30,7 @@
   overflow: auto;
 }
 .agent-chat .chat-head {
-  min-height: 32px;
-  padding: 1px 6px 1px 10px;
+  padding: 0 6px 0 10px;
   gap: 6px;
   color: var(--muted);
   font-size: 13px;
@@ -117,8 +116,7 @@
   padding: 8px 10px;
   white-space: pre-wrap;
 }
-.chat-bubble .row,
-.chat-bubble small {
+.chat-bubble .row {
   display: flex;
   gap: 6px;
   align-items: center;
@@ -465,17 +463,6 @@
   background: var(--fg);
   mask: url("../../../assets/mark.svg") center/contain no-repeat;
 }
-.chat-intro button {
-  margin: auto;
-  min-height: 0;
-  padding: 0;
-  line-height: 1.55;
-  border-radius: 2px;
-}
-.chat-intro button:hover {
-  background: transparent;
-  text-decoration: underline;
-}
 .chat-intro h1 {
   font-weight: 600;
   letter-spacing: -0.8px;
@@ -484,6 +471,25 @@
   color: var(--fg);
   margin: 20px 0 6px;
   overflow-wrap: anywhere;
+}
+.chat-intro p {
+  margin: 0;
+}
+.workbench .chat-intro .tb-draft-project {
+  display: inline;
+  min-height: 0;
+  max-width: 100%;
+  padding: 0;
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+  text-align: inherit;
+  text-underline-offset: 4px;
+  text-decoration-thickness: from-font;
+}
+.workbench .chat-intro .tb-draft-project:is(:hover, [aria-expanded="true"]) {
+  background: none;
+  text-decoration-line: underline;
 }
 .agent-chat .composer {
   position: relative;
@@ -565,17 +571,6 @@
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
-}
-.agent-chat .compose-tools .plan-chip {
-  padding-inline: 8px;
-  height: 24px;
-  border-radius: 12px;
-  color: var(--chat-muted);
-  font-size: 12px;
-}
-.agent-chat .compose-tools .plan-chip[aria-pressed="true"] {
-  color: var(--blue);
-  background: color-mix(in srgb, currentColor 12%, transparent);
 }
 .agent-chat .compose-tools button.submit {
   background: var(--button);
@@ -781,6 +776,21 @@
   width: min(220px, 97%);
   max-height: 40vh;
   overflow: auto;
+}
+/* The spacing of T3 Code's DialogHeader, DialogPanel and form fields. */
+.chat-secret .wc-confirm-copy {
+  padding-bottom: 16px;
+}
+.chat-secret .pj-picker-body {
+  padding-bottom: 24px;
+}
+.chat-secret .pj-picker-field {
+  display: grid;
+  gap: 6px;
+  line-height: 16px;
+}
+.chat-secret .pj-picker-field > small {
+  margin: 0;
 }
 /* Measurements of T3 Code's ComposerPermissionsSection: 18rem wide, opening up from its trigger. */
 .agent-chat .chat-permissions {

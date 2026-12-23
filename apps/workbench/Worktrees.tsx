@@ -21,12 +21,14 @@ export function Worktrees({
   thread,
   open,
   preferences: { branchPrefix, worktreeFromRemote },
+  startCreating,
   close,
 }: {
   thread: string;
   /** Starts a thread that works in the worktree at `root`. */
   open: (root: string, draft?: string) => void;
   preferences: Pick<Preferences, "branchPrefix" | "worktreeFromRemote">;
+  startCreating: boolean;
   close: () => void;
 }) {
   const ws = useWorkspace();
@@ -38,7 +40,7 @@ export function Worktrees({
   const [busy, setBusy] = useState("Loading worktrees…");
   const [query, search] = useState("");
   const [index, highlight] = useState(0);
-  const [creating, create] = useState(false);
+  const [creating, create] = useState(startCreating);
   const [branch, setBranch] = useState(prefix);
   const [base, setBase] = useState("");
   const [copyContext, setCopyContext] = useState(false);

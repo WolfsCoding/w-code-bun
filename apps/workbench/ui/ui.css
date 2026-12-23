@@ -26,6 +26,78 @@
   font-size: 11px;
   white-space: nowrap;
 }
+/* W Code desktop's threadGit.css checkbox: the tick is drawn, so it stays centered. */
+.wc-check {
+  appearance: none;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  color: var(--on-button, white);
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  border: 1px solid color-mix(in srgb, var(--fg) 34%, transparent);
+  border-radius: 5px;
+  cursor: pointer;
+}
+.wc-check::before {
+  content: "";
+  box-sizing: border-box;
+  width: 6px;
+  height: 10px;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  opacity: 0;
+  transform: translateY(-1px) rotate(45deg) scale(0.65);
+}
+label:hover > .wc-check:enabled,
+.wc-check:focus-visible {
+  border-color: var(--blue);
+}
+.wc-check:focus-visible {
+  outline: 1px solid var(--blue);
+  outline-offset: 1px;
+}
+.wc-check:is(:checked, :indeterminate) {
+  background: var(--button);
+  border-color: var(--button);
+}
+.wc-check:checked::before {
+  opacity: 1;
+  transform: translateY(-1px) rotate(45deg);
+}
+.wc-check:indeterminate::before {
+  width: 8px;
+  height: 2px;
+  border-width: 0 0 2px;
+  opacity: 1;
+  transform: none;
+}
+.wc-check:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .wc-check {
+    transition:
+      background-color 0.12s,
+      border-color 0.12s;
+  }
+  .wc-check::before {
+    transition:
+      opacity 0.1s,
+      transform 0.14s;
+  }
+}
+@media (forced-colors: active) {
+  .wc-check {
+    appearance: auto;
+  }
+  .wc-check::before {
+    content: none;
+  }
+}
 .wc-select {
   justify-content: space-between;
   gap: 6px;

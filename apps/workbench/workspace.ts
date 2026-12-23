@@ -30,7 +30,13 @@ export type ProjectActions = {
   /** Projects whose threads the sidebar lists. Undefined lists every project. */
   scope?: string[];
   setScope: (ids?: string[]) => void;
-  /** Asks for a folder and adds it. */
+  /** Sets the scope, and leaves the selected thread when its project is not in it. */
+  choose: (ids: string[]) => void;
+  /** The project of threads started without one. It is only on the list once it has threads. */
+  scratch?: string;
+  /** Narrows the scope to a project and opens its latest open thread, or a new one. */
+  open: (id: string) => void;
+  /** Opens the dialog that adds a folder, a clone or a new project. */
   add: () => void;
   /** Takes a project off the list. Its files and its saved threads stay. */
   remove: (id: string) => void;

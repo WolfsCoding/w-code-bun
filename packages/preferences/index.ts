@@ -154,7 +154,7 @@ export const defaults: Preferences = {
   effort: "",
   favoriteModels: [],
   reuseModel: true,
-  reuseTabs: true,
+  reuseTabs: false,
   snoozePresets: [
     { kind: "after", minutes: 60 },
     { kind: "after", minutes: 180 },

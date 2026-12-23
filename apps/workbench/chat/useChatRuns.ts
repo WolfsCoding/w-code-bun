@@ -10,7 +10,8 @@ import type {
 } from "../../../packages/protocol";
 import { appendReplyText, appendSteer } from "../../../packages/protocol/transcript";
 import { call, run } from "../api";
-import { promptFor, titleSeed, createThread } from "../state";
+import { promptFor, titleSeed } from "../state";
+import { attachedFolders, attachmentLabel, attachmentPrompt } from "./attachments";
 import { completedText } from "./work";
 import { enqueue, nextQueued, removeQueued } from "./queue";
 import { threadEffort, threadModel } from "./models";
@@ -21,20 +22,11 @@ type Patch = (changes: Partial<Thread> | ((t: Thread) => Partial<Thread>), id?: 
  * What the composer asks for. While a turn runs, a plain send joins the queue and a steer
  * goes into that turn.
  */
-export type SendMode = "send" | "compare" | "steer";
+export type SendMode = "send" | "steer";
 
-/** The message as the provider reads it: the text and the attached files. */
-function draftPrompt(draft: FollowUp, plan = draft.plan) {
-  const files = (draft.attachments ?? [])
-    .filter((file) => file.text !== undefined)
-    .map((file) => "Attached file " + JSON.stringify(file.name) + ":\n" + file.text);
-  return [
-    plan ? "Plan only. Do not edit files. Propose steps and verification." : "",
-    draft.text,
-    ...files,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
+/** The message as the provider reads it: the text and the attachments. */
+function draftPrompt(draft: FollowUp) {
+  return [draft.text, ...(draft.attachments ?? []).map(attachmentPrompt)].filter(Boolean).join("\n\n");
 }
 export function composePrompt(thread: Thread, draft: FollowUp) {
   return promptFor(thread, draftPrompt(draft));
@@ -67,13 +59,7 @@ export function useChatRuns(
     }
   }
   useEffect(() => follow(running, state.threads), []);
-  async function launch(
-    thread: Thread,
-    draft: FollowUp,
-    queued = false,
-    resume?: ActiveTurn,
-    readOnly = false,
-  ) {
+  async function launch(thread: Thread, draft: FollowUp, queued = false, resume?: ActiveTurn) {
     const { id, provider } = thread;
     // The run names what the composer shows, so the CLI's own configuration cannot pick another.
     const { id: model, model: listed } = threadModel(thread, liveModels());
@@ -81,14 +67,15 @@ export function useChatRuns(
     const workspace = resume?.workspace ?? rootOf(thread);
     if (!workspace || active.current.has(id) || (thread.settled && !resume)) return;
     const turnId = resume?.id ?? crypto.randomUUID();
-    const access = resume?.access ?? (draft.plan || readOnly ? "read-only" : thread.access);
+    const access = resume?.access ?? thread.access;
     const sessionId = access === thread.access ? thread.sessionId : undefined;
+    const attached = [...new Set([...(thread.folders ?? []), ...attachedFolders(draft)])];
+    const folders = attached.length ? attached : undefined;
     const now = resume?.started ?? Date.now();
     const user: Message = {
       role: "user",
       text: draft.text,
-      files: draft.attachments?.map((a) => a.name),
-      plan: draft.plan,
+      files: draft.attachments?.map(attachmentLabel),
       turnId,
       createdAt: now,
     };
@@ -123,6 +110,7 @@ export function useChatRuns(
           unread: false,
           snoozedUntil: undefined,
           messages: [...t.messages, user, assistant],
+          folders,
           sessionId,
           // A rewind point belongs to the session it was recorded in.
           resumeSessionAt: sessionId ? t.resumeSessionAt : undefined,
@@ -162,6 +150,7 @@ export function useChatRuns(
           userText: draft.text,
           prepareWorkspace: !thread.messages.length && !sessionId,
           images: images(draft),
+          folders,
         },
         (event) => {
           if (event.type === "status") {
@@ -280,13 +269,7 @@ export function useChatRuns(
   }, [state.threads, status]);
 
   function send(t: Thread, how: SendMode = "send") {
-    const compare = how === "compare";
-    const draft: FollowUp = {
-      id: crypto.randomUUID(),
-      text: t.draft,
-      attachments: t.attachments,
-      plan: t.plan,
-    };
+    const draft: FollowUp = { id: crypto.randomUUID(), text: t.draft, attachments: t.attachments };
     if (!draft.text.trim() || t.settled) return;
     if (how === "steer" && active.current.has(t.id)) {
       patch({ draft: "", attachments: [] }, t.id);
@@ -294,20 +277,10 @@ export function useChatRuns(
       return;
     }
     if (active.current.has(t.id) || t.queue?.length) {
-      if (!compare) patch((prev) => ({ ...enqueue(prev, draft), draft: "", attachments: [] }), t.id);
+      patch((prev) => ({ ...enqueue(prev, draft), draft: "", attachments: [] }), t.id);
       return;
     }
-    if (!compare) {
-      void launch(t, draft);
-      return;
-    }
-    const other = createThread(t.provider === "codex" ? "claude" : "codex", t, t);
-    other.model = "";
-    other.title = "Compare · " + titleSeed(draft.text);
-    set((s) => ({ ...s, threads: [other, ...s.threads] }));
-    // Two agents share the checkout, so a comparison only reads.
-    void launch(t, draft, false, undefined, true);
-    void launch(other, draft, false, undefined, true);
+    void launch(t, draft);
   }
   // The journal records the message when the provider was sent it, and the stream shows it there.
   async function steer(id: string, draft: FollowUp) {
@@ -315,8 +288,8 @@ export function useChatRuns(
     try {
       sent = await call("steer", id, {
         text: draft.text,
-        // The running turn already has its mode and the conversation.
-        prompt: draftPrompt(draft, false),
+        // The running turn already has the conversation.
+        prompt: draftPrompt(draft),
         images: images(draft),
       });
     } catch (error) {

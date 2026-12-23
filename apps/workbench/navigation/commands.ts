@@ -13,10 +13,12 @@ import {
   FolderPen,
   FolderPlus,
   GitBranch,
+  Hash,
   Keyboard,
   MessagesSquare,
   PanelLeft,
   PanelRight,
+  PanelTop,
   Redo2,
   Replace,
   Save,
@@ -36,12 +38,13 @@ import type { Panel } from "../state";
 import type { Project, Thread } from "../../../packages/protocol";
 import type { ProjectActions } from "../workspace";
 
-/** Without an icon the row keeps an empty slot, so labels stay aligned. */
-export type Action = [icon: LucideIcon | null, label: string, run: () => void, hint?: string];
+export type Action = [icon: LucideIcon, label: string, run: () => void, hint?: string];
 export type NavigationTools = {
   terminal?: { run: () => void; active: boolean };
   connect?: () => void;
   usage?: () => void;
+  /** Only where the window can show a custom frontend. Without one there is nothing to restore. */
+  frontend?: { use: () => void; restore?: () => void };
 };
 export type Menu = { label: string; groups: Action[][] };
 
@@ -73,6 +76,8 @@ type Options = {
   /** Asks which project, then runs with it. */
   pick: (title: string, run: (project: Project) => void) => void;
   tools: NavigationTools;
+  /** Whether the panels that show a thread's files can open. */
+  files: boolean;
   /** What needs a selected thread. Absent while none is selected. */
   thread?: {
     menu: () => void;
@@ -150,19 +155,24 @@ export function navigationMenus(o: Options): Menu[] {
       },
     );
   }
-  const panels: Action[] = thread
-    ? [
-        [MessagesSquare, "Conversation", () => view("Threads"), shownKey("conversation")],
-        [Files, "Thread Files", () => view("Explorer"), shownKey("explorer")],
-        [Search, "Search in Files", () => view("Search"), shownKey("search")],
-        [GitBranch, "Git Changes", () => view("Source Control"), shownKey("changes")],
-      ]
-    : [];
+  const panels: Action[] = [];
+  if (thread)
+    panels.push([MessagesSquare, "Conversation", () => view("Threads"), shownKey("conversation")]);
+  if (o.files)
+    panels.push(
+      [Files, "Thread Files", () => view("Explorer"), shownKey("explorer")],
+      [Search, "Search in Files", () => view("Search"), shownKey("search")],
+      [GitBranch, "Git Changes", () => view("Source Control"), shownKey("changes")],
+    );
   panels.push([Blocks, "Extensions", () => view("Extensions"), shownKey("extensions")]);
   if (tools.connect) panels.push([Server, "W Connect", tools.connect, shownKey("connect")]);
   if (tools.usage) panels.push([ChartNoAxesColumn, "Usage", tools.usage, shownKey("usage")]);
   const find: Action[] = [[Command, "Command Palette…", o.commands, shownKey("palette")]];
   if (thread) find.push([FileSearch, "Go to File…", thread.goToFile, shownKey("quickOpen")]);
+  const frontend: Action[] = [];
+  if (tools.frontend) frontend.push([PanelTop, "Use Custom Frontend…", tools.frontend.use]);
+  if (tools.frontend?.restore)
+    frontend.push([Undo2, "Restore Bundled Frontend", tools.frontend.restore]);
   menus.push({
     label: "View",
     groups: [
@@ -172,6 +182,7 @@ export function navigationMenus(o: Options): Menu[] {
         [PanelRight, "Toggle Side Panel", o.toggleRight, shownKey("panel")],
       ],
       panels,
+      ...(frontend.length ? [frontend] : []),
     ],
   });
   const go: Action[] = [];
@@ -180,7 +191,7 @@ export function navigationMenus(o: Options): Menu[] {
   go.push([ArrowLeftRight, "Switch Thread…", o.switchThread, shownKey("switchThread")]);
   if (thread) go.push([Ellipsis, "Thread Actions…", thread.menu]);
   const goToLine = thread?.goToLine ?? (editor && (() => editor.run("editor.action.gotoLine")));
-  if (goToLine) go.push([null, "Go to Line…", goToLine, shownKey("goToLine")]);
+  if (goToLine) go.push([Hash, "Go to Line…", goToLine, shownKey("goToLine")]);
   menus.push({ label: "Go", groups: [go] });
   if (tools.terminal)
     menus.push({

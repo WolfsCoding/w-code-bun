@@ -1,9 +1,11 @@
+import { on as onMenu, setApplicationMenu } from "electrobun/main/app-menu";
 import { BrowserWindow } from "electrobun/main/browser-window";
 import { openFileDialog, showMessageBox, showItemInFolder } from "electrobun/main/utils";
 import { join, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
-import { startHost, assetPath, ProfileInUse } from "../../packages/host";
+import { startHost, ProfileInUse } from "../../packages/host";
+import { buildFolder, customFrontend } from "./customFrontend";
 import { watchFrontend } from "./frontendReload";
 import { WindowDirectory } from "../../packages/connect";
 import { desktopAccount } from "../../packages/connect/desktop";
@@ -40,8 +42,67 @@ async function chooseFolder(startingFolder = homedir()) {
   return path || undefined;
 }
 
+/** Asks for a build folder and then for trust in it. */
+async function chooseBuild(message: string, access: string, startIn?: string) {
+  const path = await chooseFolder(startIn && existsSync(startIn) ? startIn : undefined);
+  if (!path) return;
+  const directory = buildFolder(path);
+  const { response } = await showMessageBox({
+    type: "warning",
+    title: "Custom frontend",
+    message,
+    detail:
+      directory +
+      "\nThis build and future rebuilds can " +
+      access +
+      " The window reloads when index.html changes, which ends its terminals. Only open a build you trust.",
+    buttons: ["Cancel", "Trust and open"],
+    defaultId: 0,
+    cancelId: 0,
+  });
+  return response === 1 ? directory : undefined;
+}
+
+const frontend = customFrontend(profile);
+/** Opens the main window again on the same host. Agents keep running. Terminals end, as on any reload. */
+let reopenMain = () => {};
+async function chooseFrontend() {
+  const directory = await chooseBuild(
+    "Replace the workbench with this frontend?",
+    "use all your projects and threads, read and write files and run local coding agents. " +
+      "Choose View → Restore Bundled Frontend to go back.",
+    frontend.saved,
+  );
+  if (!directory) return false;
+  frontend.use(directory);
+  reopenMain();
+  return true;
+}
+function restoreFrontend() {
+  if (!frontend.saved) return;
+  try {
+    frontend.restore();
+  } finally {
+    reopenMain();
+  }
+}
+onMenu("application-menu-clicked", (event) => {
+  const { action } = (event as { data: { action: string } }).data;
+  Promise.try(() => {
+    if (action === "use-frontend") return chooseFrontend();
+    if (action === "restore-frontend") restoreFrontend();
+  }).catch((error) =>
+    showMessageBox({
+      type: "error",
+      title: "Custom frontend",
+      message: error instanceof Error ? error.message : String(error),
+    }),
+  );
+});
+
 // A separate loopback origin and fresh capability for each window. The built-in workbench is
-// one window for every project. A custom frontend gets a window per project it was opened on.
+// one window for every project, and a custom frontend can take its place there. Opened on a
+// project instead, a custom frontend gets a window and a state of its own.
 function openWindow(folder?: string, assets = bundled) {
   const root = folder === undefined ? undefined : realpathSync(folder);
   const builtin = assets === bundled;
@@ -51,7 +112,8 @@ function openWindow(folder?: string, assets = bundled) {
     existing.activate();
     return;
   }
-  const chrome = !!windows && builtin;
+  /** Whether the page draws the window controls in place of the system's title bar. */
+  let chrome = false;
   const host = startHost({
     connect: builtin ? { directory, ports: process.env.WCB_CONNECT_PORTS, account } : undefined,
     root,
@@ -59,7 +121,21 @@ function openWindow(folder?: string, assets = bundled) {
     frontend: builtin ? undefined : assets,
     terminal: builtin,
     mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
-    windows: chrome,
+    get windows() {
+      return chrome;
+    },
+    customFrontend: builtin
+      ? {
+          get saved() {
+            return frontend.saved;
+          },
+          get current() {
+            return frontend.current;
+          },
+          choose: chooseFrontend,
+          restore: restoreFrontend,
+        }
+      : undefined,
     revealEntry: showItemInFolder,
     database,
     chooseFolder(startIn) {
@@ -72,62 +148,83 @@ function openWindow(folder?: string, assets = bundled) {
       return true;
     },
     async openFrontend(project) {
-      const path = await chooseFolder(project);
-      if (!path) return false;
-      // Adapted from DesktopCustomFrontend.openDirectory in T3 Code.
-      const dir = realpathSync(path);
-      assetPath(dir, "index.html");
-      const { response } = await showMessageBox({
-        type: "warning",
-        title: "Custom frontend",
-        message: "Trust this frontend with your project?",
-        detail:
-          dir +
-          "\nThis build and future rebuilds can read and write files and run local coding agents. " +
-          "The window reloads when index.html changes. Only open a build you trust.",
-        buttons: ["Cancel", "Trust and open"],
-        defaultId: 0,
-        cancelId: 0,
-      });
-      if (response !== 1) return false;
+      const dir = await chooseBuild(
+        "Trust this frontend with your project?",
+        "read and write files and run local coding agents.",
+        project,
+      );
+      if (!dir) return false;
       openWindow(project, dir);
       return true;
     },
   });
-  const win = new BrowserWindow({
-    title: "W Code Bun",
-    titleBarStyle: chrome ? "hiddenInset" : "default",
-    hidden: process.env.WCB_VERIFY === "1",
-    renderer: "native",
-    frame: { width: 1500, height: 900 },
-    sandbox: true,
-    // Electrobun 2.0.8 eagerly looks up internalBridge on WebView2. Sandboxed
-    // windows expose only eventBridge, so this specific proxy rejects with ERROR_NOT_FOUND.
-    // A frame, such as the W Connect account page, has no host objects at all, so
-    // Electrobun's own lookup there rejects with a bare remote-call record.
-    preload: windows
-      ? `if (window === top) Promise.resolve(window.__electrobunInternalBridge).catch(error => {
+  function show(framed = false) {
+    const custom = builtin ? frontend.current : assets;
+    chrome = !!windows && builtin && !framed;
+    if (builtin)
+      setApplicationMenu(
+        custom && !chrome
+          ? [
+              {
+                label: "View",
+                submenu: [
+                  { label: "Use Custom Frontend…", action: "use-frontend" },
+                  { label: "Restore Bundled Frontend", action: "restore-frontend" },
+                ],
+              },
+            ]
+          : [],
+      );
+    const previous = views.get(key);
+    const maximized = previous?.isMaximized();
+    const win = new BrowserWindow({
+      title: "W Code Bun",
+      titleBarStyle: chrome ? "hiddenInset" : "default",
+      hidden: process.env.WCB_VERIFY === "1",
+      renderer: "native",
+      frame: (!maximized && previous?.getFrame()) || { width: 1500, height: 900 },
+      sandbox: true,
+      // Electrobun 2.0.8 eagerly looks up internalBridge on WebView2. Sandboxed
+      // windows expose only eventBridge, so this specific proxy rejects with ERROR_NOT_FOUND.
+      // A frame, such as the W Connect account page, has no host objects at all, so
+      // Electrobun's own lookup there rejects with a bare remote-call record.
+      preload: windows
+        ? `if (window === top) Promise.resolve(window.__electrobunInternalBridge).catch(error => {
           if (!/0x80070490/i.test(error?.message)) throw error;
         });
         else addEventListener("unhandledrejection", event => {
           if (typeof event.reason === "object" && event.reason && "remoteObjectId" in event.reason)
             event.preventDefault();
         });`
-      : null,
-    navigationRules: JSON.stringify(["^*", host.origin + "/*"]),
-    url: host.url,
-  });
-  views.set(key, win);
-  const stopReload =
-    assets !== bundled
-      ? watchFrontend(assets, () => win.webview.executeJavascript("location.reload()"))
+        : null,
+      navigationRules: JSON.stringify(["^*", host.origin + "/*"]),
+      url: host.url,
+    });
+    if (maximized) win.maximize();
+    views.set(key, win);
+    const stopReload = custom
+      ? watchFrontend(custom, () => {
+          // The new build may draw the controls the last one lacked.
+          if (framed) show();
+          else win.webview.executeJavascript("location.reload()");
+        })
       : undefined;
-  if (chrome) windows?.installWindowControls(win, host.origin, join(bundled, "code.ico"));
-  win.on("close", () => {
-    stopReload?.();
-    views.delete(key);
-    host.close();
-  });
+    windows?.setWindowIcon(win, join(bundled, "code.ico"));
+    // A custom frontend may draw no window controls or menus, or nothing at all. It then gets
+    // the system's title bar and a menu that leads back.
+    if (chrome) windows?.installWindowControls(win, host.origin, custom ? () => show(true) : undefined);
+    win.on("close", () => {
+      stopReload?.();
+      // Another window took this one's place on the host.
+      if (views.get(key) !== win) return;
+      views.delete(key);
+      if (builtin) reopenMain = () => {};
+      host.close();
+    });
+    previous?.close();
+  }
+  show();
+  if (builtin) reopenMain = () => show();
 }
 // A folder given at start joins the project list. Without one the saved projects open.
 openWindow(process.env.WCB_FOLDER ? resolve(process.env.WCB_FOLDER) : undefined);

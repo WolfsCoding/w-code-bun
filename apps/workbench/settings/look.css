@@ -125,7 +125,9 @@
 /* Panels start animating when they appear, so closing stays instant. */
 .workbench[data-panel-animations]
   > main
-  > :is(.sidebar-host, .right, .term-panel, .editor-pane, .pulls, .issues-page):not([hidden]) {
+  > :is(.sidebar-host, .right, .term-panel, .editor-pane, .pulls, .issues-page, .todos-page):not(
+    [hidden]
+  ) {
   animation: panel-in var(--panel-duration) ease-out;
 }
 .workbench[data-panel-animations] > main > .sidebar-host:not([hidden]) {

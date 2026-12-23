@@ -141,11 +141,6 @@ export function McpServers({ projects }: { projects: ProjectActions }) {
           title="Codex"
           description="Codex can't ask for approval here. Supervised and Auto-accept edits refuse every MCP tool. In Auto, Codex's own reviewer decides. Full access runs them without asking."
         />
-        <Row
-          id="mcp-plan"
-          title="Plan and compare"
-          description="These turns only read, so they start no MCP servers."
-        />
       </Group>
       {editing && servers && (
         <McpServerDialog

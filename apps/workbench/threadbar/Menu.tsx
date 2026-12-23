@@ -1,11 +1,13 @@
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Check, ChevronRight } from "lucide-react";
 import { shortcutText } from "../ui/shortcut";
 
 export type MenuItem = {
   label: string;
   run: () => void;
+  icon?: ReactNode;
   checked?: boolean;
+  destructive?: boolean;
   disabled?: boolean;
   shortcut?: string;
   sub?: boolean;
@@ -68,13 +70,14 @@ export function Menu({ menu, close }: { menu: MenuState; close: () => void }) {
           aria-keyshortcuts={item.shortcut?.replace("Ctrl", "Control")}
           data-shortcut={item.shortcut && shortcutText(item.shortcut)}
           className={item.divider ? "tb-divided" : ""}
+          data-destructive={item.destructive || undefined}
           disabled={item.disabled}
           onClick={() => {
             close();
             item.run();
           }}
         >
-          <span className="tb-tick">{item.checked && <Check />}</span>
+          <span className="tb-tick">{item.checked ? <Check /> : item.icon}</span>
           {item.label}
           {item.sub && <ChevronRight />}
         </button>

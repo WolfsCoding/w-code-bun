@@ -104,11 +104,16 @@ export function claudeAccount(
       ...(body && { body: JSON.stringify(body) }),
     });
   }
+  // The usage endpoint soon answers 429, as every client of the account asks it. What it last
+  // said is kept for that, until a claim.
+  let last: ResetCredits | undefined;
   return {
     async resets(executable: string[], signal?: AbortSignal) {
       const path = `/api/oauth/usage?${PROGRAM}=1&skip_spend=1`;
       const response = await request(executable, path, signal);
-      return response.ok ? claudeResets(record(await response.json())[PROGRAM]) : undefined;
+      if (response.status === 429 && last) return last;
+      if (!response.ok) throw Error("No resets");
+      return (last = claudeResets(record(await response.json())[PROGRAM]));
     },
     /** `key` names the claim: sent again, it cannot use a second reset. */
     async claim(
@@ -123,6 +128,7 @@ export function claudeAccount(
       if (!organization) throw new SettledError("Sign in to Claude again to use resets.");
       const path = `/api/organizations/${encodeURIComponent(organization)}/reset_rate_limits`;
       const body = { program: PROGRAM, grant_id: grant, request_id: key };
+      last = undefined;
       const response = await request(executable, path, signal, body);
       if (response.status === 429)
         throw new SettledError("Claude is rate limiting resets. Try again soon.");

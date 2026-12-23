@@ -21,6 +21,9 @@ function stub(data: unknown) {
     get: async () => {
       throw Error("unexpected REST call");
     },
+    createPull: async () => {
+      throw Error("unexpected write");
+    },
     async query<T>(document: string, variables: Record<string, string | number | null>) {
       calls.push({ document, variables });
       return data as T;

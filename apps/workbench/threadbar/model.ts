@@ -9,12 +9,12 @@ export type Section = (typeof sections)[number];
 export type Preferences = NonNullable<State["threadbar"]>;
 // Device settings are inputs only. Never copy them into the per-project overrides.
 export type SidebarPreferences = {
-  hiddenNavigationEntries?: readonly string[];
   projectOrder?: "updated_at" | "created_at" | "manual";
   projectGrouping?: boolean;
   workingSection?: boolean;
   confirmUnpin?: boolean;
   confirmArchive?: boolean;
+  confirmDelete?: boolean;
   snoozePresets?: SnoozePreset[];
   timeFormat?: TimeFormat;
   twoLineFolderRows?: boolean;
@@ -49,7 +49,6 @@ export function finishRun(thread: Thread) {
 function activityLabel(thread: Thread, status: string) {
   if (/approval/i.test(status)) return "Approval";
   if (/waiting for input|awaiting input|needs input|user input/i.test(status)) return "Input";
-  if (/plan ready/i.test(status)) return "Plan Ready";
   if (/starting|preparing|queued|connecting/i.test(status)) return "Setting up";
   if (/waiting/i.test(status)) return "Waiting";
   if (status) return "Working";
@@ -63,7 +62,7 @@ function activityLabel(thread: Thread, status: string) {
 function describe(thread: Thread, status: string, separateWorking: boolean, now: number) {
   const { archivedAt, settled, pinned, snoozedUntil, updated } = thread;
   const activity = activityLabel(thread, status);
-  const attention = activity === "Input" || activity === "Approval" || activity === "Plan Ready";
+  const attention = activity === "Input" || activity === "Approval";
   const sleeping = !attention && snoozedUntil && snoozedUntil > now;
   let section: Section = "Active";
   if (archivedAt) section = "Archived";

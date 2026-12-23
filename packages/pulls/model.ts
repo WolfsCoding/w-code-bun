@@ -11,6 +11,32 @@ export type PullLink = PullRef & {
   url: string;
   state: "open" | "closed" | "merged";
   draft: boolean;
+  /** The branch it merges, when known. */
+  head?: string;
+};
+export type PullDraft = Stats & {
+  repository: string;
+  /** Empty on a detached HEAD. */
+  branch: string;
+  head: string;
+  base: string;
+  bases: string[];
+  commits: number;
+  files: number;
+  title: string;
+  body: string;
+  /** The open pull request this branch already has. */
+  existing?: PullLink;
+};
+export type NewPull = {
+  /** The reviewed commit. */
+  head: string;
+  /** Created at `head` when it is not the checked out branch. */
+  branch: string;
+  base: string;
+  title: string;
+  body: string;
+  draft: boolean;
 };
 export type Stats = { additions: number; deletions: number };
 export type PullRow = PullLink &
@@ -49,8 +75,8 @@ export type PullDetail = PullRow & {
   partialChecks: boolean;
 };
 export type PullFile = Stats & { filename: string; patch?: string };
-export function linkOf({ repository, number, title, state, draft, url }: PullLink): PullLink {
-  return { repository, number, title, state, draft, url };
+export function linkOf({ repository, number, title, state, draft, url, head }: PullLink): PullLink {
+  return { repository, number, title, state, draft, url, ...(head && { head }) };
 }
 export function samePull(a: PullRef, b: PullRef) {
   return a.number === b.number && a.repository.toLowerCase() === b.repository.toLowerCase();

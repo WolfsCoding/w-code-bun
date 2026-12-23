@@ -11,9 +11,6 @@
   max-width: none;
 }
 .changes .panel-title {
-  flex: none;
-  height: 32px;
-  min-height: 32px;
   font-size: 12px;
   gap: 2px;
   padding-right: 4px;
@@ -25,21 +22,8 @@
 .changes .panel-title button:last-child {
   margin-left: 6px;
 }
-.changes-repo {
-  flex: none;
-  gap: 6px;
-  height: 30px;
-  padding: 0 12px;
-}
-.changes-repo .fill {
-  min-width: 30%;
-}
-.changes-repo span:last-child:not(.clip) {
-  color: var(--muted);
-  white-space: nowrap;
-}
 .changes-list {
-  padding: 0 8px;
+  padding: 8px 8px 0;
 }
 .changes-row {
   border-radius: 4px;
@@ -54,6 +38,11 @@
   padding: 2px 3px;
   border-radius: 4px;
 }
+.changes-row .wc-check {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+}
 .changes-row button.fill {
   justify-content: flex-start;
   height: 100%;
@@ -62,58 +51,62 @@
 .changes-row button.fill:not(:disabled):hover {
   background-color: transparent;
 }
-.changes-group button.fill {
-  gap: 3px;
-  padding-left: 7px;
+.changes-group {
+  gap: 5px;
+  padding-left: 4px;
+  font-weight: 550;
 }
+.changes-group button {
+  flex: none;
+}
+.changes-group button.fill {
+  flex: 1;
+}
+/* A file's checkbox starts under the name of its group. */
 .changes-file {
-  padding-left: 38px;
+  gap: 5px;
+  padding-left: 51px;
 }
 .changes-file .clip {
   flex-shrink: 0;
   max-width: 67%;
 }
-.changes-file .changes-description {
+/* A long path loses its start, which matters least. */
+.changes-file .changes-path {
+  color: var(--muted);
   font-size: 12px;
   direction: rtl;
   max-width: 47%;
   flex-shrink: 1;
   text-align: right;
 }
-.changes-file .fill > .clip {
+.changes-file .changes-name {
   color: var(--positive);
 }
-.changes-file:is([data-status="M"], [data-status="T"]) .fill > .clip {
+.changes-file:is([data-status="M"], [data-status="T"]) .changes-name {
   color: #e3c38e;
 }
-[data-theme="light"] .changes-file:is([data-status="M"], [data-status="T"]) .fill > .clip {
+[data-theme="light"] .changes-file:is([data-status="M"], [data-status="T"]) .changes-name {
   color: #8d6000;
 }
-.changes-file:is([data-status="D"], [data-status="U"]) .fill > .clip {
+.changes-file:is([data-status="D"], [data-status="U"]) .changes-name {
   color: var(--negative);
 }
-.changes-file:is([data-status="R"], [data-status="C"]) .fill > .clip {
+.changes-file:is([data-status="R"], [data-status="C"]) .changes-name {
   color: var(--blue);
 }
-.changes-row:not(:hover, :has(:focus-visible)) .changes-actions {
+.changes-row:not(:hover, :has(:focus-visible)) .changes-part {
   position: absolute;
   opacity: 0;
   pointer-events: none;
 }
 .changes-count {
-  background: var(--blue);
-  color: #101c2b;
-  border-radius: 24px;
+  color: var(--muted);
   font-size: 12px;
-  min-width: 18px;
-  padding: 0 4px;
-  line-height: 18px;
-  text-align: center;
-}
-[data-theme="light"] .changes-count {
-  color: white;
+  font-weight: 400;
 }
 .changes-commit {
+  container-type: inline-size;
   display: flex;
   flex: none;
   flex-direction: column;
@@ -121,9 +114,15 @@
   padding: 10px 12px;
   border-top: 1px solid var(--edge);
 }
+/* The message and the buttons under it share one fill and one border. */
+.changes-commit textarea,
+.changes-buttons button,
+.changes-author input {
+  --fill: color-mix(in srgb, var(--fg) 5%, transparent);
+  background-color: var(--fill);
+  border: 1px solid color-mix(in srgb, var(--fg) 15%, transparent);
+}
 .changes-commit textarea {
-  background: color-mix(in srgb, var(--fg) 3%, transparent);
-  border: 1px solid color-mix(in srgb, var(--fg) 16%, transparent);
   border-radius: 8px;
   resize: none;
   min-height: 78px;
@@ -132,91 +131,133 @@
   line-height: 20px;
 }
 .changes-commit textarea:focus,
-.changes-settings input:focus {
+.changes-author input:focus {
   border-color: var(--blue);
-}
-.changes-commit button {
-  background: var(--raised);
-  border: 1px solid var(--input-edge);
-  padding: 0 8px;
-  height: 26px;
-  font-size: 12px;
-  font-weight: 550;
-  gap: 4px;
-}
-.changes-commit > .row {
-  gap: 6px;
 }
 .workbench .changes-commit > .muted {
   margin: 0;
   padding: 0;
 }
-.changes-commit > .row > button,
-.changes-submit button:last-child {
-  padding: 0;
-  width: 26px;
+.changes-buttons {
+  gap: 6px;
 }
-.changes .changes-submit button:disabled {
+.changes-buttons button {
+  flex: none;
+  padding: 0 8px;
+  height: 28px;
+  font-size: 12px;
+  font-weight: 550;
+  gap: 5px;
+  border-radius: 6px;
+}
+.workbench .changes-buttons button:not(:disabled):hover {
+  background-color: color-mix(in srgb, var(--fg) 11%, transparent);
+}
+/* Dim the label, not the box, so a disabled button keeps the shared fill. */
+.workbench .changes-buttons button:disabled {
   opacity: 1;
+  color: color-mix(in srgb, var(--fg) 42%, transparent);
 }
 .changes-submit button:first-child {
-  border-radius: 5px 0 0 5px;
+  border-radius: 6px 0 0 6px;
 }
 .changes-submit button:last-child {
-  border-radius: 0 5px 5px 0;
+  border-radius: 0 6px 6px 0;
   border-left: none;
 }
-.changes .changes-commit-menu {
-  top: auto;
-  left: 12px;
-  bottom: 44px;
-  right: auto;
-  width: 235px;
+.changes-buttons .changes-icon,
+.changes-submit button:last-child {
+  padding: 0;
+  width: 28px;
 }
-.changes-commit .configured {
-  border-color: var(--blue);
+.changes-submit button:last-child {
+  width: 24px;
 }
-.changes .popup {
-  position: absolute;
-  right: 10px;
-  max-width: calc(100% - 20px);
-  max-height: calc(100% - 64px);
+.changes-icon[data-configured] {
+  color: var(--blue);
 }
-.changes-menu {
-  top: 35px;
-  display: flex;
-  flex-direction: column;
-  min-width: min(242px, 92%);
+@container (max-width: 272px) {
+  .changes-pull span {
+    display: none;
+  }
 }
-.changes-menu > .primary {
-  margin-top: 8px;
-}
-.changes .changes-settings,
-.changes .changes-menu:has(> .primary) {
-  padding: 12px;
+.wc-popover.changes-settings {
+  padding: 14px 16px;
+  font-size: 13px;
 }
 .changes-settings {
-  width: 360px;
-  bottom: 44px;
+  width: min(360px, 90vw);
 }
-.changes-settings strong {
+.changes-settings fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.changes-settings fieldset + fieldset {
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
+}
+.changes-settings legend {
+  /* A floated legend sits inside the padding instead of on the border. */
+  float: left;
+  width: 100%;
+  padding: 0;
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.changes-author {
   display: block;
-  margin-bottom: 8px;
+  clear: both;
+  color: var(--muted);
+  font-size: 12px;
 }
-.changes-settings input:not([type="checkbox"]) {
-  background: var(--raised);
-  border: 1px solid var(--input-edge);
-  padding: 6px;
-  margin: 4px 0 8px;
-  border-radius: 5px;
+.changes-author input {
+  height: 30px;
+  margin: 4px 0 6px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: var(--fg);
+  font-size: 13px;
 }
-.changes label.row {
-  gap: 6px;
+.changes-option {
+  clear: both;
+  gap: 8px;
+}
+.changes-option label,
+.changes-draft {
+  gap: 8px;
   min-height: 32px;
   cursor: pointer;
 }
-.changes input[type="checkbox"] {
-  accent-color: var(--button);
+.changes-option button {
+  flex: none;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  padding: 0;
+  color: var(--muted);
+}
+.workbench .changes-option button svg {
+  width: 14px;
+  height: 14px;
+}
+.changes-pull-dialog input[readonly] {
+  color: var(--muted);
+  background: transparent;
+}
+.workbench .changes-pull-dialog .wc-primary:disabled {
+  opacity: 0.5;
+}
+.changes-stat {
+  white-space: nowrap;
+}
+.changes-stat span:first-child {
+  color: var(--positive);
+}
+.changes-stat span:last-child {
+  color: var(--negative);
 }
 /* The preview precedes its pinned editor. Avoid searching the entire patch
    for descendants when moving the caret or checking a line. */
@@ -240,6 +281,10 @@
 .patch-title {
   padding-left: 14px;
   gap: 6px;
+}
+/* The first file's top border lies on the header's, so the two do not add up. */
+.patch-title + .scroll {
+  margin-top: -1px;
 }
 .changes-preview button[aria-pressed="true"] {
   color: var(--blue);
@@ -765,7 +810,7 @@
   }
 }
 @media (hover: none) {
-  .changes-row:not(:hover, :has(:focus-visible)) .changes-actions {
+  .changes-row:not(:hover, :has(:focus-visible)) .changes-part {
     position: static;
     opacity: 1;
     pointer-events: auto;

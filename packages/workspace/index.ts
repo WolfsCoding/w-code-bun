@@ -15,8 +15,10 @@ import { dirname, isAbsolute, join } from "node:path";
 import { searchContents } from "./search";
 import type { SearchOptions } from "../protocol/search";
 import { applyGitAction, commitChanges, gitDiff, gitStatus, indexBytes, recentSubjects } from "./git";
+import { branchAction, branches } from "./branches";
+import { comparison, pushBranch, remoteBranches } from "./publish";
 import { detectIndentation } from "../editor/model";
-import type { GitAction, GitScope, TurnChange } from "../protocol";
+import type { BranchAction, GitAction, GitScope, TurnChange } from "../protocol";
 import { changeEntry, explorerEntries, findPaths, listFiles } from "./explorer";
 import type { ExplorerOperation } from "../protocol";
 import type { SourceRequest } from "../protocol/sourceFiles";
@@ -290,11 +292,34 @@ export class Workspace {
     return recentSubjects(this.target("", "directory"));
   }
 
+  remoteBranches() {
+    return remoteBranches(this.target("", "directory"));
+  }
+  comparison(base: string) {
+    return comparison(this.target("", "directory"), base);
+  }
+
   private changingGit = false;
-  async gitAction(action: GitAction) {
+  private async changeGit<T>(work: () => Promise<T>) {
     if (this.changingGit) throw Error("A Git action is already running.");
     this.changingGit = true;
     try {
+      return await work();
+    } finally {
+      this.changingGit = false;
+    }
+  }
+  branches() {
+    return branches(this.target("", "directory"));
+  }
+  branchAction(action: BranchAction) {
+    return this.changeGit(() => branchAction(this.target("", "directory"), action));
+  }
+  push(head: string, branch?: string) {
+    return this.changeGit(() => pushBranch(this.target("", "directory"), head, branch));
+  }
+  gitAction(action: GitAction) {
+    return this.changeGit(async () => {
       if (
         action.kind === "stageHunk" ||
         action.kind === "unstageHunk" ||
@@ -302,10 +327,8 @@ export class Workspace {
         action.kind === "unstageLines"
       )
         await this.read(action.path);
-      return await applyGitAction(this.target("", "directory"), action, (path) => this.target(path));
-    } finally {
-      this.changingGit = false;
-    }
+      return applyGitAction(this.target("", "directory"), action, (path) => this.target(path));
+    });
   }
 
   sourceFiles(request: SourceRequest) {

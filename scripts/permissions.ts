@@ -176,16 +176,6 @@ try {
   assert.match(full.args.join(" "), /--allowedTools \S*Bash,PowerShell/);
   await capture("full-access-no-approval", chat);
 
-  // Plan stays a separate toggle and runs the turn read-only, whatever the mode.
-  await title("Plan before making changes").click();
-  assert.equal((await trigger.textContent())?.trim(), "Full access");
-  await input.fill("Plan the change");
-  await page.keyboard.press("Enter");
-  await chat.getByText("First second", { exact: true }).nth(2).waitFor();
-  assert.equal(runs.at(-1)!.input.access, "read-only");
-  assert.equal(runs.at(-1)!.approvals, 0);
-  await title("Exit plan mode").click();
-
   // Settings > Threads > New threads > Permissions sets the mode of the next new thread.
   await title("Settings").click();
   const settings = page.getByRole("dialog", { name: "Settings" });

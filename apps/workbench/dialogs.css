@@ -208,19 +208,36 @@
   height: 36px;
   flex: 1;
 }
+/* The gutter keeps rows in place when filtering removes the 6px scrollbar. With the 2px
+   padding it matches the left side. */
+.wc-results {
+  scrollbar-gutter: stable;
+}
 .wc-results:not(:empty) {
-  padding: 8px;
+  padding: 8px 2px 8px 8px;
   scroll-padding: 8px;
 }
 .wc-results [role="option"] {
   display: flex;
   line-height: 20px;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   justify-content: space-between;
   padding: 6px 10px;
   border-radius: 8px;
   cursor: pointer;
+}
+.wc-results [role="option"] > .clip {
+  flex-grow: 1;
+}
+.workbench .wc-results [role="option"] > svg.lucide {
+  color: var(--muted);
+}
+.wc-results .pj-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  font-size: 8px;
 }
 .wc-results [aria-selected="true"] {
   background: var(--active);

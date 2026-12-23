@@ -1,6 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Panel } from "../state";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { CircleDot, GitPullRequest, MessagesSquare } from "lucide-react";
+import type { Page, Panel } from "../state";
+import { ProjectSwitcher } from "../threadbar/ProjectMenus";
 import { shortcutText } from "../ui/shortcut";
+import type { ProjectActions } from "../workspace";
 import type { Menu, NavigationTools } from "./commands";
 import "./navigation.css";
 
@@ -188,7 +191,7 @@ function ApplicationMenu({ menus }: { menus: Menu[] }) {
                       run();
                     }}
                   >
-                    {Glyph ? <Glyph /> : <span className="wc-check-space" />}
+                    <Glyph />
                     {name}
                     {hint && <kbd>{shortcutText(hint)}</kbd>}
                   </button>
@@ -217,11 +220,23 @@ const captions = [
   ],
   ["close", "Close", "M0 0L10 10M10 0L0 10"],
 ];
-export function Titlebar({ windows, menus }: { windows: boolean; menus: Menu[] }) {
+export function Titlebar({
+  windows,
+  menus,
+  projects,
+  children,
+}: {
+  windows: boolean;
+  menus: Menu[];
+  projects: ProjectActions;
+  children?: ReactNode;
+}) {
   return (
     <header className="wc-titlebar row">
       {windows && <span className="wc-mark" role="img" aria-label="W Code" />}
       <ApplicationMenu menus={menus} />
+      <ProjectSwitcher projects={projects} />
+      {children}
       <span className="fill" />
       {windows && (
         <div className="wc-window-controls row">
@@ -238,6 +253,45 @@ export function Titlebar({ windows, menus }: { windows: boolean; menus: Menu[] }
   );
 }
 
+const pages = [
+  ["Threads", MessagesSquare],
+  ["Pull Requests", GitPullRequest, "pullRequests"],
+  ["Issues", CircleDot, "issues"],
+] as const;
+/** The bar on the left. Threads is the workbench itself, the others are pages over it. */
+export function PageRail({
+  page,
+  open,
+  hidden,
+  thread,
+}: {
+  page: "Threads" | Page;
+  open: (page: "Threads" | Page) => void;
+  hidden: readonly string[];
+  /** Without a selected thread there is no project whose page could open. */
+  thread: boolean;
+}) {
+  return (
+    <nav className="rail wc-thread-tools wc-pages" aria-label="Pages">
+      {pages.map(
+        ([name, Glyph, entry]) =>
+          !(entry && hidden.includes(entry)) && (
+            <button
+              key={name}
+              data-tip
+              aria-label={name}
+              aria-current={page === name ? "page" : undefined}
+              disabled={!thread && name !== "Threads"}
+              onClick={() => open(name)}
+            >
+              <Glyph />
+            </button>
+          ),
+      )}
+    </nav>
+  );
+}
+
 const panels = [
   ["Threads", "Conversation", "comment-discussion"],
   ["Explorer", "Thread Files", "folder"],
@@ -250,13 +304,16 @@ export function ActivityRail({
   toggle,
   tools,
   thread,
+  files,
   usage,
 }: {
   panel: Panel | null;
   toggle: (name: Panel) => void;
   tools: NavigationTools;
-  /** Without a selected thread there is no workspace to show files, search or changes for. */
+  /** Whether a thread is open, be it one nothing was typed into. */
   thread: boolean;
+  /** Without a selected thread there is no workspace to show files, search or changes for. */
+  files: boolean;
   /** The ring. Without a percent no limit is known and it stays empty. */
   usage?: { label: string; percent?: number };
 }) {
@@ -264,11 +321,12 @@ export function ActivityRail({
     return (
       <button
         key={name}
-        data-tip={name}
+        // Threads is the name of the page on the left.
+        data-tip={name === "Threads" ? label : name}
         aria-label={label}
         aria-expanded={panel === name}
         className={panel === name ? "selected" : ""}
-        disabled={!thread && name !== "Settings"}
+        disabled={name === "Settings" ? false : name === "Threads" ? !thread : !files}
         onClick={() => toggle(name)}
       >
         <Icon name={icon} />

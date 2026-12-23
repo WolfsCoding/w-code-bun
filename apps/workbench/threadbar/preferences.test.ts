@@ -33,15 +33,13 @@ test("sidebar responds to device preferences, local overrides and modal shortcut
     const row = (name: string) => page.locator('[data-thread="' + name + '"]');
     const active = () => page.locator('[data-section="Active"] .tb-title').allTextContents();
     const menu = async (name: string) => {
-      await button("Pinned").click({ button: "right" });
+      await page.locator(".tb-list").click({ button: "right", position: { x: 100, y: 500 } });
       await page.getByText(name, { exact: true }).click();
     };
     const pin = () => page.keyboard.press("Control+Alt+Shift+p");
     const question = page.getByRole("alertdialog");
     expect(errors).toEqual([]);
-    await button("Pull Requests").waitFor();
-    expect(await button("Issues").count()).toBe(0);
-    expect(await button("Usage").count()).toBe(0);
+    await button("Pinned").waitFor();
     expect(await active()).toEqual(["Newest", "Busy", "Latest"]);
     expect(await page.locator(".tb-group").count()).toBe(0);
     await menu("Add Project…");
@@ -64,7 +62,7 @@ test("sidebar responds to device preferences, local overrides and modal shortcut
     await menu("Sort by Last Activity");
     expect(await active()).toEqual(["Latest", "Newest", "Busy"]);
     await button("Change settings").click();
-    expect(await page.locator(".tb-nav, .tb-group").count()).toBe(0);
+    expect(await page.locator(".tb-group").count()).toBe(0);
     expect(await row("Busy").getAttribute("data-section")).toBe("Working");
     expect(await active()).toEqual(["Latest", "Newest"]);
     await menu("Use Project Order");
@@ -108,7 +106,8 @@ test("sidebar responds to device preferences, local overrides and modal shortcut
     expect(await page.locator("body").getAttribute("data-palette")).toBeNull();
     await page.keyboard.press("Escape");
     expect(await row("Pinned").getAttribute("data-section")).toBe("Pinned");
-    await menu("Unpin");
+    await button("Pinned").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Unpin" }).click();
     await question.getByRole("button", { name: "Unpin" }).click();
     expect(await row("Pinned").getAttribute("data-section")).toBe("Active");
     await page.locator(".tb-toggle").filter({ hasText: "Settled" }).click();
@@ -120,6 +119,20 @@ test("sidebar responds to device preferences, local overrides and modal shortcut
     await page.getByRole("menuitem", { name: "Archive Thread" }).click();
     await question.getByRole("button", { name: "Archive" }).click();
     await page.locator(".tb-toggle").filter({ hasText: "Archived" }).waitFor();
+    await button("Busy").click({ button: "right" });
+    expect(await page.getByRole("menuitem", { name: "Delete Thread" }).isDisabled()).toBeTrue();
+    await page.keyboard.press("Escape");
+    await button("Newest").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Delete Thread" }).click();
+    await question.getByRole("button", { name: "Cancel" }).click();
+    expect(await active()).toEqual(["Pinned", "Newest", "Latest"]);
+    await button("Newest").click({ modifiers: ["Control"] });
+    await button("Latest").click({ modifiers: ["Control"] });
+    await button("Latest").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Delete 2 Threads" }).click();
+    await question.getByRole("button", { name: "Delete" }).click();
+    await question.waitFor({ state: "detached" });
+    expect(await active()).toEqual(["Pinned"]);
     expect(errors).toEqual([]);
   } finally {
     await browser.close();

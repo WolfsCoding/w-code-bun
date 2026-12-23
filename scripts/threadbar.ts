@@ -178,6 +178,8 @@ try {
   });
   const search = bar.getByRole("searchbox");
   const row = (name: string) => bar.getByRole("button", { name, exact: true });
+  const link = (name: string) =>
+    page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name, exact: true });
   const option = (name: string) =>
     bar.getByText(name, { exact: true }).and(bar.locator(".tb-menu button"));
   const current = bar.locator(".current .tb-title");
@@ -191,7 +193,7 @@ try {
     await page.evaluate(() => document.fonts.ready);
   };
   await page.goto(host.url);
-  await page.getByRole("region", { name: "No thread selected" }).waitFor();
+  await page.getByText("What should we build in orbit?").waitFor();
   await shot("empty");
   await bar.locator(".tb-new").filter({ hasText: "New Thread" }).click();
   await page.getByLabel("Message agent").and(page.locator(":focus")).waitFor();
@@ -279,7 +281,7 @@ try {
   await rename.press("Enter");
   const renamed = "Keyboard navigation";
   await row(renamed).waitFor();
-  await row(renamed).click({ button: "right" });
+  await bar.locator(".tb-list").click({ button: "right", position: { x: 100, y: 500 } });
   await option("Sort by Creation Date").click();
   // The drop targets for Pinned and Active appear when dragging starts.
   await row(third).hover();
@@ -302,7 +304,7 @@ try {
   assert((await persisted).ok());
   await restart();
   assert.equal(await bar.locator('[data-section="Active"] .tb-title').first().innerText(), third);
-  await row(renamed).click({ button: "right" });
+  await bar.locator(".tb-list").click({ button: "right", position: { x: 100, y: 500 } });
   await option("Project Folders").click();
   await bar.locator(".tb-members").waitFor();
   await shot("folders");
@@ -328,12 +330,12 @@ try {
   const pullRow = page.locator(".pr-row").getByText(pullTitle, { exact: true });
   const issueRow = page.locator(".is-row").getByText(issueTitle, { exact: true });
   // Both forge pages dismiss the overlay sidebar at <= 850px.
-  await row("Pull Requests").click();
+  await link("Pull Requests").click();
   await pullRow.waitFor();
   await bar.waitFor({ state: "hidden" });
   await shot("narrow-pulls");
   await page.keyboard.press("Control+b");
-  await row("Issues").click();
+  await link("Issues").click();
   await issueRow.waitFor();
   await pullRow.waitFor({ state: "detached" });
   await bar.waitFor({ state: "hidden" });
@@ -366,28 +368,30 @@ try {
   await openLinks();
   await toggleLink("Issues", false);
   await closeLinks();
-  assert.equal(await row("Issues").count(), 0);
-  await row("Pull Requests").waitFor();
+  assert.equal(await link("Issues").count(), 0);
+  await link("Pull Requests").waitFor();
   await restart();
-  assert.equal(await row("Issues").count(), 0);
-  await row("Pull Requests").waitFor();
+  assert.equal(await link("Issues").count(), 0);
+  await link("Pull Requests").waitFor();
   await shot("hidden-issues");
   await openLinks();
   await toggleLink("Pull requests", false);
   await closeLinks();
-  assert.equal(await bar.locator(".tb-nav").count(), 0);
+  assert.equal(await link("Issues").count(), 0);
+  assert.equal(await link("Pull Requests").count(), 0);
+  await link("Threads").waitFor();
   await openLinks();
   await toggleLink("Issues", true);
   await closeLinks();
-  await row("Issues").waitFor();
-  assert.equal(await row("Pull Requests").count(), 0);
+  await link("Issues").waitFor();
+  assert.equal(await link("Pull Requests").count(), 0);
   await openLinks();
   await toggleLink("Pull requests", true);
   await closeLinks();
-  await row("Pull Requests").click();
+  await link("Pull Requests").click();
   await pullRow.waitFor();
   await shot("pulls");
-  await row("Issues").click();
+  await link("Issues").click();
   await issueRow.waitFor();
   await pullRow.waitFor({ state: "detached" });
   await bar.waitFor();
@@ -477,7 +481,7 @@ try {
   scenario = "saved";
   const active = bar.locator(".tb-row.current");
   const originalRow = await active.boundingBox();
-  assert.deepEqual(originalRow, { x: 13, y: 86, width: 303, height: 66 });
+  assert.deepEqual(originalRow, { x: 53, y: 94, width: 303, height: 66 });
   const questions = page.getByRole("group", { name: "Agent questions" });
   const approval = page.getByRole("group", { name: "Approval required" });
   const checkAttention = async (label: "Input" | "Approval") => {

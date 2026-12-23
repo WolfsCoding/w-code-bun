@@ -67,12 +67,12 @@ try {
   await page.getByLabel("New branch", { exact: true }).fill("w/tag-filter");
   await page.getByRole("button", { name: "Create and Open" }).click();
   // The worktree opens in this window, as the workspace of a new thread of the same project.
-  const footer = page.locator("footer");
+  const branch = (name: string) => page.getByRole("button", { name: "Branch: " + name, exact: true });
   const composer = page.getByLabel("Message agent");
   const source = page
     .locator(".threadbar")
     .getByRole("button", { name: "Improve project search", exact: true });
-  await footer.getByText("w/tag-filter", { exact: true }).waitFor();
+  await branch("w/tag-filter").waitFor();
   await page.locator("dialog.worktrees").waitFor({ state: "detached" });
   assert.equal(context.pages().length, 1);
   assert.equal(await composer.inputValue(), "What happens when the query is empty?");
@@ -92,19 +92,19 @@ try {
   await composer.fill("");
   await saved;
   await page.reload();
-  await footer.getByText("w/tag-filter", { exact: true }).waitFor();
+  await branch("w/tag-filter").waitFor();
   assert.equal(await composer.inputValue(), "");
   assert.equal(project.git("branch", "--show-current"), "main");
   // The thread it came from still works in the main checkout.
   await source.click();
-  await footer.getByText("main", { exact: true }).waitFor();
+  await branch("main").waitFor();
   await page.locator('[data-tip="Manage Worktrees"]').click();
   await page.getByText("From this thread", { exact: true }).waitFor();
   await screenshot("linked-worktree");
   await search.fill("activity");
   await page.getByText("feature/activity-feed", { exact: true }).waitFor();
   await search.press("Enter");
-  await footer.getByText("feature/activity-feed · 1", { exact: true }).waitFor();
+  await branch("feature/activity-feed").waitFor();
   assert.equal(context.pages().length, 1);
   assert.deepEqual(errors, []);
   console.log(

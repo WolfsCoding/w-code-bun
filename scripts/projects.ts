@@ -95,7 +95,8 @@ function parts(page: Page) {
     panel: page.locator(".panel-view:visible"),
     terminal: page.locator(".term-panel"),
     composer: page.getByLabel("Message agent"),
-    idle: page.getByRole("region", { name: "No thread selected" }),
+    // The chat without a selected thread has no actions for one.
+    idle: page.locator('.agent-chat:not(:has([aria-label="Thread actions"]))'),
     async command(line: string) {
       await shell.waitFor();
       await page.keyboard.insertText(line);
@@ -111,7 +112,7 @@ function parts(page: Page) {
     },
     async addProject(path: string) {
       await page.keyboard.press("Control+o");
-      const folder = page.getByRole("textbox", { name: "Add project", exact: true });
+      const folder = page.getByRole("combobox", { name: "Add project", exact: true });
       await folder.fill(path);
       await folder.press("Enter");
     },
@@ -151,11 +152,18 @@ try {
 
   // Add a second project. Its first thread is selected and works in the new folder.
   await page.keyboard.press("Control+o");
-  const folder = page.getByRole("textbox", { name: "Add project", exact: true });
+  const folder = page.getByRole("combobox", { name: "Add project", exact: true });
   await folder.fill(comet);
   await folder.press("Enter");
   await ui.footer("comet").waitFor();
   await page.locator(".tab").filter({ hasText: "README.md" }).waitFor();
+  // The sidebar lists a new thread once something is typed into it.
+  assert.equal(await ui.row("New thread").count(), 0);
+  await ui.composer.fill("comet draft");
+  await ui.row("New thread").waitFor();
+  await ui.composer.fill("");
+  await ui.row("New thread").waitFor({ state: "detached" });
+  await ui.composer.fill("comet draft");
   assert.match(await ui.row("New thread").innerText(), /comet/);
   assert.match(await ui.row(first).innerText(), /orbit/);
   await ui.tool("Thread Files").click();
@@ -250,7 +258,7 @@ try {
   await ui.thread("comet go").click();
   await ui.footer("comet").waitFor();
   await ui.removeProject("comet");
-  await ui.idle.getByText("No thread selected").waitFor();
+  await ui.idle.getByText("What should we build in orbit?").waitFor();
   await ui.thread("comet go").waitFor({ state: "detached" });
   await ui.thread(first).waitFor();
   for (const name of ["Thread Files", "Search in Files", "Git Changes"])
@@ -258,8 +266,9 @@ try {
   assert.equal(await ui.tool("Thread Terminal").count(), 0);
   for (const keys of ["Control+Shift+e", "Control+Shift+f", "Control+Shift+g", "Control+j", "Control+p"])
     await page.keyboard.press(keys);
-  await ui.idle.getByText("No thread selected").waitFor();
+  await ui.idle.getByText("What should we build in orbit?").waitFor();
   assert.equal(await ui.panel.count(), 0, "a panel without a thread");
+  assert.equal(await page.locator(".wc-branch").count(), 0, "a branch without a thread");
   assert.equal(await page.locator(".term-panel:visible").count(), 0, "a terminal without a thread");
   assert.equal(await page.locator("dialog[open]").count(), 0, "a dialog without a thread");
   assert.equal(await page.locator("footer button").count(), 0);
@@ -271,7 +280,8 @@ try {
     (response) =>
       response.url().endsWith("/api/persist") && response.request().postDataJSON()[1].includes(comet),
   );
-  await ui.idle.getByRole("button", { name: /Add Project/ }).click();
+  await ui.idle.getByRole("button", { name: "orbit", exact: true }).click();
+  await page.getByRole("option", { name: "Add project", exact: true }).click();
   await folder.fill(comet);
   await folder.press("Enter");
   await ui.footer("comet").waitFor();
@@ -367,11 +377,22 @@ try {
   assert.equal(await filter.getAttribute("aria-label"), "Projects: comet");
 
   // Ctrl+N stays inside the filter, though the selected thread is orbit's.
-  let comets = await rowsOf("comet");
+  const comets = await rowsOf("comet");
   await page.keyboard.press("Control+n");
   await page.getByText(/^What should we build in/).waitFor();
   await ui.footer("comet").waitFor();
-  assert.equal(await rowsOf("comet"), ++comets);
+  assert.equal(await rowsOf("comet"), comets);
+  assert.deepEqual(await ui.tabs(), []);
+  // The sidebar does not list the thread yet, so its files are out of reach until something is typed.
+  assert(await ui.tool("Thread Files").isDisabled());
+  await ui.composer.fill("look around");
+  await ui.tool("Thread Files").click();
+  // Its row moves down once the folder above it opens.
+  await ui.file("lib/rocket.ts").waitFor();
+  await ui.file("README.md").click();
+  await page.locator(".tab").filter({ hasText: "README.md" }).waitFor();
+  await ui.tool("Conversation").click();
+  await ui.composer.fill("");
   await page.keyboard.press("Control+[");
   await ui.footer("orbit").waitFor();
 
@@ -382,8 +403,10 @@ try {
   await page.locator(".wc-tooltip:popover-open").getByText("Shift+click (Ctrl+N)").waitFor();
   await create.click();
   await ui.footer("comet").waitFor();
-  assert.equal(await rowsOf("comet"), ++comets);
+  assert.equal(await rowsOf("comet"), comets);
   assert.equal(await picker.count(), 0);
+  // It starts over without the file that was open in the new thread nothing was typed into.
+  await page.locator(".tab").waitFor({ state: "detached" });
 
   // Shift+click adds a second project to the filter and keeps the popup open.
   await filter.click();
@@ -391,7 +414,7 @@ try {
   await option("orbit").click({ modifiers: ["Shift"] });
   await page.locator('[role="option"][aria-selected="true"]').nth(1).waitFor();
   assert.equal(await option("All projects").getAttribute("aria-selected"), "false");
-  assert.equal(await scopeMenu.locator(".tb-pick-check").count(), 2);
+  assert.equal(await scopeMenu.locator(".tb-pick-mark .lucide-check").count(), 2);
   assert.deepEqual(await listed(), ["comet", "orbit"]);
   assert.equal(await filter.getAttribute("aria-label"), "Projects: orbit, comet");
   await option("comet").hover();
@@ -401,14 +424,11 @@ try {
 
   // With two projects in scope, Shift+click starts a thread in the selected thread's project.
   // Orbit comes first in the list, so this is not just the first project in scope.
-  let orbits = await rowsOf("orbit");
+  const intro = (name: string) => page.getByText("What should we build in " + name + "?").waitFor();
+  await ui.thread("comet go").click();
+  await page.locator(".answer").waitFor();
   await create.click({ modifiers: ["Shift"] });
-  await bar
-    .locator("[data-thread]")
-    .nth(orbits + comets)
-    .waitFor();
-  assert.equal(await rowsOf("comet"), ++comets);
-  assert.equal(await rowsOf("orbit"), orbits);
+  await intro("comet");
   assert.equal(await picker.count(), 0);
   await ui.footer("comet").waitFor();
 
@@ -428,7 +448,7 @@ try {
   await find.press("Enter");
   await picker.waitFor({ state: "detached" });
   await ui.footer("orbit").waitFor();
-  assert.equal(await rowsOf("orbit"), ++orbits);
+  await intro("orbit");
   // The picker also searches the folder. Only comet's path has this piece.
   await create.click();
   assert.deepEqual(await options(), ["orbit", "comet"]);
@@ -436,7 +456,7 @@ try {
   assert.deepEqual(await options(), ["comet"]);
   await page.getByRole("option", { name: /^comet/ }).click();
   await ui.footer("comet").waitFor();
-  assert.equal(await rowsOf("comet"), ++comets);
+  await intro("comet");
   await create.click();
   await picker.waitFor();
   await page.keyboard.press("Escape");
@@ -459,7 +479,7 @@ try {
   assert.equal(await filter.getAttribute("aria-label"), "Projects");
   await cleared;
 
-  // "Add project" in the filter popup adds a folder, and a row's button removes one.
+  // "Add project" in the filter popup adds a folder.
   const nova = join(await realpath(project.profile), "nova");
   await mkdir(nova);
   await Bun.write(join(nova, "README.md"), "# Nova\n");
@@ -471,11 +491,9 @@ try {
   await ui.footer("nova").waitFor();
   await filter.click();
   assert.deepEqual(await options(), ["Add project", "All projects", "orbit", "comet", "nova"]);
-  await option("nova").hover();
-  await tip(scopeMenu, "Remove nova").click();
-  await scopeMenu.waitFor({ state: "detached" });
-  await page.getByRole("button", { name: "Remove project", exact: true }).click();
-  await ui.idle.getByText("No thread selected").waitFor();
+  await page.keyboard.press("Escape");
+  await ui.removeProject("nova");
+  await ui.idle.getByText("What should we work on?").waitFor();
   await filter.click();
   assert.deepEqual(await options(), ["Add project", "All projects", "orbit", "comet"]);
   await page.keyboard.press("Escape");
@@ -488,21 +506,19 @@ try {
   await ui.thread(first).waitFor();
   await ui.addProject(comet);
   await ui.footer("comet").waitFor();
-  const before = await ui.row("New thread").count();
   await page.keyboard.press("Control+n");
-  await ui.row("New thread").nth(before).waitFor();
+  await page.getByText("What should we build in comet?").waitFor();
   await ui.footer("comet").waitFor();
   assert.equal((await permission.textContent())?.trim(), "Supervised");
 
   // A new profile starts with no projects and no threads.
   const blank = await open(empty.url);
   const start = parts(blank);
-  await start.idle.getByText("No thread selected").waitFor();
+  await start.idle.getByText("What should we work on?").waitFor();
   await blank.getByText("No projects yet.").waitFor();
   assert.equal(await blank.getByRole("button", { name: /^Projects/ }).count(), 0);
   assert(await blank.locator(".threadbar").getByRole("button", { name: "New Thread" }).isDisabled());
-  assert.equal(await start.idle.getByRole("button", { name: /New Thread/ }).count(), 0);
-  await start.idle.getByRole("button", { name: /Add Project/ }).waitFor();
+  await start.idle.getByRole("button", { name: "No project", exact: true }).waitFor();
   for (const name of ["Thread Files", "Search in Files", "Git Changes"])
     assert(await start.tool(name).isDisabled(), name + " without a project");
   await start.shot("08-no-projects");
@@ -618,8 +634,8 @@ try {
   await preferences.getByText("No archived threads", { exact: true }).waitFor();
   await preferences.getByRole("button", { name: "Close", exact: true }).click();
 
-  // Comet is added again, and before its threads arrive another folder is added. The save in
-  // between leaves comet's saved thread alone.
+  // Comet is added again, and before its threads arrive the dialog is closed and another folder is
+  // added. The save in between leaves comet's saved thread alone.
   const extra = join(await realpath(project.profile), "extra");
   await mkdir(extra);
   const [answered, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
@@ -638,13 +654,17 @@ try {
       response.url().endsWith("/api/persist") &&
       (response.request().postDataJSON()[1] as string[]).some((id) => id.endsWith("extra")),
   );
+  await second.keyboard.press("Escape");
   await at.addProject(extra);
   await at.footer("extra").waitFor();
   assert((await between).ok());
   const titles = (await seed<Info>("init")).state.threads.map((thread) => thread.title);
   assert(titles.includes("Comet thread"), "comet's saved thread after a save without it");
   release.resolve();
-  await at.thread("Comet thread").waitFor();
+  // A project that arrives after its dialog was closed is listed and not switched to.
+  await second.getByText("Added comet.").waitFor();
+  await at.footer("extra").waitFor();
+  await at.thread("Comet thread").click();
   await at.footer("comet").waitFor();
 
   // The pull request of a thread in a project added in this session is followed like any other.

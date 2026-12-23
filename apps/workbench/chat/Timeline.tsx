@@ -383,7 +383,7 @@ function Work({
           !Array.isArray(batch) && batch.steer ? (
             <div className="chat-steer" key={"message-" + i}>
               <div className="chat-bubble">
-                <small data-tip="Steered the running turn">
+                <small className="row" data-tip="Steered the running turn">
                   <Redo2 />
                   Steer
                 </small>
@@ -512,7 +512,6 @@ const Row = memo(function Row({
       {!stopped && notice}
       {user ? (
         <div className="chat-bubble">
-          {m.plan && <small>Plan</small>}
           {m.files?.map((file, i) => (
             <div className="row" key={i}>
               <FileCode />

@@ -347,3 +347,118 @@
   width: 14px;
   height: 14px;
 }
+/* The Add project dialog, a command palette with a submit button in its input. */
+.pj-add-body {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.pj-add .wc-command-input,
+.pj-add-summary,
+.pj-add .wc-command-help {
+  flex: none;
+}
+.pj-add .wc-command-input {
+  padding-right: 10px;
+}
+.pj-add .wc-command-input input {
+  min-width: 0;
+}
+.workbench .pj-add-submit {
+  flex: none;
+  min-height: 26px;
+  padding: 2px 4px 2px 9px;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg);
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+}
+.workbench .pj-add-submit[aria-busy="true"] {
+  padding-right: 9px;
+}
+.pj-add-submit kbd {
+  font-size: 11px;
+}
+.workbench .pj-add button[aria-disabled="true"] {
+  cursor: default;
+  opacity: 0.5;
+}
+.pj-add [role="alert"] {
+  flex: none;
+  margin: 0;
+  padding: 0 18px 10px;
+  max-height: 96px;
+  overflow: auto;
+  color: var(--negative);
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.pj-add .wc-results[hidden] {
+  display: none;
+}
+.pj-add-heading {
+  padding: 4px 10px 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.pj-add-summary {
+  padding: 4px 8px;
+}
+.pj-add-text {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 10px 6px;
+}
+.pj-add-text > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 20px;
+}
+.pj-add-text strong {
+  font-weight: 500;
+}
+.pj-add-text small,
+.pj-add [role="option"] small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.pj-add [role="option"] small {
+  margin-left: 8px;
+}
+.workbench .pj-add-text svg.lucide {
+  flex: none;
+  color: var(--muted);
+}
+.pj-add [role="option"] .wc-check {
+  pointer-events: none;
+}
+.pj-add [data-setup] > :not(.pj-add-setup) {
+  opacity: 0.64;
+}
+.pj-add-setup {
+  flex: none;
+  padding: 0 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: color-mix(in srgb, #f59e0b 72%, var(--fg));
+  border: 1px solid color-mix(in srgb, currentColor 40%, transparent);
+  border-radius: 6px;
+}
+.workbench .pj-add .wc-command-help button {
+  margin: -2px -8px -2px auto;
+  min-height: 24px;
+  padding: 0 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.workbench .pj-add .wc-command-help button:hover {
+  color: var(--fg);
+}

@@ -33,11 +33,8 @@ test("queued follow-ups move one place and stay inside the queue", () => {
   expect(moveQueued({ queue }, "gone", 1)).toEqual({});
 });
 
-test("an edit changes the text of one follow-up and keeps its attachments and plan", () => {
-  const queue = [
-    { ...item("a"), plan: true, attachments: [{ name: "notes.md", text: "n" }] },
-    item("b"),
-  ];
+test("an edit changes the text of one follow-up and keeps its attachments", () => {
+  const queue = [{ ...item("a"), attachments: [{ name: "notes.md", text: "n" }] }, item("b")];
   expect(editQueued({ queue }, "a", "Revised").queue).toEqual([
     { ...queue[0], text: "Revised" },
     queue[1],
@@ -53,18 +50,14 @@ test("removing the last follow-up ends a pause, removing another keeps it", () =
   });
 });
 
-test("only a Claude turn in the same mode takes a message while it works", () => {
-  const asked = [{ role: "user" as const, text: "Go" }];
-  const planning = [{ role: "user" as const, text: "Go", plan: true as const }];
-  expect(steerBlock({ provider: "claude", messages: asked }, {})).toBeUndefined();
-  expect(steerBlock({ provider: "claude", messages: planning }, { plan: true })).toBeUndefined();
-  expect(steerBlock({ provider: "codex", messages: asked }, {})).toBe(
-    "Codex reads no messages while it works",
+test("only a Claude turn takes a message while it works, and no folder it was not started with", () => {
+  const attachments = [{ name: "/shared", folder: true as const }];
+  expect(steerBlock({ provider: "claude" }, {})).toBeUndefined();
+  expect(steerBlock({ provider: "claude", folders: ["/shared"] }, { attachments })).toBeUndefined();
+  expect(steerBlock({ provider: "claude" }, { attachments })).toBe(
+    "A new folder needs a turn of its own",
   );
-  expect(steerBlock({ provider: "claude", messages: asked }, { plan: true })).toBe(
-    "A plan needs a turn of its own",
-  );
-  expect(steerBlock({ provider: "claude", messages: planning }, {})).toBe("The running turn only plans");
+  expect(steerBlock({ provider: "codex" }, {})).toBe("Codex reads no messages while it works");
 });
 
 test("Enter sends, and the key for the other action depends on the send shortcut", () => {

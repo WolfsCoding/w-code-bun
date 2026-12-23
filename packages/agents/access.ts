@@ -2,7 +2,7 @@
 export const accessModes = ["approval-required", "auto-accept-edits", "auto", "full-access"] as const;
 /** A thread's permission mode. The names are T3 Code's runtime modes. */
 export type Access = (typeof accessModes)[number];
-/** What one turn runs with. Plan and compare turns only read. */
+/** What one turn runs with. The workbench asks for no read-only turn. A custom frontend can. */
 export type RunAccess = Access | "read-only";
 
 export function isAccess(value: unknown): value is Access {

@@ -37,6 +37,15 @@ export const PIERRE_TREE_UNSAFE_CSS = `
     background:var(--muted);
     mask:center / contain no-repeat url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1.5 4v8.25A1.25 1.25 0 0 0 2.75 13.5h10.5a1.25 1.25 0 0 0 1.25-1.25v-6.5a1.25 1.25 0 0 0-1.25-1.25H7.5L6 2.75H2.75A1.25 1.25 0 0 0 1.5 4Z' fill='none' stroke='black' stroke-linejoin='round'/%3E%3C/svg%3E");
   }
+  @media (forced-colors: none) {
+    button[data-item-focused='true']:not(:focus-visible)::before { outline: none; }
+    button[data-item-type='folder']:is([data-item-selected='true'],[data-item-focused='true']) {
+      background-color: var(--active);
+      font-weight: 550;
+      [data-item-section='icon'] { color: var(--blue); }
+      [data-item-section='icon']::after { background: var(--blue); }
+    }
+  }
   [data-item-type='file'] [data-item-section='icon'] {margin-inline-start:20px}
   [data-item-section='icon'] svg {width:16px;height:16px}
   [data-item-section='git'] {font-size:11px}

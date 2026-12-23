@@ -16,10 +16,29 @@ import type {
 import type { ProviderLimits, ResetOutcome, UsageWindow } from "../agents/limits";
 import type { ModelPrice } from "../host/prices";
 import type { McpServerEntry, McpServerInput } from "../mcp";
-import type { PullDetail, PullFile, PullFilters, PullLink, PullPage, PullRef } from "../pulls/model";
+import type {
+  NewPull,
+  PullDetail,
+  PullDraft,
+  PullFile,
+  PullFilters,
+  PullLink,
+  PullPage,
+  PullRef,
+} from "../pulls/model";
 export type { Access, RunAccess, Provider, AgentEvent, TokenUsage };
-export type Attachment = { name: string; text?: string; image?: string };
-export type FollowUp = { id: string; text: string; attachments?: Attachment[]; plan?: boolean };
+/**
+ * A text file or an image, whose content goes along. For a folder `name` is its full path, and
+ * for a secret `secret` is the host's file that holds its value.
+ */
+export type Attachment = {
+  name: string;
+  text?: string;
+  image?: string;
+  folder?: true;
+  secret?: string;
+};
+export type FollowUp = { id: string; text: string; attachments?: Attachment[] };
 export type ProviderStatus = "running" | "done" | "reasoning";
 export type Message = {
   stoppedByUser?: boolean;
@@ -40,7 +59,6 @@ export type Message = {
   /** Work messages preceding the answer when later commentary shares its step index. */
   answerWorkIndex?: number;
   files?: string[];
-  plan?: boolean;
   usage?: TokenUsage;
 };
 /** The tokens one turn used, as the host recorded them when the provider reported them. */
@@ -94,11 +112,28 @@ export type Thread = {
   active: string;
   draft: string;
   attachments?: Attachment[];
+  /** The folders attached to messages so far. Each turn gets them all, or Claude could not read them. */
+  folders?: string[];
   queue?: FollowUp[];
   queueHeld?: boolean;
-  plan?: boolean;
   /** The name of the scheduled task that started this thread. */
   scheduled?: string;
+};
+/** An entry of the user's own todo list for a project. */
+export type Todo = {
+  id: string;
+  title: string;
+  notes?: string;
+  status: "open" | "doing" | "blocked" | "review" | "done";
+  /** What a blocked todo waits for. */
+  blockedBy?: string;
+  steps?: { id: string; text: string; done: boolean }[];
+  /** The thread started from the todo. */
+  thread?: string;
+  priority?: "high" | "medium" | "low";
+  createdAt: number;
+  /** When it got its status. Absent while it has the first one. */
+  movedAt?: number;
 };
 /** The stylesheet a look builds on. Library themes add a palette on top. */
 export type Theme = "dark" | "light" | "midnight";
@@ -111,6 +146,8 @@ export type State = {
     expanded?: Record<string, boolean>;
   };
   pullViews?: { name: string; filters: PullFilters }[];
+  /** Each project's todos, by project id. They stay when the project is removed, as its threads do. */
+  todos?: Record<string, Todo[]>;
   local?: import("../extensions").LocalExtension[];
   /** Unsaved editor text, by workspace root and then by path. */
   recovery?: Record<string, Record<string, { text: string; saved: string; version: string }>>;
@@ -138,6 +175,8 @@ export type Repo = {
   checkout?: {
     revision: string;
     head: string;
+    /** The branch it tracks, such as "origin/main". `ahead` and `behind` count against it. */
+    upstream?: string;
     ahead: number;
     behind: number;
     readOnly?: string;
@@ -145,8 +184,40 @@ export type Repo = {
     unstaged: GitEntry[];
   };
 };
+export type Branches = {
+  local: LocalBranch[];
+  /** With the remote's name, such as "origin/main". */
+  remote: string[];
+  tags: string[];
+  /** Local branches that were checked out before, the last one first. */
+  recent: string[];
+};
+export type LocalBranch = {
+  name: string;
+  /** The worktree that has the branch open. Git allows only one. */
+  elsewhere?: string;
+  /** The branch it tracks, such as "origin/main". `ahead` and `behind` count against it. */
+  upstream?: string;
+  ahead: number;
+  behind: number;
+};
+/** `ref` and `from` are full names, such as "refs/remotes/origin/main". */
+export type BranchAction =
+  | { kind: "checkout"; ref: string }
+  | { kind: "revision"; revision: string }
+  | { kind: "create"; name: string; from?: string }
+  | { kind: "merge"; ref: string }
+  /** Fetches, then merges the tracked branch. */
+  | { kind: "update" }
+  | { kind: "rename"; ref: string; name: string }
+  /** Without `force`, a branch with unmerged commits stays. */
+  | { kind: "delete"; ref: string; force?: boolean };
 /** Installed versions, and the GitHub login. Never a token. */
 export type SourceControlStatus = { git?: string; gh?: string; account?: string };
+/** `parent` is the full path of the folder that holds `folders`. */
+export type FolderListing = { parent: string; folders: string[] };
+/** `clone` is the address for the protocol the GitHub CLI is set to use. */
+export type RepositoryInfo = { name: string; url: string; clone: string };
 export type CommitOptions = {
   author?: string;
   signOff?: boolean;
@@ -221,13 +292,22 @@ export type Info = {
   startProject?: string;
   providers: Record<Provider, boolean>;
   windows: boolean;
-  /** The host has native dialogs. Without them, Add Project takes a typed path. */
+  /** The host has native dialogs. */
   desktop: boolean;
+  /**
+   * Present when this window can show a custom frontend. `saved` is its remembered build folder,
+   * and it is not `active` when the folder was missing at the start.
+   */
+  frontend?: { saved?: string; active: boolean };
+  /** The folder that holds the projects made with New project. */
+  newProjectsFolder: string;
+  /** The id of the project that holds the threads started without one. Only the built-in workbench has it. */
+  scratch?: string;
   state: State;
 };
 export type Job = Pick<
   Thread,
-  "id" | "provider" | "model" | "effort" | "sessionId" | "resumeSessionAt"
+  "id" | "provider" | "model" | "effort" | "sessionId" | "resumeSessionAt" | "folders"
 > & {
   /** The root of the thread's workspace. */
   workspace: string;
@@ -312,6 +392,11 @@ export type WorkspaceMethods = IssueMethods & {
   files: () => { paths: string[]; truncated: boolean };
   changeEntry: (operation: ExplorerOperation) => boolean;
   revealEntry: (path: string) => boolean;
+  /**
+   * The full path of a folder to attach to a message. A host with native dialogs asks for it,
+   * others take a typed path. Null when the user cancels.
+   */
+  attachFolder: (path?: string) => string | null;
   read: (path: string) => { text: string; version: string };
   save: (path: string, text: string, version: string | null) => { version: string };
   search: (query: string) => Match[];
@@ -344,6 +429,15 @@ export type WorkspaceMethods = IssueMethods & {
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;
   pullFiles: (ref: PullRef, page: number) => PullFile[];
+  branches: () => Branches;
+  /** Returns the files this removed from the checkout. Refused while an agent works in it. */
+  branchAction: (action: BranchAction) => string[];
+  /** Pushes the checked out branch to the same name on origin. `head` is the commit on screen. */
+  push: (head: string) => boolean;
+  /** What a pull request from the checked out branch would hold. Changes nothing. */
+  pullDraft: (base?: string) => PullDraft;
+  /** Pushes the branch and opens a pull request on GitHub. */
+  createPull: (pull: NewPull) => PullLink;
   fetchRemote: () => Repo;
   /** Opens a custom frontend for this workspace's project. */
   openFrontend: () => boolean;
@@ -361,8 +455,25 @@ export type Methods = {
     ...args: [] | [scope: Scope, patch: PreferencePatch, project?: string]
   ) => PreferenceSnapshot;
   projects: () => Project[];
-  /** Without a path the host asks for a folder. Null when the user cancels. */
-  addProject: (path?: string) => AddedProject | null;
+  /**
+   * Without a path the host asks for a folder, and so it does for every custom frontend when it
+   * has a dialog. Null when the user cancels. `create` makes a folder that does not exist.
+   */
+  addProject: (path?: string, create?: boolean) => AddedProject | null;
+  /** The folders in `path`, where `~/` is the home folder. Null when it is not a folder. */
+  browseFolders: (path: string) => FolderListing | null;
+  /** Asks for a folder with the native dialog, which opens at `startIn`. Null when the user cancels. */
+  pickFolder: (startIn: string) => string | null;
+  /** Adds a new Git repository in a folder named after `name`. */
+  newProject: (name: string) => AddedProject & { commitError?: string };
+  /** The project of the threads started without one. Its folder is created when it is missing. */
+  openScratch: () => AddedProject;
+  /** Creates a private GitHub repository for a new project, pushes to it and returns its name. */
+  publishProject: (id: string) => string;
+  /** Looks up `owner/name` on GitHub. A name alone is one of the signed-in account's. */
+  findRepository: (name: string) => RepositoryInfo;
+  /** Clones into a new or empty folder and adds that as a project. */
+  cloneProject: (url: string, folder: string) => AddedProject;
   /** Takes the project off the list. Its files and saved threads stay. */
   removeProject: (id: string) => boolean;
   /** Hides the project and its threads. Both stay saved. */
@@ -375,6 +486,8 @@ export type Methods = {
    * Null when there is none.
    */
   projectImage: (id: string, path?: string) => string | null;
+  /** Saves a secret for a message to a private file and returns its path. It lasts 24 hours. */
+  saveSecret: (value: string) => string;
   init: () => Info;
   models: (provider: Provider) => import("../agents/catalog").Model[];
   /** `projects` lists the projects whose threads this state holds. Others keep theirs. */
@@ -386,6 +499,13 @@ export type Methods = {
   forgetThread: (workspace: string, id: string) => boolean;
   /** Shows the built-in workbench window. */
   openBuiltin: () => boolean;
+  /**
+   * Asks for a build folder and for trust, then shows it in this window in place of the bundled
+   * workbench. It is remembered. False when the user cancels.
+   */
+  useFrontend: () => boolean;
+  /** Forgets the custom frontend and shows the bundled workbench. */
+  restoreFrontend: () => boolean;
   checkProviders: () => Info["providers"];
   /** Every turn's recorded usage, including turns of threads that are no longer listed. */
   usage: () => UsageRecord[];

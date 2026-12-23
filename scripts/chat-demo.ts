@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import { join, resolve } from "node:path";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, readFile, realpath, rm } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { Database } from "bun:sqlite";
 import { startHost, type HostOptions } from "../packages/host";
@@ -15,6 +15,9 @@ import type { Job, State, Message } from "../packages/protocol";
 const project = await fixture();
 await mkdir(join(project.root, ".agents/skills/search"), { recursive: true });
 await Bun.write(join(project.root, ".agents/skills/search/SKILL.md"), "Check search behavior.");
+await mkdir(join(project.profile, "shared"));
+const shared = await realpath(join(project.profile, "shared"));
+const secrets = ["typed-secret-value", "ghp_" + "aB3dEFgh".repeat(4) + "aB3d"];
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
 const calls: Job[] = [];
@@ -492,6 +495,13 @@ const options: HostOptions = {
   },
 };
 let host = startHost(options);
+// New threads keep the editor tabs here, so the chat stays in the side pane.
+const seeded = await fetch(host.origin + "/api/preferences", {
+  method: "POST",
+  headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
+  body: JSON.stringify(["device", { reuseTabs: true }]),
+});
+assert(seeded.ok);
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
@@ -514,6 +524,13 @@ try {
   const txt = (name: string) => page.getByText(name, { exact: true });
   const input = page.getByLabel("Message agent");
   const permissions = title("Permissions");
+  const attach = title("Attach files, folders or secrets");
+  // The page hands a secret to the host once and never saves or sends it anywhere else.
+  page.on("request", (request) => {
+    const body = request.postData() ?? "";
+    if (!request.url().endsWith("/api/saveSecret") && secrets.some((value) => body.includes(value)))
+      errors.push("A secret left the page with " + request.url());
+  });
   const chat = page.locator(".agent-chat");
   const timer = chat.getByRole("timer");
   const thinking = chat.getByText("Thinking", { exact: true });
@@ -599,6 +616,16 @@ try {
   await capture("mentions");
   await input.press("Tab");
   await title("Remove attachment · src/search.ts").waitFor();
+  // A new thread is listed while it holds text or an attachment.
+  const listed = page.locator(".threadbar [data-thread]").filter({ hasText: "New thread" });
+  await input.fill("");
+  await listed.waitFor();
+  await title("Remove attachment · src/search.ts").click();
+  await listed.waitFor({ state: "detached" });
+  await input.fill("@sea");
+  await page.getByRole("option", { name: /src\/search.ts/ }).waitFor();
+  await input.press("Tab");
+  await listed.waitFor();
   await input.fill("Check @src/search.ts");
   await input.press("Escape");
   await page.waitForTimeout(370);
@@ -606,7 +633,7 @@ try {
   await title("Remove attachment · src/search.ts").waitFor();
   assert.equal(await input.inputValue(), "Check @src/search.ts");
   await title("Remove attachment · src/search.ts").click();
-  await title("Attach files").click();
+  await attach.click();
   await page
     .getByLabel("Choose files")
     .setInputFiles({ name: "notes.md", mimeType: "text/plain", buffer: Buffer.from("Search tags") });
@@ -615,7 +642,7 @@ try {
   await page.getByRole("option", { name: /\$search/ }).waitFor();
   await input.press("Enter");
   await title("Remove attachment · .agents/skills/search/SKILL.md").waitFor();
-  await title("Attach files").click();
+  await attach.click();
   await page.getByLabel("Choose files").setInputFiles({
     name: "sample.png",
     mimeType: "image/png",
@@ -625,19 +652,90 @@ try {
     ),
   });
   await title("Remove attachment · sample.png").waitFor();
-  await input.fill("/plan");
-  await input.press("Enter");
-  await title("Exit plan mode").waitFor();
+  await attach.click();
+  await capture("attach-menu");
+  await chat.getByRole("button", { name: "Attach folder…", exact: true }).click();
+  const folder = page.getByRole("textbox", { name: "Attach folder", exact: true });
+  await folder.fill(shared + "-missing");
+  await folder.press("Enter");
+  await chat.getByRole("alert").getByText("Folder not found: ").waitFor();
+  await attach.click();
+  await chat.getByRole("button", { name: "Attach folder…", exact: true }).click();
+  await folder.fill(shared);
+  await folder.press("Enter");
+  await title("Remove attachment · " + shared).waitFor();
+  const secret = page.getByRole("dialog", { name: "Attach secret", exact: true });
+  const attachSecret = secret.getByRole("button", { name: "Attach", exact: true });
+  await attach.click();
+  await chat.getByRole("button", { name: "Attach secret…", exact: true }).click();
+  const bounds = (await secret.boundingBox())!;
+  const view = page.viewportSize()!;
+  assert(Math.abs(bounds.x + bounds.width / 2 - view.width / 2) < 1, "centered across the window");
+  assert(Math.abs(bounds.y + bounds.height / 2 - view.height / 2) < 1, "centered down the window");
+  const secretField = secret.getByLabel("Name");
+  const inputFocused = () => input.evaluate((node) => node === document.activeElement);
+  assert(await secretField.evaluate((node) => node === document.activeElement));
+  await page.keyboard.press("Escape");
+  await secret.waitFor({ state: "detached" });
+  assert(await inputFocused(), "Escape returns to the message");
+  await attach.click();
+  await chat.getByRole("button", { name: "Attach secret…", exact: true }).click();
+  await secret.getByLabel("Value").fill(secrets[0]);
+  assert(await attachSecret.isDisabled(), "a secret needs a name");
+  await secretField.fill("DEPLOY_KEY");
+  await capture("attach-secret");
+  await attachSecret.click();
+  await title("Remove attachment · DEPLOY_KEY").waitFor();
+  assert(await inputFocused(), "attaching returns to the message");
+  // A pasted API key is offered as a secret first.
+  const paste = (text: string) =>
+    input.evaluate((node, text) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", text);
+      node.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+    }, text);
+  await input.fill("Use  now");
+  await input.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(4, 4));
+  await paste("API_KEY=not-a-known-key");
+  assert.equal(await secret.count(), 0);
+  // Not a real key, so it may join the text of a draft that is never sent.
+  const harmless = "ghp_" + "zY8xWVut".repeat(4) + "zY8x";
+  await paste(harmless);
+  await secret.getByRole("button", { name: "Paste as text", exact: true }).click();
+  assert.equal(await input.inputValue(), "Use " + harmless + " now");
+  assert.equal(
+    await input.evaluate((node: HTMLTextAreaElement) => node.selectionStart),
+    4 + harmless.length,
+  );
+  await paste(secrets[1]);
+  assert.equal(await secretField.inputValue(), "GITHUB_TOKEN");
+  await capture("pasted-secret");
+  await attachSecret.click();
+  await title("Remove attachment · GITHUB_TOKEN").waitFor();
+  await capture("attachments");
   await input.fill("Outline improvements");
   await input.press("Shift+Enter");
   assert((await input.inputValue()).endsWith("\n"));
   await input.press("Enter");
   await txt("Done with this follow-up.").waitFor();
-  assert.equal(calls[0].access, "read-only");
   assert.match(calls[0].prompt, /Check search behavior/);
   assert.equal(calls[0].images?.length, 1);
-  assert.match(calls[0].prompt, /Plan only[\s\S]*Search tags/);
-  await title("Exit plan mode").click();
+  assert.match(calls[0].prompt, /^Outline improvements[\s\S]*Search tags/);
+  assert(calls[0].prompt.includes("Attached folder: `" + shared + "`"));
+  assert.deepEqual(calls[0].folders, [shared]);
+  const saved = [...calls[0].prompt.matchAll(/^(\w+) \(saved in `(.+?)`; read it inside commands/gm)];
+  assert.deepEqual(
+    await Promise.all(saved.map(async ([, name, path]) => [name, await readFile(path, "utf8")])),
+    [
+      ["DEPLOY_KEY", secrets[0]],
+      ["GITHUB_TOKEN", secrets[1]],
+    ],
+  );
+  await chat.getByText(shared + " (folder)", { exact: true }).waitFor();
+  await chat.getByText("DEPLOY_KEY (secret)", { exact: true }).waitFor();
+  await capture("sent-attachments");
   await input.fill("Check the search tests");
   await input.press("Enter");
   const running = chat.locator(".chat-agent").last();
@@ -668,6 +766,7 @@ try {
   await title("Stop agent").waitFor({ state: "detached" });
   assert.equal(calls[2].prompt, "Summarize the results");
   assert.equal(calls[2].sessionId, "test-session");
+  assert.deepEqual(calls[2].folders, [shared], "Later turns can still read the folder");
   assert.equal(await input.inputValue(), "Keep this draft");
   const command = chat.locator(".chat-agent").filter({ hasText: "All eight passed." });
   await command.locator(".chat-work > summary").click();
@@ -743,7 +842,7 @@ try {
   console.log("Question geometry", JSON.stringify(questionCard));
   assert.deepEqual(
     [questionCard.x, questionCard.y, questionCard.width, questionCard.height].map(Math.round),
-    [1010, 577, 482, 206],
+    [1010, 569, 482, 206],
   );
   await capture("question");
   const skip = questions.getByRole("button", { name: "Skip" });
@@ -1571,7 +1670,7 @@ try {
   const declineBox = (await decline.boundingBox())!;
   assert.deepEqual(
     [card.x, Math.round(card.y), card.width, Math.round(card.height)],
-    [1010, 1261, 482, 138],
+    [1010, 1253, 482, 138],
   );
   assert.equal(acceptBox.x - card.x, 15);
   assert.equal(declineBox.x - acceptBox.x - acceptBox.width, 8);
@@ -2408,7 +2507,7 @@ try {
   }
   assert.deepEqual(errors, []);
   console.log(
-    "Chat demo passed. Verified W Midnight styles, mentions, attachments, restore, plan, stream, queue, stop, model, approval, user input, changes, fork, command activity, journal replay and conversation rewind.",
+    "Chat demo passed. Verified W Midnight styles, mentions, attachments, folders, secrets, restore, stream, queue, stop, model, approval, user input, changes, fork, command activity, journal replay and conversation rewind.",
   );
 } finally {
   await browser.close();

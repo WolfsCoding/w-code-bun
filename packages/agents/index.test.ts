@@ -91,6 +91,29 @@ describe("runAgent", () => {
     expect(text).not.toContain("Write");
   });
 
+  test("only Claude is told of attached folders, and a cmd shim gets none it would act on", async () => {
+    const folders = ["C:\\shared & more", "C:\\lib"];
+    const claude = run("claude", { folders });
+    const codex = run("codex", { folders });
+    await Promise.all([claude.promise, codex.promise]);
+    const text = (events: AgentEvent[]) => events.find((e) => e.type === "text")!.value;
+    expect(text(claude.events)).toContain("--add-dir C:\\shared & more C:\\lib --tools");
+    expect(text(codex.events)).not.toContain("shared");
+    const shim = runAgentWith(
+      {
+        provider: "claude",
+        cwd: import.meta.dir,
+        prompt: "hi",
+        access: "read-only",
+        signal: new AbortController().signal,
+        folders,
+      },
+      () => {},
+      ["claude.cmd"],
+    );
+    await expect(shim).rejects.toThrow("cannot open the attached folder C:\\shared & more");
+  });
+
   test("runs providers concurrently", async () => {
     const a = run("codex");
     const b = run("claude");

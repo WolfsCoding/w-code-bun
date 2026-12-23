@@ -64,6 +64,20 @@ export type ProjectPatch = {
   actions?: ProjectAction[];
 };
 
+/** The folder a new project gets, as T3 Code names it. */
+export function projectFolderName(name: string) {
+  const slug = name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+/, "")
+    .slice(0, 64)
+    .replace(/-+$/, "");
+  // Windows refuses these as file names.
+  return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/.test(slug) ? slug + "-project" : slug || "project";
+}
+
 export const imageTypes: Record<string, string> = {
   svg: "image/svg+xml",
   ico: "image/x-icon",

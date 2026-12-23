@@ -8,7 +8,7 @@ import { startHost } from "../packages/host";
 
 const project = await fixture();
 const host = startHost({ ...project, assets: resolve("dist") });
-const browser = await chromium.launch();
+const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
 try {
   const page = await browser.newPage({
     viewport: { width: 1550, height: 824 },
@@ -69,6 +69,12 @@ try {
   await input.fill("thread");
   await press("ArrowDown");
   await shot("filtered");
+  // The full list scrolls and this one does not. The rows keep their place.
+  const rowBox = () => page.getByRole("option").first().boundingBox();
+  await input.fill("");
+  const scrolling = await rowBox();
+  await input.fill("toggle");
+  assert.deepEqual(await rowBox(), scrolling);
   await page.mouse.click(10, 160);
   await palette.waitFor({ state: "detached" });
   await focused(composer);

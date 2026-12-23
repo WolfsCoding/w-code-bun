@@ -403,7 +403,8 @@ export async function verifyNavigation(page: Page, native = false) {
   await page.evaluate(() => document.fonts.ready);
   await page.mouse.move(600, 22);
   assert.equal((await page.locator(".wc-titlebar").boundingBox())?.height, 44);
-  assert.equal((await page.locator(".wc-thread-tools").boundingBox())?.width, 40);
+  for (const name of ["Pages", "Thread Tools"])
+    assert.equal((await page.getByRole("navigation", { name }).boundingBox())?.width, 40);
   if (native) {
     assert.equal(await page.locator(".wc-window-controls button:visible").count(), 3);
     assert.equal((await button("Maximize").boundingBox())?.width, 46);
@@ -411,8 +412,11 @@ export async function verifyNavigation(page: Page, native = false) {
     assert.equal(await page.locator(".wc-window-controls").count(), 0);
     assert.equal((await page.locator(".wc-hamburger svg").boundingBox())?.x, 14);
   }
-  // The title bar has no project selector. The sidebar lists the threads of every project.
-  assert.equal(await button("Select Projects").count(), 0);
+  // The title bar names the projects in scope.
+  await page
+    .locator(".wc-titlebar")
+    .getByRole("button", { name: "All projects", exact: true })
+    .waitFor();
   await shot("navigation");
   await button("Application Menu").click();
   await page.getByRole("menu", { name: "File" }).waitFor();
@@ -445,9 +449,9 @@ export async function verifyNavigation(page: Page, native = false) {
   assert.equal(await button("Thread Files").getAttribute("aria-expanded"), "false");
   await button("Conversation").click();
   if (!native) {
-    // Without a folder dialog, Add Project asks for a path.
+    // Add Project opens its dialog, which takes a path too.
     await press("Control+o");
-    await page.getByPlaceholder("Full path of a folder on this computer").waitFor();
+    await page.getByRole("combobox", { name: "Add project", exact: true }).waitFor();
     await press("Escape");
   }
   await press("Control+k");
@@ -539,7 +543,7 @@ async function verifyProjects(page: Page, added: string) {
   const projects = ["orbit", "atlas", "field-notes", "orbit-tools"];
   const option = (name: string) =>
     bar.getByText(name, { exact: true }).and(bar.locator(".tb-menu button"));
-  await bar.locator(".tb-open").first().click({ button: "right" });
+  await bar.getByRole("button", { name: "Find Thread" }).click({ button: "right" });
   await option("Project Folders").click();
   const groups = () => bar.locator(".tb-group > .row .clip").allTextContents();
   await bar.locator(".tb-group").nth(3).waitFor();
@@ -556,6 +560,8 @@ async function verifyProjects(page: Page, added: string) {
     assert.equal(await folderName(), name);
   }
   await page.keyboard.press("Control+o");
+  await page.getByRole("option", { name: /^Local folder/ }).click();
+  await page.getByRole("button", { name: /^Open in / }).click();
   await bar.locator(".tb-group", { hasText: added }).waitFor();
   assert.equal(await folderName(), added);
   assert.deepEqual((await groups()).sort(), [...projects, added].sort());

@@ -17,6 +17,7 @@ const info: Info = {
     wordWrap: false,
   },
   desktop: true,
+  newProjectsFolder: "/projects",
   windows: true,
   providers: { codex: true, claude: false },
 };
@@ -37,7 +38,7 @@ function Harness() {
     workingSection: false,
     confirmUnpin: true,
     confirmArchive: true,
-    hiddenNavigationEntries: ["issues"],
+    confirmDelete: true,
   });
   return (
     <div className="workbench" data-theme="midnight">
@@ -50,7 +51,6 @@ function Harness() {
             projectOrder: "manual",
             projectGrouping: true,
             workingSection: true,
-            hiddenNavigationEntries: ["pullRequests", "issues", "usage"],
           })
         }
       >
@@ -67,6 +67,8 @@ function Harness() {
           list,
           scope: state.projectScope,
           setScope: (projectScope) => update((s) => ({ ...s, projectScope })),
+          choose: () => {},
+          open: () => {},
           add: () => {
             document.body.dataset.added = "yes";
           },
@@ -84,8 +86,11 @@ function Harness() {
         }}
         fork={() => {}}
         titles={{ writing: {}, name: () => {}, regenerate: () => {} }}
-        openPullRequests={() => {}}
-        openIssues={() => {}}
+        openPullRequest={() => {}}
+        remove={async (id) =>
+          update((s) => ({ ...s, threads: s.threads.filter((thread) => thread.id !== id) }))
+        }
+        report={() => {}}
       />
     </div>
   );

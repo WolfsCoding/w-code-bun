@@ -6,8 +6,8 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronDown,
   Folder,
-  FolderMinus,
   FolderPlus,
   Pin,
   PinOff,
@@ -51,6 +51,7 @@ function RowAction({ run, ...rest }: { run: () => void } & ComponentProps<"butto
 function Picker(props: {
   projects: ProjectActions;
   anchor: HTMLElement;
+  align?: "center";
   label: string;
   className?: string;
   heading?: string;
@@ -61,7 +62,8 @@ function Picker(props: {
   rows: (query: string) => Row[];
   /** The row highlighted when the popup opens. Typing highlights the first match. */
   start?: string;
-  pick: (id: string, shift: boolean) => void;
+  /** `add` keeps the rows that are selected already, where the picker takes several. */
+  pick: (id: string, add: boolean) => void;
   close: () => void;
 }) {
   const id = useId();
@@ -85,7 +87,7 @@ function Picker(props: {
   return (
     <Popover
       anchor={props.anchor}
-      align="start"
+      align={props.align ?? "start"}
       label={props.label}
       className={"tb-picker " + (props.className ?? "")}
       onClose={props.close}
@@ -209,16 +211,211 @@ function Picker(props: {
   );
 }
 
-function Marked({ selected, children }: { selected: boolean; children: ReactNode }) {
+// The badge marks a selected row, so a shaded one is always the highlighted one.
+function Mark({ selected, children }: { selected: boolean; children: ReactNode }) {
   return (
-    <span className="tb-pick-icon">
+    <span className="tb-pick-mark">
       {children}
       {selected && (
-        <span className="tb-pick-check">
-          <Check aria-hidden />
+        <span className="tb-pick-badge" aria-hidden>
+          <Check />
         </span>
       )}
     </span>
+  );
+}
+
+/** Chooses the projects in scope: one, all, or several with Shift. */
+function ScopePicker({
+  projects,
+  anchor,
+  only,
+  several,
+  close,
+}: {
+  projects: ProjectActions;
+  anchor: HTMLElement;
+  only: (id: string) => void;
+  /** An empty list is every project. */
+  several: (ids: string[]) => void;
+  close: () => void;
+}) {
+  const { list, scope = [] } = projects;
+  const row = (id: string, icon: ReactNode, name: string, project?: Project): Row => {
+    const selected = project ? scope.includes(id) : !scope.length;
+    return {
+      id,
+      project,
+      selected,
+      content: (
+        <>
+          <Mark selected={selected}>{icon}</Mark>
+          <span className="clip fill">{name}</span>
+        </>
+      ),
+    };
+  };
+  const add: Row = {
+    id: ADD,
+    content: (
+      <>
+        <FolderPlus />
+        <span className="clip fill">Add project</span>
+      </>
+    ),
+  };
+  return (
+    <Picker
+      projects={projects}
+      anchor={anchor}
+      label="Projects"
+      multiple
+      rows={(query) => [
+        ...(query.trim() ? [] : [add, row(ALL, <Folder />, "All projects")]),
+        ...matchProjects(list, query).map((project) =>
+          row(project.id, <ProjectIcon project={project} />, project.name, project),
+        ),
+      ]}
+      start={list.find((project) => scope.includes(project.id))?.id ?? ALL}
+      pick={(id, shift) => {
+        if (shift && id !== ADD && id !== ALL) return several(toggleScope(scope, id));
+        flushSync(close);
+        if (id === ADD) projects.add();
+        else if (id === ALL) several([]);
+        else only(id);
+      }}
+      close={close}
+    />
+  );
+}
+
+/** The title bar's project button. It names the projects in scope and switches to others. */
+export function ProjectSwitcher({ projects }: { projects: ProjectActions }) {
+  const [anchor, open] = useState<HTMLButtonElement | null>(null);
+  const { list, scope = [] } = projects;
+  const scoped = list.length === 1 ? list : list.filter((project) => scope.includes(project.id));
+  const [lead, ...others] = scoped;
+  const names = scoped.map((project) => project.name).join(", ");
+  const label = lead ? (others.length ? "Projects: " : "Project: ") + names : "All projects";
+  return (
+    <>
+      <button
+        className="wc-project"
+        data-tip={(others.length ? label : "Switch project") + "\nSelect several: Shift+click"}
+        aria-label={list.length ? label : "Select a project"}
+        aria-haspopup="dialog"
+        aria-expanded={!!anchor}
+        onClick={(e) => open(anchor ? null : e.currentTarget)}
+      >
+        {lead ? <ProjectIcon project={lead} /> : <Folder />}
+        <span className="clip">{lead?.name ?? (list.length ? "All projects" : "Select a project")}</span>
+        {others.length > 0 && <span className="muted">+{others.length}</span>}
+        <ChevronDown />
+      </button>
+      {anchor && (
+        <ScopePicker
+          {...{ projects, anchor }}
+          only={projects.open}
+          several={projects.choose}
+          close={() => open(null)}
+        />
+      )}
+    </>
+  );
+}
+
+/**
+ * An empty chat's heading, in T3 Code's words. It names the project, if there is one. Another
+ * one takes the unsent message along.
+ */
+export function DraftHeading({
+  projects,
+  current,
+  moveTo,
+}: {
+  projects: ProjectActions;
+  current: string;
+  /** Without a project it asks for one to add. */
+  moveTo: (project?: string) => void;
+}) {
+  const [anchor, open] = useState<HTMLButtonElement | null>(null);
+  const { scratch } = projects;
+  const list = projects.list.filter((project) => project.id !== scratch);
+  const shown = list.find((project) => project.id === current);
+  const close = () => open(null);
+  const rows = (query: string): Row[] => [
+    ...matchProjects(pickerProjects(list, current), query).map((project) => ({
+      id: project.id,
+      project,
+      selected: project === shown,
+      content: (
+        <>
+          <ProjectIcon project={project} />
+          <span className="clip fill">{project.name}</span>
+        </>
+      ),
+    })),
+    ...(query.trim()
+      ? []
+      : [
+          {
+            id: ADD,
+            content: (
+              <>
+                <FolderPlus />
+                <span className="clip">Add project</span>
+              </>
+            ),
+          },
+        ]),
+  ];
+  const trigger = (
+    <button
+      className="tb-draft-project"
+      data-tip={shown?.root}
+      aria-haspopup="dialog"
+      aria-expanded={!!anchor}
+      onClick={(e) => open(anchor ? null : e.currentTarget)}
+    >
+      {current === scratch ? "No project" : shown?.name}
+    </button>
+  );
+  return (
+    <>
+      {current === scratch ? (
+        <>
+          <h1>What should we work on?</h1>
+          <p>{trigger}</p>
+        </>
+      ) : (
+        <>
+          <h1>What should we build in {trigger}?</h1>
+          {scratch && (
+            <p>
+              <button className="tb-draft-project" onClick={() => moveTo(scratch)}>
+                or start without a project
+              </button>
+            </p>
+          )}
+        </>
+      )}
+      {anchor && (
+        <Picker
+          projects={projects}
+          anchor={anchor}
+          align="center"
+          label="Choose a project"
+          rows={rows}
+          start={current}
+          pick={(id) => {
+            flushSync(close);
+            if (id === ADD) moveTo();
+            else if (id !== current) moveTo(id);
+          }}
+          close={close}
+        />
+      )}
+    </>
   );
 }
 
@@ -233,69 +430,6 @@ export function ProjectScopeMenu({
   const [anchor, open] = useState<HTMLButtonElement | null>(null);
   const { list, scope = [] } = projects;
   const scoped = list.filter((project) => scope.includes(project.id));
-  const close = () => open(null);
-  function pick(id: string, shift: boolean) {
-    if (id === ADD) {
-      flushSync(close);
-      projects.add();
-    } else if (shift && id !== ALL) setScope(toggleScope(scope, id));
-    else {
-      setScope(id === ALL ? [] : [id]);
-      close();
-    }
-  }
-  const rows = (query: string): Row[] => [
-    ...(query.trim()
-      ? []
-      : [
-          {
-            id: ADD,
-            content: (
-              <>
-                <FolderPlus />
-                <span className="clip">Add project</span>
-              </>
-            ),
-          },
-          {
-            id: ALL,
-            selected: !scoped.length,
-            content: (
-              <>
-                <Marked selected={!scoped.length}>
-                  <Folder />
-                </Marked>
-                <span className="clip">All projects</span>
-              </>
-            ),
-          },
-        ]),
-    ...matchProjects(list, query).map((project) => {
-      const selected = scope.includes(project.id);
-      return {
-        id: project.id,
-        project,
-        selected,
-        content: (
-          <>
-            <Marked selected={selected}>
-              <ProjectIcon project={project} />
-            </Marked>
-            <span className="clip fill">{project.name}</span>
-            <RowAction
-              data-tip={"Remove " + project.name}
-              run={() => {
-                flushSync(close);
-                projects.remove(project.id);
-              }}
-            >
-              <FolderMinus />
-            </RowAction>
-          </>
-        ),
-      };
-    }),
-  ];
   return (
     <>
       <button
@@ -320,15 +454,11 @@ export function ProjectScopeMenu({
         )}
       </button>
       {anchor && (
-        <Picker
-          projects={projects}
-          anchor={anchor}
-          label="Projects"
-          multiple
-          rows={rows}
-          start={scoped[0]?.id ?? ALL}
-          pick={pick}
-          close={close}
+        <ScopePicker
+          {...{ projects, anchor }}
+          only={(id) => setScope([id])}
+          several={setScope}
+          close={() => open(null)}
         />
       )}
     </>

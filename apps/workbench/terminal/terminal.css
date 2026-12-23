@@ -12,9 +12,9 @@
 /* Threads and the rail stay full height. Span both the editor and conversation. */
 main.term-layout {
   display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr) auto auto auto;
+  grid-template-columns: auto auto auto minmax(0, 1fr) auto auto auto;
   grid-template-rows: minmax(0, 1fr) auto;
-  grid-template-areas: "threads left editor right tools rail" "threads left terminal terminal terminal rail";
+  grid-template-areas: "pages threads left editor right tools rail" "pages threads left terminal terminal terminal rail";
 }
 .term-layout > .sidebar-host {
   grid-area: threads;
@@ -34,6 +34,9 @@ main.term-layout {
 .term-layout > .rail {
   grid-area: rail;
 }
+.term-layout > .wc-pages {
+  grid-area: pages;
+}
 @media (max-width: 850px) {
   .term-layout > .sidebar-host {
     grid-area: auto;
@@ -44,8 +47,8 @@ main.term-layout {
     grid-area: 1/1/2/-1;
   }
 }
-/* A thread without files, Issues and Pull Requests replace both upper panes. */
-.term-layout:not(:has(> .editor-pane)) > :is(.right, .issues-page, .pulls) {
+/* A thread without files, Todos, Issues and Pull Requests replace both upper panes. */
+.term-layout:not(:has(> .editor-pane)) > :is(.right, .todos-page, .issues-page, .pulls) {
   grid-area: 1 / editor-start / 2 / tools-end;
   position: relative;
   inset: auto;
@@ -111,11 +114,7 @@ main.term-layout {
   container-type: inline-size;
 }
 .term-header {
-  display: flex;
-  align-items: center;
-  height: 41px;
-  padding: 0 8px 1px;
-  box-shadow: inset 0 -1px var(--bg);
+  padding: 0 8px;
   font-size: 14px;
 }
 .term-header > strong {
@@ -205,7 +204,7 @@ main.term-layout {
 }
 .term-session {
   position: absolute;
-  inset: 41px 0 0;
+  inset: var(--pane-header) 0 0;
   overflow: hidden;
   border-radius: 0 0 7px 7px;
 }

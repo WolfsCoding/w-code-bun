@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import type { GitHub } from "../github";
-import { pulls, pull, pullFiles } from "./index";
+import { createPull, pulls, pull, pullDraft, pullFiles } from "./index";
 import { defaults, rowStatus, linkOf, samePull, pullReference } from "./model";
 
 const repository = "example/orbit";
@@ -81,6 +81,9 @@ function fixture(data: unknown) {
       calls.push([path, query]);
       return data as T;
     },
+    createPull: async () => {
+      throw Error("unexpected write");
+    },
   };
   return { calls, client };
 }
@@ -149,4 +152,90 @@ test("changed files use the repository-relative GET, never a path supplied by a 
   ]);
   expect((await pullFiles(client, ref, 2))[0]).not.toHaveProperty("extra");
   expect(calls[0]).toEqual(["pulls/17/files", { page: "2", per_page: "30" }]);
+});
+
+function publishing(existing: unknown[] = []) {
+  const calls: unknown[] = [];
+  const client: GitHub = {
+    repository,
+    query: async () => {
+      throw Error("unexpected query");
+    },
+    async get<T>(path: string, query?: Record<string, string>) {
+      if (!path) return { default_branch: "main" } as T;
+      calls.push([path, query]);
+      return existing as T;
+    },
+    async createPull<T>(data: Record<string, string | boolean>) {
+      calls.push(data);
+      return { number: 18, title: data.title, draft: data.draft } as T;
+    },
+  };
+  const work = {
+    commits: [
+      { subject: "Trim the query", body: "Spaces no longer count." },
+      { subject: "Match tags", body: "" },
+    ],
+    remoteBranches: async () => ["develop", "main"],
+    comparison: async () => ({
+      branch: "search",
+      head: "abc",
+      commits: work.commits,
+      files: 2,
+      additions: 9,
+      deletions: 1,
+    }),
+    push: async (...args: unknown[]) => void calls.push(["push", ...args]),
+  };
+  return { calls, client, work };
+}
+const request = {
+  head: "abc",
+  branch: "search",
+  base: "main",
+  title: " Search ",
+  body: "",
+  draft: true,
+};
+test("a pull request draft is written from the commits against the default branch", async () => {
+  const { client, work, calls } = publishing();
+  expect(await pullDraft(client, work)).toMatchObject({
+    base: "main",
+    bases: ["develop", "main"],
+    commits: 2,
+    title: "Trim the query",
+    body: "- Trim the query\n- Match tags",
+    existing: undefined,
+  });
+  expect(calls).toEqual([["pulls", { head: "example:search", state: "open", per_page: "1" }]]);
+  work.commits.pop();
+  expect((await pullDraft(client, work, "develop")).body).toBe("Spaces no longer count.");
+  const taken = publishing([{ number: 9, title: "Search", draft: false }]);
+  expect((await pullDraft(taken.client, taken.work)).existing).toMatchObject({
+    number: 9,
+    head: "search",
+    url: "https://github.com/example/orbit/pull/9",
+  });
+});
+test("a pull request is opened once its branch is pushed, and never without commits", async () => {
+  const { client, work, calls } = publishing();
+  expect(await createPull(client, work, request)).toEqual({
+    ...ref,
+    number: 18,
+    title: "Search",
+    url: "https://github.com/example/orbit/pull/18",
+    state: "open",
+    draft: true,
+    head: "search",
+  });
+  expect(calls).toEqual([
+    ["push", "abc", "search"],
+    { title: "Search", body: "", head: "search", base: "main", draft: true },
+  ]);
+  calls.length = 0;
+  for (const patch of [{ title: " " }, { branch: "main" }, { draft: "yes" as unknown as boolean }])
+    await expect(createPull(client, work, { ...request, ...patch })).rejects.toThrow();
+  work.commits.length = 0;
+  await expect(createPull(client, work, request)).rejects.toThrow("Commit your changes first");
+  expect(calls).toHaveLength(0);
 });

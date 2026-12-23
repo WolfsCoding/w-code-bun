@@ -18,8 +18,8 @@ import {
   FileCode,
   Folder,
   GitBranch,
-  GitCompareArrows,
   GitFork,
+  KeyRound,
   ListPlus,
   Monitor,
   Paperclip,
@@ -29,7 +29,9 @@ import {
 } from "lucide-react";
 import type { Info, Thread, Attachment, WireEvent } from "../../../packages/protocol";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
-import { useWorkspace } from "../workspace";
+import { call } from "../api";
+import { useWorkspace, type ProjectActions } from "../workspace";
+import { DraftHeading } from "../threadbar/ProjectMenus";
 import { ActionButtons } from "../projects/ActionButtons";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { Palette, type Action, type WorkbenchDialog } from "../dialogs";
@@ -64,6 +66,8 @@ import {
   shrinkImage,
   useSuggestions,
 } from "./composer";
+import { addAttachments, detectSecret } from "./attachments";
+import { SecretDialog, type SecretDraft } from "./SecretDialog";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import { usePreferences } from "../settings/context";
 import type { SendMode } from "./useChatRuns";
@@ -83,7 +87,8 @@ type ChatProps = {
   sendQueued: (item?: string) => void;
   cancel: () => void;
   fork: (through?: number) => void;
-  menu: (event?: React.MouseEvent<HTMLButtonElement>) => void;
+  /** Absent while the thread is not on the list. It joins the list with its first change. */
+  menu?: (event?: React.MouseEvent<HTMLButtonElement>) => void;
   menuOpen?: boolean;
   /** Absent where there is no terminal to run them in. */
   projectActions?: ComponentProps<typeof ActionButtons>;
@@ -91,6 +96,9 @@ type ChatProps = {
   editorText?: string;
   branch: string;
   open: (path: string, line?: number) => void;
+  projects: ProjectActions;
+  /** Moves the unsent message to another project, or to one that is added first. */
+  moveTo: (project?: string) => void;
   requests: AgentRequest[];
   respond: (id: string, answer: AgentReply) => Promise<void>;
   onReviewTurn?: (turnId: string) => void;
@@ -117,6 +125,7 @@ export function Chat(props: ChatProps) {
   const { thread: t, info, patch, send, status, menu, cancel, requests, respond, editorText } = props;
   const preferences = usePreferences();
   const [picker, pick] = useState<Picker>();
+  const [secret, askSecret] = useState<SecretDraft>();
   const [reading, load] = useState(false);
   const [error, warn] = useState("");
   const [token, suggest] = useState("");
@@ -268,7 +277,7 @@ export function Chat(props: ChatProps) {
       : "Needs approval"
     : busy;
   const draft = t.messages.length === 0 && !t.settled;
-  const showContext = draft || preferences.composerContext;
+  const showContext = t.project !== props.projects.scratch && (draft || preferences.composerContext);
   const queued = !!busy || !!t.queue?.length;
   const valid = !!t.draft.trim() && info.providers[t.provider] && !reading;
   const attachments = t.attachments ?? [];
@@ -305,7 +314,7 @@ export function Chat(props: ChatProps) {
     props.sendQueued(item);
   }
   function add(files: Attachment[]) {
-    const attachments = checkAttachments([...(latest.current.thread.attachments ?? []), ...files]);
+    const attachments = checkAttachments(addAttachments(latest.current.thread.attachments ?? [], files));
     patch({ attachments });
     warn("");
     close();
@@ -327,6 +336,30 @@ export function Chat(props: ChatProps) {
       load(false);
     }
   }
+  async function attachFolder(path?: string) {
+    close();
+    try {
+      const folder = await ws.call("attachFolder", path);
+      if (folder) add([{ name: folder, folder: true }]);
+    } catch (e) {
+      report(e);
+    }
+  }
+  function closeSecret() {
+    // The page behind a modal dialog takes no focus, so it has to be gone first.
+    flushSync(() => askSecret(undefined));
+    input.current?.focus();
+  }
+  async function saveSecret(name: string, value: string) {
+    add([{ name, secret: await call("saveSecret", value) }]);
+    closeSecret();
+  }
+  function pasteAsText(text: string) {
+    const { selectionStart: start, selectionEnd: end } = input.current!;
+    patch({ draft: t.draft.slice(0, start) + text + t.draft.slice(end) });
+    caret.current = cursor.current = start + text.length;
+    closeSecret();
+  }
   async function complete(item: Suggestion) {
     // A skill picked from the / list goes in the way $ would add it.
     const kind = token[0] === "/" && item.path ? "$" : token[0];
@@ -344,16 +377,13 @@ export function Chat(props: ChatProps) {
     }
     if (kind === "/") {
       switch (item.name) {
-        case "plan":
-          patch({ plan: !t.plan });
-          break;
         case "model":
         case "permissions":
           if (!queued) pick(item.name);
           else warn("Finish queued turns before changing providers or permissions.");
           break;
         case "actions":
-          menu();
+          menu?.();
           break;
         case "fork":
           props.fork();
@@ -411,18 +441,22 @@ export function Chat(props: ChatProps) {
           </button>
         )}
         {props.projectActions && <ActionButtons {...props.projectActions} />}
-        <button
-          data-tip
-          aria-label="Thread actions"
-          onClick={menu}
-          aria-haspopup="menu"
-          aria-expanded={!!props.menuOpen}
-        >
-          <Ellipsis />
-        </button>
-        <button data-tip aria-label="Fork thread with context" onClick={() => props.fork()}>
-          <GitFork />
-        </button>
+        {menu && (
+          <>
+            <button
+              data-tip
+              aria-label="Thread actions"
+              onClick={menu}
+              aria-haspopup="menu"
+              aria-expanded={!!props.menuOpen}
+            >
+              <Ellipsis />
+            </button>
+            <button data-tip aria-label="Fork thread with context" onClick={() => props.fork()}>
+              <GitFork />
+            </button>
+          </>
+        )}
       </div>
       {t.parent && (
         <button className="parent" onClick={props.openParent}>
@@ -440,15 +474,7 @@ export function Chat(props: ChatProps) {
         <div className="chat-compose">
           {draft && (
             <div className="chat-intro">
-              <h1>What should we build in {ws.name}?</h1>
-              <button
-                onClick={() => {
-                  patch({ plan: !t.plan });
-                  input.current?.focus();
-                }}
-              >
-                {t.plan ? "Return to default mode" : "or start with a plan"}
-              </button>
+              <DraftHeading projects={props.projects} current={t.project} moveTo={props.moveTo} />
             </div>
           )}
           {!info.providers[t.provider] && (
@@ -483,6 +509,8 @@ export function Chat(props: ChatProps) {
             onDrop={(e) => {
               e.preventDefault();
               dragging(false);
+              if ([...e.dataTransfer.items].some((item) => item.webkitGetAsEntry()?.isDirectory))
+                return warn("A dropped folder does not say where it is. Use Attach folder… instead.");
               void upload([...e.dataTransfer.files]);
             }}
           >
@@ -524,7 +552,15 @@ export function Chat(props: ChatProps) {
                     disabled={reading}
                     onClick={() => patch({ attachments: attachments.filter((_, idx) => idx !== i) })}
                   >
-                    {file.image ? <img src={file.image} alt="" /> : <FileCode />}
+                    {file.image ? (
+                      <img src={file.image} alt="" />
+                    ) : file.folder ? (
+                      <Folder />
+                    ) : file.secret ? (
+                      <KeyRound />
+                    ) : (
+                      <FileCode />
+                    )}
                     <span className="clip">{file.name}</span>
                     <X />
                   </button>
@@ -543,6 +579,13 @@ export function Chat(props: ChatProps) {
                 if (e.clipboardData.files.length) {
                   e.preventDefault();
                   void upload([...e.clipboardData.files]);
+                  return;
+                }
+                const text = e.clipboardData.getData("text/plain");
+                const key = detectSecret(text);
+                if (key) {
+                  e.preventDefault();
+                  askSecret({ ...key, text });
                 }
               }}
               onChange={(e) => {
@@ -586,7 +629,7 @@ export function Chat(props: ChatProps) {
             <div className="row compose-tools">
               <button
                 data-tip
-                aria-label="Attach files"
+                aria-label="Attach files, folders or secrets"
                 disabled={reading}
                 onClick={() => pick("attach")}
               >
@@ -598,15 +641,6 @@ export function Chat(props: ChatProps) {
                   Local
                 </span>
               )}
-              <button
-                className="plan-chip"
-                aria-pressed={!!t.plan}
-                data-tip={t.plan ? "Exit plan mode" : "Plan before making changes"}
-                onClick={() => patch({ plan: !t.plan })}
-              >
-                Plan
-                {t.plan && <X />}
-              </button>
               <span className="fill" />
               <button
                 data-tip="Select agent and model"
@@ -624,16 +658,6 @@ export function Chat(props: ChatProps) {
                     <span className="chat-effort">{effortLabel(effort)}</span>
                   ))}
               </button>
-              {!busy && (
-                <button
-                  data-tip
-                  aria-label="Ask both agents in parallel (read-only)"
-                  disabled={!valid || queued || !info.providers.claude || !info.providers.codex}
-                  onClick={() => send("compare")}
-                >
-                  <GitCompareArrows />
-                </button>
-              )}
               {(!busy || !!t.draft.trim()) && (
                 <button
                   className="submit"
@@ -699,6 +723,32 @@ export function Chat(props: ChatProps) {
                         }}
                       />
                     </label>
+                    <button
+                      className="item"
+                      onClick={() => {
+                        if (info.desktop) return void attachFolder();
+                        close();
+                        show({
+                          title: "Attach folder",
+                          placeholder: "Full path of a folder on this computer",
+                          items: [],
+                          submit: (path) => void attachFolder(path),
+                        });
+                      }}
+                    >
+                      <Folder />
+                      Attach folder…
+                    </button>
+                    <button
+                      className="item"
+                      onClick={() => {
+                        pick(undefined);
+                        askSecret({ name: "", value: "" });
+                      }}
+                    >
+                      <KeyRound />
+                      Attach secret…
+                    </button>
                   </div>
                 )}
               </>
@@ -708,7 +758,7 @@ export function Chat(props: ChatProps) {
             {showContext && (
               <span className="row chat-local">
                 <Folder />
-                Current checkout
+                {t.worktree?.split(/[\\/]/).pop() ?? "Current checkout"}
               </span>
             )}
             {showContext && props.branch && (
@@ -733,6 +783,9 @@ export function Chat(props: ChatProps) {
             </button>
           </div>
         </div>
+      )}
+      {secret && (
+        <SecretDialog secret={secret} save={saveSecret} asText={pasteAsText} close={closeSecret} />
       )}
       {dialog && (
         <Palette

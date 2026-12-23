@@ -6,7 +6,13 @@ import { looksSecret } from "./secrets";
 
 async function gitBytes(root: string, args: string[], input?: string, allowDifferences = false) {
   // A host launched by Git must never inherit a different index or working tree.
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/i.test(key)));
+  const push = args[0] === "push";
+  const clone = args[0] === "clone";
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => !/^GIT_/i.test(key) || ((push || clone) && /^GIT_SSH/i.test(key)),
+    ),
+  );
   const proc = Bun.spawn(
     [
       "git",
@@ -29,7 +35,14 @@ async function gitBytes(root: string, args: string[], input?: string, allowDiffe
       stdin: input === undefined ? "ignore" : Buffer.from(input),
       stdout: "pipe",
       stderr: "pipe",
-      timeout: args[0] === "commit" ? 60_000 : 10_000,
+      // Stopping a switch or merge halfway would leave files of both branches.
+      timeout: clone
+        ? 1_800_000
+        : push || args[0] === "switch" || args[0] === "merge"
+          ? 120_000
+          : args[0] === "commit"
+            ? 60_000
+            : 10_000,
       maxBuffer: 4 * 1024 * 1024,
     },
   );
@@ -44,7 +57,7 @@ async function gitBytes(root: string, args: string[], input?: string, allowDiffe
   throw new Error(err.trim() || "Git command failed");
 }
 
-async function git(root: string, args: string[], input?: string, allowDifferences = false) {
+export async function git(root: string, args: string[], input?: string, allowDifferences = false) {
   return new TextDecoder().decode(await gitBytes(root, args, input, allowDifferences));
 }
 
@@ -108,6 +121,7 @@ export async function gitStatus(root: string, validate: Validate): Promise<Repo>
     const row = records[i];
     if (row.startsWith("# branch.head ")) repo.branch = row.slice(14);
     if (row.startsWith("# branch.oid ") && !row.endsWith("(initial)")) checkout.head = row.slice(13);
+    if (row.startsWith("# branch.upstream ")) checkout.upstream = row.slice(18);
     const tracking = /^# branch\.ab \+(\d+) -(\d+)$/.exec(row);
     if (tracking) {
       checkout.ahead = Number(tracking[1]);

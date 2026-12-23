@@ -21,13 +21,28 @@ For browser development, `bun run web` starts the same workbench with a loopback
 
 ## Projects and threads
 
-A project is a folder. Add one with **File → Add Project…** (**Ctrl+O**) and take one off the list with **File → Remove Project…**. Removing a project leaves its files on disk and keeps its threads, which return when you add the folder again. The browser entry point has no folder dialog, so it asks for the full path.
+A project is a folder. Add one with **File → Add Project…** (**Ctrl+O**) and take one off the list with **File → Remove Project…**. Removing a project leaves its files on disk and keeps its threads, which return when you add the folder again.
+
+**Add Project…** offers four sources:
+
+- **New project** starts a Git repository from a name, in the `projects` folder of the app's data folder. It can also create a private GitHub repository for it.
+- **Local folder** browses the folders on disk. Type or paste a path, press **Tab** to complete a name, and press **Enter** to add the folder. A folder that does not exist yet is created. On desktop the footer also opens the system's folder dialog.
+- **Git URL** clones a repository into a folder you choose, with your own Git credentials. You can close the dialog while it clones.
+- **GitHub repository** looks up `owner/repo` first. It needs the GitHub CLI, signed in.
+
+You can also type a path straight into the first view.
 
 Every thread belongs to one project and works in that project's folder. The sidebar lists the threads of all projects and each row names its project. Selecting a thread switches the whole workbench to it: Explorer, Search, Source Control, Pull Requests, Issues, the status bar, the terminal and the agent. Each thread keeps its own editor groups and tabs, terminals, search query and results, and open diff. Terminals keep running while you work in another thread. Agents in different projects can run at the same time, and a restore or rewind only waits for turns in its own project.
 
-The **Projects** button beside the sidebar search filters the list. Pick one project to list only its threads, Shift+click or Shift+Enter to add or drop a project, and **All projects** to list everything again. The filter is kept across restarts. The same popup adds a project and, with the button on a project's row, removes one.
+The project button in the title bar names the projects whose threads the sidebar lists. Pick one to switch to its latest open thread, or to a new thread if it has none. Shift+click and Shift+Enter add or drop a project, and **All projects** lists everything. The branch beside the button is always the one of the selected thread. If you drop that thread's project, no thread is selected and no branch is shown.
 
-**Ctrl+N** starts a thread in the project of the selected thread. **File → New Thread in…** picks the project. **New Thread** in the sidebar starts one in the filtered project. With several projects and no single one filtered, it asks for the project, and Shift+click starts one in the project of the selected thread. With no thread selected, Explorer, Search, Source Control and the terminal are out of reach until you select or start one. **Manage Worktrees** in the status bar opens a Git worktree of the project as the workspace of a thread of that project.
+With no thread selected, the chat is ready for a new one, which joins the sidebar when you start typing. The heading of an empty thread names its project. Pick another one there, or add one, and your unsent message moves along. **or start without a project** keeps the thread out of your projects. Such threads share the `scratch` folder in the app's data folder and are listed as **No project**.
+
+The bar on the left holds **Threads**, **Pull Requests** and **Issues** of that project. **Threads** goes back to the workbench, and folds the sidebar when you are already there.
+
+The **Projects** button beside the sidebar search opens the same list and sets the same filter, but keeps the selected thread open. The filter is kept across restarts. **File → Remove Project…** takes a project off the list.
+
+**Ctrl+N** starts a thread in the project of the selected thread. **File → New Thread in…** picks the project. **New Thread** in the sidebar starts one in the filtered project. With several projects and no single one filtered, it asks for the project, and Shift+click starts one in the project of the selected thread. The sidebar lists a new thread once it holds a draft or a message. Until then, starting a thread in that project returns to it. Until then it does not count as selected either: Explorer, Search and Source Control are out of reach and no branch is shown. **Manage Worktrees** in the status bar opens a Git worktree of the project as the workspace of a thread of that project.
 
 Press **Ctrl+J** to open the [integrated terminal](docs/terminal.md). It starts in the folder of the selected thread. The agent's permission mode does not restrict your terminal commands.
 
@@ -35,7 +50,9 @@ Press **Ctrl+J** to open the [integrated terminal](docs/terminal.md). It starts 
 
 Install and sign in to the Codex or Claude Code CLI, then launch the app with the executable on PATH. The editor works without either provider. Settings reports executable discovery only. Your provider determines which models and reasoning levels you can use. Sending prompts uses your provider account and may incur costs.
 
-- Pick a provider, model and reasoning level in the composer. Enter sends and Shift+Enter inserts a newline. The paperclip includes the active editor contents, including unsaved edits.
+- Pick a provider, model and reasoning level in the composer. Enter sends and Shift+Enter inserts a newline. The paperclip attaches the active editor contents, including unsaved edits, as well as files, folders and secrets.
+- **Attach folder…** gives the agent the folder's path. Claude may then use the folder for the rest of the thread, with the thread's permissions. Turn history does not record changes there, so they cannot be restored.
+- **Attach secret…** saves a value to a private file under `~/.w-code-bun/secrets` for 24 hours. The message and the saved thread hold only its name and the file's path. Pasting a single known API key offers the same. The agent is told not to print the value, but its output is not checked for it.
 - **Permissions** in the composer (**Ctrl+Shift+A**) sets how much a thread may do without asking. New threads start in **Full access**. Change that under **Settings → Threads → Permissions**, per device or per project. Use trusted projects and review diffs, since provider CLIs control enforcement and the threads of a project share its working tree.
 
   | Mode | Claude | Codex |
@@ -46,13 +63,11 @@ Install and sign in to the Codex or Claude Code CLI, then launch the app with th
   | **Full access** | Edits and commands run without asking. | No sandbox and no prompts. |
 
 - Codex runs through `codex exec`, which has no way to ask you, so its two stricter modes decline what Claude would ask about. The menu says so when a Codex thread is open.
-- **Plan** is a separate toggle beside the composer tools. A plan turn only reads, whatever the thread's mode.
 - Threads saved by an earlier version keep no more access than they had. Read-only threads become Supervised. Workspace-write threads become Auto-accept edits with Codex and Supervised with Claude.
 - When a tool asks for permission, **Approve** allows that request once and **Decline** refuses it. Your unsent draft returns when the request clears. Use **Stop agent** in the header to cancel the turn.
 - When Claude asks a question, choose an option or type an answer for each question, then select **Submit answers**. Use **Skip** to decline the request. The question replaces the composer while it is pending. Reloading the window reconnects to the question if the host is still running.
 - W Code hides the stop control during a question. Here **Stop agent** stays in the header, and **Skip** appears on hover or keyboard focus and on touchscreens. Claude receives a string per question, with multiple choices joined by a comma and space. This adapter requires each answer and offers custom text. It does not interpret W Code’s optional answers, preselection, minimum selection counts or custom-answer restrictions.
 - Expand a command to read its input. When output was recorded, hover over the command or focus it with the keyboard and select **Show command output**. The provider adapter may truncate long output before recording it.
-- The two-arrow button asks both providers in parallel with read-only access. It requires both CLIs. The other provider answers in a new thread. Use the thread list to compare their responses.
 - Fork to branch the conversation. The new session receives up to 24,000 characters of earlier conversation. **Copy reply into parent draft** brings a child response back for review before you send it.
 - Stop cancels the running provider process. Pin, rename, settle or restore a thread from its actions menu.
 - Hover over a message you sent and choose **Rewind Conversation** to remove that turn and every later turn. **Edit from Here** does the same and returns the message text to your draft. Attachments are not returned. Finish or stop a running turn first. From the keyboard, run **Rewind, Fork or Start a Side Chat** in Commands, choose the action and then the message or reply. It offers **Edit from Here**, **Rewind Conversation**, **Fork from Response** and, in a fork, **Open Parent**. W Code’s side chats and **Bring Back to Parent** are not available.
@@ -111,7 +126,15 @@ For files with unsaved edits, Replace updates the editor buffer. Use Undo in eac
 
 Select text in the editor, open Find or Replace and press **Alt+L** to limit matches to that selection. Press **Alt+P** in Replace to preserve case, or **Alt+R** to toggle regular expressions. Regex replacements accept numbered and named captures and the case directives `\u`, `\l`, `\U` and `\L`. The status bar shows the indentation detected when you opened the file. It stays fixed as you edit.
 
-In **Source Control**, open a modified text file and check the added and removed lines you want to stage. Shift-click selects a range, including changes in separate hunks of the same file. For a replacement, select both the removed and added lines. **Stage Selected Lines** changes the Git index and leaves the working file untouched. Open **Staged Changes** to unstage lines. Save unsaved editor changes first.
+**Source Control** lists **Changes** and **Unversioned Files**. Check the files that go into the next commit, or a group's box for all of its files. The boxes stage files in Git's index. A dash means that only a part is staged, and checking it stages the rest. Click a file to see its changes, or double-click to open it.
+
+The title bar shows the current branch and how far it is behind or ahead of its remote. Click it for the branch menu, which searches branches and actions and lists recent, local and remote branches and tags in folders. Click a branch to check it out, start a new branch from it, merge it, rename it or delete it. Point at a branch and click the star to keep it at the top. **Update Project** fetches and merges the tracked branch. A merge with conflicts is undone, so finish that one in a terminal.
+
+Uncommitted changes come along to another branch, and Git refuses a checkout that would overwrite them. Save open files first, and wait for agents working in the folder.
+
+To stage single lines, open a modified text file and check the added and removed lines you want to stage. Shift-click selects a range, including changes in separate hunks of the same file. For a replacement, select both the removed and added lines. **Stage Selected Lines** changes the Git index and leaves the working file untouched. To unstage lines, point at the file in the list and choose **Show Staged Part**. Save unsaved editor changes first.
+
+**Commit** makes a local commit, and **Commit & Push** in the menu beside it also sends the branch to `origin`. **Create PR** pushes the branch and opens a pull request on GitHub, as a draft if you like. It needs the GitHub CLI, signed in. From the base branch it asks for a new branch name first. Pushes never force.
 
 Working diffs hide leading and trailing whitespace changes and line ending changes, like W Code. Shown lines can still be staged one by one. A hunk that hides an edit, or that W Code shows with other lines than Git, shows a hint instead of its hunk button, and **Show Raw Changes** stages it whole.
 
@@ -123,7 +146,20 @@ Right-click a tab to pin it or use More Editor Actions to join split groups. Eac
 
 Choose **View → Extensions** from the application menu or press **Ctrl+Shift+X** to install, run and uninstall the four bundled extensions. To add your own agent command, use **Import JSON** and choose [the example manifest](examples/explain.json). Imported commands put a prompt into the composer. Inspect it before sending. The store is local, with no executable third-party plugins or remote marketplace.
 
-Under **Settings**, choose **Open custom frontend** and select [examples/frontend](examples/frontend). The desktop host checks the built folder, asks for trust and opens it in a separate window on the project of the selected thread. Custom frontends have workspace and agent access. Each keeps its own project list, threads and settings. Only grant access to trusted builds.
+### Custom frontends
+
+Run your own build of the workbench in your everyday window, or watch an agent's UI edits live. A custom frontend works on your projects and threads with your permissions, and so does every later rebuild of it. Only use builds you trust.
+
+1. In the checkout you are editing, run `bun install`, then `bun run dev:web`. It builds the workbench into `dist` and rebuilds it on every edit. A failed build keeps the last good one.
+2. In the desktop app, choose **View → Use Custom Frontend…**, pick that `dist` folder and choose **Trust and open**.
+
+The window reloads after each rebuild. Agents keep running and the choice is remembered, but a reload ends open terminals. Use a checkout that matches your app, because an incompatible frontend works on the same saved threads.
+
+Any folder with an `index.html` works, such as [examples/frontend](examples/frontend). Its scripts must be files of that folder, since the host blocks inline and remote ones.
+
+On Windows, a page that draws no window controls within ten seconds, such as a blank one, gets the system's title bar and a native menu, so **View → Restore Bundled Frontend** still works. If the folder is missing when the app starts, the bundled workbench opens. Deleting `custom-frontend.json` in `~/.w-code-bun` also forgets the choice.
+
+To keep a frontend apart from your threads, choose **Settings → General → Separate frontend window**. It opens on the project of the selected thread and keeps its own project list, threads and settings.
 
 [Architecture and protocol](docs/architecture.md) · [Screenshot comparison](docs/verification.md) · [Sources and notices](NOTICE.md)
 

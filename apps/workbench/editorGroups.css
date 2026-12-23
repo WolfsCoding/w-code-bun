@@ -9,9 +9,6 @@
   flex-basis: 0;
   overflow: hidden;
 }
-.we-group .tabs {
-  padding: 5px 6px 6px;
-}
 .we-group .tab-strip {
   height: 100%;
 }

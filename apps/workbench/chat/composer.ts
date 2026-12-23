@@ -48,9 +48,8 @@ export async function readAttachment(file: File): Promise<Attachment> {
 }
 
 const commands = [
-  ["plan", "Toggle read-only planning"],
   ["model", "Switch response model"],
-  ["attach", "Attach files"],
+  ["attach", "Attach files, folders or secrets"],
   ["actions", "Browse thread actions"],
   ["permissions", "Choose permissions"],
   ["fork", "Fork thread with context"],

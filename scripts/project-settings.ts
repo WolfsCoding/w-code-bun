@@ -54,7 +54,8 @@ try {
   const picker = page.getByRole("dialog", { name: "Choose project icon", exact: true });
   const scopeButton = bar.getByRole("button", { name: /^Projects/ });
   const scopeMenu = page.getByRole("dialog", { name: "Projects", exact: true });
-  const create = bar.getByRole("button", { name: "New Thread", exact: true });
+  // An empty list shows a second button of that name, which has no label.
+  const create = bar.getByLabel("New Thread", { exact: true });
   const threadPicker = page.getByRole("dialog", { name: "New thread in", exact: true });
   const rows = page.locator('[role="listbox"][aria-label="Projects"] [role="option"]');
   const names = () => rows.locator("span.clip").allTextContents();
@@ -73,13 +74,13 @@ try {
   }
   const reload = async () => {
     await page.reload();
-    await bar.locator("[data-thread]").first().waitFor();
+    await bar.locator("[data-thread], .tb-new").first().waitFor();
   };
 
   // Comet has a favicon and orbit has none, so one shows its image and the other its letters.
   await bar.locator("[data-thread]").first().waitFor();
   await page.keyboard.press("Control+o");
-  const folder = page.getByRole("textbox", { name: "Add project", exact: true });
+  const folder = page.getByRole("combobox", { name: "Add project", exact: true });
   await folder.fill(comet);
   await folder.press("Enter");
   await footer.getByRole("button", { name: "comet", exact: true }).waitFor();

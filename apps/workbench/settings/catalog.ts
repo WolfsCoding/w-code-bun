@@ -137,7 +137,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "hiddenNavigationEntries",
           title: "Navigation entries",
           description:
-            "Choose which links appear in the sidebar and activity bar. Settings always stays visible. Saved on this device.",
+            "Choose which links appear in the bars at the window's edges. The others always stay visible. Saved on this device.",
           terms: "pull requests issues usage links",
         },
         {
@@ -529,9 +529,8 @@ export const pages: Partial<Record<Page, Section[]>> = {
           kind: "text",
           id: "addProjectFolder",
           title: "Add project starts in",
-          description: "Leave empty to start in the current project folder.",
+          description: "Leave empty to start in your home folder.",
           placeholder: "~/",
-          when: ({ desktop }) => desktop,
         },
       ],
     },
@@ -871,8 +870,15 @@ const searchItems: Result[] = [
   {
     page: "General",
     id: "frontend",
-    title: "Open custom frontend…",
-    terms: "desktop index.html",
+    title: "Custom frontend",
+    terms: "desktop index.html build folder fork replace restore bundled",
+    when: ({ desktop }) => desktop,
+  },
+  {
+    page: "General",
+    id: "frontend-window",
+    title: "Separate frontend window",
+    terms: "desktop index.html custom",
     when: ({ desktop }) => desktop,
   },
 ];
