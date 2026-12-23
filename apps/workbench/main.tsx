@@ -1647,7 +1647,14 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               </div>
             )}
           </aside>
-          <TerminalPanel terminal={terminal} look={settings.look} />
+          <TerminalPanel
+            terminal={terminal}
+            look={settings.look}
+            open={(...place) => {
+              if (page) view("Threads");
+              s?.open(...place);
+            }}
+          />
           <ActivityRail
             panel={right ? panel : null}
             tools={tools}

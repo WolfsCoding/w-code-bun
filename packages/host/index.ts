@@ -428,6 +428,7 @@ export function startHost(options: HostOptions) {
       const folder = await options.chooseFolder(at.root);
       return folder === undefined ? null : existingFolder(folder);
     },
+    locateFiles: (at, ...args) => at.workspace.locateFiles(...args),
     read: (at, path) => at.workspace.read(path),
     save: (at, path, text, version) => at.workspace.save(path, text, version),
     search: (at, q) => at.workspace.search(q),

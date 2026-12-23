@@ -10,6 +10,7 @@ import { terminalFont } from "../settings/look";
 import { usePreferences } from "../settings/context";
 import { terminalTheme } from "../themes/palette";
 import type { Tab } from "./layout";
+import { addLinks, type OpenFile } from "./linkProvider";
 
 /** The socket broke or another page took the shell, which the host may still run. */
 const mayRun = (code: number) => code === terminalTaken || code === 1006;
@@ -21,6 +22,7 @@ export function Session({
   selected,
   shown,
   activate,
+  open,
 }: {
   tab: Tab;
   thread: string;
@@ -29,10 +31,13 @@ export function Session({
   selected: boolean;
   shown: boolean;
   activate: () => void;
+  open: OpenFile;
 }) {
   const { fontFamily, fontSize } = terminalFont(usePreferences());
   const view = useRef<HTMLDivElement>(null);
   const refit = useRef(() => {});
+  const openFile = useRef(open);
+  openFile.current = open;
   // xterm loses its scroll position when it is filled before it was ever laid out, so a shell
   // from before the reload is attached once its tab shows.
   const seen = useRef(!tab.running);
@@ -59,6 +64,7 @@ export function Session({
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(element);
+    addLinks(term, tab.cwd, (...place) => openFile.current(...place));
     // Let the browser dispatch paste to xterm, instead of sending ^V to ConPTY.
     term.attachCustomKeyEventHandler(
       (e) => !(tab.profile !== "Shell" && e.ctrlKey && commandOf(e) === "pasteTerminal"),

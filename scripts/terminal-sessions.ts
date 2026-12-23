@@ -1,5 +1,6 @@
 import { chromium } from "playwright";
 import { fixture } from "./fixture";
+import { terminalPage } from "./terminalPage";
 import { tip } from "./ui";
 import { startHost } from "../packages/host";
 import { join, resolve } from "node:path";
@@ -22,26 +23,7 @@ const capture = async (name: string) => {
 };
 const press = (keys: string) => page.keyboard.press(keys);
 const focused = () => page.locator(".term-session:visible textarea:focus").waitFor();
-const command = async (line: string) => {
-  await focused();
-  await page.keyboard.insertText(line);
-  await press("Enter");
-};
-/** The text of the shells on screen, a string each. */
-const screens = () =>
-  page
-    .locator(".term-session:visible .xterm-rows")
-    .evaluateAll((all) => all.map((el) => (el as HTMLElement).innerText.replaceAll("\u00a0", " ")));
-async function output(text: string, times = 1) {
-  const deadline = Date.now() + 7500;
-  while ((await screens()).filter((screen) => screen.includes(text)).length !== times) {
-    if (Date.now() > deadline)
-      throw Error(`Expected ${times} × ${text} in:\n${(await screens()).join("\n---\n")}`);
-    await page.waitForTimeout(50);
-  }
-}
-const tab = (name: string) =>
-  page.locator(".term-tab:visible").getByRole("button", { name, exact: true });
+const { command, output, tab } = terminalPage(() => page);
 const thread = (name: string) => page.locator(".threadbar").getByRole("button", { name, exact: true });
 
 try {

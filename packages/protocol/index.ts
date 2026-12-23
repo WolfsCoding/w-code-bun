@@ -399,6 +399,11 @@ export type WorkspaceMethods = IssueMethods & {
    * others take a typed path. Null when the user cancels.
    */
   attachFolder: (path?: string) => string | null;
+  /**
+   * The files that text from a terminal names, null for text that names none. A relative path is
+   * read from `folders` and then from the root.
+   */
+  locateFiles: (texts: string[], folders?: string[]) => (string | null)[];
   read: (path: string) => { text: string; version: string };
   save: (path: string, text: string, version: string | null) => { version: string };
   search: (query: string) => Match[];

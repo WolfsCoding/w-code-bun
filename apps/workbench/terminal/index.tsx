@@ -4,6 +4,7 @@ import { ariaKey, shownKey } from "../../../packages/preferences/keys";
 import type { Look } from "../../../packages/themes";
 import { shortcutText } from "../ui/shortcut";
 import type { Pane, Tab } from "./layout";
+import type { OpenFile } from "./linkProvider";
 import { Session } from "./Session";
 import { label, useTerminal } from "./useTerminal";
 import "./terminal.css";
@@ -221,7 +222,16 @@ function Header({
   );
 }
 
-export function TerminalPanel({ terminal, look }: { terminal: Controller; look: Look }) {
+export function TerminalPanel({
+  terminal,
+  look,
+  open,
+}: {
+  terminal: Controller;
+  look: Look;
+  /** Opens a file of the selected thread's workspace. */
+  open: OpenFile;
+}) {
   const [height, setHeight] = useState(Math.round(innerHeight / 3));
   const { drawer, thread } = terminal;
   const resize = (delta: number) =>
@@ -283,6 +293,7 @@ export function TerminalPanel({ terminal, look }: { terminal: Controller; look: 
                     selected={pane.selected === tab.id}
                     shown={thread === id && drawer.open && pane.selected === tab.id}
                     activate={() => terminal.select(tab, false)}
+                    open={open}
                   />
                 ))}
               </section>
