@@ -4,6 +4,7 @@ import { defaultFilters } from "../issues/types";
 import { adfToMarkdown, markdownToAdf } from "./adf";
 import { connected, removeCheckouts } from "./fixtures/checkout";
 import { basic } from "./fixtures";
+import { fakeForgejo } from "./fixtures/forgejo";
 import { fakeGitlab } from "./fixtures/gitlab";
 import { fakeJira } from "./fixtures/jira";
 import { fakeLinear } from "./fixtures/linear";
@@ -265,4 +266,49 @@ test("turns Markdown into a Jira document and back", () => {
       ],
     }),
   ).toBe("| a | b\\|c |\n| --- | --- |\n\n_(attachment, open in Jira to view)_");
+});
+
+test("lists, reads and creates Forgejo issues", async () => {
+  const scope = { host: "code.acme.com", repository: "team/orbit" };
+  const issues = page(
+    await connected(
+      "https://code.acme.com/team/orbit.git",
+      { service: "forgejo", address: "https://code.acme.com", token: "f-1" },
+      {
+        "https://code.acme.com": { authorization: "token f-1", answer: fakeForgejo(scope.repository) },
+      },
+    ),
+  );
+  const list = await issues.issueList(defaultFilters);
+  expect(list).toMatchObject({ service: "Forgejo", creates: true, ...scope, next: null });
+  expect(list.rows).toMatchObject([{ number: 12, assignees: ["sam"] }, { number: 9 }]);
+  const numbers = async (filters: object) =>
+    (await issues.issueList({ ...defaultFilters, ...filters }, null, scope)).rows.map(
+      (row) => row.number,
+    );
+  expect(await numbers({ status: "closed" })).toEqual([4]);
+  expect(await numbers({ who: "assigned" })).toEqual([12]);
+  expect(await numbers({ labels: ["docs"] })).toEqual([9]);
+  expect(await numbers({ labels: ["docs", "bug"] })).toEqual([]);
+
+  expect(await issues.issueDetail({ ...scope, number: 12 })).toMatchObject({
+    comments: [{ author: "maya", body: "I can reproduce this with the keyboard alone." }],
+    events: [{ actor: "maya", text: "added bug" }],
+    reactions: [
+      { content: "THUMBS_UP", count: 2 },
+      { content: "HEART", count: 1 },
+    ],
+    pulls: [{ ...scope, number: 41 }],
+  });
+  // Pull request 41 answers under the same address as an issue.
+  for (const number of [41, 99])
+    await expect(issues.issueDetail({ ...scope, number })).rejects.toThrow("not found");
+  expect((await issues.issueOptions(scope)).assignees).toEqual(["kai", "maya", "sam"]);
+  expect(
+    await issues.createIssue(scope, { title: "Add a shortcut", body: "", labels: ["docs"] }),
+  ).toMatchObject({ number: 13, url: "https://code.acme.com/team/orbit/issues/13" });
+  expect(await numbers({ labels: ["docs"] })).toEqual([13, 9]);
+  await expect(
+    issues.createIssue(scope, { title: "Add a shortcut", body: "", labels: ["gone"] }),
+  ).rejects.toThrow('no label "gone"');
 });

@@ -130,3 +130,9 @@ export function createApi(
       (await send(path, { query, accept: "text/plain, */*" })).text,
   };
 }
+
+/** The page sorts dates as text, which only works when all are in UTC. */
+export function utc(date: string | number) {
+  const read = new Date(date);
+  return Number.isNaN(read.getTime()) ? String(date) : read.toISOString();
+}

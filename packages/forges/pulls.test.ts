@@ -1,6 +1,9 @@
 import { afterAll, expect, test } from "bun:test";
 import { defaults, pullReference } from "../pulls/model";
 import { branch, connected, removeCheckouts } from "./fixtures/checkout";
+import { basic } from "./fixtures";
+import { fakeBitbucket } from "./fixtures/bitbucket";
+import { fakeForgejo } from "./fixtures/forgejo";
 import { fakeGitlab } from "./fixtures/gitlab";
 import { count, splitPatch } from "./patch";
 
@@ -208,4 +211,130 @@ test("splits a Git diff into files", () => {
     additions: 1,
     deletions: 1,
   });
+});
+
+test("lists, reads and opens Forgejo pull requests", async () => {
+  const host = "code.acme.com";
+  const repository = "team/orbit";
+  const { root, store } = await connected(
+    "git@code.acme.com:team/orbit.git",
+    { service: "forgejo", address: "https://code.acme.com", token: "f-1" },
+    { "https://code.acme.com": { authorization: "token f-1", answer: fakeForgejo(repository) } },
+  );
+  const provider = (await store.pulls(root))!;
+  const first = await provider.list(defaults, null);
+  expect(first).toMatchObject({ service: "Forgejo", host, repository, total: 3, next: "2" });
+  expect(first.rows).toMatchObject([
+    { number: 41, state: "open", draft: false, url: "https://code.acme.com/team/orbit/pulls/41" },
+    { number: 40, title: "Keep filters between projects", draft: true },
+  ]);
+  expect(first.rows[0].updatedAt).toEndWith("Z");
+  expect(await provider.list(defaults, "2")).toMatchObject({ rows: [{ number: 38 }], next: null });
+  const numbers = async (filters: object) =>
+    (await provider.list({ ...defaults, ...filters }, null)).rows.map((row) => row.number);
+  // The server only knows "closed", so what was merged is told apart here.
+  expect(await numbers({ state: "merged" })).toEqual([35]);
+  expect(await numbers({ state: "closed" })).toEqual([36]);
+  expect(await numbers({ involvement: "authored" })).toEqual([40]);
+  expect(await numbers({ involvement: "reviewing" })).toEqual([38]);
+  expect(await numbers({ search: "#40" })).toEqual([40]);
+  expect(await numbers({ search: "#999" })).toEqual([]);
+  expect(await numbers({ search: "label:none" })).toEqual([]);
+
+  const ref = { host, repository, number: 41 };
+  const item = await provider.detail(ref);
+  expect(item).toMatchObject({
+    review: "APPROVED",
+    checks: "FAILURE",
+    head: "search-tags",
+    additions: 34,
+    changedFiles: 2,
+    runs: [
+      {
+        name: "unit tests",
+        state: "FAILURE",
+        url: "https://code.acme.com/team/orbit/actions/runs/2",
+      },
+      { name: "typecheck", state: "SUCCESS" },
+    ],
+  });
+  expect(item.events).toMatchObject([
+    { author: "kai", state: "APPROVED", body: "Good now." },
+    { author: "kai", state: "CHANGES_REQUESTED" },
+    { author: "kai", location: "src/search.ts:8", resolved: true },
+    { author: "maya", body: "Ready for another look." },
+  ]);
+  expect(await provider.files(ref, 1)).toMatchObject([
+    { filename: "src/search.ts", additions: 2, deletions: 1 },
+    { filename: "old/index.bin", additions: 0, deletions: 0 },
+  ]);
+  await expect(provider.detail({ ...ref, number: 999 })).rejects.toThrow("unavailable");
+
+  expect((await provider.draft(branch("search-tags"))).existing).toMatchObject({ number: 41 });
+  const input = { head: "abc", branch: "trim", base: "main", title: "Trim", body: "", draft: true };
+  expect(await provider.create(branch("trim"), input)).toMatchObject({ number: 42, draft: true });
+  expect((await provider.list(defaults, null)).rows[0]).toMatchObject({ title: "Trim", draft: true });
+  await expect(provider.create(branch("trim"), input)).rejects.toThrow("already exists");
+});
+
+test("lists, reads and opens Bitbucket pull requests", async () => {
+  const host = "bitbucket.org";
+  const repository = "team/orbit";
+  const { root, store, sent } = await connected(
+    "git@bitbucket.org:team/orbit.git",
+    { service: "bitbucket", email: "sam@acme.com", token: "b-1" },
+    {
+      "https://api.bitbucket.org": {
+        authorization: basic("sam@acme.com", "b-1"),
+        answer: fakeBitbucket(repository),
+      },
+    },
+  );
+  const provider = (await store.pulls(root))!;
+  const first = await provider.list(defaults, null);
+  expect(first).toMatchObject({ service: "Bitbucket", host, repository, total: 3, next: null });
+  expect(first.rows).toMatchObject([
+    { number: 41, review: "APPROVED", url: "https://bitbucket.org/team/orbit/pull-requests/41" },
+    { number: 40, review: null, draft: true },
+    { number: 38, review: "CHANGES_REQUESTED" },
+  ]);
+  const numbers = async (filters: object) =>
+    (await provider.list({ ...defaults, ...filters }, null)).rows.map((row) => row.number);
+  expect(await numbers({ state: "merged" })).toEqual([35]);
+  expect(await numbers({ state: "closed" })).toEqual([36]);
+  expect(await numbers({ involvement: "authored" })).toEqual([40]);
+  expect(await numbers({ involvement: "reviewing" })).toEqual([38]);
+  expect(await numbers({ search: "#40" })).toEqual([40]);
+  // A quote in the search stays part of the words.
+  expect(await numbers({ search: '"activity"' })).toEqual([38]);
+  await expect(numbers({ search: "label:bug" })).rejects.toThrow("no labels");
+
+  const ref = { host, repository, number: 41 };
+  const item = await provider.detail(ref);
+  expect(item).toMatchObject({
+    checks: "FAILURE",
+    conflicts: true,
+    additions: 34,
+    deletions: 9,
+    changedFiles: 2,
+    requested: [],
+    partial: false,
+    runs: [
+      { name: "typecheck", state: "SUCCESS", url: "https://ci.acme.com/1" },
+      { name: "2", state: "FAILURE", url: undefined },
+    ],
+  });
+  expect(item.events).toMatchObject([
+    { author: "kai", state: "APPROVED" },
+    { author: "maya", body: "Covered now.", location: "src/search.ts:8", resolved: true },
+    { author: "kai", location: "src/search.ts:8", resolved: true },
+  ]);
+  expect(await provider.files(ref, 1)).toMatchObject([{ filename: "src/search.ts", additions: 2 }]);
+  await expect(provider.detail({ ...ref, number: 999 })).rejects.toThrow("unavailable");
+
+  expect((await provider.draft(branch("search-tags"))).existing).toMatchObject({ number: 41 });
+  const input = { head: "abc", branch: "trim", base: "main", title: "Trim", body: "", draft: true };
+  expect(await provider.create(branch("trim"), input)).toMatchObject({ number: 42, draft: true });
+  expect((await provider.list(defaults, null)).rows[0]).toMatchObject({ title: "Trim", draft: true });
+  expect(new Set(sent.map(({ origin }) => origin))).toEqual(new Set(["https://api.bitbucket.org"]));
 });

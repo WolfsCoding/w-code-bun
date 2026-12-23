@@ -3,6 +3,8 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { basic, fakeNetwork, memoryStore, type Fake } from "../packages/forges/fixtures";
+import { fakeBitbucket } from "../packages/forges/fixtures/bitbucket";
+import { fakeForgejo } from "../packages/forges/fixtures/forgejo";
 import { fakeGitlab } from "../packages/forges/fixtures/gitlab";
 import { fakeJira } from "../packages/forges/fixtures/jira";
 import { fakeLinear } from "../packages/forges/fixtures/linear";
@@ -44,6 +46,27 @@ const services: Service[] = [
       created: "#13",
       label: "docs",
     },
+  },
+  {
+    name: "Forgejo",
+    signIn: { service: "forgejo", address: "https://code.acme.com", token: "f-1" },
+    server: ["https://code.acme.com", "token f-1", fakeForgejo("team/orbit")],
+    origin: "https://code.acme.com/team/orbit.git",
+    pull: { open: "Match tags in project search", comment: "Can we also cover empty input?" },
+    issue: {
+      open: "Focus gets lost after clearing search",
+      name: "#12",
+      comment: "I can reproduce this with the keyboard alone.",
+      created: "#13",
+      label: "docs",
+    },
+  },
+  {
+    name: "Bitbucket",
+    signIn: { service: "bitbucket", email: "sam@acme.com", token: "b-1" },
+    server: ["https://api.bitbucket.org", basic("sam@acme.com", "b-1"), fakeBitbucket("team/orbit")],
+    origin: "https://sam@bitbucket.org/team/orbit.git",
+    pull: { open: "Match tags in project search", comment: "Can we also cover empty input?" },
   },
   {
     name: "Linear",
