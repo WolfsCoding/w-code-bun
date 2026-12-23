@@ -196,6 +196,13 @@ export function stateSync(store: Store, running: () => ActiveTurn[]) {
       if (page && alone) page.revision = revision;
       return next;
     },
+    /** A thread as saved. Never to be changed in place. */
+    thread(id: string) {
+      for (const project of store.open()) {
+        const found = threadsOf(project).find((thread) => thread.id === id);
+        if (found) return found;
+      }
+    },
     /** What this page does not have yet. It counts as sent. */
     changes(id: string): SyncChanges {
       const page = find(id);

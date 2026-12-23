@@ -1,4 +1,4 @@
-import type { Thread } from "../protocol";
+import type { Message, Thread } from "../protocol";
 
 /** Tailscale listens on the tailnet address, and lan on every private one. */
 export type NetworkMode = "off" | "tailnet" | "lan";
@@ -77,6 +77,50 @@ export type MachineReply = {
   distros: string[];
   /** The machine's workbench with its session, when the page has to open it itself. */
   url?: string;
+};
+
+/** A link that shows one thread to one browser. */
+export type GuestLink = {
+  id: string;
+  thread: string;
+  title: string;
+  created: number;
+  expires: number;
+  /** Whether someone opened it. It works in no other browser from then on. */
+  joined: boolean;
+  /** Whether the guest may propose messages. */
+  messages: boolean;
+  /** Messages that wait for the owner. None runs by itself. */
+  proposed: { id: string; text: string; at: number }[];
+};
+export type GuestAction =
+  | { type: "list" }
+  | { type: "share"; thread: string; hours: number; messages: boolean }
+  | { type: "stop"; id: string }
+  /** Takes a proposed message off the list, used or not. */
+  | { type: "answer"; id: string; message: string };
+export type GuestReply = {
+  links: GuestLink[];
+  /** The new link, for each address of this computer. Shown once. */
+  urls?: { url: string; kind: Endpoint["kind"] }[];
+};
+/** All a guest gets of a thread. */
+export type GuestThread = {
+  version: string;
+  title: string;
+  running: boolean;
+  expires: number;
+  mayAsk: boolean;
+  /** The guest's own messages that wait. */
+  asked: string[];
+  messages: {
+    role: Message["role"];
+    /** Empty for an error, which can name files and accounts. */
+    text: string;
+    progress?: { text: string; steer?: true }[];
+    /** How many tools the agent used. Not which, and not what they returned. */
+    steps?: number;
+  }[];
 };
 
 /** Where a thread went on. Kept in the thread that stayed, which is read-only from then on. */

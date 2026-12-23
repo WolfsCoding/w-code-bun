@@ -28,8 +28,14 @@ export async function signOut() {
   await fetch("/sign-out", { method: "POST", headers: { authorization: "Bearer " + token } });
   signedOut();
 }
-/** Calls `changed` when another page changed something, and after every new connection. */
-export function listen(changed: () => void) {
+/** Fires a "change" event when `listen` hears of one, for what is not part of the saved state. */
+export const hostChanges = new EventTarget();
+/** Calls `apply` when another page changed something, and after every new connection. */
+export function listen(apply: () => void) {
+  const changed = () => {
+    apply();
+    hostChanges.dispatchEvent(new Event("change"));
+  };
   let socket: WebSocket;
   let timer: number | undefined;
   let wait = 1000;

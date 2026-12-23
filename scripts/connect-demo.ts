@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { chromium, type Page } from "playwright";
 import { tip as title } from "./ui";
 import { createConnect, WindowDirectory } from "../packages/connect";
-import type { AccessSnapshot, MachineReply } from "../packages/remote/types";
+import type { AccessSnapshot, GuestReply, MachineReply } from "../packages/remote/types";
 
 // No listener or real account. Serve the production bundle through Playwright interception.
 const output = resolve(process.argv[2] ?? "artifacts/connect");
@@ -106,6 +106,7 @@ async function windowDemo(name: string, via: "palette" | "menu") {
           devices: [],
         } satisfies AccessSnapshot,
         machines: { machines: [], distros: [] } satisfies MachineReply,
+        guests: { links: [] } satisfies GuestReply,
       };
       const key = path.slice(5);
       // It answers once a scheduled task did something, and none does here.

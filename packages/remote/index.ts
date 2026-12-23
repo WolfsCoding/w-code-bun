@@ -3,11 +3,20 @@ import { renderSVG } from "uqr";
 import { osSecrets, type SecretStore } from "../connect/secrets";
 import { createGateway, type GatewayDeps } from "./gateway";
 import type { HostKind } from "./control";
+import { guestLinks } from "./guests";
 import { machineStore } from "./machines";
 import { exec, tailscaleServe, tailscaleStatus, type Exec } from "./network";
 import { hold, runtimeOf, type Hold, type Runtime } from "./reach";
 import { remoteStore } from "./store";
-import type { AccessAction, AccessReply, AccessSnapshot, PairingCode, TailscaleStatus } from "./types";
+import type {
+  AccessAction,
+  AccessReply,
+  AccessSnapshot,
+  GuestAction,
+  GuestReply,
+  PairingCode,
+  TailscaleStatus,
+} from "./types";
 
 export type RemoteOptions = {
   /** The folder that gets host.json, for the `w-code` command. */
@@ -26,7 +35,10 @@ export type RemoteOptions = {
   stop?: () => void;
   bind?: GatewayDeps["bind"];
 };
-type Deps = Pick<GatewayDeps, "asset" | "call" | "upgrade" | "websocket"> & { assets: string };
+type Deps = Pick<GatewayDeps, "asset" | "call" | "upgrade" | "websocket"> & {
+  assets: string;
+  guests: Pick<Parameters<typeof guestLinks>[1], "thread" | "title" | "changed">;
+};
 
 function checkedPort(port: number) {
   if (!Number.isInteger(port) || port < 1024 || port > 65535)
@@ -41,8 +53,10 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
   let tailscale: TailscaleStatus = { state: "missing" };
   let checked = 0;
   let closed = false;
+  const guests = guestLinks(db, { ...deps.guests, now: options.now });
   const gateway = createGateway({
     ...deps,
+    guest: guests.answer,
     store,
     tailnetName: () => tailscale.name,
     bind: options.bind,
@@ -141,6 +155,19 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
   }
   return {
     access,
+    async guests(action: GuestAction): Promise<GuestReply> {
+      await started;
+      const { endpoints } = snapshot();
+      if (action?.type === "share" && !endpoints.length)
+        throw Error("Turn on network access under W Connect → Sharing & access first.");
+      const secret = guests.act(action);
+      return {
+        links: guests.links(),
+        ...(secret && {
+          urls: endpoints.map(({ url, kind }) => ({ url: url + "/guest#" + secret, kind })),
+        }),
+      };
+    },
     label: () => store.label,
     /** The gateway's loopback port. It starts the gateway when none runs. */
     async gatewayPort(wanted?: number) {

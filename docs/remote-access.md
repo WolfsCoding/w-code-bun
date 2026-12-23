@@ -54,6 +54,16 @@ A folder without Git sends its conversation only, to **No project**.
 
 The thread here becomes read-only once the other machine has it. **Continue here** opens it again, and the two then go separate ways.
 
+## Share one thread with a guest
+
+Choose **Share with a guest…** from a thread's menu and send the link to one person. It needs network access or Tailscale HTTPS to be on, and the guest has to be on a network that reaches this computer. Guests cannot come in through a relay or the W Connect account.
+
+- The link opens in one browser, once. It ends after an hour, a day or a week, when you choose **Stop sharing**, when you make a new link for the thread, and when the thread is archived or deleted.
+- The guest reads the messages and what the agent writes, as it is written. They do not get files, commands, tool output, error texts, drafts, queued messages or other threads. Anything you or the agent wrote into the conversation is visible, so look through it first.
+- With **Allow messages** the guest can ask for up to three things at a time. Each waits over your composer. **Put in composer** adds it to your draft, and nothing runs until you send it. The agent then works with the thread's own permissions, so read the message as you would a stranger's.
+
+**W Connect → Sharing & access** lists every guest link.
+
 ## Verify
 
-`bun test packages/remote packages/host/sync.test.ts` covers wrong, expired and reused codes, guessing, revoked sessions, foreign origins, DNS rebinding and two pages on one host. After `bun run build:web`, `bun scripts/remote.ts` pairs a second browser and uses one thread from both, `bun scripts/machines.ts` adds and opens another machine, and `bun scripts/move-thread.ts` moves a thread with changed files between two hosts. `bun test packages/workspace/pack.test.ts` covers what a move sends and refuses. All stay on loopback and use fakes for Tailscale, SSH and WSL. The SSH and WSL tests run the real scripts in a local shell. Nobody has run them against a real SSH server or WSL yet.
+`bun test packages/remote packages/host/sync.test.ts` covers wrong, expired and reused codes, guessing, revoked sessions, foreign origins, DNS rebinding and two pages on one host. After `bun run build:web`, `bun scripts/remote.ts` pairs a second browser and uses one thread from both, `bun scripts/machines.ts` adds and opens another machine, `bun scripts/move-thread.ts` moves a thread with changed files between two hosts, and `bun scripts/guests.ts` shares a thread with a second browser. `bun test packages/workspace/pack.test.ts` covers what a move sends and refuses. All stay on loopback and use fakes for Tailscale, SSH and WSL. The SSH and WSL tests run the real scripts in a local shell. Nobody has run them against a real SSH server or WSL yet.

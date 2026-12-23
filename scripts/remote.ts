@@ -79,7 +79,7 @@ try {
   const desk = await open(host.url, { width: 1450, height: 950 });
   await thread(desk, "Add keyboard shortcuts").click();
   await connectPanel(desk);
-  await button(desk, "Sharing & access").click();
+  await button(desk, "Sharing & access").first().click();
   // Off until the user turns it on.
   const mode = desk.getByRole("group", { name: "Network access" });
   const pressed = () => mode.locator('[aria-pressed="true"]').innerText();
@@ -138,7 +138,7 @@ try {
 
   // Revoked at the desk, the device is out at once and its session is gone.
   await connectPanel(desk);
-  await button(desk, "Sharing & access").click();
+  await button(desk, "Sharing & access").first().click();
   await button(desk, "Revoke Kitchen laptop").click();
   await phone.waitForURL(gateway + "/pair");
   assert.equal(await phone.evaluate(() => localStorage.getItem("device")), null);

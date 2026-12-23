@@ -651,6 +651,10 @@ export function startHost(options: HostOptions) {
       if (!remote) throw Error("Remote access is unavailable in this window.");
       return remote.access(action);
     },
+    async guests(action) {
+      if (!remote) throw Error("Guest links are unavailable in this window.");
+      return remote.guests(action);
+    },
     async machines(action) {
       if (!remote) throw Error("Other machines are unavailable in this window.");
       return remote.machines(action);
@@ -1176,13 +1180,25 @@ export function startHost(options: HostOptions) {
     options.remote && builtin
       ? createRemote(db, options.remote, {
           assets,
+          guests: {
+            thread(id) {
+              const saved = sync?.thread(id);
+              if (!saved || saved.archivedAt) return;
+              const thread = structuredClone(saved);
+              // What a running turn wrote is only in the journal so far.
+              checkouts.get(rootOf(thread) ?? "")?.journal.recover([thread], thread);
+              return { ...thread, running: jobs.has(id) };
+            },
+            title: (id) => sync?.thread(id)?.title,
+            changed: () => sync?.changed(),
+          },
           call: answer,
           // The bundled workbench, never a custom frontend: that one was trusted for this window.
           asset(path, host) {
             try {
               return page(
                 assets,
-                path === "/pair" ? "/pair/index.html" : path,
+                path === "/pair" || path === "/guest" ? path + "/index.html" : path,
                 `; connect-src 'self' ws://${host} wss://${host}; img-src 'self' data: blob:`,
               );
             } catch {

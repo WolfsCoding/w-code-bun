@@ -121,6 +121,12 @@ For SSH and WSL, W Code copies its own host to `~/.w-code-bun/runtime/<version>`
 
 The machine that has the thread sends it over that connection. The conversation goes along without provider sessions, drafts or queued messages. In a Git checkout, commits the other side lacks, staged and unstaged changes and new files travel as a Git pack: a commit of the files as they are, on one of the index, on `HEAD`. Making it changes nothing in the checkout. Ignored files and changes to files that usually hold secrets stay behind. The other machine picks its project by comparing commits, puts the work in a new worktree on a new branch, and never changes a branch or checkout it had. The thread's new id comes from its content, so a move that is repeated after a lost answer finds the thread that is there. The thread here becomes read-only only after the other side has confirmed. Repository hooks are off on both sides, and Git checks every object of the pack before any file is written.
 
+### Guests
+
+A link carries 32 random bytes in its fragment. The first browser swaps them for a session of its own, and the host keeps a hash of whichever is current. `POST /guest/join`, `/guest/thread` and `/guest/message` are all there is, in `packages/remote/guests.ts`. The page asks for the thread every second and a half, so a link that ended shows nothing from the next request on.
+
+What a guest gets is built field by field in `view`, so a new field on a thread or message stays private until someone adds it there. Tools are only counted, and an error is only named as one, because both can hold paths, accounts and secrets. A proposed message is stored with the link, not in the thread. Characters that hide text are removed from it, since the owner decides by what they see.
+
 ### What crosses a relay
 
 A relay lets two machines meet when neither can reach the other. The host keeps a connection to it, and the app asks it for one. `w-code relay` runs one. W Code does not come with a public relay, and the W Connect account is not involved.

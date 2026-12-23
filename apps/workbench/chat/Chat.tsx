@@ -36,6 +36,7 @@ import { ActionButtons } from "../projects/ActionButtons";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { Palette, type Action, type WorkbenchDialog } from "../dialogs";
 import { MovedThread } from "../connect/moveThread";
+import { GuestBar } from "../connect/Guests";
 import { isClosed } from "../state";
 import {
   keptSession,
@@ -467,6 +468,16 @@ export function Chat(props: ChatProps) {
         </button>
       )}
       {!draft && <Timeline thread={t} busy={shownStatus} actions={actions} reuse={reuse} />}
+      {info.remote && !info.remote.device && (
+        <GuestBar
+          thread={t}
+          use={
+            isClosed(t)
+              ? undefined
+              : (text) => patch({ draft: [t.draft, text].filter(Boolean).join("\n\n") })
+          }
+        />
+      )}
       {t.settled ? (
         <button className="restore" onClick={() => patch({ settled: false })}>
           <ArchiveRestore />

@@ -499,6 +499,10 @@ export type Methods = {
   access: (
     action: import("../remote/types").AccessAction,
   ) => import("../remote/types").AccessReply;
+  /** Links that show one thread to a guest. Never answered for a paired device. */
+  guests: (
+    action: import("../remote/types").GuestAction,
+  ) => import("../remote/types").GuestReply;
   /** This computer's connections to W Code on other ones. Never answered for a paired device. */
   machines: (
     action: import("../remote/types").MachineAction,

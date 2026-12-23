@@ -8,6 +8,7 @@ const methods: (keyof Methods)[] = [
   // Who gets in, and this computer's way to other machines.
   "access",
   "connect",
+  "guests",
   "machines",
   "moveThread",
   // Windows and dialogs that would open on this computer's screen.

@@ -40,12 +40,12 @@ export const refusal = (error: unknown) =>
     : new Response(error instanceof Error ? error.message : "Bad request", { status: 400 });
 
 /** Reads a body no one has signed in for. */
-export async function smallJson(request: Request): Promise<Record<string, unknown>> {
+export async function smallJson(request: Request, limit = SMALL_BODY): Promise<Record<string, unknown>> {
   let text = "";
   const decoder = new TextDecoder();
   for await (const chunk of request.body ?? []) {
     text += decoder.decode(chunk as Uint8Array, { stream: true });
-    if (text.length > SMALL_BODY) throw new Refused(403, "This request is too large.");
+    if (text.length > limit) throw new Refused(403, "This request is too large.");
   }
   const value: unknown = JSON.parse(text);
   if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("Bad request");

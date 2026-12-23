@@ -62,6 +62,7 @@ import {
   type Panel,
 } from "./state";
 import { moveThread } from "./connect/moveThread";
+import { ShareThread } from "./connect/Guests";
 import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
 import { isPending } from "./chat/display";
@@ -161,6 +162,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [conflict, compare] = useState<{ thread: string; conflict: Conflict }>();
   const [worktreesOpen, showWorktrees] = useState<boolean | "new">(false);
   const [usageOpen, showUsage] = useState(false);
+  const [shared, shareThread] = useState<Thread>();
   const limits = useLimits();
   const [left, sidebar] = useState(() => {
     const startup = info.preferences?.device.startSidebar ?? "auto";
@@ -1089,6 +1091,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         ...(info.remote && !info.remote.device && !status[t.id] && !t.movedTo && t.messages.length
           ? [["Move to another machine…", () => void moveTo(t).catch(report)] as Action]
           : []),
+        ...(info.remote && !info.remote.device && t.messages.length
+          ? [["Share with a guest…", () => void save().then(() => shareThread(t), report)] as Action]
+          : []),
         ["Link pull request…", () => showPulls(null)],
         ["Turn history", () => reviewTurn("")],
         ...(t.pullRequests ?? []).map(
@@ -1788,6 +1793,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             notify={notify}
           />
         )}
+        {shared && <ShareThread thread={shared} close={() => shareThread(undefined)} />}
         {usageOpen && (
           <UsageDialog
             threads={state.threads}
