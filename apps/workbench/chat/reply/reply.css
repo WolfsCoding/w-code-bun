@@ -158,6 +158,23 @@
   text-align: start;
   overflow-wrap: anywhere;
 }
+/* Its buttons are not part of what a selection copies or quotes. */
+.chat-code > .row,
+.chat-table > button {
+  user-select: none;
+}
+.workbench .chat-quote {
+  position: fixed;
+  z-index: 2;
+  translate: -50%;
+  height: 30px;
+  padding: 0 10px;
+  gap: 6px;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px var(--shadow);
+}
 .workbench .chat-find {
   position: absolute;
   top: 8px;

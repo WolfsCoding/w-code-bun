@@ -1,6 +1,7 @@
 // Run after build:web. What an agent's reply shows: tables and how they copy, task lists,
 // strikethrough, breaks and footnotes, images with their larger view,
 // diagrams and math, and that raw HTML, script links and remote parts of diagrams stay out.
+// Then a selected part of a reply is quoted in the draft.
 // No provider is contacted. Screenshots go to the folder given, or artifacts/replies.
 import { chromium } from "playwright";
 import { cp, mkdir, realpath, rm } from "node:fs/promises";
@@ -335,6 +336,58 @@ notes.md,"Say ""hello""",3`,
   await shot("math");
   assert.deepEqual(requests, []);
   assert.equal(await page.evaluate(() => "hacked" in window), false);
+
+  await ask("Again: Compare the files");
+  const quote = page.getByRole("button", { name: "Quote selection in message" });
+  const draft = page.getByLabel("Message agent");
+  /** Selects with the mouse from the start of one element to the end of another. */
+  async function select(from: string, to: string) {
+    // A list item's own box also holds its checkbox, so measure the text.
+    const text = (label: string) =>
+      answer.getByText(label, { exact: true }).evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el.lastChild!);
+        const { x, y, width, height } = range.getBoundingClientRect();
+        return { x, y, width, height };
+      });
+    const start = await text(from);
+    const end = await text(to);
+    await page.mouse.move(start.x + 1, start.y + start.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(end.x + end.width + 2, end.y + end.height / 2, { steps: 5 });
+    assert.equal(await quote.count(), 0);
+    await page.mouse.up();
+  }
+  await select("Trim the query", "Ignore case");
+  await quote.waitFor();
+  await page.screenshot({ path: join(shots, "quote.png") });
+  await quote.click();
+  // The space between a checkbox and its text is part of the selection.
+  const items = "> Trim the query\n>  Match tags\n>  Ignore case\n\n";
+  assert.equal(await draft.inputValue(), items);
+  await page.keyboard.type("Why both?");
+  await answer.getByText("Rename the module").dblclick();
+  await quote.click();
+  await page.keyboard.type("Fine.");
+  const word = /> (\w+)\n\nFine\.$/.exec(await draft.inputValue())?.[1];
+  assert.ok(word && "Rename the module".includes(word));
+  assert.ok((await draft.inputValue()).startsWith(items + "Why both?\n\n> "));
+  // What the user wrote and a selection across messages are not a part of one reply.
+  await chat.locator(".chat-bubble > div").last().dblclick();
+  assert.equal(await page.evaluate(() => getSelection()!.isCollapsed), false);
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  assert.equal(await quote.count(), 0);
+  await page.evaluate(() => {
+    const replies = document.querySelectorAll(".answer");
+    getSelection()!.setBaseAndExtent(replies[replies.length - 2], 0, replies[replies.length - 1], 1);
+  });
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  assert.equal(await quote.count(), 0);
+  await draft.fill("");
 
   assert.deepEqual(errors, []);
   console.log("Replies hold up. Screenshots in " + shots);

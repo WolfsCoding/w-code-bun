@@ -19,6 +19,7 @@ import { Copy } from "./reply/Copy";
 import { Find } from "./reply/FindBar";
 import { onGrown } from "./reply/grown";
 import { projectPath } from "./reply/paths";
+import { QuoteSelection } from "./reply/QuoteSelection";
 import { ReplyMarkdown } from "./reply/ReplyMarkdown";
 import { sentHere } from "./rewind";
 import {
@@ -593,6 +594,7 @@ export function Timeline({
         start={start}
         load={(from) => show(thread.messages.length - from)}
       />
+      {!thread.settled && <QuoteSelection log={log} quote={reuse} />}
       {away && (
         <button className="chat-bottom" data-tip aria-label="Scroll to bottom" onClick={bottom}>
           <WorkIcon name="bottom" />
