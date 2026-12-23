@@ -20,6 +20,7 @@ import {
   GitBranch,
   GitFork,
   KeyRound,
+  MessageSquare,
   ListPlus,
   Monitor,
   Paperclip,
@@ -550,7 +551,11 @@ export function Chat(props: ChatProps) {
               <div className="chat-files scroll">
                 {attachments.map((file, i) => (
                   <button
-                    data-tip={"Remove attachment · " + file.name}
+                    data-tip={
+                      file.comment === undefined
+                        ? "Remove attachment · " + file.name
+                        : "Remove comment · " + file.comment
+                    }
                     key={i}
                     disabled={reading}
                     onClick={() => patch({ attachments: attachments.filter((_, idx) => idx !== i) })}
@@ -559,6 +564,8 @@ export function Chat(props: ChatProps) {
                       <img src={file.image} alt="" />
                     ) : file.folder ? (
                       <Folder />
+                    ) : file.comment !== undefined ? (
+                      <MessageSquare />
                     ) : file.secret ? (
                       <KeyRound />
                     ) : (

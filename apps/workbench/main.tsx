@@ -1511,6 +1511,17 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                         onMetadataChange={setReviewMetadata}
                         goToRef={goToDiff}
                         close={() => s.setReview(null)}
+                        comment={
+                          s.thread.settled
+                            ? undefined
+                            : (added) => {
+                                patch(
+                                  ({ attachments = [] }) => ({ attachments: [...attachments, added] }),
+                                  s.thread.id,
+                                );
+                                notify("Comment added to your next message.");
+                              }
+                        }
                       />
                     )
                   }

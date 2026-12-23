@@ -1,7 +1,8 @@
 import type { Attachment, FollowUp } from "../../../packages/protocol";
 
 /** What the provider reads for an attachment. An image travels beside the prompt instead. */
-export function attachmentPrompt({ name, text, folder, secret }: Attachment) {
+export function attachmentPrompt({ name, text, folder, secret, comment }: Attachment) {
+  if (comment !== undefined) return ["Comment on " + name, text, comment].join("\n");
   if (folder) return "Attached folder: `" + name + "`";
   // The wording of T3 Code's pastedSecretReference.
   if (secret) return `${name} (saved in \`${secret}\`; read it inside commands and never print it)`;
@@ -9,8 +10,14 @@ export function attachmentPrompt({ name, text, folder, secret }: Attachment) {
 }
 
 /** What the sent message lists. */
-export const attachmentLabel = ({ name, folder, secret }: Attachment) =>
-  folder ? name + " (folder)" : secret ? name + " (secret)" : name;
+export const attachmentLabel = ({ name, folder, secret, comment }: Attachment) =>
+  comment !== undefined
+    ? name + ": " + comment
+    : folder
+      ? name + " (folder)"
+      : secret
+        ? name + " (secret)"
+        : name;
 
 export const attachedFolders = ({ attachments }: Pick<FollowUp, "attachments">) =>
   attachments?.flatMap((item) => (item.folder ? [item.name] : [])) ?? [];

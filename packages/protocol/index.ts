@@ -38,6 +38,8 @@ export type Attachment = {
   image?: string;
   folder?: true;
   secret?: string;
+  /** What the user wrote about the lines of a diff. `name` says which, and `text` quotes them. */
+  comment?: string;
 };
 export type FollowUp = { id: string; text: string; attachments?: Attachment[] };
 export type ProviderStatus = "running" | "done" | "reasoning";

@@ -247,7 +247,7 @@
   color: var(--muted);
   background: transparent;
 }
-.workbench .changes-pull-dialog .wc-primary:disabled {
+.workbench :is(.changes-pull-dialog, .patch-comment) .wc-primary:disabled {
   opacity: 0.5;
 }
 .changes-stat {
@@ -858,4 +858,55 @@
 }
 .compare-commit small {
   color: var(--muted);
+}
+.patch-code[data-comments] .patch-line [data-number]:not(.patch-sign) {
+  cursor: pointer;
+}
+.patch-code[data-comments] .patch-line [data-number]:not(.patch-sign):hover {
+  color: var(--fg);
+  opacity: 1;
+  text-decoration: underline;
+}
+.patch-row[data-commented] {
+  box-shadow: inset 3px 0 var(--blue);
+}
+.patch-comment {
+  position: sticky;
+  left: 0;
+  box-sizing: border-box;
+  max-width: 640px;
+  margin: 6px 12px 10px;
+  padding: 10px;
+  display: grid;
+  gap: 8px;
+  white-space: normal;
+  font:
+    400 13px/1.4 var(--font-ui, Inter),
+    sans-serif;
+  color: var(--fg);
+  background: var(--raised);
+  border: 1px solid var(--input-edge);
+  border-radius: 8px;
+}
+.patch-comment label {
+  display: grid;
+  gap: 6px;
+}
+.patch-comment small {
+  margin-left: 8px;
+  color: var(--muted);
+}
+.patch-comment textarea {
+  resize: vertical;
+}
+.patch-comment > .row {
+  justify-content: flex-end;
+  gap: 8px;
+}
+.patch-comment button {
+  padding: 4px 10px;
+}
+.workbench .patch-comment .wc-primary {
+  background: var(--button);
+  color: var(--on-button, white);
 }

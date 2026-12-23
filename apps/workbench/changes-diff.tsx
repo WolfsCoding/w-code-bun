@@ -1,4 +1,5 @@
 import {
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -20,6 +21,7 @@ import {
   EyeOff,
   FileDiff,
   FileSymlink,
+  MessageSquarePlus,
   Minus,
   Pilcrow,
   Plus,
@@ -28,7 +30,7 @@ import {
   X,
 } from "lucide-react";
 import type { PreferencePatch, Preferences } from "../../packages/preferences";
-import type { GitEntry, GitRange, GitScope, Repo } from "../../packages/protocol";
+import type { Attachment, GitEntry, GitRange, GitScope, Repo } from "../../packages/protocol";
 import { detectEol, detectIndentation } from "../../packages/editor/model";
 import { hunkId, textHunks } from "../../packages/workspace/git-hunks";
 import { useWorkspace } from "./workspace";
@@ -55,8 +57,10 @@ import {
   type Line,
 } from "./changes-patch";
 import { wrapLine } from "./changes-wrap";
+import { anchorOf, commentAttachment, commentRange, rowOf, type LineComment } from "./changes-comments";
+import { CommentBox } from "./CommentBox";
 import { useDiffNavigation, type Caret } from "./changes-navigation";
-import type { GoToDiff } from "./changes-keys";
+import { selectionRange, type GoToDiff } from "./changes-keys";
 
 export type DiffMetadata = { indentation: string; eol?: "LF" | "CRLF" };
 export type Review = {
@@ -102,6 +106,8 @@ type Props = {
   open: (path: string, line?: number) => void;
   dirty: (path: string) => boolean;
   close: () => void;
+  /** Adds a comment on lines of the diff to the next message. */
+  comment?: (comment: Attachment) => void;
   onPositionChange?: (position: DiffPosition | null) => void;
   onMetadataChange?: (metadata: DiffMetadata | null) => void;
   goToRef?: RefObject<GoToDiff | null>;
@@ -257,6 +263,9 @@ const Cell = memo(function Cell({
 function FilePatch({
   entry,
   title,
+  draft,
+  write,
+  comment,
   scope,
   range: { base, head } = {},
   split,
@@ -281,6 +290,10 @@ function FilePatch({
     collapse: (collapsed: boolean) => void;
     entry: GitEntry;
     title: string;
+    /** The comment being written, on any file. It outlives the refreshes that remount this. */
+    draft?: LineComment;
+    write?: (comment?: LineComment) => void;
+    comment?: Props["comment"];
     scope: GitScope;
     range?: Partial<GitRange>;
     split: boolean;
@@ -572,6 +585,35 @@ function FilePatch({
     columns: split ? (wrapModified ? columns[1] : 0) : columns[0],
     move: setCaret && move,
   });
+  const own = draft?.path === path ? draft : undefined;
+  const drafted = own && commentRange(rows, own.start, own.end, split);
+  const ends = drafted && [rowOf(rows, drafted.start), rowOf(rows, drafted.end)];
+  /** Starts the comment on these lines. What was already written moves along. */
+  function commentOn(start: LineComment["start"], end = start) {
+    const range = commentRange(rows, start, end, split);
+    if (range) write?.({ path, ...range, text: draft?.text ?? "" });
+  }
+  function commentAt(event: ReactMouseEvent) {
+    const target = event.target as HTMLElement;
+    if (!comment || !target.matches(".patch-line [data-number]:not(.patch-sign)")) return;
+    const row = target.closest<HTMLElement>(".patch-row")!;
+    const column = split ? (row.firstElementChild!.contains(target) ? "left" : "right") : undefined;
+    const line = rows[Number(row.dataset.row)][column ?? "left"];
+    const anchor = line && anchorOf(line, column);
+    if (!anchor) return;
+    commentOn(event.shiftKey && own ? own.start : anchor, anchor);
+  }
+  const commentBox = own && comment && write && (
+    <CommentBox
+      comment={own}
+      change={(text) => write({ ...own, text })}
+      add={() => {
+        comment(commentAttachment(own, title));
+        write(undefined);
+      }}
+      cancel={() => write(undefined)}
+    />
+  );
   // Wait for the wrapping pass before measuring. A layout switch or a
   // selection rerender must not navigate away from the user's scroll position.
   const measured = split
@@ -640,6 +682,21 @@ function FilePatch({
             onClick={() => open(path, first?.right?.next ?? first?.left?.next)}
           >
             <FileSymlink />
+          </button>
+        )}
+        {single && comment && current !== undefined && rows.length > 0 && !collapsed && (
+          <button
+            data-tip="Comment on Line, or click a line number"
+            aria-label="Comment on Line"
+            onClick={() => {
+              const range = caret && selectionRange(caret);
+              commentOn(
+                { side: "new", line: range?.start.line ?? current },
+                { side: "new", line: range?.end.line ?? current },
+              );
+            }}
+          >
+            <MessageSquarePlus />
           </button>
         )}
         {apply && parts && selection && !collapsed && (
@@ -726,8 +783,11 @@ function FilePatch({
               aria-label={single ? "Modified text" : undefined}
               className={split ? "patch-code split" : "patch-code"}
               data-expanded={expanded || undefined}
+              data-comments={!!comment || undefined}
+              onClick={commentAt}
             >
               <span className="patch-unit" aria-hidden />
+              {!drafted && commentBox}
               {visible.map(({ left, right, hunk, hunkIndex }, i) =>
                 hunk ? (
                   <div className="patch-hunk row" key={i}>
@@ -735,42 +795,46 @@ function FilePatch({
                     {hunkButton(hunkIndex)}
                   </div>
                 ) : (
-                  <div
-                    className="patch-row"
-                    key={i}
-                    data-modified-line={(split ? right : left)?.next}
-                    tabIndex={split ? undefined : -1}
-                    data-first-edit={range?.active === i || undefined}
-                    data-current-edit={
-                      (caret ? (split ? right : left)?.next === caret.line : range?.active === i) ||
-                      undefined
-                    }
-                  >
-                    <Cell
-                      line={left}
-                      tabSize={tabSize}
-                      control={control}
-                      side={split ? "left" : undefined}
-                      move={split ? undefined : navigate}
-                      columns={!split || wrapOriginal ? columns[0] : undefined}
-                      code={left && codeByLine.get(left)}
-                      action={split ? undefined : hunkButton(hunkIndex)}
-                      {...(split ? undefined : guide(left))}
-                    />
-                    {split && <span className="patch-gutter">{hunkButton(hunkIndex)}</span>}
-                    {split && (
+                  <Fragment key={i}>
+                    <div
+                      className="patch-row"
+                      data-row={i}
+                      data-commented={(ends && i >= ends[0] && i <= ends[1]) || undefined}
+                      data-modified-line={(split ? right : left)?.next}
+                      tabIndex={split ? undefined : -1}
+                      data-first-edit={range?.active === i || undefined}
+                      data-current-edit={
+                        (caret ? (split ? right : left)?.next === caret.line : range?.active === i) ||
+                        undefined
+                      }
+                    >
                       <Cell
-                        line={right}
+                        line={left}
                         tabSize={tabSize}
                         control={control}
-                        side="right"
-                        move={navigate}
-                        columns={wrapModified ? columns[1] : undefined}
-                        code={right && codeByLine.get(right)}
-                        {...guide(right)}
+                        side={split ? "left" : undefined}
+                        move={split ? undefined : navigate}
+                        columns={!split || wrapOriginal ? columns[0] : undefined}
+                        code={left && codeByLine.get(left)}
+                        action={split ? undefined : hunkButton(hunkIndex)}
+                        {...(split ? undefined : guide(left))}
                       />
-                    )}
-                  </div>
+                      {split && <span className="patch-gutter">{hunkButton(hunkIndex)}</span>}
+                      {split && (
+                        <Cell
+                          line={right}
+                          tabSize={tabSize}
+                          control={control}
+                          side="right"
+                          move={navigate}
+                          columns={wrapModified ? columns[1] : undefined}
+                          code={right && codeByLine.get(right)}
+                          {...guide(right)}
+                        />
+                      )}
+                    </div>
+                    {ends?.[1] === i && commentBox}
+                  </Fragment>
                 ),
               )}
               {rows.length > limit && (
@@ -805,6 +869,7 @@ function Comparison({
   open,
   dirty,
   close,
+  comment,
   onPositionChange,
   onMetadataChange,
   goToRef,
@@ -845,6 +910,7 @@ function Comparison({
   }
   // FilePatch remounts on every refresh, so its fold lives here.
   const [folds, setFolds] = useState<Record<string, boolean>>({});
+  const [draft, write] = useState<LineComment>();
   const { scope, path, range } = review;
   // FilePatch remounts after every stage. Stay on the raw patch meanwhile.
   const [raw, setRaw] = useState(false);
@@ -989,6 +1055,7 @@ function Comparison({
             {...{ entry, scope, range, split, wrapOriginal, wrapModified, open, dirty, pending }}
             collapsed={folds[entry.path] ?? (!path && diffFiles === "collapsed")}
             collapse={(value) => setFolds((old) => ({ ...old, [entry.path]: value }))}
+            {...{ draft, write, comment }}
             position={path ? position : undefined}
             caret={caret}
             setCaret={path ? setCaret : undefined}
