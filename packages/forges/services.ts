@@ -59,7 +59,7 @@ export const services: Record<ServiceId, Service> = {
     address: { label: "Organization", placeholder: "https://dev.azure.com/acme" },
     token: {
       label: "Personal access token",
-      hint: "Needs Code (Read & write) and Work Items (Read & write).",
+      hint: "Needs Code (Read & write) and Work Items (Read & write). Project and Team (Read) adds people to filter by.",
     },
   },
   forgejo: {

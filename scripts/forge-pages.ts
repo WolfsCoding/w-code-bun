@@ -3,6 +3,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { basic, fakeNetwork, memoryStore, type Fake } from "../packages/forges/fixtures";
+import { fakeAzure } from "../packages/forges/fixtures/azure";
 import { fakeBitbucket } from "../packages/forges/fixtures/bitbucket";
 import { fakeForgejo } from "../packages/forges/fixtures/forgejo";
 import { fakeGitlab } from "../packages/forges/fixtures/gitlab";
@@ -67,6 +68,20 @@ const services: Service[] = [
     server: ["https://api.bitbucket.org", basic("sam@acme.com", "b-1"), fakeBitbucket("team/orbit")],
     origin: "https://sam@bitbucket.org/team/orbit.git",
     pull: { open: "Match tags in project search", comment: "Can we also cover empty input?" },
+  },
+  {
+    name: "Azure DevOps",
+    signIn: { service: "azure", address: "acme", token: "a-1" },
+    server: ["https://dev.azure.com", basic("", "a-1"), fakeAzure("Web Shop", "orbit")],
+    origin: "https://acme@dev.azure.com/acme/Web%20Shop/_git/orbit",
+    pull: { open: "Match tags in project search", comment: "Can we also cover empty input?" },
+    issue: {
+      open: "Focus gets lost after clearing search",
+      name: "#12",
+      comment: "I can reproduce this with the keyboard alone.",
+      created: "#13",
+      label: "docs",
+    },
   },
   {
     name: "Linear",

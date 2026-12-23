@@ -1,6 +1,13 @@
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 type Query = Record<string, string | number | boolean | undefined>;
-type Send = { method?: "GET" | "POST"; query?: Query; body?: unknown; accept?: string };
+type Send = {
+  method?: "GET" | "POST";
+  query?: Query;
+  body?: unknown;
+  /** The content type of `body`, where that is not plain JSON. */
+  type?: string;
+  accept?: string;
+};
 
 export class ServiceError extends Error {
   constructor(
@@ -72,7 +79,7 @@ export function createApi(
   request: Fetch = fetch,
 ) {
   const root = new URL(base);
-  async function send(path: string, { method = "GET", query = {}, body, accept }: Send = {}) {
+  async function send(path: string, { method = "GET", query = {}, body, type, accept }: Send = {}) {
     let url = new URL(base + path);
     if (url.origin !== root.origin || !url.pathname.startsWith(root.pathname))
       throw Error("Invalid address.");
@@ -90,7 +97,7 @@ export function createApi(
             ...headers,
             accept: accept ?? "application/json",
             "user-agent": "W-Code",
-            ...(body === undefined ? {} : { "content-type": "application/json" }),
+            ...(body === undefined ? {} : { "content-type": type ?? "application/json" }),
           },
           body: body === undefined ? undefined : JSON.stringify(body),
         });

@@ -2,6 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { defaults, pullReference } from "../pulls/model";
 import { branch, connected, removeCheckouts } from "./fixtures/checkout";
 import { basic } from "./fixtures";
+import { fakeAzure } from "./fixtures/azure";
 import { fakeBitbucket } from "./fixtures/bitbucket";
 import { fakeForgejo } from "./fixtures/forgejo";
 import { fakeGitlab } from "./fixtures/gitlab";
@@ -337,4 +338,83 @@ test("lists, reads and opens Bitbucket pull requests", async () => {
   expect(await provider.create(branch("trim"), input)).toMatchObject({ number: 42, draft: true });
   expect((await provider.list(defaults, null)).rows[0]).toMatchObject({ title: "Trim", draft: true });
   expect(new Set(sent.map(({ origin }) => origin))).toEqual(new Set(["https://api.bitbucket.org"]));
+});
+
+test("lists, reads and opens Azure DevOps pull requests", async () => {
+  const host = "dev.azure.com/acme";
+  const repository = "Web Shop/orbit";
+  const { root, store, sent } = await connected(
+    "git@ssh.dev.azure.com:v3/acme/Web%20Shop/orbit",
+    { service: "azure", address: "acme", token: "a-1" },
+    {
+      "https://dev.azure.com": {
+        authorization: basic("", "a-1"),
+        answer: fakeAzure("Web Shop", "orbit"),
+      },
+    },
+  );
+  const provider = (await store.pulls(root))!;
+  const first = await provider.list(defaults, null);
+  expect(first).toMatchObject({ service: "Azure DevOps", host, repository, total: 3, next: null });
+  expect(first.rows).toMatchObject([
+    {
+      number: 41,
+      review: "APPROVED",
+      labels: [{ name: "search" }],
+      url: "https://dev.azure.com/acme/Web%20Shop/_git/orbit/pullrequest/41",
+    },
+    { number: 40, review: null, draft: true },
+    { number: 38, review: "CHANGES_REQUESTED", conflicts: true },
+  ]);
+  const numbers = async (filters: object) =>
+    (await provider.list({ ...defaults, ...filters }, null)).rows.map((row) => row.number);
+  expect(await numbers({ state: "merged" })).toEqual([35]);
+  expect(await numbers({ state: "closed" })).toEqual([36]);
+  expect(await numbers({ involvement: "authored" })).toEqual([40]);
+  expect(await numbers({ involvement: "reviewing" })).toEqual([38]);
+  expect(await numbers({ search: "#40" })).toEqual([40]);
+  expect(await numbers({ search: "label:search FEED" })).toEqual([38]);
+  await expect(numbers({ sort: "oldest" })).rejects.toThrow("order");
+
+  const ref = { host, repository, number: 41 };
+  const item = await provider.detail(ref);
+  expect(item).toMatchObject({
+    base: "main",
+    head: "search-tags",
+    checks: "FAILURE",
+    changedFiles: 3,
+    labels: [{ name: "search" }],
+    partialChecks: false,
+    // A rule about reviewers is no check.
+    runs: [
+      { name: "ci/typecheck", state: "SUCCESS", url: "https://ci.acme.com/1" },
+      {
+        name: "unit tests",
+        state: "FAILURE",
+        url: "https://dev.azure.com/acme/Web%20Shop/_build/results?buildId=7",
+      },
+    ],
+  });
+  expect(item.events).toMatchObject([
+    { author: "Kai", state: "APPROVED" },
+    { author: "Kai", location: "src/search.ts:3", resolved: true },
+  ]);
+  const files = await provider.files(ref, 1);
+  expect(files).toMatchObject([
+    { filename: "src/search.ts", additions: 2, deletions: 1 },
+    { filename: "docs/tags.md", additions: 1, deletions: 0, patch: "@@ -0,0 +1,1 @@\n+# Tags" },
+    { filename: "old/index.bin", additions: 0, deletions: 0 },
+  ]);
+  expect(files[0].patch).toStartWith(
+    "@@ -1,4 +1,5 @@\n export function search(query: string) {\n-  const term = query.toLowerCase();",
+  );
+  await expect(provider.detail({ ...ref, number: 999 })).rejects.toThrow("unavailable");
+
+  expect((await provider.draft(branch("search-tags"))).existing).toMatchObject({ number: 41 });
+  const input = { head: "abc", branch: "trim", base: "main", title: "Trim", body: "", draft: true };
+  expect(await provider.create(branch("trim"), input)).toMatchObject({ number: 42, draft: true });
+  expect((await provider.list(defaults, null)).rows[0]).toMatchObject({ title: "Trim", draft: true });
+  await expect(provider.create(branch("trim"), input)).rejects.toThrow("already exists");
+  // Everything stays within the organization that the token is for.
+  expect(sent.every(({ path }) => path.startsWith("/acme/"))).toBe(true);
 });

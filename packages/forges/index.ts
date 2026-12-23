@@ -6,6 +6,8 @@ import { git } from "../workspace/git";
 import { forgeAccounts, type SavedAccount } from "./accounts";
 import type { IssueProvider } from "../issues/provider";
 import type { IssueScope, IssueSource } from "../issues/types";
+import { azurePulls } from "./azure";
+import { azureIssues } from "./azureIssues";
 import { bitbucketPulls } from "./bitbucket";
 import { forgejoIssues, forgejoPulls } from "./forgejo";
 import { gitlabPulls } from "./gitlab";
@@ -38,10 +40,12 @@ export type ServiceContext = {
 const pullServices: Partial<Record<ServiceId, (context: ServiceContext) => PullService>> = {
   gitlab: gitlabPulls,
   bitbucket: bitbucketPulls,
+  azure: azurePulls,
   forgejo: forgejoPulls,
 };
 const issueServices: Partial<Record<ServiceId, (context: ServiceContext) => IssueService>> = {
   gitlab: gitlabIssues,
+  azure: azureIssues,
   forgejo: forgejoIssues,
   linear: linearIssues,
   jira: jiraIssues,

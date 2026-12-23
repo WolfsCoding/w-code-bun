@@ -2,8 +2,10 @@ import { afterAll, expect, test } from "bun:test";
 import { issueMethods } from "../issues";
 import { defaultFilters } from "../issues/types";
 import { adfToMarkdown, markdownToAdf } from "./adf";
+import { htmlToMarkdown } from "./html";
 import { connected, removeCheckouts } from "./fixtures/checkout";
 import { basic } from "./fixtures";
+import { fakeAzure } from "./fixtures/azure";
 import { fakeForgejo } from "./fixtures/forgejo";
 import { fakeGitlab } from "./fixtures/gitlab";
 import { fakeJira } from "./fixtures/jira";
@@ -311,4 +313,86 @@ test("lists, reads and creates Forgejo issues", async () => {
   await expect(
     issues.createIssue(scope, { title: "Add a shortcut", body: "", labels: ["gone"] }),
   ).rejects.toThrow('no label "gone"');
+});
+
+test("lists, reads and creates Azure DevOps work items", async () => {
+  const scope = { host: "dev.azure.com/acme", repository: "Shop/orbit" };
+  const issues = page(
+    await connected(
+      "https://acme@dev.azure.com/acme/Shop/_git/orbit",
+      { service: "azure", address: "acme", token: "a-1" },
+      {
+        "https://dev.azure.com": { authorization: basic("", "a-1"), answer: fakeAzure("Shop", "orbit") },
+      },
+    ),
+  );
+  const list = await issues.issueList(defaultFilters);
+  expect(list).toMatchObject({ service: "Azure DevOps", creates: true, ...scope, next: null });
+  expect(list.rows).toMatchObject([
+    {
+      number: 12,
+      state: "OPEN",
+      assignees: ["Sam"],
+      labels: [{ name: "bug" }, { name: "search" }],
+      url: "https://dev.azure.com/acme/Shop/_workitems/edit/12",
+    },
+    { number: 9, assignees: [] },
+  ]);
+  const numbers = async (filters: object) =>
+    (await issues.issueList({ ...defaultFilters, ...filters }, null, scope)).rows.map(
+      (row) => row.number,
+    );
+  // The project calls its finished state "Shipped".
+  expect(await numbers({ status: "closed" })).toEqual([4]);
+  expect(await numbers({ who: "assigned", labels: ["bug"] })).toEqual([12]);
+  expect(await numbers({ assignee: "Kai" })).toEqual([]);
+  expect(await numbers({ q: "user's" })).toEqual([9]);
+  expect(await numbers({ q: "#12" })).toEqual([12]);
+  await expect(numbers({ who: "mentioned" })).rejects.toThrow("mention");
+
+  const detail = await issues.issueDetail({ ...scope, number: 12 });
+  expect(detail).toMatchObject({
+    body: "Clearing the query leaves the keyboard **without a focus target**.",
+    comments: [{ author: "Maya", body: "I can reproduce this with the keyboard alone." }],
+    older: "older",
+    // The link to a pull request this token cannot see is left out.
+    pulls: [{ host: scope.host, repository: "Shop/orbit", number: 41 }],
+  });
+  expect(detail.events.map(({ text }) => text)).toEqual([
+    "moved to To Do",
+    "added search",
+    "assigned Sam",
+  ]);
+  expect(await issues.issueComments({ ...scope, number: 12 }, "older")).toMatchObject({
+    comments: [{ body: "Reported by a customer." }],
+    older: null,
+  });
+  // Work item 3 is in another project of the organization.
+  for (const number of [3, 99])
+    await expect(issues.issueDetail({ ...scope, number })).rejects.toThrow("not found");
+  expect((await issues.issueOptions(scope)).assignees).toEqual(["Kai", "Maya", "Sam"]);
+  expect(
+    await issues.createIssue(scope, { title: "Add a key", body: "Use **K**.", labels: ["docs"] }),
+  ).toMatchObject({ number: 13, url: "https://dev.azure.com/acme/Shop/_workitems/edit/13" });
+  expect(await issues.issueDetail({ ...scope, number: 13 })).toMatchObject({
+    title: "Add a key",
+    body: "Use **K**.",
+    labels: [{ name: "docs" }],
+  });
+});
+
+test("turns the HTML of a work item into Markdown", () => {
+  const read = (html: string) => htmlToMarkdown(html, "_(image)_");
+  expect(
+    read(
+      '<div>Open <b>search</b> &amp; clear.<br></div><div><br></div><ol><li>type</li><li>press <code>Esc</code><ul><li>twice</li></ul></li></ol><div>See <a href="https://a.test/x?a=1&amp;b=2">the log</a>, <a href="#" data-vss-mention="1">@Kai</a><img src="https://dev.azure.com/x"></div>',
+    ),
+  ).toBe(
+    "Open **search** & clear.\n\n1. type\n2. press `Esc`\n   - twice\n\nSee [the log](<https://a.test/x?a=1&b=2>), @Kai _(image)_",
+  );
+  expect(read("<pre><code>a  &lt; b<br>  c</code></pre><h2>Next</h2>")).toBe(
+    "```\na  < b\n  c\n```\n\n## Next",
+  );
+  expect(read('<a href="javascript:alert(1)">x</a><script>')).toBe("x");
+  expect(read("First line\nsecond &lt;line&gt;")).toBe("First line\nsecond <line>");
 });
