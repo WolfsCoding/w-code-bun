@@ -120,6 +120,7 @@ export function ThreadRow(p: Props) {
         (current ? " current" : "") +
         (selected ? " tb-selected" : "") +
         (draft ? " tb-draft" : "") +
+        (row.nested ? " tb-nested" : "") +
         (!row.label || busy ? " tb-recede" : "")
       }
       data-thread={t.id}
@@ -216,7 +217,8 @@ export function ThreadRow(p: Props) {
           )}
         </button>
       )}
-      {!p.renaming && !busy && (
+      {/* A nested thread is in its parent's section, so only the parent can leave it. */}
+      {!p.renaming && !busy && !(row.nested && ["Snoozed", "Settled", "Archived"].includes(section)) && (
         <div className="tb-tools">
           {section === "Archived" ? (
             <button data-tip aria-label="Restore Thread" onClick={() => p.action("Active")}>

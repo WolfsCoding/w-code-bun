@@ -103,6 +103,9 @@
   margin: 2px 0;
   color: var(--fg);
 }
+.tb-row.tb-nested {
+  margin-left: 16px;
+}
 .tb-row:hover {
   background: var(--tb-hover);
 }

@@ -7,6 +7,19 @@ export type ToolStep = {
   exitCode?: number;
   status: "running" | "completed" | "failed" | "interrupted";
   changes?: Change[];
+  /** The agent this call started. The step has its status. */
+  subagent?: Subagent;
+};
+/** An agent that Claude Code or Codex started by itself. */
+export type Subagent = {
+  title: string;
+  /** Claude Code's name for what it is good at. */
+  kind?: string;
+  started: number;
+  finished?: number;
+  /** Its latest tool calls. Codex does not report them. */
+  steps: Pick<ToolStep, "id" | "name" | "detail" | "status">[];
+  result?: string;
 };
 type CodexItem = {
   id?: string;

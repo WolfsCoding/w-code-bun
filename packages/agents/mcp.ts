@@ -9,6 +9,8 @@ export type ServersForTurn = {
   servers: ReadyServer[];
   /** Told what the CLI says about each server, without any secret in it. */
   report: (reports: McpReport[]) => void;
+  /** Sees every line of the CLI first. True for one that is not part of the conversation. */
+  watch?: (frame: object, redact: (text: string) => string) => boolean;
 };
 type Ask = NonNullable<RunInput["ask"]>;
 type Env = Record<string, string | undefined>;
@@ -295,7 +297,7 @@ function removeNow(dir: string) {
 export async function prepareServers(
   input: Target & Pick<RunInput, "signal">,
   args: string[],
-  { servers, report }: ServersForTurn,
+  { servers, report, watch }: ServersForTurn,
 ) {
   const redact = redactor({ servers, report });
   const tell = (reports: McpReport[]) =>
@@ -330,6 +332,7 @@ export async function prepareServers(
       log: (text: string) => tell(codexReports(text, given)),
       /** Reads Claude's frames about servers. True for one that has no other meaning. */
       frame(raw: object, ask?: (line: string) => void) {
+        if (watch?.(raw, redact)) return true;
         const frame = raw as ClaudeFrame;
         if (frame.type === "control_response" && frame.response?.request_id === STATUS_REQUEST) {
           tell((frame.response.response?.mcpServers ?? []).map(claudeReport));

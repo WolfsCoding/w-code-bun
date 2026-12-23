@@ -22,6 +22,7 @@ import { usePreferences } from "../settings/context";
 import { clock } from "../time";
 import { isPending, shownWork, streamedMessage } from "./display";
 import { sentHere } from "./rewind";
+import { SubagentWork } from "./Subagents";
 import {
   completedSections,
   groupSteps,
@@ -153,6 +154,14 @@ function WorkIcon({ name, failed }: { name: keyof typeof workIcons; failed?: boo
 
 type StepProps = { step: ToolStep; live?: boolean; grouped?: boolean };
 function StepLabel({ step, live }: StepProps) {
+  if (step.subagent)
+    return (
+      <>
+        {step.status === "failed" ? <WorkIcon name="failed" /> : <Bot />}
+        <span>{step.subagent.kind ?? "Subagent"}</span>
+        <span className="clip fill">{step.subagent.title}</span>
+      </>
+    );
   const kind = isPreparation(step) ? "tool" : toolKind(step);
   const failed = step.status === "failed";
   if (kind === "command") {
@@ -202,6 +211,15 @@ function Step(props: StepProps) {
   const label = <StepLabel {...props} />;
   const rowClass = failed ? "chat-activity failed" : "chat-activity";
   const title = step.status === "interrupted" ? "Interrupted" : grouped ? step.status : undefined;
+  if (step.subagent)
+    return (
+      <details className="chat-step" data-status={step.status}>
+        <summary className={rowClass} data-tip={title}>
+          {label}
+        </summary>
+        <SubagentWork work={step.subagent} />
+      </details>
+    );
   if (!details)
     return (
       <div className={"chat-step " + rowClass} data-status={step.status} data-tip={title ?? step.output}>

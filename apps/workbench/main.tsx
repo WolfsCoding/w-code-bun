@@ -63,6 +63,7 @@ import {
 } from "./state";
 import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
+import { delegatesOf } from "./chat/delegates";
 import { isPending } from "./chat/display";
 import { useChatRuns } from "./chat/useChatRuns";
 import { firstMessage } from "./chat/titles";
@@ -1578,6 +1579,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   open={(path, line) => s?.open(path, line)}
                   requests={requests[chatThread.id] ?? []}
                   respond={(id, answer) => respond(chatThread.id, id, answer)}
+                  delegates={{
+                    threads: delegatesOf(state.threads, chatThread.id),
+                    ...{ requests, respond, open: select },
+                    cancel: (id) => void call("cancel", id).catch(report),
+                  }}
                   send={(how) => send(chatThread, how)}
                   sendQueued={(item) => sendQueued(chatThread, item)}
                   editorText={s?.file?.text}

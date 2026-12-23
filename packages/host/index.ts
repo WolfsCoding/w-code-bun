@@ -1060,6 +1060,7 @@ export function startHost(options: HostOptions) {
                   ask: channel.ask,
                 },
                 origin,
+                emit,
                 others,
               );
             const servers = app?.servers;
@@ -1088,7 +1089,7 @@ export function startHost(options: HostOptions) {
                     });
                 },
               },
-              emit,
+              app?.emit ?? emit,
             );
           } catch (e) {
             result = { type: "error", value: e instanceof Error ? e.message : String(e) };

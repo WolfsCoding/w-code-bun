@@ -1,5 +1,7 @@
 import type { Database } from "bun:sqlite";
+import type { AgentEvent } from "../agents";
 import type { ServersForTurn } from "../agents/mcp";
+import { subagentTracker } from "../agents/subagents";
 import type { AgentLink, Thread } from "../protocol";
 import { agentServer, type AgentTool, type Caller } from "./agentServer";
 import { agentThreads, type Outcome } from "./agentThreads";
@@ -42,15 +44,27 @@ export function agentApp(db: Database, deps: Deps, tools: AgentTool[] = []) {
     ...tools,
   );
   return {
-    /** Adds W Code's own server to the servers of a run. `end` closes it with the run. */
-    join(caller: Omit<Caller, "delegate">, origin: string, others?: ServersForTurn) {
+    /**
+     * Adds W Code's own server to the servers of a run and what its subagents do to its events.
+     * `end` closes the server with the run.
+     */
+    join(
+      caller: Omit<Caller, "delegate">,
+      origin: string,
+      send: (event: AgentEvent) => void,
+      others?: ServersForTurn,
+    ) {
       const own = server.admit({ ...caller, delegate: threads.isTask(caller.turn) }, origin);
+      const subagents = subagentTracker((value) => send({ type: "tool", value }));
       const servers: ServersForTurn = {
         report: () => {},
         ...others,
         servers: [own.server, ...(others?.servers ?? [])],
+        watch: subagents.frame,
       };
-      return { servers, end: own.end };
+      const emit = (event: AgentEvent) =>
+        send(event.type === "tool" ? { ...event, value: subagents.step(event.value) } : event);
+      return { servers, emit, end: own.end };
     },
     fetch: server.fetch,
     ended(thread: string, outcome: Outcome) {

@@ -46,6 +46,7 @@ import {
 } from "./rewind";
 import { Timeline } from "./Timeline";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
+import { Subagents, type DelegateActions } from "./Subagents";
 import { ModelPicker } from "./ModelPicker";
 import {
   effortGlyph,
@@ -101,6 +102,7 @@ type ChatProps = {
   moveTo: (project?: string) => void;
   requests: AgentRequest[];
   respond: (id: string, answer: AgentReply) => Promise<void>;
+  delegates: DelegateActions;
   onReviewTurn?: (turnId: string) => void;
   /** Whether a workspace file has unsaved editor changes. */
   unsaved?: (path: string) => boolean;
@@ -490,6 +492,7 @@ export function Chat(props: ChatProps) {
               </button>
             </div>
           )}
+          <Subagents thread={t} status={status} delegates={props.delegates} />
           <Queue
             t={t}
             patch={patch}
