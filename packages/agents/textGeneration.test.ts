@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { textModels } from "../preferences";
-import type { Provider, TokenUsage } from "./index";
+import { textModels, type TextProvider as Provider } from "../preferences";
+import type { TokenUsage } from "./index";
 import {
   failure,
   generateTextWith,

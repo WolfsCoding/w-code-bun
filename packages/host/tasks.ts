@@ -1,4 +1,4 @@
-import { providerNames } from "../agents/providers";
+import { providerNames, type Found } from "../agents/providers";
 import type { Database } from "bun:sqlite";
 import { statSync } from "node:fs";
 import type { Job, Project, Thread, WireEvent } from "../protocol";
@@ -26,7 +26,7 @@ type Deps = {
   frontend?: string;
   clock?: TaskClock;
   projects: () => Project[];
-  providers: () => Promise<Record<Thread["provider"], boolean>>;
+  providers: () => Promise<Found>;
   /**
    * Starts a turn as the workbench does. `claim` runs in the transaction that records the
    * turn, so a run and its turn are saved together or not at all.
@@ -186,7 +186,8 @@ export function scheduledTasks(db: Database, deps: Deps) {
     } catch {
       return "The project folder is missing.";
     }
-    if (!(await deps.providers())[task.provider])
+    // A turn of an added account looks for its CLI itself.
+    if (!task.account && !(await deps.providers())[task.provider])
       return providerNames[task.provider] + " is not installed.";
     return project;
   }
@@ -206,6 +207,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
         project: project.id,
         title: task.name,
         provider: task.provider,
+        account: task.account,
         model: task.model,
         access: task.access,
         scheduled: task.name,
@@ -224,6 +226,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
         workspace: project.root,
         turnId: crypto.randomUUID(),
         provider: task.provider,
+        account: task.account,
         model: task.model,
         access: task.access,
         prompt: task.prompt,

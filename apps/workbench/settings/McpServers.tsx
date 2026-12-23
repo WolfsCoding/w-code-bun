@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { providerNames } from "../../../packages/agents/providers";
 import type { McpServerEntry, McpStatus } from "../../../packages/mcp";
 import { call } from "../api";
 import { ConfirmDialog } from "../dialogs";
@@ -8,11 +9,10 @@ import { Group, Row, Switch } from "./Controls";
 import { McpServerDialog } from "./McpServerDialog";
 import "./mcp.css";
 
-const agents = { codex: "Codex", claude: "Claude Code" };
 const SHOWN_TOOLS = 12;
 
 function Status({ status }: { status: McpStatus }) {
-  const agent = agents[status.provider];
+  const agent = providerNames[status.provider];
   if (status.state === "failed")
     return (
       <p className="mcp-failed">

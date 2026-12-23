@@ -12,7 +12,12 @@ import type { Database } from "bun:sqlite";
 import type { Job, Message, Thread, TurnEvent, TurnChange, TurnSummary, WireEvent } from "../protocol";
 import type { Workspace } from "../workspace";
 
-type Row = TurnSummary & { thread: string; session: string | null };
+type Row = Omit<TurnSummary, "account"> & {
+  account: string | null;
+  thread: string;
+  session: string | null;
+};
+const accountOf = ({ account }: Pick<Row, "account">) => (account === null ? {} : { account });
 /** The first status of a turn that `/clear` made the first of a new session. */
 export const NEW_SESSION = "New session";
 type RecordRow = { sequence: number; time: number; payload: string };
@@ -23,7 +28,7 @@ function createTables(db: Database) {
       scope TEXT NOT NULL, thread TEXT NOT NULL, id TEXT NOT NULL,
       provider TEXT NOT NULL, access TEXT NOT NULL, userText TEXT NOT NULL, started INTEGER NOT NULL,
       status TEXT NOT NULL, session TEXT, coverage TEXT NOT NULL, pending INTEGER NOT NULL,
-      PRIMARY KEY(scope,thread,id));
+      account TEXT, PRIMARY KEY(scope,thread,id));
     CREATE TABLE IF NOT EXISTS turnEvents(
       sequence INTEGER PRIMARY KEY, scope TEXT NOT NULL, thread TEXT NOT NULL, id TEXT NOT NULL,
       time INTEGER NOT NULL, payload TEXT NOT NULL);
@@ -51,6 +56,9 @@ function createTables(db: Database) {
       scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,cursor TEXT NOT NULL,
       PRIMARY KEY(scope,thread,id));
   `);
+  // Profiles from before a provider could have several accounts.
+  if (!db.query("SELECT 1 FROM pragma_table_info('turns') WHERE name='account'").get())
+    db.run("ALTER TABLE turns ADD COLUMN account TEXT");
 }
 
 /** A deleted thread keeps no transcript, prompt or checkpoint contents. Its folder can be gone. */
@@ -320,7 +328,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       throw Error("Invalid turn");
     // Never log promptFor context, editor attachments, images or the provider's raw input.
     const startedAt = Date.now();
-    db.run("INSERT INTO turns VALUES(?,?,?,?,?,?,?,?,?,?,?)", [
+    db.run("INSERT INTO turns VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", [
       scope,
       job.id,
       id,
@@ -332,6 +340,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       job.sessionId ?? null,
       job.access === "read-only" ? "Read-only turn." : "Recording changes…",
       Number(job.userText !== undefined),
+      job.account ?? null,
     ]);
     active.set(job.id, id);
     return {
@@ -374,6 +383,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           ...owner,
           id: turn.thread,
           provider: turn.provider,
+          ...accountOf(turn),
           access: "approval-required",
           model: "",
           title: titleSeed(turn.userText),
@@ -435,6 +445,14 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       thread.updated = Math.max(thread.updated, finishedAt);
       const user = messages.find((m) => m.turnId === turn.id && m.role === "user");
       if (!user) {
+        // The thread was last saved before this turn, so the turn ran on what the user picked last.
+        if (thread.provider !== turn.provider || (thread.account ?? null) !== turn.account) {
+          thread.provider = turn.provider;
+          thread.account = turn.account ?? undefined;
+          thread.model = "";
+          thread.effort = thread.sessionId = thread.resumeSessionAt = undefined;
+          thread.access = "approval-required";
+        } else if (thread.access !== turn.access) thread.access = "approval-required";
         messages.push({
           role: "user",
           turnId: turn.id,
@@ -480,7 +498,12 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           stoppedByUser,
           ...(limit ? { limit } : {}),
         });
-      if (turn.session && thread.provider === turn.provider && thread.access === turn.access) {
+      if (
+        turn.session &&
+        thread.provider === turn.provider &&
+        (thread.account ?? null) === turn.account &&
+        thread.access === turn.access
+      ) {
         thread.sessionId = turn.session;
         // A session event only says the provider started. Its session ends at the rewind
         // point once this later turn recorded a message of its own. Until then the saved
@@ -555,13 +578,14 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       return pending
         .all(scope)
         .filter((t) => t.status === "running")
-        .map(({ id, thread, provider, access, userText, started }) => ({
-          id,
-          thread,
-          provider,
-          access,
-          userText,
-          started,
+        .map((turn) => ({
+          id: turn.id,
+          thread: turn.thread,
+          provider: turn.provider,
+          ...accountOf(turn),
+          access: turn.access,
+          userText: turn.userText,
+          started: turn.started,
         }));
     },
     recover,
@@ -578,7 +602,8 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           .map(({ payload }): WireEvent => JSON.parse(payload));
         const last = events.at(-1);
         if (last?.type !== "error" || last.value !== interrupted.value) return [];
-        return [{ ...turn, events, turns: journal.turns(turn.thread) }];
+        const { account, ...cut } = turn;
+        return [{ ...cut, ...accountOf({ account }), events, turns: journal.turns(turn.thread) }];
       });
     },
     /** `stopped` names the threads whose turn the user had stopped by then. */
@@ -594,10 +619,11 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     },
     turns(thread: string): TurnSummary[] {
       return db
-        .query<TurnSummary, [string, string]>(
-          "SELECT id,provider,access,userText,started,status,coverage FROM turns WHERE scope=? AND thread=? ORDER BY started DESC,rowid DESC",
+        .query<Omit<Row, "thread" | "session">, [string, string]>(
+          "SELECT id,provider,account,access,userText,started,status,coverage FROM turns WHERE scope=? AND thread=? ORDER BY started DESC,rowid DESC",
         )
-        .all(scope, thread);
+        .all(scope, thread)
+        .map(({ account, ...turn }) => ({ ...turn, ...accountOf({ account }) }));
     },
     turnChanges,
     previewCheckpoint(thread: string, id: string, path: string | null, target: "before" | "after") {

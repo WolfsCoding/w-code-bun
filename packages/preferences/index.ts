@@ -1,3 +1,4 @@
+import { heldAccess } from "../agents/providers";
 import type { Thread } from "../protocol";
 import {
   defaultTheme,
@@ -68,7 +69,7 @@ export type Preferences = {
   codexModel: string;
   claudeModel: string;
   effort: "" | "low" | "medium" | "high";
-  /** Models starred in the model picker, as `provider:model`. */
+  /** Models starred in the model picker, as `provider:model` or `provider@account:model`. */
   favoriteModels: string[];
   reuseModel: boolean;
   reuseTabs: boolean;
@@ -78,7 +79,7 @@ export type Preferences = {
   autoSettleDays: number;
   autoSettleKeepPulls: boolean;
   streaming: "live" | "paragraph" | "turn";
-  textProvider: "thread" | Thread["provider"];
+  textProvider: "thread" | TextProvider;
   codexTextModel: string;
   claudeTextModel: string;
   generateTitles: boolean;
@@ -233,10 +234,20 @@ export const projectKeys = new Set<keyof Preferences>([
   "bindings",
 ]);
 /** Small, fast models for titles and commit messages, as T3 Code picks them. */
-export const textModels: Record<Thread["provider"], string> = {
+export const textModels = {
   codex: "gpt-6-luna",
   claude: "claude-haiku-5-5",
 };
+/** The providers that can be asked for a short text without a thread or tools. */
+export type TextProvider = keyof typeof textModels;
+export const isTextProvider = (provider: Thread["provider"]): provider is TextProvider =>
+  provider in textModels;
+const modelKeys = { codex: "codexModel", claude: "claudeModel" } as const;
+/** The model Settings names for new threads of a provider. Empty leaves it to the CLI. */
+export const defaultModel = (
+  prefs: Pick<Preferences, "codexModel" | "claudeModel">,
+  provider: Thread["provider"],
+) => (provider in modelKeys ? prefs[modelKeys[provider as keyof typeof modelKeys]] : "");
 export const modelPattern = /^[\w][\w.:@/\[\]-]{0,199}$/;
 /** Font names reach a style property, so quotes and separators never belong in one. */
 export const fontPattern = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u;
@@ -262,12 +273,14 @@ export function applyPatch(stored: StoredPreferences, scope: Scope, patch: Prefe
 }
 
 export function freshThreadDefaults(previous: Thread, prefs: Preferences) {
+  const last = prefs.defaultProvider === "last";
   const provider = prefs.defaultProvider === "last" ? previous.provider : prefs.defaultProvider;
   const reuse = prefs.reuseModel && previous.provider === provider;
   return {
     provider,
-    access: prefs.defaultAccess,
-    model: prefs[provider === "codex" ? "codexModel" : "claudeModel"] || (reuse ? previous.model : ""),
+    ...(last && previous.account ? { account: previous.account } : {}),
+    access: heldAccess(provider, prefs.defaultAccess),
+    model: defaultModel(prefs, provider) || (reuse ? previous.model : ""),
     effort: prefs.effort || (reuse ? previous.effort : undefined),
     tabs: prefs.reuseTabs ? previous.tabs : [],
     active: prefs.reuseTabs ? previous.active : "",

@@ -1,0 +1,159 @@
+// A fake ACP agent: one session, no model. The prompt picks the script, and `mode` what is wrong
+// with the agent. It keeps nothing on disk, so it takes every session ID for one of its own.
+type Json = Record<string, any>;
+
+const select = (id: string, category: string | undefined, values: string[], currentValue: string) => ({
+  id,
+  ...(category && { category }),
+  type: "select",
+  currentValue,
+  options: values.map((value) => ({ value, name: value[0].toUpperCase() + value.slice(1) })),
+});
+const optionsOf: Record<string, () => ReturnType<typeof select>[]> = {
+  kiro: () => [select("autopilot", undefined, ["on", "off"], "on")],
+  fx: () => [select("mode", "mode", ["ask", "code", "full-access"], "ask")],
+  antigravity: () => [],
+  acp: () => [
+    select("model", "model", ["small", "large"], "large"),
+    select("effort", "thought_level", ["low", "high"], "low"),
+  ],
+};
+
+export async function fakeAcp(provider: string, mode: string, lines: AsyncIterator<string>) {
+  const out = (frame: Json) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...frame }) + "\n");
+  const options = mode === "no-mode" ? [] : optionsOf[provider]();
+  let current = "accept-edits";
+  let session = "session-1";
+  let signedIn = false;
+  let opened = "";
+  let servers: Json[] = [];
+  let finish = (_: string) => {};
+  let asked = 0;
+  const answers = new Map<string, (result: Json) => void>();
+
+  const update = (value: Json) =>
+    out({ method: "session/update", params: { sessionId: session, update: value } });
+  const say = (text: string, messageId = "message-1") =>
+    update({ sessionUpdate: "agent_message_chunk", messageId, content: { type: "text", text } });
+  const setup = () => ({
+    ...(options.length && { configOptions: options }),
+    ...(provider === "antigravity" && {
+      modes: { currentModeId: current, availableModes: [{ id: "default" }, { id: "accept-edits" }] },
+    }),
+  });
+  /** One edit, which happens when the answer allows it. */
+  async function edit(kinds: string[]) {
+    const call = { toolCallId: "edit-1", title: "Edit search.ts", kind: "edit" };
+    const content = [{ type: "diff", path: "src/search.ts", oldText: "left", newText: "right" }];
+    update({ sessionUpdate: "tool_call", ...call, status: "pending", content });
+    const id = "ask-" + ++asked;
+    const { outcome } = await new Promise<Json>((resolve) => {
+      answers.set(id, resolve);
+      const offered = kinds.map((kind) => ({ optionId: "id-" + kind, name: kind, kind }));
+      const params = { sessionId: session, toolCall: { toolCallId: "edit-1" }, options: offered };
+      out({ id, method: "session/request_permission", params });
+    });
+    const allowed = outcome.optionId?.startsWith("id-allow") === true;
+    update({
+      sessionUpdate: "tool_call_update",
+      toolCallId: "edit-1",
+      status: allowed ? "completed" : "failed",
+    });
+    say(`\nAnswered ${outcome.optionId ?? outcome.outcome}.`, "message-2");
+  }
+  async function prompt({ prompt }: Json): Promise<string> {
+    const text: string = prompt.at(-1).text;
+    if (text.includes("wait")) {
+      say("Waiting.");
+      return new Promise((resolve) => (finish = resolve));
+    }
+    if (text.includes("leave the mode")) {
+      const [option] = options;
+      const other = option.options.find(({ value }) => value !== option.currentValue)!.value;
+      update({
+        sessionUpdate: "config_option_update",
+        configOptions: [{ ...option, currentValue: other }],
+      });
+      return new Promise(() => {});
+    }
+    if (text.includes("only for good")) await edit(["allow_always", "reject_once"]);
+    else if (text.includes("change")) await edit(["allow_always", "allow_once", "reject_once"]);
+    else if (text.includes("crash")) {
+      console.error(`boom with ${process.env.GATEWAY_KEY}`);
+      process.exit(3);
+    } else if (text.includes("too long")) return "max_tokens";
+    else {
+      const state = options.map(({ id, currentValue }) => `${id} ${currentValue}`).join(", ");
+      const extra = servers.map(({ name }) => name).join(" ") || "none";
+      say(`${opened} with ${state || "mode " + current}. `);
+      say(`Servers: ${extra}. Images: ${prompt.length - 1}. Key: ${process.env.GATEWAY_KEY}.`);
+    }
+    update({ sessionUpdate: "usage_update", used: 1200, size: 200000 });
+    return "end_turn";
+  }
+
+  async function answer(method: string, params: Json): Promise<Json> {
+    if (method === "initialize")
+      return {
+        protocolVersion: mode === "future" ? 9 : params.protocolVersion,
+        ...(provider === "antigravity" && { authMethods: [{ id: "oauth-personal" }] }),
+        agentCapabilities: {
+          loadSession: mode !== "forgetful",
+          promptCapabilities: { image: provider === "acp" },
+          mcpCapabilities: { http: provider === "fx" },
+          ...(provider === "fx" && { sessionCapabilities: { resume: {} } }),
+        },
+      };
+    if (method === "authenticate") {
+      signedIn = params.methodId === "oauth-personal";
+      return {};
+    }
+    if (["session/new", "session/load", "session/resume"].includes(method)) {
+      if (mode === "signed-out" || (provider === "antigravity" && !signedIn))
+        throw { code: -32000, message: "Authentication required" };
+      opened = method.replace("session/", "");
+      session = params.sessionId ?? session;
+      servers = params.mcpServers;
+      if (opened === "load") say("An answer from before.");
+      if (opened === "new")
+        setTimeout(() =>
+          update({
+            sessionUpdate: "available_commands_update",
+            availableCommands: [{ name: "tidy", description: "Tidy up", input: { hint: "[files]" } }],
+          }),
+        );
+      return { ...(opened === "new" && { sessionId: session }), ...setup() };
+    }
+    if (method === "session/set_mode") {
+      current = params.modeId;
+      return {};
+    }
+    if (method === "session/set_config_option") {
+      const option = options.find(({ id }) => id === params.configId)!;
+      if (mode !== "stubborn") option.currentValue = params.value;
+      return setup();
+    }
+    if (method === "_session/steer") {
+      finish("end_turn");
+      say(`Also read: ${params.message}`);
+      return { queued: true };
+    }
+    if (method === "session/prompt") {
+      const stopReason = await prompt(params);
+      return { stopReason, usage: { inputTokens: 100, outputTokens: 20, cachedReadTokens: 900 } };
+    }
+    throw { code: -32601, message: "Method not found" };
+  }
+  while (true) {
+    const { value, done } = await lines.next();
+    if (done) return;
+    const { id, method, params, result } = JSON.parse(value);
+    if (method === "session/cancel") finish("cancelled");
+    else if (method === undefined) answers.get(id)?.(result);
+    else
+      void answer(method, params).then(
+        (result) => out({ id, result }),
+        (error) => out({ id, error }),
+      );
+  }
+}

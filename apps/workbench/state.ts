@@ -15,6 +15,7 @@ export function createThread(
     title: parent ? "Fork · " + parent.title : "New thread",
     parent: parent?.id,
     provider,
+    ...(parent?.account !== undefined ? { account: parent.account } : {}),
     effort: parent?.effort,
     model: parent?.model ?? "",
     access: parent?.access ?? defaults.defaultAccess,

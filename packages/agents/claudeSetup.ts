@@ -31,8 +31,8 @@ async function readJson(path: string) {
  * `apiKeyHelper`. Its servers stay off. Its settings do too when they hold more than harmless
  * keys, and the project's skills, commands and agents then go with them.
  */
-export async function projectSetup(cwd: string) {
-  const own = resolve(process.env.CLAUDE_CONFIG_DIR || join(homedir(), ".claude"));
+export async function projectSetup(cwd: string, home = process.env.CLAUDE_CONFIG_DIR) {
+  const own = resolve(home || join(homedir(), ".claude"));
   const servers = new Set<string>();
   let trusted = true;
   for (let folder = resolve(cwd); ; folder = dirname(folder)) {

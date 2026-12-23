@@ -831,6 +831,16 @@ const searchItems: Result[] = [
   { page: "Providers", id: "codexModel", title: "Codex", terms: "openai model CLI default" },
   { page: "Providers", id: "claudeModel", title: "Claude Code", terms: "anthropic model CLI default" },
   {
+    page: "Providers",
+    id: "account-add",
+    title: "Accounts",
+    terms:
+      "add second account sign in binary path program environment variables launch arguments acp agent opencode",
+  },
+  { page: "Providers", id: "account-antigravity", title: "Antigravity", terms: "google gemini agy cli" },
+  { page: "Providers", id: "account-kiro", title: "Kiro", terms: "aws kiro-cli" },
+  { page: "Providers", id: "account-fx", title: "fx", terms: "agent cli" },
+  {
     page: "MCP servers",
     id: "mcp-add",
     title: "MCP servers",

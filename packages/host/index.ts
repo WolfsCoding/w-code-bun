@@ -19,7 +19,10 @@ import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { findRepository, github, publishRepository, sourceControl } from "../github";
 import { createPull, pulls, pull, pullDraft, pullFiles } from "../pulls";
 import { agentCommands, agents, availableProviders, runAgent } from "../agents";
-import { cachedLimits, readLimits, redeemReset } from "../agents/limits";
+import { accountId, type AccountRef } from "../agents/accounts";
+import { cachedLimits, isLimitProvider, type ProviderLimits } from "../agents/limits";
+import { accountLimits, accountReset, accountStore } from "./accounts";
+import { cliTools, requireCli, useCli } from "./clis";
 import { modelPrices } from "./prices";
 import { generateText, TextError } from "../agents/textGeneration";
 import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from "../agents/textPrompts";
@@ -89,13 +92,15 @@ export type HostOptions = {
   /** Lists an agent's own commands. A host with its own `run` lists none unless it passes this. */
   commands?: typeof agentCommands;
   /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
-  limits?: typeof readLimits;
+  limits?: (signal: AbortSignal) => Promise<ProviderLimits[]>;
   /** Uses a banked reset. A host with its own `run` uses none unless it passes this. */
-  redeem?: typeof redeemReset;
+  redeem?: ReturnType<typeof accountReset>;
   /** Reads model prices. A host with its own `run` knows none unless it passes this. */
   prices?: ReturnType<typeof modelPrices>;
   /** Where the secrets of MCP servers are kept. Without it none can be saved. */
   mcpSecrets?: McpSecrets;
+  /** Redirects the addresses CLIs are installed from and their versions are read from. */
+  cliSource?: (url: string) => string;
   /** Writes titles and commit messages. A host with its own `run` calls no model for them unless it passes this. */
   generate?: typeof generateText;
   /** The clock scheduled tasks run by. The system clock unless a test passes its own. */
@@ -184,27 +189,39 @@ export function startHost(options: HostOptions) {
   const ledger = usageLedger(db, options.frontend);
   const secrets = secretFiles(join(dirname(options.database), "secrets"));
   const limitsStop = new AbortController();
+  const accounts = accountStore(
+    db,
+    options.mcpSecrets ?? noSecrets,
+    join(resolve(dirname(options.database)), "accounts"),
+    (account) => [...jobs.values()].some((job) => accountId(job.account) === accountId(account)),
+  );
   // Each read starts the CLIs. A minute covers the app start, the dialog and its tabs.
   const limits = cachedLimits(
-    () => (options.limits ?? (options.run ? async () => [] : readLimits))(limitsStop.signal),
+    () =>
+      options.limits?.(limitsStop.signal) ??
+      (options.run ? Promise.resolve([]) : accountLimits(accounts, limitsStop.signal)),
     60000,
   );
   const noReset = async () => {
     throw Error("This window cannot use a reset.");
   };
-  const redeem = options.redeem ?? (options.run ? noReset : redeemReset);
+  const redeem = options.redeem ?? (options.run ? noReset : accountReset(accounts));
   const prices = options.prices ?? (options.run ? async () => ({}) : modelPrices());
   const noText = async () => {
     throw new TextError("This window cannot write text.");
   };
-  const texts = textWriter(options.generate ?? (options.run ? noText : generateText), (call, usage) => {
-    if (stopping) return;
-    try {
-      ledger.recordText({ ...call, time: Date.now() }, usage);
-    } catch (error) {
-      console.error("Could not record a text's usage.", error);
-    }
-  });
+  const texts = textWriter(
+    options.generate ?? (options.run ? noText : generateText),
+    (call, usage) => {
+      if (stopping) return;
+      try {
+        ledger.recordText({ ...call, time: Date.now() }, usage);
+      } catch (error) {
+        console.error("Could not record a text's usage.", error);
+      }
+    },
+    options.generate || options.run ? undefined : accounts.launch,
+  );
   const builtin = options.frontend === undefined;
   // A custom frontend works in the folders it was given and cannot look for others.
   function requireBuiltin() {
@@ -219,6 +236,32 @@ export function startHost(options: HostOptions) {
     options.frontend === undefined
       ? mcpStore(db, options.mcpSecrets ?? noSecrets, (id) => !!store.find(id))
       : undefined;
+  // A custom frontend picks between accounts. How they are started stays with the built-in Settings.
+  const shownAccounts = () =>
+    builtin
+      ? accounts.entries()
+      : accounts.entries().map((entry) => ({ ...entry, binary: "", args: [], env: [], home: "" }));
+  async function readyProviders() {
+    const onPath = await availableProviders();
+    requireOpen();
+    return accounts.ready(onPath);
+  }
+  // These start programs on this computer, so a custom frontend cannot ask for them.
+  const clis =
+    builtin && !options.run
+      ? cliTools({
+          accounts,
+          source: options.cliSource,
+          changed: (provider) => {
+            for (const account of accounts.entries())
+              if (account.provider === provider) catalog.delete(account.id);
+          },
+        })
+      : undefined;
+  function cliRuns() {
+    if (!clis) throw Error("This requires the built-in workbench.");
+    return clis;
+  }
   function mcpServers() {
     if (!mcp) throw Error("MCP servers require the built-in workbench.");
     return mcp;
@@ -357,6 +400,7 @@ export function startHost(options: HostOptions) {
   type Running = {
     stop: AbortController;
     root: string;
+    account: AccountRef;
     /** Present while the provider reads further messages for this turn. */
     steer?: (message: SteerMessage) => Promise<boolean>;
   };
@@ -428,11 +472,13 @@ export function startHost(options: HostOptions) {
       at.validate();
       return at.journal.rewindThread(...args);
     },
-    async agentCommands(at, provider, access) {
+    async agentCommands(at, provider, access, account) {
       if (!isProvider(provider) || !isRunAccess(access)) throw Error("Invalid agent");
       const signal = AbortSignal.any([limitsStop.signal, AbortSignal.timeout(20000)]);
-      const read = options.commands ?? (options.run ? async () => [] : agentCommands);
-      return read(provider, { cwd: at.root, access, signal });
+      const scope = { cwd: at.root, access, signal };
+      if (options.commands) return options.commands(provider, scope);
+      if (options.run) return [];
+      return agentCommands(provider, scope, await accounts.launch({ provider, account }));
     },
     list: (at, path) => at.workspace.list(path),
     explore: (at, path) => at.workspace.explore(path),
@@ -499,13 +545,14 @@ export function startHost(options: HostOptions) {
     indexIndentation: (at, p) => at.workspace.indexIndentation(p),
     sourceFiles: (at, request) => at.workspace.sourceFiles(request),
     gitAction: (at, action) => at.workspace.gitAction(action),
-    async generateTitle(at, { thread, provider, message, previous }) {
+    async generateTitle(at, { thread, provider, account, message, previous }) {
       if (typeof message !== "string" || !message.trim()) throw Error("Nothing to title");
       const settings = settingsAt(at);
       const { title } = await texts.write({
         kind: "title",
         thread,
         provider,
+        account,
         settings,
         prompt: () =>
           titlePrompt({
@@ -520,7 +567,7 @@ export function startHost(options: HostOptions) {
       if (!clean) throw new TextError("The model gave no usable title.");
       return clean;
     },
-    async generateCommitMessage(at, thread, provider) {
+    async generateCommitMessage(at, thread, provider, account) {
       const settings = settingsAt(at);
       const style = settings.commitStyle;
       let skipped: string[] = [];
@@ -528,6 +575,7 @@ export function startHost(options: HostOptions) {
         kind: "commit",
         thread,
         provider,
+        account,
         settings,
         async prompt() {
           const changes = await at.workspace.commitChanges(PATCH_LIMIT);
@@ -616,7 +664,9 @@ export function startHost(options: HostOptions) {
     clock: options.clock,
     projects: store.list,
     // A host with its own `run` has no CLI to look for.
-    providers: options.run ? async () => ({ codex: true, claude: true }) : availableProviders,
+    providers: options.run
+      ? async () => ({ codex: true, claude: true })
+      : async () => accounts.found(await availableProviders()),
     start: async (job, claim) => ({ done: lastEvent(await run(job, claim)) }),
   });
   const methods: {
@@ -653,7 +703,34 @@ export function startHost(options: HostOptions) {
       }
       return preferenceSnapshot();
     },
-    checkProviders: availableProviders,
+    checkProviders: readyProviders,
+    accounts: async () => shownAccounts(),
+    async saveAccount(account) {
+      requireBuiltin();
+      await accounts.save(account);
+      if (account.id !== undefined) catalog.delete(account.id);
+      return shownAccounts();
+    },
+    async removeAccount(id) {
+      requireBuiltin();
+      await accounts.remove(id);
+      catalog.delete(id);
+      return shownAccounts();
+    },
+    cliInfo: async (account) => cliRuns().info(account),
+    async runCli(account, command) {
+      await cliRuns().start(account, command);
+      return true;
+    },
+    cliRun: async (seen) => cliRuns().watch(seen),
+    async answerCli(line) {
+      cliRuns().answer(line);
+      return true;
+    },
+    async stopCli() {
+      cliRuns().stop();
+      return true;
+    },
     async usage() {
       return ledger.list();
     },
@@ -666,10 +743,15 @@ export function startHost(options: HostOptions) {
     usageLimits(fresh) {
       return limits(fresh === true);
     },
-    async redeemReset(provider, option) {
-      if (provider !== "codex" && provider !== "claude") throw Error("Invalid provider");
+    async redeemReset(provider, option, account) {
+      if (!isLimitProvider(provider)) throw Error("Invalid provider");
       if (option != null && typeof option !== "string") throw Error("Invalid reset");
-      const outcome = await redeem(provider, option ?? undefined, limitsStop.signal);
+      const outcome = await redeem(
+        provider,
+        option ?? undefined,
+        limitsStop.signal,
+        account ?? undefined,
+      );
       // A read that began before the reset would hand its old windows to the next fresh one.
       await limits().catch(() => {});
       return outcome;
@@ -689,14 +771,19 @@ export function startHost(options: HostOptions) {
       options.setTitle?.(title.slice(0, 300));
       return !!options.setTitle;
     },
-    async models(provider) {
+    async models(provider, account) {
       if (options.run || !isProvider(provider)) return [];
-      if (!catalog.has(provider))
-        catalog.set(
-          provider,
-          agents[provider].models().catch(() => []),
-        );
-      return catalog.get(provider)!;
+      const ref = { provider, account: account ?? undefined };
+      const id = accountId(ref);
+      let models = catalog.get(id);
+      if (!models) {
+        models = accounts
+          .launch(ref)
+          .then(agents[provider].models)
+          .catch(() => []);
+        catalog.set(id, models);
+      }
+      return models;
     },
     async projects() {
       return store.list();
@@ -807,8 +894,7 @@ export function startHost(options: HostOptions) {
     async init() {
       const started = startProject;
       startProject = undefined;
-      const providers = await availableProviders();
-      requireOpen();
+      const providers = await readyProviders();
       if (scratch && store.find(scratch)) ensureFolder(scratch);
       const state = store.read();
       const projects = store.list();
@@ -830,6 +916,7 @@ export function startHost(options: HostOptions) {
         projects,
         startProject: started,
         providers,
+        accounts: shownAccounts(),
         desktop: !!options.chooseFolder,
         newProjectsFolder,
         scratch,
@@ -906,19 +993,24 @@ export function startHost(options: HostOptions) {
       typeof prompt !== "string" ||
       !prompt.trim() ||
       !isProvider(provider) ||
+      (body.account !== undefined && typeof body.account !== "string") ||
       !isRunAccess(access) ||
       (folders && !(Array.isArray(folders) && folders.every((folder) => isAbsolute(folder))))
     )
       throw Error("Invalid job");
+    const account = { provider, account: body.account };
+    accounts.find(account);
     const at = await checkout(body.workspace);
     const { root, workspace } = at;
     if (jobs.has(id)) throw Error("This thread is already working");
+    requireCli(provider);
     const turn = db.transaction(() => {
       claim?.();
       return at.journal.start(body);
     })();
+    const releaseCli = useCli(account);
     const job = new AbortController();
-    const running: Running = { stop: job, root };
+    const running: Running = { stop: job, root, account };
     jobs.set(id, running);
     syncAwake();
     let closed = false;
@@ -1029,6 +1121,7 @@ export function startHost(options: HostOptions) {
               ? body.project
               : owner(root);
             const servers = access === "read-only" ? undefined : await mcp?.forTurn(project, provider);
+            const launch = options.run ? undefined : await accounts.launch(account);
             job.signal.throwIfAborted();
             await (options.run ?? runAgent)(
               {
@@ -1056,6 +1149,7 @@ export function startHost(options: HostOptions) {
                 },
               },
               emit,
+              launch,
             );
           } catch (e) {
             result = { type: "error", value: e instanceof Error ? e.message : String(e) };
@@ -1095,6 +1189,7 @@ export function startHost(options: HostOptions) {
             channel.close();
             replies.delete(id);
             jobs.delete(id);
+            releaseCli();
             syncAwake();
           });
       },
@@ -1208,6 +1303,7 @@ export function startHost(options: HostOptions) {
       secrets.close();
       terminals.close();
       limitsStop.abort();
+      clis?.close();
       texts.close();
       tasks.close();
       const stopped = new Set([...jobs].flatMap(([id, job]) => (job.stop.signal.aborted ? [id] : [])));

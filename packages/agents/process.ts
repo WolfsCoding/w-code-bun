@@ -1,9 +1,24 @@
 import { EFFORT } from "./catalog";
 import type { RunInput } from "./provider";
 
+export type Env = Record<string, string | undefined>;
+/** The environment of the app with changes. An undefined value takes a variable away. */
+export function withEnv(changes: Env = {}, base: Env = process.env): Env {
+  const env = { ...base };
+  if (process.platform === "win32") {
+    // Windows ignores case in names, and would pass on both `Path` and `PATH`.
+    const changed = new Set(Object.keys(changes).map((name) => name.toUpperCase()));
+    for (const name of Object.keys(env)) if (changed.has(name.toUpperCase())) delete env[name];
+  }
+  return { ...env, ...changes };
+}
+
 export function commandFor(binary: string, args: string[]): string[] {
   // Windows cannot exec .cmd/.bat shims directly; args are validated plain tokens.
-  return isShim(binary) ? ["cmd.exe", "/d", "/s", "/c", binary, ...args] : [binary, ...args];
+  if (!isShim(binary)) return [binary, ...args];
+  // Without `call`, cmd.exe would drop the quotes around a path with a space.
+  const call = /\s/.test(binary) ? ["call", binary] : [binary];
+  return ["cmd.exe", "/d", "/s", "/c", ...call, ...args];
 }
 const SAFE_TOKEN = /^[\w][\w.:@/\[\]-]*$/;
 /** Refuses values that a CLI or cmd.exe would read as something else. */
@@ -30,12 +45,12 @@ export function stopProcess(child: { pid: number; exitCode: number | null; kill:
 /** Starts a CLI that speaks JSON lines, and stops it with the signal. */
 export function startCli(
   command: string[],
-  { cwd, env, signal }: { cwd: string; env?: Record<string, string>; signal: AbortSignal },
+  { cwd, env, signal }: { cwd: string; env?: Env; signal: AbortSignal },
 ) {
   signal.throwIfAborted();
   const child = Bun.spawn(command, {
     cwd,
-    env: { ...process.env, ...env },
+    env: withEnv(env),
     stdin: "pipe",
     stdout: "pipe",
     stderr: "pipe",

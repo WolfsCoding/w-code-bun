@@ -14,6 +14,18 @@
 .usage-page [data-provider="claude"] {
   --us-color: #d97757;
 }
+.usage-page [data-provider="antigravity"] {
+  --us-color: #3186ff;
+}
+.usage-page [data-provider="kiro"] {
+  --us-color: #9046ff;
+}
+.usage-page [data-provider="fx"] {
+  --us-color: #2fa36b;
+}
+.usage-page [data-provider="acp"] {
+  --us-color: #c79a1e;
+}
 .usage-page :is(h2, h3, h4, p, dl, dd) {
   margin: 0;
 }

@@ -41,7 +41,6 @@ type Props = {
   info: Info;
   projects: ProjectActions;
   state: State;
-  detected: (providers: Info["providers"]) => void;
   restore: (id: string) => void;
   remove: (id: string) => Promise<void>;
   setFolders: (folders: boolean) => void;
@@ -244,7 +243,6 @@ export function Settings({
               {page === "Scheduled tasks" && (
                 <ScheduledTasks
                   {...{ controller, projects }}
-                  providers={info.providers}
                   threads={state.threads}
                   version={taskVersion}
                   open={(thread) => {

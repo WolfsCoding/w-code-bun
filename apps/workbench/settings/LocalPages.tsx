@@ -21,7 +21,9 @@ import { call, callIn } from "../api";
 import { ConfirmDialog } from "../dialogs";
 import { dateTime } from "../time";
 import type { ProjectActions } from "../workspace";
-import { Advanced, FieldControl, Group, ModelInput, Row, Switch, type ControlProps } from "./Controls";
+import { checkAccounts } from "../accounts";
+import { Advanced, FieldControl, Group, Row, Switch, type ControlProps } from "./Controls";
+import { Providers } from "./Providers";
 import { applies, background, folderRows, healthCheck, type Page } from "./catalog";
 
 const licenses = {
@@ -224,32 +226,17 @@ type Props = ControlProps & {
   restore: (id: string) => void;
   remove: (id: string) => Promise<void>;
   setFolders: (folders: boolean) => void;
-  detected: (providers: Info["providers"]) => void;
   go: (page: Page) => void;
 };
 export function LocalPages(props: Props) {
-  const {
-    controller,
-    scope,
-    page,
-    info,
-    project,
-    projects,
-    state,
-    target,
-    restore,
-    remove,
-    detected,
-    go,
-  } = props;
+  const { controller, scope, page, info, project, projects, state, target, restore, remove, go } = props;
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const { stored, write } = controller;
-  const prefs = resolvePreferences(stored, scope);
+  const prefs = resolvePreferences(controller.stored, scope);
   async function check() {
     setBusy(true);
     try {
-      detected(await call("checkProviders"));
+      await checkAccounts();
       setMessage("Provider status refreshed.");
     } catch (error) {
       setMessage(String(error));
@@ -266,39 +253,6 @@ export function LocalPages(props: Props) {
       <RefreshCw className={busy ? "spin" : ""} />
     </button>
   );
-  const providers = (["codex", "claude"] as const).map((provider) => {
-    const title = provider === "codex" ? "Codex" : "Claude Code";
-    const id = provider === "codex" ? "codexModel" : "claudeModel";
-    const value = prefs[id];
-    const found = info.providers[provider];
-    const changed = scope === "project" ? Object.hasOwn(stored.project, id) : !!value;
-    return (
-      <div key={provider} className="pref-provider">
-        <img className="provider" alt="" src={"/" + provider + ".svg"} />
-        <Row
-          id={id}
-          title={title}
-          description={
-            <span className={found ? "pref-found" : ""}>{found ? "CLI detected" : "CLI not found"}</span>
-          }
-          reset={
-            changed && page === "Providers"
-              ? () => write(scope, { [id]: scope === "project" ? null : "" })
-              : undefined
-          }
-        >
-          {page === "Providers" && (
-            <ModelInput
-              title={title}
-              value={value}
-              provider={provider}
-              save={(model) => write(scope, { [id]: model })}
-            />
-          )}
-        </Row>
-      </div>
-    );
-  });
   const context = { desktop: info.desktop, mac: false, scope, preferences: prefs };
   const folders = !!state.threadbar?.folders;
   return (
@@ -346,7 +300,7 @@ export function LocalPages(props: Props) {
       )}
       {page === "Providers" && (
         <Group title="Providers" action={refresh}>
-          {providers}
+          <Providers {...{ controller, scope }} />
           <Row
             id="models"
             title="Default models"
@@ -386,7 +340,7 @@ export function LocalPages(props: Props) {
           </Group>
           <section id="pref-diagnostics" tabIndex={-1}>
             <Group title="Diagnostics" action={refresh}>
-              {providers}
+              <Providers {...{ controller, scope }} brief />
               <Row id="storage" title="Workspace storage" description="Local SQLite profile">
                 {state.threads.length} threads
               </Row>

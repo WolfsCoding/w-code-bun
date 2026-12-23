@@ -2,9 +2,11 @@ import { claudeStep, type ToolStep } from "./activity";
 import type { RunAccess } from "./access";
 import { claudeModels } from "./catalog";
 import { initialize, modeHook, POLICY_FLAGS, projectSetup, type ProjectSetup } from "./claudeSetup";
+import { claudeCli } from "./clis";
 import { claudeMessage } from "./media";
 import { prepareServers } from "./mcp";
-import { checkTokens, commandFor, isShim, startCli } from "./process";
+import { commandLine, envOf, type Launch } from "./launch";
+import { checkTokens, isShim, startCli } from "./process";
 import type {
   AgentCommand,
   AgentProvider,
@@ -306,18 +308,19 @@ function reader(send: Emit) {
 // Claude reads the report of a background agent in a turn it starts by itself. It has this long.
 const GRACE = 5000;
 
-async function run(input: RunInput, emit: Emit, [binary, ...prefix]: string[]) {
+async function run(input: RunInput, emit: Emit, launch: Launch) {
   // cmd.exe would act on these characters in the arguments of a shim.
-  const unsafe = isShim(binary) && input.folders?.find((path) => /[&|<>^%!"]/.test(path));
+  const unsafe = isShim(launch.command[0]) && input.folders?.find((path) => /[&|<>^%!"]/.test(path));
   if (unsafe) throw Error(`This Claude Code installation cannot open the attached folder ${unsafe}`);
   const prompt = claudeMessage(input.prompt, input.images);
-  const project = await projectSetup(input.cwd);
+  const project = await projectSetup(input.cwd, envOf(launch).CLAUDE_CONFIG_DIR);
   const plain = buildArgs(input, project);
   const mcp = input.mcp && (await prepareServers(input, plain, input.mcp));
   try {
-    const cli = startCli(commandFor(binary, [...prefix, ...(mcp?.args ?? plain)]), {
+    // The user's own arguments go last, where one without its value can take none of these.
+    const cli = startCli(commandLine(launch, [...(mcp?.args ?? plain), ...(launch.args ?? [])]), {
       cwd: input.cwd,
-      env: mcp?.env,
+      env: { ...launch.env, ...mcp?.env },
       signal: input.signal,
     });
     const claude = reader(emit);
@@ -463,11 +466,10 @@ type ListedCommand = {
   argumentHint?: string;
   builtin?: boolean;
 };
-async function commands(scope: CommandScope, [binary, ...prefix]: string[]) {
-  const project = await projectSetup(scope.cwd);
+async function commands(scope: CommandScope, launch: Launch) {
+  const project = await projectSetup(scope.cwd, envOf(launch).CLAUDE_CONFIG_DIR);
   const cli = startCli(
-    commandFor(binary, [
-      ...prefix,
+    commandLine(launch, [
       "-p",
       "--input-format",
       "stream-json",
@@ -478,8 +480,9 @@ async function commands(scope: CommandScope, [binary, ...prefix]: string[]) {
       ...POLICY_FLAGS,
       "--setting-sources",
       project.sources,
+      ...(launch.args ?? []),
     ]),
-    scope,
+    { ...scope, env: launch.env },
   );
   const listed: AgentCommand[] = [];
   try {
@@ -513,4 +516,10 @@ async function commands(scope: CommandScope, [binary, ...prefix]: string[]) {
   }
 }
 
-export const claude: AgentProvider = { command: "claude", run, commands, models: claudeModels };
+export const claude: AgentProvider = {
+  command: "claude",
+  cli: claudeCli,
+  run,
+  commands,
+  models: claudeModels,
+};

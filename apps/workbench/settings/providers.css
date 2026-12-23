@@ -1,0 +1,97 @@
+.pref-provider .pref-changes {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.pref-account {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.pref-account [role="switch"] {
+  margin-left: 8px;
+}
+.workbench .account-note {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.workbench .account-warning {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--negative) 12%, transparent);
+  font-size: 12px;
+  line-height: 18px;
+}
+.account-warning svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  color: var(--negative);
+}
+
+/* The commands of a CLI: what runs, where it comes from and what it printed. */
+.cli-action {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+.cli-action > code {
+  max-width: 100%;
+  padding: 6px 10px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.workbench .cli-body small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+.cli-run {
+  display: grid;
+  gap: 8px;
+}
+.cli-run > h3 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.cli-run > h3 small {
+  margin-left: 6px;
+  font-weight: 400;
+}
+.cli-run > pre {
+  min-height: 72px;
+  max-height: 260px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  overflow: auto;
+  font-size: 12px;
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.cli-run > form {
+  display: flex;
+  gap: 8px;
+}
+.cli-run > form > input {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 4px 10px;
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+}

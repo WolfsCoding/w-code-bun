@@ -62,6 +62,36 @@ test("replays interrupted turns after a database restart and preserves a later s
   expect(next.turnEvents("wrong", "turn-1")).toHaveLength(0);
   expect(history(db, "custom", workspace).turns(job.id)).toHaveLength(0);
 });
+test("a thread rebuilt from the journal stays on its turn's account, with no more access", () => {
+  const log = history(db, project.root, workspace);
+  Object.assign(threads[0], {
+    provider: "codex",
+    model: "gpt",
+    access: "full-access",
+    sessionId: "old",
+  });
+  const switched: Job = {
+    ...job,
+    provider: "claude",
+    account: "work",
+    access: "approval-required",
+  };
+  log.start(switched).append({ type: "session", value: "work-session" });
+  const same = structuredClone(threads);
+  expect(log.recover(threads, owner)[0]).toMatchObject({
+    provider: "claude",
+    account: "work",
+    model: "",
+    access: "approval-required",
+    sessionId: "work-session",
+  });
+  // Only the mode was changed, and the change was not saved.
+  Object.assign(same[0], { provider: "claude", account: "work", model: "opus" });
+  expect(log.recover(same, owner)[0]).toMatchObject({ model: "opus", access: "approval-required" });
+  // Settings that were saved with the turn or after it stand.
+  threads[0].access = "full-access";
+  expect(log.recover(threads, owner)[0]).toMatchObject({ account: "work", access: "full-access" });
+});
 test("a message rebuilt from the journal still starts the session that /clear asked for", () => {
   const log = history(db, project.root, workspace);
   threads[0].fresh = true;

@@ -1,17 +1,22 @@
+import { accountId, type AccountRef } from "../../../packages/agents/accounts";
 import type { EffortLevel, Model } from "../../../packages/agents/catalog";
+import { providerNames as names } from "../../../packages/agents/providers";
 import type { Provider, Thread } from "../../../packages/protocol";
 
-export const providers = ["codex", "claude"] as const satisfies readonly Provider[];
-export const names: Record<Provider, string> = { claude: "Claude Code", codex: "Codex" };
+export { names };
+type Runs = Pick<Thread, "provider" | "account" | "model">;
 
-/** What each CLI reported, for the providers that have answered. */
-export type Live = Partial<Record<Provider, Model[]>>;
-export type Choice = Model & { provider: Provider };
-export type Tab = "favorites" | Provider;
+/** What the CLI of each account reported, by account ID, for those that have answered. */
+export type Live = Partial<Record<string, Model[]>>;
+/** `source` names the account where a provider has several. */
+export type Choice = Model & AccountRef & { source?: string };
+/** The favorites, or the ID of an account. */
+export type Tab = string;
+export const FAVORITES = "favorites";
 
 const basicEfforts: EffortLevel[] = [{ id: "low" }, { id: "medium" }, { id: "high" }];
 // Offered while a CLI reports no models of its own.
-const listed: Record<Provider, Model[]> = {
+const listed: Partial<Record<Provider, Model[]>> = {
   codex: [
     { id: "gpt-6.3-astra", name: "GPT-6.3 Astra" },
     { id: "gpt-6.2-sol", name: "GPT-6.2 Sol" },
@@ -22,17 +27,20 @@ const listed: Record<Provider, Model[]> = {
     { id: "claude-sonnet-5-5", name: "Sonnet 5.5" },
   ],
 };
+const unlisted: Model[] = [{ id: "default", name: "Default model", efforts: [] }];
 
-export const modelKey = (provider: Provider, id: string) => provider + ":" + id;
-export const modelsOf = (live: Live, provider: Provider) => live[provider] ?? listed[provider];
+export const modelKey = ({ provider, account }: AccountRef, id: string) =>
+  provider + (account === undefined ? "" : "@" + account) + ":" + id;
+export const modelsOf = (live: Live, ref: AccountRef) =>
+  live[accountId(ref)] ?? listed[ref.provider] ?? unlisted;
 
 /** The model a thread runs: its own, or the one its CLI reports first. */
-export function threadModel(thread: Pick<Thread, "provider" | "model">, live: Live) {
-  const id = thread.model || live[thread.provider]?.[0]?.id || "";
-  return { id, model: modelsOf(live, thread.provider).find((model) => model.id === id) };
+export function threadModel(thread: Runs, live: Live) {
+  const id = thread.model || live[accountId(thread)]?.[0]?.id || "";
+  return { id, model: modelsOf(live, thread).find((model) => model.id === id) };
 }
 
-export function modelName(thread: Pick<Thread, "provider" | "model">, live: Live) {
+export function modelName(thread: Runs, live: Live) {
   const { id, model } = threadModel(thread, live);
   return model?.name ?? (id || names[thread.provider]);
 }
@@ -78,13 +86,14 @@ export function searchModels(items: readonly Choice[], query: string, favorites:
   const tokens = fold(query).split(" ").filter(Boolean);
   return items
     .flatMap((item, order) => {
-      const favorite = favorites.has(modelKey(item.provider, item.id));
+      const favorite = favorites.has(modelKey(item, item.id));
       const name = fold(item.name);
       if (tokens.join(" ") === name) return [{ item, score: -1000, favorite, order }];
       const fields = [
         [name, 0],
         [item.provider, 30],
         [fold(names[item.provider]), 40],
+        [fold(item.source ?? ""), 40],
         [fold(item.id), 60],
       ] as const;
       let score = favorite ? -24 : 0;
@@ -100,7 +109,7 @@ export function searchModels(items: readonly Choice[], query: string, favorites:
 }
 
 /**
- * The rows of one tab. A provider lists its favorites first and folds its older models behind
+ * The rows of one tab. An account lists its favorites first and folds its older models behind
  * a toggle. Search and Favorites stay flat.
  */
 export function pickerRows(input: {
@@ -108,16 +117,16 @@ export function pickerRows(input: {
   tab: Tab;
   query: string;
   favorites: ReadonlySet<string>;
-  expanded: ReadonlySet<Provider>;
-}): { models: Choice[]; older?: { provider: Provider; expanded: boolean } } {
+  expanded: ReadonlySet<string>;
+}): { models: Choice[]; older?: { account: string; expanded: boolean } } {
   const { all, tab, favorites } = input;
-  const favorite = (item: Choice) => favorites.has(modelKey(item.provider, item.id));
+  const favorite = (item: Choice) => favorites.has(modelKey(item, item.id));
   if (input.query.trim()) return { models: searchModels(all, input.query, favorites) };
-  if (tab === "favorites") return { models: all.filter(favorite) };
-  const own = all.filter((item) => item.provider === tab);
+  if (tab === FAVORITES) return { models: all.filter(favorite) };
+  const own = all.filter((item) => accountId(item) === tab);
   const older = own.filter((item) => item.legacy && !favorite(item));
   const current = [...own.filter(favorite), ...own.filter((item) => !item.legacy && !favorite(item))];
   if (!older.length) return { models: current };
   const expanded = input.expanded.has(tab);
-  return { models: expanded ? [...current, ...older] : current, older: { provider: tab, expanded } };
+  return { models: expanded ? [...current, ...older] : current, older: { account: tab, expanded } };
 }

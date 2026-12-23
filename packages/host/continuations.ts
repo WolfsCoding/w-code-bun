@@ -1,8 +1,9 @@
+import { accountId } from "../agents/accounts";
 import type { Thread, TurnSummary, WireEvent } from "../protocol";
 import { CONTINUE_PROMPT } from "../protocol/transcript";
 
 /** A turn that ended because the app closed or crashed. */
-export type CutTurn = Pick<TurnSummary, "id" | "provider" | "access" | "userText"> & {
+export type CutTurn = Pick<TurnSummary, "id" | "provider" | "account" | "access" | "userText"> & {
   thread: string;
   session: string | null;
   events: WireEvent[];
@@ -21,7 +22,8 @@ export function canContinue(cut: CutTurn, thread: Thread, now: number) {
   if (thread.fresh) return false;
   if (turns[0]?.id !== cut.id || cut.access === "read-only") return false;
   // Without its session, or before the agent had the message, there is nothing to go on with.
-  if (!cut.session || thread.sessionId !== cut.session || thread.provider !== cut.provider) return false;
+  if (!cut.session || thread.sessionId !== cut.session || accountId(thread) !== accountId(cut))
+    return false;
   if (!events.some((event) => event.type === "status" && event.value === "running")) return false;
   if (/^\s*\/compact(\s|$)/.test(cut.userText)) return false;
   // It waited for the user, whose answer the agent can no longer take.

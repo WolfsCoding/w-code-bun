@@ -89,9 +89,12 @@ export function serverProblem(
     if (url.username || url.password)
       return { field: "url", message: "Put the credentials in a header instead." };
   }
-  const stdio = transport.type === "stdio";
+  return valuesProblem(valuesOf(transport), transport.type === "stdio");
+}
+/** The first thing wrong with environment variables, or with headers. */
+export function valuesProblem(values: McpInputValue[], stdio: boolean) {
   const seen = new Set<string>();
-  for (const [index, value] of valuesOf(transport).entries()) {
+  for (const [index, value] of values.entries()) {
     const problem = (message: string) => ({ field: "value" as const, index, message });
     if (value.name.length > 200 || !(stdio ? variableName : headerName).test(value.name))
       return problem(
@@ -109,7 +112,7 @@ export function serverProblem(
 const isText = (value: unknown) => typeof value === "string";
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
-const isValue = (value: unknown) =>
+export const isValue = (value: unknown) =>
   isRecord(value) &&
   isText(value.name) &&
   ["value", "secret", "set"].filter((key) => isText(value[key])).length === 1;
@@ -181,19 +184,23 @@ export function draftOf(server?: McpServer): McpDraft {
     args: stdio?.args.join("\n") ?? "",
     savedArgs: stdio?.args ?? [],
     url: transport?.type === "http" ? transport.url : "",
-    values: (transport ? valuesOf<McpValue>(transport) : []).map((value) => ({
-      ...newValue(),
-      name: value.name,
-      ...("secret" in value ? { saved: value.secret } : { value: value.value, sensitive: false }),
-    })),
+    values: draftValues(transport ? valuesOf<McpValue>(transport) : []),
   };
 }
-export function inputOf(draft: McpDraft): McpServerInput {
-  const values = draft.values.map(({ name, value, sensitive, saved }): McpInputValue => {
+export const draftValues = (values: readonly McpValue[]) =>
+  values.map((value): McpValueDraft => ({
+    ...newValue(),
+    name: value.name,
+    ...("secret" in value ? { saved: value.secret } : { value: value.value, sensitive: false }),
+  }));
+export const inputValues = (drafts: readonly McpValueDraft[]) =>
+  drafts.map(({ name, value, sensitive, saved }): McpInputValue => {
     const named = { name: name.trim() };
     if (saved !== undefined && !value) return { ...named, secret: saved };
     return sensitive ? { ...named, set: value } : { ...named, value };
   });
+export function inputOf(draft: McpDraft): McpServerInput {
+  const values = inputValues(draft.values);
   const { id, project } = draft;
   return {
     ...(id === undefined ? {} : { id }),

@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { isAccess } from "../agents/access";
+import { cliProviders, isProvider } from "../agents/providers";
 import {
   applyPatch,
   defaults,
@@ -31,7 +32,7 @@ const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
   diffLayout: ["auto", "stacked", "split"],
   diffFiles: ["expanded", "collapsed"],
   diffColors: ["red-green", "orange-blue"],
-  defaultProvider: ["last", "codex", "claude"],
+  defaultProvider: ["last", ...cliProviders],
   effort: ["", "low", "medium", "high"],
   streaming: ["live", "paragraph", "turn"],
   textProvider: ["thread", "codex", "claude"],
@@ -71,7 +72,8 @@ function valid(key: keyof Preferences, value: unknown) {
         value.every(
           (key) =>
             typeof key === "string" &&
-            /^(codex|claude):/.test(key) &&
+            // A model of an added account names the account after its provider.
+            isProvider(/^(\w+)(?:@[\w-]{1,40})?:/.exec(key)?.[1]) &&
             modelPattern.test(key.slice(key.indexOf(":") + 1)),
         )
       );

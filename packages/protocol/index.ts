@@ -16,6 +16,9 @@ import type {
   TokenUsage,
   ToolStep,
 } from "../agents";
+import type { AccountEntry, AccountInput } from "../agents/accounts";
+import type { CliInfo, CliRun } from "../agents/clis";
+import type { Found } from "../agents/providers";
 import type { ProviderLimits, ResetOutcome, UsageWindow } from "../agents/limits";
 import type { ModelPrice } from "../host/prices";
 import type { McpServerEntry, McpServerInput } from "../mcp";
@@ -92,6 +95,8 @@ export type Thread = {
   worktree?: string;
   title: string;
   provider: Provider;
+  /** The account of the provider, where it is not the first one. */
+  account?: string;
   model: string;
   /** One of the reasoning levels the model's CLI reports. */
   effort?: string;
@@ -278,7 +283,10 @@ export type WorktreeRequest =
       commit: string;
       context?: WorktreeCatalog["context"];
     };
-export type ActiveTurn = Pick<TurnSummary, "id" | "access" | "provider" | "userText" | "started"> & {
+export type ActiveTurn = Pick<
+  TurnSummary,
+  "id" | "access" | "provider" | "account" | "userText" | "started"
+> & {
   thread: string;
   workspace: string;
 };
@@ -305,7 +313,10 @@ export type Info = {
   projects: Project[];
   /** The project named when the app was started. Reported once. */
   startProject?: string;
-  providers: Record<Provider, boolean>;
+  /** Whether the first account of each provider is on and its CLI was found. */
+  providers: Found;
+  /** Every account, the first one of each provider included. */
+  accounts?: AccountEntry[];
   windows: boolean;
   /** The host has native dialogs. */
   desktop: boolean;
@@ -322,7 +333,15 @@ export type Info = {
 };
 export type Job = Pick<
   Thread,
-  "id" | "provider" | "model" | "effort" | "sessionId" | "resumeSessionAt" | "folders" | "fresh"
+  | "id"
+  | "provider"
+  | "account"
+  | "model"
+  | "effort"
+  | "sessionId"
+  | "resumeSessionAt"
+  | "folders"
+  | "fresh"
 > & {
   /** The root of the thread's workspace. */
   workspace: string;
@@ -354,6 +373,7 @@ export type TurnSummary = {
   id: string;
   started: number;
   provider: Provider;
+  account?: string;
   access: RunAccess;
   userText: string;
   status: "running" | "completed" | "interrupted" | "failed" | "rolled_back";
@@ -415,7 +435,7 @@ export type WorkspaceMethods = IssueMethods & {
   read: (path: string) => { text: string; version: string };
   save: (path: string, text: string, version: string | null) => { version: string };
   /** The commands and skills the agent itself would run in this folder. */
-  agentCommands: (provider: Provider, access: Access) => AgentCommand[];
+  agentCommands: (provider: Provider, access: Access, account?: string) => AgentCommand[];
   search: (query: string) => Match[];
   searchContents: (options: SearchOptions) => SearchResults;
   git: () => Repo;
@@ -434,6 +454,7 @@ export type WorkspaceMethods = IssueMethods & {
   generateTitle: (request: {
     thread: string;
     provider: Provider;
+    account?: string;
     message: string;
     previous?: string;
   }) => string;
@@ -441,7 +462,11 @@ export type WorkspaceMethods = IssueMethods & {
    * Writes a commit message for the staged changes, or for every change when nothing is staged.
    * It commits nothing. `skipped` names the files that may hold secrets and were not sent.
    */
-  generateCommitMessage: (thread: string, provider: Provider) => { message: string; skipped: string[] };
+  generateCommitMessage: (
+    thread: string,
+    provider: Provider,
+    account?: string,
+  ) => { message: string; skipped: string[] };
   cancelCommitMessage: (thread: string) => boolean;
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;
@@ -506,7 +531,22 @@ export type Methods = {
   /** Saves a secret for a message to a private file and returns its path. It lasts 24 hours. */
   saveSecret: (value: string) => string;
   init: () => Info;
-  models: (provider: Provider) => import("../agents/catalog").Model[];
+  models: (provider: Provider, account?: string) => import("../agents/catalog").Model[];
+  /** Every account, with whether its CLI was found. A secret variable is named, never shown. */
+  accounts: () => AccountEntry[];
+  /** Adds an account, or replaces the one with the same id. */
+  saveAccount: (account: AccountInput) => AccountEntry[];
+  /** Removes an added account with its saved sign-in. */
+  removeAccount: (id: string) => AccountEntry[];
+  /** Asks the account's CLI for its version and sign-in, and lists what can be run for it. */
+  cliInfo: (account: string) => CliInfo;
+  /** Starts a command that `cliInfo` listed. It must be the exact text the user saw. */
+  runCli: (account: string, command: string) => boolean;
+  /** The last command started, once it changed after version `seen`. */
+  cliRun: (seen: number) => CliRun | null;
+  /** Hands the running command a line of input. */
+  answerCli: (line: string) => boolean;
+  stopCli: () => boolean;
   /** `projects` lists the projects whose threads this state holds. Others keep theirs. */
   persist: (state: State, projects: string[]) => boolean;
   /**
@@ -534,7 +574,7 @@ export type Methods = {
    */
   usageLimits: (fresh?: boolean) => ProviderLimits[];
   /** Spends one of the account's banked resets, of the given option if it has any. It cannot be undone. */
-  redeemReset: (provider: Provider, option?: string) => ResetOutcome;
+  redeemReset: (provider: Provider, option?: string, account?: string) => ResetOutcome;
   /** The list prices of these models. A model without a known price is left out. */
   modelPrices: (models: string[]) => Record<string, ModelPrice>;
   sourceControl: () => SourceControlStatus;

@@ -46,6 +46,8 @@ import type {
   State,
   Repo,
 } from "../../packages/protocol";
+import { heldAccess } from "../../packages/agents/providers";
+import { checkAccounts, showAccounts } from "./accounts";
 import { AddProject } from "./projects/AddProject";
 import { isFixedShortcut, orderProjects } from "./projects/model";
 import { actionGlyphs } from "./projects/ActionButtons";
@@ -118,9 +120,7 @@ const needsThread = (panel: Panel) =>
 const showsFiles = (panel: Panel) =>
   panel === "Explorer" || panel === "Search" || panel === "Source Control";
 
-export function Workbench({ info: initialInfo }: { info: Info }) {
-  const [providers, detected] = useState(initialInfo.providers);
-  const info = providers === initialInfo.providers ? initialInfo : { ...initialInfo, providers };
+export function Workbench({ info }: { info: Info }) {
   const [state, set] = useState(() => initial(info));
   const latestState = useRef(state);
   latestState.current = state;
@@ -549,7 +549,7 @@ export function Workbench({ info: initialInfo }: { info: Info }) {
   const { providerCheckSeconds, gitFetchSeconds } = preferences;
   useEffect(() => {
     if (!providerCheckSeconds) return;
-    const check = () => void call("checkProviders").then(detected, () => {});
+    const check = () => void checkAccounts().catch(() => {});
     const timer = setInterval(check, providerCheckSeconds * 1000);
     return () => clearInterval(timer);
   }, [providerCheckSeconds]);
@@ -931,7 +931,8 @@ export function Workbench({ info: initialInfo }: { info: Info }) {
     function pullDraft(link: PullLink, draft: string) {
       start({
         ...createThread(thread.provider, thread),
-        access: settings.preferencesOf(thread.project).defaultAccess,
+        account: thread.account,
+        access: heldAccess(thread.provider, settings.preferencesOf(thread.project).defaultAccess),
         model: thread.model,
         effort: thread.effort,
         tabs: thread.tabs,
@@ -1788,7 +1789,7 @@ export function Workbench({ info: initialInfo }: { info: Info }) {
         {settings.open && (
           <SettingsDialog
             controller={settings}
-            {...{ info, state, detected }}
+            {...{ info, state }}
             projects={projectActions}
             restore={(id) => patch(placement("Active", Date.now()), id)}
             remove={removeThread}
@@ -1815,6 +1816,9 @@ if (!container.firstChild) {
   installKeymap();
   const root = createRoot(container);
   call("init")
-    .then((info) => root.render(<Workbench info={info} />))
+    .then((info) => {
+      showAccounts(info);
+      root.render(<Workbench info={info} />);
+    })
     .catch((e) => root.render(<p>Unable to load workspace. {e.message}</p>));
 }

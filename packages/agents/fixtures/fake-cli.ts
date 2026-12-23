@@ -1,12 +1,15 @@
 // Fake codex/claude: echoes argv + stdin as provider-shaped JSONL. Mode is the second argv.
-// A Codex turn runs through its app server, which is in fake-codex.ts.
+// A Codex turn runs through its app server, which is in fake-codex.ts, and other agents speak ACP.
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import { fakeAcp } from "./fake-acp";
 import { fakeCodex } from "./fake-codex";
+import { fakeSetup } from "./fake-setup";
 
 const [provider, mode, ...args] = process.argv.slice(2);
 const interactive = args.includes("--input-format");
 const lines = console[Symbol.asyncIterator]();
 if (mode === "silent") await new Promise(() => setInterval(() => {}, 1000));
+if (mode === "account" && (await fakeSetup(provider, args, lines))) process.exit(0);
 // A Codex account with two banked resets. "resets-lost" takes one without answering.
 if (mode?.startsWith("resets")) {
   for await (const line of lines) {
@@ -34,6 +37,10 @@ if (mode?.startsWith("resets")) {
 }
 if (args.includes("app-server")) {
   await fakeCodex(mode, args, lines);
+  process.exit(0);
+}
+if (args.includes("acp")) {
+  await fakeAcp(provider, mode, lines);
   process.exit(0);
 }
 if (mode === "limits") {
@@ -81,7 +88,29 @@ async function firstMessage() {
   for (;;) {
     const frame = JSON.parse((await lines.next()).value);
     if (frame.type === "user") return frame.message.content.at(-1).text;
+    if (mode === "account") aboutAccount(frame);
   }
+}
+/** What a sign-in decides: its models and how much of its allowance is used. */
+function aboutAccount({ request_id, request }: { request_id: string; request: { subtype: string } }) {
+  const added = !!process.env.GATEWAY_KEY;
+  const model = added ? "Work Model" : "Home Model";
+  const answers: Record<string, unknown> = {
+    models: { models: [{ value: model.toLowerCase().replace(" ", "-"), displayName: model }] },
+    usage: {
+      rate_limits_available: true,
+      rate_limits: { five_hour: { utilization: added ? 80 : 10, resets_at: null } },
+    },
+  };
+  const response = answers[request_id];
+  if (!response) return;
+  console.log(
+    JSON.stringify({
+      type: "control_response",
+      response: { subtype: "success", request_id, response },
+    }),
+  );
+  process.exit(0);
 }
 const prompt = interactive ? await firstMessage() : await new Response(Bun.stdin.stream()).text();
 const out = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`);
@@ -170,6 +199,21 @@ if (mode === "mcp" || mode === "mcp-ask") {
     const report = `ran its own command: ${ran?.command === command}, answer: ${answered?.answers[question]}`;
     out({ type: "assistant", message: { content: [{ type: "text", text: report }] } });
   }
+  out({ type: "result", subtype: "success" });
+  process.exit(0);
+}
+
+// Tells how the account started it, the secret included.
+if (mode === "account" || mode === "account-fail") {
+  const { CLAUDE_CONFIG_DIR, GATEWAY, GATEWAY_KEY } = process.env;
+  if (mode === "account-fail") {
+    process.stderr.write(`The gateway refused ${GATEWAY_KEY}\n`);
+    process.exit(4);
+  }
+  const text = `home ${CLAUDE_CONFIG_DIR}, gateway ${GATEWAY}, key ${GATEWAY_KEY}, ${args.join(" ")}`;
+  out({ type: "system", subtype: "init", session_id: "s-account" });
+  if (prompt === "Take your time") await new Promise(() => setInterval(() => {}, 1000));
+  out({ type: "assistant", message: { content: [{ type: "text", text }] } });
   out({ type: "result", subtype: "success" });
   process.exit(0);
 }

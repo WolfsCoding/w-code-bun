@@ -1,9 +1,12 @@
 // Follows the task dialog of T3 Code's ScheduledTasksSettings.
 import { useState, type FormEvent } from "react";
 import { TriangleAlert } from "lucide-react";
-import type { Info, Provider } from "../../../packages/protocol";
+import { accountId, accountName, refOf } from "../../../packages/agents/accounts";
+import { heldAccess } from "../../../packages/agents/providers";
+import { isTextProvider } from "../../../packages/preferences";
 import { maxTaskName, maxTaskPrompt, type TaskSettings } from "../../../packages/tasks";
 import { nextRun, type TimeOfDay } from "../../../packages/tasks/schedule";
+import { accountLabel, findAccount, useAccounts } from "../accounts";
 import { permissionOptions } from "../chat/permissions";
 import { Modal } from "../dialogs";
 import { models } from "../settings/Controls";
@@ -21,6 +24,7 @@ import {
   whenLabel,
   type Day,
   type Draft,
+  type Start,
 } from "./model";
 
 const numbered = (count: number, first: number, label: (value: number) => string = String) =>
@@ -31,7 +35,6 @@ const kinds = [
   ["interval", "At an interval"],
   ["once", "Once"],
 ] as const;
-const providerNames = { codex: "Codex", claude: "Claude Code" };
 
 type TimeProps = { value: TimeOfDay; format: TimeFormat; change: (time: TimeOfDay) => void };
 function TimeField({ value, format, change }: TimeProps) {
@@ -85,13 +88,11 @@ function DateField({ value, year, change }: { value: Day; year: number; change: 
   );
 }
 
-type Start = Pick<TaskSettings, "project" | "provider" | "model" | "access">;
 type Props = {
   /** The task to edit, or undefined for a new one. */
   task?: TaskSettings;
   /** Every project a task can run in, by id. */
   projects: (readonly [id: string, name: string])[];
-  providers: Info["providers"];
   /** What a new task in this project starts with. */
   defaults: (project: string) => Start;
   /** The time zone the host counts daily and weekly runs in. */
@@ -100,7 +101,8 @@ type Props = {
   save: (task: TaskSettings) => Promise<unknown>;
   close: () => void;
 };
-export function TaskDialog({ task, projects, providers, defaults, zone, format, save, close }: Props) {
+export function TaskDialog({ task, projects, defaults, zone, format, save, close }: Props) {
+  const accounts = useAccounts();
   const [now] = useState(Date.now);
   const [draft, setDraft] = useState<Draft>(() =>
     task ? draftOf(task, now, zone) : newDraft(defaults(projects[0]?.[0] ?? ""), now, zone),
@@ -184,16 +186,31 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
           <div className="st-pair">
             <div className="st-field">
               <span className="pj-picker-label">Provider</span>
-              <Select<Provider>
+              <Select
                 label="Provider"
-                value={draft.provider}
-                options={(["codex", "claude"] as const).map((id) => [
-                  id,
-                  providerNames[id] + (providers[id] ? "" : " (not installed)"),
-                ])}
-                onChange={(provider) => {
+                value={accountId(draft)}
+                options={[
+                  ...accounts
+                    .filter(({ id, enabled }) => enabled || id === accountId(draft))
+                    .map(
+                      (account) =>
+                        [
+                          account.id,
+                          accountName(account) +
+                            (account.ready ? "" : account.enabled ? " (not installed)" : " (off)"),
+                        ] as const,
+                    ),
+                  ...(findAccount(accounts, draft)
+                    ? []
+                    : [[accountId(draft), accountLabel(accounts, draft)] as const]),
+                ]}
+                onChange={(id) => {
+                  const account = accounts.find((item) => item.id === id);
+                  if (!account) return;
                   follow(false);
-                  edit({ provider, model: "" });
+                  const { provider } = account;
+                  const access = heldAccess(provider, draft.access);
+                  edit({ account: undefined, ...refOf(account), access, model: "" });
                 }}
               />
             </div>
@@ -205,7 +222,7 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
                 placeholder="CLI default"
                 maxLength={200}
                 value={draft.model}
-                suggestions={models[draft.provider]}
+                suggestions={isTextProvider(draft.provider) ? models[draft.provider] : []}
                 onValue={(model) => {
                   follow(false);
                   edit({ model });
@@ -236,7 +253,7 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
             ) : (
               <p className="st-note">
                 {mode?.description}
-                {draft.provider === "claude" &&
+                {draft.provider !== "codex" &&
                   " A run that has to ask waits in its thread until you answer."}
               </p>
             )}

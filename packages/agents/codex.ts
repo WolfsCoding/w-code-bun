@@ -2,11 +2,13 @@ import type { RunAccess } from "./access";
 import { codexStep, type CodexItem } from "./activity";
 import { connect, type Json } from "./appServer";
 import { codexModels } from "./catalog";
+import { codexCli } from "./clis";
 import { allowRules, type ConfigLayer } from "./codexRules";
 import { codexWindows } from "./limits";
 import { checkImages } from "./media";
 import { prepareServers } from "./mcp";
-import { checkTokens, commandFor, startCli } from "./process";
+import { commandLine, envOf, type Launch } from "./launch";
+import { checkTokens, startCli } from "./process";
 import type { AgentCommand, AgentProvider, CommandScope, Emit, RunInput, Subagent } from "./provider";
 import type { AgentQuestion } from "./requests";
 import { codexTotal, type TokenUsage } from "./usage";
@@ -135,15 +137,18 @@ const goalText = ({ objective, status }: Goal) =>
 // Codex starts the next turn of a goal milliseconds after the last one. This leaves it time.
 const GRACE = 5000;
 
-async function run(input: RunInput, emit: Emit, [binary, ...prefix]: string[]) {
+/** The user's own settings go first, so that the ones a mode depends on have the last word. */
+const withOwn = ({ args: own = [] }: Launch, [server, ...args]: string[]) => [server, ...own, ...args];
+
+async function run(input: RunInput, emit: Emit, launch: Launch) {
   const { ask, access, signal } = input;
   checkImages(input.images ?? []);
-  const mcp = input.mcp && (await prepareServers(input, buildArgs(input), input.mcp));
+  const mcp = input.mcp && (await prepareServers(input, buildArgs(input), input.mcp, envOf(launch)));
   // Stop is handled here, so that Codex can save the turn and pause its goal first.
   const kill = new AbortController();
-  const cli = startCli(commandFor(binary, [...prefix, ...(mcp?.args ?? buildArgs(input))]), {
+  const cli = startCli(commandLine(launch, withOwn(launch, mcp?.args ?? buildArgs(input))), {
     cwd: input.cwd,
-    env: mcp?.env,
+    env: { ...launch.env, ...mcp?.env },
     signal: kill.signal,
   });
 
@@ -605,9 +610,9 @@ const BUILT_IN: AgentCommand[] = [
     hint: "[goal | pause | resume | clear]",
   },
 ];
-async function commands(scope: CommandScope, [binary, ...prefix]: string[]) {
-  const args = buildArgs({ provider: "codex", prompt: "", ...scope });
-  const cli = startCli(commandFor(binary, [...prefix, ...args]), scope);
+async function commands(scope: CommandScope, launch: Launch) {
+  const args = withOwn(launch, buildArgs({ provider: "codex", prompt: "", ...scope }));
+  const cli = startCli(commandLine(launch, args), { ...scope, env: launch.env });
   const server = connect(cli, { notify() {}, request: async () => undefined });
   const gone = server.closed.then(() => {
     throw Error("Codex closed the connection.");
@@ -634,6 +639,7 @@ async function commands(scope: CommandScope, [binary, ...prefix]: string[]) {
 
 export const codex: AgentProvider = {
   command: "codex",
+  cli: codexCli,
   run,
   commands,
   models: codexModels,

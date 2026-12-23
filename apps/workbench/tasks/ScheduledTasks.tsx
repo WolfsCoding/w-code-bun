@@ -1,7 +1,7 @@
 // The page follows T3 Code's ScheduledTasksSettings.
 import { useEffect, useState } from "react";
 import { CalendarClock, ChevronRight, Pencil, Play, Plus, Trash2 } from "lucide-react";
-import type { Info, Thread } from "../../../packages/protocol";
+import type { Thread } from "../../../packages/protocol";
 import type { ScheduledTask, TaskList, TaskSettings } from "../../../packages/tasks";
 import { call } from "../api";
 import { ConfirmDialog } from "../dialogs";
@@ -15,14 +15,13 @@ import "./tasks.css";
 type Props = {
   controller: SettingsController;
   projects: ProjectActions;
-  providers: Info["providers"];
   threads: Thread[];
   /** Changes whenever the host's tasks or their runs changed. */
   version: number;
   /** Shows a thread that a run created. */
   open: (thread: string) => void;
 };
-export function ScheduledTasks({ controller, projects, providers, threads, version, open }: Props) {
+export function ScheduledTasks({ controller, projects, threads, version, open }: Props) {
   const [list, setList] = useState<TaskList>();
   const [failure, setFailure] = useState("");
   const [editing, edit] = useState<{ task?: ScheduledTask }>();
@@ -171,9 +170,8 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
             ...projects.list.map((item) => [item.id, item.name] as const),
             ...projects.archived.map((item) => [item.id, item.name + " (archived)"] as const),
           ]}
-          providers={providers}
           defaults={(project) =>
-            taskDefaults(project, controller.preferencesOf(project), threads[0]?.provider ?? "codex")
+            taskDefaults(project, controller.preferencesOf(project), threads[0] ?? { provider: "codex" })
           }
           zone={zone}
           format={format}
