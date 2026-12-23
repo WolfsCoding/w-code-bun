@@ -47,6 +47,8 @@ export function useChatRuns(
   started: (thread: Thread, message: string) => void,
   running: ActiveTurn[] = [],
   projects: Project[] = [],
+  /** Called with a thread whose turn completed and left nothing queued. */
+  completed?: (thread: Thread) => void,
 ) {
   /** The message as the provider reads it: the text, what it mentions and the attachments. */
   const draftPrompt = (draft: FollowUp) =>
@@ -276,6 +278,7 @@ export function useChatRuns(
       if (status[t.id] || !advance.current.delete(t.id)) continue;
       const next = nextQueued(t);
       if (next) void launch(t, next, true);
+      else completed?.(t);
     }
   }, [state.threads, status]);
 

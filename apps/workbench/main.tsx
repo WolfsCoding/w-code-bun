@@ -67,6 +67,7 @@ import { isPending } from "./chat/display";
 import { useChatRuns } from "./chat/useChatRuns";
 import { firstMessage } from "./chat/titles";
 import { useTitles } from "./chat/useTitles";
+import { useNextPrompt } from "./chat/useNextPrompt";
 import { useAutoSettle } from "./threadbar/useAutoSettle";
 import { useTaskEvents } from "./tasks/useTaskEvents";
 import { Sidebar } from "./threadbar/Sidebar";
@@ -637,6 +638,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     return () => clearTimeout(timer);
   }, [state, buffers, projects]);
   const titles = useTitles(patch, rootOf, notify);
+  const nextPrompt = useNextPrompt(rootOf);
   const { status, requests, send, sendQueued, respond, follow } = useChatRuns(
     state,
     set,
@@ -661,6 +663,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     },
     info.activeTurns,
     projects,
+    (thread) => {
+      // Nobody asked for it, so a failure stays quiet.
+      if (settings.preferencesOf(thread.project).suggestPrompts)
+        nextPrompt.predict(thread).catch(() => {});
+    },
   );
   useAutoSettle(state, set, status, preferences, rootOf);
   // The host starts a scheduled run and keeps its thread until a saved state holds it.
@@ -1557,6 +1564,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   ref={chat}
                   key={chatThread.id}
                   {...{ info, thread: chatThread, threads: state.threads, status }}
+                  suggestion={nextPrompt.of(chatThread)}
+                  dismissSuggestion={() => nextPrompt.dismiss(chatThread.id)}
                   stash={state.stash ?? []}
                   setStash={(stash) => change({ stash })}
                   patch={s ? patch : writeOpener}

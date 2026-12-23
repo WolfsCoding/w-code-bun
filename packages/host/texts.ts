@@ -3,7 +3,7 @@ import { TextError, type generateText } from "../agents/textGeneration";
 import { textModels, type Preferences } from "../preferences";
 import type { Provider } from "../protocol";
 
-export type TextKind = "title" | "commit";
+export type TextKind = "title" | "commit" | "suggestion";
 type Settings = Pick<Preferences, "textProvider" | "codexTextModel" | "claudeTextModel">;
 type Job<Key extends string> = {
   kind: TextKind;
@@ -36,7 +36,7 @@ export function textWriter(
       const provider = settings.textProvider === "thread" ? job.provider : settings.textProvider;
       const model =
         settings[provider === "codex" ? "codexTextModel" : "claudeTextModel"] || textModels[provider];
-      // A thread has one title and one message in the making. The latest request wins.
+      // A thread has one text of each kind in the making. The latest request wins.
       cancel(kind, thread);
       const stop = new AbortController();
       const key = kind + ":" + thread;
@@ -49,7 +49,7 @@ export function textWriter(
           model,
           prompt: text,
           keys,
-          timeout: kind === "title" ? 45_000 : 180_000,
+          timeout: kind === "commit" ? 180_000 : 45_000,
           signal: stop.signal,
           spent: (usage) => spent({ kind, thread, provider, model: usage.model ?? model }, usage),
         });

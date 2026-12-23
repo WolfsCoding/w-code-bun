@@ -24,6 +24,8 @@ type Props = {
   ref?: Ref<PromptHandle>;
   value: string;
   placeholder: string;
+  /** A whole message that Tab would put in. It stands in for the placeholder. */
+  suggestion?: string;
   /** Shows Markdown as it reads and helps with lists and code blocks. */
   rich: boolean;
   onChange: (text: string, cursor: number) => void;
@@ -51,12 +53,23 @@ function newline(view: EditorView) {
   return true;
 }
 
+function ghost(placeholder: string, suggestion?: string) {
+  if (!suggestion) return hint(placeholder);
+  const node = () => {
+    const text = document.createElement("span");
+    text.append(suggestion, Object.assign(document.createElement("kbd"), { textContent: "Tab" }));
+    return text;
+  };
+  const label = `Suggested: ${suggestion} Press Tab to use it.`;
+  return [hint(node), EditorView.contentAttributes.of({ "aria-placeholder": label })];
+}
+
 /**
  * The message box. It edits plain Markdown text, which is exactly what the draft holds and the
  * agent gets. What it shows differently is decoration.
  */
 export function PromptEditor(props: Props) {
-  const { value, placeholder, rich } = props;
+  const { value, placeholder, suggestion, rich } = props;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   const latest = useRef(props);
@@ -81,7 +94,7 @@ export function PromptEditor(props: Props) {
           history(),
           EditorView.lineWrapping,
           mentionChips,
-          placeholders.current.of(hint(placeholder)),
+          placeholders.current.of(ghost(placeholder, suggestion)),
           markdown.current.of(rich ? liveMarkdown : []),
           EditorView.contentAttributes.of({
             "aria-label": "Message agent",
@@ -151,8 +164,10 @@ export function PromptEditor(props: Props) {
     });
   }, [value]);
   useLayoutEffect(() => {
-    view.current!.dispatch({ effects: placeholders.current.reconfigure(hint(placeholder)) });
-  }, [placeholder]);
+    view.current!.dispatch({
+      effects: placeholders.current.reconfigure(ghost(placeholder, suggestion)),
+    });
+  }, [placeholder, suggestion]);
   useLayoutEffect(() => {
     view.current!.dispatch({ effects: markdown.current.reconfigure(rich ? liveMarkdown : []) });
   }, [rich]);

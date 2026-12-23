@@ -83,6 +83,7 @@ export type Preferences = {
   codexTextModel: string;
   claudeTextModel: string;
   generateTitles: boolean;
+  suggestPrompts: boolean;
   titleInstructions: string;
   commitStyle: "repository" | "conventional" | "custom";
   commitInstructions: string;
@@ -174,6 +175,7 @@ export const defaults: Preferences = {
   codexTextModel: "",
   claudeTextModel: "",
   generateTitles: true,
+  suggestPrompts: true,
   titleInstructions: "",
   commitStyle: "repository",
   commitInstructions: "",
@@ -222,6 +224,7 @@ export const projectKeys = new Set<keyof Preferences>([
   "codexTextModel",
   "claudeTextModel",
   "generateTitles",
+  "suggestPrompts",
   "titleInstructions",
   "commitStyle",
   "commitInstructions",
@@ -230,7 +233,7 @@ export const projectKeys = new Set<keyof Preferences>([
   "branchPrefix",
   "bindings",
 ]);
-/** Small, fast models for titles and commit messages, as T3 Code picks them. */
+/** Small, fast models for titles, commit messages and suggested prompts, as T3 Code picks them. */
 export const textModels: Record<Thread["provider"], string> = {
   codex: "gpt-6-luna",
   claude: "claude-haiku-5-5",

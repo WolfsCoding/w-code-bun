@@ -21,7 +21,15 @@ import { availableProviders, runAgent } from "../agents";
 import { cachedLimits, readLimits, redeemReset } from "../agents/limits";
 import { modelPrices } from "./prices";
 import { generateText, TextError } from "../agents/textGeneration";
-import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from "../agents/textPrompts";
+import {
+  cleanCommit,
+  cleanSuggestion,
+  cleanTitle,
+  commitPrompt,
+  PATCH_LIMIT,
+  suggestionPrompt,
+  titlePrompt,
+} from "../agents/textPrompts";
 import { textWriter } from "./texts";
 import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
@@ -503,6 +511,20 @@ export function startHost(options: HostOptions) {
       const clean = cleanTitle(title);
       if (!clean) throw new TextError("The model gave no usable title.");
       return clean;
+    },
+    async suggestPrompt(at, { thread, provider, conversation }) {
+      if (typeof conversation !== "string" || !conversation.trim()) throw Error("Nothing to go by");
+      const settings = settingsAt(at);
+      if (!settings.suggestPrompts) return "";
+      const { suggestion } = await texts.write({
+        kind: "suggestion",
+        thread,
+        provider,
+        settings,
+        prompt: () => suggestionPrompt(conversation),
+        keys: ["suggestion"],
+      });
+      return cleanSuggestion(suggestion);
     },
     async generateCommitMessage(at, thread, provider) {
       const settings = settingsAt(at);

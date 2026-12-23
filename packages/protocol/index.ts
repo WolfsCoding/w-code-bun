@@ -77,8 +77,8 @@ export type UsageRecord = TokenUsage & {
   /** Empty when the thread left the model to the CLI and the CLI did not name it. */
   model: string;
   time: number;
-  /** Set for a call that wrote a title or a commit message. It is no turn, and `turn` its own ID. */
-  kind?: "title" | "commit";
+  /** Set for a call that wrote one of these texts. It is no turn, and `turn` its own ID. */
+  kind?: "title" | "commit" | "suggestion";
 };
 export type { ModelPrice, ProviderLimits, ResetOutcome, UsageWindow };
 export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
@@ -431,6 +431,11 @@ export type WorkspaceMethods = IssueMethods & {
     message: string;
     previous?: string;
   }) => string;
+  /**
+   * Predicts what the user sends after a reply, with a one-shot model call. Empty when nothing
+   * suggests itself or the setting is off.
+   */
+  suggestPrompt: (request: { thread: string; provider: Provider; conversation: string }) => string;
   /**
    * Writes a commit message for the staged changes, or for every change when nothing is staged.
    * It commits nothing. `skipped` names the files that may hold secrets and were not sent.

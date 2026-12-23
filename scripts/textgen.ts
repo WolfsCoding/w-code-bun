@@ -40,6 +40,8 @@ const host = startHost({
   assets: resolve("dist"),
   run: async (_, emit) => emit({ type: "text", value: "Search ignores case now." }),
   async generate(request) {
+    // scripts/suggestion.ts covers these.
+    if (request.keys.some((key) => key === "suggestion")) throw Error("No suggestion");
     calls.push(request);
     await gate;
     return generateTextWith(request, [process.execPath, fake, request.provider, mode]);

@@ -609,6 +609,13 @@
 .agent-chat .prompt-editor .cm-placeholder {
   color: var(--placeholder);
 }
+.agent-chat .prompt-editor .cm-placeholder kbd {
+  margin-left: 8px;
+  padding: 1px 5px;
+  border: 1px solid var(--edge);
+  border-radius: 4px;
+  font: 11px/1.4 Inter, sans-serif;
+}
 .chat-mention {
   display: inline-block;
   max-width: 100%;

@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
 import {
   cleanCommit,
+  cleanSuggestion,
   cleanTitle,
   commitPrompt,
   limitMessage,
   limitSection,
   PATCH_LIMIT,
+  suggestionPrompt,
   titlePrompt,
 } from "./textPrompts";
 
@@ -32,6 +34,12 @@ test("the title prompt holds the message, and the user's instructions replace th
   expect(own).toEndWith("Title instructions from the user:\nUse German.");
   expect(own).not.toContain("2-4 words");
   expect(own).toContain('The previous title was "The \\"old\\" one"');
+});
+
+test("only a suggestion with words in it is offered", () => {
+  expect(suggestionPrompt("user: Hi\n\nassistant: Hello")).toEndWith("user: Hi\n\nassistant: Hello");
+  expect(cleanSuggestion(" Now run\nthe tests ")).toBe("Now run the tests");
+  for (const none of ["", " - ", "…", "word ".repeat(100)]) expect(cleanSuggestion(none)).toBe("");
 });
 
 test("long text is cut without leaving half an emoji", () => {

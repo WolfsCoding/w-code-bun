@@ -81,6 +81,9 @@ type ChatProps = {
   thread: Thread;
   /** Every thread a message can mention. */
   threads: Thread[];
+  /** A predicted next message. */
+  suggestion?: string;
+  dismissSuggestion: () => void;
   stash: Stashed[];
   setStash: (entries: Stashed[]) => void;
   status: Record<string, string>;
@@ -307,6 +310,7 @@ export function Chat(props: ChatProps) {
     suggest("");
     input.current?.focus();
   }
+  const offered = busy || t.draft || attachments.length ? undefined : props.suggestion;
   const { stash } = props;
   /** The entry the keys act on while the stash is open. Typing closes it. */
   const [stashIndex, openStash] = useState<number>();
@@ -672,6 +676,7 @@ export function Chat(props: ChatProps) {
             <PromptEditor
               ref={input}
               placeholder="Ask anything. @ mention, # pull request, $ skill, / command"
+              suggestion={offered}
               rich={preferences.richComposer}
               value={t.draft}
               onPaste={(e) => {
@@ -731,6 +736,16 @@ export function Chat(props: ChatProps) {
                   }
                   if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
                     void complete(suggestions[index] ?? suggestions[0]);
+                    return true;
+                  }
+                }
+                if (offered && !token && !entry && plain) {
+                  if (e.key === "Tab" || e.key === "ArrowRight") {
+                    input.current!.replace(0, 0, offered);
+                    return true;
+                  }
+                  if (e.key === "Escape") {
+                    props.dismissSuggestion();
                     return true;
                   }
                 }
