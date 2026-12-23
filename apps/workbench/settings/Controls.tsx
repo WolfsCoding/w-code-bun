@@ -4,6 +4,7 @@ import {
   type PreferencePatch,
   type Preferences,
   type Scope,
+  accountPattern,
   defaults,
   fontPattern,
   modelPattern,
@@ -13,7 +14,7 @@ import {
   textModels,
 } from "../../../packages/preferences";
 import { Select, SuggestInput } from "../ui/Select";
-import type { Field } from "./catalog";
+import type { Field, TextKey } from "./catalog";
 import type { SettingsController } from "./preferences";
 import { enableAlerts } from "./notifications";
 import { SnoozeEditor } from "./Snooze";
@@ -119,6 +120,18 @@ export function Switch({
   );
 }
 /** A text box that saves on Enter or blur and puts the saved value back on Escape. */
+function textProblem(id: TextKey, text: string) {
+  if (!text) return;
+  if (id === "onePasswordAccount")
+    return accountPattern.test(text) ? undefined : "Enter an account that op account list shows.";
+  if (id === "branchPrefix")
+    return /^-|[\s~^:?*[\\]|\.\.|\/\//.test(text)
+      ? "Use characters that Git allows in a branch name."
+      : undefined;
+  if (!/^(~($|[\\/])|[a-z]:[\\/]|[\\/])/i.test(text))
+    return "Enter a full path, or one that starts with ~/.";
+}
+
 export function TextInput({
   label,
   value,
@@ -484,15 +497,7 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
             label={title}
             value={prefs[field.id]}
             placeholder={field.placeholder}
-            check={(text) =>
-              field.id === "branchPrefix"
-                ? /^-|[\s~^:?*[\\]|\.\.|\/\//.test(text)
-                  ? "Use characters that Git allows in a branch name."
-                  : undefined
-                : text && !/^(~($|[\\/])|[a-z]:[\\/]|[\\/])/i.test(text)
-                  ? "Enter a full path, or one that starts with ~/."
-                  : undefined
-            }
+            check={(text) => textProblem(field.id, text)}
             save={set}
           />
         );

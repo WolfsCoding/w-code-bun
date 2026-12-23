@@ -3,6 +3,7 @@ import { isAccess } from "../agents/access";
 import {
   applyPatch,
   defaults,
+  accountPattern,
   fontPattern,
   modelPattern,
   projectKeys,
@@ -99,6 +100,8 @@ function valid(key: keyof Preferences, value: unknown) {
     case "addProjectFolder":
     case "worktreeFolder":
       return text(value, 1000);
+    case "onePasswordAccount":
+      return typeof value === "string" && (!value || accountPattern.test(value));
     case "branchPrefix":
       return text(value, 100) && !/^-|\s/.test(value);
     case "commitInstructions":

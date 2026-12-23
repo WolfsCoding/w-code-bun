@@ -4,6 +4,7 @@ import type { ServersForTurn } from "../agents/mcp";
 import type { SecretStore } from "../connect/secrets";
 import { startSignIn, type Grant, type SignIn } from "../mcp/oauth";
 import { grantStore } from "./mcpGrant";
+import { onePassword } from "./onePassword";
 import {
   appliesTo,
   canSignIn,
@@ -33,7 +34,12 @@ export const noSecrets: McpSecrets = () => ({
  * The MCP servers the user typed into Settings. A row holds names, addresses and the keys of its
  * secrets. The secrets themselves are in the credential store only.
  */
-export function mcpStore(db: Database, secrets: McpSecrets, isProject: (id: string) => boolean) {
+export function mcpStore(
+  db: Database,
+  secrets: McpSecrets,
+  isProject: (id: string) => boolean,
+  vault = onePassword(() => ""),
+) {
   db.run("CREATE TABLE IF NOT EXISTS mcpServers(id TEXT PRIMARY KEY, data TEXT NOT NULL)");
   const rows = db.query<{ data: string }, []>("SELECT data FROM mcpServers ORDER BY rowid");
   const write = db.query(
@@ -79,7 +85,7 @@ export function mcpStore(db: Database, secrets: McpSecrets, isProject: (id: stri
     return server;
   }
 
-  const grants = grantStore(secrets);
+  const grants = grantStore(secrets, vault);
   const signIns = new Map<string, { flow: SignIn; done: Promise<McpServerEntry[]> }>();
   /** Puts a sign-in in the place of the one `server` had, unless the server changed since. */
   const replaceGrant = (server: McpServer, grant?: Grant) =>
@@ -114,7 +120,11 @@ export function mcpStore(db: Database, secrets: McpSecrets, isProject: (id: stri
         throw Error("The saved client secret is gone. Edit the server and enter it again.");
       const flow = await startSignIn(
         transport.url,
-        client && { id: client.id, issuer: client.issuer, secret },
+        client && {
+          id: client.id,
+          issuer: client.issuer,
+          secret: secret && (await vault.reveal(secret, true)),
+        },
       );
       signIns.get(server.id)?.flow.cancel();
       const done = flow.done.then(async (grant) => {
@@ -198,6 +208,8 @@ export function mcpStore(db: Database, secrets: McpSecrets, isProject: (id: stri
           if (before?.grant && canSignIn(server) && party(server) === party(before))
             server.grant = before.grant;
           put(server);
+          // A value changed in 1Password is read anew once its server is saved again.
+          vault.forget();
           const kept = keysOf(server);
           await forget(keysOf(before).filter((key) => !kept.includes(key)));
         } catch (error) {
@@ -257,8 +269,8 @@ export function mcpStore(db: Database, secrets: McpSecrets, isProject: (id: stri
               throw Error(`${value.name} needs ${filled.missing}, which is not set in the environment.`);
             values.push({
               name: value.name,
-              value: filled.value,
-              sensitive: "secret" in value || filled.expanded,
+              value: await vault.reveal(filled.value),
+              sensitive: "secret" in value || filled.expanded || vault.isReference(filled.value),
             });
           }
           // Read again, as another turn may have renewed it while this one was preparing.

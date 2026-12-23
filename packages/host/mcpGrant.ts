@@ -1,12 +1,13 @@
 import type { McpServer } from "../mcp";
 import { refreshGrant, SignInEnded, type Grant } from "../mcp/oauth";
 import type { McpSecrets } from "./mcp";
+import type { OnePassword } from "./onePassword";
 
 /** Characters per entry of the credential store. Everything written is ASCII. */
 const chunk = 2400;
 
 /** Keeps sign-ins in the credential store. One can be larger than an entry, so it may take several. */
-export function grantStore(secrets: McpSecrets) {
+export function grantStore(secrets: McpSecrets, vault: OnePassword) {
   const renewals = new Map<string, Promise<Grant>>();
   async function read(keys: string[]): Promise<Grant> {
     const parts = await Promise.all(
@@ -31,7 +32,7 @@ export function grantStore(secrets: McpSecrets) {
       if (left > (grant.refresh ? 5 * 60 * 1000 : 0)) return grant;
       const saved = client?.secret;
       const secret = saved && "secret" in saved ? await secrets(saved.secret).get() : undefined;
-      const next = await refreshGrant(grant, secret ?? undefined);
+      const next = await refreshGrant(grant, secret ? await vault.reveal(secret) : undefined);
       await replace(next);
       return next;
     } catch (error) {

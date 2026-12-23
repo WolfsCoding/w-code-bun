@@ -79,7 +79,7 @@ type Base = {
 };
 type Of<T> = { [K in keyof Preferences]: Preferences[K] extends T ? K : never }[keyof Preferences];
 export type FontKey = "interfaceFont" | "promptFont" | "codeFont" | "terminalFont";
-export type TextKey = "addProjectFolder" | "worktreeFolder" | "branchPrefix";
+export type TextKey = "addProjectFolder" | "worktreeFolder" | "branchPrefix" | "onePasswordAccount";
 export type ProseKey = "titleInstructions" | "commitInstructions";
 export type Field = Base &
   (
@@ -222,6 +222,20 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "reducedMotion",
           title: "Reduce motion",
           description: "Disable transitions and animations in the workbench.",
+        },
+      ],
+    },
+    {
+      title: "Secrets",
+      fields: [
+        {
+          kind: "text",
+          id: "onePasswordAccount",
+          title: "1Password account",
+          description:
+            "Every field for a secret also takes a 1Password reference like op://vault/item/field, read with the 1Password CLI. With more than one account, enter the shorthand, sign-in address without https://, or ID that op account list shows.",
+          terms: "secret password key token vault op reference",
+          placeholder: "Default account",
         },
       ],
     },

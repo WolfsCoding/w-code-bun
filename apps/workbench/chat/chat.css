@@ -758,6 +758,9 @@
 .workbench .chat-secret-request > .muted {
   padding: 0;
 }
+.chat-secret-request > [role="alert"] {
+  color: var(--negative);
+}
 .chat-secret-request svg.lucide {
   width: 15px;
   height: 15px;

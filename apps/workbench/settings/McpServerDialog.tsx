@@ -209,7 +209,8 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
               );
             })}
             <small>
-              Write <code>{"${NAME}"}</code> to use a variable of the environment W Code Bun runs in.
+              Write <code>{"${NAME}"}</code> to use a variable of the environment W Code Bun runs in, or
+              a 1Password reference like <code>op://vault/item/field</code>.
             </small>
           </div>
           {http && (

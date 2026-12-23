@@ -325,6 +325,8 @@ export function useChatRuns(
           : call("respond", id, requestId, answer);
       if (!(await taken)) throw Error("This request is no longer active.");
     } catch (error) {
+      // The card shows it beside what was typed.
+      if ("secrets" in answer) throw error;
       report(error);
     }
   }

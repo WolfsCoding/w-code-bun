@@ -15,11 +15,18 @@ export function SecretRequest({
   const [values, setValues] = useState<Record<string, string>>({});
   const [shown, show] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const ready = names.every((name) => values[name]?.trim());
   async function send(answer: RequestAnswer) {
     if (busy) return;
     setBusy(true);
-    await reply(answer).finally(() => setBusy(false));
+    setError("");
+    try {
+      await reply(answer);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : String(reason));
+    }
+    setBusy(false);
   }
   return (
     <form
@@ -67,8 +74,10 @@ export function SecretRequest({
         </label>
       ))}
       <p className="muted">
-        Kept out of the chat, in a private file the agent's commands can read for 24 hours.
+        Kept out of the chat, in a private file the agent's commands can read for 24 hours. A 1Password
+        reference like op://vault/item/field works too.
       </p>
+      {error && <p role="alert">{error}</p>}
       <div className="chat-approval-actions">
         <button disabled={busy || !ready}>Save securely</button>
         <button type="button" disabled={busy} onClick={() => send({ allow: false })}>

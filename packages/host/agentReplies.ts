@@ -17,10 +17,10 @@ export function createReplies(signal: AbortSignal, emit: (event: AgentEvent) => 
   return {
     respond,
     /** Answers a request for secrets with what `save` returns for each, never with a value. */
-    respondSecret(id: string, values: Record<string, string>, save: (value: unknown) => string) {
+    respondSecret(id: string, values: Record<string, unknown>, save: (value: unknown) => string) {
       const names = pending.get(id)?.request.secret?.names;
       if (!names) return false;
-      const answers = Object.fromEntries(names.map((name) => [name, save(values?.[name])]));
+      const answers = Object.fromEntries(names.map((name) => [name, save(values[name])]));
       return respond(id, { allow: true, answers });
     },
     close,

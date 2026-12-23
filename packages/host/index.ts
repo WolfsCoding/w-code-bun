@@ -44,6 +44,7 @@ import type {
   WireEvent,
   WorkspaceMethods,
 } from "../protocol";
+import { onePassword } from "./onePassword";
 import { secretFiles } from "./secrets";
 import { forgetTurns, history } from "./history";
 import { changes, snapshot } from "./checkpoints";
@@ -94,6 +95,8 @@ export type HostOptions = {
   mcpSecrets?: McpSecrets;
   /** The agents' own settings files, to offer the MCP servers in them. Without it none are read. */
   agentConfigs?: AgentConfigs;
+  /** The command of the 1Password CLI. Tests pass a stand-in. */
+  onePassword?: string[];
   /** Writes titles and commit messages. A host with its own `run` calls no model for them unless it passes this. */
   generate?: typeof generateText;
   /** The clock scheduled tasks run by. The system clock unless a test passes its own. */
@@ -178,6 +181,13 @@ export function startHost(options: HostOptions) {
   const preferences = preferenceStore(db, store.scope, options.frontend);
   const ledger = usageLedger(db, options.frontend);
   const secrets = secretFiles(join(dirname(options.database), "secrets"));
+  const vault = onePassword(
+    () => resolvePreferences(preferences.read(), "device").onePasswordAccount,
+    options.onePassword,
+  );
+  /** What the user typed as a secret, or what it stands for in 1Password. */
+  const typed = async (value: unknown) =>
+    typeof value === "string" ? vault.reveal(value, true) : value;
   const limitsStop = new AbortController();
   // Each read starts the CLIs. A minute covers the app start, the dialog and its tabs.
   const limits = cachedLimits(
@@ -212,7 +222,7 @@ export function startHost(options: HostOptions) {
   // A server runs a command on this computer, so only the built-in Settings can name one.
   const mcp =
     options.frontend === undefined
-      ? mcpStore(db, options.mcpSecrets ?? noSecrets, (id) => !!store.find(id))
+      ? mcpStore(db, options.mcpSecrets ?? noSecrets, (id) => !!store.find(id), vault)
       : undefined;
   function mcpServers() {
     if (!mcp) throw Error("MCP servers require the built-in workbench.");
@@ -853,7 +863,7 @@ export function startHost(options: HostOptions) {
         return null;
       }
     },
-    saveSecret: async (value) => secrets.save(value),
+    saveSecret: async (value) => secrets.save(await typed(value)),
     async init() {
       const started = startProject;
       startProject = undefined;
@@ -913,7 +923,10 @@ export function startHost(options: HostOptions) {
       return replies.get(id)?.respond(requestId, reply) ?? false;
     },
     async respondSecret(id, requestId, values) {
-      return replies.get(id)?.respondSecret(requestId, values, secrets.save) ?? false;
+      const found: Record<string, unknown> = {};
+      // One after the other, as each can ask the user to unlock 1Password.
+      for (const [name, value] of Object.entries(values ?? {})) found[name] = await typed(value);
+      return replies.get(id)?.respondSecret(requestId, found, secrets.save) ?? false;
     },
     async steer(id, message) {
       if (
