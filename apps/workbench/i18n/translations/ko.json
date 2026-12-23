@@ -9,11 +9,16 @@
   "Copied": "복사됨",
   "Copy": "복사",
   "Copy command: {command}": "명령 복사: {command}",
+  "Custom CSS": "사용자 지정 CSS",
   "Downloading version {version}…": "버전 {version} 다운로드 중…",
   "Installed and signed in": "설치 및 로그인됨",
   "Installed, not signed in": "설치됨, 로그인 안 됨",
   "Installed. Its sign-in could not be checked.": "설치됨. 로그인 상태를 확인할 수 없습니다.",
   "It installs when you restart the app. Open terminals end then.": "앱을 다시 시작하면 설치됩니다. 열린 터미널은 종료됩니다.",
+  "It is applied when you save, and you then have 15 seconds to keep it. It cannot load files from the internet.": "저장하면 적용되며 15초 안에 유지할지 선택할 수 있습니다. 인터넷에서 파일을 불러올 수 없습니다.",
+  "It turns off by itself in {seconds} seconds.": "{seconds}초 후 자동으로 꺼집니다.",
+  "Keep": "유지",
+  "Keep this CSS?": "이 CSS를 유지할까요?",
   "Language": "언어",
   "Later": "나중에",
   "Looking for a new version…": "새 버전을 확인하는 중…",
@@ -32,6 +37,7 @@
   "System language": "시스템 언어",
   "This copy of W Code does not update itself.": "이 W Code는 스스로 업데이트하지 않습니다.",
   "This is the newest version. Last checked {time}.": "최신 버전입니다. 마지막 확인: {time}.",
+  "Turn off": "끄기",
   "Update": "업데이트",
   "Updates": "업데이트",
   "Version {version} is ready.": "버전 {version}이 준비되었습니다.",
@@ -45,5 +51,7 @@
   },
   "{count} agents ready.": {
     "other": "에이전트 {count}개 준비됨."
-  }
+  },
+  "{shortcut} turns it off from anywhere, even when the app looks broken.": "{shortcut} 키를 누르면 앱이 깨져 보여도 어디서든 끌 수 있습니다.",
+  "{theme} changes the app with its own CSS.": "{theme}은(는) 자체 CSS로 앱을 바꿉니다."
 }

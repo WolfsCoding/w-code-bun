@@ -7,7 +7,7 @@ import {
   type PreferencePatch,
   type Scope,
 } from "../../../packages/preferences";
-import { resolveLook, type Look } from "../../../packages/themes";
+import { resolveLook, themeFor, type Look } from "../../../packages/themes";
 import { call } from "../api";
 import type { Page } from "./catalog";
 
@@ -76,6 +76,8 @@ export function useSettings(
     () => resolveLook(themeId, appearance, customThemes),
     [themeId, appearance, customThemes],
   );
+  /** The theme whose style sheet is shown until the user keeps it or time runs out. */
+  const [cssTrial, tryCss] = useState<string>();
   const look = preview ?? resolved;
   const theme = look.base;
   useEffect(() => {
@@ -160,6 +162,9 @@ export function useSettings(
       resolvePreferences(pair(pending.current.reduce(applyWrite, saved.current), id)),
     appearance,
     look,
+    activeTheme: themeFor(themeId, appearance, customThemes),
+    cssTrial,
+    tryCss,
     setPreview,
     write,
     open,

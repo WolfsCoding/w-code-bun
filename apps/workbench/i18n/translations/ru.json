@@ -9,11 +9,16 @@
   "Copied": "Скопировано",
   "Copy": "Копировать",
   "Copy command: {command}": "Скопировать команду: {command}",
+  "Custom CSS": "Свой CSS",
   "Downloading version {version}…": "Загрузка версии {version}…",
   "Installed and signed in": "Установлен, вход выполнен",
   "Installed, not signed in": "Установлен, вход не выполнен",
   "Installed. Its sign-in could not be checked.": "Установлен. Не удалось проверить вход.",
   "It installs when you restart the app. Open terminals end then.": "Установка произойдёт при перезапуске приложения. Открытые терминалы закроются.",
+  "It is applied when you save, and you then have 15 seconds to keep it. It cannot load files from the internet.": "Он применяется при сохранении, после чего есть 15 секунд, чтобы его оставить. Он не может загружать файлы из интернета.",
+  "It turns off by itself in {seconds} seconds.": "Он отключится сам через {seconds} с.",
+  "Keep": "Оставить",
+  "Keep this CSS?": "Оставить этот CSS?",
   "Language": "Язык",
   "Later": "Позже",
   "Looking for a new version…": "Поиск новой версии…",
@@ -32,6 +37,7 @@
   "System language": "Язык системы",
   "This copy of W Code does not update itself.": "Эта копия W Code не обновляется сама.",
   "This is the newest version. Last checked {time}.": "Это последняя версия. Последняя проверка: {time}.",
+  "Turn off": "Отключить",
   "Update": "Обновление",
   "Updates": "Обновления",
   "Version {version} is ready.": "Версия {version} готова.",
@@ -51,5 +57,7 @@
     "few": "Готовы {count} агента.",
     "many": "Готовы {count} агентов.",
     "other": "Готовы {count} агента."
-  }
+  },
+  "{shortcut} turns it off from anywhere, even when the app looks broken.": "{shortcut} отключает его откуда угодно, даже если приложение выглядит сломанным.",
+  "{theme} changes the app with its own CSS.": "{theme} меняет приложение своим CSS."
 }

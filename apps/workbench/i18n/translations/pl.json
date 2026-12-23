@@ -9,11 +9,16 @@
   "Copied": "Skopiowano",
   "Copy": "Kopiuj",
   "Copy command: {command}": "Kopiuj polecenie: {command}",
+  "Custom CSS": "Własny CSS",
   "Downloading version {version}…": "Pobieranie wersji {version}…",
   "Installed and signed in": "Zainstalowano i zalogowano",
   "Installed, not signed in": "Zainstalowano, nie zalogowano",
   "Installed. Its sign-in could not be checked.": "Zainstalowano. Nie udało się sprawdzić logowania.",
   "It installs when you restart the app. Open terminals end then.": "Zainstaluje się po ponownym uruchomieniu aplikacji. Otwarte terminale zostaną zamknięte.",
+  "It is applied when you save, and you then have 15 seconds to keep it. It cannot load files from the internet.": "Zostanie zastosowany po zapisaniu, a potem masz 15 sekund, by go zachować. Nie może wczytywać plików z internetu.",
+  "It turns off by itself in {seconds} seconds.": "Wyłączy się samo za {seconds} s.",
+  "Keep": "Zachowaj",
+  "Keep this CSS?": "Zachować ten CSS?",
   "Language": "Język",
   "Later": "Później",
   "Looking for a new version…": "Szukanie nowej wersji…",
@@ -32,6 +37,7 @@
   "System language": "Język systemu",
   "This copy of W Code does not update itself.": "Ta kopia W Code nie aktualizuje się sama.",
   "This is the newest version. Last checked {time}.": "To najnowsza wersja. Ostatnie sprawdzenie: {time}.",
+  "Turn off": "Wyłącz",
   "Update": "Aktualizacja",
   "Updates": "Aktualizacje",
   "Version {version} is ready.": "Wersja {version} jest gotowa.",
@@ -51,5 +57,7 @@
     "few": "{count} agenci gotowi.",
     "many": "{count} agentów gotowych.",
     "other": "{count} agenta gotowe."
-  }
+  },
+  "{shortcut} turns it off from anywhere, even when the app looks broken.": "{shortcut} wyłącza go z każdego miejsca, nawet gdy aplikacja wygląda na uszkodzoną.",
+  "{theme} changes the app with its own CSS.": "{theme} zmienia aplikację własnym CSS."
 }

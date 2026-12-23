@@ -2,6 +2,8 @@
 
 W Midnight is the default theme. **Settings → Appearance** has the theme library, with separate choices for light and dark. Themes you create or import (W Code, T3 Code or VS Code theme JSON) are saved on this device.
 
+A theme of your own can carry **Custom CSS**, set in the theme editor. After saving you see it for 15 seconds and choose whether to keep it. Otherwise it turns off by itself. **Ctrl+Alt+Shift+C** turns it off from anywhere, even when nothing on the page is visible. The colors are variables on `.workbench`, such as `--bg`, `--fg` and `--button`, and need `!important` to be replaced. The CSS cannot load files from the internet. Class names can change between versions.
+
 A local coding workbench built with Bun, Electrobun, React and a custom code editor. One window holds all your projects. Each thread belongs to a project and is a workspace of its own, with its files, search, changes, tabs, terminals, draft and provider session.
 
 ![W Code Bun in the native Windows WebView2 window](docs/desktop.png)

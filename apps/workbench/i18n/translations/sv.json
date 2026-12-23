@@ -9,11 +9,16 @@
   "Copied": "Kopierat",
   "Copy": "Kopiera",
   "Copy command: {command}": "Kopiera kommando: {command}",
+  "Custom CSS": "Anpassad CSS",
   "Downloading version {version}…": "Hämtar version {version}…",
   "Installed and signed in": "Installerad och inloggad",
   "Installed, not signed in": "Installerad, inte inloggad",
   "Installed. Its sign-in could not be checked.": "Installerad. Inloggningen kunde inte kontrolleras.",
   "It installs when you restart the app. Open terminals end then.": "Installeras när du startar om appen. Öppna terminaler avslutas då.",
+  "It is applied when you save, and you then have 15 seconds to keep it. It cannot load files from the internet.": "Den används när du sparar, och du har sedan 15 sekunder på dig att behålla den. Den kan inte läsa in filer från internet.",
+  "It turns off by itself in {seconds} seconds.": "Den stängs av av sig själv om {seconds} s.",
+  "Keep": "Behåll",
+  "Keep this CSS?": "Behålla denna CSS?",
   "Language": "Språk",
   "Later": "Senare",
   "Looking for a new version…": "Söker efter en ny version…",
@@ -32,6 +37,7 @@
   "System language": "Systemspråk",
   "This copy of W Code does not update itself.": "Den här kopian av W Code uppdaterar sig inte själv.",
   "This is the newest version. Last checked {time}.": "Det här är den senaste versionen. Senast kontrollerad: {time}.",
+  "Turn off": "Stäng av",
   "Update": "Uppdatering",
   "Updates": "Uppdateringar",
   "Version {version} is ready.": "Version {version} är redo.",
@@ -47,5 +53,7 @@
   "{count} agents ready.": {
     "one": "{count} agent redo.",
     "other": "{count} agenter redo."
-  }
+  },
+  "{shortcut} turns it off from anywhere, even when the app looks broken.": "{shortcut} stänger av den var du än är, även om appen ser trasig ut.",
+  "{theme} changes the app with its own CSS.": "{theme} ändrar appen med egen CSS."
 }

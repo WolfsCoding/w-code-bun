@@ -9,11 +9,16 @@
   "Copied": "コピーしました",
   "Copy": "コピー",
   "Copy command: {command}": "コマンドをコピー: {command}",
+  "Custom CSS": "カスタム CSS",
   "Downloading version {version}…": "バージョン {version} をダウンロード中…",
   "Installed and signed in": "インストール済み、サインイン済み",
   "Installed, not signed in": "インストール済み、未サインイン",
   "Installed. Its sign-in could not be checked.": "インストール済み。サインイン状態を確認できませんでした。",
   "It installs when you restart the app. Open terminals end then.": "アプリを再起動するとインストールされます。開いているターミナルは終了します。",
+  "It is applied when you save, and you then have 15 seconds to keep it. It cannot load files from the internet.": "保存すると適用され、15 秒以内に保持するか選べます。インターネットからファイルを読み込むことはできません。",
+  "It turns off by itself in {seconds} seconds.": "{seconds} 秒後に自動でオフになります。",
+  "Keep": "保持",
+  "Keep this CSS?": "この CSS を保持しますか？",
   "Language": "言語",
   "Later": "後で",
   "Looking for a new version…": "新しいバージョンを確認中…",
@@ -32,6 +37,7 @@
   "System language": "システムの言語",
   "This copy of W Code does not update itself.": "この W Code は自動更新に対応していません。",
   "This is the newest version. Last checked {time}.": "最新バージョンです。最終確認: {time}。",
+  "Turn off": "オフにする",
   "Update": "更新",
   "Updates": "更新",
   "Version {version} is ready.": "バージョン {version} の準備ができました。",
@@ -45,5 +51,7 @@
   },
   "{count} agents ready.": {
     "other": "{count} 個のエージェントを使用できます。"
-  }
+  },
+  "{shortcut} turns it off from anywhere, even when the app looks broken.": "{shortcut} を押すと、表示が崩れていてもどこからでもオフにできます。",
+  "{theme} changes the app with its own CSS.": "{theme} は独自の CSS でアプリを変更します。"
 }

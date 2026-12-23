@@ -105,14 +105,20 @@ export type Palette = {
   syntax?: Partial<Record<SyntaxKey, string>>;
   ansi?: Partial<Record<AnsiKey, string>>;
 };
-export type ThemeEntry = { id: string; name: string } & (
-  { light: Palette; dark?: Palette } | { light?: Palette; dark: Palette }
-);
+export type ThemeEntry = {
+  id: string;
+  name: string;
+  /** The theme's own style sheet. It comes along in a theme file. */
+  css?: string;
+  /** The user saw this style sheet at work and kept it. A theme file cannot say so. */
+  cssOn?: boolean;
+} & ({ light: Palette; dark?: Palette } | { light?: Palette; dark: Palette });
 export type CustomThemes = Record<string, ThemeEntry>;
 export type CustomThemePatch = Record<string, ThemeEntry | null>;
 
 export const maxCustomThemes = 100;
 export const maxThemeName = 48;
+export const maxThemeCss = 64 * 1024;
 
 // These three render from the workbench stylesheets. Their palettes feed previews and copies.
 const native: Record<Theme, Appearance> = { midnight: "dark", light: "light", dark: "dark" };
@@ -189,10 +195,10 @@ function isPalette(value: unknown) {
     !Object.keys(rest).length
   );
 }
-// Guards the stored copy. Every color must already be hex, so none can carry other CSS.
+// Guards the stored copy. Every color must already be hex, so only `css` can carry CSS.
 export function isCustomTheme(value: unknown): value is ThemeEntry {
   if (!isRecord(value)) return false;
-  const { id, name, light, dark, ...rest } = value;
+  const { id, name, light, dark, css, cssOn, ...rest } = value;
   return (
     isThemeId(id) &&
     !isReserved(id) &&
@@ -201,6 +207,8 @@ export function isCustomTheme(value: unknown): value is ThemeEntry {
     name.length <= maxThemeName &&
     (light !== undefined || dark !== undefined) &&
     [light, dark].every((palette) => palette === undefined || isPalette(palette)) &&
+    (css === undefined || (typeof css === "string" && css.length <= maxThemeCss)) &&
+    (cssOn === undefined || typeof cssOn === "boolean") &&
     !Object.keys(rest).length
   );
 }

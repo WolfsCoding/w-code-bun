@@ -15,6 +15,7 @@ import { serializeTheme, type ImportedTheme } from "../../../packages/themes/fil
 import { ConfirmDialog } from "../dialogs";
 import type { SettingsController } from "../settings/preferences";
 import { Circle, Wireframe } from "./Preview";
+import { CssRow } from "./ThemeCss";
 import { ThemeEditor, type Draft } from "./ThemeEditor";
 import { ThemeImport } from "./ThemeImport";
 import "./themes.css";
@@ -61,6 +62,7 @@ export function ThemeSection({
     Object.fromEntries(modes.map((half) => [`${half}Theme`, theme.id]));
   function add(theme: ThemeEntry) {
     write("device", { customThemes: { [theme.id]: theme }, ...assign(theme) });
+    controller.tryCss(theme.css && theme[appearance] ? theme.id : undefined);
     const modes = modesOf(theme);
     const verb = Object.hasOwn(customThemes, theme.id) ? "updated" : "added";
     setStatus(
@@ -90,7 +92,7 @@ export function ThemeSection({
     }
   }
   const other = appearance === "light" ? "dark" : "light";
-  const edit = (theme: Pick<ThemeEntry, Appearance>, name: string, id?: string) =>
+  const edit = (theme: Pick<ThemeEntry, Appearance | "css">, name: string, id?: string) =>
     show({
       kind: "edit",
       id,
@@ -98,6 +100,7 @@ export function ThemeSection({
         name,
         light: theme.light,
         dark: theme.dark,
+        css: theme.css,
         mode: theme[appearance] ? appearance : other,
       },
     });
@@ -207,6 +210,7 @@ export function ThemeSection({
             );
           })}
         </div>
+        <CssRow controller={controller} />
         {layer?.kind === "edit" && (
           <ThemeEditor
             initial={layer.draft}
@@ -214,11 +218,14 @@ export function ThemeSection({
             preview={controller.setPreview}
             close={close}
             save={(theme) => {
-              if (layer.id)
-                write("device", {
-                  customThemes: { [layer.id]: { ...theme, id: layer.id } as ThemeEntry },
-                });
-              else save(theme);
+              if (layer.id) {
+                const { id } = layer;
+                const old = customThemes[id];
+                const kept = !!theme.css && theme.css === old.css;
+                const cssOn = kept && old.cssOn;
+                write("device", { customThemes: { [id]: { ...theme, id, cssOn } as ThemeEntry } });
+                if (theme.css && !kept && controller.activeTheme.id === id) controller.tryCss(id);
+              } else save(theme);
               close();
             }}
           />

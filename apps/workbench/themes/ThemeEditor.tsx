@@ -5,6 +5,7 @@ import {
   editColor,
   isDerived,
   library,
+  maxThemeCss,
   maxThemeName,
   paletteLook,
   parseColor,
@@ -19,9 +20,12 @@ import {
 } from "../../../packages/themes";
 import type { ImportedTheme } from "../../../packages/themes/files";
 import { Modal } from "../dialogs";
+import { t } from "../i18n";
 import { ColorPicker } from "../ui/ColorPicker";
 
-export type Draft = { name: string; mode: Appearance } & Partial<Record<Appearance, Palette>>;
+export type Draft = { name: string; mode: Appearance; css?: string } & Partial<
+  Record<Appearance, Palette>
+>;
 
 const simpleFields: RoleField[] = [
   { role: "canvas", label: "Background" },
@@ -142,7 +146,13 @@ export function ThemeEditor({
         onSubmit={(e) => {
           e.preventDefault();
           const { light, dark } = draft;
-          save({ name: name.trim(), ...(light && { light }), ...(dark && { dark }) });
+          const css = draft.css?.trim();
+          save({
+            name: name.trim(),
+            ...(light && { light }),
+            ...(dark && { dark }),
+            ...(css && { css }),
+          });
         }}
       >
         <header onPointerDown={drag}>
@@ -194,6 +204,23 @@ export function ThemeEditor({
             Set each color
             <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
           </label>
+          <details className="theme-css" open={!!initial.css}>
+            <summary>{t("Custom CSS")}</summary>
+            <textarea
+              aria-label={t("Custom CSS")}
+              rows={8}
+              spellCheck={false}
+              maxLength={maxThemeCss}
+              placeholder={".composer {\n  border-radius: 4px;\n}"}
+              value={draft.css ?? ""}
+              onChange={(e) => setDraft({ ...draft, css: e.target.value })}
+            />
+            <p>
+              {t(
+                "It is applied when you save, and you then have 15 seconds to keep it. It cannot load files from the internet.",
+              )}
+            </p>
+          </details>
           {draft[other] && (
             <button
               type="button"

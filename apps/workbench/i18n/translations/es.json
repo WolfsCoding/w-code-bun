@@ -9,11 +9,16 @@
   "Copied": "Copiado",
   "Copy": "Copiar",
   "Copy command: {command}": "Copiar comando: {command}",
+  "Custom CSS": "CSS personalizado",
   "Downloading version {version}…": "Descargando la versión {version}…",
   "Installed and signed in": "Instalado y con sesión iniciada",
   "Installed, not signed in": "Instalado, sin iniciar sesión",
   "Installed. Its sign-in could not be checked.": "Instalado. No se pudo comprobar el inicio de sesión.",
   "It installs when you restart the app. Open terminals end then.": "Se instala al reiniciar la aplicación. Los terminales abiertos se cerrarán.",
+  "It is applied when you save, and you then have 15 seconds to keep it. It cannot load files from the internet.": "Se aplica al guardar y tienes 15 segundos para conservarlo. No puede cargar archivos de internet.",
+  "It turns off by itself in {seconds} seconds.": "Se desactivará solo en {seconds} s.",
+  "Keep": "Conservar",
+  "Keep this CSS?": "¿Conservar este CSS?",
   "Language": "Idioma",
   "Later": "Más tarde",
   "Looking for a new version…": "Buscando una versión nueva…",
@@ -32,6 +37,7 @@
   "System language": "Idioma del sistema",
   "This copy of W Code does not update itself.": "Esta copia de W Code no se actualiza sola.",
   "This is the newest version. Last checked {time}.": "Esta es la versión más reciente. Última comprobación: {time}.",
+  "Turn off": "Desactivar",
   "Update": "Actualización",
   "Updates": "Actualizaciones",
   "Version {version} is ready.": "La versión {version} está lista.",
@@ -49,5 +55,7 @@
     "one": "{count} agente listo.",
     "many": "{count} agentes listos.",
     "other": "{count} agentes listos."
-  }
+  },
+  "{shortcut} turns it off from anywhere, even when the app looks broken.": "{shortcut} lo desactiva desde cualquier lugar, aunque la aplicación se vea rota.",
+  "{theme} changes the app with its own CSS.": "{theme} cambia la aplicación con su propio CSS."
 }

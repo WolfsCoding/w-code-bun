@@ -86,6 +86,7 @@ import { Settings as SettingsDialog } from "./settings/Settings";
 import { appearance } from "./settings/look";
 import { Setup } from "./setup/Setup";
 import { UpdateNotice } from "./update/Update";
+import { ThemeCss } from "./themes/ThemeCss";
 import { loadLanguage, useLanguage } from "./i18n";
 import { PreferencesContext } from "./settings/context";
 import { useSettings } from "./settings/preferences";
@@ -1816,6 +1817,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           />
         )}
         {info.updates && <UpdateNotice />}
+        <ThemeCss controller={settings} />
         {notice && (
           <button className="popup notice" onClick={() => notify("")}>
             {notice}

@@ -9,11 +9,16 @@
   "Copied": "已复制",
   "Copy": "复制",
   "Copy command: {command}": "复制命令：{command}",
+  "Custom CSS": "自定义 CSS",
   "Downloading version {version}…": "正在下载版本 {version}…",
   "Installed and signed in": "已安装并已登录",
   "Installed, not signed in": "已安装，未登录",
   "Installed. Its sign-in could not be checked.": "已安装，但无法检查登录状态。",
   "It installs when you restart the app. Open terminals end then.": "重启应用时安装。打开的终端会随之结束。",
+  "It is applied when you save, and you then have 15 seconds to keep it. It cannot load files from the internet.": "保存时应用，之后有 15 秒决定是否保留。它无法从互联网加载文件。",
+  "It turns off by itself in {seconds} seconds.": "{seconds} 秒后自动关闭。",
+  "Keep": "保留",
+  "Keep this CSS?": "保留此 CSS？",
   "Language": "语言",
   "Later": "稍后",
   "Looking for a new version…": "正在查找新版本…",
@@ -32,6 +37,7 @@
   "System language": "系统语言",
   "This copy of W Code does not update itself.": "此 W Code 副本不会自行更新。",
   "This is the newest version. Last checked {time}.": "这是最新版本。上次检查：{time}。",
+  "Turn off": "关闭",
   "Update": "更新",
   "Updates": "更新",
   "Version {version} is ready.": "版本 {version} 已就绪。",
@@ -45,5 +51,7 @@
   },
   "{count} agents ready.": {
     "other": "{count} 个智能体已就绪。"
-  }
+  },
+  "{shortcut} turns it off from anywhere, even when the app looks broken.": "按 {shortcut} 可随时将其关闭，即使应用显示异常。",
+  "{theme} changes the app with its own CSS.": "{theme} 使用自带的 CSS 更改应用。"
 }
