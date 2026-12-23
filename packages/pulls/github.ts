@@ -1,0 +1,435 @@
+import type { GitHub } from "../github";
+import type { Branch } from "./provider";
+import type {
+  MergeMethod,
+  MergeState,
+  NewPull,
+  PullAction,
+  PullDetail,
+  PullDraft,
+  PullFile,
+  PullFilters,
+  PullLink,
+  PullPage,
+  PullRef,
+  PullRow,
+} from "./model";
+import { mergeMethods } from "./model";
+
+// W Code desktop github.ts listing fields, plus T3's per-context checks on the head commit.
+const fields = `
+  repository { nameWithOwner }
+  number title state isDraft updatedAt author { login }
+  additions deletions mergeable reviewDecision labels(first: 20) { nodes { name color } }
+`;
+const listing = `query WorkspacePulls($q: String!, $after: String) {
+  search(query: $q, type: ISSUE, first: 30, after: $after) {
+    issueCount pageInfo { endCursor hasNextPage }
+    nodes { ... on PullRequest {
+      ${fields}
+      commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+    } }
+  }
+}`;
+const detail = `query WorkspacePull($owner: String!, $name: String!, $number: Int!) {
+  viewer { login }
+  repository(owner: $owner, name: $name) {
+    mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
+    viewerDefaultMergeMethod viewerPermission
+    pullRequest(number: $number) {
+      ${fields}
+      mergeStateStatus isInMergeQueue isMergeQueueEnabled autoMergeRequest { mergeMethod }
+      viewerCanUpdate viewerCanClose viewerCanReopen
+      viewerCanEnableAutoMerge viewerCanDisableAutoMerge
+      baseRef {
+        refUpdateRule { requiresLinearHistory }
+        rules(first: 100) { nodes {
+          type parameters { ... on PullRequestParameters { allowedMergeMethods } }
+        } }
+      }
+      body headRefName baseRefName headRefOid changedFiles
+      assignees(first: 20) { nodes { login } }
+      reviewRequests(first: 30) { nodes { requestedReviewer {
+        ... on User { login } ... on Team { slug }
+      } } }
+      reviews(last: 50) { totalCount nodes { author { login } createdAt body state } }
+      comments(last: 50) { totalCount nodes { author { login } createdAt body } }
+      reviewThreads(last: 30) { totalCount nodes {
+        path line isResolved comments(last: 10) { totalCount nodes { author { login } createdAt body } }
+      } }
+      commits(last: 1) { nodes { commit { statusCheckRollup {
+        state contexts(first: 100) {
+          totalCount nodes {
+            ... on CheckRun { name status conclusion detailsUrl }
+            ... on StatusContext { context state targetUrl }
+          }
+        }
+      } } } }
+    }
+  }
+}`;
+
+type Nodes<T> = { nodes: T[] };
+type Page<T> = Nodes<T> & { totalCount: number };
+type Actor = { login: string };
+type Context =
+  | { name: string; status: string; conclusion: string | null; detailsUrl: string | null }
+  | { context: string; state: string; targetUrl: string | null };
+type Rollup = { state: string };
+type Row<T = Rollup> = {
+  repository: { nameWithOwner: string };
+  number: number;
+  title: string;
+  state: "OPEN" | "MERGED" | "CLOSED";
+  isDraft: boolean;
+  author: Actor | null;
+  updatedAt: string;
+  additions: number;
+  deletions: number;
+  reviewDecision: string | null;
+  mergeable: string;
+  labels: Nodes<PullRow["labels"][number]>;
+  commits: Nodes<{ commit: { statusCheckRollup: T | null } }>;
+};
+type Activity = {
+  author: Actor | null;
+  createdAt: string;
+  body: string;
+  state?: string;
+  location?: string;
+  resolved?: boolean;
+};
+type GitHubMethod = "MERGE" | "SQUASH" | "REBASE";
+type Rule = { type: string; parameters: { allowedMergeMethods?: GitHubMethod[] | null } | null };
+type RepositoryRules = {
+  mergeCommitAllowed: boolean;
+  squashMergeAllowed: boolean;
+  rebaseMergeAllowed: boolean;
+  viewerDefaultMergeMethod: GitHubMethod;
+  viewerPermission: string | null;
+};
+type Standing = {
+  mergeStateStatus: string;
+  isInMergeQueue: boolean;
+  isMergeQueueEnabled: boolean;
+  autoMergeRequest: { mergeMethod: GitHubMethod } | null;
+  viewerCanUpdate: boolean;
+  viewerCanClose: boolean;
+  viewerCanReopen: boolean;
+  viewerCanEnableAutoMerge: boolean;
+  viewerCanDisableAutoMerge: boolean;
+  baseRef: {
+    refUpdateRule: { requiresLinearHistory: boolean } | null;
+    rules: Nodes<Rule | null> | null;
+  } | null;
+};
+type Detail = Standing & Row<Rollup & { contexts: Page<Context> }> & {
+  body: string;
+  headRefName: string;
+  baseRefName: string;
+  headRefOid: string;
+  changedFiles: number;
+  assignees: Nodes<Actor>;
+  reviewRequests: Nodes<{ requestedReviewer: { login?: string; slug?: string } | null }>;
+  reviews: Page<Activity>;
+  comments: Page<Activity>;
+  reviewThreads: Page<{
+    path: string;
+    line: number | null;
+    isResolved: boolean;
+    comments: Page<Activity>;
+  }>;
+};
+
+function row(item: Row): PullRow {
+  const repository = item.repository.nameWithOwner;
+  return {
+    repository,
+    number: item.number,
+    title: item.title,
+    url: "https://github.com/" + repository + "/pull/" + item.number,
+    state: item.state === "MERGED" ? "merged" : item.state === "CLOSED" ? "closed" : "open",
+    draft: item.isDraft && item.state === "OPEN",
+    author: item.author?.login ?? "Deleted user",
+    updatedAt: item.updatedAt,
+    labels: item.labels.nodes,
+    additions: item.additions,
+    deletions: item.deletions,
+    review: item.reviewDecision,
+    conflicts: item.mergeable === "CONFLICTING",
+    checks: item.commits.nodes[0]?.commit.statusCheckRollup?.state ?? null,
+  };
+}
+const states = { open: "is:open", closed: "is:closed is:unmerged", merged: "is:merged", all: "" };
+const involvement = { all: "", authored: "author:@me", reviewing: "review-requested:@me" };
+const sort = {
+  updated: "updated-desc",
+  newest: "created-desc",
+  oldest: "created-asc",
+  comments: "comments-desc",
+};
+
+export async function pulls(
+  client: GitHub,
+  filters: PullFilters,
+  after: string | null,
+): Promise<PullPage> {
+  if (
+    !filters ||
+    typeof filters.search !== "string" ||
+    filters.search.length > 256 ||
+    !Object.hasOwn(states, filters.state) ||
+    !Object.hasOwn(involvement, filters.involvement) ||
+    !Object.hasOwn(sort, filters.sort) ||
+    (after !== null && (typeof after !== "string" || after.length > 1024))
+  )
+    throw Error("Invalid pull request filters.");
+  const search = filters.search.trim().replace(/^#(?=\d+$)/, "");
+  if (
+    /(?:^|[\s(])(?:-?(?:repo|org|user|type|sort):|is:issue\b)/i.test(search) ||
+    /(?:^|[\s(])OR\b/.test(search)
+  )
+    throw Error("Search within the current repository. Use Filters and Sort to change the scope.");
+  const q = [
+    "repo:" + client.repository,
+    "is:pr",
+    states[filters.state],
+    involvement[filters.involvement],
+    "sort:" + sort[filters.sort],
+    search,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const { search: page } = await client.query<{
+    search: Nodes<Row | null> & {
+      issueCount: number;
+      pageInfo: { endCursor: string | null; hasNextPage: boolean };
+    };
+  }>(listing, { q, after });
+  return {
+    repository: client.repository,
+    total: page.issueCount,
+    rows: page.nodes.flatMap((item) =>
+      item?.repository?.nameWithOwner.toLowerCase() === client.repository.toLowerCase()
+        ? [row(item)]
+        : [],
+    ),
+    next: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null,
+  };
+}
+
+function validate(client: GitHub, ref: PullRef) {
+  if (
+    typeof ref?.repository !== "string" ||
+    ref.repository.toLowerCase() !== client.repository.toLowerCase()
+  )
+    throw Error("This pull request belongs to a different repository.");
+  if (!Number.isSafeInteger(ref.number) || ref.number < 1 || ref.number > 2147483647)
+    throw Error("Invalid pull request number.");
+}
+
+/** The variables that name a pull request of this repository. */
+export function target(client: GitHub, ref: PullRef) {
+  validate(client, ref);
+  const [owner, name] = client.repository.split("/");
+  return { owner, name, number: ref.number };
+}
+
+const blocked: Record<string, string> = {
+  BEHIND: "The branch is behind its base branch and must be updated first.",
+  BLOCKED: "Required reviews or checks are missing.",
+  DIRTY: "The branch has conflicts with its base branch.",
+  DRAFT: "This pull request is a draft.",
+};
+function mergeState(repository: RepositoryRules, item: Standing): MergeState {
+  const lower = (method: GitHubMethod) => method.toLowerCase() as MergeMethod;
+  const rules = (item.baseRef?.rules?.nodes ?? []).filter((rule) => !!rule);
+  const linear =
+    item.baseRef?.refUpdateRule?.requiresLinearHistory ||
+    rules.some((rule) => rule.type === "REQUIRED_LINEAR_HISTORY");
+  const allowed: Record<MergeMethod, boolean> = {
+    merge: repository.mergeCommitAllowed && !linear,
+    squash: repository.squashMergeAllowed,
+    rebase: repository.rebaseMergeAllowed,
+  };
+  for (const { parameters } of rules) {
+    const listed = parameters?.allowedMergeMethods?.map(lower);
+    if (listed) for (const method of mergeMethods) allowed[method] &&= listed.includes(method);
+  }
+  const methods = mergeMethods.filter((method) => allowed[method]);
+  const preferred = lower(repository.viewerDefaultMergeMethod);
+  const waiting = item.isInMergeQueue
+    ? "queue"
+    : item.autoMergeRequest && lower(item.autoMergeRequest.mergeMethod);
+  return {
+    methods,
+    preferred: methods.includes(preferred) ? preferred : methods[0],
+    queue: item.isMergeQueueEnabled,
+    ...(waiting && { waiting }),
+    ...(blocked[item.mergeStateStatus] && { blocked: blocked[item.mergeStateStatus] }),
+  };
+}
+function allowedActions(repository: RepositoryRules, item: Detail, merge: MergeState) {
+  const open = item.state === "OPEN";
+  const writer = ["ADMIN", "MAINTAIN", "WRITE"].includes(repository.viewerPermission ?? "");
+  const offers: Record<PullAction["kind"], boolean> = {
+    merge: open && writer && !item.isDraft && !merge.waiting && !!merge.methods.length,
+    autoMerge: open && item.viewerCanEnableAutoMerge && !merge.waiting && !!merge.methods.length,
+    cancelAutoMerge: open && !!merge.waiting && (item.viewerCanDisableAutoMerge || writer),
+    close: open && item.viewerCanClose,
+    reopen: item.state === "CLOSED" && item.viewerCanReopen,
+    ready: open && item.isDraft && item.viewerCanUpdate,
+    draft: open && !item.isDraft && item.viewerCanUpdate,
+  };
+  return (Object.keys(offers) as PullAction["kind"][]).filter((kind) => offers[kind]);
+}
+
+export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
+  const result = await client.query<{
+    viewer: Actor;
+    repository: (RepositoryRules & { pullRequest: Detail | null }) | null;
+  }>(detail, target(client, ref));
+  const item = result.repository?.pullRequest;
+  if (
+    !item ||
+    item.number !== ref.number ||
+    item.repository.nameWithOwner.toLowerCase() !== client.repository.toLowerCase()
+  )
+    throw Error("Pull request unavailable. Check the number and repository access.");
+  const repository = result.repository!;
+  const merge = mergeState(repository, item);
+  const contexts = item.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
+  const threads = item.reviewThreads;
+  const inline = threads.nodes.flatMap((thread) =>
+    thread.comments.nodes.map((comment) => ({
+      ...comment,
+      location: thread.path + (thread.line ? ":" + thread.line : ""),
+      resolved: thread.isResolved,
+    })),
+  );
+  const events = [...item.reviews.nodes, ...item.comments.nodes, ...inline]
+    .map((event: Activity) => ({
+      author: event.author?.login ?? "Deleted user",
+      date: event.createdAt,
+      body: event.body,
+      state: event.state,
+      location: event.location,
+      resolved: event.resolved,
+    }))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  return {
+    ...row(item),
+    service: "GitHub",
+    viewer: result.viewer.login,
+    can: allowedActions(repository, item, merge),
+    merge,
+    body: item.body,
+    base: item.baseRefName,
+    head: item.headRefName,
+    sha: item.headRefOid,
+    changedFiles: item.changedFiles,
+    assignees: item.assignees.nodes.map((person) => person.login),
+    requested: item.reviewRequests.nodes.flatMap(
+      ({ requestedReviewer: r }) => r?.login || r?.slug || [],
+    ),
+    events,
+    partial:
+      item.reviews.totalCount + item.comments.totalCount + inline.length > events.length ||
+      threads.totalCount > threads.nodes.length ||
+      threads.nodes.some((t) => t.comments.totalCount > t.comments.nodes.length),
+    partialChecks: !!contexts && contexts.totalCount > contexts.nodes.length,
+    runs: (contexts?.nodes ?? []).map((run) => {
+      const url = "name" in run ? run.detailsUrl : run.targetUrl;
+      return {
+        name: "name" in run ? run.name : run.context,
+        state: "name" in run ? (run.conclusion ?? run.status) : run.state,
+        url: url?.startsWith("https://") ? url : undefined,
+      };
+    }),
+  };
+}
+
+export async function pullFiles(client: GitHub, ref: PullRef, page: number): Promise<PullFile[]> {
+  validate(client, ref);
+  if (!Number.isInteger(page) || page < 1 || page > 100) throw Error("Invalid file page.");
+  const files = await client.get<PullFile[]>("pulls/" + ref.number + "/files", {
+    per_page: "30",
+    page: String(page),
+  });
+  return files.map(({ filename, additions, deletions, patch }) => ({
+    filename,
+    additions,
+    deletions,
+    patch,
+  }));
+}
+
+type RestPull = { number: number; title: string; draft?: boolean };
+const linkTo = (client: GitHub, { number, title, draft }: RestPull, head: string): PullLink => ({
+  repository: client.repository,
+  number,
+  title,
+  url: "https://github.com/" + client.repository + "/pull/" + number,
+  state: "open",
+  draft: !!draft,
+  head,
+});
+
+/** The text comes from the commits alone, so nothing from the chat reaches GitHub. */
+export async function pullDraft(client: GitHub, work: Branch, base?: string): Promise<PullDraft> {
+  const [bases, main] = await Promise.all([
+    work.remoteBranches(),
+    client.get<{ default_branch: string }>("").then((repository) => repository.default_branch),
+  ]);
+  const target = base ?? (bases.includes(main) ? main : bases[0]);
+  if (!target)
+    throw Error("Fetch origin first. It has no branches here to open a pull request against.");
+  const { commits, ...compared } = await work.comparison(target);
+  const { branch } = compared;
+  const open = branch
+    ? await client.get<RestPull[]>("pulls", {
+        head: client.repository.split("/")[0] + ":" + branch,
+        state: "open",
+        per_page: "1",
+      })
+    : [];
+  return {
+    ...compared,
+    repository: client.repository,
+    base: target,
+    bases,
+    commits: commits.length,
+    title: commits[0]?.subject ?? "",
+    body:
+      commits.length > 1
+        ? commits.map(({ subject }) => "- " + subject).join("\n")
+        : (commits[0]?.body ?? ""),
+    existing: open[0] && linkTo(client, open[0], branch),
+  };
+}
+
+export async function createPull(client: GitHub, work: Branch, pull: NewPull): Promise<PullLink> {
+  const { head, branch, base, title, body, draft } = pull;
+  if (
+    [head, branch, base, title, body].some((value) => typeof value !== "string") ||
+    typeof draft !== "boolean" ||
+    title.length > 256 ||
+    body.length > 65536
+  )
+    throw Error("Invalid pull request.");
+  if (!title.trim()) throw Error("Enter a title.");
+  if (branch === base) throw Error("Choose a branch other than " + base + ".");
+  if (!(await work.comparison(base)).commits.length)
+    throw Error("There are no commits to propose. Commit your changes first.");
+  await work.push(head, branch);
+  const created = await client.write<RestPull>("POST", ["pulls"], {
+    title: title.trim(),
+    body: body.trim(),
+    head: branch,
+    base,
+    draft,
+  });
+  if (!Number.isSafeInteger(created.number) || created.number < 1)
+    throw Error("GitHub gave no pull request number. Check GitHub before you retry.");
+  return linkTo(client, created, branch);
+}

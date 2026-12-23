@@ -38,6 +38,28 @@ export type NewPull = {
   body: string;
   draft: boolean;
 };
+export const mergeMethods = ["merge", "squash", "rebase"] as const;
+export type MergeMethod = (typeof mergeMethods)[number];
+/** A write to an existing pull request. `sha` is the head the user reviewed. */
+export type PullAction =
+  /** Joins the merge queue where the base branch has one. */
+  | { kind: "merge"; method: MergeMethod; sha: string }
+  /** Merges once every requirement is met. */
+  | { kind: "autoMerge"; method: MergeMethod; sha: string }
+  /** Also leaves the merge queue. */
+  | { kind: "cancelAutoMerge" }
+  | { kind: "close" | "reopen" | "ready" | "draft" };
+export type MergeState = {
+  /** The methods the repository and the rules of the base branch allow. */
+  methods: MergeMethod[];
+  preferred?: MergeMethod;
+  /** Merging goes through a queue, which picks the method. */
+  queue: boolean;
+  /** Set once it merges by itself: the method, or "queue" while it is in the merge queue. */
+  waiting?: MergeMethod | "queue";
+  /** What the service said is in the way. It decides again when asked to merge. */
+  blocked?: string;
+};
 export type Stats = { additions: number; deletions: number };
 export type PullRow = PullLink &
   Stats & {
@@ -55,6 +77,13 @@ export type PullPage = {
   next: string | null;
 };
 export type PullDetail = PullRow & {
+  /** The name of the service, such as "GitHub". */
+  service: string;
+  /** The account that is signed in. */
+  viewer: string;
+  /** The writes this account can ask for as the pull request stands now. */
+  can: PullAction["kind"][];
+  merge: MergeState;
   body: string;
   base: string;
   head: string;

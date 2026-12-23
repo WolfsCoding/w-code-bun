@@ -20,11 +20,13 @@ export function Menu({
   title,
   button,
   iconOnly,
+  className = iconOnly ? "pr-icon" : undefined,
   children,
 }: {
   title: string;
   button: ReactNode;
   iconOnly?: boolean;
+  className?: string;
   children: ReactNode;
 }) {
   const id = useId();
@@ -33,7 +35,7 @@ export function Menu({
     <>
       <button
         ref={anchor}
-        className={iconOnly ? "pr-icon" : undefined}
+        className={className}
         data-tip
         aria-label={title}
         popoverTarget={id}

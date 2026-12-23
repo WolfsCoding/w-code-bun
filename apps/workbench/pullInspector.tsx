@@ -21,6 +21,7 @@ import {
   type PullRef,
 } from "../../packages/pulls/model";
 import type { PullProps } from "./pulls";
+import { PullActions, type Act } from "./pullActions";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./pullControls";
 import { useWorkspace } from "./workspace";
 import { usePreferences } from "./settings/context";
@@ -315,10 +316,15 @@ function ThreadActions({ item, props }: { item: PullDetail; props: PullProps }) 
   );
 }
 
-type Props = PullProps & { target: PullRef; revision: number; back: () => void };
+type Props = PullProps & {
+  target: PullRef;
+  revision: number;
+  loaded: (item: PullDetail) => void;
+  back: () => void;
+};
 export function PullInspector(props: Props) {
   const ws = useWorkspace();
-  const { target, revision, back } = props;
+  const { target, revision, loaded, back } = props;
   const [item, show] = useState<PullDetail>();
   const [error, fail] = useState("");
   const [loading, busy] = useState(true);
@@ -351,7 +357,9 @@ export function PullInspector(props: Props) {
     fail("");
     ws.call("pull", { repository: target.repository, number: target.number })
       .then((data) => {
-        if (current) show(data);
+        if (!current) return;
+        show(data);
+        loaded(data);
       })
       .catch((e) => {
         if (current) fail(e.message);
@@ -369,6 +377,10 @@ export function PullInspector(props: Props) {
     return () => clearTimeout(timer);
   }, [copy]);
   const reload = () => refresh((n) => n + 1);
+  const act: Act = async (action) => {
+    await ws.call("pullAction", { repository: target.repository, number: target.number }, action);
+    reload();
+  };
   return (
     <section className="pr-detail fill" aria-label="Pull request detail" aria-busy={loading}>
       <div className="pr-bar">
@@ -377,7 +389,7 @@ export function PullInspector(props: Props) {
         </button>
         <span className="clip">{target.repository}</span>
         {item && (
-          <a href={item.url} data-tip="Open on GitHub" target="_blank" rel="noreferrer">
+          <a href={item.url} data-tip={"Open on " + item.service} target="_blank" rel="noreferrer">
             <Glyph item={item} />#{item.number}
             <ExternalLink />
           </a>
@@ -442,6 +454,7 @@ export function PullInspector(props: Props) {
               {item.changedFiles}
               <Changes item={item} />
             </div>
+            <PullActions item={item} act={act} />
             <div className="pr-tabs">
               <div role="group" aria-label="Pull request tabs">
                 {["Summary", "Timeline", "Code"].map((name) => (

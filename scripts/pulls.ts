@@ -89,6 +89,10 @@ const rows: PullRow[] = examples.map(
 function detail(row: PullRow): PullDetail {
   return {
     ...row,
+    service: "GitHub",
+    viewer: "maya",
+    can: ["merge", "close", "draft"],
+    merge: { methods: ["merge", "squash"], preferred: "squash", queue: false },
     body: "Search now trims extra spaces and matches **project names and tags** without regard to case. Empty searches still return the ten most recent projects.\n\n### Verification\n- Added coverage for mixed case and empty input.\n- Verified that tag matches respect the result limit.",
     changedFiles: 2,
     head: "feat/project-search",

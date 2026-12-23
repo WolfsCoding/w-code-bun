@@ -1,0 +1,276 @@
+// A GitHub in memory for the pull request checks. A stand-in for gh takes the real one's place on
+// PATH and hands each call to a loopback server here, so the app runs its own code up to the CLI
+// and nothing can reach GitHub.
+import assert from "node:assert/strict";
+import { dirname, delimiter, join, resolve } from "node:path";
+
+export const repository = "northstar/orbit";
+export const viewer = "maya";
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60000).toISOString();
+export const sha = (fill: string) => fill.repeat(40).slice(0, 40);
+const nodes = <T>(items: T[]) => ({ nodes: items, totalCount: items.length });
+const page = { hasNextPage: false, endCursor: null };
+
+export type FakeCheck = { name: string; conclusion: string | null; required?: boolean };
+/** A pull request with the parts the checks change by name. */
+export function fakePull(number: number, title: string, author = viewer) {
+  return {
+    number,
+    title,
+    author,
+    body: "Search now matches **project names and tags** without regard to case.",
+    state: "OPEN" as "OPEN" | "CLOSED" | "MERGED",
+    isDraft: false,
+    head: "feat/search-" + number,
+    base: "main",
+    sha: sha("a" + (number % 10)),
+    status: "CLEAN",
+    autoMerge: null as string | null,
+    checks: [
+      { name: "Unit tests", conclusion: "SUCCESS" },
+      { name: "Build workbench", conclusion: "SUCCESS" },
+    ] as FakeCheck[],
+    updatedAt: ago(number % 60),
+  };
+}
+export type FakePull = ReturnType<typeof fakePull>;
+type Write = { name: string; input: any };
+type Answer = { json?: unknown; refused?: string; status?: number };
+
+export async function fakeGithub(profile: string, pulls: FakePull[]) {
+  const writes: Write[] = [];
+  const refusals = new Map<string, string>();
+  const documents = new Map<string, string>();
+  const rules = { methods: ["MERGE", "SQUASH", "REBASE"], queue: false, permission: "WRITE" };
+  const find = (number: number) => pulls.find((pull) => pull.number === number);
+  const byId = (id: string) => find(Number(id.replace("PR_", "")))!;
+
+  function rollup(pull: FakePull) {
+    if (!pull.checks.length) return null;
+    const failed = pull.checks.some((check) => check.conclusion === "FAILURE");
+    const pending = pull.checks.some((check) => check.conclusion === null);
+    return {
+      state: failed ? "FAILURE" : pending ? "PENDING" : "SUCCESS",
+      contexts: nodes(
+        pull.checks.map(({ name, conclusion, required }) => ({
+          name,
+          status: conclusion ? "COMPLETED" : "IN_PROGRESS",
+          conclusion,
+          detailsUrl: `https://github.com/${repository}/actions/runs/1`,
+          isRequired: !!required,
+        })),
+      ),
+    };
+  }
+  function raw(pull: FakePull) {
+    const open = pull.state === "OPEN";
+    return {
+      id: "PR_" + pull.number,
+      number: pull.number,
+      title: pull.title,
+      body: pull.body,
+      repository: { nameWithOwner: repository },
+      state: pull.state,
+      isDraft: pull.isDraft,
+      author: { login: pull.author },
+      updatedAt: pull.updatedAt,
+      additions: 86,
+      deletions: 21,
+      changedFiles: 2,
+      mergeable: pull.status === "DIRTY" ? "CONFLICTING" : "MERGEABLE",
+      mergeStateStatus: pull.isDraft ? "DRAFT" : pull.status,
+      reviewDecision: null,
+      labels: nodes([]),
+      headRefName: pull.head,
+      baseRefName: pull.base,
+      headRefOid: pull.sha,
+      assignees: nodes([]),
+      reviewRequests: nodes([]),
+      reviews: nodes([]),
+      comments: nodes([]),
+      reviewThreads: nodes([]),
+      commits: { nodes: [{ commit: { statusCheckRollup: rollup(pull) } }] },
+      isInMergeQueue: false,
+      isMergeQueueEnabled: rules.queue,
+      autoMergeRequest: pull.autoMerge && { mergeMethod: pull.autoMerge },
+      viewerCanUpdate: true,
+      viewerCanClose: open,
+      viewerCanReopen: pull.state === "CLOSED",
+      viewerCanEnableAutoMerge: open && !pull.autoMerge && pull.status !== "CLEAN",
+      viewerCanDisableAutoMerge: open && !!pull.autoMerge,
+      baseRef: {
+        refUpdateRule: null,
+        rules: nodes([{ type: "PULL_REQUEST", parameters: { allowedMergeMethods: rules.methods } }]),
+      },
+    };
+  }
+
+  const mutations: Record<string, (input: any) => string | void> = {
+    mergePullRequest({ pullRequestId, expectedHeadOid }) {
+      const pull = byId(pullRequestId);
+      if (expectedHeadOid !== pull.sha)
+        return "Head branch was modified. Review and try the merge again.";
+      if (pull.status === "BLOCKED") return 'Required status check "Build workbench" is failing.';
+      pull.state = "MERGED";
+    },
+    enablePullRequestAutoMerge({ pullRequestId, mergeMethod }) {
+      byId(pullRequestId).autoMerge = mergeMethod;
+    },
+    disablePullRequestAutoMerge({ pullRequestId }) {
+      byId(pullRequestId).autoMerge = null;
+    },
+    closePullRequest({ pullRequestId }) {
+      byId(pullRequestId).state = "CLOSED";
+    },
+    reopenPullRequest({ pullRequestId }) {
+      byId(pullRequestId).state = "OPEN";
+    },
+    markPullRequestReadyForReview({ pullRequestId }) {
+      byId(pullRequestId).isDraft = false;
+    },
+    convertPullRequestToDraft({ pullRequestId }) {
+      byId(pullRequestId).isDraft = true;
+    },
+  };
+  function graphql({ query, variables }: { query: string; variables: any }): Answer {
+    const name = /^\s*(?:query|mutation)\s+(\w+)/.exec(query)![1];
+    documents.set(name, query);
+    if (/^\s*mutation/.test(query)) {
+      const field = name.replace("Workspace", "");
+      assert(mutations[field], "Unexpected mutation " + name);
+      const refused = refusals.get(field) ?? mutations[field](variables.input);
+      if (refused) return { refused };
+      writes.push({ name: field, input: variables.input });
+      return { json: { data: { [field]: { clientMutationId: null } } } };
+    }
+    if (name === "WorkspacePulls") {
+      const { q } = variables as { q: string };
+      const listed = pulls.filter(
+        (pull) =>
+          (!q.includes("is:open") || pull.state === "OPEN") &&
+          (!q.includes("is:merged") || pull.state === "MERGED") &&
+          (!q.includes("is:closed") || pull.state === "CLOSED"),
+      );
+      return {
+        json: {
+          data: { search: { issueCount: listed.length, pageInfo: page, nodes: listed.map(raw) } },
+        },
+      };
+    }
+    const pull = find(variables.number);
+    return {
+      json: {
+        data: {
+          viewer: { login: viewer },
+          repository: {
+            mergeCommitAllowed: true,
+            squashMergeAllowed: true,
+            rebaseMergeAllowed: true,
+            viewerDefaultMergeMethod: "SQUASH",
+            viewerPermission: rules.permission,
+            pullRequest: pull ? raw(pull) : null,
+          },
+        },
+      },
+    };
+  }
+  function rest(method: string, path: string, body: any): Answer {
+    if (method === "GET" && path.startsWith(`repos/${repository}/pulls/`) && path.includes("/files"))
+      return { json: files };
+    writes.push({ name: method + " " + path.replace(`repos/${repository}/`, ""), input: body });
+    return { refused: "Not Found", status: 404 };
+  }
+
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const { args, input } = (await request.json()) as { args: string[]; input: string };
+      if (args[0] !== "api")
+        return Response.json({ stdout: "github.com account " + viewer, stderr: "", code: 0 });
+      // api --hostname github.com graphql …, or api --hostname github.com --method GET path …
+      const [, , , first, method, path] = args;
+      let answer: Answer;
+      try {
+        answer =
+          first === "graphql"
+            ? graphql(JSON.parse(input))
+            : rest(method, path, input ? JSON.parse(input) : undefined);
+      } catch (error) {
+        console.error(error);
+        answer = { refused: "The fake GitHub failed: " + error, status: 500 };
+      }
+      const { json, refused, status } = answer;
+      // gh prints the answer on a failure too, and the message on its own on stderr.
+      return Response.json(
+        refused
+          ? {
+              stdout: JSON.stringify(
+                status ? { message: refused } : { data: null, errors: [{ message: refused }] },
+              ),
+              stderr: `gh: ${refused}${status ? ` (HTTP ${status})` : ""}`,
+              code: 1,
+            }
+          : { stdout: json === undefined ? "" : JSON.stringify(json), stderr: "", code: 0 },
+      );
+    },
+  });
+
+  const bin = join(profile, "bin");
+  await Bun.write(
+    join(bin, "gh.ts"),
+    `const input = process.argv.includes("--input") ? await Bun.stdin.text() : "";
+const answer = await (await fetch(${JSON.stringify(server.url.href)}, {
+  method: "POST",
+  body: JSON.stringify({ args: process.argv.slice(2), input }),
+})).json();
+process.stdout.write(answer.stdout);
+process.stderr.write(answer.stderr);
+process.exitCode = answer.code;
+`,
+  );
+  const compiled = Bun.spawnSync([
+    process.execPath,
+    "build",
+    "--compile",
+    join(bin, "gh.ts"),
+    "--outfile",
+    join(bin, "gh"),
+  ]);
+  assert.equal(compiled.exitCode, 0, compiled.stderr.toString());
+  process.env.PATH = bin + delimiter + process.env.PATH;
+  const gh = Bun.which("gh", { PATH: process.env.PATH });
+  assert.equal(gh && dirname(resolve(gh)), resolve(bin), "The stand-in for gh is not in use.");
+
+  return {
+    pulls,
+    find: (number: number) => find(number)!,
+    writes,
+    rules,
+    /** Every GraphQL document the app sent, by name. */
+    documents,
+    /** Makes GitHub refuse a mutation with these words until it is called with none. */
+    refuse(mutation: string, message?: string) {
+      if (message) refusals.set(mutation, message);
+      else refusals.delete(mutation);
+    },
+    close: () => server.stop(true),
+  };
+}
+
+const files = [
+  {
+    filename: "src/search.ts",
+    additions: 21,
+    deletions: 13,
+    patch:
+      "@@ -10,4 +10,5 @@ function matches(project, term) {\n-  return project.name.includes(term);\n+  return project.name.toLowerCase().includes(term)\n+    || project.tags.some(tag => tag.toLowerCase().includes(term));\n }\n \n export const limit = 10;",
+  },
+  {
+    filename: "src/search.test.ts",
+    additions: 65,
+    deletions: 8,
+    patch:
+      "@@ -32,1 +32,4 @@\n+test('matches project tags', () => {\n+  expect(searchProjects(projects, {query: 'MAPS'})).toContain(atlas);\n+});\n // end",
+  },
+];

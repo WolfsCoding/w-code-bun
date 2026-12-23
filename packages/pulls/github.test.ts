@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import type { GitHub } from "../github";
-import { createPull, pulls, pull, pullDraft, pullFiles } from "./index";
+import { createPull, pulls, pull, pullDraft, pullFiles } from "./github";
 import { defaults, rowStatus, linkOf, samePull, pullReference } from "./model";
 
 const repository = "example/orbit";
@@ -66,6 +66,16 @@ const sample = {
   comments: { nodes: [{ author: null, createdAt: "2026-04-03", body: "Thanks" }], totalCount: 70 },
   assignees: { nodes: [] },
   reviewRequests: { nodes: [{ requestedReviewer: { slug: "Team" } }] },
+  mergeStateStatus: "DIRTY",
+  isInMergeQueue: false,
+  isMergeQueueEnabled: false,
+  autoMergeRequest: null,
+  viewerCanUpdate: true,
+  viewerCanClose: true,
+  viewerCanReopen: false,
+  viewerCanEnableAutoMerge: false,
+  viewerCanDisableAutoMerge: false,
+  baseRef: null,
 };
 function fixture(data: unknown) {
   const calls: unknown[][] = [];
@@ -81,12 +91,27 @@ function fixture(data: unknown) {
       calls.push([path, query]);
       return data as T;
     },
-    createPull: async () => {
+    write: async () => {
+      throw Error("unexpected write");
+    },
+    mutate: async () => {
       throw Error("unexpected write");
     },
   };
   return { calls, client };
 }
+const found = (item: object = {}, rules: object = {}) => ({
+  viewer: { login: "kim" },
+  repository: {
+    mergeCommitAllowed: true,
+    squashMergeAllowed: true,
+    rebaseMergeAllowed: true,
+    viewerDefaultMergeMethod: "MERGE",
+    viewerPermission: "WRITE",
+    ...rules,
+    pullRequest: { ...sample, ...item },
+  },
+});
 test("scoped search uses cursor, involvement and closed excludes merged", async () => {
   const { client, calls } = fixture({
     search: {
@@ -126,7 +151,7 @@ test("rejects foreign repositories, invalid paths, pages and filters before any 
   expect(calls).toHaveLength(0);
 });
 test("reviews, latest head checks, safe links and truncation markers", async () => {
-  const { client, calls } = fixture({ repository: { pullRequest: sample } });
+  const { client, calls } = fixture(found());
   const item = await pull(client, ref);
   expect(calls[0][1]).toEqual({ owner: "example", name: "orbit", number: 17 });
   expect(item.runs[0].state).toBe("FAILURE");
@@ -139,6 +164,42 @@ test("reviews, latest head checks, safe links and truncation markers", async () 
   await expect(pull(fixture({ repository: { pullRequest: null } }).client, ref)).rejects.toThrow(
     "unavailable",
   );
+});
+test("offers the merge methods the repository and its branch rules allow, and only what is possible", async () => {
+  const open = { isDraft: false, mergeStateStatus: "CLEAN" };
+  const read = async (item: object, rules?: object) =>
+    await pull(fixture(found({ ...open, ...item }, rules)).client, ref);
+  const plain = await read({});
+  expect(plain.merge).toEqual({
+    methods: ["merge", "squash", "rebase"],
+    preferred: "merge",
+    queue: false,
+  });
+  expect(plain.can).toEqual(["merge", "close", "draft"]);
+  const rules = (list: object[]) => ({
+    baseRef: { refUpdateRule: null, rules: { nodes: [null, ...list] } },
+  });
+  const linear = rules([{ type: "REQUIRED_LINEAR_HISTORY", parameters: null }]);
+  expect((await read(linear)).merge).toMatchObject({
+    methods: ["squash", "rebase"],
+    preferred: "squash",
+  });
+  const listed = rules([
+    { type: "PULL_REQUEST", parameters: { allowedMergeMethods: ["MERGE", "REBASE"] } },
+  ]);
+  expect((await read(listed, { rebaseMergeAllowed: false })).merge.methods).toEqual(["merge"]);
+  expect((await read({ mergeStateStatus: "BLOCKED" })).merge.blocked).toContain("checks are missing");
+
+  const waiting = await read({
+    autoMergeRequest: { mergeMethod: "SQUASH" },
+    viewerCanDisableAutoMerge: true,
+  });
+  expect(waiting.merge.waiting).toBe("squash");
+  expect(waiting.can).toEqual(["cancelAutoMerge", "close", "draft"]);
+  expect((await read({}, { viewerPermission: "READ" })).can).not.toContain("merge");
+  expect((await read({ isDraft: true })).can).toEqual(["close", "ready"]);
+  expect((await read({ state: "CLOSED", viewerCanReopen: true })).can).toEqual(["reopen"]);
+  expect((await read({ state: "MERGED" })).can).toEqual([]);
 });
 test("direct navigation accepts a GitHub PR URL or current repository number", () => {
   expect(pullReference("https://github.com/example/orbit/pull/17#discussion")).toEqual(ref);
@@ -166,9 +227,13 @@ function publishing(existing: unknown[] = []) {
       calls.push([path, query]);
       return existing as T;
     },
-    async createPull<T>(data: Record<string, string | boolean>) {
+    async write<T>(method: string, path: (string | number)[], data: object) {
+      expect([method, ...path]).toEqual(["POST", "pulls"]);
       calls.push(data);
-      return { number: 18, title: data.title, draft: data.draft } as T;
+      return { number: 18, ...data } as T;
+    },
+    mutate: async () => {
+      throw Error("unexpected mutation");
     },
   };
   const work = {

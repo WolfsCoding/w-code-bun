@@ -18,6 +18,7 @@ import type { ModelPrice } from "../host/prices";
 import type { McpServerEntry, McpServerInput } from "../mcp";
 import type {
   NewPull,
+  PullAction,
   PullDetail,
   PullDraft,
   PullFile,
@@ -429,6 +430,8 @@ export type WorkspaceMethods = IssueMethods & {
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;
   pullFiles: (ref: PullRef, page: number) => PullFile[];
+  /** Writes to a pull request. When the service refuses, the error is its own reason. */
+  pullAction: (ref: PullRef, action: PullAction) => boolean;
   branches: () => Branches;
   /** Returns the files this removed from the checkout. Refused while an agent works in it. */
   branchAction: (action: BranchAction) => string[];

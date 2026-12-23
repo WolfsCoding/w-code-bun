@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowDownUp,
   Bookmark,
@@ -26,6 +26,7 @@ import {
   type PullLink,
   type PullPage,
   type PullRef,
+  type PullRow,
 } from "../../packages/pulls/model";
 import type { State, Thread } from "../../packages/protocol";
 import { useWorkspace } from "./workspace";
@@ -88,6 +89,15 @@ export function PullRequests(props: PullProps) {
     choose(null);
     requestAnimationFrame(() => (selected.current ?? search.current)?.focus());
   }
+  // The detail is read after each change, so its row does not wait for the next list.
+  const loaded = useCallback(
+    (item: PullRow) =>
+      setPage(
+        (prev) =>
+          prev && { ...prev, rows: prev.rows.map((row) => (samePull(row, item) ? item : row)) },
+      ),
+    [],
+  );
   useEffect(() => {
     let current = true;
     busy(true);
@@ -414,6 +424,7 @@ export function PullRequests(props: PullProps) {
             {...props}
             target={target}
             revision={revision}
+            loaded={loaded}
             back={back}
           />
         </>
