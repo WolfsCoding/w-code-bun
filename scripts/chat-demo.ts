@@ -780,13 +780,13 @@ try {
   await input.press("Enter");
   await txt("Checking the search tests.").waitFor();
   await input.fill("Hold until resumed");
-  await input.press("Enter");
+  await input.press("Control+Enter");
   await title("Edit follow-up").click();
   await page.getByLabel("Edit follow-up").fill("Revised after the run");
   await title("Save follow-up").click();
   await txt("Revised after the run").waitFor();
   await input.fill("Earlier follow-up");
-  await input.press("Enter");
+  await input.press("Control+Enter");
   await title("Move up").click();
   assert.equal(await page.locator(".chat-queue .clip").first().innerText(), "Earlier follow-up");
   await title("Remove follow-up").first().click();
