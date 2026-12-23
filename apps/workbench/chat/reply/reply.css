@@ -77,6 +77,51 @@
     opacity: 0;
   }
 }
+/* Roots, braces and sums grow only in a font made for math. */
+.chat-markdown math {
+  font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math;
+  font-size: 1.15em;
+}
+.chat-agent .chat-markdown .chat-math {
+  display: block;
+  overflow: auto hidden;
+  margin: 12px 0;
+  padding: 2px 0;
+}
+.workbench .chat-diagram {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 12px;
+  border-radius: 0;
+  background: var(--surface);
+  cursor: zoom-in;
+}
+.workbench .chat-diagram:not(:disabled):hover {
+  background: var(--surface);
+}
+.chat-diagram > span {
+  display: flex;
+  justify-content: center;
+  --pele-bg: var(--surface);
+  --pele-fg: var(--fg);
+  --pele-muted: var(--muted);
+  --pele-line: var(--muted);
+  --pele-surface: var(--raised);
+  --pele-surface-alt: var(--hover);
+  --pele-border: color-mix(in srgb, var(--fg) 28%, transparent);
+  --pele-accent: var(--blue);
+  --pele-critical: var(--negative);
+}
+/* It needs its width to be drawn, and no place before it is. */
+.chat-diagram-pending {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.chat-markdown > [role="alert"] {
+  color: var(--negative);
+}
 .workbench .chat-image {
   display: inline-block;
   height: auto;

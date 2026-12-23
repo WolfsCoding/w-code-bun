@@ -37,6 +37,8 @@ async function build() {
       target: "browser",
       define: { "process.env.NODE_ENV": JSON.stringify("production") },
       minify: true,
+      // Diagrams and math load with the first reply that has one.
+      splitting: true,
     }).then((result) => {
       if (!result.success) throw new AggregateError(result.logs, "Workbench build failed");
     }),

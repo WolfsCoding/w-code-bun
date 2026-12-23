@@ -13,6 +13,15 @@ function closes(line: string, fence: { mark: string; indent: number }) {
   return !!mark && mark[0] === fence.mark[0] && mark.length >= fence.mark.length;
 }
 
+/** Whether the end of a fenced block has streamed in. `column` is where its first line starts. */
+export function isClosed(block: string, column: number) {
+  const lines = block.trimEnd().split(/\r?\n/);
+  const [, , mark, rest] = opener.exec(lines[0]) ?? [];
+  if (!mark) return false;
+  if (lines.length === 1) return rest.trimEnd().endsWith(mark === "\\[" ? "\\]" : mark);
+  return closes(lines.at(-1)!, { mark, indent: column - 1 });
+}
+
 /**
  * Cuts Markdown at the blank lines between its top-level blocks. Each piece renders as it would
  * inside the whole text, so only the last one changes while a reply streams in. Where that is not

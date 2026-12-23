@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { splitBlocks } from "./blocks";
+import { isClosed, splitBlocks } from "./blocks";
 import { remarkMath } from "./math";
 
 const render = (text: string) =>
@@ -43,6 +43,19 @@ test("finished blocks keep their text while the last one grows", () => {
     before = now;
   }
   expect(before.length).toBeGreaterThan(8);
+});
+
+test("knows when a fenced block has ended", () => {
+  expect(isClosed("```mermaid\ngraph TD\n```", 1)).toBe(true);
+  expect(isClosed("````mermaid\ngraph TD\n```", 1)).toBe(false);
+  expect(isClosed("```mermaid\ngraph TD\n``", 1)).toBe(false);
+  expect(isClosed("```mermaid", 1)).toBe(false);
+  expect(isClosed("```mermaid\ngraph TD\n      ```", 7)).toBe(true);
+  expect(isClosed("~~~mermaid\n> graph TD\n> ~~~", 3)).toBe(true);
+  expect(isClosed("$$\nx\n$$", 1)).toBe(true);
+  expect(isClosed("$$\nx", 1)).toBe(false);
+  expect(isClosed("\\[ x \\]", 1)).toBe(true);
+  expect(isClosed("\\[\nx", 1)).toBe(false);
 });
 
 const formulas = (text: string) =>

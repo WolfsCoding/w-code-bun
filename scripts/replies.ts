@@ -1,5 +1,6 @@
 // Run after build:web. What an agent's reply shows: tables and how they copy, task lists,
-// strikethrough, breaks and footnotes, images with their larger view, and that raw HTML stays out.
+// strikethrough, breaks and footnotes, images with their larger view,
+// diagrams and math, and that raw HTML, script links and remote parts of diagrams stay out.
 // No provider is contacted. Screenshots go to the folder given, or artifacts/replies.
 import { chromium } from "playwright";
 import { cp, mkdir, realpath, rm } from "node:fs/promises";
@@ -36,6 +37,9 @@ const remote = Bun.serve({
   },
 });
 
+// A reply stops at this mark until the page was looked at.
+const hold = "<<hold>>";
+let release = () => {};
 const table = `| File | Change | Lines |
 | :--- | --- | ---: |
 | \`search.ts\` | Trim, then match<br>names, tags | 12 |
@@ -73,13 +77,53 @@ After, from the temporary folder and from a server:
 
 ![Notes](src/project.ts)
 `,
+  "Draw the search": `The query goes through two steps:
+
+\`\`\`mermaid
+%%{init: {"themeCSS": "@import url(${remote.url}css); * { fill: url(${remote.url}fill) }"}}%%
+flowchart LR
+  A[Query] --> B{Empty?}
+  B -- yes --> C[First ten]
+${hold}  B -- no --> D["<img src=x onerror='window.hacked=1'>Match"]
+  click C "javascript:window.hacked=1"
+  click A "${remote.url}clicked"
+\`\`\`
+
+1. Each request then runs in order:
+
+   \`\`\`mermaid
+   sequenceDiagram
+     User->>Search: maps
+     Search-->>User: Atlas
+   \`\`\`
+
+\`\`\`mermaid
+flowchart LR
+  A[Broken --> B
+\`\`\`
+`,
+  "Explain the score": `The score is $s = \\frac{m}{n}$, and it costs $5 and not $10.
+
+$$
+\\operatorname{score}(q) = \\sum_{i=1}^{n} \\begin{cases} 1 & q \\in t_i \\\\ 0 & \\text{otherwise} \\end{cases}
+$$
+
+With \\(\\alpha\\) as its weight:
+
+\\[ s' = \\sqrt[3]{\\alpha s} \\]
+
+Unreadable: $\\frac{1$ and $\\href{javascript:window.hacked=1}{x}$ and $\\includegraphics{${remote.url}math.png}$.
+`,
 };
 const host = startHost({
   database: project.database,
   assets: resolve("dist"),
   run: async (input, emit) => {
     const reply = Object.entries(replies).find(([prompt]) => input.prompt.endsWith(prompt))![1];
-    for (const part of reply.match(/[^]{1,40}/g)!) emit({ type: "text", value: part });
+    for (const [index, half] of reply.split(hold).entries()) {
+      if (index) await new Promise<void>((resolve) => (release = resolve));
+      for (const part of half.match(/[^]{1,40}/g)!) emit({ type: "text", value: part });
+    }
   },
 });
 
@@ -112,11 +156,15 @@ try {
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
   }
-  async function ask(prompt: string) {
+  const idle = () => chat.getByRole("button", { name: "Stop agent" }).waitFor({ state: "detached" });
+  async function send(prompt: string) {
     await input.fill(prompt);
     await input.press("Enter");
     await chat.locator(".chat-bubble", { hasText: prompt }).waitFor();
-    await chat.getByRole("button", { name: "Stop agent" }).waitFor({ state: "detached" });
+  }
+  async function ask(prompt: string) {
+    await send(prompt);
+    await idle();
   }
   const copied = (type: string) =>
     page.evaluate(async (type) => {
@@ -241,6 +289,51 @@ notes.md,"Say ""hello""",3`,
   assert.equal(await tip(viewer, "Open in browser").getAttribute("href"), remote.url + "badge.svg");
   await page.keyboard.press("Escape");
   await viewer.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => "hacked" in window), false);
+
+  requests.length = 0;
+  const chunks = () =>
+    page.evaluate(
+      () => performance.getEntriesByType("resource").filter(({ name }) => /chunk-/.test(name)).length,
+    );
+  const loaded = await chunks();
+  await send("Draw the search");
+  // A diagram that is still being written stays code, and nothing loads for it.
+  await answer.locator("code", { hasText: "First ten" }).waitFor();
+  assert.equal(await answer.locator("svg:not(.lucide)").count(), 0);
+  assert.equal(await chunks(), loaded);
+  release();
+  await idle();
+  const diagrams = answer.locator(".chat-diagram svg");
+  await answer.getByRole("alert").waitFor();
+  await diagrams.nth(1).waitFor();
+  assert.equal(await diagrams.count(), 2);
+  assert.match(await diagrams.first().innerHTML(), /First ten/);
+  assert.equal(await answer.locator("li .chat-diagram svg").count(), 1);
+  assert.equal(await answer.locator(".chat-diagram").locator("a, img, image, script, style").count(), 0);
+  assert.doesNotMatch(await diagrams.first().innerHTML(), /javascript:|https?:|href/i);
+  await answer.locator("code", { hasText: "A[Broken" }).waitFor();
+  await shot("diagrams");
+  await answer.getByRole("button", { name: "View Diagram" }).first().click();
+  await page.waitForFunction(
+    () => document.querySelector<HTMLImageElement>(".chat-viewer img")?.naturalWidth,
+  );
+  await shot("diagram-viewer");
+  await page.keyboard.press("Escape");
+  await answer.getByRole("button", { name: "Show code" }).first().click();
+  await answer.locator("code", { hasText: "First ten" }).waitFor();
+  assert.equal(await diagrams.count(), 1);
+  await answer.getByRole("button", { name: "Show diagram" }).first().click();
+  await diagrams.nth(1).waitFor();
+
+  await ask("Explain the score");
+  await answer.locator("math").nth(3).waitFor();
+  assert.equal(await answer.locator(".chat-math math").count(), 2);
+  assert.match(await answer.innerText(), /costs \$5 and not \$10/);
+  assert.equal(await answer.locator("a, img, annotation").count(), 0);
+  await answer.locator("code", { hasText: "\\frac{1" }).waitFor();
+  await shot("math");
+  assert.deepEqual(requests, []);
   assert.equal(await page.evaluate(() => "hacked" in window), false);
 
   assert.deepEqual(errors, []);

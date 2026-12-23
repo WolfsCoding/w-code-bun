@@ -1,12 +1,15 @@
-import { createContext, memo, use, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { createContext, memo, use, useRef, useState, type ComponentProps } from "react";
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Parents, RootContent } from "mdast";
 import { pullReference } from "../../../../packages/pulls/model";
 import { ActionMenu } from "../../popover";
 import { usePreferences } from "../../settings/context";
-import { splitBlocks } from "./blocks";
-import { Copy, useCopy } from "./Copy";
+import { isClosed, splitBlocks } from "./blocks";
+import { CodeBlock } from "./CodeBlock";
+import { useCopy } from "./Copy";
+import { Diagram } from "./Diagram";
+import { Formula } from "./Formula";
 import { GalleryContext, ImageViewer, ReplyImage, showsImage, type Gallery } from "./images";
 import { remarkMath } from "./math";
 import { projectPath } from "./paths";
@@ -20,41 +23,31 @@ const SourceContext = createContext("");
 
 type Tag<Name extends keyof React.JSX.IntrinsicElements> = ComponentProps<Name> & ExtraProps;
 
-function CodeBlock({
-  language,
-  text,
-  children,
-}: {
-  language: string;
-  text: string;
-  children: ReactNode;
-}) {
-  const { wordWrap } = usePreferences();
-  const [wrap = wordWrap, toggle] = useState<boolean>();
-  return (
-    <div className="chat-code">
-      <div className="row">
-        <small className="fill">{language}</small>
-        <button onClick={() => toggle(!wrap)}>{wrap ? "Disable line wrap" : "Wrap lines"}</button>
-        <Copy text={text} title="Copy code" />
-      </div>
-      <pre style={{ whiteSpace: wrap ? "pre-wrap" : "pre" }}>{children}</pre>
-    </div>
-  );
+/** The Markdown an element was read from. */
+function useSource(node: ExtraProps["node"]) {
+  const source = use(SourceContext);
+  const { start, end } = node?.position ?? {};
+  return source.slice(start?.offset, end?.offset);
 }
 
-function Pre({ children }: Tag<"pre">) {
-  const { className = "", children: text } = (children as { props: ComponentProps<"code"> }).props;
+function Pre({ node, children }: Tag<"pre">) {
+  const source = useSource(node);
+  const { className = "", children: content } = (children as { props: ComponentProps<"code"> }).props;
   const language = /language-(\S+)/.exec(className)?.[1] ?? "";
-  return (
-    <CodeBlock language={language} text={String(text ?? "")}>
-      {children}
-    </CodeBlock>
-  );
+  const text = String(content ?? "");
+  if (/^(?:mermaid|math)$/i.test(language) && isClosed(source, node?.position?.start.column ?? 1))
+    return language === "math" ? <Formula tex={text} display /> : <Diagram source={text} />;
+  return <CodeBlock language={language} text={text} />;
+}
+
+function Code({ node, className, children }: Tag<"code">) {
+  const source = useSource(node);
+  if (!className?.includes("math-inline")) return <code>{children}</code>;
+  return <Formula tex={String(children)} display={/^(?:\$\$|\\\[)/.test(source)} />;
 }
 
 function Table({ node, children }: Tag<"table">) {
-  const source = use(SourceContext);
+  const source = useSource(node);
   const table = useRef<HTMLTableElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const [menu, open] = useState(false);
@@ -65,7 +58,6 @@ function Table({ node, children }: Tag<"table">) {
         new ClipboardItem({ "text/plain": text, ...(html ? { "text/html": html } : {}) }),
       ]),
     );
-  const { start, end } = node?.position ?? {};
   return (
     <div className="chat-table">
       <div className="scroll">
@@ -88,7 +80,7 @@ function Table({ node, children }: Tag<"table">) {
           label="Copy table"
           onClose={() => open(false)}
           items={[
-            ["Copy as Markdown", () => void write(source.slice(start?.offset, end?.offset))],
+            ["Copy as Markdown", () => void write(source)],
             ["Copy as CSV", () => void write(tableCsv(table.current!))],
             [
               "Copy as HTML",
@@ -168,6 +160,7 @@ function LinkTarget({ children, href = "", id }: Tag<"a">) {
 
 const components: Components = {
   pre: Pre,
+  code: Code,
   table: Table,
   a: Link,
   img: ({ src = "", alt = "" }) =>
