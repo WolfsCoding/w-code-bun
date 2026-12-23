@@ -16,6 +16,7 @@ import { usePreferences } from "../settings/context";
 import { clock } from "../time";
 import { isPending, shownWork, streamedMessage } from "./display";
 import { Copy } from "./reply/Copy";
+import { Find } from "./reply/FindBar";
 import { onGrown } from "./reply/grown";
 import { projectPath } from "./reply/paths";
 import { ReplyMarkdown } from "./reply/ReplyMarkdown";
@@ -585,6 +586,13 @@ export function Timeline({
           />
         ))}
       </div>
+      <Find
+        log={log}
+        messages={thread.messages}
+        busy={busy}
+        start={start}
+        load={(from) => show(thread.messages.length - from)}
+      />
       {away && (
         <button className="chat-bottom" data-tip aria-label="Scroll to bottom" onClick={bottom}>
           <WorkIcon name="bottom" />

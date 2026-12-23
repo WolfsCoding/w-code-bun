@@ -25,7 +25,7 @@
 }
 .chat-table :is(th, td)[style*="right"],
 .chat-table :is(th, td)[style*="center"] {
-  padding-inline: 6px;
+  padding-inline: 6px 16px;
 }
 .chat-table > button {
   position: absolute;
@@ -157,6 +157,51 @@
   background: var(--chat-widget);
   text-align: start;
   overflow-wrap: anywhere;
+}
+.workbench .chat-find {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 2;
+  width: min(320px, 100% - 24px);
+  padding: 4px;
+  gap: 2px;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px var(--shadow);
+}
+.workbench .chat-find input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+  outline: none;
+}
+.chat-find small {
+  min-width: 40px;
+  padding-inline: 4px;
+  text-align: center;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.chat-find small[data-empty="true"] {
+  color: var(--negative);
+}
+.workbench .chat-find button {
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  padding: 0;
+}
+::highlight(chat-find) {
+  background-color: color-mix(in srgb, var(--blue) 35%, transparent);
+}
+::highlight(chat-find-active) {
+  background-color: #ffc53d;
+  color: #1a1a1a;
 }
 .chat-viewer-keys {
   display: contents;
