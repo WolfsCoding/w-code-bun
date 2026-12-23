@@ -77,9 +77,63 @@ try {
   await totalIs(logTotals.all);
   await usage.getByText("0 turns · 0 threads · 5 sessions outside W Code", { exact: true }).waitFor();
   await segment("Usage breakdown", "Thread").click();
-  const listed = await rows();
-  console.log(listed);
+  assert.deepEqual(
+    (await rows()).map((row) => [row[0], row.at(-1)]),
+    [
+      ["orbit", "7.75K"],
+      ["Claude Code outside W Code", "4.12K"],
+      ["Codex outside W Code", "3.63K"],
+      ["Outside W Code, in other folders", "2.43K"],
+      ["Codex", "2.43K"],
+    ],
+  );
   await shot("01-outside");
+
+  // No list price is known here. A price the user sets counts at once, in the past too:
+  // 4,100 uncached at 10 cents, 1,400 cached at 1 cent and 560 of output at 20 cents.
+  await segment("Usage metric", "Cost").click();
+  await segment("Usage breakdown", "Model").click();
+  const model = (name: string) =>
+    usage.locator(".us-models tbody tr").filter({ hasText: name }).locator(".us-cost");
+  await model("gpt-test").getByRole("button", { name: "Set price", exact: true }).click();
+  const editor = page.getByRole("dialog", { name: "Custom model prices", exact: true });
+  const row = (name: string) => editor.getByRole("group", { name: "Prices of " + name, exact: true });
+  const price = (name: string, part: string) => row(name).getByLabel(part + " price", { exact: true });
+  assert(await price("gpt-test", "Input").evaluate((el) => el === document.activeElement));
+  await price("gpt-test", "Input").fill("100000");
+  await price("gpt-test", "Output").fill("a lot");
+  await editor.getByRole("button", { name: "Save prices", exact: true }).click();
+  await editor.getByText("Enter prices as dollars, like 2.50.").waitFor();
+  await price("gpt-test", "Output").fill("200000");
+  await price("gpt-test", "Cache read").fill("10000");
+  await editor.getByRole("button", { name: "Add model price", exact: true }).click();
+  await row("new model").getByLabel("Model ID", { exact: true }).fill("claude-small");
+  await page.getByRole("option", { name: "claude-small", exact: true }).click();
+  await price("claude-small", "Input").fill("0");
+  await price("claude-small", "Output").fill("0");
+  await shot("04-prices");
+  await editor.getByRole("button", { name: "Save prices", exact: true }).click();
+  await editor.waitFor({ state: "detached" });
+  await usage.locator(".us-total").getByText("$536.00", { exact: true }).waitFor();
+  assert.equal(await model("gpt-test").innerText(), "$536.00");
+  assert.equal(await model("claude-small").innerText(), "$0.00");
+  await shot("05-priced");
+  await page.reload();
+  await page.getByLabel("Message agent").waitFor();
+  await page.keyboard.press("Control+u");
+  await usage.locator(".us-total").getByText("$536.00", { exact: true }).waitFor();
+  await usage.getByRole("button", { name: "Model prices…", exact: true }).click();
+  assert.equal(await price("gpt-test", "Cache read").inputValue(), "10000");
+  await editor.getByRole("button", { name: "Remove the prices of gpt-test", exact: true }).click();
+  await editor.getByRole("button", { name: "Save prices", exact: true }).click();
+  await model("gpt-test").getByRole("button", { name: "Set price", exact: true }).waitFor();
+  // Escape closes the editor alone and saves nothing.
+  await usage.getByRole("button", { name: "Model prices…", exact: true }).click();
+  await editor.waitFor();
+  await page.keyboard.press("Escape");
+  await editor.waitFor({ state: "detached" });
+  await segment("Usage metric", "Tokens").click();
+  await totalIs(logTotals.all);
   await close();
 
   // The turn adds its 1,000 tokens once. A later request in that session came from a terminal.

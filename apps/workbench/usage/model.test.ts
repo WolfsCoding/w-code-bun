@@ -67,7 +67,7 @@ test("a week totals every project, provider and model, newest day last", () => {
     17, 18, 19, 20, 21, 22, 23,
   ]);
   expect(week.buckets.map((bucket) => bucket.total)).toEqual([0, 0, 0, 10, 0, 550, 1200]);
-  expect(week.buckets[5].byProvider).toMatchObject({ codex: { tokens: 0 }, claude: { tokens: 550 } });
+  expect(week.buckets[5].byProvider).toMatchObject({ codex: { total: 0 }, claude: { total: 550 } });
   expect(week.totals).toMatchObject({
     total: 1760,
     input: 1447,
@@ -288,8 +288,8 @@ test("titles and commit messages count their tokens, but as no turn of any threa
   });
   expect(week.projects).toEqual(before.projects);
   expect(week.texts).toEqual([
-    { kind: "commit", total: 100, cost: 0, count: 1 },
-    { kind: "title", total: 30, cost: 0, count: 2 },
+    { kind: "commit", total: 100, cost: 0, unpriced: 100, count: 1 },
+    { kind: "title", total: 30, cost: 0, unpriced: 30, count: 2 },
   ]);
   expect(week.models.find((row) => row.model === "small")).toMatchObject({ turns: 0, texts: 3 });
 });

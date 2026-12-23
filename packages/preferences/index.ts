@@ -7,6 +7,7 @@ import {
   type CustomThemes,
 } from "../themes";
 import type { Bindings } from "./keymap";
+import type { OwnPrices } from "./prices";
 import type { SnoozePreset } from "./snooze";
 
 export type Preferences = {
@@ -93,6 +94,7 @@ export type Preferences = {
   gitFetchSeconds: number;
   /** Count Claude Code and Codex sessions run outside the app, from the logs they keep. */
   outsideUsage: boolean;
+  modelPrices: OwnPrices;
   twoLineFolderRows: boolean;
   bindings: Bindings;
 };
@@ -184,6 +186,7 @@ export const defaults: Preferences = {
   keepAwake: true,
   gitFetchSeconds: 0,
   outsideUsage: true,
+  modelPrices: {},
   twoLineFolderRows: false,
   bindings: {},
 };

@@ -1779,6 +1779,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             projects={everyProject}
             limits={limits.limits}
             readLimits={limits.read}
+            savePrices={(modelPrices) => settings.write("device", { modelPrices })}
             {...{ select, report }}
           />
         )}

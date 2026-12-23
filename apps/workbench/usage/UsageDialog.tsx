@@ -10,12 +10,14 @@ import type {
   Thread,
   UsageRecord,
 } from "../../../packages/protocol";
+import { ownPriceOf, type OwnPrices } from "../../../packages/preferences/prices";
 import { call } from "../api";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { usePreferences } from "../settings/context";
 import { Select } from "../ui/Select";
 import { periodLabel } from "./Chart";
 import { Limits, Mark } from "./LimitsTab";
+import { PriceDialog } from "./PriceDialog";
 import { Segments } from "./Segments";
 import { TokensTab } from "./TokensTab";
 import {
@@ -70,6 +72,7 @@ export function UsageDialog({
   report,
   limits,
   readLimits,
+  savePrices,
 }: {
   /** The threads of the projects that are not archived. */
   threads: Thread[];
@@ -83,8 +86,9 @@ export function UsageDialog({
   /** What the host last read, shared with the ring. */
   limits?: { list: ProviderLimits[]; now: number };
   readLimits: (fresh?: boolean) => Promise<void>;
+  savePrices: (prices: OwnPrices) => void;
 }) {
-  const { timeFormat } = usePreferences();
+  const { timeFormat, modelPrices } = usePreferences();
   const [{ metric, range }, setSaved] = useState(saved);
   const [project, setProject] = useState("");
   const [provider, setProvider] = useState<Provider | "">("");
@@ -97,6 +101,7 @@ export function UsageDialog({
   const [logs, setLogs] = useState<LogProgress & { done: boolean }>();
   const open = useRef(true);
   const [prices, setPrices] = useState<{ table: Record<string, ModelPrice>; failed?: boolean }>();
+  const [pricing, setPricing] = useState<{ model?: string }>();
   const [refreshing, setRefreshing] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const backdrop = useRef(false);
@@ -161,7 +166,8 @@ export function UsageDialog({
     ...(usage?.archived.filter((thread) => archived.has(thread.project)) ?? []),
   ];
   const all = usage && entries(usage.records, everyThread, usage.logged);
-  const models = all && JSON.stringify([...new Set(all.map((entry) => entry.model))].sort());
+  const used = [...new Set(all?.map((entry) => entry.model))].sort();
+  const models = all && JSON.stringify(used);
   useEffect(() => {
     if (models === undefined) return;
     let current = true;
@@ -173,6 +179,12 @@ export function UsageDialog({
       current = false;
     };
   }, [models]);
+  const own = Object.fromEntries(
+    used.flatMap((model) => {
+      const price = ownPriceOf(modelPrices, model);
+      return price ? [[model, price]] : [];
+    }),
+  );
   const summary =
     all &&
     metric !== "limits" &&
@@ -185,7 +197,7 @@ export function UsageDialog({
       project: listed || undefined,
       provider: provider || undefined,
       metric,
-      prices: prices?.table,
+      prices: { ...prices?.table, ...own },
     });
   const first = summary && summary.buckets[0];
   const last = summary && summary.buckets.at(-1);
@@ -314,9 +326,13 @@ export function UsageDialog({
                   </p>
                 )}
                 {prices?.failed && (
-                  <p className="us-note">Model prices could not be loaded, so costs are missing.</p>
+                  <p className="us-note">List prices could not be loaded, so costs are missing.</p>
                 )}
-                <TokensTab {...{ summary, metric, range, timeFormat, select }} />
+                <TokensTab
+                  {...{ summary, metric, range, timeFormat, select }}
+                  own={own}
+                  setPrice={(model) => setPricing({ model })}
+                />
               </>
             ) : (
               <p className="us-note">Reading usage…</p>
@@ -324,6 +340,15 @@ export function UsageDialog({
           </div>
         </div>
       </div>
+      {pricing && (
+        <PriceDialog
+          prices={modelPrices}
+          model={pricing.model}
+          models={used.filter(Boolean)}
+          save={savePrices}
+          close={() => setPricing(undefined)}
+        />
+      )}
     </dialog>
   );
 }

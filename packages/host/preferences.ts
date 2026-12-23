@@ -13,6 +13,7 @@ import {
   type StoredPreferences,
 } from "../preferences";
 import { validBindings } from "../preferences/keymap";
+import { validOwnPrices } from "../preferences/prices";
 import { validSnoozePresets } from "../preferences/snooze";
 import { isCustomTheme, isThemeId, maxCustomThemes } from "../themes";
 
@@ -102,6 +103,8 @@ function valid(key: keyof Preferences, value: unknown) {
       return validSnoozePresets(value);
     case "bindings":
       return validBindings(value);
+    case "modelPrices":
+      return validOwnPrices(value, modelPattern);
     default:
       return typeof defaults[key] === "boolean" && typeof value === "boolean";
   }

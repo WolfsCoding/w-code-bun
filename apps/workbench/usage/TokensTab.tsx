@@ -13,14 +13,14 @@ import {
   tokenTypes,
   type Metric,
   type Range,
+  type Row,
   type Summary,
 } from "./model";
 
 type Breakdown = "model" | "time" | "thread";
-type Row = { total: number; cost: number };
 const textNames = { title: "Thread titles", commit: "Commit messages" };
 const exact = (tokens: number) => tokens.toLocaleString() + " tokens";
-const money = ({ total, cost }: Row) => (total > 0 && !cost ? "Unpriced" : formatUsd(cost));
+const money = ({ cost, unpriced }: Row) => (unpriced > 0 && !cost ? "Unpriced" : formatUsd(cost));
 
 function ShareBar({
   label,
@@ -67,12 +67,18 @@ export function TokensTab({
   range,
   timeFormat,
   select,
+  own,
+  setPrice,
 }: {
   summary: Summary;
   metric: Metric;
   range: Range;
   timeFormat?: TimeFormat;
   select: (id: string) => void;
+  /** The models the user priced. */
+  own: Record<string, unknown>;
+  /** Opens the price editor, with a row for the model if one is given. */
+  setPrice: (model?: string) => void;
 }) {
   const [breakdown, setBreakdown] = useState<Breakdown>("model");
   const { totals, resolution } = summary;
@@ -85,8 +91,12 @@ export function TokensTab({
   const period = resolution === "hour" ? "Hour" : "Day";
   const periods = summary.buckets.filter((bucket) => bucket.total > 0).toReversed();
   const texts = summary.texts.reduce(
-    (sum, text) => ({ total: sum.total + text.total, cost: sum.cost + text.cost }),
-    { total: 0, cost: 0 },
+    (sum, text) => ({
+      total: sum.total + text.total,
+      cost: sum.cost + text.cost,
+      unpriced: sum.unpriced + text.unpriced,
+    }),
+    { total: 0, cost: 0, unpriced: 0 },
   );
   const types = tokenTypes(totals);
   const metrics: [string, number][] = [
@@ -102,9 +112,17 @@ export function TokensTab({
       </td>
     </tr>
   );
-  const figures = (row: Row) => (
+  const figures = (row: Row, model?: string) => (
     <>
-      <td className="us-cost">{money(row)}</td>
+      <td className="us-cost" data-tip={model && Object.hasOwn(own, model) ? "Your price" : undefined}>
+        {model && row.unpriced > 0 ? (
+          <button className="us-set" onClick={() => setPrice(model)}>
+            Set price
+          </button>
+        ) : (
+          money(row)
+        )}
+      </td>
       <td className="us-optional">{share(row)}</td>
       <td data-tip={exact(row.total)}>{formatTokens(row.total)}</td>
     </>
@@ -141,10 +159,7 @@ export function TokensTab({
                   <span className="us-dot" data-provider={item.provider} />
                   <Mark provider={item.provider} />
                   {providerNames[item.provider]}
-                  <span>
-                    {plural(item.turns, "turn")}
-                    {item.sessions > 0 && " · " + plural(item.sessions, "session")}
-                  </span>
+                  <span>{plural(item.turns, "turn")}</span>
                 </dt>
                 <dd>
                   <b data-tip={exact(item.total)}>{costs ? money(item) : formatTokens(item.total)}</b>
@@ -154,6 +169,7 @@ export function TokensTab({
                   {costs
                     ? "of cost · " + formatTokens(item.total) + " tokens"
                     : "of tokens · " + money(item)}
+                  {item.sessions > 0 && " · " + plural(item.sessions, "outside session")}
                 </dd>
               </div>
             ))}
@@ -208,6 +224,7 @@ export function TokensTab({
       <section>
         <div className="us-heading row">
           <h3 className="fill">Breakdown</h3>
+          <button onClick={() => setPrice()}>Model prices…</button>
           <Segments
             label="Usage breakdown"
             value={breakdown}
@@ -250,7 +267,7 @@ export function TokensTab({
                           </span>
                         )}
                       </td>
-                      {figures(model)}
+                      {figures(model, model.model)}
                     </tr>
                   ))
                 : none(5)}
@@ -275,10 +292,9 @@ export function TokensTab({
                   ? periods.map((bucket) => (
                       <tr key={bucket.start}>
                         <td className="us-cost">{periodLabel(bucket.start, resolution, timeFormat)}</td>
-                        {shown.map((provider) => {
-                          const { tokens, cost } = bucket.byProvider[provider];
-                          return <td key={provider}>{money({ total: tokens, cost })}</td>;
-                        })}
+                        {shown.map((provider) => (
+                          <td key={provider}>{money(bucket.byProvider[provider])}</td>
+                        ))}
                         <td className="us-cost">{money(bucket)}</td>
                         <td data-tip={exact(bucket.total)}>{formatTokens(bucket.total)}</td>
                       </tr>

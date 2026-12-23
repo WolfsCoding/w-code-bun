@@ -49,9 +49,9 @@ export function periodLabel(start: number, resolution: Summary["resolution"], fo
 }
 
 const units = {
-  cost: { format: formatUsd, least: 0.01, caption: "cost" },
-  tokens: { format: formatTokens, least: 1, caption: "processed tokens" },
-};
+  cost: { figure: "cost", format: formatUsd, least: 0.01, caption: "cost" },
+  tokens: { figure: "total", format: formatTokens, least: 1, caption: "processed tokens" },
+} as const;
 export const chartTitle = (metric: Metric, resolution: Summary["resolution"]) =>
   (resolution === "hour" ? "Hourly " : "Daily ") + units[metric].caption;
 
@@ -68,9 +68,9 @@ export function UsageChart({
   timeFormat?: TimeFormat;
 }) {
   const [hover, setHover] = useState<{ index: number; x: number; y: number; side: string }>();
-  const { format, least } = units[metric];
+  const { figure, format, least } = units[metric];
   const peak = buckets.reduce(
-    (max, bucket) => Math.max(max, ...shown.map((provider) => bucket.byProvider[provider][metric])),
+    (max, bucket) => Math.max(max, ...shown.map((provider) => bucket.byProvider[provider][figure])),
     0,
   );
   const { max, ticks } = scale(peak, least);
@@ -78,7 +78,7 @@ export function UsageChart({
   const y = (value: number) => (max ? HEIGHT - (value / max) * (HEIGHT - TOP) : HEIGHT);
   const lines = shown.map((provider) => ({
     provider,
-    line: curve(buckets.map((bucket, i) => ({ x: x(i), y: y(bucket.byProvider[provider][metric]) }))),
+    line: curve(buckets.map((bucket, i) => ({ x: x(i), y: y(bucket.byProvider[provider][figure]) }))),
   }));
   const label = (index: number) => periodLabel(buckets[index].start, resolution, timeFormat);
   const active = hover && buckets[hover.index];
@@ -133,11 +133,11 @@ export function UsageChart({
               <span key={provider} className="row">
                 <Mark provider={provider} />
                 {providerNames[provider]}
-                <b>{format(active.byProvider[provider][metric])}</b>
+                <b>{format(active.byProvider[provider][figure])}</b>
               </span>
             ))}
             <span className="row us-tip-total">
-              Total<b>{format(metric === "cost" ? active.cost : active.total)}</b>
+              Total<b>{format(active[figure])}</b>
             </span>
           </div>
         )}
@@ -168,7 +168,7 @@ export function UsageChart({
                 <td key={provider}>
                   {metric === "cost"
                     ? formatUsd(bucket.byProvider[provider].cost)
-                    : bucket.byProvider[provider].tokens.toLocaleString()}
+                    : bucket.byProvider[provider].total.toLocaleString()}
                 </td>
               ))}
             </tr>
