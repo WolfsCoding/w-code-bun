@@ -3,8 +3,9 @@ import { ChevronDown, EllipsisVertical, Minus, Plus, SquareTerminal, X } from "l
 import { ariaKey, shownKey } from "../../../packages/preferences/keys";
 import type { Look } from "../../../packages/themes";
 import { shortcutText } from "../ui/shortcut";
-import { Session, type Tab } from "./Session";
-import { label, useTerminal, type Pane } from "./useTerminal";
+import type { Pane, Tab } from "./layout";
+import { Session } from "./Session";
+import { label, useTerminal } from "./useTerminal";
 import "./terminal.css";
 export { useTerminal };
 
@@ -146,7 +147,7 @@ function Header({
               () => terminal.add(target.id, tab.profile, "below"),
               shownKey("splitTerminalDown"),
             ],
-            ["Clear Terminal", () => tab.terminal.current?.clear()],
+            ["Clear Terminal", () => tab.clear.current()],
             ["Select All", () => tab.terminal.current?.selectAll(), shownKey("selectAllTerminal")],
             ["Close Terminal", () => terminal.confirmClose(tab), shownKey("closeTerminal")],
           ],
@@ -277,8 +278,10 @@ export function TerminalPanel({ terminal, look }: { terminal: Controller; look: 
                   <Session
                     key={tab.id}
                     tab={tab}
+                    thread={id}
                     look={look}
                     selected={pane.selected === tab.id}
+                    shown={thread === id && drawer.open && pane.selected === tab.id}
                     activate={() => terminal.select(tab, false)}
                   />
                 ))}

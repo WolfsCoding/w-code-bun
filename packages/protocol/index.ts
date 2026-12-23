@@ -286,6 +286,8 @@ export type Info = {
   activeTurns?: ActiveTurn[];
   worktrees?: boolean;
   terminalProfiles?: import("./terminal").TerminalProfile[];
+  /** The shells that run already, for a page that loads again. */
+  terminals?: import("./terminal").TerminalState;
   preferences?: PreferenceSnapshot;
   projects: Project[];
   /** The project named when the app was started. Reported once. */
@@ -489,6 +491,10 @@ export type Methods = {
   /** Saves a secret for a message to a private file and returns its path. It lasts 24 hours. */
   saveSecret: (value: string) => string;
   init: () => Info;
+  /** Keeps how a thread's terminals are arranged, for the next load of the page. */
+  arrangeTerminals: (thread: string, layout: import("./terminal").TerminalLayout | null) => boolean;
+  /** Ends a shell and drops what it printed. False when the host has none with this id. */
+  endTerminal: (id: string) => boolean;
   models: (provider: Provider) => import("../agents/catalog").Model[];
   /** `projects` lists the projects whose threads this state holds. Others keep theirs. */
   persist: (state: State, projects: string[]) => boolean;

@@ -1,5 +1,5 @@
 import type { Job, Methods, WireEvent, WorkspaceMethods } from "../../packages/protocol";
-import type { TerminalProfile, TerminalRequest } from "../../packages/protocol/terminal";
+import type { TerminalRequest, TerminalSize } from "../../packages/protocol/terminal";
 import { serveProjectFiles } from "../../packages/editor/language/services";
 
 const token = location.hash.slice(1) || sessionStorage.getItem("session");
@@ -12,10 +12,14 @@ serveProjectFiles({
   url: location.origin + "/api/sourceFiles",
   headers: { authorization: "Bearer " + token },
 });
+type FirstFrame<T extends TerminalRequest["type"]> = Omit<
+  Extract<TerminalRequest, { type: T }>,
+  "token" | keyof TerminalSize
+>;
+/** Opens a shell, or attaches to one the host still runs. It outlives the socket until `end`. */
 export function connectTerminal(
-  profile: TerminalProfile,
-  cwd: string,
-  size: () => { cols: number; rows: number },
+  first: FirstFrame<"open"> | FirstFrame<"attach">,
+  size: () => TerminalSize,
 ) {
   const socket = new WebSocket("/api/terminal");
   socket.binaryType = "arraybuffer";
@@ -33,7 +37,8 @@ export function connectTerminal(
     }
   }
   socket.onopen = () => {
-    send({ type: "open", token: token ?? "", profile, cwd, ...size() });
+    if (first.type === "open") send({ ...first, token: token ?? "", ...size() });
+    else send({ ...first, token: token ?? "" });
     if (pending) input(pending);
     pending = "";
   };
@@ -42,6 +47,14 @@ export function connectTerminal(
     input,
     resize() {
       if (socket.readyState === WebSocket.OPEN) send({ type: "resize", ...size() });
+    },
+    clear() {
+      if (socket.readyState === WebSocket.OPEN) send({ type: "clear" });
+    },
+    end() {
+      if (socket.readyState === WebSocket.OPEN) send({ type: "end" });
+      // An exited shell has no socket. The host still keeps what it printed.
+      else void call("endTerminal", first.id).catch(() => {});
     },
   };
 }

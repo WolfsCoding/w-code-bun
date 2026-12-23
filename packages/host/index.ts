@@ -808,6 +808,7 @@ export function startHost(options: HostOptions) {
         scratch,
         worktrees: worktreeSupport,
         terminalProfiles: options.terminal ? profiles : [],
+        terminals: options.terminal ? terminals.state() : undefined,
         windows: !!options.windows,
         frontend: options.customFrontend && {
           saved: options.customFrontend.saved,
@@ -816,6 +817,12 @@ export function startHost(options: HostOptions) {
         state: { ...state, current },
         activeTurns,
       };
+    },
+    async arrangeTerminals(thread, layout) {
+      return !!options.terminal && terminals.arrange(thread, layout);
+    },
+    async endTerminal(id) {
+      return terminals.end(id);
     },
     async persist(state, loaded) {
       if (!state || !Array.isArray(state.threads) || !Array.isArray(loaded))

@@ -55,7 +55,7 @@ async function chooseBuild(message: string, access: string, startIn?: string) {
       directory +
       "\nThis build and future rebuilds can " +
       access +
-      " The window reloads when index.html changes, which ends its terminals. Only open a build you trust.",
+      " The window reloads when index.html changes. Only open a build you trust.",
     buttons: ["Cancel", "Trust and open"],
     defaultId: 0,
     cancelId: 0,
@@ -64,7 +64,7 @@ async function chooseBuild(message: string, access: string, startIn?: string) {
 }
 
 const frontend = customFrontend(profile);
-/** Opens the main window again on the same host. Agents keep running. Terminals end, as on any reload. */
+/** Opens the main window again on the same host. Agents and terminals keep running. */
 let reopenMain = () => {};
 async function chooseFrontend() {
   const directory = await chooseBuild(

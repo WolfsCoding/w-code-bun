@@ -153,7 +153,7 @@ Run your own build of the workbench in your everyday window, or watch an agent's
 1. In the checkout you are editing, run `bun install`, then `bun run dev:web`. It builds the workbench into `dist` and rebuilds it on every edit. A failed build keeps the last good one.
 2. In the desktop app, choose **View → Use Custom Frontend…**, pick that `dist` folder and choose **Trust and open**.
 
-The window reloads after each rebuild. Agents keep running and the choice is remembered, but a reload ends open terminals. Use a checkout that matches your app, because an incompatible frontend works on the same saved threads.
+The window reloads after each rebuild. Agents and terminals keep running and the choice is remembered. Use a checkout that matches your app, because an incompatible frontend works on the same saved threads.
 
 Any folder with an `index.html` works, such as [examples/frontend](examples/frontend). Its scripts must be files of that folder, since the host blocks inline and remote ones.
 

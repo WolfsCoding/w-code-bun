@@ -1,15 +1,13 @@
-import { createRef, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Command } from "../../../packages/preferences/keymap";
 import { commandOf } from "../../../packages/preferences/keys";
 import type { Info, ProjectAction } from "../../../packages/protocol";
-import type { Tab } from "./Session";
+import { call } from "../api";
+import { empty, freeNumber, layoutOf, restoreDrawers, viewOf, type Drawer, type Tab } from "./layout";
 
 const isPasteKey = (e: KeyboardEvent) =>
   (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "v";
 
-export type Pane = { id: string; selected: string; tabs: Tab[]; weight: number };
-type Drawer = { panes: Pane[]; active: string; open: boolean; stacked: boolean };
-const empty: Drawer = { panes: [], active: "", open: false, stacked: false };
 export const label = (tab: Tab) =>
   tab.action?.name ?? (tab.number === 1 ? "Local" : "Local (" + tab.number + ")");
 
@@ -17,7 +15,29 @@ export const label = (tab: Tab) =>
 // root. Without a selected thread there is no drawer, while other threads' shells keep running.
 export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?: string) {
   const profiles = info.terminalProfiles ?? [];
-  const [drawers, set] = useState(new Map<string, Drawer>());
+  const [drawers, set] = useState(() => {
+    const threads = new Set(info.state.threads.map((item) => item.id));
+    return info.terminals ? restoreDrawers(info.terminals, threads) : new Map<string, Drawer>();
+  });
+  useEffect(() => {
+    // The thread of a shell can be gone, such as one that was never saved.
+    for (const { id, thread } of info.terminals?.sessions ?? [])
+      if (!drawers.has(thread)) void call("endTerminal", id).catch(() => {});
+  }, []);
+  // The host keeps the arrangement, since a window that opens again has no storage of the last.
+  const arranged = useRef(new Map<string, Drawer>());
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const before = arranged.current;
+      arranged.current = drawers;
+      for (const id of new Set([...before.keys(), ...drawers.keys()])) {
+        const next = drawers.get(id);
+        if (next !== before.get(id))
+          void call("arrangeTerminals", id, next ? layoutOf(next) : null).catch(() => {});
+      }
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [drawers]);
   const drawer = (thread !== undefined && drawers.get(thread)) || empty;
   const tabs = drawer.panes.flatMap((pane) => pane.tabs);
   const current = tabs.find((tab) => tab.id === drawer.active);
@@ -67,9 +87,7 @@ export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?
   ) {
     if (!profile || cwd === undefined) return;
     if (!drawer.open) rememberFocus();
-    let number = 1;
-    while (tabs.some((t) => !t.action && t.number === number)) number++;
-    const tab: Tab = { id: crypto.randomUUID(), number, profile, cwd, action, terminal: createRef() };
+    const tab = viewOf({ id: crypto.randomUUID(), number: freeNumber(tabs), profile, cwd, action });
     const target = drawer.panes.find((p) => (paneId ? p.id === paneId : p.selected === drawer.active));
     const panes = [...drawer.panes];
     if (split || !target) {
