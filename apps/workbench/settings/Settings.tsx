@@ -45,6 +45,7 @@ type Props = {
   restore: (id: string) => void;
   remove: (id: string) => Promise<void>;
   setFolders: (folders: boolean) => void;
+  openSetup: () => void;
   /** Changes whenever scheduled tasks or their runs changed. */
   taskVersion: number;
   openThread: (id: string) => void;
@@ -255,6 +256,10 @@ export function Settings({
               )}
               <LocalPages
                 {...{ controller, info, project, projects, state, page, go, ...actions }}
+                openSetup={() => {
+                  close();
+                  actions.openSetup();
+                }}
                 target={target.id}
                 scope={selected}
               />

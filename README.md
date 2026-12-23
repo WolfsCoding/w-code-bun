@@ -19,6 +19,10 @@ The app opens with the projects you added before. Pass a folder to add it and st
 
 For browser development, `bun run web` starts the same workbench with a loopback-only host and separate storage. It takes the same optional folder. Open the private URL printed in your terminal. Anyone who obtains that URL can run commands as your user. Use one browser tab at a time. This mode is for local use.
 
+## First start
+
+A new profile opens on a setup page. It shows whether Codex and Claude Code are installed and signed in, with the command for the step that is missing, and adds your first project. One agent is enough, and you can start without any. The page checks again when you come back from a terminal. A profile you already used never opens on it. Find it again under **Settings → About → Welcome page**.
+
 ## Projects and threads
 
 A project is a folder. Add one with **File → Add Project…** (**Ctrl+O**) and take one off the list with **File → Remove Project…**. Removing a project leaves its files on disk and keeps its threads, which return when you add the folder again.

@@ -224,6 +224,7 @@ type Props = ControlProps & {
   restore: (id: string) => void;
   remove: (id: string) => Promise<void>;
   setFolders: (folders: boolean) => void;
+  openSetup: () => void;
   detected: (providers: Info["providers"]) => void;
   go: (page: Page) => void;
 };
@@ -418,6 +419,15 @@ export function LocalPages(props: Props) {
               }
             >
               <img src="/mark.svg" className="brand" alt="W Code" />
+            </Row>
+            <Row
+              id="setup"
+              title="Welcome page"
+              description="Check your agents and add projects, as on the first start."
+            >
+              <button className="pref-action" onClick={props.openSetup}>
+                Open
+              </button>
             </Row>
           </Group>
           <Group title="Legal">

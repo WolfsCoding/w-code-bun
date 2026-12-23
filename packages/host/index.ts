@@ -19,10 +19,12 @@ import { findRepository, github, publishRepository, sourceControl } from "../git
 import { createPull, pulls, pull, pullDraft, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
 import { cachedLimits, readLimits, redeemReset } from "../agents/limits";
+import { readStatus } from "../agents/status";
 import { modelPrices } from "./prices";
 import { generateText, TextError } from "../agents/textGeneration";
 import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from "../agents/textPrompts";
 import { textWriter } from "./texts";
+import { setupMark } from "./setup";
 import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
@@ -80,6 +82,8 @@ export type HostOptions = {
   run?: typeof runAgent;
   /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
   limits?: typeof readLimits;
+  /** Asks the CLIs whether they are signed in. A host with its own `run` asks none unless it passes this. */
+  agentStatus?: typeof readStatus;
   /** Uses a banked reset. A host with its own `run` uses none unless it passes this. */
   redeem?: typeof redeemReset;
   /** Reads model prices. A host with its own `run` knows none unless it passes this. */
@@ -164,6 +168,7 @@ export function startHost(options: HostOptions) {
   assetPath(assets, "index.html");
   const unlock = lockDatabase(options.database);
   const db = new Database(options.database, { create: true });
+  const setup = options.frontend === undefined ? setupMark(db) : undefined;
   const store = projectStore(db, options.frontend);
   const preferences = preferenceStore(db, store.scope, options.frontend);
   const ledger = usageLedger(db, options.frontend);
@@ -633,6 +638,16 @@ export function startHost(options: HostOptions) {
       return preferenceSnapshot();
     },
     checkProviders: availableProviders,
+    // A host with its own `run` has no CLI to ask.
+    agentStatus:
+      options.agentStatus ??
+      (options.run
+        ? async () => ({ codex: { installed: true }, claude: { installed: true } })
+        : readStatus),
+    async finishSetup() {
+      setup?.finish();
+      return !!setup;
+    },
     async usage() {
       return ledger.list();
     },
@@ -791,6 +806,8 @@ export function startHost(options: HostOptions) {
       if (scratch && store.find(scratch)) ensureFolder(scratch);
       const state = store.read();
       const projects = store.list();
+      // Started on a folder, a new profile is in use and has nothing left to set up.
+      if (projects.length) setup?.finish();
       const activeTurns = await restore(store.open(), state.threads);
       // Started on a folder, the app opens on the thread that project last had selected.
       const project = projects.find((item) => item.id === started);
@@ -803,6 +820,7 @@ export function startHost(options: HostOptions) {
         projects,
         startProject: started,
         providers,
+        setup: !!setup?.pending,
         desktop: !!options.chooseFolder,
         newProjectsFolder,
         scratch,

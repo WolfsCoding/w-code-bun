@@ -1,0 +1,32 @@
+{
+  "Add another project": "再添加一个项目",
+  "Add project…": "添加项目…",
+  "Add your first project": "添加你的第一个项目",
+  "Agents": "智能体",
+  "Check again": "重新检查",
+  "Checking…": "正在检查…",
+  "Copied": "已复制",
+  "Copy": "复制",
+  "Copy command: {command}": "复制命令：{command}",
+  "Installed and signed in": "已安装并已登录",
+  "Installed, not signed in": "已安装，未登录",
+  "Installed. Its sign-in could not be checked.": "已安装，但无法检查登录状态。",
+  "Language": "语言",
+  "Not installed": "未安装",
+  "Open a folder, clone a repository or start a new project.": "打开文件夹、克隆仓库或新建项目。",
+  "Projects": "项目",
+  "Run this in PowerShell to install it.": "在 PowerShell 中运行此命令进行安装。",
+  "Run this in a terminal and follow the sign-in page it opens.": "在终端中运行此命令，然后按打开的登录页面操作。",
+  "Run this in a terminal to install it.": "在终端中运行此命令进行安装。",
+  "Set up your agents.": "设置你的智能体。",
+  "Start": "开始",
+  "Start without an agent": "不使用智能体直接开始",
+  "System language": "系统语言",
+  "W Code runs the agents on this computer. One is enough to start.": "W Code 使用这台计算机上的智能体。有一个即可开始。",
+  "Welcome": "欢迎",
+  "You can open this page again under Settings → About.": "你可以在“设置 → 关于”中再次打开此页面。",
+  "You’re set.": "一切就绪。",
+  "{count} agents ready.": {
+    "other": "{count} 个智能体已就绪。"
+  }
+}

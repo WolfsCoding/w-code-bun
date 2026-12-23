@@ -1,0 +1,32 @@
+{
+  "Add another project": "다른 프로젝트 추가",
+  "Add project…": "프로젝트 추가…",
+  "Add your first project": "첫 프로젝트 추가",
+  "Agents": "에이전트",
+  "Check again": "다시 확인",
+  "Checking…": "확인 중…",
+  "Copied": "복사됨",
+  "Copy": "복사",
+  "Copy command: {command}": "명령 복사: {command}",
+  "Installed and signed in": "설치 및 로그인됨",
+  "Installed, not signed in": "설치됨, 로그인 안 됨",
+  "Installed. Its sign-in could not be checked.": "설치됨. 로그인 상태를 확인할 수 없습니다.",
+  "Language": "언어",
+  "Not installed": "설치되지 않음",
+  "Open a folder, clone a repository or start a new project.": "폴더를 열거나 저장소를 복제하거나 새 프로젝트를 시작하세요.",
+  "Projects": "프로젝트",
+  "Run this in PowerShell to install it.": "PowerShell에서 실행하면 설치됩니다.",
+  "Run this in a terminal and follow the sign-in page it opens.": "터미널에서 실행한 다음 열리는 로그인 페이지의 안내를 따르세요.",
+  "Run this in a terminal to install it.": "터미널에서 실행하면 설치됩니다.",
+  "Set up your agents.": "에이전트를 설정하세요.",
+  "Start": "시작",
+  "Start without an agent": "에이전트 없이 시작",
+  "System language": "시스템 언어",
+  "W Code runs the agents on this computer. One is enough to start.": "W Code는 이 컴퓨터의 에이전트를 사용합니다. 하나만 있어도 시작할 수 있습니다.",
+  "Welcome": "환영합니다",
+  "You can open this page again under Settings → About.": "이 페이지는 설정 → 정보에서 다시 열 수 있습니다.",
+  "You’re set.": "준비되었습니다.",
+  "{count} agents ready.": {
+    "other": "에이전트 {count}개 준비됨."
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "Add another project": "Lägg till ett projekt till",
+  "Add project…": "Lägg till projekt…",
+  "Add your first project": "Lägg till ditt första projekt",
+  "Agents": "Agenter",
+  "Check again": "Kontrollera igen",
+  "Checking…": "Kontrollerar…",
+  "Copied": "Kopierat",
+  "Copy": "Kopiera",
+  "Copy command: {command}": "Kopiera kommando: {command}",
+  "Installed and signed in": "Installerad och inloggad",
+  "Installed, not signed in": "Installerad, inte inloggad",
+  "Installed. Its sign-in could not be checked.": "Installerad. Inloggningen kunde inte kontrolleras.",
+  "Language": "Språk",
+  "Not installed": "Inte installerad",
+  "Open a folder, clone a repository or start a new project.": "Öppna en mapp, klona ett arkiv eller starta ett nytt projekt.",
+  "Projects": "Projekt",
+  "Run this in PowerShell to install it.": "Kör detta i PowerShell för att installera.",
+  "Run this in a terminal and follow the sign-in page it opens.": "Kör detta i en terminal och följ inloggningssidan som öppnas.",
+  "Run this in a terminal to install it.": "Kör detta i en terminal för att installera.",
+  "Set up your agents.": "Konfigurera dina agenter.",
+  "Start": "Starta",
+  "Start without an agent": "Starta utan agent",
+  "System language": "Systemspråk",
+  "W Code runs the agents on this computer. One is enough to start.": "W Code använder agenterna på den här datorn. En räcker för att börja.",
+  "Welcome": "Välkommen",
+  "You can open this page again under Settings → About.": "Du kan öppna den här sidan igen under Inställningar → Om.",
+  "You’re set.": "Allt klart.",
+  "{count} agents ready.": {
+    "one": "{count} agent redo.",
+    "other": "{count} agenter redo."
+  }
+}

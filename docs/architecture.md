@@ -32,6 +32,12 @@ Preferences are device values plus overrides per project. `preferences(scope, pa
 
 The workbench keeps what belongs to a thread keyed by thread: its panel, search request and results, open diff, editor groups and terminals. Buffers, undo history, the language service and Git status are keyed by workspace root, so threads in the same folder share a file's text and threads in different folders never do. Panels of threads you have visited stay mounted while hidden, which is how a search or an expanded tree is still there when you return.
 
+## First start and languages
+
+The `setup` table holds one mark. A database without a single table is a new profile and starts as not done. Any other one was used before and starts as done, so an update never shows the page. `init` reports it as `setup`, and `finishSetup()` or the first project ends it. `agentStatus()` asks `codex login status` and `claude auth status`. Only installed and signed in or not leaves the reader, never an account.
+
+The English text of the interface is its own key. `t("Check again")` looks it up in `dist/i18n/<language>.json` and shows the English when there is no translation, so a new text needs no key file. `counted` picks a plural form and `rich` puts elements into a sentence. All three read the language of the moment and must be called while rendering. `bun scripts/i18n.ts` reads the source and lists what each translation lacks.
+
 ## Frontend protocol
 
 A window gets a fresh loopback origin and a bearer capability in the URL fragment. [The example](../examples/frontend/app.js) removes the fragment and keeps the token in session storage. Requests must come from the same origin. The host checks the Host header, the bearer token and the browser origin or same-origin Fetch Metadata when WebView2 omits Origin.

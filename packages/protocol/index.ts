@@ -282,6 +282,8 @@ export type AddedProject = {
   recovery?: State["recovery"];
   activeTurns?: ActiveTurn[];
 };
+/** What an agent CLI says about itself. `signedIn` is left out when it did not say. */
+export type AgentStatus = { installed: boolean; signedIn?: boolean };
 export type Info = {
   activeTurns?: ActiveTurn[];
   worktrees?: boolean;
@@ -291,6 +293,8 @@ export type Info = {
   /** The project named when the app was started. Reported once. */
   startProject?: string;
   providers: Record<Provider, boolean>;
+  /** A new profile whose setup page was not finished. */
+  setup?: boolean;
   windows: boolean;
   /** The host has native dialogs. */
   desktop: boolean;
@@ -507,6 +511,10 @@ export type Methods = {
   /** Forgets the custom frontend and shows the bundled workbench. */
   restoreFrontend: () => boolean;
   checkProviders: () => Info["providers"];
+  /** Asks each CLI whether it is signed in. No model is called. */
+  agentStatus: () => Record<Provider, AgentStatus>;
+  /** Never shows the setup page by itself again. */
+  finishSetup: () => boolean;
   /** Every turn's recorded usage, including turns of threads that are no longer listed. */
   usage: () => UsageRecord[];
   /** The saved threads of archived projects, which no other call loads. */

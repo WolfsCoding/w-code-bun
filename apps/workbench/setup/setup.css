@@ -1,0 +1,146 @@
+.setup {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow-y: auto;
+  background: var(--surface);
+  font-size: 14px;
+  line-height: 20px;
+}
+/* The workbench keeps its size below, so terminals and editors survive a second visit. */
+main:has(> .setup) {
+  position: relative;
+}
+main:has(> .setup) > :not(.setup) {
+  visibility: hidden;
+}
+.setup-page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: clamp(24px, 9vh, 80px) 24px 32px;
+}
+.setup :is(h1, h2, h3, p, ul) {
+  margin: 0;
+  padding: 0;
+}
+.setup header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 40px;
+}
+.setup h1 {
+  flex: 1 1 320px;
+  font-size: 24px;
+  line-height: 32px;
+  font-weight: 600;
+  letter-spacing: -0.4px;
+  text-wrap: balance;
+}
+.setup h1 span,
+.setup p {
+  color: var(--muted);
+}
+.setup header .wc-select {
+  width: 190px;
+  border: 1px solid var(--input-edge);
+}
+.setup-page > section {
+  border-top: 1px solid var(--edge);
+  padding: 16px 0 24px;
+}
+.setup-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+}
+.setup h2 {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.setup h3 {
+  font-size: 14px;
+  font-weight: 500;
+}
+.setup ul {
+  list-style: none;
+}
+.setup-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 0;
+}
+.setup-row > div {
+  flex: 1;
+  min-width: 0;
+}
+.workbench .setup-row > :is(img, svg, .tb-tile) {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+}
+.setup-row p {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.setup-ready {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.setup-ready svg {
+  color: var(--positive);
+}
+.setup-command {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 7px;
+  background: var(--raised);
+}
+.setup-command code {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font: 12px/20px var(--font-mono, Consolas, monospace);
+  user-select: text;
+}
+.workbench .setup-action {
+  height: 32px;
+  padding: 4px 14px;
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+}
+.workbench .setup-action.setup-primary {
+  border-color: transparent;
+  background: var(--button);
+  color: var(--on-button, white);
+}
+.workbench .setup-action.setup-primary:hover {
+  background: var(--button-hover);
+}
+.setup footer {
+  height: auto;
+  padding-inline: 0;
+  background: none;
+  font-size: inherit;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-top: 1px solid var(--edge);
+  padding-block: 20px 0;
+}
+.setup footer p {
+  font-size: 12px;
+}

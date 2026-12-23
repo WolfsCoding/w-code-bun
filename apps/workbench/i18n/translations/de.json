@@ -1,0 +1,33 @@
+{
+  "Add another project": "Weiteres Projekt hinzufügen",
+  "Add project…": "Projekt hinzufügen…",
+  "Add your first project": "Füge dein erstes Projekt hinzu",
+  "Agents": "Agenten",
+  "Check again": "Erneut prüfen",
+  "Checking…": "Wird geprüft…",
+  "Copied": "Kopiert",
+  "Copy": "Kopieren",
+  "Copy command: {command}": "Befehl kopieren: {command}",
+  "Installed and signed in": "Installiert und angemeldet",
+  "Installed, not signed in": "Installiert, nicht angemeldet",
+  "Installed. Its sign-in could not be checked.": "Installiert. Die Anmeldung konnte nicht geprüft werden.",
+  "Language": "Sprache",
+  "Not installed": "Nicht installiert",
+  "Open a folder, clone a repository or start a new project.": "Öffne einen Ordner, klone ein Repository oder beginne ein neues Projekt.",
+  "Projects": "Projekte",
+  "Run this in PowerShell to install it.": "Führe das in PowerShell aus, um ihn zu installieren.",
+  "Run this in a terminal and follow the sign-in page it opens.": "Führe das in einem Terminal aus und folge der Anmeldeseite, die sich öffnet.",
+  "Run this in a terminal to install it.": "Führe das in einem Terminal aus, um ihn zu installieren.",
+  "Set up your agents.": "Richte deine Agenten ein.",
+  "Start": "Starten",
+  "Start without an agent": "Ohne Agenten starten",
+  "System language": "Systemsprache",
+  "W Code runs the agents on this computer. One is enough to start.": "W Code nutzt die Agenten auf diesem Computer. Einer reicht für den Anfang.",
+  "Welcome": "Willkommen",
+  "You can open this page again under Settings → About.": "Du kannst diese Seite unter Einstellungen → Info erneut öffnen.",
+  "You’re set.": "Alles bereit.",
+  "{count} agents ready.": {
+    "one": "{count} Agent bereit.",
+    "other": "{count} Agenten bereit."
+  }
+}

@@ -24,6 +24,7 @@ import {
   type Scope,
 } from "../../../packages/preferences";
 import { commandIds, commands } from "../../../packages/preferences/keymap";
+import { languages } from "../../../packages/preferences/languages";
 import { permissionLabels } from "../chat/permissions";
 
 export const sections = {
@@ -206,6 +207,14 @@ export const pages: Partial<Record<Page, Section[]>> = {
     {
       title: "Display",
       fields: [
+        {
+          kind: "choice",
+          id: "language",
+          title: "Language",
+          description: "Language of the interface. System language follows your browser or OS.",
+          terms: "locale translation english deutsch español français",
+          options: { system: "System language", ...languages },
+        },
         {
           kind: "choice",
           id: "timeFormat",
@@ -853,6 +862,7 @@ const searchItems: Result[] = [
     terms: "group threads into project folders",
   },
   { page: "About", id: "about", title: "Version", terms: "about W Code" },
+  { page: "About", id: "setup", title: "Welcome page", terms: "setup first run agents sign in" },
   { page: "About", id: "licenses", title: "Open source licenses", terms: "legal notices" },
   { page: "Archive", id: "archive", title: "Archived threads", terms: "restore delete" },
   {

@@ -84,6 +84,8 @@ import { IssuesPage } from "./issues/IssuesPage";
 import type { IssueRef } from "../../packages/issues/types";
 import { Settings as SettingsDialog } from "./settings/Settings";
 import { appearance } from "./settings/look";
+import { Setup } from "./setup/Setup";
+import { loadLanguage, useLanguage } from "./i18n";
 import { PreferencesContext } from "./settings/context";
 import { useSettings } from "./settings/preferences";
 import { paletteVars } from "./themes/palette";
@@ -158,6 +160,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [conflict, compare] = useState<{ thread: string; conflict: Conflict }>();
   const [worktreesOpen, showWorktrees] = useState<boolean | "new">(false);
   const [usageOpen, showUsage] = useState(false);
+  const [setupOpen, showSetup] = useState(!!info.setup);
   const limits = useLimits();
   const [left, sidebar] = useState(() => {
     const startup = info.preferences?.device.startSidebar ?? "auto";
@@ -186,6 +189,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const change = (patch: Partial<State>) => set((s) => ({ ...s, ...patch }));
   const settings = useSettings(info, state, change, report, workspace?.project);
   const { preferences } = settings;
+  useLanguage(preferences.language, report);
   const terminal = useTerminal(
     info,
     preferences.confirmTerminalClose,
@@ -1311,7 +1315,13 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
-      if (settings.open || e.defaultPrevented || worktreesOpen || document.querySelector("dialog:modal"))
+      if (
+        settings.open ||
+        setupOpen ||
+        e.defaultPrevented ||
+        worktreesOpen ||
+        document.querySelector("dialog:modal")
+      )
         return;
       if (terminal.closing || (!dialog && terminal.keys(e))) return;
       const inside = (selector: string) => e.target instanceof Element && !!e.target.closest(selector);
@@ -1430,6 +1440,15 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           )}
         </Titlebar>
         <main className={terminal.drawer.open ? "fill term-layout" : "fill"}>
+          {setupOpen && (
+            <Setup
+              language={preferences.language}
+              setLanguage={(language) => settings.write("device", { language })}
+              projects={projects.filter((project) => project.id !== scratch)}
+              close={() => showSetup(false)}
+              {...{ addProject, detected, report }}
+            />
+          )}
           <PageRail
             page={page ?? "Threads"}
             open={openPage}
@@ -1790,6 +1809,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             restore={(id) => patch(placement("Active", Date.now()), id)}
             remove={removeThread}
             setFolders={(folders) => change({ threadbar: { ...state.threadbar, folders } })}
+            openSetup={() => showSetup(true)}
             taskVersion={taskVersion}
             openThread={select}
           />
@@ -1809,5 +1829,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
 installKeymap();
 const root = createRoot(document.getElementById("root")!);
 call("init")
-  .then((info) => root.render(<Workbench info={info} />))
+  .then(async (info) => {
+    // English shows when the chosen language cannot be loaded.
+    await loadLanguage(info.preferences?.device.language ?? "system").catch(console.error);
+    root.render(<Workbench info={info} />);
+  })
   .catch((e) => root.render(<p>Unable to load workspace. {e.message}</p>));

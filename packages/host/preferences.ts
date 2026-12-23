@@ -13,6 +13,7 @@ import {
   type StoredPreferences,
 } from "../preferences";
 import { validBindings } from "../preferences/keymap";
+import { languages, type Language } from "../preferences/languages";
 import { validSnoozePresets } from "../preferences/snooze";
 import { isCustomTheme, isThemeId, maxCustomThemes } from "../themes";
 
@@ -23,6 +24,7 @@ const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
   notificationMode: ["off", "notifications", "sound", "notifications-and-sound"],
   projectOrder: ["updated_at", "created_at", "manual"],
   startSidebar: ["auto", "open", "closed"],
+  language: ["system", ...(Object.keys(languages) as Language[])],
   timeFormat: ["locale", "12-hour", "24-hour"],
   sendShortcut: ["enter", "mod-enter", "mod-enter-multiline"],
   followUpBehavior: ["steer", "queue"],

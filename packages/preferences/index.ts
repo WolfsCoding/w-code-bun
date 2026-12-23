@@ -7,6 +7,7 @@ import {
   type CustomThemes,
 } from "../themes";
 import type { Bindings } from "./keymap";
+import type { Language } from "./languages";
 import type { SnoozePreset } from "./snooze";
 
 export type Preferences = {
@@ -40,6 +41,7 @@ export type Preferences = {
   projectOrder: "updated_at" | "created_at" | "manual";
   workingSection: boolean;
   startSidebar: "auto" | "open" | "closed";
+  language: "system" | Language;
   timeFormat: "locale" | "12-hour" | "24-hour";
   reducedMotion: boolean;
   confirmUnpin: boolean;
@@ -125,6 +127,7 @@ export const defaults: Preferences = {
   workingSection: true,
   notifications: false,
   startSidebar: "auto",
+  language: "system",
   timeFormat: "locale",
   reducedMotion: false,
   confirmUnpin: false,

@@ -1,0 +1,32 @@
+{
+  "Add another project": "別のプロジェクトを追加",
+  "Add project…": "プロジェクトを追加…",
+  "Add your first project": "最初のプロジェクトを追加",
+  "Agents": "エージェント",
+  "Check again": "再確認",
+  "Checking…": "確認しています…",
+  "Copied": "コピーしました",
+  "Copy": "コピー",
+  "Copy command: {command}": "コマンドをコピー: {command}",
+  "Installed and signed in": "インストール済み、サインイン済み",
+  "Installed, not signed in": "インストール済み、未サインイン",
+  "Installed. Its sign-in could not be checked.": "インストール済み。サインイン状態を確認できませんでした。",
+  "Language": "言語",
+  "Not installed": "未インストール",
+  "Open a folder, clone a repository or start a new project.": "フォルダーを開くか、リポジトリをクローンするか、新しいプロジェクトを始めます。",
+  "Projects": "プロジェクト",
+  "Run this in PowerShell to install it.": "PowerShell で実行するとインストールされます。",
+  "Run this in a terminal and follow the sign-in page it opens.": "ターミナルで実行し、開いたサインインページの指示に従ってください。",
+  "Run this in a terminal to install it.": "ターミナルで実行するとインストールされます。",
+  "Set up your agents.": "エージェントをセットアップしましょう。",
+  "Start": "開始",
+  "Start without an agent": "エージェントなしで開始",
+  "System language": "システムの言語",
+  "W Code runs the agents on this computer. One is enough to start.": "W Code はこのコンピューターのエージェントを使います。1 つあれば始められます。",
+  "Welcome": "ようこそ",
+  "You can open this page again under Settings → About.": "このページは「設定」→「情報」からもう一度開けます。",
+  "You’re set.": "準備完了です。",
+  "{count} agents ready.": {
+    "other": "{count} 個のエージェントを使用できます。"
+  }
+}

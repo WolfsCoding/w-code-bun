@@ -513,6 +513,8 @@ try {
 
   // A new profile starts with no projects and no threads.
   const blank = await open(empty.url);
+  // A new profile starts on the setup page.
+  await blank.getByRole("region", { name: "Welcome" }).getByRole("button", { name: /^Start/ }).click();
   const start = parts(blank);
   await start.idle.getByText("What should we work on?").waitFor();
   await blank.getByText("No projects yet.").waitFor();
