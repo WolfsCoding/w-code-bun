@@ -43,7 +43,7 @@ export type AccessSnapshot = {
 /** Only the app on this computer and the `w-code` command send these. */
 export type AccessAction =
   | { type: "snapshot" }
-  | { type: "network"; mode: NetworkMode }
+  | { type: "network"; mode: NetworkMode; port?: number }
   | { type: "tailscaleServe"; on: boolean }
   | { type: "relay"; url: string; key: string }
   | { type: "relayOff" }

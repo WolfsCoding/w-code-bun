@@ -2,13 +2,15 @@ import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { AccessAction, AccessReply } from "./types";
 
+/** What runs the host: the desktop app, `w-code serve`, or the background service. */
+export type HostKind = "app" | "serve" | "service";
 /** What the `w-code` command may ask a running host. */
 export type ControlMethods = {
   /** `running` counts the turns agents work on. */
-  status: () => AccessReply & { pid: number; running: number };
+  status: () => AccessReply & { pid: number; running: number; kind: HostKind };
   access: (action: AccessAction) => AccessReply;
   /** The private address of the host's workbench. */
-  window: () => { url: string };
+  window: () => { url: string; kind: HostKind };
   /** Adds a folder to the project list. */
   project: (folder: string) => { name: string; root: string };
   /** The loopback port of the gateway, for a machine that came in over SSH or WSL. */
@@ -62,7 +64,7 @@ export function announceHost(profile: string, port: number, commands: Commands) 
 
 export class NoHost extends Error {
   constructor() {
-    super("W Code is not running with this profile. Start it with: w-code serve");
+    super("W Code is not running with this profile. Start it with: w-code start");
   }
 }
 /** Calls the host that runs on this profile. */

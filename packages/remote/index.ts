@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { renderSVG } from "uqr";
 import { createGateway, type GatewayDeps } from "./gateway";
+import type { HostKind } from "./control";
 import { exec, tailscaleServe, tailscaleStatus, type Exec } from "./network";
 import { cleanName, remoteStore } from "./store";
 import type { AccessAction, AccessReply, AccessSnapshot, PairingCode, TailscaleStatus } from "./types";
@@ -8,6 +9,8 @@ import type { AccessAction, AccessReply, AccessSnapshot, PairingCode, TailscaleS
 export type RemoteOptions = {
   /** The folder that gets host.json, for the `w-code` command. */
   profile: string;
+  /** What runs this host. The desktop app unless told. */
+  kind?: HostKind;
   /** Runs `tailscale`, `ssh` and `wsl`. Tests pass their own. */
   exec?: Exec;
   now?: () => number;
@@ -76,6 +79,11 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
         break;
       case "network":
         if (!["off", "tailnet", "lan"].includes(action.mode)) throw Error("Unknown network access");
+        if (action.port !== undefined) {
+          if (!Number.isInteger(action.port) || action.port < 1024 || action.port > 65535)
+            throw Error("Pick a port from 1024 to 65535.");
+          store.save({ port: action.port });
+        }
         checked = 0;
         await checkTailscale();
         store.save({ network: action.mode });

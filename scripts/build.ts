@@ -30,6 +30,15 @@ async function build() {
     }).then((result) => {
       if (!result.success) throw new AggregateError(result.logs, "Pairing page build failed");
     }),
+    // The `w-code` command. It serves the folder it is in, so SSH and WSL can copy both at once.
+    Bun.build({
+      entrypoints: ["apps/cli/main.ts"],
+      outdir: "dist/cli",
+      target: "bun",
+      minify: true,
+    }).then((result) => {
+      if (!result.success) throw new AggregateError(result.logs, "Command build failed");
+    }),
     Bun.build({
       entrypoints: ["apps/account/main.ts"],
       outdir: "dist/account",

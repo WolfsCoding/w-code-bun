@@ -1246,9 +1246,10 @@ export function startHost(options: HostOptions) {
         ...(await remote.access({ type: "snapshot" })),
         pid: process.pid,
         running: jobs.size,
+        kind: options.remote!.kind ?? "app",
       }),
       access: remote.access,
-      window: () => ({ url: self.url }),
+      window: () => ({ url: self.url, kind: options.remote!.kind ?? "app" }),
       project(folder) {
         requireOpen();
         const { id, name, root } = store.add(ensureFolder(folder));
