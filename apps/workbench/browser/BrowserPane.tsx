@@ -13,6 +13,7 @@ import {
 import { addressOf, type BrowserTab, type LocalServer } from "../../../packages/browser/types";
 import { call } from "../api";
 import { browser, useBrowserState } from "./client";
+import { AgentBar } from "./AgentBar";
 import { Surface } from "./Surface";
 import "./browser.css";
 
@@ -150,7 +151,7 @@ export function BrowserPane({
         </div>
       ) : tab?.url ? (
         <div className="wb-stage fill">
-          <Surface key={tab.id} tab={tab} focusRequest={focusRequest} />
+          <Surface key={tab.id} tab={tab} agent={!!state.agent} focusRequest={focusRequest} />
           {tab.error && (
             <div className="welcome wb-error" role="alert">
               <strong>This page did not open</strong>
@@ -170,6 +171,7 @@ export function BrowserPane({
       ) : (
         <StartPage ready={ready} open={go} />
       )}
+      {state && <AgentBar thread={thread} state={state} />}
     </section>
   );
 }

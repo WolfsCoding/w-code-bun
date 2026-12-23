@@ -95,6 +95,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   let size = defaultSize;
   const { scale } = chromium;
   let casting = false;
+  let frames = 0;
   /** Counts documents, so a reference read from one page never points into the next. */
   let documents = 0;
   let dialog: PageDialog | undefined;
@@ -234,6 +235,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     switch (method) {
       case "Page.screencastFrame": {
         const ack = () => quiet("Page.screencastFrameAck", { sessionId: params.sessionId });
+        frames++;
         if (casting) on.frame(Buffer.from(params.data, "base64"), ack);
         else ack();
         break;
@@ -507,6 +509,13 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       if (!show) return;
       await send("Page.bringToFront");
       startCast();
+      // A page at rest sends its first frame only after a second or two. This picture fills in.
+      const seen = frames;
+      void send("Page.captureScreenshot", { format: "jpeg", quality: 85, optimizeForSpeed: true })
+        .then(({ data }) => {
+          if (casting && frames === seen) on.frame(Buffer.from(data, "base64"), () => {});
+        })
+        .catch(() => {});
     },
     input(event: PageInput) {
       queue = queue.then(() => input(event)).catch(() => {});

@@ -15,7 +15,16 @@ const held = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey
 const buttons = ["left", "middle", "right"] as const;
 
 /** The picture of a page that runs in the host, and the pointer and keys sent back to it. */
-export function Surface({ tab, focusRequest }: { tab: BrowserTab; focusRequest: number }) {
+export function Surface({
+  tab,
+  agent: acting,
+  focusRequest,
+}: {
+  tab: BrowserTab;
+  /** An agent uses the browser, so its pointer shows. */
+  agent: boolean;
+  focusRequest: number;
+}) {
   const { id } = tab;
   const space = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -204,7 +213,7 @@ export function Surface({ tab, focusRequest }: { tab: BrowserTab; focusRequest: 
           }}
           onCompositionEnd={typed}
         />
-        {agent && (
+        {acting && agent && (
           <span
             key={agent.press}
             className="wb-agent-pointer"

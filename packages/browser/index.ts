@@ -32,6 +32,8 @@ type Thread = {
   tabs: Tab[];
   active: string | null;
   agent?: string;
+  /** Runs out a moment after the last step, so the bar does not blink between two. */
+  resting?: Timer;
   stopped: boolean;
   ask?: ThreadBrowser["ask"];
   answer?: (allow: boolean, always: boolean) => void;
@@ -631,6 +633,7 @@ export function browserService(options: {
             throw Error("The page moved to another site while the user was asked. Read it again.");
         }
       }
+      clearTimeout(thread.resting);
       thread.agent = label;
       changed(context.thread);
       const halted = Promise.withResolvers<never>();
@@ -642,8 +645,10 @@ export function browserService(options: {
         return await Promise.race([work(tab, signal), halted.promise]);
       } finally {
         signal.removeEventListener("abort", halt);
-        thread.agent = undefined;
-        changed(context.thread);
+        thread.resting = setTimeout(() => {
+          thread.agent = undefined;
+          changed(context.thread);
+        }, 2500);
       }
     });
     thread.queue = next.catch(() => {});
@@ -682,6 +687,7 @@ export function browserService(options: {
     forget(id: string) {
       const thread = threads.get(id);
       if (!thread) return;
+      clearTimeout(thread.resting);
       thread.halt.abort();
       for (const tab of [...thread.tabs]) remove(tab);
       save();
@@ -691,7 +697,10 @@ export function browserService(options: {
       closed = true;
       clearTimeout(idle);
       save();
-      for (const thread of threads.values()) thread.halt.abort();
+      for (const thread of threads.values()) {
+        clearTimeout(thread.resting);
+        thread.halt.abort();
+      }
       for (const ws of sockets) ws.close(1001, "Closed");
       const started = await running?.catch(() => undefined);
       await started?.chromium.close();

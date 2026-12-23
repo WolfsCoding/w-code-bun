@@ -66,7 +66,11 @@ export function useBrowser({
       document.removeEventListener("auxclick", click);
     };
   }, [desktop]);
-  const shows = useEffectEvent((id: string) => show(true, id));
+  const shows = useEffectEvent((id: string) => {
+    show(true, id);
+    if (id !== thread && browser.read().threads[id]?.ask)
+      report("An agent in another thread waits for your answer in its browser.");
+  });
   const attach = useEffectEvent(picked);
   const failed = useEffectEvent(report);
   useEffect(

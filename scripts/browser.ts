@@ -6,6 +6,8 @@ import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
 import { startHost } from "../packages/host";
+import { browserTools } from "../packages/browser/tools";
+import type { RunAccess } from "../packages/agents/access";
 
 // Drives the built-in browser in the running workbench, or with --native in the desktop window.
 const native = process.argv.includes("--native");
@@ -110,6 +112,7 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
   await tabsCheck(page);
+  if (host) await agentCheck(page);
   assert.deepEqual(errors, []);
   console.log("Browser check passed. Screenshots: " + shots);
 } finally {
@@ -257,4 +260,54 @@ async function tabsCheck(page: Page) {
   await shows(300, 20, header);
   await shot("link");
   await pane.getByRole("button", { name: "Close Orbit dev" }).click();
+  await shows(300, 20, header);
+}
+
+/** An agent's tools, called directly as an MCP server would. */
+async function agentCheck(page: Page) {
+  const pane = page.getByRole("region", { name: "Browser", exact: true });
+  const shot = async (name: string) => {
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
+  };
+  const thread = await page.evaluate(
+    () =>
+      document.querySelector<HTMLElement>('[data-thread]:has([aria-current="page"])')?.dataset.thread ??
+      "",
+  );
+  assert.ok(thread);
+  const tools = browserTools(host!.browser!);
+  const use = async (name: string, args = {}, access: RunAccess = "approval-required") => {
+    const result = await tools.find((tool) => tool.name === name)!.call({ thread, access }, args);
+    const text = result.content.map((part) => (part.type === "text" ? part.text : "")).join("\n");
+    return { text, failed: !!result.isError };
+  };
+  const refOf = async (name: string) =>
+    /\[(p\d+e\d+)\]/.exec(
+      (await use("browser_read")).text.split("\n").find((line) => line.includes(`"${name}"`)) ?? "",
+    )![1];
+
+  const opening = use("browser_open", { url: site.url.href, new_tab: true });
+  await pane.getByRole("alertdialog").getByText(site.url.origin, { exact: true }).waitFor();
+  await shot("agent-asks");
+  await pane.getByRole("button", { name: "Always on this site" }).click();
+  assert.ok((await opening).text.includes("Orbit dev"));
+  await use("browser_type", { ref: await refOf("Search projects"), text: "maps", clear: true });
+  assert.ok((await use("browser_read")).text.includes("Looking for maps"));
+  const click = use("browser_click", { ref: await refOf("Remove Atlas") });
+  await pane.getByRole("status").getByText('Click "Remove Atlas"').waitFor();
+  assert.ok((await click).text.includes("Remove Atlas?"));
+  await shot("agent-works");
+  await use("browser_dialog", { accept: true });
+  const waiting = use("browser_wait", { text: "Never there", seconds: 20 });
+  await pane.getByText("Waiting for the page").waitFor();
+  await pane.getByRole("button", { name: "Stop", exact: true }).click();
+  assert.ok((await waiting).failed);
+  assert.ok(
+    (await use("browser_read", {}, "full-access")).text.includes("user stopped browser control"),
+  );
+  await shot("agent-stopped");
+  await pane.getByRole("button", { name: "Let it continue" }).click();
+  await pane.getByText("You stopped the agent").waitFor({ state: "detached" });
+  assert.ok((await use("browser_read")).text.includes("Removed"));
 }
