@@ -1,0 +1,11 @@
+.expo/
+expo-env.d.ts
+# Made by `expo prebuild`.
+android/
+ios/
+# Keys of the user's own accounts.
+google-services.json
+GoogleService-Info.plist
+*.p8
+*.jks
+*.keystore
