@@ -31,7 +31,8 @@ const pages: Record<string, string> = {
     <input id="q" aria-label="Search projects" placeholder="Search projects" oninput="out.textContent='Looking for '+value">
     <select aria-label="Sort" onchange="out.textContent='Sorted by '+value"><option>Name<option>Date</select>
     <button id="ask" onclick="out.textContent=confirm('Remove Atlas?')?'Removed':'Kept'">Remove Atlas</button>
-    <p id="out">Nothing yet</p><a id="next" href="/atlas">Open Atlas</a></main>`,
+    <p id="out">Nothing yet</p><a id="next" href="/atlas">Open Atlas</a></main>
+    <script>console.log('Loaded', {projects: 3}); console.warn('Tags took 2 s'); console.error('Could not load tags')</script>`,
   "/atlas": `<title>Atlas</title>${style}<header>Orbit</header><main><h1>Atlas</h1><p>Maps for everyone.</p></main>`,
 };
 const site = Bun.serve({
@@ -111,8 +112,15 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
-  await tabsCheck(page);
-  if (host) await agentCheck(page);
+  const checks = async () => {
+    await tabsCheck(page);
+    await viewCheck(page);
+    if (host) await agentCheck(page);
+  };
+  await checks().catch(async (error) => {
+    await page.screenshot({ path: join(shots, "failed-here.png") });
+    throw error;
+  });
   assert.deepEqual(errors, []);
   console.log("Browser check passed. Screenshots: " + shots);
 } finally {
@@ -259,7 +267,6 @@ async function tabsCheck(page: Page) {
   await tab("Orbit dev").waitFor();
   await shows(300, 20, header);
   await shot("link");
-  await pane.getByRole("button", { name: "Close Orbit dev" }).click();
   await shows(300, 20, header);
 }
 
@@ -287,7 +294,7 @@ async function agentCheck(page: Page) {
       (await use("browser_read")).text.split("\n").find((line) => line.includes(`"${name}"`)) ?? "",
     )![1];
 
-  const opening = use("browser_open", { url: site.url.href, new_tab: true });
+  const opening = use("browser_open", { url: site.url.href });
   await pane.getByRole("alertdialog").getByText(site.url.origin, { exact: true }).waitFor();
   await shot("agent-asks");
   await pane.getByRole("button", { name: "Always on this site" }).click();
@@ -310,4 +317,57 @@ async function agentCheck(page: Page) {
   await pane.getByRole("button", { name: "Let it continue" }).click();
   await pane.getByText("You stopped the agent").waitFor({ state: "detached" });
   assert.ok((await use("browser_read")).text.includes("Removed"));
+}
+
+async function viewCheck(page: Page) {
+  const pane = page.getByRole("region", { name: "Browser", exact: true });
+  const canvas = pane.locator("canvas");
+  const shot = async (name: string) => {
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
+  };
+  const pick = async (button: string, item: string) => {
+    await pane.getByRole("button", { name: button, exact: true }).click();
+    await page.getByRole("menuitemradio", { name: item }).click();
+  };
+  const drawn = (width: number, height: number) =>
+    page.waitForFunction(
+      ([width, height]) => {
+        const node = document.querySelector<HTMLCanvasElement>(".wb-page canvas")!;
+        return node.width === width && node.height === height;
+      },
+      [width * (sharp ? 2 : 1), height * (sharp ? 2 : 1)],
+    );
+  const background = (wanted: number) =>
+    page.waitForFunction((wanted) => {
+      const node = document.querySelector<HTMLCanvasElement>(".wb-page canvas")!;
+      const [red] = node.getContext("2d")!.getImageData(5, node.height - 5, 1, 1).data;
+      return Math.abs(red - wanted) < 6;
+    }, wanted);
+  await pick("Page size", "Phone · 390 × 844");
+  await drawn(390, 844);
+  await pick("Page appearance", "Light");
+  await background(244);
+  await shot("phone-light");
+  await pane.getByRole("button", { name: "Rotate" }).click();
+  await drawn(844, 390);
+  await pane.getByRole("textbox", { name: "Page width" }).fill("1000");
+  await page.keyboard.press("Enter");
+  await drawn(1000, 390);
+  // The pointer still lands where it points on a page that is drawn smaller.
+  const box = (await canvas.boundingBox())!;
+  await canvas.click({ position: { x: (90 * box.width) / 1000, y: (270 * box.width) / 1000 } });
+  await page.getByRole("menuitemradio", { name: "Date" }).waitFor();
+  await page.keyboard.press("Escape");
+  await pick("Page appearance", "Dark");
+  await background(17);
+  await pane.getByRole("button", { name: "Fit the panel" }).click();
+  await pane.getByRole("button", { name: "Console", exact: true }).click();
+  const log = pane.getByRole("log");
+  await log.getByText("Could not load tags").waitFor();
+  assert.equal(await log.locator('[data-level="warning"]').count(), 1);
+  await shot("console");
+  await pane.getByRole("button", { name: "Clear console" }).click();
+  await log.getByText("Nothing logged yet").waitFor();
+  await pane.getByRole("button", { name: "Close console" }).click();
 }

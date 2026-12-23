@@ -5,6 +5,7 @@ import { fixture } from "../../scripts/fixture";
 import { startHost } from "../host";
 import type { AgentContext } from "./index";
 import { findChromium } from "./chromium";
+import { jpegSize } from "./page";
 import { browserTools } from "./tools";
 import type { BrowserEvent, BrowserRequest, BrowserTab, ThreadBrowser } from "./types";
 
@@ -33,6 +34,9 @@ const pages: Record<string, string> = {
       <input value="hunter2"></form>
     <script>const App=()=>{},LoginForm=()=>{};document.forms[0]['__reactFiber$x']={type:'form',
       return:{type:LoginForm,_debugSource:{fileName:'src/LoginForm.tsx',lineNumber:12},return:{type:App}}}</script>`,
+  "/scheme": `<script>const dark=matchMedia('(prefers-color-scheme: dark)');
+    const tell=()=>document.title=innerWidth+(dark.matches?' dark':' light');
+    onresize=dark.onchange=tell;tell()</script>`,
   "/second": "<title>Second</title><h1>The second page</h1>",
   "/hang": "<title>Hang</title><button onclick='for(;;);'>Hang</button>",
 };
@@ -54,12 +58,14 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     const threads: Record<string, ThreadBrowser> = {};
     const events: BrowserEvent[] = [];
     let frames = 0;
+    let picture: Buffer | undefined;
     let check = () => {};
     const closed = new Promise<number>((resolve) => (ws.onclose = (event) => resolve(event.code)));
     const send = (message: BrowserRequest) => ws.send(JSON.stringify(message));
     ws.onmessage = ({ data }) => {
       if (typeof data !== "string") {
         frames++;
+        picture = Buffer.from(data as ArrayBuffer);
         send({ type: "ack" });
       } else {
         const event = JSON.parse(data) as BrowserEvent;
@@ -98,7 +104,18 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     if (opened) send({ type: "open", token, scale: 1 });
     const active = (thread: string) =>
       threads[thread]?.tabs.find((tab) => tab.id === threads[thread].active);
-    return { ws, send, until, threads, events, opened, closed, active, frames: () => frames };
+    return {
+      ws,
+      send,
+      until,
+      threads,
+      events,
+      opened,
+      closed,
+      active,
+      frames: () => frames,
+      picture: () => picture,
+    };
   }
   const context = (thread: string, access: AgentContext["access"] = "full-access") => ({
     thread,
@@ -200,6 +217,30 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
       await client.until(() => client.events.slice(before).some((event) => event.type === "error"));
       expect(client.active("tabs")?.url).toBe("http://127.0.0.1:9/");
     }
+  });
+
+  test("a page can be shown at another size and in light or dark", async () => {
+    const { id: tab } = await open("sizes", "/scheme");
+    const drawn = (width: number, height: number) =>
+      client.until(() => {
+        const size = client.picture() && jpegSize(client.picture()!);
+        return size?.width === width && size.height === height;
+      });
+    await drawn(800, 600);
+    for (const width of [390, 768, 430, 1024]) {
+      // A capture that is under way puts back the size it began with.
+      const capture = use("browser_screenshot", {}, context("sizes"));
+      client.send({ type: "viewport", tab, size: { width, height: 700 } });
+      await drawn(width, 700);
+      await capture;
+      await use("browser_screenshot", {}, context("sizes"));
+      await client.until(() => client.active("sizes")?.title.startsWith(width + " "));
+    }
+    client.send({ type: "viewport", tab, size: null });
+    client.send({ type: "scheme", tab, scheme: "dark" });
+    await client.until(() => client.active("sizes")?.title === "800 dark");
+    client.send({ type: "scheme", tab, scheme: "light" });
+    await client.until(() => client.active("sizes")?.title === "800 light");
   });
 
   test("a window opens as a tab and a download is refused", async () => {

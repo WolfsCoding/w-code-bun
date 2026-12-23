@@ -236,3 +236,83 @@
   gap: 6px;
   margin-top: 10px;
 }
+.workbench .wb-bar button.selected {
+  background: var(--tab-active, var(--active));
+  color: var(--fg);
+}
+.wb-bar button {
+  position: relative;
+}
+.wb-errors {
+  position: absolute;
+  top: 0;
+  right: 0;
+  min-width: 13px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--negative);
+  color: var(--surface);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 13px;
+}
+.wb-size {
+  justify-content: center;
+}
+.workbench .wb-size input {
+  width: 54px;
+  text-align: center;
+}
+.wb-console {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  height: min(220px, 40%);
+  border-top: 1px solid var(--edge);
+}
+.wb-console .wb-bar {
+  height: 32px;
+  padding-left: 12px;
+}
+.wb-log {
+  flex: 1;
+  overflow: auto;
+  outline: none;
+  user-select: text;
+  font:
+    12px/1.5 var(--font-mono, Consolas),
+    monospace;
+}
+.wb-log p {
+  display: flex;
+  gap: 12px;
+  margin: 0;
+  padding: 3px 12px;
+  border-bottom: 1px solid var(--edge);
+}
+.wb-log span {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.wb-log small {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wb-log [data-level="error"] {
+  background: color-mix(in srgb, var(--negative) 10%, transparent);
+  color: var(--negative);
+}
+.wb-log [data-level="warning"] {
+  background: color-mix(in srgb, #e2b64b 10%, transparent);
+}
+.wb-body {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}

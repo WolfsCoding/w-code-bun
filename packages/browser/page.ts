@@ -66,6 +66,14 @@ async function within<T>(work: Promise<T>, ms = 5000): Promise<T> {
     clearTimeout(timer);
   }
 }
+/** The size a JPEG says it has in its frame header. */
+export function jpegSize(image: Buffer): Size | undefined {
+  for (let at = 2; at + 9 < image.length; at += 2 + image.readUInt16BE(at + 2)) {
+    const marker = image[at + 1];
+    if (marker >= 0xc0 && marker <= 0xc2)
+      return { width: image.readUInt16BE(at + 7), height: image.readUInt16BE(at + 5) };
+  }
+}
 const clip = (text: unknown, limit: number) => String(text ?? "").slice(0, limit);
 const keyCodes: Record<string, number> = {
   Enter: 13,
@@ -96,6 +104,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   const { scale } = chromium;
   let casting = false;
   let frames = 0;
+  let settling: Timer | undefined;
   /** Counts documents, so a reference read from one page never points into the next. */
   let documents = 0;
   let dialog: PageDialog | undefined;
@@ -161,6 +170,36 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   function startCast() {
     quiet("Page.startScreencast", { format: "jpeg", quality: 85, everyNthFrame: 1 });
   }
+  function frame(image: Buffer, ack = () => {}) {
+    // Right after a resize Chromium still sends the old surface, scaled. The next frame may be long.
+    const drawn = jpegSize(image);
+    const fits = (edge: number, wanted: number) => Math.abs(edge - wanted * scale) <= 2;
+    if (!casting || !drawn || !fits(drawn.width, size.width) || !fits(drawn.height, size.height))
+      return ack();
+    frames++;
+    on.frame(image, ack);
+  }
+  async function capture(params: Record<string, unknown>): Promise<string> {
+    const before = size;
+    try {
+      return (await within(send("Page.captureScreenshot", params), 10_000)).data;
+    } finally {
+      // Chromium ends a capture by restoring the page size it began with.
+      if (size !== before) await resized();
+    }
+  }
+  /** Applies the size. A page at rest sends no frame for seconds, so a picture fills in. */
+  async function resized() {
+    await metrics();
+    if (!casting) return;
+    clearTimeout(settling);
+    settling = setTimeout(() => void fillIn().catch(() => {}), 150);
+  }
+  async function fillIn() {
+    const seen = frames;
+    const data = await capture({ format: "jpeg", quality: 85, optimizeForSpeed: true });
+    if (frames === seen) frame(Buffer.from(data, "base64"));
+  }
   async function setPicking(next: boolean) {
     await send("Overlay.setInspectMode", {
       mode: next ? "searchForNode" : "none",
@@ -179,10 +218,8 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     const options = { format, ...(format === "jpeg" ? { quality: 80 } : {}) };
     // What an agent gets is at most 1280 pixels wide, however large the page is shown.
     const shrink = Math.min(1, 1280 / (size.width * scale));
-    const picture = async (params: object) => {
-      const { data } = await within(send("Page.captureScreenshot", { ...options, ...params }), 10_000);
-      return `data:image/${format};base64,${data}`;
-    };
+    const picture = async (params: object) =>
+      `data:image/${format};base64,${await capture({ ...options, ...params })}`;
     if (!area && shrink === 1) return picture({});
     const { cssVisualViewport: view } = await within(send("Page.getLayoutMetrics"));
     const { x, y, ...box } = area ?? { x: 0, y: 0, width: view.clientWidth, height: view.clientHeight };
@@ -236,9 +273,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     switch (method) {
       case "Page.screencastFrame": {
         const ack = () => quiet("Page.screencastFrameAck", { sessionId: params.sessionId });
-        frames++;
-        if (casting) on.frame(Buffer.from(params.data, "base64"), ack);
-        else ack();
+        frame(Buffer.from(params.data, "base64"), ack);
         break;
       }
       case "Page.frameStartedLoading":
@@ -479,7 +514,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     async resize(next: Size) {
       if (next.width === size.width && next.height === size.height) return;
       size = next;
-      await metrics();
+      await resized();
     },
     scale,
     scheme: (scheme: Scheme) =>
@@ -510,13 +545,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       if (!show) return;
       await send("Page.bringToFront");
       startCast();
-      // A page at rest sends its first frame only after a second or two. This picture fills in.
-      const seen = frames;
-      void send("Page.captureScreenshot", { format: "jpeg", quality: 85, optimizeForSpeed: true })
-        .then(({ data }) => {
-          if (casting && frames === seen) on.frame(Buffer.from(data, "base64"), () => {});
-        })
-        .catch(() => {});
+      void fillIn().catch(() => {});
     },
     input(event: PageInput) {
       queue = queue.then(() => input(event)).catch(() => {});

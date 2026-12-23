@@ -14,6 +14,7 @@ import { addressOf, type BrowserTab, type LocalServer } from "../../../packages/
 import { call } from "../api";
 import { browser, useBrowserState } from "./client";
 import { AgentBar } from "./AgentBar";
+import { ConsoleDrawer, PageTools, SizeBar } from "./PageTools";
 import { Surface } from "./Surface";
 import "./browser.css";
 
@@ -35,6 +36,7 @@ export function BrowserPane({
   const tab = tabs.find((tab) => tab.id === state.active);
   const address = useRef<HTMLInputElement>(null);
   const [focusRequest, focusPage] = useState(0);
+  const [logs, showLogs] = useState(false);
   const newTab = () => {
     browser.send({ type: "new", thread });
     address.current?.focus();
@@ -130,6 +132,7 @@ export function BrowserPane({
         >
           <SquareMousePointer />
         </button>
+        <PageTools tab={tab} console={logs} toggleConsole={() => showLogs(!logs)} />
         {tab?.url && (
           <button
             data-tip
@@ -142,36 +145,42 @@ export function BrowserPane({
           </button>
         )}
       </div>
-      {!available ? (
-        <div className="welcome fill">
-          <strong>No browser found</strong>
-          <p>
-            The built-in browser uses Microsoft Edge, Google Chrome or Chromium. Install one of them.
-          </p>
-        </div>
-      ) : tab?.url ? (
-        <div className="wb-stage fill">
-          <Surface key={tab.id} tab={tab} agent={!!state.agent} focusRequest={focusRequest} />
-          {tab.error && (
-            <div className="welcome wb-error" role="alert">
-              <strong>This page did not open</strong>
-              <p>{tab.error}</p>
-              <button onClick={() => browser.send({ type: "reload", tab: tab.id })}>
-                <RotateCw /> Try again
-              </button>
-            </div>
-          )}
-          {tab.notice && (
-            <p className="wb-notice" role="status">
-              {tab.notice}
+      {tab?.url && tab.viewport && <SizeBar key={tab.id + "-size"} tab={tab} size={tab.viewport} />}
+      <div className="wb-body fill">
+        {!available ? (
+          <div className="welcome fill">
+            <strong>No browser found</strong>
+            <p>
+              The built-in browser uses Microsoft Edge, Google Chrome or Chromium. Install one of them.
             </p>
-          )}
-          {tab.dialog && <PageDialog key={tab.dialog.message} tab={tab} />}
-        </div>
-      ) : (
-        <StartPage ready={ready} open={go} />
+          </div>
+        ) : tab?.url ? (
+          <div className="wb-stage fill">
+            <Surface key={tab.id} tab={tab} agent={!!state.agent} focusRequest={focusRequest} />
+            {tab.error && (
+              <div className="welcome wb-error" role="alert">
+                <strong>This page did not open</strong>
+                <p>{tab.error}</p>
+                <button onClick={() => browser.send({ type: "reload", tab: tab.id })}>
+                  <RotateCw /> Try again
+                </button>
+              </div>
+            )}
+            {tab.notice && (
+              <p className="wb-notice" role="status">
+                {tab.notice}
+              </p>
+            )}
+            {tab.dialog && <PageDialog key={tab.dialog.message} tab={tab} />}
+          </div>
+        ) : (
+          <StartPage ready={ready} open={go} />
+        )}
+        {state && <AgentBar thread={thread} state={state} />}
+      </div>
+      {logs && tab?.url && (
+        <ConsoleDrawer key={tab.id + "-log"} tab={tab.id} close={() => showLogs(false)} />
       )}
-      {state && <AgentBar thread={thread} state={state} />}
     </section>
   );
 }
