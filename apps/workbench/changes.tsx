@@ -17,6 +17,7 @@ import type { Review } from "./changes-diff";
 import { allIncluded, changeGroups, included, type ChangedFile, type Included } from "./changes-files";
 import { CommitComposer, type CommitRequest } from "./changes-commit";
 import { PullDialog } from "./changes-pull";
+import { BranchChanges, CommitHistory, compareViews, type CompareView } from "./changes-compare";
 import { ActionMenu } from "./popover";
 import "./changes.css";
 
@@ -91,6 +92,7 @@ export function Changes({
   const [maximized, maximize] = useState(false);
   const [menu, show] = useState<HTMLElement | null>(null);
   const [proposing, propose] = useState(false);
+  const [view, setView] = useState<CompareView>("uncommitted");
   const shown = useRef(review);
   useLayoutEffect(() => {
     shown.current = review;
@@ -254,6 +256,7 @@ export function Changes({
     );
   }
   const changes = checkout && changeGroups(checkout);
+  const compared = { repo, visible, review, setReview, FileIcon, open, refresh, error };
   return (
     <div
       className={"changes fill" + (maximized ? " maximized" : "")}
@@ -301,19 +304,31 @@ export function Changes({
         <p className="muted">This folder is not a Git repository.</p>
       ) : (
         <>
-          <div className="changes-list scroll fill">
+          <div className="compare-views row" role="group" aria-label="Compare">
+            {compareViews.map(([key, label]) => (
+              <button key={key} aria-pressed={view === key} onClick={() => setView(key)}>
+                {label}
+              </button>
+            ))}
+          </div>
+          <BranchChanges {...compared} hidden={view !== "branch"} />
+          <CommitHistory {...compared} hidden={view !== "commits"} />
+          <div className="changes-list scroll fill" hidden={view !== "uncommitted"}>
             {checkout.readOnly && <p className="muted">{checkout.readOnly}</p>}
             {!repo.changes.length && (
               <p className="muted">{checkout.head ? "No changes." : "No commits yet."}</p>
             )}
             {groups.map((group) => renderGroup(group, changes[group]))}
           </div>
-          <CommitComposer
-            {...{ thread, branch, checkout, visible, commit, pull, error }}
-            busy={!!busy}
-            review={() => preview("staged")}
-            openPull={() => (pull ? openPull(pull) : propose(true))}
-          />
+          <div hidden={view !== "uncommitted"}>
+            <CommitComposer
+              {...{ thread, branch, checkout, commit, pull, error }}
+              visible={visible && view === "uncommitted"}
+              busy={!!busy}
+              review={() => preview("staged")}
+              openPull={() => (pull ? openPull(pull) : propose(true))}
+            />
+          </div>
           {menu && (
             <ActionMenu
               label="Git Actions"

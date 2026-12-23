@@ -590,6 +590,10 @@ export function startHost(options: HostOptions) {
     pull: async (at, ref) => pull(await github(at.root), ref),
     pullFiles: async (at, ref, page) => pullFiles(await github(at.root), ref, page),
     branches: (at) => at.workspace.branches(),
+    compareBranch: (at, ref) => at.workspace.compareBranch(ref),
+    commits: (at) => at.workspace.commits(),
+    commitFiles: (at, id) => at.workspace.commitFiles(id),
+    rangeDiff: (at, range, path, from) => at.workspace.rangeDiff(range, path, from),
     async branchAction(at, action) {
       const wait = () => {
         if ([...jobs.values()].some((job) => job.root === at.root))

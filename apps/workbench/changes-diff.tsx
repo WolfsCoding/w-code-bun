@@ -28,7 +28,7 @@ import {
   X,
 } from "lucide-react";
 import type { PreferencePatch, Preferences } from "../../packages/preferences";
-import type { GitEntry, GitScope, Repo } from "../../packages/protocol";
+import type { GitEntry, GitRange, GitScope, Repo } from "../../packages/protocol";
 import { detectEol, detectIndentation } from "../../packages/editor/model";
 import { hunkId, textHunks } from "../../packages/workspace/git-hunks";
 import { useWorkspace } from "./workspace";
@@ -61,6 +61,8 @@ import type { GoToDiff } from "./changes-keys";
 export type DiffMetadata = { indentation: string; eol?: "LF" | "CRLF" };
 export type Review = {
   scope: GitScope;
+  /** Compares these files of two commits instead, or of a commit and the disk. Nothing can be staged. */
+  range?: GitRange & { title: string; files: GitEntry[] };
   path?: string;
   buffer?: object;
   refresh: () => Promise<void>;
@@ -254,7 +256,9 @@ const Cell = memo(function Cell({
 
 function FilePatch({
   entry,
+  title,
   scope,
+  range: { base, head } = {},
   split,
   wrapOriginal,
   wrapModified,
@@ -276,7 +280,9 @@ function FilePatch({
     collapsed: boolean;
     collapse: (collapsed: boolean) => void;
     entry: GitEntry;
+    title: string;
     scope: GitScope;
+    range?: Partial<GitRange>;
     split: boolean;
     wrapOriginal: boolean;
     wrapModified: boolean;
@@ -299,7 +305,9 @@ function FilePatch({
   const code = useRef<HTMLPreElement>(null);
   const { path, from, unavailable, deleted } = entry;
   const single = !!toolbar;
-  const showContext = single && scope === "unstaged" && entry.status === "M" && !deleted && !from;
+  // A commit can hold another text than the file on disk.
+  const showContext =
+    single && !head && scope === "unstaged" && entry.status === "M" && !deleted && !from;
   useEffect(() => {
     if (unavailable) return;
     let active = true;
@@ -307,11 +315,12 @@ function FilePatch({
       ([event]) => {
         if (!event.isIntersecting || !active) return;
         observer.disconnect();
-        ws.call("diff", path, scope, from)
+        (base ? ws.call("rangeDiff", { base, head }, path, from) : ws.call("diff", path, scope, from))
           .then(async (data) => {
             if (active && single && !deleted && data.includes("\n@@ ") && scope === "staged") {
               // The index can differ from both disk and the open editor buffer.
-              void ws.call("indexIndentation", path)
+              void ws
+                .call("indexIndentation", path)
                 .then((indentation) => {
                   if (active && indentation) {
                     setTabSize(indentation.tabSize);
@@ -320,7 +329,14 @@ function FilePatch({
                 })
                 .catch(() => {}); // Missing metadata must not hide an otherwise valid patch.
             }
-            if (active && single && !deleted && scope === "unstaged" && data.includes("\n@@ ")) {
+            if (
+              active &&
+              single &&
+              !head &&
+              !deleted &&
+              scope === "unstaged" &&
+              data.includes("\n@@ ")
+            ) {
               const file = await ws.call("read", path).catch(() => undefined);
               if (active && file) {
                 const indentation = detectIndentation(file.text, path);
@@ -355,7 +371,7 @@ function FilePatch({
       observer.disconnect();
       onMetadataChange?.(null);
     };
-  }, [path, scope, from, unavailable, showContext, single, deleted, onMetadataChange]);
+  }, [path, scope, base, head, from, unavailable, showContext, single, deleted, onMetadataChange]);
   const parts = useMemo(() => textHunks(entry, patch), [entry, patch]);
   const show = !!whitespace?.show;
   const { rows, added, removed, metadata, expanded, trimmed, raw } = useMemo(() => {
@@ -608,7 +624,7 @@ function FilePatch({
           <span className="clip" data-tip={path}>
             {from && from + " → "}
             {path}
-            {single && (staged ? " (Index)" : " (Working Tree)")}
+            {single && ` (${title})`}
           </span>
           {rows.length > 0 && (
             <>
@@ -688,7 +704,7 @@ function FilePatch({
       </div>
       {!collapsed && (
         <>
-          {dirty(path) && <p className="muted">Unsaved editor changes are excluded.</p>}
+          {dirty(path) && !head && <p className="muted">Unsaved editor changes are excluded.</p>}
           {!rows.length ? (
             <p className="muted">{metadata.join(" · ") || message}</p>
           ) : (
@@ -770,11 +786,12 @@ function FilePatch({
 
 export function ChangesDiff(props: Props) {
   const [pending, setPending] = useState(false);
+  const { range } = props.review;
   // Only a different comparison gets fresh resize history and navigation.
   // Keep any pending index action across switches.
   return (
     <Comparison
-      key={JSON.stringify([props.review.scope, props.review.path])}
+      key={JSON.stringify([props.review.scope, props.review.path, range?.base, range?.head])}
       {...props}
       {...{ pending, setPending }}
     />
@@ -828,7 +845,7 @@ function Comparison({
   }
   // FilePatch remounts on every refresh, so its fold lives here.
   const [folds, setFolds] = useState<Record<string, boolean>>({});
-  const { scope, path } = review;
+  const { scope, path, range } = review;
   // FilePatch remounts after every stage. Stay on the raw patch meanwhile.
   const [raw, setRaw] = useState(false);
   const whitespace: Whitespace = {
@@ -891,7 +908,7 @@ function Comparison({
       setPending(false);
     }
   };
-  const files = repo.checkout?.[scope].filter((f) => !path || f.path === path) ?? [];
+  const files = (range?.files ?? repo.checkout?.[scope])?.filter((f) => !path || f.path === path) ?? [];
   // FilePatch remounts on every refresh. Only the comparison owns the
   // footer override, so refreshing must not expose the source cursor.
   const line = files.length ? caret?.line : undefined;
@@ -902,7 +919,7 @@ function Comparison({
     else if (column) onPositionChange?.(null);
   }, [line, column, selected, onPositionChange]);
   useLayoutEffect(() => () => onPositionChange?.(null), [onPositionChange]);
-  const title = scope === "staged" ? "Staged Changes" : "Working Tree";
+  const title = range?.title ?? (scope === "staged" ? "Staged Changes" : "Working Tree");
   const toolbar = (
     <>
       <button
@@ -969,7 +986,7 @@ function Comparison({
         {files.map((entry) => (
           <FilePatch
             key={JSON.stringify([revision, repo.checkout?.revision, entry.path])}
-            {...{ entry, scope, split, wrapOriginal, wrapModified, open, dirty, pending }}
+            {...{ entry, scope, range, split, wrapOriginal, wrapModified, open, dirty, pending }}
             collapsed={folds[entry.path] ?? (!path && diffFiles === "collapsed")}
             collapse={(value) => setFolds((old) => ({ ...old, [entry.path]: value }))}
             position={path ? position : undefined}
@@ -979,7 +996,8 @@ function Comparison({
             onMetadataChange={path ? onMetadataChange : undefined}
             toolbar={path ? toolbar : undefined}
             whitespace={path ? whitespace : undefined}
-            apply={checkout?.readOnly ? undefined : apply}
+            title={range?.title ?? (scope === "staged" ? "Index" : "Working Tree")}
+            apply={range || checkout?.readOnly ? undefined : apply}
           />
         ))}
       </div>

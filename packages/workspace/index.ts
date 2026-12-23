@@ -16,9 +16,10 @@ import { searchContents } from "./search";
 import type { SearchOptions } from "../protocol/search";
 import { applyGitAction, commitChanges, gitDiff, gitStatus, indexBytes, recentSubjects } from "./git";
 import { branchAction, branches } from "./branches";
+import { commitFiles, commits, compareBranch, rangeDiff } from "./compare";
 import { comparison, pushBranch, remoteBranches } from "./publish";
 import { detectIndentation } from "../editor/model";
-import type { BranchAction, GitAction, GitScope, TurnChange } from "../protocol";
+import type { BranchAction, GitAction, GitRange, GitScope, TurnChange } from "../protocol";
 import { changeEntry, explorerEntries, findPaths, listFiles } from "./explorer";
 import type { ExplorerOperation } from "../protocol";
 import type { SourceRequest } from "../protocol/sourceFiles";
@@ -308,6 +309,20 @@ export class Workspace {
     } finally {
       this.changingGit = false;
     }
+  }
+  compareBranch(ref?: string | null) {
+    return compareBranch(this.target("", "directory"), ref);
+  }
+  commits() {
+    return commits(this.target("", "directory"));
+  }
+  commitFiles(id: string) {
+    return commitFiles(this.target("", "directory"), id);
+  }
+  rangeDiff(range: GitRange, path: string, from?: string | null) {
+    // Without a head this reads the file on disk, which must not be a link out of the folder.
+    if (!range.head) this.target(path);
+    return rangeDiff(this.target("", "directory"), range, path, from ?? undefined);
   }
   branches() {
     return branches(this.target("", "directory"));

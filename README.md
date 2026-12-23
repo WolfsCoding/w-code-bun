@@ -128,6 +128,8 @@ Select text in the editor, open Find or Replace and press **Alt+L** to limit mat
 
 **Source Control** lists **Changes** and **Unversioned Files**. Check the files that go into the next commit, or a group's box for all of its files. The boxes stage files in Git's index. A dash means that only a part is staged, and checking it stages the rest. Click a file to see its changes, or double-click to open it.
 
+**Changes** in the same panel shows everything the checkout adds to another branch since the two parted, with uncommitted and new files. It starts with the default branch of the remote, or a local main, and **Against** picks another one. **Commits** lists the latest 100 commits. Select one to see its diff and files. A merge is compared with its first parent. Neither view can stage anything.
+
 The title bar shows the current branch and how far it is behind or ahead of its remote. Click it for the branch menu, which searches branches and actions and lists recent, local and remote branches and tags in folders. Click a branch to check it out, start a new branch from it, merge it, rename it or delete it. Point at a branch and click the star to keep it at the top. **Update Project** fetches and merges the tracked branch. A merge with conflicts is undone, so finish that one in a terminal.
 
 Uncommitted changes come along to another branch, and Git refuses a checkout that would overwrite them. Save open files first, and wait for agents working in the folder.

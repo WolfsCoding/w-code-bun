@@ -19,5 +19,5 @@ test("a preview is ready once its server listens", async () => {
 test("other computers are not contacted, and other addresses are refused", async () => {
   expect(await previewReady("https://preview.invalid", signal)).toBeTrue();
   for (const address of ["http://preview.invalid", "file:///C:/", 3000, undefined])
-    expect(previewReady(address, signal)).rejects.toThrow("Invalid preview address");
+    await expect(previewReady(address, signal)).rejects.toThrow("Invalid preview address");
 });
