@@ -70,6 +70,42 @@ await pullPage([own, other], async ({ page, github, detail, button, last, open, 
   await thread.getByRole("button", { name: "Unresolve" }).click();
   await thread.getByText("It is trimmed by the caller.").waitFor();
 
+  // A viewed file folds, here and on GitHub.
+  const file = detail.locator("details").filter({ hasText: "src/search.test.ts" });
+  const checkbox = (path: string) => detail.getByRole("checkbox", { name: "Viewed " + path });
+  await detail.getByText("0 of 2 files viewed").waitFor();
+  // The box answers at once, before GitHub does.
+  const sent = page.waitForResponse((response) => response.url().endsWith("/api/pullAction"));
+  await checkbox("src/search.test.ts").check();
+  await detail.getByText("1 of 2 files viewed").waitFor();
+  await sent;
+  assert.equal(await file.getAttribute("open"), null);
+  github.refuse("markFileAsViewed", "Something went wrong.");
+  // The box falls back by itself, so check() would not see it stay checked.
+  await checkbox("src/search.ts").click();
+  await detail.getByRole("alert").getByText("Something went wrong.").waitFor();
+  assert.equal(await checkbox("src/search.ts").isChecked(), false);
+  github.refuse("markFileAsViewed");
+  const again = page.waitForResponse((response) => response.url().endsWith("/api/pullAction"));
+  await checkbox("src/search.ts").check();
+  await detail.getByText("2 of 2 files viewed").waitFor();
+  await again;
+  assert.deepEqual(last(), {
+    name: "markFileAsViewed",
+    input: { pullRequestId: "PR_283", path: "src/search.ts" },
+  });
+  await shot("viewed");
+  const undone = page.waitForResponse((response) => response.url().endsWith("/api/pullAction"));
+  await checkbox("src/search.ts").uncheck();
+  await detail.getByText("1 of 2 files viewed").waitFor();
+  await undone;
+  assert.equal(last()?.name, "unmarkFileAsViewed");
+  // GitHub takes the mark back when the file changes.
+  github.find(283).viewed["src/search.test.ts"] = "DISMISSED";
+  await refresh();
+  await file.getByText("Changed", { exact: true }).waitFor();
+  assert.notEqual(await file.getAttribute("open"), null);
+
   // Line comments wait for the review.
   const writes = github.writes.length;
   await detail.getByRole("button", { name: "Comment on removed line 10" }).click();

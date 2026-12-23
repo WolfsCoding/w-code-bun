@@ -25,6 +25,7 @@ function github(target: object | null = {}) {
             id: "PR",
             title: "Old title",
             body: "Old text",
+            headRefOid: sha,
             isInMergeQueue: false,
             isMergeQueueEnabled: false,
             ...target,
@@ -153,6 +154,19 @@ test("labels, assignees and reviewers are set and removed by name, teams apart f
     ["POST", "pulls/17/requested_reviewers", { reviewers: ["kim"], team_reviewers: ["core"] }],
   ]);
   await expect(act(client, ref, { kind: "labels", add: [" "], remove: [] })).rejects.toThrow();
+});
+
+test("a file is marked as viewed only for the commit that was on screen", async () => {
+  const { client, writes } = github();
+  const file = { kind: "viewed" as const, path: "src/a.ts", viewed: true, sha };
+  await act(client, ref, file);
+  await act(client, ref, { ...file, viewed: false });
+  await expect(act(client, ref, { ...file, sha: "b".repeat(40) })).rejects.toThrow("newer commits");
+  const input = { pullRequestId: "PR", path: "src/a.ts" };
+  expect(writes).toEqual([
+    ["markFileAsViewed", input],
+    ["unmarkFileAsViewed", input],
+  ]);
 });
 
 test("nothing is written for another repository, a missing pull request or a bad request", async () => {

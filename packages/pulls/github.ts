@@ -16,6 +16,7 @@ import type {
   PullRef,
   PullRow,
   PullThread,
+  ViewedFiles,
 } from "./model";
 import { mergeMethods, verdicts } from "./model";
 
@@ -297,6 +298,7 @@ function allowedActions(repository: RepositoryRules, item: Detail, merge: MergeS
     labels: triager,
     assignees: triager,
     reviewers: triager && open,
+    viewed: true,
   };
   return (Object.keys(offers) as PullAction["kind"][]).filter((kind) => offers[kind]);
 }
@@ -395,6 +397,33 @@ export async function pullFiles(client: GitHub, ref: PullRef, page: number): Pro
     deletions,
     patch,
   }));
+}
+
+const viewedQuery = `query WorkspacePullViewed($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) { pullRequest(number: $number) {
+    files(first: 100, after: $after) {
+      nodes { path viewerViewedState } pageInfo { endCursor hasNextPage }
+    }
+  } }
+}`;
+type Viewed = { path: string; viewerViewedState: "DISMISSED" | "UNVIEWED" | "VIEWED" };
+type ViewedList = Nodes<Viewed> & { pageInfo: { endCursor: string | null; hasNextPage: boolean } };
+type ViewedPage = { repository: { pullRequest: { files: ViewedList | null } | null } | null };
+export async function viewedFiles(client: GitHub, ref: PullRef): Promise<ViewedFiles> {
+  const variables = target(client, ref);
+  const marked: ViewedFiles = {};
+  let after: string | null = null;
+  // GitHub lists at most 3000 files of a pull request.
+  for (let page = 0; page < 30; page++) {
+    const found: ViewedPage = await client.query(viewedQuery, { ...variables, after });
+    const files: ViewedList | null | undefined = found.repository?.pullRequest?.files;
+    for (const file of files?.nodes ?? [])
+      if (file.viewerViewedState !== "UNVIEWED")
+        marked[file.path] = file.viewerViewedState === "VIEWED" ? "viewed" : "changed";
+    if (!files?.pageInfo.hasNextPage) break;
+    after = files.pageInfo.endCursor;
+  }
+  return marked;
 }
 
 // Everyone with access, as in GitHub's own picker for reviewers.

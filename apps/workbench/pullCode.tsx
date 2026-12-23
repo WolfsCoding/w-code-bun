@@ -1,11 +1,11 @@
-import { Fragment, memo, useEffect, useMemo, useState } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { MessageSquarePlus } from "lucide-react";
-import type { PullDetail, PullFile } from "../../packages/pulls/model";
+import type { PullDetail, PullFile, ViewedFiles } from "../../packages/pulls/model";
 import { parsePatch, type Line } from "./changes-patch";
 import type { Act } from "./pullActions";
 import { Changes, Failure } from "./pullControls";
 import { addLine, draftKey, usePending } from "./pullDrafts";
-import { Composer, PendingLine, ThreadCard } from "./pullReview";
+import { Composer, PendingLine, reason, Refused, ThreadCard } from "./pullReview";
 import { usePreferences } from "./settings/context";
 import { useWorkspace } from "./workspace";
 
@@ -96,6 +96,53 @@ const Diff = memo(function Diff({
   );
 });
 
+/** The marks live on the service, so they are read again with every refresh. */
+function useViewed(item: PullDetail) {
+  const ws = useWorkspace();
+  const { repository, number, sha } = item;
+  const [viewed, setViewed] = useState<ViewedFiles>();
+  const [refused, refuse] = useState("");
+  // Counts the starts and ends of writes. A read that overlaps one is older than what is shown.
+  const writes = useRef(0);
+  useEffect(() => {
+    if (!item.can.includes("viewed")) return;
+    let current = true;
+    const started = writes.current;
+    ws.call("pullViewed", { repository, number })
+      .then((marked) => {
+        if (current && writes.current === started) setViewed(marked);
+      })
+      .catch((e) => {
+        if (current) refuse("The viewed files could not be read. " + reason(e));
+      });
+    return () => {
+      current = false;
+    };
+  }, [ws, item]);
+  async function mark(path: string, on: boolean) {
+    const before = viewed?.[path];
+    const set = (state?: ViewedFiles[string]) =>
+      setViewed((prev) => {
+        const { [path]: _, ...others } = prev ?? {};
+        return state ? { ...others, [path]: state } : others;
+      });
+    const after = on ? "viewed" : undefined;
+    refuse("");
+    writes.current++;
+    set(after);
+    try {
+      await ws.call("pullAction", { repository, number }, { kind: "viewed", path, viewed: on, sha });
+      set(after);
+    } catch (e) {
+      set(before);
+      refuse(reason(e));
+    } finally {
+      writes.current++;
+    }
+  }
+  return { viewed, mark, refused };
+}
+
 export function Files({ item, act }: { item: PullDetail; act: Act }) {
   const ws = useWorkspace();
   const stale = useStale(item);
@@ -125,8 +172,16 @@ export function Files({ item, act }: { item: PullDetail; act: Act }) {
       current = false;
     };
   }, [page, item.repository, item.number]);
+  const { viewed, mark, refused } = useViewed(item);
+  const count = Object.values(viewed ?? {}).filter((state) => state === "viewed").length;
   return (
     <div className="pr-files">
+      {viewed && (
+        <p>
+          {count} of {item.changedFiles} {item.changedFiles === 1 ? "file" : "files"} viewed
+        </p>
+      )}
+      <Refused>{refused}</Refused>
       {stale && (
         <p className="pr-pending">
           Your pending comments are on an earlier commit. Submit that review or remove its comments
@@ -134,9 +189,29 @@ export function Files({ item, act }: { item: PullDetail; act: Act }) {
         </p>
       )}
       {files.map((file) => (
-        <details open={diffFiles === "expanded"} key={file.filename}>
+        <details
+          open={diffFiles === "expanded" && viewed?.[file.filename] !== "viewed"}
+          key={file.filename}
+        >
           <summary>
             {file.filename} <Changes item={file} />
+            {viewed && (
+              <label
+                data-tip={
+                  viewed[file.filename] === "changed"
+                    ? "It changed since you marked it as viewed."
+                    : undefined
+                }
+              >
+                <input
+                  type="checkbox"
+                  aria-label={"Viewed " + file.filename}
+                  checked={viewed[file.filename] === "viewed"}
+                  onChange={(e) => mark(file.filename, e.target.checked)}
+                />
+                {viewed[file.filename] === "changed" ? "Changed" : "Viewed"}
+              </label>
+            )}
           </summary>
           {file.patch ? (
             <Diff path={file.filename} patch={file.patch} item={item} act={act} />

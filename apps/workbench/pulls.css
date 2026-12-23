@@ -503,8 +503,22 @@
   padding: 8px 0;
   border-bottom: 1px solid var(--edge);
 }
+.pr-files > p {
+  margin: 12px 0 4px;
+  font-size: 12px;
+}
+.pr-files > p:not([class]) {
+  color: var(--muted);
+}
 .pr-files .pr-stats {
   margin-left: 8px;
+}
+.pr-files summary label {
+  float: right;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
 }
 .pr-diff {
   container-type: inline-size;

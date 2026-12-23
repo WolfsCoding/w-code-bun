@@ -56,7 +56,11 @@ export type PullAction =
   /** `from` is the text the edit started from. It is refused when that is no longer the text. */
   | { kind: "edit"; title: string; body: string; from: { title: string; body: string } }
   /** A team is written as owner/team, which no person's name can be. */
-  | { kind: "labels" | "assignees" | "reviewers"; add: string[]; remove: string[] };
+  | { kind: "labels" | "assignees" | "reviewers"; add: string[]; remove: string[] }
+  /** `sha` is the head whose diff was on screen, since the service marks its newest version. */
+  | { kind: "viewed"; path: string; viewed: boolean; sha: string };
+/** The files this account marked, with those that changed since it did. */
+export type ViewedFiles = Record<string, "viewed" | "changed">;
 /** What can be picked for a pull request of this repository. */
 export type PullOptions = {
   labels: { name: string; color: string }[];

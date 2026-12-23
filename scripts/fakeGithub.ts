@@ -38,6 +38,7 @@ export function fakePull(number: number, title: string, author = viewer) {
     assignees: [] as string[],
     /** A team has a slash in its name. */
     requested: [] as string[],
+    viewed: {} as Record<string, "VIEWED" | "DISMISSED">,
   };
 }
 const colors: Record<string, string> = { bug: "d73a4a", search: "0e8a16", "needs tests": "fbca04" };
@@ -181,6 +182,12 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
     updatePullRequest({ pullRequestId, ...changes }) {
       Object.assign(byId(pullRequestId), changes);
     },
+    markFileAsViewed({ pullRequestId, path }) {
+      byId(pullRequestId).viewed[path] = "VIEWED";
+    },
+    unmarkFileAsViewed({ pullRequestId, path }) {
+      delete byId(pullRequestId).viewed[path];
+    },
     addComment({ subjectId, body }) {
       byId(subjectId).comments.push(mine(body));
     },
@@ -246,6 +253,14 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
       return { json: { data: { node: byThread(variables.id) ? { pullRequest } : null } } };
     }
     const pull = find(variables.number);
+    if (name === "WorkspacePullViewed") {
+      const listed = files.map(({ filename }) => ({
+        path: filename,
+        viewerViewedState: pull!.viewed[filename] ?? "UNVIEWED",
+      }));
+      const pullRequest = { files: { nodes: listed, pageInfo: page } };
+      return { json: { data: { repository: { pullRequest } } } };
+    }
     return {
       json: {
         data: {

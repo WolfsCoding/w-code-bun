@@ -10,6 +10,7 @@ import type {
   PullOptions,
   PullPage,
   PullRef,
+  ViewedFiles,
 } from "./model";
 
 /** What a new pull request needs from the checkout. */
@@ -28,6 +29,7 @@ export type PullProvider = {
   detail(ref: PullRef): Promise<PullDetail>;
   /** Pages count from 1. A page with fewer than 30 files is the last one. */
   files(ref: PullRef, page: number): Promise<PullFile[]>;
+  viewed(ref: PullRef): Promise<ViewedFiles>;
   /**
    * Every write to an existing pull request. It runs only after the user asked for it, and when
    * the service refuses it throws the service's own reason, which the page shows.

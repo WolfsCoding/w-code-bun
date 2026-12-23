@@ -1,6 +1,6 @@
 import { github } from "../github";
 import { act } from "./githubActions";
-import { createPull, pull, pullDraft, pullFiles, pullOptions, pulls } from "./github";
+import { createPull, pull, pullDraft, pullFiles, pullOptions, pulls, viewedFiles } from "./github";
 import type { PullProvider } from "./provider";
 
 function githubPulls(client: Awaited<ReturnType<typeof github>>): PullProvider {
@@ -8,6 +8,7 @@ function githubPulls(client: Awaited<ReturnType<typeof github>>): PullProvider {
     list: (filters, after) => pulls(client, filters, after),
     detail: (ref) => pull(client, ref),
     files: (ref, page) => pullFiles(client, ref, page),
+    viewed: (ref) => viewedFiles(client, ref),
     act: (ref, action) => act(client, ref, action),
     options: (search) => pullOptions(client, search),
     draft: (work, base) => pullDraft(client, work, base),

@@ -138,7 +138,7 @@ To stage single lines, open a modified text file and check the added and removed
 
 Open a pull request in **Pull Requests** to finish it there. The merge button offers the methods the repository allows, joins the merge queue where there is one, and turns on auto-merge when something is still missing. The menu beside it closes the pull request or makes it a draft. Merging and closing ask first. When GitHub refuses, its reason is shown.
 
-Comment under **Timeline**, and reply to or resolve conversations there or next to their lines under **Code**. Point at a line and click the button on its left to comment on it. Line comments wait on this computer until you choose **Review**, add a summary and a verdict, and submit them together. Text you have not sent survives a reload.
+Comment under **Timeline**, and reply to or resolve conversations there or next to their lines under **Code**. Point at a line and click the button on its left to comment on it. Line comments wait on this computer until you choose **Review**, add a summary and a verdict, and submit them together. Text you have not sent survives a reload. Check **Viewed** to fold a file you are done with. The mark is kept on GitHub, and the file opens again as **Changed** when a push touches it.
 
 The pencil beside the title edits the title and the description. It does not overwrite a text that someone changed on GitHub in the meantime. The **+** buttons under **Summary** ask for a review and set labels and assignees. Each click on an entry sets or removes it at once.
 

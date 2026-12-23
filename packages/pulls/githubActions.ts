@@ -27,10 +27,14 @@ const mutations = {
   unresolve: mutation("unresolveReviewThread", "UnresolveReviewThreadInput"),
   review: mutation("addPullRequestReview", "AddPullRequestReviewInput"),
   edit: mutation("updatePullRequest", "UpdatePullRequestInput"),
+  viewed: mutation("markFileAsViewed", "MarkFileAsViewedInput"),
+  unviewed: mutation("unmarkFileAsViewed", "UnmarkFileAsViewedInput"),
 };
 const targetQuery = `query WorkspacePullTarget($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) { id title body isInMergeQueue isMergeQueueEnabled }
+    pullRequest(number: $number) {
+      id title body headRefOid isInMergeQueue isMergeQueueEnabled
+    }
   }
 }`;
 const threadQuery = `query WorkspacePullThread($id: ID!) {
@@ -42,6 +46,7 @@ type Target = {
   id: string;
   title: string;
   body: string;
+  headRefOid: string;
   isInMergeQueue: boolean;
   isMergeQueueEnabled: boolean;
 };
@@ -204,6 +209,17 @@ export async function act(client: GitHub, ref: PullRef, action: PullAction): Pro
         if (add.length) await client.write("POST", path, data(add));
         if (remove.length) await client.write("DELETE", path, data(remove));
       }
+      return;
+    }
+    case "viewed": {
+      const { path, viewed, sha } = action;
+      if (typeof path !== "string" || !path) throw Error("Invalid file.");
+      const { id, headRefOid } = await find();
+      if (headRefOid !== sha)
+        throw Error("There are newer commits. Refresh the pull request to see them first.");
+      await client.mutate(viewed ? mutations.viewed : mutations.unviewed, {
+        input: { pullRequestId: id, path },
+      });
       return;
     }
     default:

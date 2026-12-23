@@ -27,6 +27,7 @@ import type {
   PullOptions,
   PullPage,
   PullRef,
+  ViewedFiles,
 } from "../pulls/model";
 export type { Access, RunAccess, Provider, AgentEvent, TokenUsage };
 /**
@@ -431,6 +432,7 @@ export type WorkspaceMethods = IssueMethods & {
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;
   pullFiles: (ref: PullRef, page: number) => PullFile[];
+  pullViewed: (ref: PullRef) => ViewedFiles;
   /** Writes to a pull request. When the service refuses, the error is its own reason. */
   pullAction: (ref: PullRef, action: PullAction) => boolean;
   /** Labels and people a pull request can get. */

@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import type { GitHub } from "../github";
-import { createPull, pulls, pull, pullDraft, pullFiles } from "./github";
+import { createPull, pulls, pull, pullDraft, pullFiles, viewedFiles } from "./github";
 import { defaults, rowStatus, linkOf, samePull, pullReference } from "./model";
 
 const repository = "example/orbit";
@@ -243,6 +243,23 @@ test("offers the merge methods the repository and its branch rules allow, and on
   expect((await read({ isDraft: true })).can).toEqual(["close", "ready"]);
   expect((await read({ state: "CLOSED", viewerCanReopen: true })).can).toEqual(["reopen"]);
   expect((await read({ state: "MERGED" })).can).toEqual([]);
+});
+test("reads the viewed files of every page", async () => {
+  const { client } = fixture(undefined);
+  const seen: unknown[] = [];
+  client.query = async <T>(_: string, { after }: Record<string, unknown>) => {
+    seen.push(after);
+    const nodes = after
+      ? [{ path: "c.ts", viewerViewedState: "VIEWED" }]
+      : [
+          { path: "a.ts", viewerViewedState: "UNVIEWED" },
+          { path: "b.ts", viewerViewedState: "DISMISSED" },
+        ];
+    const pageInfo = { endCursor: after ? null : "next", hasNextPage: !after };
+    return { repository: { pullRequest: { files: { nodes, pageInfo } } } } as T;
+  };
+  expect(await viewedFiles(client, ref)).toEqual({ "b.ts": "changed", "c.ts": "viewed" });
+  expect(seen).toEqual([null, "next"]);
 });
 test("direct navigation accepts a GitHub PR URL or current repository number", () => {
   expect(pullReference("https://github.com/example/orbit/pull/17#discussion")).toEqual(ref);
