@@ -1,3 +1,4 @@
+import { buildArgs } from "./fixtures/args";
 import { describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
@@ -5,7 +6,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import type { McpReport, ReadyServer } from "../mcp";
 import {
-  buildArgs,
   runAgentWith,
   type AgentEvent,
   type AgentRequest,

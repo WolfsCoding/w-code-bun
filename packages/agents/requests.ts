@@ -1,6 +1,6 @@
 import { lstatSync } from "node:fs";
 import { resolve, relative, isAbsolute, sep, join } from "node:path";
-import type { RunInput } from "./index";
+import type { RunInput } from "./provider";
 import { serverTool } from "./mcp";
 
 export const CLAUDE_EDIT_TOOLS = ["Edit", "MultiEdit", "Write", "NotebookEdit"];

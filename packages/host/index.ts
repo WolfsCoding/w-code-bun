@@ -1,4 +1,5 @@
-import { discoverModels } from "../agents/catalog";
+import type { Model } from "../agents/catalog";
+import { isProvider } from "../agents/providers";
 import { createReplies } from "./agentReplies";
 import { Database } from "bun:sqlite";
 import { createConnect, type WindowDirectory } from "../connect";
@@ -17,7 +18,7 @@ import { findFavicon, imageUrl } from "./projectImage";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { findRepository, github, publishRepository, sourceControl } from "../github";
 import { createPull, pulls, pull, pullDraft, pullFiles } from "../pulls";
-import { availableProviders, runAgent } from "../agents";
+import { agents, availableProviders, runAgent } from "../agents";
 import { cachedLimits, readLimits, redeemReset } from "../agents/limits";
 import { modelPrices } from "./prices";
 import { generateText, TextError } from "../agents/textGeneration";
@@ -371,7 +372,7 @@ export function startHost(options: HostOptions) {
     });
   const accountOrigin = options.connect?.account?.origin;
   const token = crypto.randomUUID();
-  const catalog = new Map<string, ReturnType<typeof discoverModels>>();
+  const catalog = new Map<string, Promise<Model[]>>();
   const terminals = terminalServer((root) => checkouts.has(root), token);
   const preferenceSnapshot = () => ({
     device: preferences.read().device,
@@ -669,11 +670,11 @@ export function startHost(options: HostOptions) {
       return !!options.setTitle;
     },
     async models(provider) {
-      if (options.run || !["codex", "claude"].includes(provider)) return [];
+      if (options.run || !isProvider(provider)) return [];
       if (!catalog.has(provider))
         catalog.set(
           provider,
-          discoverModels(provider).catch(() => []),
+          agents[provider].models().catch(() => []),
         );
       return catalog.get(provider)!;
     },
@@ -877,7 +878,7 @@ export function startHost(options: HostOptions) {
       !id ||
       typeof prompt !== "string" ||
       !prompt.trim() ||
-      !["codex", "claude"].includes(provider) ||
+      !isProvider(provider) ||
       !isRunAccess(access) ||
       (folders && !(Array.isArray(folders) && folders.every((folder) => isAbsolute(folder))))
     )
@@ -919,8 +920,9 @@ export function startHost(options: HostOptions) {
           let event = reported;
           if (event.type === "session") session = event.value;
           if (event.type === "usage" && !stopping) {
-            const codex = provider === "codex" && session ? { session, total: event.value } : undefined;
-            if (codex) event = { ...event, value: ledger.spent(codex.session, codex.total) };
+            const total =
+              agents[provider].sessionUsage && session ? { session, total: event.value } : undefined;
+            if (total) event = { ...event, value: ledger.spent(total.session, total.total) };
             try {
               ledger.record(
                 {
@@ -931,7 +933,7 @@ export function startHost(options: HostOptions) {
                   time: Date.now(),
                 },
                 event.value,
-                codex,
+                total,
               );
             } catch (error) {
               console.error("Could not record a turn's usage.", error);

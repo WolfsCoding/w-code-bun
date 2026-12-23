@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import type { RunInput } from "./index";
+import type { RunInput } from "./provider";
 
 function checkImages(images: string[]) {
   if (

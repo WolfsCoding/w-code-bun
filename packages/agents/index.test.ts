@@ -1,13 +1,7 @@
+import { buildArgs } from "./fixtures/args";
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import {
-  buildArgs,
-  runAgentWith,
-  type AgentEvent,
-  type Provider,
-  type RunAccess,
-  type RunInput,
-} from "./index";
+import { runAgentWith, type AgentEvent, type Provider, type RunAccess, type RunInput } from "./index";
 
 const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
 

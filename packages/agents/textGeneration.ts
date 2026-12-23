@@ -2,7 +2,9 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { modelPattern, textModels } from "../preferences";
-import { commandFor, stopProcess, type Provider, type TokenUsage } from "./index";
+import { commandFor, stopProcess } from "./process";
+import type { Provider } from "./providers";
+import type { TokenUsage } from "./usage";
 import { claudeUsage, codexUsage } from "./usage";
 
 const names: Record<Provider, string> = { codex: "Codex", claude: "Claude Code" };

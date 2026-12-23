@@ -3,7 +3,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { valuesOf, type McpReport, type ReadyServer } from "../mcp";
-import type { AgentEvent, AgentRequest, RunInput } from "./index";
+import type { AgentEvent, RunInput } from "./provider";
+import type { AgentRequest } from "./requests";
 
 export type ServersForTurn = {
   servers: ReadyServer[];

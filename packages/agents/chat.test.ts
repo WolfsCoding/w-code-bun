@@ -1,6 +1,7 @@
+import { buildArgs } from "./fixtures/args";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { runAgentWith, buildArgs, type RunInput, type AgentEvent } from "./index";
+import { runAgentWith, type RunInput, type AgentEvent } from "./index";
 import { createReplies } from "../host/agentReplies";
 import { permission } from "./requests";
 import { prepareInput } from "./media";

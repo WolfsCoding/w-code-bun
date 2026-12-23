@@ -1,6 +1,7 @@
 import { tmpdir } from "node:os";
 import { claudeAccount, SettledError } from "./claudeResets";
-import { commandFor, stopProcess, type Provider } from "./index";
+import { commandFor, stopProcess } from "./process";
+import { providerIds, providerNames as names, type Provider } from "./providers";
 
 export type UsageWindow = {
   label: string;
@@ -326,14 +327,13 @@ function claudeLimits(executable: string[], signal?: AbortSignal): Promise<Readi
   );
 }
 
-const names = { codex: "Codex", claude: "Claude Code" };
 export async function readLimitsWith(
   find: (provider: Provider) => string[] | undefined,
   signal?: AbortSignal,
   claudeResets?: (executable: string[], signal?: AbortSignal) => Promise<ResetCredits | undefined>,
 ): Promise<ProviderLimits[]> {
   const readers = { codex: codexLimits, claude: claudeLimits };
-  const found = (["codex", "claude"] as const).flatMap((provider) => {
+  const found = providerIds.flatMap((provider) => {
     const executable = find(provider);
     return executable ? [{ provider, executable }] : [];
   });

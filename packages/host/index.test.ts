@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, test, expect, spyOn } from "bun:test";
 import { Workspace } from "../workspace";
 import * as agents from "../agents";
+import { buildArgs } from "../agents/fixtures/args";
 import { mkdir, realpath, rename, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fixture } from "../../scripts/fixture";
@@ -569,7 +570,7 @@ test("a rewound Claude thread resumes at the kept assistant message and stays re
   await host.close();
   const calls: string[][] = [];
   const run: NonNullable<Parameters<typeof startHost>[0]["run"]> = async (input, emit) => {
-    calls.push(agents.buildArgs(input));
+    calls.push(buildArgs(input));
     emit({ type: "session", value: "sess-1" });
     if (input.prompt === "exit") throw Error("Provider exited with code 1");
     emit({ type: "cursor", value: "tool-" + calls.length });

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { buildArgs } from "../../../packages/agents";
+import { buildArgs } from "../../../packages/agents/fixtures/args";
 import type { Thread, TurnChange, TurnSummary, WireEvent } from "../../../packages/protocol";
 import { createThread, promptFor } from "../state";
 import {
