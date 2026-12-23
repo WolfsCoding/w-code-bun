@@ -71,6 +71,7 @@ import { useAutoSettle } from "./threadbar/useAutoSettle";
 import { useTaskEvents } from "./tasks/useTaskEvents";
 import { Sidebar } from "./threadbar/Sidebar";
 import { placement } from "./threadbar/model";
+import { ImportDialog } from "./threads/ImportDialog";
 import { GlobalPanel, Panels } from "./panels";
 import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
 import { ChangesDiff, type DiffMetadata, type Review } from "./changes-diff";
@@ -124,6 +125,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [state, set] = useState(() => initial(info));
   const latestState = useRef(state);
   latestState.current = state;
+  const [importing, setImporting] = useState(false);
   const [everyProject, setProjects] = useState(info.projects);
   // An archived project is only seen in Settings. Its threads are not loaded and never saved.
   const projects = useMemo(() => everyProject.filter((project) => !project.archived), [everyProject]);
@@ -1201,6 +1203,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const menus = navigationMenus({
     projects: projectActions,
     pick: pickProject,
+    importThreads: () => setImporting(true),
     tools,
     view,
     history,
@@ -1755,6 +1758,30 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             key={dialog.title}
             dialog={dialog}
             close={() => show((current) => (current === dialog ? null : current))}
+          />
+        )}
+        {importing && (
+          <ImportDialog
+            threads={state.threads}
+            preferencesOf={settings.preferencesOf}
+            attach={(added) => {
+              enlist(added.project);
+              load(added);
+            }}
+            done={(threads, notice) => {
+              setImporting(false);
+              set((old) => ({
+                ...old,
+                threads: [...threads, ...old.threads],
+                // A sidebar that shows other projects would hide what was just imported.
+                projectScope: threads.every((x) => old.projectScope?.includes(x.project))
+                  ? old.projectScope
+                  : undefined,
+              }));
+              start(threads[0]);
+              notify(notice);
+            }}
+            close={() => setImporting(false)}
           />
         )}
         {adding && (

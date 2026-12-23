@@ -14,6 +14,7 @@ import {
   FolderPlus,
   GitBranch,
   Hash,
+  Import,
   Keyboard,
   MessagesSquare,
   PanelLeft,
@@ -86,6 +87,7 @@ type Options = {
     editor?: { save: () => void; close: () => void; run: (command: string) => void };
   };
   switchThread: () => void;
+  importThreads: () => void;
   view: (panel: Panel) => void;
   toggleLeft: () => void;
   toggleRight: () => void;
@@ -106,6 +108,7 @@ export function navigationMenus(o: Options): Menu[] {
       "New Thread in…",
       () => o.pick("New thread in project", (p) => projects.newThread(p.id)),
     ]);
+  threads.push([Import, "Import Conversations…", o.importThreads]);
   const file: Action[] = [[FolderPlus, "Add Project…", projects.add, shownKey("addProject")]];
   if (some)
     file.push([

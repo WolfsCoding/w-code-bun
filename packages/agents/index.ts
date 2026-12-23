@@ -27,6 +27,8 @@ export type RunInput = {
   model?: string;
   effort?: string;
   sessionId?: string;
+  /** Continue `sessionId` in a new session with its history. The session itself stays as it is. */
+  forkSession?: boolean;
   /** Claude only. Resume the session as it was after this assistant message. */
   resumeSessionAt?: string;
   signal: AbortSignal;
@@ -93,7 +95,7 @@ export function buildArgs(input: RunInput, platform = process.platform): string[
       ...model,
     ];
     return input.sessionId
-      ? ["exec", "resume", ...common, input.sessionId, "-"]
+      ? ["exec", input.forkSession ? "fork" : "resume", ...common, input.sessionId, "-"]
       : ["exec", ...common, "-"];
   }
   const tools =
@@ -123,6 +125,7 @@ export function buildArgs(input: RunInput, platform = process.platform): string[
     ...(input.effort ? ["--effort", input.effort] : []),
     ...model,
     ...(input.sessionId ? ["--resume", input.sessionId] : []),
+    ...(input.sessionId && input.forkSession ? ["--fork-session"] : []),
     // The CLI rejects this option without --resume.
     ...(input.sessionId && input.resumeSessionAt ? ["--resume-session-at", input.resumeSessionAt] : []),
   ];

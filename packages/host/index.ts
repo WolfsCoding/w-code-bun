@@ -5,7 +5,8 @@ import { createConnect, type WindowDirectory } from "../connect";
 import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
-import { fetchRemote, resolveWorktree, worktrees } from "../workspace/worktrees";
+import { fetchRemote, resolveWorktree, worktreePaths, worktrees } from "../workspace/worktrees";
+import { locate, savedSessions, sessionHomes, type SessionHomes } from "./savedSessions";
 import { issueMethods } from "../issues";
 import { terminalServer, profiles } from "./terminal";
 import { keepAwake } from "./awake";
@@ -88,6 +89,8 @@ export type HostOptions = {
   mcpSecrets?: McpSecrets;
   /** Writes titles and commit messages. A host with its own `run` calls no model for them unless it passes this. */
   generate?: typeof generateText;
+  /** Where Claude Code and Codex save conversations. A host with its own `run` lists none unless it passes this. */
+  sessions?: SessionHomes;
   /** The clock scheduled tasks run by. The system clock unless a test passes its own. */
   clock?: TaskClock;
 };
@@ -190,6 +193,8 @@ export function startHost(options: HostOptions) {
       console.error("Could not record a text's usage.", error);
     }
   });
+  const homes = options.sessions ?? (options.run ? undefined : sessionHomes());
+  const sessions = homes && savedSessions(homes);
   const builtin = options.frontend === undefined;
   // A custom frontend works in the folders it was given and cannot look for others.
   function requireBuiltin() {
@@ -668,6 +673,28 @@ export function startHost(options: HostOptions) {
       options.setTitle?.(title.slice(0, 300));
       return !!options.setTitle;
     },
+    async savedSessions() {
+      requireBuiltin();
+      if (!sessions) return [];
+      // A profile without a project has no journal yet.
+      const known = db.query("SELECT 1 FROM sqlite_master WHERE name='turns'").get()
+        ? db
+            .query<{ session: string }, []>(
+              "SELECT DISTINCT session FROM turns WHERE session IS NOT NULL",
+            )
+            .all()
+        : [];
+      const found = await sessions.list(new Set(known.map((row) => row.session)));
+      return locate(found, store.open(), worktreePaths);
+    },
+    async readSession(provider, id) {
+      requireBuiltin();
+      if (!sessions || (provider !== "codex" && provider !== "claude"))
+        throw Error("Unknown conversation");
+      const { total, ...conversation } = await sessions.read(provider, id);
+      if (total) ledger.start(id, total);
+      return conversation;
+    },
     async models(provider) {
       if (options.run || !["codex", "claude"].includes(provider)) return [];
       if (!catalog.has(provider))
@@ -920,7 +947,7 @@ export function startHost(options: HostOptions) {
           if (event.type === "session") session = event.value;
           if (event.type === "usage" && !stopping) {
             const codex = provider === "codex" && session ? { session, total: event.value } : undefined;
-            if (codex) event = { ...event, value: ledger.spent(codex.session, codex.total) };
+            if (codex) event = { ...event, value: ledger.spent(codex.session, codex.total, sessionId) };
             try {
               ledger.record(
                 {
@@ -1012,6 +1039,7 @@ export function startHost(options: HostOptions) {
                 effort,
                 model: model || undefined,
                 sessionId,
+                forkSession: body.forkSession === true,
                 resumeSessionAt: body.resumeSessionAt,
                 signal: job.signal,
                 steering(steer) {

@@ -1,0 +1,83 @@
+/* Dialogs that organize threads. Headers and footers are the confirmation dialog's. */
+.th-import[open] {
+  width: min(640px, 92vw);
+}
+.th-import > form {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.th-import .wc-confirm-copy {
+  flex: none;
+  max-height: 40vh;
+  padding-bottom: 12px;
+}
+.th-import .wc-command-input {
+  flex: none;
+  padding: 0 24px;
+  border-block: 1px solid var(--edge);
+}
+.th-import-list {
+  height: 420px;
+  min-height: 120px;
+  padding: 8px 12px 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+.th-import-list > section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 96px;
+}
+.th-import-list label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.th-import-list label:hover:has(:enabled) {
+  background: var(--hover);
+}
+.th-import-list label:has(:disabled) {
+  color: var(--muted);
+}
+.th-import-list .clip {
+  flex: 1;
+}
+.th-import-list small {
+  flex: none;
+  color: var(--muted);
+}
+.th-import-list img {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.th-import-list .th-import-folder {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.th-import-list .th-import-row {
+  padding-left: 24px;
+}
+.th-import-list > [role="status"] {
+  padding: 48px 0;
+  color: var(--muted);
+  text-align: center;
+}
+.th-import .wc-confirm-actions {
+  align-items: center;
+}
+.th-import .wc-confirm-actions > [role="status"] {
+  flex: 1;
+  color: var(--muted);
+  font-size: 13px;
+}
+.workbench .th-import .wc-confirm-actions button:disabled {
+  opacity: 0.5;
+}

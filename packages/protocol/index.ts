@@ -88,6 +88,8 @@ export type Thread = {
   effort?: string;
   access: Access;
   sessionId?: string;
+  /** The session belongs to another conversation. The next request copies it into one of its own. */
+  forkSession?: boolean;
   /** Set by a rewind. The next Claude request resumes the session after this assistant message. */
   resumeSessionAt?: string;
   parent?: string;
@@ -118,6 +120,26 @@ export type Thread = {
   queueHeld?: boolean;
   /** The name of the scheduled task that started this thread. */
   scheduled?: string;
+  /** The saved Claude or Codex session this thread was imported from. */
+  imported?: string;
+};
+/** A conversation that Claude Code or Codex saved in its own folder. */
+export type SavedSession = {
+  provider: Provider;
+  id: string;
+  title: string;
+  folder: string;
+  updated: number;
+  /** The folder is gone, so nothing can run there. */
+  missing?: true;
+  /** The listed project the folder belongs to. */
+  home?: Pick<Thread, "project" | "worktree">;
+};
+export type SavedConversation = {
+  model: string;
+  messages: Message[];
+  /** How many messages after the first were left out of a long conversation. */
+  omitted: number;
 };
 /** An entry of the user's own todo list for a project. */
 export type Todo = {
@@ -307,7 +329,7 @@ export type Info = {
 };
 export type Job = Pick<
   Thread,
-  "id" | "provider" | "model" | "effort" | "sessionId" | "resumeSessionAt" | "folders"
+  "id" | "provider" | "model" | "effort" | "sessionId" | "forkSession" | "resumeSessionAt" | "folders"
 > & {
   /** The root of the thread's workspace. */
   workspace: string;
@@ -489,6 +511,10 @@ export type Methods = {
   /** Saves a secret for a message to a private file and returns its path. It lasts 24 hours. */
   saveSecret: (value: string) => string;
   init: () => Info;
+  /** The conversations Claude Code and Codex saved, newest first, without the ones W Code started. */
+  savedSessions: () => SavedSession[];
+  /** Reads one of them for a new thread. The saved file stays as it is. */
+  readSession: (provider: Provider, id: string) => SavedConversation;
   models: (provider: Provider) => import("../agents/catalog").Model[];
   /** `projects` lists the projects whose threads this state holds. Others keep theirs. */
   persist: (state: State, projects: string[]) => boolean;

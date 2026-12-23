@@ -254,6 +254,19 @@ test("a resumed Codex session reports a running total, and each turn keeps its o
   expect(records[1].cachedInput).toBe(400);
 });
 
+test("a forked Codex session does not count what its original had used", () => {
+  using db = new Database(":memory:");
+  const ledger = usageLedger(db);
+  ledger.start("original", { input: 900, output: 90 });
+  // Importing the conversation again later cannot move the count back.
+  ledger.start("original", { input: 1, output: 1 });
+  expect(ledger.spent("copy", { input: 1000, output: 100 }, "original")).toEqual({
+    input: 100,
+    output: 10,
+  });
+  expect(ledger.spent("fresh", { input: 50, output: 5 })).toEqual({ input: 50, output: 5 });
+});
+
 test("a turn's usage is recorded with its model and outlives its thread", async () => {
   const root = await realpath(project.root);
   const host = startHost({

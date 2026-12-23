@@ -62,6 +62,19 @@ test("replays interrupted turns after a database restart and preserves a later s
   expect(next.turnEvents("wrong", "turn-1")).toHaveLength(0);
   expect(history(db, "custom", workspace).turns(job.id)).toHaveLength(0);
 });
+test("an interrupted first turn of an imported thread goes on in its own session", () => {
+  const log = history(db, project.root, workspace);
+  threads[0].sessionId = "original";
+  threads[0].forkSession = true;
+  log.start({ ...job, sessionId: "original" });
+  expect(log.recover(threads, owner)[0]).toMatchObject({ sessionId: "original", forkSession: true });
+  log
+    .start({ ...job, turnId: "turn-2", sessionId: "original" })
+    .append({ type: "session", value: "copy" });
+  const [recovered] = log.recover(threads, owner);
+  expect(recovered.sessionId).toBe("copy");
+  expect(recovered.forkSession).toBeUndefined();
+});
 test("recovers partial client writes exactly once and pages long streams", async () => {
   const log = history(db, project.root, workspace);
   const turn = log.start(job);

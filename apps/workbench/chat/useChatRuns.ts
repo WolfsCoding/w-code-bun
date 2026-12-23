@@ -145,6 +145,7 @@ export function useChatRuns(
           effort,
           access,
           sessionId,
+          forkSession: sessionId ? thread.forkSession : undefined,
           resumeSessionAt: sessionId ? thread.resumeSessionAt : undefined,
           prompt: composePrompt({ ...thread, sessionId }, draft),
           userText: draft.text,
@@ -164,7 +165,13 @@ export function useChatRuns(
             access === thread.access &&
             (!resume || resume.provider === thread.provider)
           )
-            patch({ sessionId: event.value }, id);
+            patch(
+              (t) => ({
+                sessionId: event.value,
+                forkSession: t.sessionId === event.value ? t.forkSession : undefined,
+              }),
+              id,
+            );
           if (event.type === "text" && event.value) {
             working("Streaming…");
             reply((m) => ({ ...m, ...appendReplyText(m, event) }));

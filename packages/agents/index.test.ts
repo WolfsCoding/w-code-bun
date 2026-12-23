@@ -275,6 +275,19 @@ describe("buildArgs", () => {
     ).toThrow("Unsafe");
   });
 
+  test("a forked session leaves the original alone, and only an existing one can be forked", () => {
+    const codex = { ...base, provider: "codex", access: "read-only", forkSession: true } as const;
+    expect(buildArgs({ ...codex, sessionId: "abc" }).slice(0, 2)).toEqual(["exec", "fork"]);
+    expect(buildArgs(codex)).not.toContain("fork");
+    const claude = { ...codex, provider: "claude" } as const;
+    expect(buildArgs({ ...claude, sessionId: "abc" }).slice(-3)).toEqual([
+      "--resume",
+      "abc",
+      "--fork-session",
+    ]);
+    expect(buildArgs(claude)).not.toContain("--fork-session");
+  });
+
   test("a rewound Claude session resumes at the kept message and never without a session", () => {
     const claude = { ...base, provider: "claude", access: "read-only" } as const;
     const resumeSessionAt = "0d9f1c1e-7a52-4a53-9c7e-2f1d3b6a8e10";

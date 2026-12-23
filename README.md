@@ -44,6 +44,8 @@ The **Projects** button beside the sidebar search opens the same list and sets t
 
 **Ctrl+N** starts a thread in the project of the selected thread. **File → New Thread in…** picks the project. **New Thread** in the sidebar starts one in the filtered project. With several projects and no single one filtered, it asks for the project, and Shift+click starts one in the project of the selected thread. The sidebar lists a new thread once it holds a draft or a message. Until then, starting a thread in that project returns to it. Until then it does not count as selected either: Explorer, Search and Source Control are out of reach and no branch is shown. **Manage Worktrees** in the status bar opens a Git worktree of the project as the workspace of a thread of that project.
 
+**File → Import Conversations…** lists what you started in Claude Code or Codex outside W Code, by folder. An imported conversation becomes a thread of that folder's project, which is added when it is not listed yet. Your first message copies the saved session with its full history and continues in the copy, so the original stays as it was. The import only reads `~/.claude` and `~/.codex`. Command output is left out, and a very long conversation shows its first message and the latest ones.
+
 Press **Ctrl+J** to open the [integrated terminal](docs/terminal.md). It starts in the folder of the selected thread. The agent's permission mode does not restrict your terminal commands.
 
 ## Work with agents

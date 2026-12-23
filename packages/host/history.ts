@@ -453,6 +453,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       if (error && !messages.some((m) => m.turnId === turn.id && m.role === "error"))
         messages.push({ role: "error", turnId: turn.id, text: error, stoppedByUser });
       if (turn.session && thread.provider === turn.provider && thread.access === turn.access) {
+        if (thread.sessionId !== turn.session) thread.forkSession = undefined;
         thread.sessionId = turn.session;
         // A session event only says the provider started. Its session ends at the rewind
         // point once this later turn recorded a message of its own. Until then the saved
