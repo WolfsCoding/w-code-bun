@@ -9,6 +9,19 @@ export type ToolStep = {
   changes?: Change[];
   /** The subagent that ran it. Absent for the thread's own agent. */
   agent?: string;
+  /** The agent this call started. The step has its status. */
+  subagent?: SubagentWork;
+};
+/** What the timeline shows of an agent that Claude Code or Codex started by itself. */
+export type SubagentWork = {
+  title: string;
+  /** The provider's name for it, or for what it is good at. */
+  kind?: string;
+  started: number;
+  finished?: number;
+  /** Its latest tool calls. */
+  steps: Pick<ToolStep, "id" | "name" | "detail" | "status">[];
+  result?: string;
 };
 /** What the workbench needs of a `ThreadItem` of Codex's app server. */
 export type CodexItem = {

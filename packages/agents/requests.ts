@@ -20,7 +20,14 @@ export type AgentQuestion = {
   options?: { label: string; description?: string }[];
   multiSelect?: boolean;
 };
-export type AgentRequest = { id: string; name: string; detail: string; questions?: AgentQuestion[] };
+export type AgentRequest = {
+  id: string;
+  name: string;
+  detail: string;
+  questions?: AgentQuestion[];
+  /** Values the user types into a private card. `detail` says what for. */
+  secret?: { names: string[]; url?: string };
+};
 export type AgentReply = { allow: boolean; answers?: Record<string, string> };
 export type ControlRequest = {
   request_id: string;

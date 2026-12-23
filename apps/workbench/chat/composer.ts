@@ -53,9 +53,9 @@ export function useSuggestions(
   token: string,
   tabs: string[],
   agent: AgentCommand[],
-  options: Parameters<typeof suggestionsFor>[3],
+  options: Parameters<typeof suggestionsFor>[3] & { disabledSkills: string[] },
 ) {
-  const { skillsWithCommands } = options;
+  const { skillsWithCommands, disabledSkills } = options;
   const ws = useWorkspace();
   const [items, set] = useState<Suggestion[]>([]);
   const kind = token[0];
@@ -93,5 +93,12 @@ export function useSuggestions(
       active = false;
     };
   }, [kind, directory, tabs, skillsWithCommands]);
-  return token ? suggestionsFor(token, items, agent, options) : [];
+  if (!token) return [];
+  const usable = (name: string) => !disabledSkills.includes(name);
+  return suggestionsFor(
+    token,
+    kind === "@" ? items : items.filter(({ name }) => usable(name)),
+    agent.filter(({ name, skill }) => !skill || usable(name)),
+    options,
+  );
 }

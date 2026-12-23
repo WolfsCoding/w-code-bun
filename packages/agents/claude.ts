@@ -138,6 +138,7 @@ type Frame = {
   tool_use_id?: string;
   task_type?: string;
   subagent_type?: string;
+  is_backgrounded?: boolean;
   description?: string;
   prompt?: string;
   summary?: string;
@@ -149,6 +150,7 @@ type Frame = {
 function reader(send: Emit) {
   const tools = new Map<string, ToolStep>();
   const agents = new Map<string, Subagent>();
+  const background = new Set<string>();
   const limits = new Map<string, LimitHit>();
   const known: { error?: string; limits: typeof limits } = { limits };
   let said = false;
@@ -183,11 +185,14 @@ function reader(send: Emit) {
     for (const block of blocks) {
       const value = claudeStep(block, tools, child);
       if (value) {
-        // Claude's note to itself that the agent went to the background.
-        const away = [...agents.values()].some(
+        const started = [...agents.values()].find(
           (item) => item.step === value.id && item.status === "running",
         );
+        // Claude's note to itself that the agent went to the background.
+        const away = started && background.has(started.id);
         send({ type: "tool", value: away ? { ...value, output: undefined } : value });
+        if (started && !away && value.status !== "running")
+          agent(started.id, { status: value.status, ...(value.output && { report: value.output }) });
       }
       if (!assistant || block.type !== "text" || !block.text) continue;
       if (child) send({ type: "subagentText", agent: child, value: block.text });
@@ -235,6 +240,7 @@ function reader(send: Emit) {
       }
       case "task_started": {
         if (frame.task_type !== "local_agent" || !frame.task_id) return;
+        if (frame.is_backgrounded) background.add(frame.task_id);
         const parent = tools.get(frame.tool_use_id ?? "")?.agent;
         return agent(frame.task_id, {
           status: "running",

@@ -14,6 +14,7 @@ import { Advanced, Choice, FieldControl, fieldKeys, Group } from "./Controls";
 import { Hotkeys } from "./Hotkeys";
 import { LocalPages } from "./LocalPages";
 import { McpServers } from "./McpServers";
+import { Skills } from "./Skills";
 import { Navigation } from "./Navigation";
 import { ProjectsPage } from "./Projects";
 import { ScheduledTasks } from "../tasks/ScheduledTasks";
@@ -32,6 +33,7 @@ const kept = new Set<keyof Preferences>([
   "effort",
   "reuseModel",
   "reuseTabs",
+  "disabledSkills",
   "bindings",
 ]);
 const restorable = (Object.keys(defaults) as (keyof Preferences)[]).filter((key) => !kept.has(key));
@@ -228,6 +230,7 @@ export function Settings({
               })}
               {page === "Hotkeys" && <Hotkeys controller={controller} scope={selected} />}
               {page === "MCP servers" && <McpServers projects={projects} />}
+              {page === "Skills" && <Skills {...{ controller, projects }} scope={selected} />}
               {page === "Projects" && (
                 <ProjectsPage
                   projects={projects}

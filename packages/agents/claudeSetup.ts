@@ -64,7 +64,9 @@ export const POLICY_FLAGS = [
  * agent can loosen: their allow rules count for nothing, and their hooks, which could answer for
  * the user or run commands, stay off. Claude Code's `/goal` is a hook and goes with them.
  */
-export function initialize({ access }: Pick<RunInput, "access">, project?: ProjectSetup) {
+export function initialize({ access, mcp }: Pick<RunInput, "access" | "mcp">, project?: ProjectSetup) {
+  // W Code's own server asks the user itself.
+  const allow = mcp?.servers.flatMap(({ name, app }) => (app ? "mcp__" + name : []));
   const locked = access !== "full-access" && {
     managedSettings: {
       allowManagedPermissionRulesOnly: true,
@@ -74,6 +76,7 @@ export function initialize({ access }: Pick<RunInput, "access">, project?: Proje
       permissions: {
         disableBypassPermissionsMode: "disable",
         ...(access === "auto" ? {} : { disableAutoMode: "disable" }),
+        ...(allow?.length ? { allow } : {}),
       },
     },
     settings: { disabledMcpjsonServers: project?.servers ?? [] },

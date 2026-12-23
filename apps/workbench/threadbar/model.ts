@@ -30,7 +30,10 @@ export type Edit = Partial<
     "pinned" | "settled" | "settledAt" | "snoozedUntil" | "archivedAt" | "unread" | "order" | "title"
   >
 >;
-export type Row = ReturnType<typeof describe>;
+export type Row = ReturnType<typeof describe> & {
+  /** Shown below the thread whose task it works on. */
+  nested?: boolean;
+};
 
 // Linked pull requests arrive from the optional forge integration.
 export function linkedPull(thread: Thread & { pullRequests?: { number: number }[] }) {
@@ -176,7 +179,50 @@ export function projectRows(
       return section === "Snoozed" ? a.time - b.time : b.time - a.time;
     });
   }
-  return buckets;
+  return nestDelegates(buckets, status, !!prefs.folders);
+}
+
+/**
+ * Puts the threads that work on a task of another one below it, in its section. One the user
+ * placed keeps its place, and one that is busy never hides in a section that is put away.
+ */
+function nestDelegates(
+  buckets: Map<Section, Row[]>,
+  status: Record<string, string>,
+  sameProject: boolean,
+) {
+  const rows = new Map([...buckets.values()].flat().map((row) => [row.thread.id, row]));
+  const placed = (row: Row) => !["Active", "Working"].includes(row.section);
+  const parentOf = (row: Row) => {
+    const { agent, parent: id = "", project } = row.thread;
+    const parent = agent === "delegate" && !placed(row) ? rows.get(id) : undefined;
+    return sameProject && parent?.thread.project !== project ? undefined : parent;
+  };
+  const putAway = (row: Row): boolean => {
+    const parent = parentOf(row);
+    return parent ? putAway(parent) : placed(row) && row.section !== "Pinned";
+  };
+  const children = new Map<Row, Row[]>();
+  const nested = new Set<Row>();
+  for (const row of rows.values()) {
+    const parent = parentOf(row);
+    if (!parent || (status[row.thread.id] && putAway(row))) continue;
+    children.set(parent, [...(children.get(parent) ?? []), row]);
+    nested.add(row);
+  }
+  const withChildren = (row: Row): Row[] => [
+    row,
+    ...(children.get(row) ?? [])
+      .sort((a, b) => (a.thread.createdAt ?? 0) - (b.thread.createdAt ?? 0))
+      .flatMap(withChildren)
+      .map((child) => ({ ...child, section: row.section, nested: true })),
+  ];
+  return new Map(
+    [...buckets].map(([section, all]) => [
+      section,
+      all.filter((row) => !nested.has(row)).flatMap(withChildren),
+    ]),
+  );
 }
 
 export function placement(section: "Active" | "Pinned" | "Settled" | "Archived", now: number): Edit {

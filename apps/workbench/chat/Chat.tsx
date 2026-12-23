@@ -29,7 +29,7 @@ import {
   X,
 } from "lucide-react";
 import type { Info, Thread, Attachment, WireEvent } from "../../../packages/protocol";
-import type { AgentRequest, AgentReply } from "../../../packages/agents";
+import type { AgentRequest } from "../../../packages/agents";
 import { accountLabel, accountTrouble, useAccounts } from "../accounts";
 import { call } from "../api";
 import { useWorkspace, type ProjectActions } from "../workspace";
@@ -49,6 +49,7 @@ import {
 import { Timeline } from "./Timeline";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
 import { LimitNotice } from "./LimitNotice";
+import { Subagents, type DelegateActions } from "./Subagents";
 import { ModelPicker } from "./ModelPicker";
 import { effortGlyph, effortLabel, effortsOf, modelName, threadEffort, threadModel } from "./models";
 import { loadModels, useLiveModels } from "./useModels";
@@ -62,7 +63,7 @@ import { addAttachments, detectSecret } from "./attachments";
 import { SecretDialog, type SecretDraft } from "./SecretDialog";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import { usePreferences } from "../settings/context";
-import type { SendMode } from "./useChatRuns";
+import type { RequestAnswer, SendMode } from "./useChatRuns";
 import "./chat.css";
 
 type ChatProps = {
@@ -94,7 +95,8 @@ type ChatProps = {
   /** Moves the unsent message to another project, or to one that is added first. */
   moveTo: (project?: string) => void;
   requests: AgentRequest[];
-  respond: (id: string, answer: AgentReply) => Promise<void>;
+  respond: (id: string, answer: RequestAnswer) => Promise<void>;
+  delegates: DelegateActions;
   onReviewTurn?: (turnId: string) => void;
   /** Whether a workspace file has unsaved editor changes. */
   unsaved?: (path: string) => boolean;
@@ -255,6 +257,7 @@ export function Chat(props: ChatProps) {
   const suggestions = useSuggestions(token, t.tabs, agentCommands ?? [], {
     atStart: !t.draft.slice(0, cursor.current - token.length).trim(),
     skillsWithCommands: preferences.skillsInSlashMenu,
+    disabledSkills: preferences.disabledSkills,
   });
   const busy = status[t.id];
   const request = requests[0];
@@ -529,6 +532,7 @@ export function Chat(props: ChatProps) {
               resume={props.resume}
             />
           )}
+          <Subagents thread={t} status={status} delegates={props.delegates} />
           <Queue t={t} patch={patch} busy={!!busy} disabled={!!trouble} sendNow={startQueued} />
           {request && <Request key={request.id} request={request} respond={respond} />}
           <div

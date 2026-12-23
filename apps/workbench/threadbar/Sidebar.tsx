@@ -528,8 +528,8 @@ export function Sidebar({
         busy={!!status[t.id]}
         titling={titles.writing[t.id]}
         selected={selection.includes(t.id)}
-        compact={!!grouped(section)}
-        details={!grouped(section) || !!preferences.twoLineFolderRows}
+        compact={!!row.nested || grouped(section)}
+        details={!row.nested && (!grouped(section) || !!preferences.twoLineFolderRows)}
         snoozable={snoozes().length > 0}
         timeFormat={timeFormat}
         renaming={renaming === t.id}

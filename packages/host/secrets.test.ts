@@ -35,8 +35,10 @@ test("a secret gets a file of its own, which a start after 24 hours deletes", ()
   utimesSync(old, hoursAgo(25), hoursAgo(25));
   utimesSync(other, hoursAgo(25), hoursAgo(25));
   utimesSync(recent, hoursAgo(23), hoursAgo(23));
-  secretFiles(dir).close();
+  const next = secretFiles(dir);
+  next.close();
   expect([old, recent, other].map((path) => existsSync(path))).toEqual([false, true, true]);
+  expect(next.values()).toEqual(["new value"]);
 });
 
 test("an empty or huge value is refused and leaves nothing behind", () => {

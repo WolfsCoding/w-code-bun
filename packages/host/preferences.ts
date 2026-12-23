@@ -4,6 +4,7 @@ import { cliProviders, isProvider } from "../agents/providers";
 import {
   applyPatch,
   defaults,
+  accountPattern,
   fontPattern,
   modelPattern,
   projectKeys,
@@ -65,6 +66,12 @@ function valid(key: keyof Preferences, value: unknown) {
         value.length <= 3 &&
         value.every((id) => ["pullRequests", "issues", "usage"].includes(id))
       );
+    case "disabledSkills":
+      return (
+        Array.isArray(value) &&
+        value.length <= 500 &&
+        value.every((name) => text(name, 200) && name.trim() !== "")
+      );
     case "favoriteModels":
       return (
         Array.isArray(value) &&
@@ -95,6 +102,8 @@ function valid(key: keyof Preferences, value: unknown) {
     case "addProjectFolder":
     case "worktreeFolder":
       return text(value, 1000);
+    case "onePasswordAccount":
+      return typeof value === "string" && (!value || accountPattern.test(value));
     case "branchPrefix":
       return text(value, 100) && !/^-|\s/.test(value);
     case "commitInstructions":

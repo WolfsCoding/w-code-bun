@@ -77,6 +77,7 @@ export function SecretDialog({
               value={value}
               onChange={(event) => setValue(event.target.value)}
             />
+            <small>Or a 1Password reference like op://vault/item/field.</small>
           </label>
           {error && <p role="alert">{error}</p>}
         </div>

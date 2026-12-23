@@ -3,7 +3,14 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { runAgentWith, type AgentEvent, type Provider, type RunAccess } from "../packages/agents";
+import {
+  runAgentWith,
+  type AgentEvent,
+  type AgentRequest,
+  type Provider,
+  type RunAccess,
+} from "../packages/agents";
+import { agentServer, agentTool } from "../packages/host/agentServer";
 import type { McpReport, ReadyServer } from "../packages/mcp";
 
 // Runs the installed Codex and Claude Code with a local stdio MCP server in every permission mode.
@@ -23,6 +30,8 @@ const events = (list: Frame[]) =>
   new Response(list.map((data) => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`).join(""), {
     headers: { "content-type": "text/event-stream" },
   });
+/** Everything the CLIs sent to the model. */
+const prompts: string[] = [];
 const model = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -30,6 +39,7 @@ const model = Bun.serve({
     const { pathname } = new URL(request.url);
     if (request.method !== "POST") return Response.json({ data: [], models: [] });
     const body = await request.json().catch(() => ({}));
+    prompts.push(JSON.stringify(body));
     if (pathname.endsWith("/responses")) {
       const { tool, args } = wanted(body.input);
       const [namespace, name] = tool?.split("/") ?? [];
@@ -122,6 +132,32 @@ const provider = {
 };
 const codexModel = Object.entries(provider).flatMap(([key, value]) => ["-c", `${key}=${value}`]);
 
+// W Code's own server, with one tool that waits longer than Codex lets a call take by default.
+const app = agentServer();
+const used: string[] = [];
+app.register(
+  agentTool({
+    name: "greet",
+    description: "Greets",
+    effect: "app",
+    always: true,
+    fields: { seconds: { type: "integer" } },
+    async run({ seconds = 0 }, { access }) {
+      await Bun.sleep(seconds * 1000);
+      used.push(access);
+      return "greetings from w-code";
+    },
+  }),
+);
+const own = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch(request, server) {
+    server.timeout(request, 0);
+    return app.fetch(request);
+  },
+});
+
 let count = 0;
 type Case = {
   provider: Provider;
@@ -130,14 +166,24 @@ type Case = {
   servers?: ReadyServer[];
   prompt?: string;
   sessionId?: string;
+  /** Whether the run also gets W Code's own server. */
+  own?: boolean;
+  /** Skills in the project, by the folder and the name in the file. */
+  skills?: Record<string, string>;
+  disabledSkills?: string[];
 };
 async function turn(
-  { provider, access, call, servers = [], prompt = "Say hello", sessionId }: Case,
+  { provider, access, call, servers = [], prompt = "Say hello", sessionId, ...options }: Case,
   executable?: string[],
 ) {
   const cwd = join(base, "work" + ++count);
   const log = join(base, `calls${count}.log`);
   await mkdir(cwd);
+  for (const [folder, name] of Object.entries(options.skills ?? {}))
+    await Bun.write(
+      join(cwd, ".agents/skills", folder, "SKILL.md"),
+      `---\nname: ${name}\ndescription: Probe\n---\n`,
+    );
   const seen: AgentEvent[] = [];
   const reports: McpReport[] = [];
   const asked: string[] = [];
@@ -153,6 +199,15 @@ async function turn(
       ],
     },
   };
+  const signal = AbortSignal.timeout(options.own ? 100000 : 50000);
+  const ask = async (request: AgentRequest) => {
+    asked.push(request.name);
+    return { allow: true };
+  };
+  if (options.own) {
+    const caller = { thread: "t", turn: "t", root: cwd, provider, access, delegate: false, signal, ask };
+    servers = [app.admit(caller, "http://127.0.0.1:" + own.port).server, ...servers];
+  }
   await runAgentWith(
     {
       provider,
@@ -161,12 +216,13 @@ async function turn(
       model: provider === "codex" ? "gpt-test" : "claude-test",
       prompt: call ? `CALL ${call[0]} ${JSON.stringify(call[1])}END` : prompt,
       sessionId,
-      signal: AbortSignal.timeout(50000),
-      ask: async (request) => {
-        asked.push(request.name);
-        return { allow: true };
+      signal,
+      ask,
+      mcp: {
+        servers: [server, ...servers],
+        report: (items) => reports.push(...items),
+        disabledSkills: options.disabledSkills,
       },
-      mcp: { servers: [server, ...servers], report: (items) => reports.push(...items) },
     },
     (event) => seen.push(event),
     executable ?? (provider === "codex" ? [codexPath!, ...codexModel] : [claudePath!]),
@@ -205,6 +261,23 @@ const modes: RunAccess[] = [
   "full-access",
 ];
 
+// The CLI asks nobody about W Code's own tools. The server does, where the mode wants it.
+for (const [provider, path, call] of [
+  ["codex", codexPath, "mcp__w_code/greet"],
+  ["claude", claudePath, "mcp__w-code__greet"],
+] as const)
+  for (const access of path ? modes.slice(1) : [])
+    checks.push([
+      `${provider} ${access} calls W Code's own tool`,
+      async () => {
+        const seconds = access === "full-access" ? 65 : 0;
+        const { asked, output } = await turn({ provider, access, call: [call, { seconds }], own: true });
+        const asks = access === "approval-required" || access === "auto-accept-edits";
+        assert.deepEqual(asked, asks ? ["W Code tool greet"] : []);
+        assert.match(output, /greetings from w-code/);
+        assert.ok(used.includes(access));
+      },
+    ]);
 if (codexPath) {
   for (const access of modes)
     for (const tool of ["echo", "look"])
@@ -282,6 +355,20 @@ if (codexPath) {
         assert.equal(reports.gone.state, "failed");
       },
     ],
+    [
+      "codex is not told about a hidden skill",
+      async () => {
+        await turn({
+          provider: "codex",
+          access: "full-access",
+          skills: { "folder-one": "shown-probe", "folder-two": "hidden-probe" },
+          disabledSkills: ["hidden-probe", "folder-two"],
+        });
+        const told = prompts.filter((prompt) => prompt.includes("shown-probe"));
+        assert.ok(told.length > 0);
+        assert.ok(!told.some((prompt) => prompt.includes("hidden-probe")));
+      },
+    ],
   );
   if (process.platform === "win32") {
     // How npm installs Codex: a batch file, whose arguments cmd.exe reads first.
@@ -349,6 +436,7 @@ if (claudePath) {
           provider: "claude",
           access: "full-access",
           servers: [broken, gone],
+          disabledSkills: ["review", "plugin:a b"],
         });
         assert.deepEqual(reports.broken, { state: "failed", error: "Connection closed" });
         assert.equal(reports.gone.state, "failed");
@@ -380,7 +468,7 @@ try {
     [],
   );
 } finally {
-  await model.stop(true);
+  await Promise.all([model.stop(true), own.stop(true)]);
   await rm(base, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
 }
 assert.deepEqual(failures, []);

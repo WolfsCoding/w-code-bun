@@ -1,4 +1,4 @@
-import type { AgentEvent, Message } from "./index";
+import type { AgentEvent, Message, Thread } from "./index";
 import type { ToolStep } from "../agents";
 
 // Match wc-threads launch.ts for both new requests and journal replay.
@@ -13,6 +13,19 @@ export function titleSeed(value: string) {
  */
 export const CONTINUE_PROMPT =
   "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
+
+/** A thread without a provider session sends its conversation along. */
+export function promptFor(thread: Pick<Thread, "sessionId" | "messages" | "fresh">, prompt: string) {
+  if (thread.sessionId || thread.fresh || !thread.messages.length) return prompt;
+  const cleared = thread.messages.findLastIndex((m) => m.fresh);
+  const prior = thread.messages
+    .slice(Math.max(0, cleared))
+    .filter((m) => m.role !== "error")
+    .map((m) => m.role + ": " + m.text)
+    .join("\n")
+    .slice(-24000);
+  return "Earlier conversation for context:\n" + prior + "\n\nCurrent request:\n" + prompt;
+}
 
 export function isPreparation(step: ToolStep) {
   return step.id.startsWith("workspace-preparation:");

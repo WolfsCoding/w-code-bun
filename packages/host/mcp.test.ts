@@ -210,13 +210,15 @@ test("the host gives servers to turns that can use them, and only to the built-i
         })
       ).text();
     await turn("t1", "full-access");
-    expect(inputs[0]).not.toHaveProperty("mcp");
+    expect(inputs[0].mcp?.servers.map((server) => server.name)).toEqual(["w-code"]);
 
     const text = await (await api(host, "saveMcpServer", [http()])).text();
     expect(text).not.toContain("s3cret");
     const journal = [await turn("t2", "approval-required"), await turn("t3", "read-only")].join();
-    expect(inputs[1].mcp?.servers.map((server) => server.name)).toEqual(["tracker"]);
+    expect(inputs[1].mcp?.servers.map((server) => server.name)).toEqual(["w-code", "tracker"]);
     expect(inputs[2]).not.toHaveProperty("mcp");
+    await turn("t4", "full-access", custom);
+    expect(inputs[3]).not.toHaveProperty("mcp");
     expect(journal).toContain("done");
     expect(journal).not.toContain("refused");
     const listed: McpServerEntry[] = await (await api(host, "mcpServers", [])).json();
@@ -268,8 +270,8 @@ test("a thread working in a worktree that is also open as a project gets its own
       await call("run", { ...job, access: "full-access" });
       return inputs.at(-1)!.mcp?.servers.map((server) => server.name);
     };
-    expect(await servers("t1", root)).toEqual(["of-project"]);
-    expect(await servers("t2", tree)).toEqual(["of-tree"]);
+    expect(await servers("t1", root)).toEqual(["w-code", "of-project"]);
+    expect(await servers("t2", tree)).toEqual(["w-code", "of-tree"]);
   } finally {
     await host.close();
     await rm(project.profile, { recursive: true, force: true, maxRetries: 3 });

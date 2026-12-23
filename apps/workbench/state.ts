@@ -56,18 +56,7 @@ export function initial(info: Info): State {
   };
 }
 
-export { titleSeed } from "../../packages/protocol/transcript";
-export function promptFor(thread: Thread, prompt: string) {
-  if (thread.sessionId || thread.fresh || !thread.messages.length) return prompt;
-  const cleared = thread.messages.findLastIndex((m) => m.fresh);
-  const prior = thread.messages
-    .slice(Math.max(0, cleared))
-    .filter((m) => m.role !== "error")
-    .map((m) => m.role + ": " + m.text)
-    .join("\n")
-    .slice(-24000);
-  return "Earlier conversation for context:\n" + prior + "\n\nCurrent request:\n" + prompt;
-}
+export { promptFor, titleSeed } from "../../packages/protocol/transcript";
 export function age(time: number) {
   const min = Math.floor((Date.now() - time) / 60000);
   return min < 1

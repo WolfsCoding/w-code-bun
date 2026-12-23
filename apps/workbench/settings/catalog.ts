@@ -15,6 +15,7 @@ import {
   Plug,
   Server,
   Settings2,
+  Sparkles,
   Wrench,
 } from "lucide-react";
 import {
@@ -35,6 +36,7 @@ export const sections = {
   Providers: Bot,
   Threads: MessagesSquare,
   "MCP servers": Plug,
+  Skills: Sparkles,
   "Scheduled tasks": CalendarClock,
   Projects: PanelsTopLeft,
   "Source control & issues": GitBranch,
@@ -53,7 +55,7 @@ export const groups: { label: string; hidden?: true; pages: Page[] }[] = [
     hidden: true,
     pages: ["General", "Appearance", "Chat", "Diffs & pull requests", "Hotkeys"],
   },
-  { label: "Agents", pages: ["Providers", "Threads", "MCP servers", "Scheduled tasks"] },
+  { label: "Agents", pages: ["Providers", "Threads", "MCP servers", "Skills", "Scheduled tasks"] },
   { label: "Code", pages: ["Projects", "Source control & issues", "Worktrees"] },
   { label: "Connections", pages: ["Environments"] },
   { label: "More", hidden: true, pages: ["Maintenance", "Labs", "About", "Archive"] },
@@ -64,6 +66,7 @@ export const scoped = new Set<Page>([
   "Source control & issues",
   "Worktrees",
   "Hotkeys",
+  "Skills",
 ]);
 
 /** What decides whether a row applies: the app it runs in and the settings being edited. */
@@ -76,7 +79,7 @@ type Base = {
 };
 type Of<T> = { [K in keyof Preferences]: Preferences[K] extends T ? K : never }[keyof Preferences];
 export type FontKey = "interfaceFont" | "promptFont" | "codeFont" | "terminalFont";
-export type TextKey = "addProjectFolder" | "worktreeFolder" | "branchPrefix";
+export type TextKey = "addProjectFolder" | "worktreeFolder" | "branchPrefix" | "onePasswordAccount";
 export type ProseKey = "titleInstructions" | "commitInstructions";
 export type Field = Base &
   (
@@ -219,6 +222,20 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "reducedMotion",
           title: "Reduce motion",
           description: "Disable transitions and animations in the workbench.",
+        },
+      ],
+    },
+    {
+      title: "Secrets",
+      fields: [
+        {
+          kind: "text",
+          id: "onePasswordAccount",
+          title: "1Password account",
+          description:
+            "Every field for a secret also takes a 1Password reference like op://vault/item/field, read with the 1Password CLI. With more than one account, enter the shorthand, sign-in address without https://, or ID that op account list shows.",
+          terms: "secret password key token vault op reference",
+          placeholder: "Default account",
         },
       ],
     },
@@ -844,7 +861,14 @@ const searchItems: Result[] = [
     page: "MCP servers",
     id: "mcp-add",
     title: "MCP servers",
-    terms: "add tools model context protocol stdio http command url header secret permissions approval",
+    terms:
+      "add tools model context protocol stdio http command url header secret permissions approval sign in oauth import",
+  },
+  {
+    page: "Skills",
+    id: "disabledSkills",
+    title: "Hide a skill",
+    terms: "skills disable plugin codex claude SKILL.md",
   },
   ...commandIds.map((id) => ({
     page: "Hotkeys" as const,

@@ -91,7 +91,13 @@ try {
     await page.locator(".agent-chat").getByText(prompt, { exact: true }).waitFor();
     await tip(page, "Stop agent").waitFor({ state: "detached" });
     assert.equal(runs.length, count + 1);
-    return runs.at(-1)!.mcp?.servers.map((server) => server.name) ?? [];
+    return added(runs.at(-1)!);
+  }
+  /** The servers from Settings. Each run also gets W Code's own. */
+  function added(run: RunInput) {
+    const [own, ...others] = run.mcp!.servers.map((server) => server.name);
+    assert.equal(own, "w-code");
+    return others;
   }
   const answer = (text: string) => page.locator(".agent-chat").getByText(text, { exact: true });
 
@@ -108,10 +114,9 @@ try {
   await page.reload();
   await tip(page, "Settings").waitFor();
 
-  // Without servers a turn is given none.
+  // Without servers a turn is given W Code's own only.
   assert.deepEqual(await send("No servers yet"), []);
-  await answer("no servers").waitFor();
-  assert.ok(!("mcp" in runs[0]));
+  await answer("w-code:••••").waitFor();
 
   // A URL server with a secret header. The dialog says what is wrong first.
   await showPage();
@@ -180,7 +185,7 @@ try {
 
   // Codex in the first project: the server for all projects and its own.
   assert.deepEqual(await send("Codex in orbit"), ["tracker", "notes"]);
-  await answer("tracker:•••• notes:••••").waitFor();
+  await answer("w-code:•••• tracker:•••• notes:••••").waitFor();
 
   // Claude in the second project: the failing server is named, and the turn completes.
   const threadIn = async (id: string, provider: "codex" | "claude") => {
@@ -204,10 +209,7 @@ try {
     const run = await threadIn(comet, provider);
     assert.equal(run.provider, provider);
     assert.equal(run.cwd, comet);
-    assert.deepEqual(
-      run.mcp?.servers.map((server) => server.name),
-      ["tracker", "broken"],
-    );
+    assert.deepEqual(added(run), ["tracker", "broken"]);
   }
   await showPage();
   await row("broken").getByText("Failed in Claude Code: Connection closed").waitFor();

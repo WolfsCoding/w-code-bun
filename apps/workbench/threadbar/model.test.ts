@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { Thread } from "../../../packages/protocol";
 import { createThread, isBlank } from "../state";
 import {
   finishRun,
@@ -55,6 +56,37 @@ test("working, pinned, settled, archived and snoozed placement and wake times", 
   expect(projectRows(threads, names, status, { folders: true }, "", 200).get("Active")![0].label).toBe(
     "Working",
   );
+});
+test("threads that work on a task of another one show below it", () => {
+  const child = (n: number, parent: number) => ({
+    ...thread(n),
+    agent: "delegate" as const,
+    parent: String(parent),
+    createdAt: n,
+  });
+  const shown = (list: Thread[], status = {}, folders = false, query = "") =>
+    Object.fromEntries(
+      [...projectRows(list, names, status, { folders }, query, 200)]
+        .filter(([, rows]) => rows.length)
+        .map(([section, rows]) => [
+          section,
+          rows.map((row) => (row.nested ? "> " : "") + row.thread.id).join(" "),
+        ]),
+    );
+  const parent = { ...thread(1), pinned: true };
+  const list = [thread(9), child(4, 1), child(3, 1), parent, child(5, 4)];
+  expect(shown(list, { 4: "Working…" })).toEqual({ Pinned: "1 > 3 > 4 > 5", Active: "9" });
+  // They leave with the parent, except while they work.
+  const settled = [{ ...thread(1), settled: true }, child(3, 1), child(4, 1)];
+  expect(shown(settled, { 4: "Working…" })).toEqual({ Working: "4", Settled: "1 > 3" });
+  // One the user placed, or whose parent is gone or not in sight, stands alone.
+  expect(shown([parent, { ...child(3, 1), settled: true }])).toEqual({ Pinned: "1", Settled: "3" });
+  expect(shown([child(3, 1)])).toEqual({ Active: "3" });
+  expect(shown([parent, child(3, 1)], {}, false, "Item 3")).toEqual({ Active: "3" });
+  expect(shown([parent, { ...child(3, 1), project: "/comet" }], {}, true)).toEqual({
+    Pinned: "1",
+    Active: "3",
+  });
 });
 test("attention returns a sleeping thread to Active and linked PRs are searchable", () => {
   const threads = [

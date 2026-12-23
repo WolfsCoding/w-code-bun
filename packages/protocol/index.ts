@@ -21,7 +21,7 @@ import type { CliInfo, CliRun } from "../agents/clis";
 import type { Found } from "../agents/providers";
 import type { ProviderLimits, ResetOutcome, UsageWindow } from "../agents/limits";
 import type { ModelPrice } from "../host/prices";
-import type { McpServerEntry, McpServerInput } from "../mcp";
+import type { FoundServer, McpServerEntry, McpServerInput } from "../mcp";
 import type {
   NewPull,
   PullDetail,
@@ -51,6 +51,8 @@ export type Message = {
   providerStatuses?: ProviderStatus[];
   role: "user" | "assistant" | "error";
   text: string;
+  /** The title of the thread whose agent sent this message. The user sent the others. */
+  from?: string;
   turnId?: string;
   createdAt?: number;
   finishedAt?: number;
@@ -136,6 +138,8 @@ export type Thread = {
   resumeAtReset?: boolean;
   /** The name of the scheduled task that started this thread. */
   scheduled?: string;
+  /** Set when an agent started this thread. A delegate works on a task of its `parent`. */
+  agent?: "thread" | "delegate";
 };
 /** An entry of the user's own todo list for a project. */
 export type Todo = {
@@ -290,6 +294,22 @@ export type ActiveTurn = Pick<
   thread: string;
   workspace: string;
 };
+/** A turn an agent started. `from` is the title of the thread that agent works in. */
+export type AgentTurn = ActiveTurn & { from: string };
+/** What agents did in the app since the workbench last asked. */
+export type AgentEvents = {
+  version: number;
+  /** Threads no saved state holds yet, and those of their turns that still run. */
+  threads: Thread[];
+  activeTurns: ActiveTurn[];
+  /** Turns agents started whose end no saved state holds yet, also in threads that were there before. */
+  turns: AgentTurn[];
+  /** The project list, once an agent changed it. */
+  projects?: Project[];
+  /** Pull requests and issues agents opened, for the threads to link. */
+  links: AgentLink[];
+};
+export type AgentLink = { thread: string } & ({ pull: PullLink } | { issue: IssueLink });
 /** Device preferences and the overrides of every listed project, by project id. */
 export type PreferenceSnapshot = Pick<StoredPreferences, "device"> & {
   projects: Record<string, StoredPreferences["project"]>;
@@ -484,6 +504,15 @@ export type WorkspaceMethods = IssueMethods & {
   /** Opens a custom frontend for this workspace's project. */
   openFrontend: () => boolean;
 };
+export type Skill = {
+  /** Every name an agent knows it by, the one to show first. */
+  names: string[];
+  description: string;
+  /** The agent that reads the folder it is in. */
+  agent: Provider;
+  /** Without one it is the user's own. */
+  project?: string;
+};
 export type Methods = {
   [M in keyof WorkspaceMethods]: (
     workspace: string,
@@ -584,6 +613,16 @@ export type Methods = {
   saveMcpServer: (server: McpServerInput) => McpServerEntry[];
   enableMcpServer: (id: string, enabled: boolean) => McpServerEntry[];
   removeMcpServer: (id: string) => McpServerEntry[];
+  /** Starts a sign-in and returns the page the user approves it on. */
+  signInMcpServer: (id: string) => string;
+  /** Answers once the sign-in that is waiting is over. */
+  mcpServerSignedIn: (id: string) => McpServerEntry[];
+  cancelMcpSignIn: (id: string) => McpServerEntry[];
+  signOutMcpServer: (id: string) => McpServerEntry[];
+  /** The servers in the settings of the installed agents, without the values written there. */
+  findMcpServers: () => FoundServer[];
+  /** The skills in the open projects and in the user's own agent folders. */
+  skills: () => Skill[];
   tasks: () => TaskList;
   /** Saves a new scheduled task, or the one with this id. */
   saveTask: (task: TaskSettings, id?: string) => TaskList;
@@ -596,8 +635,12 @@ export type Methods = {
    * created and no saved state holds yet.
    */
   taskEvents: (seen: number) => { version: number; threads: Thread[]; activeTurns: ActiveTurn[] };
+  /** Answers once agents did something in the app after version `seen`. */
+  agentEvents: (seen: number) => AgentEvents;
   windowTitle: (title: string) => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
+  /** Answers a request for secrets by name. The agent gets a private file for each. */
+  respondSecret: (id: string, requestId: string, values: Record<string, string>) => boolean;
   /**
    * Sends a message into the turn this thread is running. False when no turn runs, it has
    * ended its last reply, or its provider reads nothing mid-turn: the message was not sent.

@@ -1,6 +1,7 @@
 import { buildArgs } from "./fixtures/args";
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
+import type { ReadyServer } from "../mcp";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { accessModes } from "./access";
@@ -219,22 +220,29 @@ describe("buildArgs", () => {
         docs: { tools: { search: { approval_mode: "approve" } }, approvals_reviewer: "x" },
       },
     };
-    expect(threadConfig(config, "approval-required", "linux")).toEqual({
+    const own: ReadyServer = {
+      name: "w-code",
+      app: true,
+      transport: { type: "http", url: "", headers: [] },
+    };
+    const all = { mcp_servers: { ...config.mcp_servers, "w-code": {} } };
+    const mcp = { servers: [own], report: () => {} };
+    expect(threadConfig(all, { access: "approval-required", mcp }, "linux")).toEqual({
       mcp_optional_startup_grace_ms: 10000,
       "mcp_servers.docs.default_tools_approval_mode": "prompt",
       "mcp_servers.docs.tools.search.approval_mode": "prompt",
       "mcp_servers.docs.approvals_reviewer": "user",
     });
-    expect(threadConfig(config, "full-access", "linux")).toEqual({
+    expect(threadConfig(config, { access: "full-access" }, "linux")).toEqual({
       mcp_optional_startup_grace_ms: 10000,
     });
     // Windows has no writable sandbox unless one is named.
     for (const access of [...accessModes, "read-only"] as const)
-      expect("windows.sandbox" in threadConfig({}, access, "win32")).toBe(
+      expect("windows.sandbox" in threadConfig({}, { access }, "win32")).toBe(
         access === "auto-accept-edits" || access === "auto",
       );
     const named = { windows: { sandbox: "elevated" } };
-    expect("windows.sandbox" in threadConfig(named, "auto", "win32")).toBeFalse();
+    expect("windows.sandbox" in threadConfig(named, { access: "auto" }, "win32")).toBeFalse();
   });
 
   test("claude gets its normal setup, under a policy in every mode but full access", () => {

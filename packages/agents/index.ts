@@ -41,7 +41,7 @@ export async function runAgentWith(input: RunInput, emit: Emit, how: string[] | 
   if (!modes.includes(input.access))
     throw Error(`${name} cannot hold its agent to this permission mode. Pick another one.`);
   const { secrets } = launch;
-  const hidden = { servers: input.mcp?.servers, secrets };
+  const hidden = { servers: input.mcp?.servers, secrets, typed: input.mcp?.secrets };
   const redact = redactor(hidden);
   const events = input.mcp || secrets?.length ? redactEvents(hidden, emit) : { send: emit, end() {} };
   try {

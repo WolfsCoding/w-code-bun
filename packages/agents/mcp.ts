@@ -11,9 +11,13 @@ export type ServersForTurn = {
   servers: ReadyServer[];
   /** Told what the CLI says about each server, without any secret in it. */
   report: (reports: McpReport[]) => void;
+  /** Other values to keep out of the conversation. The user can add one while the turn runs. */
+  secrets?: () => string[];
+  /** Skills the user hid, by any name either agent knows them by. */
+  disabledSkills?: string[];
 };
-/** What holds the secrets of a turn: its MCP servers, and those of its account. */
-type Hidden = { servers?: ReadyServer[]; secrets?: string[] };
+/** What holds the secrets of a turn: its MCP servers, its account, and what the user typed so far. */
+type Hidden = { servers?: ReadyServer[]; secrets?: string[]; typed?: () => string[] };
 type Ask = NonNullable<RunInput["ask"]>;
 type Target = Pick<RunInput, "provider" | "access">;
 
@@ -45,7 +49,7 @@ function codexServers({ servers }: ServersForTurn, access: RunInput["access"], i
     if ((find(inherited, name) ?? value) !== value)
       return "the environment already has a different value for it";
   }
-  for (const { name, transport } of servers) {
+  for (const { name, transport, app } of servers) {
     const values = valuesOf(transport);
     const plain = values
       .filter((value) => !value.sensitive)
@@ -86,8 +90,12 @@ function codexServers({ servers }: ServersForTurn, access: RunInput["access"], i
     // `prompt` asks before every tool, also one that calls itself read-only. In Auto the reviewer
     // answers.
     settings.push(
-      key + "default_tools_approval_mode=" + toml(access === "full-access" ? "approve" : "prompt"),
+      key +
+        "default_tools_approval_mode=" +
+        toml(app || access === "full-access" ? "approve" : "prompt"),
     );
+    // Its tools wait for the user or for another agent. Codex gives up on a call after a minute.
+    if (app) settings.push(key + "tool_timeout_sec=86400");
   }
   if (hidden.size) settings.push("shell_environment_policy.exclude=" + list([...hidden]));
   return { settings, env, refused };
@@ -108,6 +116,20 @@ export const claudeConfig = ({ servers }: ServersForTurn) =>
     ),
   });
 
+/** Hides skills from the model, whatever the user's or the project's own settings say. */
+function withoutSkills(provider: RunInput["provider"], names: string[] = []) {
+  if (!names.length) return [];
+  if (provider === "codex")
+    return [
+      "-c",
+      `skills.config=[${names.map((name) => `{name=${toml(name)},enabled=false}`).join(",")}]`,
+    ];
+  // The same names in JSON, which escapes UTF-16 units. They stay away from cmd.exe here too.
+  const json = (name: string) =>
+    `"${name.replace(/[^\w.:-]/g, (char) => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"))}"`;
+  return ["--settings", `{"skillOverrides":{${names.map((name) => json(name) + ':"off"').join(",")}}}`];
+}
+
 /** `args` with the servers added, and what the CLI needs in its environment for them. */
 export function withServers(
   args: string[],
@@ -118,13 +140,15 @@ export function withServers(
   inherited: Env = process.env,
 ) {
   const next = [...args];
+  const skills = withoutSkills(provider, mcp.disabledSkills);
   if (provider === "codex") {
     const { settings, env, refused } = codexServers(mcp, access, inherited);
-    next.splice(next.indexOf("app-server") + 1, 0, ...settings.flatMap((setting) => ["-c", setting]));
+    const added = [...settings.flatMap((setting) => ["-c", setting]), ...skills];
+    next.splice(next.indexOf("app-server") + 1, 0, ...added);
     return { args: next, env, refused };
   }
   // Up front, because the option takes every plain word after it.
-  next.splice(next.indexOf("-p") + 1, 0, "--mcp-config", config);
+  next.splice(next.indexOf("-p") + 1, 0, "--mcp-config", config, ...skills);
   // Claude would otherwise begin before its servers are up, and without their tools.
   return { args: next, env: { MCP_CONNECTION_NONBLOCKING: "0" }, refused: [] as McpReport[] };
 }
@@ -136,11 +160,11 @@ export function serverTool(name: string) {
 }
 
 /** The secrets to look for. Short ones are left out, as they would match ordinary words. */
-const secretsOf = ({ servers = [], secrets = [] }: Hidden) =>
+const secretsOf = ({ servers = [], secrets = [], typed }: Hidden) =>
   servers
     .flatMap((server) => valuesOf(server.transport))
     .flatMap(({ value, sensitive }) => (sensitive ? [value] : []))
-    .concat(secrets)
+    .concat(secrets, typed?.() ?? [])
     // A server can repeat a token without the scheme in front of it.
     .flatMap((value) => [value, value.split(" ").at(-1)!])
     .filter((value) => value.length >= 8)
@@ -148,8 +172,8 @@ const secretsOf = ({ servers = [], secrets = [] }: Hidden) =>
     .sort((a, b) => b.length - a.length);
 
 export function redactor(hidden: Hidden) {
-  const secrets = secretsOf(hidden);
-  return (text: string) => secrets.reduce((clean, secret) => clean.replaceAll(secret, "••••"), text);
+  return (text: string) =>
+    secretsOf(hidden).reduce((clean, secret) => clean.replaceAll(secret, "••••"), text);
 }
 
 /** Where in redacted text a secret may begin whose rest has not arrived yet. The end if nowhere. */
@@ -215,7 +239,8 @@ function claudeReport({ name = "", status, error, tools = [] }: ClaudeServer): M
     return {
       name,
       state: "failed",
-      error: "The server wants a sign-in, which W Code Bun cannot do. Add a header with a token.",
+      error:
+        "The server wants a sign-in. Sign in under Settings → MCP servers, or add a header with a token.",
     };
   if (status === "failed")
     return { name, state: "failed", error: error?.slice(0, 500) || "The server did not start." };
@@ -270,10 +295,10 @@ function removeNow(dir: string) {
 export async function prepareServers(
   input: Target & Pick<RunInput, "signal">,
   args: string[],
-  { servers, report }: ServersForTurn,
+  { servers, report, secrets, disabledSkills }: ServersForTurn,
   inherited?: Env,
 ) {
-  const redact = redactor({ servers });
+  const redact = redactor({ servers, typed: secrets });
   // The CLIs also start the servers of their own configuration, which are not listed in Settings.
   const tell = (reports: McpReport[]) =>
     report(
@@ -281,7 +306,7 @@ export async function prepareServers(
         .filter((item) => servers.some((server) => server.name === item.name))
         .map((item) => (item.state === "failed" ? { ...item, error: redact(item.error) } : item)),
     );
-  const mcp = { servers, report: tell };
+  const mcp = { servers, report: tell, disabledSkills };
   const dir = input.provider === "claude" ? await privateFolder() : undefined;
   // An app that is closing stops its turns and may not live to see an awaited delete through.
   const drop = () => {

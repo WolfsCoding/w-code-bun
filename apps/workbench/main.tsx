@@ -65,12 +65,14 @@ import {
 } from "./state";
 import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
+import { delegatesOf } from "./chat/delegates";
 import { isPending } from "./chat/display";
 import { useChatRuns } from "./chat/useChatRuns";
 import { firstMessage } from "./chat/titles";
 import { useTitles } from "./chat/useTitles";
 import { useAutoSettle } from "./threadbar/useAutoSettle";
 import { useTaskEvents } from "./tasks/useTaskEvents";
+import { useAgentEvents } from "./useAgentEvents";
 import { Sidebar } from "./threadbar/Sidebar";
 import { placement } from "./threadbar/model";
 import { GlobalPanel, Panels } from "./panels";
@@ -404,6 +406,15 @@ export function Workbench({ info }: { info: Info }) {
       notify("Added " + added.project.name + ".");
     }
   }
+  // An agent changed the list. A folder it added still has to be loaded.
+  function relist(list: Project[]) {
+    for (const project of list)
+      if (everyProject.some((item) => item.id === project.id)) enlist(project);
+      else if (!project.archived)
+        call("addProject", project.root)
+          .then((added) => added && attach(added, false))
+          .catch(report);
+  }
   const addProject = () => setAdding({ start: "sources" });
   // `leave` tells the host, and returns the project when it stays on the list as an archived one.
   async function detach(project: Project, leave: () => Promise<Project | void>) {
@@ -672,6 +683,7 @@ export function Workbench({ info }: { info: Info }) {
     set((s) => ({ ...s, threads: [...created, ...s.threads] }));
     follow(turns, created);
   });
+  useAgentEvents({ threads: state.threads, status, rootOf, set, follow, projects: relist });
   const activity = workspace ? status[selected.id] : undefined;
   const windowTitle = [
     ...(preferences.announceTitle && workspace
@@ -1570,6 +1582,11 @@ export function Workbench({ info }: { info: Info }) {
                   open={(path, line) => s?.open(path, line)}
                   requests={requests[chatThread.id] ?? []}
                   respond={(id, answer) => respond(chatThread.id, id, answer)}
+                  delegates={{
+                    threads: delegatesOf(state.threads, chatThread.id),
+                    ...{ requests, respond, open: select },
+                    cancel: (id) => void call("cancel", id).catch(report),
+                  }}
                   send={(how) => send(chatThread, how)}
                   sendQueued={(item) => sendQueued(chatThread, item)}
                   resume={() => resume(chatThread)}

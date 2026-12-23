@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { startHost } from "../packages/host";
+import { agentConfigs } from "../packages/host/agentConfigs";
 import { desktopAccount } from "../packages/connect/desktop";
 import { osSecrets } from "../packages/connect/secrets";
 const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");
@@ -17,6 +18,7 @@ const host = startHost({
   assets: resolve("dist"),
   terminal: true,
   mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
+  agentConfigs: agentConfigs(),
   database,
 });
 console.log("Keep this URL private. Anyone with it can run commands as your user.\n" + host.url);

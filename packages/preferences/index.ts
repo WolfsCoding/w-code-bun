@@ -52,6 +52,10 @@ export type Preferences = {
   followUpBehavior: "steer" | "queue";
   resizeImages: boolean;
   skillsInSlashMenu: boolean;
+  /** Names of skills the agents do not get. Codex and Claude Code can know one by different names. */
+  disabledSkills: string[];
+  /** The account `op` reads from. Empty for its own default. */
+  onePasswordAccount: string;
   openAtLastMessage: boolean;
   toolCalls: "showAll" | "hideSuccessful" | "hideAll" | "zen";
   announcements: "status" | "messages" | "everything";
@@ -138,6 +142,8 @@ export const defaults: Preferences = {
   followUpBehavior: "steer",
   resizeImages: true,
   skillsInSlashMenu: true,
+  disabledSkills: [],
+  onePasswordAccount: "",
   openAtLastMessage: false,
   toolCalls: "showAll",
   announcements: "status",
@@ -231,6 +237,7 @@ export const projectKeys = new Set<keyof Preferences>([
   "worktreeFromRemote",
   "worktreeSubmodules",
   "branchPrefix",
+  "disabledSkills",
   "bindings",
 ]);
 /** Small, fast models for titles and commit messages, as T3 Code picks them. */
@@ -249,6 +256,8 @@ export const defaultModel = (
   provider: Thread["provider"],
 ) => (provider in modelKeys ? prefs[modelKeys[provider as keyof typeof modelKeys]] : "");
 export const modelPattern = /^[\w][\w.:@/\[\]-]{0,199}$/;
+/** What `op --account` takes. It can never be read as an option. */
+export const accountPattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$/;
 /** Font names reach a style property, so quotes and separators never belong in one. */
 export const fontPattern = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u;
 

@@ -1,0 +1,116 @@
+import { useEffect, useState } from "react";
+import { X } from "lucide-react";
+import { providerNames } from "../../../packages/agents/providers";
+import { resolvePreferences, type Scope } from "../../../packages/preferences";
+import type { Skill } from "../../../packages/protocol";
+import { call } from "../api";
+import type { ProjectActions } from "../workspace";
+import { Group, Row, Switch, TextInput } from "./Controls";
+import type { SettingsController } from "./preferences";
+
+export function Skills({
+  controller,
+  projects,
+  scope,
+}: {
+  controller: SettingsController;
+  projects: ProjectActions;
+  scope: Scope;
+}) {
+  const [skills, setSkills] = useState<Skill[]>();
+  const [failure, setFailure] = useState("");
+  useEffect(() => {
+    let active = true;
+    call("skills")
+      .then((found) => active && setSkills(found))
+      .catch((error: Error) => active && setFailure(error.message));
+    return () => {
+      active = false;
+    };
+  }, []);
+  const { disabledSkills: hidden } = resolvePreferences(controller.stored, scope);
+  const save = (names: string[]) => controller.write(scope, { disabledSkills: names });
+  const overridden = scope === "project" && controller.stored.project.disabledSkills !== undefined;
+  const shown = skills?.filter(
+    ({ project }) => project === undefined || scope === "device" || project === controller.edited,
+  );
+  const known = new Set(shown?.flatMap(({ names }) => names));
+  const others = skills ? hidden.filter((name) => !known.has(name)) : [];
+  // Hiding goes by name, so skills that share theirs share a row.
+  const rows = Object.values(Object.groupBy(shown ?? [], ({ names }) => names.join("\n")));
+  const place = ({ agent, project }: Skill) =>
+    providerNames[agent] +
+    " · " +
+    (project === undefined
+      ? "Your skills"
+      : (projects.list.find((item) => item.id === project)?.name ?? project));
+  return (
+    <>
+      {failure && <p role="alert">{failure}</p>}
+      <Group title="Skills">
+        <Row
+          id="disabledSkills"
+          title="Hide a skill"
+          description="Agents don't see a hidden skill and can't start it by themselves. Its files stay as they are. For one that isn't listed here, such as a plugin's, enter its exact name."
+          reset={overridden ? () => controller.write("project", { disabledSkills: null }) : undefined}
+        >
+          <TextInput
+            key={hidden.length}
+            label="Name of a skill to hide"
+            value=""
+            placeholder="plugin:skill"
+            check={(name) => (hidden.includes(name) ? "This skill is already hidden." : undefined)}
+            save={(name) => save([...hidden, name])}
+          />
+        </Row>
+        {others.map((name) => (
+          <Row key={name} id={"skill-" + name} title={name} description="Hidden.">
+            <button
+              data-tip
+              aria-label={"Show " + name + " again"}
+              onClick={() => save(hidden.filter((item) => item !== name))}
+            >
+              <X />
+            </button>
+          </Row>
+        ))}
+        {rows.map((group = []) => {
+          const [{ names, description }] = group;
+          const [name] = names;
+          return (
+            <Row
+              key={names.join("\n")}
+              id={"skill-" + name}
+              title={name}
+              description={
+                <>
+                  {group.map(place).join(", ")}
+                  {description && <span className="skill-about">{description}</span>}
+                </>
+              }
+            >
+              <Switch
+                title={"Use " + name}
+                value={!names.some((item) => hidden.includes(item))}
+                update={(on) =>
+                  save(
+                    on
+                      ? hidden.filter((item) => !names.includes(item))
+                      : [...new Set([...hidden, ...names])],
+                  )
+                }
+              />
+            </Row>
+          );
+        })}
+        {shown?.length === 0 && (
+          <Row
+            id="skills-empty"
+            title="No skills found"
+            description="Skills are folders with a SKILL.md, in .agents/skills or .claude/skills of a project, or in your agents' own folders."
+          />
+        )}
+      </Group>
+    </>
+  );
+}

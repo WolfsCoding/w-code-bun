@@ -804,9 +804,42 @@
   outline-offset: 2px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .chat-request:not(:hover) .chat-approval-actions:not(:focus-within) button:last-child {
+  .chat-request:not(:hover, .chat-secret-request)
+    .chat-approval-actions:not(:focus-within)
+    button:last-child {
     opacity: 0;
   }
+}
+.chat-secret-request > .row {
+  gap: 8px;
+}
+.workbench .chat-secret-request > .muted {
+  padding: 0;
+}
+.chat-secret-request > [role="alert"] {
+  color: var(--negative);
+}
+.chat-secret-request svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.chat-secret-request > .row > svg {
+  color: var(--tb-warning, var(--muted));
+}
+.chat-request.chat-secret-request label {
+  display: grid;
+  gap: 4px;
+  margin-block: 8px;
+  cursor: default;
+}
+.chat-request.chat-secret-request input {
+  width: 100%;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+  border-radius: 6px;
+  padding: 8px;
+  line-height: 15px;
 }
 .agent-chat .chat-queue input {
   background: var(--surface);
@@ -823,6 +856,66 @@
   white-space: nowrap;
 }
 .agent-chat .chat-queue svg.lucide {
+  width: 13px;
+  height: 13px;
+}
+.agent-chat .chat-subagents {
+  max-height: 32vh;
+}
+.chat-subagents .row {
+  width: 100%;
+  min-width: 0;
+  gap: 8px;
+  min-height: 26px;
+  text-align: left;
+  cursor: pointer;
+}
+.chat-subagents summary.row {
+  padding-inline: 6px;
+}
+.chat-subagents svg.lucide {
+  flex: none;
+  color: var(--muted);
+}
+.chat-subagents .chat-queue-note {
+  margin-inline: 0;
+}
+.chat-subagents :is([aria-expanded="true"], [open] > summary) > svg:last-child {
+  transform: rotate(90deg);
+}
+.chat-subagents svg[data-status="failed"] {
+  color: var(--negative);
+}
+.chat-subagent-steps {
+  list-style: none;
+  margin: 2px 0 6px 6px;
+  padding-left: 14px;
+  border-left: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+  color: var(--muted);
+  line-height: 20px;
+}
+.chat-subagent-steps [data-status="failed"] {
+  color: var(--negative);
+}
+.chat-subagents pre {
+  margin: 4px 0 8px;
+  padding: 10px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--chat-widget);
+  border-radius: 8px;
+  font: inherit;
+  user-select: text;
+}
+.chat-subagent-request {
+  margin-bottom: 8px;
+}
+.chat-subagent-request > p {
+  gap: 6px;
+  margin: 8px 4px 4px;
+  font-size: 12px;
+}
+.chat-subagent-request > p svg {
   width: 13px;
   height: 13px;
 }

@@ -18,7 +18,7 @@ import { findFavicon, imageUrl } from "./projectImage";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { findRepository, github, publishRepository, sourceControl } from "../github";
 import { createPull, pulls, pull, pullDraft, pullFiles } from "../pulls";
-import { agentCommands, agents, availableProviders, runAgent } from "../agents";
+import { agentCommands, agents as adapters, availableProviders, runAgent } from "../agents";
 import { accountId, type AccountRef } from "../agents/accounts";
 import { cachedLimits, isLimitProvider, type ProviderLimits } from "../agents/limits";
 import { accountLimits, accountReset, accountStore } from "./accounts";
@@ -29,7 +29,13 @@ import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from 
 import { textWriter } from "./texts";
 import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
+import type { AgentConfigs } from "./agentConfigs";
+import { findServers } from "./mcpImport";
+import { findSkills } from "./skills";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
+import { agentApp } from "./agentApp";
+import type { AgentTool } from "./agentServer";
+import type { Outcome } from "./agentThreads";
 import { isRunAccess } from "../agents/access";
 import type {
   ActiveTurn,
@@ -42,6 +48,7 @@ import type {
   WireEvent,
   WorkspaceMethods,
 } from "../protocol";
+import { onePassword } from "./onePassword";
 import { secretFiles } from "./secrets";
 import { forgetTurns, history, NEW_SESSION } from "./history";
 import { changes, snapshot } from "./checkpoints";
@@ -101,10 +108,16 @@ export type HostOptions = {
   mcpSecrets?: McpSecrets;
   /** Redirects the addresses CLIs are installed from and their versions are read from. */
   cliSource?: (url: string) => string;
+  /** The agents' own settings files, to offer the MCP servers in them. Without it none are read. */
+  agentConfigs?: AgentConfigs;
+  /** The command of the 1Password CLI. Tests pass a stand-in. */
+  onePassword?: string[];
   /** Writes titles and commit messages. A host with its own `run` calls no model for them unless it passes this. */
   generate?: typeof generateText;
   /** The clock scheduled tasks run by. The system clock unless a test passes its own. */
   clock?: TaskClock;
+  /** Further tools for the MCP server every run of the built-in workbench gets. */
+  agentTools?: AgentTool[];
 };
 
 export function assetPath(dir: string, path: string) {
@@ -188,6 +201,13 @@ export function startHost(options: HostOptions) {
   const preferences = preferenceStore(db, store.scope, options.frontend);
   const ledger = usageLedger(db, options.frontend);
   const secrets = secretFiles(join(dirname(options.database), "secrets"));
+  const vault = onePassword(
+    () => resolvePreferences(preferences.read(), "device").onePasswordAccount,
+    options.onePassword,
+  );
+  /** What the user typed as a secret, or what it stands for in 1Password. */
+  const typed = async (value: unknown) =>
+    typeof value === "string" ? vault.reveal(value, true) : value;
   const limitsStop = new AbortController();
   const accounts = accountStore(
     db,
@@ -234,7 +254,7 @@ export function startHost(options: HostOptions) {
   // A server runs a command on this computer, so only the built-in Settings can name one.
   const mcp =
     options.frontend === undefined
-      ? mcpStore(db, options.mcpSecrets ?? noSecrets, (id) => !!store.find(id))
+      ? mcpStore(db, options.mcpSecrets ?? noSecrets, (id) => !!store.find(id), vault)
       : undefined;
   // A custom frontend picks between accounts. How they are started stays with the built-in Settings.
   const shownAccounts = () =>
@@ -368,7 +388,8 @@ export function startHost(options: HostOptions) {
   // since the threads were last saved. A missing folder keeps its threads listed.
   async function restore(projects: Project[], threads: Thread[]) {
     // A scheduled run's thread is the host's to hand over until a saved state holds it.
-    threads.unshift(...tasks.unsaved(projects));
+    // So is a thread an agent started.
+    threads.unshift(...tasks.unsaved(projects), ...agents.unsaved(projects));
     const owners = new Map<string, Pick<Thread, "project" | "worktree">>(
       projects.map((project) => [project.root, { project: project.id }]),
     );
@@ -659,16 +680,48 @@ export function startHost(options: HostOptions) {
       activeTurns,
     }));
   }
+  // A host with its own `run` has no CLI to look for.
+  const found = async () =>
+    options.run ? { codex: true, claude: true } : accounts.found(await availableProviders());
   const tasks = scheduledTasks(db, {
     frontend: options.frontend,
     clock: options.clock,
     projects: store.list,
-    // A host with its own `run` has no CLI to look for.
-    providers: options.run
-      ? async () => ({ codex: true, claude: true })
-      : async () => accounts.found(await availableProviders()),
+    providers: found,
     start: async (job, claim) => ({ done: lastEvent(await run(job, claim)) }),
   });
+  const agents = agentApp(
+    db,
+    {
+      run,
+      rootOf,
+      secrets: secrets.values,
+      projects: store.list,
+      addProject: (path) => store.add(fullPath(path)),
+      updateProject: (id, patch) => store.update(id, patch)!,
+      providers: found,
+      models: (provider) => methods.models(provider),
+      steer: async (id, message) => (await jobs.get(id)?.steer?.(message)) ?? false,
+      cancel: (id) => jobs.get(id)?.stop.abort(),
+      activity: (id) =>
+        !jobs.has(id) ? "idle" : replies.get(id)?.waiting() ? "waiting for the user" : "working",
+      workspace: async (root) => (await checkout(root)).workspace,
+      async read() {
+        const { threads } = store.read();
+        await restore(store.open(), threads);
+        return threads;
+      },
+      async createWorktree(root, branch) {
+        const { trees, bases } = await worktrees(root);
+        const from = trees.find((tree) => tree.current)?.branch;
+        const base = bases.find((item) => item.ref === from);
+        if (!base) throw Error("Check out a branch first. The new worktree starts from it.");
+        const request = { kind: "create" as const, branch, ...base };
+        return (await scoped.openWorktree(await checkout(root), request)).root;
+      },
+    },
+    options.agentTools,
+  );
   const methods: {
     [M in Exclude<keyof Methods, keyof WorkspaceMethods>]: (
       ...args: Parameters<Methods[M]>
@@ -688,6 +741,18 @@ export function startHost(options: HostOptions) {
       const created = threads.filter((thread) => thread.scheduled !== undefined);
       const ids = new Set(created.map((thread) => thread.id));
       return { version, threads: created, activeTurns: turns.filter((turn) => ids.has(turn.thread)) };
+    },
+    async agentEvents(seen) {
+      const events = await agents.events(seen);
+      requireOpen();
+      const ids = new Set(agents.unsaved(store.open()).map((thread) => thread.id));
+      const threads: Thread[] = [];
+      const active = ids.size ? await restore(store.open(), threads) : [];
+      return {
+        ...events,
+        threads: threads.filter((thread) => ids.has(thread.id)),
+        activeTurns: active.filter((turn) => ids.has(turn.thread)),
+      };
     },
     async connect(action) {
       if (!connections) throw Error("W Connect is unavailable in this frontend.");
@@ -766,6 +831,22 @@ export function startHost(options: HostOptions) {
     saveMcpServer: async (server) => mcpServers().save(server),
     enableMcpServer: async (id, enabled) => mcpServers().enable(id, enabled),
     removeMcpServer: async (id) => mcpServers().remove(id),
+    signInMcpServer: async (id) => mcpServers().signIn(id),
+    mcpServerSignedIn: async (id) => mcpServers().signedIn(id),
+    cancelMcpSignIn: async (id) => mcpServers().cancelSignIn(id),
+    signOutMcpServer: async (id) => mcpServers().signOut(id),
+    async findMcpServers() {
+      mcpServers();
+      return findServers(
+        options.agentConfigs,
+        store.open().map((item) => item.id),
+      );
+    },
+    skills: async () =>
+      findSkills(
+        options.agentConfigs,
+        store.open().map((item) => item.id),
+      ),
     async windowTitle(title) {
       if (typeof title !== "string") throw Error("Invalid title");
       options.setTitle?.(title.slice(0, 300));
@@ -779,7 +860,7 @@ export function startHost(options: HostOptions) {
       if (!models) {
         models = accounts
           .launch(ref)
-          .then(agents[provider].models)
+          .then(adapters[provider].models)
           .catch(() => []);
         catalog.set(id, models);
       }
@@ -890,7 +971,7 @@ export function startHost(options: HostOptions) {
         return null;
       }
     },
-    saveSecret: async (value) => secrets.save(value),
+    saveSecret: async (value) => secrets.save(await typed(value)),
     async init() {
       const started = startProject;
       startProject = undefined;
@@ -938,6 +1019,7 @@ export function startHost(options: HostOptions) {
       db.transaction(() => {
         store.write(state, loaded);
         tasks.delivered(state.threads);
+        agents.delivered(state.threads);
         for (const at of checkouts.values()) at.journal.acknowledge(state.threads);
       })();
       return true;
@@ -949,10 +1031,17 @@ export function startHost(options: HostOptions) {
       texts.cancel("title", id);
       forgetTurns(db, store.scope(root), id);
       tasks.forget(id);
+      agents.forget(id);
       return true;
     },
     async respond(id, requestId, reply) {
       return replies.get(id)?.respond(requestId, reply) ?? false;
+    },
+    async respondSecret(id, requestId, values) {
+      const found: Record<string, unknown> = {};
+      // One after the other, as each can ask the user to unlock 1Password.
+      for (const [name, value] of Object.entries(values ?? {})) found[name] = await typed(value);
+      return replies.get(id)?.respondSecret(requestId, found, secrets.save) ?? false;
     },
     async steer(id, message) {
       if (
@@ -1040,7 +1129,7 @@ export function startHost(options: HostOptions) {
           if (event.type === "session") session = event.value;
           if (event.type === "usage" && !stopping) {
             const total =
-              agents[provider].sessionUsage && session ? { session, total: event.value } : undefined;
+              adapters[provider].sessionUsage && session ? { session, total: event.value } : undefined;
             if (total) event = { ...event, value: ledger.spent(total.session, total.total) };
             try {
               ledger.record(
@@ -1068,6 +1157,8 @@ export function startHost(options: HostOptions) {
         const channel = createReplies(job.signal, emit);
         replies.set(id, channel);
         const capture = () => snapshot(root, workspace, job.signal).catch(() => null);
+        let app: ReturnType<typeof agents.join> | undefined;
+        let outcome: Outcome = "failed";
         async function execute() {
           let before = null;
           let result: WireEvent = { type: "end", value: "" };
@@ -1120,12 +1211,27 @@ export function startHost(options: HostOptions) {
             const project = store.open().some((item) => item.id === body.project)
               ? body.project
               : owner(root);
-            const servers = access === "read-only" ? undefined : await mcp?.forTurn(project, provider);
+            const others = access === "read-only" ? undefined : await mcp?.forTurn(project, provider);
             const launch = options.run ? undefined : await accounts.launch(account);
             job.signal.throwIfAborted();
+            if (mcp && access !== "read-only")
+              app = agents.join(
+                {
+                  ...{ thread: id, turn: turn.id, project, root, ...account, model, effort, access },
+                  signal: job.signal,
+                  ask: channel.ask,
+                },
+                origin,
+                emit,
+                others,
+              );
+            const servers = app?.servers;
+            const { disabledSkills } = resolvePreferences(
+              preferences.read(store.find(project ?? "")?.root),
+            );
             await (options.run ?? runAgent)(
               {
-                ...(servers ? { mcp: servers } : {}),
+                ...(servers ? { mcp: { ...servers, disabledSkills } } : {}),
                 cwd: root,
                 ask: channel.ask,
                 images: body.images,
@@ -1148,12 +1254,13 @@ export function startHost(options: HostOptions) {
                     });
                 },
               },
-              emit,
+              app?.emit ?? emit,
               launch,
             );
           } catch (e) {
             result = { type: "error", value: e instanceof Error ? e.message : String(e) };
           }
+          app?.end();
           channel.close();
           const after = before
             ? await snapshot(root, workspace, AbortSignal.timeout(4500)).catch(() => null)
@@ -1169,6 +1276,7 @@ export function startHost(options: HostOptions) {
                   files: [],
                 };
           if (job.signal.aborted) result = { type: "error", value: "Stopped", stoppedByUser: true };
+          outcome = job.signal.aborted ? "stopped" : result.type === "end" ? "completed" : "failed";
           result = {
             ...result,
             startedAt: turn.startedAt,
@@ -1190,6 +1298,7 @@ export function startHost(options: HostOptions) {
             replies.delete(id);
             jobs.delete(id);
             releaseCli();
+            agents.ended(id, outcome);
             syncAwake();
           });
       },
@@ -1219,6 +1328,10 @@ export function startHost(options: HostOptions) {
         )
           return;
         return new Response(null, { status: 403 });
+      }
+      if (url.pathname === "/mcp") {
+        server.timeout(req, 0);
+        return agents.fetch(req);
       }
       if (req.method === "GET") {
         const custom = options.customFrontend?.current;
@@ -1301,11 +1414,13 @@ export function startHost(options: HostOptions) {
       if (stopping) return stopping;
       connections?.close();
       secrets.close();
+      mcp?.close();
       terminals.close();
       limitsStop.abort();
       clis?.close();
       texts.close();
       tasks.close();
+      agents.close();
       const stopped = new Set([...jobs].flatMap(([id, job]) => (job.stop.signal.aborted ? [id] : [])));
       // First, so the journal still shows a request that waits for the user as open.
       for (const at of checkouts.values()) {

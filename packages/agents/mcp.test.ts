@@ -113,6 +113,23 @@ describe("arguments", () => {
     });
   }
 
+  test("a hidden skill is switched off by name, with nothing cmd.exe would act on", () => {
+    const disabledSkills = ["plugin:ship", 'a "b" & é'];
+    const given = (provider: Provider) => {
+      const target = input(provider, "full-access");
+      return withServers(buildArgs(target), target, { ...mcp, disabledSkills }, "servers.json", {}).args;
+    };
+    const setting = settings(given("codex")).find((item) => item.startsWith("skills."))!;
+    expect(Bun.TOML.parse(setting)).toEqual({
+      skills: { config: disabledSkills.map((name) => ({ name, enabled: false })) },
+    });
+    const claude = after(given("claude"), "--settings")!;
+    expect(JSON.parse(claude)).toEqual({
+      skillOverrides: { "plugin:ship": "off", 'a "b" & é': "off" },
+    });
+    for (const text of [setting, claude]) expect(text).toMatch(/^[\w"{}[\]:=,.\\-]+$/);
+  });
+
   test("secrets are on no command line", () => {
     for (const provider of ["codex", "claude"] as const) {
       const args = buildArgs(input(provider, "full-access"));

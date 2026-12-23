@@ -77,11 +77,18 @@ type Config = {
   windows?: { sandbox?: string | null } | null;
 };
 /** What the thread changes in the user's configuration. */
-export function threadConfig(config: Config, access: RunAccess, platform = process.platform) {
+export function threadConfig(
+  config: Config,
+  { access, mcp }: Pick<RunInput, "access" | "mcp">,
+  platform = process.platform,
+) {
+  // W Code's own server asks the user itself.
+  const asks = (name: string) => mcp?.servers.some((server) => server.app && server.name === name);
   const changes: Json = { mcp_optional_startup_grace_ms: 10000 };
   // The user may have let a server's tools run unasked in Codex. The thread's mode decides here.
   if (access !== "full-access")
     for (const [name, server] of Object.entries(config.mcp_servers ?? {})) {
+      if (asks(name)) continue;
       const key = `mcp_servers.${name}.`;
       changes[key + "default_tools_approval_mode"] = "prompt";
       for (const tool of Object.keys(server.tools ?? {}))
@@ -443,7 +450,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
       sandbox: "read-only",
       approvalPolicy: permissions.approvalPolicy,
       approvalsReviewer: permissions.approvalsReviewer,
-      config: threadConfig(config ?? {}, access),
+      config: threadConfig(config ?? {}, input),
       ...model,
     };
     const loaded = input.sessionId
