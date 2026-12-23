@@ -8,6 +8,9 @@ import { Workspace } from "../workspace";
 import { fetchRemote, resolveWorktree, worktrees } from "../workspace/worktrees";
 import { issueMethods } from "../issues";
 import { terminalServer, profiles } from "./terminal";
+import { socketRouter } from "./sockets";
+import { browserService } from "../browser";
+import { webAddress } from "../browser/types";
 import { keepAwake } from "./awake";
 import { preferenceStore } from "./preferences";
 import { resolvePreferences } from "../preferences";
@@ -49,6 +52,10 @@ export type HostOptions = {
     account?: import("../connect/account").AccountSource;
   };
   terminal?: boolean;
+  /** Turns the built-in browser on. The folder keeps its cookies and storage. */
+  browser?: string;
+  /** Opens a web address in the system's browser. */
+  openExternal?: (url: string) => void;
   /** A folder to add to the project list and report as the project to start in. */
   root?: string;
   assets: string;
@@ -373,6 +380,9 @@ export function startHost(options: HostOptions) {
   const token = crypto.randomUUID();
   const catalog = new Map<string, ReturnType<typeof discoverModels>>();
   const terminals = terminalServer((root) => checkouts.has(root), token);
+  const browser = options.browser
+    ? browserService({ db, folder: options.browser, token, ports: (): number[] => [server.port!] })
+    : undefined;
   const preferenceSnapshot = () => ({
     device: preferences.read().device,
     projects: Object.fromEntries(
@@ -808,6 +818,7 @@ export function startHost(options: HostOptions) {
         scratch,
         worktrees: worktreeSupport,
         terminalProfiles: options.terminal ? profiles : [],
+        browser: !!browser,
         windows: !!options.windows,
         frontend: options.customFrontend && {
           saved: options.customFrontend.saved,
@@ -834,6 +845,13 @@ export function startHost(options: HostOptions) {
       texts.cancel("title", id);
       forgetTurns(db, store.scope(root), id);
       tasks.forget(id);
+      browser?.forget(id);
+      return true;
+    },
+    async openLink(url) {
+      const address = webAddress(url);
+      if (!address || !options.openExternal) return false;
+      options.openExternal(address);
       return true;
     },
     async respond(id, requestId, reply) {
@@ -1075,21 +1093,25 @@ export function startHost(options: HostOptions) {
     });
     return streamResponse(stream);
   }
-  const server = Bun.serve({
+  const server: Bun.Server<unknown> = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     maxRequestBodySize: 32 * 1024 * 1024,
-    websocket: terminals.websocket,
+    websocket: socketRouter({
+      terminal: terminals.websocket,
+      browser: browser?.websocket ?? terminals.websocket,
+    }),
     async fetch(req, server): Promise<Response | undefined> {
       const url = new URL(req.url);
       const host = "127.0.0.1:" + server.port;
       if (req.headers.get("host") !== host) return new Response(null, { status: 403 });
-      if (url.pathname === "/api/terminal") {
+      if (url.pathname === "/api/terminal" || url.pathname === "/api/browser") {
+        const service = url.pathname === "/api/browser" ? "browser" : "terminal";
         if (
-          options.terminal &&
+          (service === "browser" ? browser : options.terminal) &&
           req.method === "GET" &&
           req.headers.get("origin") === "http://" + host &&
-          server.upgrade(req, { data: {} })
+          server.upgrade(req, { data: { service } })
         )
           return;
         return new Response(null, { status: 403 });
@@ -1108,7 +1130,7 @@ export function startHost(options: HostOptions) {
               "Referrer-Policy": "same-origin",
               "Content-Security-Policy":
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
-                (options.terminal ? `; connect-src 'self' ws://${host}` : "") +
+                (options.terminal || browser ? `; connect-src 'self' ws://${host}` : "") +
                 // The W Connect account page and the signed-in avatar. Clerk never runs here.
                 (accountOrigin
                   ? `; img-src 'self' data: blob: https://img.clerk.com; frame-src ${accountOrigin}`
@@ -1157,6 +1179,7 @@ export function startHost(options: HostOptions) {
   return {
     origin,
     url: origin + "/#" + token,
+    browser,
     close() {
       if (stopping) return stopping;
       connections?.close();
@@ -1172,10 +1195,11 @@ export function startHost(options: HostOptions) {
         // Every journal reports the same interruption. Streams end once below.
         for (const finish of writers) finish(interruption);
       }
+      const browserClosed = browser?.close();
       db.close();
       unlock();
       // Let connected clients receive their terminal event before closing sockets.
-      stopping = server.stop();
+      stopping = Promise.all([server.stop(), browserClosed]).then(() => {});
       syncAwake();
       const force = setTimeout(() => void server.stop(true), 1500);
       force.unref();

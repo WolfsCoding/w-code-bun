@@ -1,0 +1,251 @@
+import { chromium, type Browser, type Page } from "playwright";
+import { createServer } from "node:net";
+import { mkdir, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { Database } from "bun:sqlite";
+import assert from "node:assert/strict";
+import { fixture } from "./fixture";
+import { startHost } from "../packages/host";
+
+// Drives the built-in browser in the running workbench, or with --native in the desktop window.
+const native = process.argv.includes("--native");
+// Draws at twice the size, as on a scaled display.
+const sharp = process.argv.includes("--sharp");
+const shots = resolve(
+  process.env.WCB_SHOTS || ".port/browser-shots",
+  native ? "native" : sharp ? "sharp" : "web",
+);
+await mkdir(shots, { recursive: true });
+const { profile, root, database } = await fixture();
+
+const style = `<style>
+  :root{color-scheme:light dark;font:16px/1.5 system-ui} body{margin:0;background:#f4f6fb;color:#1b2340}
+  header{padding:18px 28px;background:#4b5bdc;color:#fff;font-weight:600} main{padding:28px;display:grid;gap:14px;justify-items:start}
+  button,input,select{font:inherit;padding:8px 14px;border:1px solid #aab;border-radius:8px}
+  @media(prefers-color-scheme:dark){body{background:#11131c;color:#dfe4ff}}
+</style>`;
+const pages: Record<string, string> = {
+  "/": `<title>Orbit dev</title>${style}<header>Orbit</header><main><h1>Projects</h1>
+    <input id="q" aria-label="Search projects" placeholder="Search projects" oninput="out.textContent='Looking for '+value">
+    <select aria-label="Sort" onchange="out.textContent='Sorted by '+value"><option>Name<option>Date</select>
+    <button id="ask" onclick="out.textContent=confirm('Remove Atlas?')?'Removed':'Kept'">Remove Atlas</button>
+    <p id="out">Nothing yet</p><a id="next" href="/atlas">Open Atlas</a></main>`,
+  "/atlas": `<title>Atlas</title>${style}<header>Orbit</header><main><h1>Atlas</h1><p>Maps for everyone.</p></main>`,
+};
+const site = Bun.serve({
+  port: 0,
+  fetch: (req) =>
+    new Response(pages[new URL(req.url).pathname] ?? "", { headers: { "content-type": "text/html" } }),
+});
+{
+  const db = new Database(database);
+  const row = db.query("SELECT root, data FROM projects").get() as { root: string; data: string };
+  const state = JSON.parse(row.data);
+  state.threads[0].messages.push({
+    role: "assistant",
+    text: `The dev server runs at [the project list](${site.url.href}).`,
+  });
+  db.run("UPDATE projects SET data=? WHERE root=?", [JSON.stringify(state), row.root]);
+  db.close();
+}
+
+let host: ReturnType<typeof startHost> | undefined;
+let app: ReturnType<typeof Bun.spawn> | undefined;
+let browser: Browser | undefined;
+/** Ends the launcher this script started and everything it started. */
+function endApp() {
+  if (app?.exitCode === null) Bun.spawnSync(["taskkill.exe", "/PID", String(app.pid), "/T", "/F"]);
+}
+const watchdog = setTimeout(() => {
+  console.error("The browser check took too long");
+  endApp();
+  process.exit(1);
+}, 55_000);
+async function openWorkbench() {
+  if (!native) {
+    host = startHost({ root, database, assets: resolve("dist"), browser: join(profile, "browser") });
+    browser = await chromium.launch();
+    const context = await browser.newContext({
+      viewport: { width: 1550, height: 900 },
+      deviceScaleFactor: sharp ? 2 : 1,
+    });
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    const page = await context.newPage();
+    await page.goto(host.url);
+    return page;
+  }
+  const socket = createServer();
+  await new Promise<void>((done) => socket.listen(0, "127.0.0.1", done));
+  const { port } = socket.address() as { port: number };
+  socket.close();
+  const bin = resolve("build/verify/dev-win-x64/WCodeBun-dev/bin");
+  app = Bun.spawn([join(bin, "launcher.exe")], {
+    cwd: bin,
+    env: {
+      ...process.env,
+      WCB_VERIFY: "1",
+      WCB_FOLDER: root,
+      WCB_PROFILE: profile,
+      WEBVIEW2_USER_DATA_FOLDER: join(profile, "webview"),
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --force-color-profile=srgb`,
+    },
+    stdout: "inherit",
+    stderr: "inherit",
+  });
+  const endpoint = "http://127.0.0.1:" + port;
+  for (let i = 0; i < 80; i++) {
+    if (await fetch(endpoint + "/json/version").then(Boolean, () => false)) break;
+    if (app.exitCode !== null) throw Error("Electrobun exited with " + app.exitCode);
+    await Bun.sleep(125);
+  }
+  browser = await chromium.connectOverCDP(endpoint, { timeout: 6000 });
+  const context = browser.contexts()[0];
+  return context.pages()[0] ?? (await context.waitForEvent("page", { timeout: 6000 }));
+}
+
+try {
+  const page = await openWorkbench();
+  page.setDefaultTimeout(7000);
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+  await tabsCheck(page);
+  assert.deepEqual(errors, []);
+  console.log("Browser check passed. Screenshots: " + shots);
+} finally {
+  clearTimeout(watchdog);
+  await browser?.close().catch(() => {});
+  endApp();
+  await app?.exited;
+  await host?.close();
+  await site.stop(true);
+  await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }).catch(() => {});
+}
+
+async function tabsCheck(page: Page) {
+  const pane = page.getByRole("region", { name: "Browser", exact: true });
+  const canvas = pane.locator("canvas");
+  const tab = (name: string) => pane.getByRole("tab", { name, exact: true });
+  const shot = async (name: string) => {
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
+  };
+  /** The color the page shows at a place, read from the drawn picture. */
+  const colorAt = (x: number, y: number) =>
+    canvas.evaluate(
+      (node: HTMLCanvasElement, [x, y]) => {
+        const scale = node.width / node.clientWidth;
+        return [
+          ...node
+            .getContext("2d")!
+            .getImageData(x * scale, y * scale, 1, 1)
+            .data.slice(0, 3),
+        ];
+      },
+      [x, y],
+    );
+  const shows = async (x: number, y: number, wanted: number[]) => {
+    for (let i = 0; i < 100; i++) {
+      const got = await colorAt(x, y).catch(() => [0, 0, 0]);
+      if (got.every((value, at) => Math.abs(value - wanted[at]) < 12)) return;
+      await page.waitForTimeout(50);
+    }
+    throw Error(`Expected ${wanted} at ${x}, ${y}, got ${await colorAt(x, y)}`);
+  };
+  const header = [75, 91, 220];
+
+  await page
+    .getByRole("textbox", { name: /Code editor/ })
+    .first()
+    .waitFor();
+  await page.keyboard.press("Control+Shift+j");
+  await pane.waitFor();
+  await pane.getByRole("button", { name: "Orbit dev localhost:" + site.port }).waitFor();
+  await shot("start");
+  await pane.getByRole("button", { name: "Orbit dev localhost:" + site.port }).click();
+  await tab("Orbit dev").waitFor();
+  await shows(400, 20, header);
+  await shot("page");
+
+  // Pointer and keys, with characters a German keyboard makes through AltGr and dead keys.
+  await canvas.click({ position: { x: 120, y: 214 } });
+  await page.keyboard.type("Maß @ 5€");
+  await page.evaluate(() => navigator.clipboard.writeText(" café")).catch(() => {});
+  if (!native) await page.keyboard.press("Control+v");
+  await shot("typed");
+  await canvas.click({ position: { x: 70, y: 270 } });
+  await page.getByRole("menuitemradio", { name: "Date" }).waitFor();
+  await shot("select");
+  await page.getByRole("menuitemradio", { name: "Date" }).click();
+  await canvas.click({ position: { x: 80, y: 325 } });
+  await pane.getByText("Remove Atlas?").waitFor();
+  await shot("dialog");
+  await pane.getByRole("button", { name: "Cancel" }).click();
+
+  // Menus and dialogs of the app lie over the page.
+  await page.keyboard.press("Control+Shift+p");
+  await page
+    .getByPlaceholder(/command/i)
+    .first()
+    .waitFor();
+  await shot("palette-over-page");
+  await page.keyboard.press("Escape");
+  await page.locator("dialog").waitFor({ state: "detached" });
+
+  // The page follows the panel.
+  const before = (await canvas.boundingBox())!;
+  const divider = page.locator("main > .divider:has(+ .right)");
+  const at = (await divider.boundingBox())!;
+  await page.mouse.move(at.x + 2, at.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(at.x - 180, at.y + 200, { steps: 6 });
+  await page.mouse.up();
+  await page.waitForFunction(
+    (width) => document.querySelector(".wb-page canvas")!.clientWidth < width - 150,
+    before.width,
+  );
+  await shows(300, 20, header);
+  await shot("resized");
+
+  // The keyboard of a browser, and history.
+  await pane.getByRole("textbox", { name: "Address" }).click();
+  await page.keyboard.type(site.url.host + "/atlas");
+  await page.keyboard.press("Enter");
+  await tab("Atlas").waitFor();
+  await pane.getByRole("button", { name: "Back" }).click();
+  await tab("Orbit dev").waitFor();
+  await pane.getByRole("button", { name: "Forward" }).click();
+  await tab("Atlas").waitFor();
+  await pane.getByRole("textbox", { name: "Address" }).click();
+  await page.keyboard.type("127.0.0.1:9");
+  await page.keyboard.press("Enter");
+  await pane.getByRole("alert").waitFor();
+  await shot("failed");
+  await pane.getByRole("button", { name: "Back" }).click();
+
+  // A file takes the middle back and the browser keeps its page.
+  await page.keyboard.press("Control+Shift+j");
+  await pane.waitFor({ state: "detached" });
+  await page.keyboard.press("Control+Shift+j");
+  await canvas.waitFor();
+  await shows(300, 20, header);
+
+  // Another thread has a browser of its own.
+  const threads = page.locator(".threadbar");
+  await threads.getByRole("button", { name: "Refine dark mode", exact: true }).click();
+  await pane.waitFor({ state: "detached" });
+  await threads.getByRole("button", { name: "Improve project search", exact: true }).click();
+  await canvas.waitFor();
+
+  // A link of the conversation opens here when asked to.
+  const tabs = await pane.getByRole("tab").count();
+  await page.getByRole("link", { name: "the project list" }).click({ modifiers: ["Control"] });
+  await page.waitForFunction(
+    (count) => document.querySelectorAll('.wb-browser [role="tab"]').length === count + 1,
+    tabs,
+  );
+  await tab("Orbit dev").waitFor();
+  await shows(300, 20, header);
+  await shot("link");
+  await pane.getByRole("button", { name: "Close Orbit dev" }).click();
+}

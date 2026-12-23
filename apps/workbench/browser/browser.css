@@ -1,0 +1,195 @@
+.wb-browser {
+  min-width: 0;
+}
+.wb-bar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  height: 38px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--edge);
+  background: var(--surface);
+  color: var(--muted);
+}
+.workbench .wb-bar input {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--input-edge);
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--fg);
+  user-select: text;
+}
+.workbench .wb-bar input:focus {
+  border-color: var(--blue);
+}
+.wb-bar form {
+  margin: 0 6px;
+}
+.wb-loading {
+  animation: wb-turn 1s linear infinite;
+}
+@keyframes wb-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+.wb-stage {
+  position: relative;
+  display: flex;
+  min-height: 0;
+}
+.wb-space {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--bg);
+}
+.wb-page {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+}
+.wb-page[data-fixed] {
+  outline: 1px solid var(--edge);
+}
+.wb-page canvas {
+  display: block;
+  background: #fff;
+  touch-action: none;
+}
+/* It follows the page and never shows, so an input method opens near what is typed. */
+.workbench .wb-keys {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  opacity: 0;
+  resize: none;
+  pointer-events: none;
+}
+.wb-page:has(.wb-keys:focus-visible)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px var(--blue);
+}
+.wb-agent-pointer {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  margin: -7px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: var(--button);
+  box-shadow: 0 1px 5px #0008;
+  pointer-events: none;
+  transition:
+    left 0.15s,
+    top 0.15s;
+}
+.wb-agent-pointer[data-press]::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border: 2px solid var(--button);
+  border-radius: 50%;
+  animation: wb-press 0.5s ease-out forwards;
+}
+@keyframes wb-press {
+  to {
+    inset: -16px;
+    opacity: 0;
+  }
+}
+.wb-error {
+  position: absolute;
+  inset: 0;
+  background: var(--surface);
+}
+.wb-browser .welcome p {
+  max-width: 380px;
+  margin: 0 20px 12px;
+  text-align: center;
+}
+.workbench .wb-error button {
+  width: auto;
+}
+.wb-notice {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  max-width: calc(100% - 28px);
+  margin: 0;
+  padding: 7px 12px;
+  transform: translateX(-50%);
+  border: 1px solid var(--input-edge);
+  border-radius: 8px;
+  background: var(--menu);
+  box-shadow: 0 6px 24px var(--shadow);
+}
+.wb-dialog {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  width: min(420px, calc(100% - 28px));
+  padding: 14px;
+  transform: translateX(-50%);
+  user-select: text;
+}
+.wb-dialog small {
+  color: var(--muted);
+}
+.wb-dialog p {
+  max-height: 200px;
+  margin: 6px 0 12px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.workbench .wb-dialog input {
+  height: 28px;
+  margin-bottom: 12px;
+  padding: 0 8px;
+  border: 1px solid var(--input-edge);
+  border-radius: 6px;
+}
+.wb-dialog .row {
+  justify-content: flex-end;
+  gap: 6px;
+}
+.workbench .wb-dialog .row button {
+  min-width: 72px;
+  border: 1px solid var(--input-edge);
+}
+.wb-start > svg {
+  width: 30px;
+  height: 30px;
+  margin-bottom: 8px;
+  opacity: 0.4;
+}
+.wb-start strong {
+  margin-bottom: 4px !important;
+}
+.wb-servers {
+  display: grid;
+  gap: 2px;
+  width: min(420px, 90%);
+  max-height: 60%;
+  overflow: auto;
+}
+.workbench .wb-start .wb-servers button {
+  width: 100%;
+  justify-content: space-between;
+}
+.wb-options {
+  max-height: 320px;
+  overflow: auto;
+}

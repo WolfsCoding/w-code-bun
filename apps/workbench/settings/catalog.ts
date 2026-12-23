@@ -509,6 +509,19 @@ export const pages: Partial<Record<Page, Section[]>> = {
       ],
     },
     {
+      title: "Links",
+      fields: [
+        {
+          kind: "choice",
+          id: "browserLinkTarget",
+          title: "Open links in",
+          description: "Ctrl-click opens a link in the other one.",
+          terms: "browser web url",
+          options: { system: "Your default browser", app: "W Code" },
+        },
+      ],
+    },
+    {
       title: "Pull requests",
       fields: [
         {

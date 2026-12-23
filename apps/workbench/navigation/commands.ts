@@ -13,6 +13,7 @@ import {
   FolderPen,
   FolderPlus,
   GitBranch,
+  Globe,
   Hash,
   Keyboard,
   MessagesSquare,
@@ -41,6 +42,7 @@ import type { ProjectActions } from "../workspace";
 export type Action = [icon: LucideIcon, label: string, run: () => void, hint?: string];
 export type NavigationTools = {
   terminal?: { run: () => void; active: boolean };
+  browser?: { run: () => void; active: boolean };
   connect?: () => void;
   usage?: () => void;
   /** Only where the window can show a custom frontend. Without one there is nothing to restore. */
@@ -165,6 +167,7 @@ export function navigationMenus(o: Options): Menu[] {
       [GitBranch, "Git Changes", () => view("Source Control"), shownKey("changes")],
     );
   panels.push([Blocks, "Extensions", () => view("Extensions"), shownKey("extensions")]);
+  if (tools.browser) panels.push([Globe, "Browser", tools.browser.run, shownKey("browser")]);
   if (tools.connect) panels.push([Server, "W Connect", tools.connect, shownKey("connect")]);
   if (tools.usage) panels.push([ChartNoAxesColumn, "Usage", tools.usage, shownKey("usage")]);
   const find: Action[] = [[Command, "Command Palette…", o.commands, shownKey("palette")]];

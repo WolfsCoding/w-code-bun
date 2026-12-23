@@ -61,6 +61,8 @@ export type Preferences = {
   diffColors: "red-green" | "orange-blue";
   wrapDiff: boolean;
   openPullsInApp: boolean;
+  /** Where a plain click on a link goes. A modified click goes to the other place. */
+  browserLinkTarget: "system" | "app";
   providerCheckSeconds: number;
   addProjectFolder: string;
   defaultProvider: "last" | Thread["provider"];
@@ -145,6 +147,7 @@ export const defaults: Preferences = {
   diffColors: "red-green",
   wrapDiff: true,
   openPullsInApp: true,
+  browserLinkTarget: "system",
   providerCheckSeconds: 300,
   addProjectFolder: "",
   defaultProvider: "last",

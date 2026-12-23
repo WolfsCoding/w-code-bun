@@ -6,6 +6,7 @@ import {
   Blocks,
   CircleDot,
   FilePen,
+  Globe,
   FolderGit2,
   GitFork,
   GitPullRequest,
@@ -23,6 +24,8 @@ import {
   SquarePen,
 } from "lucide-react";
 import { EditorGroups } from "./editorGroups";
+import { BrowserPane } from "./browser/BrowserPane";
+import { useBrowser } from "./browser/useBrowser";
 import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/groups";
 import { editDirtyBuffers, type BufferEdit } from "../../packages/editor/bufferEdits";
 import { editFiles } from "./fileEdits";
@@ -192,6 +195,14 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     workspace && selected.id,
     workspace?.root,
   );
+  const browser = useBrowser({
+    enabled: !!info.browser,
+    desktop: info.desktop,
+    thread: at,
+    linkTarget: preferences.browserLinkTarget,
+    reveal: () => page && view("Threads"),
+    report,
+  });
   const activeThread = useRef({ id: at, preferences });
   activeThread.current = { id: at, preferences };
   const toggleHiddenFiles = () =>
@@ -721,11 +732,17 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     const pathKey = (path: string) => (windowsPaths ? path.toLowerCase() : path);
     const update = (change: (files: OpenFiles) => OpenFiles) =>
       setBuffers((all) => ({ ...all, [root]: change(all[root] ?? noFiles) }));
-    const setReview = (next: Review | null) => setReviews((old) => ({ ...old, [id]: next }));
+    const setReview = (next: Review | null) => {
+      if (next) browser.show(false, id);
+      setReviews((old) => ({ ...old, [id]: next }));
+    };
     const reveal = () => setReveals((old) => ({ ...old, [id]: (old[id] ?? 0) + 1 }));
     const release = (path: string) => closeFile(path, root);
     function dispatch(action: GroupAction) {
-      if (action.type === "open") setReview(null);
+      if (action.type === "open") {
+        setReview(null);
+        browser.show(false, id);
+      }
       patch(
         (thread) => ({
           ...updateGroups(thread, action),
@@ -1149,6 +1166,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const tools: NavigationTools = {
     terminal:
       s && terminal.profiles.length ? { run: terminal.toggle, active: terminal.drawer.open } : undefined,
+    browser:
+      s && browser.enabled ? { run: () => toggleBrowser(), active: browser.shown && !page } : undefined,
     connect: () => view("W Connect"),
     usage: () => showUsage(!usageOpen),
     frontend: info.frontend && {
@@ -1158,6 +1177,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         : undefined,
     },
   };
+  function toggleBrowser() {
+    browser.show(!browser.shown || !!page);
+    if (page) view("Threads");
+  }
   const toggleLeft = () => sidebar(!left);
   const toggleRight = () => rightPane(!right);
   const switchThread = () =>
@@ -1271,6 +1294,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             <FilePen />,
           ]),
         ["Issues", () => view("Issues"), undefined, <CircleDot />],
+        ...(browser.enabled
+          ? [["Toggle browser", toggleBrowser, shownKey("browser"), <Globe />] as Action]
+          : []),
         ...actions.map((item): Action => [
           "Run " + item.name,
           () => terminal.run(item),
@@ -1336,6 +1362,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         conversation: () => view("Threads"),
         pulls: s && (() => showPulls(null)),
         issues: () => view("Issues"),
+        browser: tools.browser?.run,
         connect: tools.connect,
         settings: () => view("Settings"),
         newThread: () => void newThread(),
@@ -1396,7 +1423,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     );
   }
   const chatThread = s?.thread ?? opener;
-  const fullChat = panel === "Threads" && (s ? right && !s.thread.tabs.length : !!opener);
+  const fullChat =
+    panel === "Threads" && !browser.shown && (s ? right && !s.thread.tabs.length : !!opener);
   // The side pane holds the conversation and the panels. It stays mounted while hidden, so
   // every thread finds its search, files and changes as it left them.
   const sideShown = fullChat || (right && !page && (!!s || !needsThread(panel)));
@@ -1465,9 +1493,12 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   draft={s.pullDraft}
                 />
               )}
+              {browser.shown && !page && (
+                <BrowserPane thread={at} desktop={info.desktop} close={() => browser.show(false)} />
+              )}
               {!fullChat && (
                 <EditorGroups
-                  covered={!!page}
+                  covered={!!page || browser.shown}
                   onGoToLine={(prompt) => show({ title: "Go to line", items: [], ...prompt })}
                   onFindOptionChange={(key, enabled) =>
                     set((old) => ({ ...old, findOptions: { ...old.findOptions, [key]: enabled } }))

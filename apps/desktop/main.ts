@@ -1,6 +1,6 @@
 import { on as onMenu, setApplicationMenu } from "electrobun/main/app-menu";
 import { BrowserWindow } from "electrobun/main/browser-window";
-import { openFileDialog, showMessageBox, showItemInFolder } from "electrobun/main/utils";
+import { openExternal, openFileDialog, showMessageBox, showItemInFolder } from "electrobun/main/utils";
 import { join, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
@@ -120,6 +120,8 @@ function openWindow(folder?: string, assets = bundled) {
     assets,
     frontend: builtin ? undefined : assets,
     terminal: builtin,
+    browser: builtin ? join(profile, "browser") : undefined,
+    openExternal,
     mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
     get windows() {
       return chrome;

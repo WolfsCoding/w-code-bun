@@ -1,0 +1,698 @@
+import type { Database } from "bun:sqlite";
+import type { ServerWebSocket, WebSocketHandler } from "bun";
+import { mkdirSync } from "node:fs";
+import { findChromium, launchChromium, type CdpEvent, type Chromium } from "./chromium";
+import { createPage, defaultSize, type Page } from "./page";
+import { localServers } from "./servers";
+import {
+  addressOf,
+  pageActionRule,
+  siteOf,
+  validSize,
+  webAddress,
+  type BrowserEvent,
+  type BrowserRequest,
+  type BrowserTab,
+  type LogEntry,
+  type Size,
+  type ThreadBrowser,
+} from "./types";
+import type { RunAccess } from "../agents/access";
+
+type Tab = {
+  thread: string;
+  state: BrowserTab;
+  logs: LogEntry[];
+  target?: string;
+  /** A tab saved in an earlier session has no page until someone looks at it. */
+  page?: Promise<Page>;
+  waitingFrames: (() => void)[];
+};
+type Thread = {
+  tabs: Tab[];
+  active: string | null;
+  agent?: string;
+  stopped: boolean;
+  ask?: ThreadBrowser["ask"];
+  answer?: (allow: boolean, always: boolean) => void;
+  /** Sites the user always allows here. Kept for this session only. */
+  allowed: Set<string>;
+  halt: AbortController;
+  queue: Promise<unknown>;
+};
+type Saved = Pick<ThreadBrowser, "active"> & {
+  tabs: Pick<BrowserTab, "id" | "url" | "title" | "viewport" | "scheme">[];
+};
+type Session = {
+  timer?: Timer;
+  view?: { tab: string; size: Size };
+  console?: string;
+};
+export type BrowserSocket = ServerWebSocket<Session>;
+export type AgentContext = { thread: string; access: RunAccess; signal?: AbortSignal };
+const maxTabs = 20;
+const maxLogs = 200;
+
+export type BrowserService = ReturnType<typeof browserService>;
+/**
+ * The pages of every thread, in a Chromium of our own that starts with the first page. `folder`
+ * holds its cookies and storage. `ports` are the app's own, which are not offered as dev servers.
+ */
+export function browserService(options: {
+  db: Database;
+  folder: string;
+  token: string;
+  ports: () => number[];
+}) {
+  const { db, folder, token } = options;
+  db.run("CREATE TABLE IF NOT EXISTS browserTabs(thread TEXT PRIMARY KEY, data TEXT NOT NULL)");
+  const program = findChromium();
+  const sockets = new Set<BrowserSocket>();
+  const threads = new Map<string, Thread>();
+  let running: Promise<{ chromium: Chromium; userAgent: string }> | undefined;
+  let idle: Timer | undefined;
+  let closed = false;
+  /** How many pixels the window draws for one of the page. Frames come at the scale of the launch. */
+  let scale = 1;
+  /** Pages asked for here, until their session arrives. It does so before or after the answer. */
+  const arrivals = new Map<string, PromiseWithResolvers<string>>();
+  const creating = new Set<Promise<unknown>>();
+  const sessions = new Map<string, { tab: Tab; page: Page }>();
+  /** The tab whose page last opened a window. A link with noopener does not name its opener. */
+  let opener: { tab: Tab; at: number } | undefined;
+
+  for (const { thread, data } of db.query("SELECT * FROM browserTabs").all() as {
+    thread: string;
+    data: string;
+  }[]) {
+    const saved = JSON.parse(data) as Saved;
+    const entry = threadOf(thread);
+    entry.active = saved.active;
+    entry.tabs = saved.tabs.map((tab) => newTab(thread, tab));
+  }
+  function threadOf(id: string) {
+    let thread = threads.get(id);
+    if (!thread) {
+      thread = {
+        tabs: [],
+        active: null,
+        stopped: false,
+        allowed: new Set(),
+        halt: new AbortController(),
+        queue: Promise.resolve(),
+      };
+      threads.set(id, thread);
+    }
+    return thread;
+  }
+  function newTab(thread: string, state: Partial<BrowserTab>): Tab {
+    return {
+      thread,
+      logs: [],
+      waitingFrames: [],
+      state: {
+        id: crypto.randomUUID(),
+        url: "",
+        title: "",
+        loading: false,
+        back: false,
+        forward: false,
+        scheme: "system",
+        picking: false,
+        errors: 0,
+        ...state,
+      },
+    };
+  }
+  const tabs = () => [...threads.values()].flatMap((thread) => thread.tabs);
+  function find(id: string) {
+    const tab = tabs().find((tab) => tab.state.id === id);
+    if (!tab) throw Error("This tab was closed.");
+    return tab;
+  }
+
+  const send = (ws: BrowserSocket, event: BrowserEvent) => {
+    if (ws.readyState === 1) ws.send(JSON.stringify(event));
+  };
+  const broadcast = (event: BrowserEvent) => sockets.forEach((ws) => send(ws, event));
+  const viewers = (tab: Tab) => [...sockets].filter((ws) => ws.data.view?.tab === tab.state.id);
+  const stateOf = ({ tabs, active, agent, stopped, ask }: Thread): ThreadBrowser => ({
+    tabs: tabs.map((tab) => tab.state),
+    active,
+    agent,
+    stopped,
+    ask,
+  });
+  const unsaved = new Set<string>();
+  let saving: Timer | undefined;
+  function save() {
+    clearTimeout(saving);
+    saving = undefined;
+    for (const id of unsaved) {
+      const { tabs, active } = threadOf(id);
+      if (!tabs.length) db.run("DELETE FROM browserTabs WHERE thread=?", [id]);
+      else
+        db.run("INSERT OR REPLACE INTO browserTabs VALUES (?,?)", [
+          id,
+          JSON.stringify({
+            active,
+            tabs: tabs.map(({ state: { id, url, title, viewport, scheme } }) => ({
+              id,
+              url,
+              title,
+              viewport,
+              scheme,
+            })),
+          } satisfies Saved),
+        ]);
+    }
+    unsaved.clear();
+  }
+  function changed(id: string) {
+    if (closed) return;
+    broadcast({ type: "thread", thread: id, state: stateOf(threadOf(id)) });
+    unsaved.add(id);
+    saving ??= setTimeout(save, 400);
+  }
+  function update(tab: Tab, patch: Partial<BrowserTab>) {
+    tab.state = { ...tab.state, ...patch };
+    changed(tab.thread);
+  }
+
+  async function start() {
+    if (!program)
+      throw Error(
+        "The built-in browser needs Microsoft Edge, Google Chrome or Chromium. Install one of them.",
+      );
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    const chromium = launchChromium(program, folder, scale, received);
+    void chromium.exited.then(() => {
+      running = undefined;
+      sessions.clear();
+      for (const wait of arrivals.values()) wait.reject(Error("The browser closed"));
+      arrivals.clear();
+      if (closed) return;
+      for (const tab of tabs())
+        if (tab.page) {
+          tab.page = tab.target = undefined;
+          update(tab, {
+            loading: false,
+            dialog: undefined,
+            picking: false,
+            error: "The browser closed. Reload to start it again.",
+          });
+        }
+    });
+    const { userAgent } = await chromium.send("Browser.getVersion");
+    await Promise.all([
+      chromium.send("Target.setDiscoverTargets", { discover: true, filter: [{ type: "page" }] }),
+      // A new page waits until it is set up, so its first request already has every setting.
+      chromium.send("Target.setAutoAttach", {
+        autoAttach: true,
+        waitForDebuggerOnStart: true,
+        flatten: true,
+        filter: [{ type: "page" }],
+      }),
+      chromium.send("Browser.setDownloadBehavior", { behavior: "deny", eventsEnabled: true }),
+    ]);
+    // A person reads these pages, so sites should not get the name of a browser without a window.
+    return { chromium, userAgent: (userAgent as string).replaceAll("Headless", "") };
+  }
+  const browser = () => {
+    clearTimeout(idle);
+    return (running ??= start().catch((error) => {
+      running = undefined;
+      throw error;
+    }));
+  };
+  function received({ method, params, sessionId }: CdpEvent) {
+    if (sessionId) {
+      const at = sessions.get(sessionId);
+      if (at && method === "Page.windowOpen") opener = { tab: at.tab, at: Date.now() };
+      return at?.page.handle(method, params);
+    }
+    const byTarget = (id: string) => tabs().find((tab) => tab.target === id);
+    switch (method) {
+      case "Target.attachedToTarget":
+        void arrived(params.sessionId, params.targetInfo).catch(() => {});
+        break;
+      case "Target.targetDestroyed": {
+        const tab = byTarget(params.targetId);
+        if (tab) remove(tab);
+        break;
+      }
+      case "Browser.downloadWillBegin": {
+        const tab = byTarget(params.frameId);
+        if (tab)
+          update(tab, {
+            loading: false,
+            notice: `The page tried to download ${String(params.suggestedFilename).slice(0, 120)}. Downloads are off here, so open it in your own browser.`,
+          });
+      }
+    }
+  }
+  async function arrived(session: string, info: { targetId: string; type: string; openerId?: string }) {
+    const { chromium, userAgent } = await browser();
+    await Promise.allSettled(creating);
+    const waiting = arrivals.get(info.targetId);
+    const resume = () => chromium.send("Runtime.runIfWaitingForDebugger", {}, session);
+    if (waiting) return waiting.resolve(session);
+    const from =
+      info.type === "page"
+        ? (tabs().find((tab) => tab.target && tab.target === info.openerId) ??
+          (opener && Date.now() - opener.at < 3000 ? opener.tab : undefined))
+        : undefined;
+    if (!from) {
+      await resume();
+      return chromium.send("Target.detachFromTarget", { sessionId: session });
+    }
+    opener = undefined;
+    const thread = threadOf(from.thread);
+    if (thread.tabs.length >= maxTabs) {
+      update(from, { notice: "The page tried to open another window. This thread has too many tabs." });
+      return chromium.send("Target.closeTarget", { targetId: info.targetId });
+    }
+    const tab = newTab(from.thread, {
+      viewport: from.state.viewport,
+      scheme: from.state.scheme,
+      loading: true,
+    });
+    thread.tabs.splice(thread.tabs.indexOf(from) + 1, 0, tab);
+    thread.active = tab.state.id;
+    tab.page = connect(chromium, tab, info.targetId, session, userAgent);
+    changed(from.thread);
+    await tab.page;
+  }
+  async function connect(
+    chromium: Chromium,
+    tab: Tab,
+    target: string,
+    session: string,
+    userAgent: string,
+  ) {
+    tab.target = target;
+    const page = createPage(chromium, session, target, {
+      change: (patch) => update(tab, patch),
+      frame(image, ack) {
+        const seen = viewers(tab).filter((ws) => ws.getBufferedAmount() < 8 * 1024 * 1024);
+        if (!seen.length) return ack();
+        tab.waitingFrames.push(ack);
+        for (const ws of seen) ws.sendBinary(image);
+      },
+      log(entry) {
+        tab.logs = [...tab.logs, entry].slice(-maxLogs);
+        for (const ws of sockets)
+          if (ws.data.console === tab.state.id)
+            send(ws, { type: "console", tab: tab.state.id, entries: [entry], reset: false });
+        if (entry.level === "error") update(tab, { errors: tab.state.errors + 1 });
+      },
+      picked: (pick) => broadcast({ type: "picked", thread: tab.thread, pick }),
+      pointer: (x, y, press) => {
+        for (const ws of viewers(tab)) send(ws, { type: "pointer", tab: tab.state.id, x, y, press });
+      },
+      options: (menu) => {
+        for (const ws of viewers(tab)) send(ws, { type: "options", tab: tab.state.id, menu });
+      },
+      cursor: (cursor) => {
+        for (const ws of viewers(tab)) send(ws, { type: "cursor", cursor });
+      },
+    });
+    sessions.set(session, { tab, page });
+    const ready = page.setup(userAgent);
+    if (tab.state.scheme !== "system") void page.scheme(tab.state.scheme).catch(() => {});
+    void chromium.send("Runtime.runIfWaitingForDebugger", {}, session).catch(() => {});
+    await ready;
+    if (tab.state.viewport) await page.resize(tab.state.viewport);
+    return page;
+  }
+  /** The live page of a tab. A tab from an earlier session opens its address again. */
+  function live(tab: Tab) {
+    if (tab.page) return tab.page;
+    const opening = (async () => {
+      const { chromium, userAgent } = await browser();
+      // Pages in one window hide each other, and a hidden page paints nothing.
+      const created = chromium
+        .send("Target.createTarget", { url: "about:blank", newWindow: true })
+        .then(({ targetId }: { targetId: string }) => {
+          const { promise, resolve, reject } = Promise.withResolvers<string>();
+          arrivals.set(targetId, { promise, resolve, reject });
+          return { targetId, arrival: promise };
+        });
+      creating.add(created);
+      const { targetId, arrival } = await created.finally(() => creating.delete(created));
+      const session = await arrival.finally(() => arrivals.delete(targetId));
+      return connect(chromium, tab, targetId, session, userAgent);
+    })();
+    tab.page = opening;
+    opening.then(
+      (page) => {
+        if (!threadOf(tab.thread).tabs.includes(tab)) return void closeTarget(tab);
+        if (tab.state.url) void page.navigate(tab.state.url).catch(() => {});
+      },
+      (error) => {
+        if (tab.page === opening) tab.page = undefined;
+        update(tab, { loading: false, error: error.message });
+      },
+    );
+    return opening;
+  }
+  async function closeTarget(tab: Tab) {
+    const { target } = tab;
+    if (!target || !running) return;
+    const { chromium } = await running;
+    await chromium.send("Target.closeTarget", { targetId: target }).catch(() => {});
+  }
+  function remove(tab: Tab) {
+    const thread = threadOf(tab.thread);
+    const index = thread.tabs.indexOf(tab);
+    if (index < 0) return;
+    thread.tabs.splice(index, 1);
+    if (thread.active === tab.state.id)
+      thread.active = (thread.tabs[index] ?? thread.tabs[index - 1])?.state.id ?? null;
+    for (const [id, at] of sessions) if (at.tab === tab) sessions.delete(id);
+    if (thread.ask?.tab === tab.state.id) thread.answer?.(false, false);
+    changed(tab.thread);
+    void closeTarget(tab);
+    if (!tabs().some((tab) => tab.page)) {
+      clearTimeout(idle);
+      idle = setTimeout(() => void running?.then(({ chromium }) => chromium.close()), 30_000);
+      idle.unref();
+    }
+  }
+  function open(id: string, url?: string) {
+    const thread = threadOf(id);
+    if (thread.tabs.length >= maxTabs) throw Error("This thread has too many tabs. Close one first.");
+    const tab = newTab(id, { url: url ?? "" });
+    thread.tabs.push(tab);
+    thread.active = tab.state.id;
+    changed(id);
+    return tab;
+  }
+  async function go(tab: Tab, url: string) {
+    // A tab without a page opens its address as soon as it has one.
+    if (!tab.page) {
+      update(tab, { url, error: undefined, notice: undefined });
+      await live(tab);
+      return show(tab);
+    }
+    await (await tab.page).navigate(url);
+  }
+  /** Starts the picture for the panels that already wait on this tab. */
+  async function show(tab: Tab) {
+    for (const ws of viewers(tab)) await look(ws, { ...ws.data.view! });
+  }
+
+  async function look(ws: BrowserSocket, view: Session["view"]) {
+    const before = ws.data.view;
+    ws.data.view = view;
+    if (before && before.tab !== view?.tab) {
+      const old = tabs().find((tab) => tab.state.id === before.tab);
+      if (old && !viewers(old).length && old.page) {
+        for (const ack of old.waitingFrames.splice(0)) ack();
+        void old.page.then((page) => page.cast(false)).catch(() => {});
+      }
+    }
+    if (!view) return;
+    const tab = find(view.tab);
+    // A tab without an address shows the workbench's own start page.
+    if (!tab.page && !tab.state.url) return;
+    const page = await live(tab);
+    if (ws.data.view !== view) return;
+    await page.resize(tab.state.viewport ?? view.size);
+    if (ws.data.view !== view) return;
+    send(ws, { type: "viewing", tab: view.tab, ...page.size, scale: page.scale });
+    if (page.casting && before?.tab === view.tab) return;
+    for (const ack of tab.waitingFrames.splice(0)) ack();
+    await page.cast(true);
+  }
+  async function request(ws: BrowserSocket, message: BrowserRequest) {
+    switch (message.type) {
+      case "ack": {
+        const { view } = ws.data;
+        if (view) find(view.tab).waitingFrames.shift()?.();
+        return;
+      }
+      case "view": {
+        const { tab, width, height } = message;
+        const size = {
+          width: Math.min(4096, Math.max(200, Math.round(width))),
+          height: Math.min(4096, Math.max(200, Math.round(height))),
+        };
+        return look(ws, tab === null ? undefined : { tab, size });
+      }
+      case "new": {
+        const url = message.url === undefined ? undefined : addressOf(message.url);
+        if (message.url !== undefined && !url) throw Error("Only http and https pages open here.");
+        return void open(message.thread, url);
+      }
+      case "close":
+        return remove(find(message.tab));
+      case "select": {
+        const tab = find(message.tab);
+        threadOf(tab.thread).active = message.tab;
+        return changed(tab.thread);
+      }
+      case "go": {
+        const url = addressOf(message.url);
+        if (!url) throw Error("Only http and https pages open here.");
+        return go(find(message.tab), url);
+      }
+      case "input": {
+        const { page } = find(message.tab);
+        return (await page)?.input(message.input);
+      }
+      case "history":
+        return (await live(find(message.tab))).go(message.delta);
+      case "reload": {
+        const tab = find(message.tab);
+        // After a failure the page itself is not at the address on show.
+        if (tab.state.error || !tab.page) return go(tab, tab.state.url);
+        update(tab, { notice: undefined });
+        return void (await (await tab.page).reload());
+      }
+      case "stop":
+        return void (await (await live(find(message.tab))).stop());
+      case "copy":
+        return send(ws, { type: "clipboard", text: await (await live(find(message.tab))).copy() });
+      case "pick":
+        return (await live(find(message.tab))).pick(message.on);
+      case "dialog":
+        return void (await (await live(find(message.tab))).answer(message.accept, message.value));
+      case "viewport": {
+        const tab = find(message.tab);
+        if (message.size && !validSize(message.size))
+          throw Error("Choose a size from 200 to 4096 pixels.");
+        update(tab, { viewport: message.size ?? undefined });
+        return resized(tab);
+      }
+      case "scheme": {
+        const tab = find(message.tab);
+        update(tab, { scheme: message.scheme });
+        return void (await (await tab.page)?.scheme(message.scheme));
+      }
+      case "console": {
+        ws.data.console = message.tab ?? undefined;
+        if (message.tab)
+          send(ws, { type: "console", tab: message.tab, entries: find(message.tab).logs, reset: true });
+        return;
+      }
+      case "clearConsole": {
+        const tab = find(message.tab);
+        tab.logs = [];
+        for (const socket of sockets)
+          if (socket.data.console === message.tab)
+            send(socket, { type: "console", tab: message.tab, entries: [], reset: true });
+        return update(tab, { errors: 0 });
+      }
+      case "servers":
+        return send(ws, { type: "servers", servers: await localServers(options.ports()) });
+      case "answer": {
+        const thread = threadOf(message.thread);
+        if (thread.ask?.id === message.id) thread.answer?.(message.allow, !!message.always);
+        return;
+      }
+      case "agent": {
+        const thread = threadOf(message.thread);
+        thread.stopped = message.stopped;
+        if (message.stopped) {
+          thread.halt.abort();
+          thread.halt = new AbortController();
+        }
+        return changed(message.thread);
+      }
+    }
+  }
+  /** Fits a tab to its fixed size, or to the panel that shows it. */
+  async function resized(tab: Tab) {
+    const page = await tab.page;
+    if (!page) return;
+    const [viewer] = viewers(tab);
+    const size = tab.state.viewport ?? viewer?.data.view?.size ?? defaultSize;
+    await page.resize(size);
+    for (const ws of viewers(tab))
+      send(ws, { type: "viewing", tab: tab.state.id, ...size, scale: page.scale });
+  }
+
+  const websocket: WebSocketHandler<Session> = {
+    maxPayloadLength: 1024 * 1024,
+    idleTimeout: 0,
+    open(ws) {
+      ws.data.timer = setTimeout(() => ws.close(1008, "Sign in timed out"), 5000);
+    },
+    message(ws, raw) {
+      let message: BrowserRequest;
+      try {
+        message = JSON.parse(String(raw));
+      } catch {
+        return ws.close(1008, "Browser request failed");
+      }
+      if (!sockets.has(ws)) {
+        // The token travels in the first message, so it is in no address or log.
+        if (message.type !== "open" || message.token !== token) return ws.close(1008, "Not signed in");
+        clearTimeout(ws.data.timer);
+        sockets.add(ws);
+        if (message.scale > 1) scale = Math.min(3, message.scale);
+        return send(ws, {
+          type: "ready",
+          available: !!program,
+          threads: Object.fromEntries([...threads].map(([id, thread]) => [id, stateOf(thread)])),
+        });
+      }
+      request(ws, message).catch((error) =>
+        send(ws, { type: "error", message: error instanceof Error ? error.message : String(error) }),
+      );
+    },
+    close(ws) {
+      clearTimeout(ws.data.timer);
+      if (sockets.delete(ws)) void look(ws, undefined).catch(() => {});
+    },
+  };
+
+  /** Asks the user in the browser panel. Ends with the turn, or when the user takes over. */
+  async function approve(
+    id: string,
+    action: string,
+    site: string,
+    tab: Tab | undefined,
+    signal: AbortSignal,
+  ) {
+    const thread = threadOf(id);
+    if (thread.allowed.has(site)) return;
+    const { promise, resolve } = Promise.withResolvers<boolean>();
+    thread.ask = { id: crypto.randomUUID(), tab: tab?.state.id, action, site };
+    thread.answer = (allow, always) => {
+      if (allow && always) thread.allowed.add(site);
+      resolve(allow);
+    };
+    const refuse = () => resolve(false);
+    signal.addEventListener("abort", refuse);
+    changed(id);
+    broadcast({ type: "show", thread: id });
+    try {
+      if (!(await promise)) throw Error("The user did not allow this browser action.");
+    } finally {
+      signal.removeEventListener("abort", refuse);
+      thread.ask = thread.answer = undefined;
+      changed(id);
+    }
+  }
+  /**
+   * Runs one agent step on a thread's browser. Steps of a thread never overlap. `act` steps
+   * follow the permission mode, judged by the page they act on or, with `url`, the one they open.
+   */
+  function step<T>(
+    context: AgentContext,
+    name: string | ((tab: Tab | undefined) => Promise<string>),
+    kind: { act: boolean; url?: string; tab?: string },
+    work: (tab: Tab | undefined, signal: AbortSignal) => Promise<T>,
+  ): Promise<T> {
+    const thread = threadOf(context.thread);
+    const next = thread.queue.then(async () => {
+      if (thread.stopped)
+        throw Error("The user stopped browser control. Do not try again until they say so.");
+      const signal = context.signal
+        ? AbortSignal.any([thread.halt.signal, context.signal])
+        : thread.halt.signal;
+      signal.throwIfAborted();
+      const wanted = kind.tab ?? thread.active;
+      const tab = thread.tabs.find((tab) => tab.state.id === wanted);
+      if (kind.tab && !tab) throw Error("There is no such tab in this thread.");
+      const label = typeof name === "string" ? name : await name(tab);
+      if (kind.act) {
+        const site = siteOf(kind.url ?? tab?.state.url ?? "");
+        const rule = pageActionRule(context.access, kind.url ?? tab?.state.url ?? "");
+        if (rule === "deny")
+          throw Error("This turn is read-only, so it can look at pages and not use them.");
+        if (rule === "ask") {
+          await approve(context.thread, label, site, tab, signal);
+          if (!kind.url && siteOf(tab?.state.url ?? "") !== site)
+            throw Error("The page moved to another site while the user was asked. Read it again.");
+        }
+      }
+      thread.agent = label;
+      changed(context.thread);
+      const halted = Promise.withResolvers<never>();
+      const halt = () => halted.reject(Error("The browser action was stopped."));
+      halted.promise.catch(() => {});
+      signal.addEventListener("abort", halt);
+      try {
+        signal.throwIfAborted();
+        return await Promise.race([work(tab, signal), halted.promise]);
+      } finally {
+        signal.removeEventListener("abort", halt);
+        thread.agent = undefined;
+        changed(context.thread);
+      }
+    });
+    thread.queue = next.catch(() => {});
+    return next;
+  }
+  const agent = {
+    step,
+    tabs: (id: string) => stateOf(threadOf(id)),
+    live,
+    logs: (tab: Tab) => tab.logs,
+    async view(tab: Tab, size: Size | null | undefined, scheme: BrowserTab["scheme"] | undefined) {
+      if (size !== undefined) {
+        update(tab, { viewport: size ?? undefined });
+        await resized(tab);
+      }
+      const page = await live(tab);
+      if (scheme) {
+        update(tab, { scheme });
+        await page.scheme(scheme);
+      }
+      return page.size;
+    },
+    async open(id: string, url: string, tab: Tab | undefined) {
+      const address = webAddress(url);
+      if (!address) throw Error("Only http and https pages open in the built-in browser.");
+      const target = tab ?? open(id);
+      broadcast({ type: "show", thread: id });
+      await go(target, address);
+      return target;
+    },
+  };
+  return {
+    websocket,
+    agent,
+    /** Drops the tabs of a deleted thread. */
+    forget(id: string) {
+      const thread = threads.get(id);
+      if (!thread) return;
+      thread.halt.abort();
+      for (const tab of [...thread.tabs]) remove(tab);
+      save();
+      threads.delete(id);
+    },
+    async close() {
+      closed = true;
+      clearTimeout(idle);
+      save();
+      for (const thread of threads.values()) thread.halt.abort();
+      for (const ws of sockets) ws.close(1001, "Closed");
+      const started = await running?.catch(() => undefined);
+      await started?.chromium.close();
+    },
+  };
+}

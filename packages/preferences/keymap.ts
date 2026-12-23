@@ -51,6 +51,7 @@ export const commands = {
   conversation: app("Conversation"),
   pulls: app("Pull requests"),
   issues: app("Issues"),
+  browser: app("Toggle browser", "Ctrl+Shift+J"),
   connect: app("W Connect"),
   copyIssueLink: app("Copy issue link", "Ctrl+Shift+C"),
 

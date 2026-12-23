@@ -45,6 +45,14 @@ export function connectTerminal(
     },
   };
 }
+/** The token goes in the first message, where no log or address keeps it. */
+export function connectBrowser() {
+  const socket = new WebSocket("/api/browser");
+  socket.binaryType = "arraybuffer";
+  socket.onopen = () =>
+    socket.send(JSON.stringify({ type: "open", token: token ?? "", scale: devicePixelRatio }));
+  return socket;
+}
 async function post(name: string, data: unknown) {
   const res = await fetch("/api/" + name, {
     method: "POST",
