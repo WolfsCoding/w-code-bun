@@ -161,10 +161,8 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   function startCast() {
     quiet("Page.startScreencast", { format: "jpeg", quality: 85, everyNthFrame: 1 });
   }
-  function setPicking(next: boolean) {
-    picking = next;
-    on.change({ picking: next });
-    quiet("Overlay.setInspectMode", {
+  async function setPicking(next: boolean) {
+    await send("Overlay.setInspectMode", {
       mode: next ? "searchForNode" : "none",
       highlightConfig: {
         showInfo: true,
@@ -172,6 +170,9 @@ export function createPage(chromium: Chromium, session: string, target: string, 
         borderColor: { r: 117, g: 170, b: 255, a: 1 },
       },
     });
+    // Only now does a click pick and no longer reach the page.
+    picking = next;
+    on.change({ picking });
   }
   async function screenshot(format: "png" | "jpeg", area?: { x: number; y: number } & Size) {
     if (!casting) await within(send("Page.bringToFront"));
@@ -254,7 +255,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
         if (frame.parentId) break;
         documents++;
         on.options(null);
-        if (picking) setPicking(false);
+        if (picking) void setPicking(false).catch(() => {});
         if (frame.unreachableUrl) on.change({ url: frame.unreachableUrl, title: "" });
         else if (frame.url !== "about:blank")
           on.change({ url: frame.url + (frame.urlFragment ?? ""), title: "", error: undefined });
@@ -284,7 +285,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
         on.change({ notice: "The page asked for a file. Choosing files is not available here." });
         break;
       case "Overlay.inspectNodeRequested":
-        setPicking(false);
+        void setPicking(false).catch(() => {});
         void pickNode(params.backendNodeId).catch((error) =>
           on.change({ notice: String(error.message) }),
         );
