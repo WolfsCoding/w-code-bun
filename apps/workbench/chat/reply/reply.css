@@ -1,0 +1,79 @@
+.chat-agent .chat-markdown .chat-table {
+  position: relative;
+  margin: 12px 0;
+}
+.chat-table > .scroll {
+  overflow-x: auto;
+}
+.chat-table table {
+  border-collapse: collapse;
+  min-width: 50%;
+  font-variant-numeric: tabular-nums;
+}
+.chat-table :is(th, td) {
+  padding: 6px 12px 6px 0;
+  border-bottom: 1px solid var(--chat-rule);
+  text-align: start;
+  vertical-align: top;
+  /* Long words may break, but a column never shrinks to single letters. */
+  min-width: 5em;
+  max-width: 32em;
+}
+.chat-table th {
+  font-weight: 600;
+  color: var(--fg);
+}
+.chat-table :is(th, td)[style*="right"],
+.chat-table :is(th, td)[style*="center"] {
+  padding-inline: 6px;
+}
+.chat-table > button {
+  position: absolute;
+  inset: auto 0 100% auto;
+  width: 24px;
+  padding: 0;
+  background: var(--surface);
+}
+.chat-table > button svg.lucide {
+  width: 12px;
+  height: 12px;
+}
+.chat-agent .chat-markdown li > :is(ul, ol) {
+  margin: 2px 0;
+}
+.chat-markdown :is(.contains-task-list, .task-list-item) {
+  list-style: none;
+}
+.chat-agent .chat-markdown .contains-task-list {
+  padding-left: 4px;
+}
+.chat-agent .chat-markdown .task-list-item .contains-task-list {
+  padding-left: 22px;
+}
+.task-list-item input {
+  margin: 0 8px 0 0;
+  vertical-align: -2px;
+  accent-color: var(--button);
+}
+.chat-markdown del {
+  color: var(--muted);
+}
+.chat-markdown section[data-footnotes] {
+  margin-top: 16px;
+  padding-top: 4px;
+  border-top: 1px solid var(--chat-rule);
+  font-size: 0.9em;
+  color: var(--muted);
+}
+.chat-markdown section[data-footnotes] > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-table:not(:hover, :has(:focus-visible)) > button[aria-expanded="false"] {
+    opacity: 0;
+  }
+}
