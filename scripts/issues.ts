@@ -48,6 +48,7 @@ const rows: IssueDetail[] = [
     },
   ].slice(0, i === 0 ? 2 : i % 3);
   return {
+    service: "GitHub",
     repository,
     number,
     title,
@@ -81,6 +82,7 @@ const rows: IssueDetail[] = [
     writable: true,
   };
 });
+const listed = { service: "GitHub", creates: false, repository };
 const project = await fixture();
 const host = startHost({ ...project, assets: resolve("dist") });
 const browser = await chromium.launch();
@@ -120,10 +122,10 @@ try {
       if (b === "next") {
         if (mode === "failMore") return route.fulfill({ status: 400, body: "Page unavailable" });
         if (mode === "delayMore") await pending;
-        return route.fulfill({ json: { repository, rows: rows.slice(2, 5), next: null } });
+        return route.fulfill({ json: { ...listed, rows: rows.slice(2, 5), next: null } });
       }
       if (mode.endsWith("More"))
-        return route.fulfill({ json: { repository, rows: rows.slice(0, 3), next: "next" } });
+        return route.fulfill({ json: { ...listed, rows: rows.slice(0, 3), next: "next" } });
       const f = a as IssueFilters;
       const result = rows.filter(
         (r) =>
@@ -132,7 +134,7 @@ try {
           f.labels.every((l) => r.labels.some((v) => v.name === l)) &&
           (!f.assignee || r.assignees.includes(f.assignee)),
       );
-      return route.fulfill({ json: { repository, rows: mode === "empty" ? [] : result, next: null } });
+      return route.fulfill({ json: { ...listed, rows: mode === "empty" ? [] : result, next: null } });
     }
     if (method === "issueOptions") return route.fulfill({ json: { labels, assignees } });
     const item = rows.find((r) => r.number === (a as IssueRef).number)!;

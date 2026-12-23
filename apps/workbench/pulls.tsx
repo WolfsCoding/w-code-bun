@@ -71,7 +71,7 @@ export function PullRequests(props: PullProps) {
   const [request, load] = useState<{ after: string | null }>({ after: null });
   const [revision, refresh] = useState(0);
   const search = useRef<HTMLInputElement>(null);
-  const repository = useRef<string>(target?.repository);
+  const shown = useRef<Omit<PullRef, "number"> | undefined>(target ?? undefined);
   const list = useRef<HTMLDivElement>(null);
   const selected = useRef<HTMLButtonElement>(null);
   const [width, resize] = useState(50);
@@ -97,7 +97,7 @@ export function PullRequests(props: PullProps) {
         ws.call("pulls", filters, request.after)
           .then((next) => {
             if (!current) return;
-            repository.current = next.repository;
+            shown.current = next;
             if (!request.after && list.current) list.current.scrollTop = 0;
             setPage((prev) => {
               if (!request.after || !prev || prev.repository !== next.repository) return next;
@@ -138,7 +138,7 @@ export function PullRequests(props: PullProps) {
       <section className="pr-list" style={target ? { flexBasis: width + "%" } : undefined}>
         <div className="pr-bar">
           <h1>Pull requests</h1>
-          <small>{page?.total.toLocaleString()}</small>
+          <small>{page?.total?.toLocaleString()}</small>
           <span className="fill" />
           <Menu
             title="Linked pull requests"
@@ -185,12 +185,12 @@ export function PullRequests(props: PullProps) {
                   maxLength={256}
                   placeholder={target ? "Search pull requests" : "Search pull requests, or label:bug"}
                   aria-label="Search pull requests"
-                  data-tip="Press Enter on a number or GitHub pull request URL to open it"
+                  data-tip="Press Enter on a number or pull request URL to open it"
                   value={filters.search}
                   onChange={(e) => update({ search: e.target.value })}
                   onKeyDown={(e) => {
                     if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
-                    const ref = pullReference(filters.search, repository.current);
+                    const ref = pullReference(filters.search, shown.current);
                     if (ref) {
                       e.preventDefault();
                       choose(ref);
@@ -318,7 +318,11 @@ export function PullRequests(props: PullProps) {
               </Menu>
               <Menu title="Connected Hosts" iconOnly button={<Plug2 />}>
                 <div className="pr-caption">
-                  GitHub · {page?.repository ?? (failure ? "Unavailable" : "Connecting…")}
+                  {page
+                    ? [page.service, page.host, page.repository].filter(Boolean).join(" · ")
+                    : failure
+                      ? "Unavailable"
+                      : "Connecting…"}
                 </div>
               </Menu>
               <button
@@ -387,7 +391,7 @@ export function PullRequests(props: PullProps) {
                   <button onClick={() => update(defaults)}>Reset Filters</button>
                 )}
               </div>
-            ) : page && !page.next && page.total > page.rows.length ? (
+            ) : page && !page.next && (page.total ?? 0) > page.rows.length ? (
               <div className="pr-status">Narrow your search to see more results.</div>
             ) : null}
             {!loading && !failure && page?.next && (
@@ -410,7 +414,7 @@ export function PullRequests(props: PullProps) {
             }}
           />
           <PullInspector
-            key={target.repository + "#" + target.number}
+            key={target.host + target.repository + "#" + target.number}
             {...props}
             target={target}
             revision={revision}

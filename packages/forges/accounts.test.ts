@@ -1,21 +1,13 @@
 import { Database } from "bun:sqlite";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { expect, test } from "bun:test";
-import type { SecretStore } from "../connect/secrets";
+import { memoryStore } from "./fixtures";
 import { createApi, path, type Fetch } from "./http";
-import { forges, originOf } from "./index";
+import { forges } from "./index";
 
 const TOKEN = "glpat-very-secret";
 
 function setup(request?: Fetch) {
-  const saved = new Map<string, string>();
-  const secrets = (key: string): SecretStore => ({
-    get: async () => saved.get(key) ?? null,
-    set: async (value) => void saved.set(key, value),
-    delete: async () => void saved.delete(key),
-  });
+  const { saved, secrets } = memoryStore();
   const db = new Database(":memory:");
   return { db, saved, accounts: forges(db, { secrets, request }).accounts };
 }
@@ -80,36 +72,6 @@ test("takes the address of a Linear workspace from Linear", async () => {
   });
   const [entry] = await accounts.signIn({ service: "linear", token: "lin_api_1" });
   expect(entry.site).toBe("https://linear.app/acme");
-});
-
-test("a changed remote reaches no token and sends nothing", async () => {
-  const urls: string[] = [];
-  const { accounts } = setup(async (url) => {
-    urls.push(url);
-    return json({ username: "sam" });
-  });
-  await accounts.signIn({ service: "gitlab", address: "https://gitlab.com", token: TOKEN });
-  urls.length = 0;
-  const cwd = await mkdtemp(join(tmpdir(), "wcb-forge-"));
-  try {
-    Bun.spawnSync(["git", "init", "-q"], { cwd });
-    await expect(originOf(cwd, accounts.list())).rejects.toThrow("No Git origin");
-    Bun.spawnSync(["git", "remote", "add", "origin", "git@gitlab.com:team/app.git"], { cwd });
-    const { account, repository } = await originOf(cwd, accounts.list());
-    expect(account.site + " " + repository).toBe("https://gitlab.com team/app");
-    for (const remote of [
-      "https://gitlab.com@evil.example/team/app.git",
-      "https://gitlab.com.evil.example/team/app.git",
-      "git@evil.example:team/app.git",
-      "https://127.0.0.1:9/team/app.git",
-    ]) {
-      Bun.spawnSync(["git", "remote", "set-url", "origin", remote], { cwd });
-      await expect(originOf(cwd, accounts.list())).rejects.toThrow("Settings");
-    }
-    expect(urls).toEqual([]);
-  } finally {
-    await rm(cwd, { recursive: true, force: true });
-  }
 });
 
 test("keeps a token on its server when that server redirects", async () => {

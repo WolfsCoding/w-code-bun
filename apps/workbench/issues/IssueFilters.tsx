@@ -21,13 +21,14 @@ import {
   defaultFilters,
   type IssueFilters,
   type IssuePreferences,
+  type IssueScope,
 } from "../../../packages/issues/types";
 import { Candidates, Pop } from "./common";
 
 type Props = {
   prefs: IssuePreferences;
   save: (patch: Partial<IssuePreferences>) => void;
-  repository?: string;
+  scope?: IssueScope;
 };
 const stateNames = { open: "Open", closed: "Closed", all: "All" };
 const whoNames = {
@@ -40,12 +41,12 @@ const whoNames = {
 function FilterMenu({
   filters: f,
   update,
-  repository,
+  scope,
   close,
 }: {
   filters: IssueFilters;
   update: (p: Partial<IssueFilters>) => void;
-  repository?: string;
+  scope?: IssueScope;
   close: () => void;
 }) {
   const [page, show] = useState("");
@@ -62,7 +63,7 @@ function FilterMenu({
           <button
             key={name}
             onClick={() => show(name)}
-            disabled={!repository && (name === "Labels" || name === "Assignee")}
+            disabled={!scope && (name === "Labels" || name === "Assignee")}
           >
             <Icon />
             {name}
@@ -104,9 +105,9 @@ function FilterMenu({
               {label}
             </button>
           ))
-        : repository && (
+        : scope && (
             <Candidates
-              repository={repository}
+              scope={scope}
               kind={kind}
               selected={kind === "labels" ? f.labels : [f.assignee].filter(Boolean)}
               onPick={(name) => {
@@ -127,7 +128,7 @@ function FilterMenu({
   );
 }
 
-export function IssueControls({ prefs, save, repository }: Props) {
+export function IssueControls({ prefs, save, scope }: Props) {
   const { filters: f, views } = prefs;
   const [name, setName] = useState("");
   const update = (patch: Partial<IssueFilters>) => save({ filters: { ...f, ...patch } });
@@ -200,7 +201,7 @@ export function IssueControls({ prefs, save, repository }: Props) {
           </>
         }
       >
-        {(close) => <FilterMenu filters={f} {...{ update, repository, close }} />}
+        {(close) => <FilterMenu filters={f} {...{ update, scope, close }} />}
       </Pop>
       <Pop
         buttonClass="is-tool"

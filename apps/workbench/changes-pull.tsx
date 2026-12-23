@@ -117,7 +117,7 @@ export function PullDialog({ uncommitted, link, open, refresh, close }: Props) {
             {!found
               ? problem
                 ? "Could not compare this branch."
-                : "Comparing this branch with GitHub…"
+                : "Comparing this branch with origin…"
               : found.commits
                 ? `${plural(found.commits, "commit")} and ${plural(found.files, "changed file")} against ${found.base} in ${found.repository}. `
                 : `No commits yet that ${found.base} does not have. Commit your changes first.`}

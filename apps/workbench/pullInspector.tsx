@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import {
   linkOf,
+  pullRef,
   samePull,
   type PullDetail,
   type PullFile,
@@ -116,7 +117,7 @@ function Summary({ item }: { item: PullDetail }) {
           </div>
         ))}
         {item.partialChecks && (
-          <small>Showing the first 100 checks. Open GitHub to see all checks.</small>
+          <small>Showing the first 100 checks. Open {item.service} to see all checks.</small>
         )}
       </Section>
     </div>
@@ -128,7 +129,9 @@ function Timeline({ item }: { item: PullDetail }) {
   return (
     <div className="pr-timeline">
       <button onClick={() => order(!newest)}>{newest ? "Newest first" : "Oldest first"}</button>
-      {item.partial && <small>Showing recent activity. Open GitHub for the full conversation.</small>}
+      {item.partial && (
+        <small>Showing recent activity. Open {item.service} for the full conversation.</small>
+      )}
       {(newest ? item.events : [...item.events].reverse()).map((event, i) => (
         <div className="pr-comment" key={i}>
           <div className="pr-line">
@@ -138,7 +141,8 @@ function Timeline({ item }: { item: PullDetail }) {
           </div>
           {event.location && (
             <div className="pr-line">
-              <code>{event.location}</code> · {event.resolved ? "Resolved" : "Unresolved"}
+              <code>{event.location}</code>
+              {event.resolved !== undefined && (event.resolved ? " · Resolved" : " · Unresolved")}
             </div>
           )}
           {event.body && <Content text={event.body} />}
@@ -159,7 +163,7 @@ function Files({ item }: { item: PullDetail }) {
     let current = true;
     busy(true);
     fail("");
-    ws.call("pullFiles", { repository: item.repository, number: item.number }, page.number)
+    ws.call("pullFiles", pullRef(item), page.number)
       .then((rows) => {
         if (!current) return;
         append((prev) => [...prev, ...rows]);
@@ -203,7 +207,7 @@ function Files({ item }: { item: PullDetail }) {
               ))}
             </pre>
           ) : (
-            <small>Patch unavailable. Open GitHub to view the file.</small>
+            <small>Patch unavailable. Open {item.service} to view the file.</small>
           )}
         </details>
       ))}
@@ -214,7 +218,7 @@ function Files({ item }: { item: PullDetail }) {
       ) : (
         files.length < item.changedFiles &&
         (end ? (
-          <small>Only part of this diff is available. Open GitHub for all files.</small>
+          <small>Only part of this diff is available. Open {item.service} for all files.</small>
         ) : (
           <button className="pr-more" onClick={() => load({ number: page.number + 1 })}>
             Load More
@@ -349,7 +353,7 @@ export function PullInspector(props: Props) {
     let current = true;
     busy(true);
     fail("");
-    ws.call("pull", { repository: target.repository, number: target.number })
+    ws.call("pull", pullRef(target))
       .then((data) => {
         if (current) show(data);
       })
@@ -377,7 +381,7 @@ export function PullInspector(props: Props) {
         </button>
         <span className="clip">{target.repository}</span>
         {item && (
-          <a href={item.url} data-tip="Open on GitHub" target="_blank" rel="noreferrer">
+          <a href={item.url} data-tip={"Open on " + item.service} target="_blank" rel="noreferrer">
             <Glyph item={item} />#{item.number}
             <ExternalLink />
           </a>

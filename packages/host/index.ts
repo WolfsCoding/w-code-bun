@@ -7,6 +7,7 @@ import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "nod
 import { Workspace } from "../workspace";
 import { fetchRemote, resolveWorktree, worktrees } from "../workspace/worktrees";
 import { issueMethods } from "../issues";
+import { githubIssues } from "../issues/github";
 import { terminalServer, profiles } from "./terminal";
 import { keepAwake } from "./awake";
 import { preferenceStore } from "./preferences";
@@ -16,7 +17,7 @@ import { browseFolders, cloneRepository, createRepository, ensureFolder, fullPat
 import { findFavicon, imageUrl } from "./projectImage";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { findRepository, github, publishRepository, sourceControl } from "../github";
-import { createPull, pulls, pull, pullDraft, pullFiles } from "../pulls";
+import { githubPulls } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
 import { cachedLimits, readLimits, redeemReset } from "../agents/limits";
 import { modelPrices } from "./prices";
@@ -213,6 +214,9 @@ export function startHost(options: HostOptions) {
     if (!forgeAccess) throw Error("Services besides GitHub require the built-in workbench.");
     return forgeAccess;
   }
+  /** The service that hosts this checkout's origin. */
+  const pullProvider = async (root: string) =>
+    (await forgeAccess?.pulls(root)) ?? githubPulls(await github(root));
   function mcpServers() {
     if (!mcp) throw Error("MCP servers require the built-in workbench.");
     return mcp;
@@ -270,7 +274,11 @@ export function startHost(options: HostOptions) {
       workspace,
       journal,
       recovered: journal.recoverCheckpoints(root),
-      issues: issueMethods(root),
+      issues: issueMethods({
+        provider: async (scope) =>
+          (await forgeAccess?.issues(root, scope)) ?? githubIssues(await github(root)),
+        sources: async () => (await forgeAccess?.sources()) ?? [],
+      }),
       search: undefined as AbortController | undefined,
       validate() {
         const current = statSync(root, { bigint: true });
@@ -401,6 +409,8 @@ export function startHost(options: HostOptions) {
     issueComments: (at, ...args) => at.issues.issueComments(...args),
     issueOptions: (at, ...args) => at.issues.issueOptions(...args),
     issueAction: (at, ...args) => at.issues.issueAction(...args),
+    issueSources: (at) => at.issues.issueSources(),
+    createIssue: (at, ...args) => at.issues.createIssue(...args),
     turns: (at, thread) => at.journal.turns(thread),
     turnEvents: (at, thread, turn, after) => at.journal.turnEvents(thread, turn, after),
     turnChanges: (at, thread, turn) => at.journal.turnChanges(thread, turn),
@@ -540,9 +550,9 @@ export function startHost(options: HostOptions) {
       return { message, skipped };
     },
     cancelCommitMessage: (_, thread) => texts.cancel("commit", thread),
-    pulls: async (at, filters, after) => pulls(await github(at.root), filters, after),
-    pull: async (at, ref) => pull(await github(at.root), ref),
-    pullFiles: async (at, ref, page) => pullFiles(await github(at.root), ref, page),
+    pulls: async (at, filters, after) => (await pullProvider(at.root)).list(filters, after),
+    pull: async (at, ref) => (await pullProvider(at.root)).detail(ref),
+    pullFiles: async (at, ref, page) => (await pullProvider(at.root)).files(ref, page),
     branches: (at) => at.workspace.branches(),
     async branchAction(at, action) {
       const wait = () => {
@@ -560,8 +570,8 @@ export function startHost(options: HostOptions) {
       await at.workspace.push(head);
       return true;
     },
-    pullDraft: async (at, base) => pullDraft(await github(at.root), at.workspace, base),
-    createPull: async (at, input) => createPull(await github(at.root), at.workspace, input),
+    pullDraft: async (at, base) => (await pullProvider(at.root)).draft(at.workspace, base),
+    createPull: async (at, input) => (await pullProvider(at.root)).create(at.workspace, input),
     async fetchRemote(at) {
       await fetchRemote(at.root);
       return at.workspace.git();

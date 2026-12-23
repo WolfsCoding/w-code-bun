@@ -1,10 +1,19 @@
 import type { Database } from "bun:sqlite";
 import type { SecretStore } from "../connect/secrets";
+import { githubRepository } from "../github";
+import type { PullProvider } from "../pulls/provider";
 import { git } from "../workspace/git";
 import { forgeAccounts, type SavedAccount } from "./accounts";
-import type { Fetch } from "./http";
+import type { IssueProvider } from "../issues/provider";
+import type { IssueScope, IssueSource } from "../issues/types";
+import { gitlabPulls } from "./gitlab";
+import { gitlabIssues } from "./gitlabIssues";
+import type { Api, Fetch } from "./http";
+import { issuesOf, type IssueService } from "./issues";
+import { pullsOf, type PullService } from "./pulls";
 import { accountFor, parseRemote, serviceAt } from "./remote";
-import { services } from "./services";
+import { hostOf, services, trackers, type ServiceId } from "./services";
+import { sourcesOf } from "./sources";
 
 export type ForgeOptions = {
   /** One entry of the credential store. Without it no token can be saved. */
@@ -12,12 +21,30 @@ export type ForgeOptions = {
   /** Sends the requests. A test answers them itself. */
   request?: Fetch;
 };
+/** One repository on one server, as a service's adapter gets it. */
+export type ServiceContext = {
+  api: Api;
+  site: string;
+  host: string;
+  repository: string;
+  login: string;
+  user?: string;
+};
 
-/** The account a checkout's origin belongs to. Nothing is sent to find out. */
-export async function originOf(root: string, accounts: SavedAccount[]) {
-  const url = await git(root, ["remote", "get-url", "origin"]).catch(() => {
+const pullServices: Partial<Record<ServiceId, (context: ServiceContext) => PullService>> = {
+  gitlab: gitlabPulls,
+};
+const issueServices: Partial<Record<ServiceId, (context: ServiceContext) => IssueService>> = {
+  gitlab: gitlabIssues,
+};
+
+const originUrl = (root: string) =>
+  git(root, ["remote", "get-url", "origin"]).catch(() => {
     throw Error("No Git origin found. Open a repository that has one.");
   });
+
+/** The account and repository a remote names. Nothing is sent to find out. */
+export function resolveRemote(url: string, accounts: SavedAccount[]) {
   const remote = parseRemote(url);
   if (!remote) throw Error("The origin of this repository is not an address of a hosting service.");
   const found = accountFor(remote, accounts);
@@ -32,5 +59,52 @@ export async function originOf(root: string, accounts: SavedAccount[]) {
 
 export function forges(db: Database, { secrets, request }: ForgeOptions) {
   const accounts = forgeAccounts(db, secrets, request);
-  return { accounts };
+  async function contextOf(account: SavedAccount, repository: string): Promise<ServiceContext> {
+    const { site, login, user } = account;
+    return { api: await accounts.open(account), site, host: hostOf(site), repository, login, user };
+  }
+  /** What a checkout's origin names, or undefined when it is on GitHub. */
+  async function origin(root: string) {
+    const url = await originUrl(root);
+    return githubRepository(url) ? undefined : resolveRemote(url, accounts.list());
+  }
+  return {
+    accounts,
+    async pulls(root: string): Promise<PullProvider | undefined> {
+      const found = await origin(root);
+      if (!found) return;
+      const service = pullServices[found.account.service];
+      if (!service) throw Error(services[found.account.service].name + " has no pull requests here.");
+      return pullsOf(service(await contextOf(found.account, found.repository)));
+    },
+    /** The issues of `scope`, or of the checkout's origin. Undefined when they are on GitHub. */
+    async issues(root: string, scope?: IssueScope): Promise<IssueProvider | undefined> {
+      const tracker = accounts
+        .list()
+        .find((item) => trackers.includes(item.service) && hostOf(item.site) === scope?.host);
+      const found = tracker
+        ? { account: tracker, repository: scope!.repository }
+        : await origin(root).catch((error) => {
+            if (scope?.host)
+              throw Error(`Sign in to ${scope.host} in Settings, Source control & issues.`);
+            throw error;
+          });
+      if (!found) {
+        if (scope?.host) throw Error("This issue belongs to another repository.");
+        return;
+      }
+      const service = issueServices[found.account.service];
+      if (!service) throw Error(services[found.account.service].name + " has no issues here.");
+      return issuesOf(service(await contextOf(found.account, found.repository)));
+    },
+    async sources(): Promise<IssueSource[]> {
+      const signedIn = accounts.list().filter((account) => trackers.includes(account.service));
+      const found = await Promise.allSettled(
+        signedIn.map(async (item) => sourcesOf(item.service, item.site, await accounts.open(item))),
+      );
+      const failed = found.find((result) => result.status === "rejected");
+      if (failed && !found.some((result) => result.status === "fulfilled")) throw failed.reason;
+      return found.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
+    },
+  };
 }

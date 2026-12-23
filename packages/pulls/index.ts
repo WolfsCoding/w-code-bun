@@ -1,5 +1,5 @@
 import type { GitHub } from "../github";
-import type { Workspace } from "../workspace";
+import type { Branch, PullProvider } from "./provider";
 import type {
   NewPull,
   PullDetail,
@@ -167,6 +167,7 @@ export async function pulls(
     };
   }>(listing, { q, after });
   return {
+    service: "GitHub",
     repository: client.repository,
     total: page.issueCount,
     rows: page.nodes.flatMap((item) =>
@@ -181,6 +182,7 @@ export async function pulls(
 function validate(client: GitHub, ref: PullRef) {
   if (
     typeof ref?.repository !== "string" ||
+    ref.host !== undefined ||
     ref.repository.toLowerCase() !== client.repository.toLowerCase()
   )
     throw Error("This pull request belongs to a different repository.");
@@ -224,6 +226,10 @@ export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
     .sort((a, b) => b.date.localeCompare(a.date));
   return {
     ...row(item),
+    service: "GitHub",
+    viewer: "",
+    can: [],
+    merge: { methods: [], queue: false },
     body: item.body,
     base: item.baseRefName,
     head: item.headRefName,
@@ -266,7 +272,6 @@ export async function pullFiles(client: GitHub, ref: PullRef, page: number): Pro
 }
 
 type RestPull = { number: number; title: string; draft?: boolean };
-type Branch = Pick<Workspace, "remoteBranches" | "comparison" | "push">;
 const linkTo = (client: GitHub, { number, title, draft }: RestPull, head: string): PullLink => ({
   repository: client.repository,
   number,
@@ -334,4 +339,17 @@ export async function createPull(client: GitHub, work: Branch, pull: NewPull): P
   if (!Number.isSafeInteger(created.number) || created.number < 1)
     throw Error("GitHub gave no pull request number. Check GitHub before you retry.");
   return linkTo(client, created, branch);
+}
+
+export function githubPulls(client: GitHub): PullProvider {
+  return {
+    list: (filters, after) => pulls(client, filters, after),
+    detail: (ref) => pull(client, ref),
+    files: (ref, page) => pullFiles(client, ref, page),
+    async act() {
+      throw Error("Open the pull request on GitHub to change it.");
+    },
+    draft: (work, base) => pullDraft(client, work, base),
+    create: (work, input) => createPull(client, work, input),
+  };
 }

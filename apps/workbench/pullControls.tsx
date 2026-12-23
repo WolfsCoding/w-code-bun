@@ -108,7 +108,8 @@ export function Signal({
 export function Glyph({ item }: { item: PullLink }) {
   return <Signal value={item.draft ? "DRAFT" : item.state} iconOnly />;
 }
-export function Changes({ item }: { item: Stats }) {
+export function Changes({ item }: { item: Partial<Stats> }) {
+  if (item.additions === undefined) return null;
   return (
     <code className="pr-stats">
       <span className="pr-good">+{item.additions}</span>{" "}

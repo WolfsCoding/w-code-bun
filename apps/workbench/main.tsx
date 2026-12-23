@@ -81,7 +81,7 @@ import { reconcileThread } from "./explorer/tabs";
 import { call, callIn } from "./api";
 import { Worktrees } from "./Worktrees";
 import { IssuesPage } from "./issues/IssuesPage";
-import type { IssueRef } from "../../packages/issues/types";
+import { issueName, type IssueRef } from "../../packages/issues/types";
 import { Settings as SettingsDialog } from "./settings/Settings";
 import { appearance } from "./settings/look";
 import { PreferencesContext } from "./settings/context";
@@ -1066,7 +1066,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       title: "Thread actions",
       items: [
         ...(t.issues ?? []).map((link): Action => [
-          `Issue #${link.number} · ${link.title}`,
+          `Issue ${issueName(link)} · ${link.title}`,
           () => {
             selectIssue(link);
             view("Issues");
@@ -1254,7 +1254,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     if (s) {
       items.push(
         ["New File…", s.newFile, undefined, <FilePlus2 />],
-        ["Show GitHub Pull Requests", () => showPulls(null), undefined, <GitPullRequest />],
+        ["Show Pull Requests", () => showPulls(null), undefined, <GitPullRequest />],
         ["Turn history", () => reviewTurn(""), undefined, <History />],
         [
           "Rewind, Fork or Start a Side Chat",

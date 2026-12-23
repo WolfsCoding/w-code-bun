@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { GitHub } from "../github";
+import { githubIssues } from "./github";
 import { issueMethods } from "./index";
 import { defaultFilters } from "./types";
 
@@ -29,7 +30,8 @@ function stub(data: unknown) {
       return data as T;
     },
   };
-  return { calls, methods: issueMethods("", async () => client) };
+  const trackers = { provider: async () => githubIssues(client), sources: async () => [] };
+  return { calls, methods: issueMethods(trackers) };
 }
 
 test("issue search quotes user terms, scopes results, separates pull requests and passes cursors", async () => {
