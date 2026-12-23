@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ArrowLeft, ArrowRight, ExternalLink, Globe, Plus, RefreshCw, RotateCw, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  ExternalLink,
+  Globe,
+  Plus,
+  RefreshCw,
+  RotateCw,
+  SquareMousePointer,
+  X,
+} from "lucide-react";
 import { addressOf, type BrowserTab, type LocalServer } from "../../../packages/browser/types";
 import { call } from "../api";
 import { browser, useBrowserState } from "./client";
@@ -109,6 +119,16 @@ export function BrowserPane({
           {tab?.loading ? <X /> : <RotateCw />}
         </button>
         <Address key={tab?.id} url={tab?.url ?? ""} input={address} go={go} />
+        <button
+          data-tip={tab?.picking ? "Stop picking" : "Pick an element for the agent"}
+          aria-label="Pick an element"
+          aria-pressed={!!tab?.picking}
+          className={tab?.picking ? "selected" : ""}
+          disabled={!tab?.url || !!tab.error}
+          onClick={() => browser.send({ type: "pick", tab: tab!.id, on: !tab!.picking })}
+        >
+          <SquareMousePointer />
+        </button>
         {tab?.url && (
           <button
             data-tip

@@ -28,6 +28,11 @@ const pages: Record<string, string> = {
     <select style="top:100px" onchange="document.title='Size '+value"><option>Small<option>Large</select>
     <button style="top:150px" onclick="document.title='Answer '+confirm('Really?')">Ask</button>
     <script>const name1=document.getElementById('name')</script>`,
+  "/picked": `<title>Untouched</title><style>*{margin:0}</style>
+    <form data-testid="login" onclick="document.title='Clicked'" style="position:absolute;top:50px;left:20px;width:200px;height:100px">
+      <input value="hunter2"></form>
+    <script>const App=()=>{},LoginForm=()=>{};document.forms[0]['__reactFiber$x']={type:'form',
+      return:{type:LoginForm,_debugSource:{fileName:'src/LoginForm.tsx',lineNumber:12},return:{type:App}}}</script>`,
   "/second": "<title>Second</title><h1>The second page</h1>",
   "/hang": "<title>Hang</title><button onclick='for(;;);'>Hang</button>",
 };
@@ -243,6 +248,34 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     await client.until(() => client.active("input")?.dialog?.message === "Really?");
     client.send({ type: "dialog", tab, accept: true });
     await client.until(() => client.active("input")?.title === "Answer true");
+  });
+
+  test("a picked element comes with its selector, source and picture", async () => {
+    const { id: tab } = await open("pick", "/picked");
+    client.send({ type: "pick", tab, on: true });
+    await client.until(() => client.active("pick")?.picking);
+    const at = { x: 60, y: 120, buttons: 0, modifiers: 0 };
+    for (const action of ["move", "down", "up"] as const)
+      client.send({
+        type: "input",
+        tab,
+        input: { type: "mouse", action, ...at, button: action === "move" ? "none" : "left", clicks: 1 },
+      });
+    const { pick } = (await client.until(() =>
+      client.events.find((event) => event.type === "picked" && event.thread === "pick"),
+    )) as Extract<BrowserEvent, { type: "picked" }>;
+    expect(pick).toMatchObject({
+      tag: "form",
+      selector: 'form[data-testid="login"]',
+      components: ["LoginForm", "App"],
+      source: "src/LoginForm.tsx:12",
+      size: { width: 200, height: 100 },
+    });
+    // What was typed into the page is not sent along.
+    expect(pick.html).toContain("<input");
+    expect(pick.html).not.toContain("hunter2");
+    expect(pick.image).toStartWith("data:image/png;base64,");
+    expect(client.active("pick")).toMatchObject({ picking: false, title: "Untouched" });
   });
 
   test("an agent reads, types, waits and is told what it cannot do", async () => {

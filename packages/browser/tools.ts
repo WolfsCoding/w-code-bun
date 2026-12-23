@@ -214,7 +214,7 @@ export function browserTools({ agent }: BrowserService): BrowserTool[] {
             content: [
               {
                 type: "text",
-                text: `${fromPage(status(tab))}\n${page.size.width} × ${page.size.height}`,
+                text: `${fromPage(status(tab))}\nThe page is ${page.size.width} × ${page.size.height} pixels.`,
               },
               { type: "image", data: image.slice(image.indexOf(",") + 1), mimeType: "image/jpeg" },
             ],

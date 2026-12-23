@@ -66,6 +66,8 @@ import {
 } from "./state";
 import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
+import { addAttachments } from "./chat/attachments";
+import { checkAttachments } from "./chat/composer";
 import { isPending } from "./chat/display";
 import { useChatRuns } from "./chat/useChatRuns";
 import { firstMessage } from "./chat/titles";
@@ -201,6 +203,18 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     thread: at,
     linkTarget: preferences.browserLinkTarget,
     reveal: () => page && view("Threads"),
+    picked(id, attachment) {
+      const thread = latestState.current.threads.find((x) => x.id === id);
+      if (!thread) return;
+      try {
+        patch(
+          { attachments: checkAttachments(addAttachments(thread.attachments ?? [], [attachment])) },
+          id,
+        );
+      } catch (error) {
+        report(error);
+      }
+    },
     report,
   });
   const activeThread = useRef({ id: at, preferences });

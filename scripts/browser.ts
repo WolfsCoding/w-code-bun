@@ -182,6 +182,15 @@ async function tabsCheck(page: Page) {
   await shot("dialog");
   await pane.getByRole("button", { name: "Cancel" }).click();
 
+  // An element goes to the message being written.
+  await pane.getByRole("button", { name: "Pick an element" }).click();
+  await canvas.hover({ position: { x: 90, y: 324 } });
+  await shot("picking");
+  await canvas.click({ position: { x: 90, y: 325 } });
+  await page.locator(".chat-files").getByRole("button", { name: "button · Remove Atlas" }).waitFor();
+  await shot("picked");
+  await shows(400, 20, header);
+
   // Menus and dialogs of the app lie over the page.
   await page.keyboard.press("Control+Shift+p");
   await page

@@ -306,7 +306,9 @@ export function browserService(options: {
             send(ws, { type: "console", tab: tab.state.id, entries: [entry], reset: false });
         if (entry.level === "error") update(tab, { errors: tab.state.errors + 1 });
       },
-      picked: (pick) => broadcast({ type: "picked", thread: tab.thread, pick }),
+      picked(pick) {
+        for (const ws of viewers(tab)) send(ws, { type: "picked", thread: tab.thread, pick });
+      },
       pointer: (x, y, press) => {
         for (const ws of viewers(tab)) send(ws, { type: "pointer", tab: tab.state.id, x, y, press });
       },

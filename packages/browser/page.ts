@@ -174,22 +174,25 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   }
   async function screenshot(format: "png" | "jpeg", area?: { x: number; y: number } & Size) {
     if (!casting) await within(send("Page.bringToFront"));
+    const options = { format, ...(format === "jpeg" ? { quality: 80 } : {}) };
+    // What an agent gets is at most 1280 pixels wide, however large the page is shown.
+    const shrink = Math.min(1, 1280 / (size.width * scale));
+    const picture = async (params: object) => {
+      const { data } = await within(send("Page.captureScreenshot", { ...options, ...params }), 10_000);
+      return `data:image/${format};base64,${data}`;
+    };
+    if (!area && shrink === 1) return picture({});
     const { cssVisualViewport: view } = await within(send("Page.getLayoutMetrics"));
-    const wanted = area ?? { x: 0, y: 0, width: view.clientWidth, height: view.clientHeight };
-    const { data } = await within(
-      send("Page.captureScreenshot", {
-        format,
-        ...(format === "jpeg" ? { quality: 80 } : {}),
-        clip: {
-          ...wanted,
-          x: wanted.x + view.pageX,
-          y: wanted.y + view.pageY,
-          scale: Math.min(1, 1280 / wanted.width) / (area ? 1 : scale),
-        },
-      }),
-      10_000,
-    );
-    return `data:image/${format};base64,${data}`;
+    const { x, y, ...box } = area ?? { x: 0, y: 0, width: view.clientWidth, height: view.clientHeight };
+    // A clipped picture changes what the page paints, and the stream would show that.
+    if (casting) await send("Page.stopScreencast");
+    try {
+      return await picture({
+        clip: { ...box, x: x + view.pageX, y: y + view.pageY, scale: area ? 1 : shrink },
+      });
+    } finally {
+      if (casting) startCast();
+    }
   }
   async function pickNode(backendNodeId: number) {
     const url = (await history().then(({ currentIndex, entries }) => entries[currentIndex])).url;

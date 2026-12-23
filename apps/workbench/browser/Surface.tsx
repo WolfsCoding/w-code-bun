@@ -138,6 +138,10 @@ export function Surface({ tab, focusRequest }: { tab: BrowserTab; focusRequest: 
     if (e.defaultPrevented || e.nativeEvent.isComposing) return;
     // The field below keeps dead keys, input methods and pasted text, and sends what they make.
     if (e.key === "Process" || e.key === "Dead" || e.key === "Unidentified") return;
+    if (tab.picking && e.key === "Escape") {
+      e.preventDefault();
+      return browser.send({ type: "pick", tab: id, on: false });
+    }
     const shortcut = (e.ctrlKey || e.metaKey) && !e.altKey;
     if (shortcut && e.key.toLowerCase() === "v") return;
     const altGraph = e.getModifierState("AltGraph");

@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useState } from "react";
 import { call } from "../api";
-import { webAddress } from "../../../packages/browser/types";
+import type { Attachment } from "../../../packages/protocol";
+import { pickPrompt, webAddress } from "../../../packages/browser/types";
 import { browser, useBrowserState } from "./client";
 
 /**
@@ -13,6 +14,7 @@ export function useBrowser({
   thread,
   linkTarget,
   reveal,
+  picked,
   report,
 }: {
   enabled: boolean;
@@ -22,6 +24,8 @@ export function useBrowser({
   linkTarget: "system" | "app";
   /** Uncovers the middle of the window. */
   reveal: () => void;
+  /** Adds a picked element to the message being written in a thread. */
+  picked: (thread: string, attachment: Attachment) => void;
   report: (error: unknown) => void;
 }) {
   const [shown, setShown] = useState<Record<string, boolean>>({});
@@ -63,11 +67,17 @@ export function useBrowser({
     };
   }, [desktop]);
   const shows = useEffectEvent((id: string) => show(true, id));
+  const attach = useEffectEvent(picked);
   const failed = useEffectEvent(report);
   useEffect(
     () =>
       browser.listen((event) => {
         if (event.type === "show") shows(event.thread);
+        if (event.type === "picked") {
+          const { tag, text, image } = event.pick;
+          const name = [tag, text.replace(/\s+/g, " ").slice(0, 40).trim()].filter(Boolean).join(" · ");
+          attach(event.thread, { name, text: pickPrompt(event.pick), image });
+        }
         if (event.type === "error") failed(Error(event.message));
       }),
     [],
