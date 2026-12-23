@@ -6,10 +6,14 @@ import type { AgentLink, Thread } from "../protocol";
 import { agentServer, type AgentTool, type Caller } from "./agentServer";
 import { agentThreads, type Outcome } from "./agentThreads";
 import { agentTools } from "./agentTools";
+import { requestSecret } from "./secretTool";
 
 type ToolDeps = Parameters<typeof agentTools>[0];
 type Deps = Omit<ToolDeps, "threads" | "link"> &
-  Omit<Parameters<typeof agentThreads>[1], "threads" | "running">;
+  Omit<Parameters<typeof agentThreads>[1], "threads" | "running"> & {
+    /** Values the user gave to agents, which no conversation may show. */
+    secrets: () => string[];
+  };
 
 /** What agents can do in the app: the tools a run gets, and the threads and changes they lead to. */
 export function agentApp(db: Database, deps: Deps, tools: AgentTool[] = []) {
@@ -41,6 +45,7 @@ export function agentApp(db: Database, deps: Deps, tools: AgentTool[] = []) {
         threads.changed();
       },
     }),
+    requestSecret,
     ...tools,
   );
   return {
@@ -61,6 +66,7 @@ export function agentApp(db: Database, deps: Deps, tools: AgentTool[] = []) {
         ...others,
         servers: [own.server, ...(others?.servers ?? [])],
         watch: subagents.frame,
+        secrets: deps.secrets,
       };
       const emit = (event: AgentEvent) =>
         send(event.type === "tool" ? { ...event, value: subagents.step(event.value) } : event);

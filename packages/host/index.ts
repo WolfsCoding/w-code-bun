@@ -609,6 +609,7 @@ export function startHost(options: HostOptions) {
     {
       run,
       rootOf,
+      secrets: secrets.values,
       projects: store.list,
       addProject: (path) => store.add(fullPath(path)),
       updateProject: (id, patch) => store.update(id, patch)!,
@@ -889,6 +890,9 @@ export function startHost(options: HostOptions) {
     },
     async respond(id, requestId, reply) {
       return replies.get(id)?.respond(requestId, reply) ?? false;
+    },
+    async respondSecret(id, requestId, values) {
+      return replies.get(id)?.respondSecret(requestId, values, secrets.save) ?? false;
     },
     async steer(id, message) {
       if (

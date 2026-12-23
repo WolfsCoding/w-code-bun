@@ -23,6 +23,8 @@ type Patch = (changes: Partial<Thread> | ((t: Thread) => Partial<Thread>), id?: 
  * goes into that turn.
  */
 export type SendMode = "send" | "steer";
+/** What the user answers a request with. Secrets go to the host alone, by name. */
+export type RequestAnswer = AgentReply | { secrets: Record<string, string> };
 
 /** The message as the provider reads it: the text and the attachments. */
 function draftPrompt(draft: FollowUp) {
@@ -315,10 +317,13 @@ export function useChatRuns(
     patch((prev) => removeQueued(prev, draft.id), t.id);
     void steer(t.id, draft);
   }
-  async function respond(id: string, requestId: string, answer: AgentReply) {
+  async function respond(id: string, requestId: string, answer: RequestAnswer) {
     try {
-      if (!(await call("respond", id, requestId, answer)))
-        throw Error("This request is no longer active.");
+      const taken =
+        "secrets" in answer
+          ? call("respondSecret", id, requestId, answer.secrets)
+          : call("respond", id, requestId, answer);
+      if (!(await taken)) throw Error("This request is no longer active.");
     } catch (error) {
       report(error);
     }

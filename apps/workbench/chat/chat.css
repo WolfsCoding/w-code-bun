@@ -746,9 +746,39 @@
   outline-offset: 2px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .chat-request:not(:hover) .chat-approval-actions:not(:focus-within) button:last-child {
+  .chat-request:not(:hover, .chat-secret-request)
+    .chat-approval-actions:not(:focus-within)
+    button:last-child {
     opacity: 0;
   }
+}
+.chat-secret-request > .row {
+  gap: 8px;
+}
+.workbench .chat-secret-request > .muted {
+  padding: 0;
+}
+.chat-secret-request svg.lucide {
+  width: 15px;
+  height: 15px;
+}
+.chat-secret-request > .row > svg {
+  color: var(--tb-warning, var(--muted));
+}
+.chat-request.chat-secret-request label {
+  display: grid;
+  gap: 4px;
+  margin-block: 8px;
+  cursor: default;
+}
+.chat-request.chat-secret-request input {
+  width: 100%;
+  background: var(--surface);
+  color: inherit;
+  border: 1px solid color-mix(in srgb, currentColor 13%, transparent);
+  border-radius: 6px;
+  padding: 8px;
+  line-height: 15px;
 }
 .agent-chat .chat-queue input {
   background: var(--surface);

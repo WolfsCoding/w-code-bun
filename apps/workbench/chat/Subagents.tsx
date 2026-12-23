@@ -10,13 +10,14 @@ import {
   ShieldAlert,
   Square,
 } from "lucide-react";
-import type { AgentReply, AgentRequest, ToolStep } from "../../../packages/agents";
+import type { AgentRequest, ToolStep } from "../../../packages/agents";
 import type { Subagent } from "../../../packages/agents/activity";
 import type { Thread } from "../../../packages/protocol";
 import { Request } from "./Controls";
 import { delegateState, nativeSubagents, subagentSummary } from "./delegates";
 import { modelName } from "./models";
 import { toolLabel } from "./toolGroups";
+import type { RequestAnswer } from "./useChatRuns";
 import { useLiveModels } from "./useModels";
 import { liveDuration } from "./work";
 
@@ -41,7 +42,7 @@ export type DelegateActions = {
   requests: Record<string, AgentRequest[]>;
   open: (id: string) => void;
   cancel: (id: string) => void;
-  respond: (id: string, request: string, reply: AgentReply) => Promise<void>;
+  respond: (id: string, request: string, answer: RequestAnswer) => Promise<void>;
 };
 
 function Heading({

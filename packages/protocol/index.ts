@@ -563,6 +563,8 @@ export type Methods = {
   agentEvents: (seen: number) => AgentEvents;
   windowTitle: (title: string) => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
+  /** Answers a request for secrets by name. The agent gets a private file for each. */
+  respondSecret: (id: string, requestId: string, values: Record<string, string>) => boolean;
   /**
    * Sends a message into the turn this thread is running. False when no turn runs, it has
    * ended its last reply, or its provider reads nothing mid-turn: the message was not sent.

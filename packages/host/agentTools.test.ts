@@ -198,6 +198,66 @@ test("the user is asked in the thread's own card where its mode asks", async () 
   while (!(await (await reader).read()).done);
 });
 
+test("an agent that asks for secrets gets a file for each and no value", async () => {
+  const response = post("run", {
+    ...{ workspace: root, id: "t1", provider: "claude", access: "full-access", prompt: "hi" },
+  });
+  const caller = await nextRun();
+  const reader = response.then((stream) =>
+    stream.body!.pipeThrough(new TextDecoderStream()).getReader(),
+  );
+  const secret = "correct horse battery";
+  let said = "";
+  /** The nth request for input. */
+  async function asked(count: number): Promise<AgentRequest> {
+    for (;;) {
+      const inputs = said.split("\n").filter((line) => line.startsWith('{"type":"input"'));
+      if (inputs.length >= count && said.endsWith("\n")) return JSON.parse(inputs[count - 1]).value;
+      said += (await (await reader).read()).value ?? "";
+    }
+  }
+  const names = ["NPM_TOKEN", "One-time code"];
+  const call = tool(caller, "request_secret", {
+    ...{ names, reason: "To publish", url: "https://npmjs.com/tokens" },
+  });
+  const request = await asked(1);
+  expect(request).toMatchObject({
+    detail: "To publish",
+    secret: { names, url: "https://npmjs.com/tokens" },
+  });
+  const values = { NPM_TOKEN: secret, "One-time code": "123456" };
+  expect(await api<boolean>("respondSecret", "t1", "other", values)).toBeFalse();
+  expect(await api<boolean>("respondSecret", "t1", request.id, values)).toBeTrue();
+  const { text } = await call;
+  expect(text).not.toContain(secret);
+  const { files } = JSON.parse(text);
+  expect(await Bun.file(files.NPM_TOKEN).text()).toBe(secret);
+  expect(await Bun.file(files["One-time code"]).text()).toBe("123456");
+  // The CLI's adapter keeps the value out of what the agent says from now on.
+  expect(caller.input.mcp!.secrets!()).toContain(secret);
+
+  const refused = tool(caller, "request_secret", { names: ["PIN"], reason: "x" });
+  await api("respond", "t1", (await asked(2)).id, { allow: false });
+  expect(await refused).toMatchObject({
+    isError: true,
+    text: expect.stringContaining("The user declined"),
+  });
+  for (const args of [
+    { names: [] },
+    { names: ["A", "A"] },
+    { names: ["A\nB"] },
+    { names: ["A"], url: "file:///etc/passwd" },
+  ])
+    expect((await tool(caller, "request_secret", { reason: "x", ...args })).isError).toBeTrue();
+  caller.end();
+  for (;;) {
+    const { done, value = "" } = await (await reader).read();
+    said += value;
+    if (done) break;
+  }
+  expect(said).not.toContain(secret);
+});
+
 test("a message starts a turn in an idle thread and goes into a running one", async () => {
   const { state } = await api<Info>("init");
   const target = await begin("target", "auto", { userText: "First" });

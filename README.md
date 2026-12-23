@@ -52,7 +52,8 @@ Install and sign in to the Codex or Claude Code CLI, then launch the app with th
 
 - Pick a provider, model and reasoning level in the composer. Enter sends and Shift+Enter inserts a newline. The paperclip attaches the active editor contents, including unsaved edits, as well as files, folders and secrets.
 - **Attach folder…** gives the agent the folder's path. Claude may then use the folder for the rest of the thread, with the thread's permissions. Turn history does not record changes there, so they cannot be restored.
-- **Attach secret…** saves a value to a private file under `~/.w-code-bun/secrets` for 24 hours. The message and the saved thread hold only its name and the file's path. Pasting a single known API key offers the same. The agent is told not to print the value, but its output is not checked for it.
+- **Attach secret…** saves a value to a private file under `~/.w-code-bun/secrets` for 24 hours. The message and the saved thread hold only its name and the file's path. Pasting a single known API key offers the same. The agent is told not to print the value. If it does so anyway, the conversation shows •••• in its place while the file exists. Values under 8 characters and altered copies, such as an encoded one, are not recognized.
+- An agent that needs a password, key or code asks for it in a private card with **request_secret**. **Save securely** puts each value in such a file and gives the agent only the path. **Decline** tells it to go on without.
 - **Permissions** in the composer (**Ctrl+Shift+A**) sets how much a thread may do without asking. New threads start in **Full access**. Change that under **Settings → Threads → Permissions**, per device or per project. Use trusted projects and review diffs, since provider CLIs control enforcement and the threads of a project share its working tree.
 
   | Mode | Claude | Codex |

@@ -11,6 +11,8 @@ export type ServersForTurn = {
   report: (reports: McpReport[]) => void;
   /** Sees every line of the CLI first. True for one that is not part of the conversation. */
   watch?: (frame: object, redact: (text: string) => string) => boolean;
+  /** Other values to keep out of the conversation. The user can add one while the turn runs. */
+  secrets?: () => string[];
 };
 type Ask = NonNullable<RunInput["ask"]>;
 type Env = Record<string, string | undefined>;
@@ -150,24 +152,24 @@ export function serverTool(tool: string, mcp: ServersForTurn | undefined) {
 }
 
 /** The secrets to look for. Short ones are left out, as they would match ordinary words. */
-const secretsOf = ({ servers }: ServersForTurn) =>
+const secretsOf = ({ servers, secrets }: ServersForTurn) =>
   servers
     .flatMap((server) => valuesOf(server.transport))
     .filter((value) => value.sensitive)
     // A server can repeat a token without the scheme in front of it.
     .flatMap(({ value }) => [value, value.split(" ").at(-1)!])
+    .concat(secrets?.() ?? [])
     .filter((value) => value.length >= 8)
     .flatMap((value) => [value, JSON.stringify(value).slice(1, -1)])
     .sort((a, b) => b.length - a.length);
 
 export function redactor(mcp: ServersForTurn) {
-  const secrets = secretsOf(mcp);
-  return (text: string) => secrets.reduce((clean, secret) => clean.replaceAll(secret, "••••"), text);
+  return (text: string) =>
+    secretsOf(mcp).reduce((clean, secret) => clean.replaceAll(secret, "••••"), text);
 }
 
 /** Passes events on without secrets. Call `end` after the last one. */
 export function redactEvents(mcp: ServersForTurn, emit: (event: AgentEvent) => void) {
-  const secrets = secretsOf(mcp);
   const redact = redactor(mcp);
   // Claude sends text in pieces, so what may be the start of a secret waits for the next piece.
   let held: Extract<AgentEvent, { type: "text" }> | undefined;
@@ -181,6 +183,7 @@ export function redactEvents(mcp: ServersForTurn, emit: (event: AgentEvent) => v
     const next = { ...event, ...held, value: redact((held?.value ?? "") + event.value) };
     held = undefined;
     const { value } = next;
+    const secrets = secretsOf(mcp);
     let cut = Math.max(0, value.length - (secrets[0]?.length ?? 0));
     while (cut < value.length && !secrets.some((secret) => secret.startsWith(value.slice(cut)))) cut++;
     if (cut === value.length) return emit(next);
@@ -297,9 +300,9 @@ function removeNow(dir: string) {
 export async function prepareServers(
   input: Target & Pick<RunInput, "signal">,
   args: string[],
-  { servers, report, watch }: ServersForTurn,
+  { servers, report, watch, secrets }: ServersForTurn,
 ) {
-  const redact = redactor({ servers, report });
+  const redact = redactor({ servers, report, secrets });
   const tell = (reports: McpReport[]) =>
     report(
       reports.map((item) => (item.state === "failed" ? { ...item, error: redact(item.error) } : item)),

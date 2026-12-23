@@ -28,7 +28,7 @@ import {
   X,
 } from "lucide-react";
 import type { Info, Thread, Attachment, WireEvent } from "../../../packages/protocol";
-import type { AgentRequest, AgentReply } from "../../../packages/agents";
+import type { AgentRequest } from "../../../packages/agents";
 import { call } from "../api";
 import { useWorkspace, type ProjectActions } from "../workspace";
 import { DraftHeading } from "../threadbar/ProjectMenus";
@@ -71,7 +71,7 @@ import { addAttachments, detectSecret } from "./attachments";
 import { SecretDialog, type SecretDraft } from "./SecretDialog";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import { usePreferences } from "../settings/context";
-import type { SendMode } from "./useChatRuns";
+import type { RequestAnswer, SendMode } from "./useChatRuns";
 import "./chat.css";
 
 type ChatProps = {
@@ -101,7 +101,7 @@ type ChatProps = {
   /** Moves the unsent message to another project, or to one that is added first. */
   moveTo: (project?: string) => void;
   requests: AgentRequest[];
-  respond: (id: string, answer: AgentReply) => Promise<void>;
+  respond: (id: string, answer: RequestAnswer) => Promise<void>;
   delegates: DelegateActions;
   onReviewTurn?: (turnId: string) => void;
   /** Whether a workspace file has unsaved editor changes. */

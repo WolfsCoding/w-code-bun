@@ -1,8 +1,10 @@
 import { useState, useRef, useEffect, useId } from "react";
 import { Check, X, ArrowUp, ArrowDown, Pencil, Play, SendHorizontal } from "lucide-react";
 import { editQueued, moveQueued, queueNotice, removeQueued, steerBlock } from "./queue";
-import type { AgentRequest, AgentReply } from "../../../packages/agents";
+import type { AgentRequest } from "../../../packages/agents";
 import type { Thread, Provider } from "../../../packages/protocol";
+import { SecretRequest } from "./SecretRequest";
+import type { RequestAnswer } from "./useChatRuns";
 import { names } from "./models";
 import { permissionOptions } from "./permissions";
 
@@ -106,7 +108,7 @@ export function Request({
   respond,
 }: {
   request: AgentRequest;
-  respond: (id: string, reply: AgentReply) => Promise<void>;
+  respond: (id: string, answer: RequestAnswer) => Promise<void>;
 }) {
   const [fields, setFields] = useState<Record<number, { choices: string[]; custom: string }>>({});
   const [pending, lock] = useState(false);
@@ -129,6 +131,14 @@ export function Request({
       lock(false);
     }
   }
+  if (request.secret)
+    return (
+      <SecretRequest
+        detail={request.detail}
+        secret={request.secret}
+        reply={(answer) => respond(request.id, answer)}
+      />
+    );
   if (!questions?.length) {
     return (
       <div className="chat-approval scroll" role="group" aria-label="Approval required">
