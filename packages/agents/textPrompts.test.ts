@@ -1,11 +1,13 @@
 import { expect, test } from "bun:test";
 import {
   cleanCommit,
+  cleanPull,
   cleanTitle,
   commitPrompt,
   limitMessage,
   limitSection,
   PATCH_LIMIT,
+  pullPrompt,
   titlePrompt,
 } from "./textPrompts";
 
@@ -67,6 +69,39 @@ test("a large change is trimmed before it is sent", () => {
   expect(prompt.length).toBeLessThan(PATCH_LIMIT + 8_000);
   expect(prompt).toEndWith("x\n\n[truncated]");
   expect(prompt).not.toContain("file1999.ts");
+});
+
+test("the pull request prompt follows the template of the repository, then the user", () => {
+  const input = {
+    base: "main",
+    branch: "feature",
+    commits: [
+      { subject: "Add tags", body: "They are strings." },
+      { subject: "Trim tags", body: "" },
+    ],
+    files: ["A tags.ts"],
+    patch: "+tags",
+  };
+  const plain = pullPrompt(input);
+  expect(plain).toContain("'## Summary' and '## Testing'");
+  expect(plain).toEndWith(
+    "Base branch: main\nBranch: feature\n\nCommits:\nAdd tags\nThey are strings.\n\nTrim tags\n\nChanged files:\nA tags.ts\n\nPatch:\n+tags",
+  );
+  const own = pullPrompt({ ...input, template: "## Why\n", instructions: " Rhyme. " });
+  expect(own).not.toContain("## Summary");
+  expect(own).toContain("Repository template:\n## Why\n");
+  expect(own).toContain("Additional instructions:\nRhyme.\n");
+  expect(own).toContain("they win");
+});
+
+test("a pull request needs a title and may have no description", () => {
+  expect(cleanPull({ title: '"Add tags."\n', body: "\n## Summary\n- Tags\n" })).toEqual({
+    title: "Add tags",
+    body: "## Summary\n- Tags",
+  });
+  expect(cleanPull({ title: "Add tags", body: " " })).toEqual({ title: "Add tags", body: "" });
+  expect(cleanPull({ title: " ", body: "text" })).toBeUndefined();
+  expect(cleanPull({ title: "a", body: "x".repeat(90_000) })!.body.length).toBeLessThan(65_536);
 });
 
 test("a commit message has a short subject and an optional body", () => {

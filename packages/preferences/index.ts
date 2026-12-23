@@ -85,6 +85,7 @@ export type Preferences = {
   titleInstructions: string;
   commitStyle: "repository" | "conventional" | "custom";
   commitInstructions: string;
+  pullInstructions: string;
   worktreeFolder: string;
   worktreeFromRemote: boolean;
   worktreeSubmodules: "none" | "top-level" | "recursive";
@@ -175,6 +176,7 @@ export const defaults: Preferences = {
   titleInstructions: "",
   commitStyle: "repository",
   commitInstructions: "",
+  pullInstructions: "",
   worktreeFolder: "",
   worktreeFromRemote: false,
   worktreeSubmodules: "none",
@@ -223,12 +225,13 @@ export const projectKeys = new Set<keyof Preferences>([
   "titleInstructions",
   "commitStyle",
   "commitInstructions",
+  "pullInstructions",
   "worktreeFromRemote",
   "worktreeSubmodules",
   "branchPrefix",
   "bindings",
 ]);
-/** Small, fast models for titles and commit messages, as T3 Code picks them. */
+/** Small, fast models for titles and other short texts, as T3 Code picks them. */
 export const textModels: Record<Thread["provider"], string> = {
   codex: "gpt-6-luna",
   claude: "claude-haiku-5-5",

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { fixture } from "./fixture";
 import { choose, tip } from "./ui";
 import { startHost } from "../packages/host";
+import { generateTextWith } from "../packages/agents/textGeneration";
 
 const project = await fixture();
 const { root, profile } = project;
@@ -67,7 +68,17 @@ process.env.PATH = bin + delimiter + process.env.PATH;
 const gh = Bun.which("gh", { PATH: process.env.PATH });
 assert.equal(gh && dirname(resolve(gh)), resolve(bin), "The stand-in for gh is not in use.");
 
-const host = startHost({ ...project, assets: resolve("dist") });
+const fake = resolve("packages/agents/fixtures/fake-cli.ts");
+let mode = "text";
+const prompts: string[] = [];
+const host = startHost({
+  ...project,
+  assets: resolve("dist"),
+  generate(request) {
+    prompts.push(request.prompt);
+    return generateTextWith(request, [process.execPath, fake, request.provider, mode]);
+  },
+});
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
@@ -151,6 +162,36 @@ try {
   await dialog.getByLabel("Create as draft").check();
   await dialog.getByText("1 uncommitted file will not", { exact: false }).waitFor();
   await capture("create-pull");
+
+  // Generated text fills what was not typed. Nothing is sent to GitHub.
+  const description = dialog.getByLabel("Description");
+  const writer = dialog.getByRole("button", { name: "Generate text" });
+  mode = "hang";
+  await writer.click();
+  await dialog.getByRole("button", { name: "Stop generating" }).click();
+  await writer.waitFor();
+  assert.equal(await heading.inputValue(), "Give every project tags");
+  mode = "crash";
+  await writer.click();
+  await dialog.getByRole("status").getByText("boom", { exact: false }).waitFor();
+  mode = "text";
+  await heading.fill("My own title");
+  await writer.click();
+  await page.waitForFunction(
+    (field) => (field as HTMLTextAreaElement).value === "- Trim the query first",
+    await description.elementHandle(),
+  );
+  assert.equal(await heading.inputValue(), "My own title");
+  await capture("generated-pull");
+  await heading.fill("");
+  await writer.click();
+  await page.waitForFunction(
+    (field) => (field as HTMLInputElement).value === "Case-insensitive search",
+    await heading.elementHandle(),
+  );
+  assert.match(prompts.at(-1)!, /Give every project tags[^]*\+export type Tag = string;/);
+  assert(!(await Bun.file(posted).exists()));
+  await description.fill("Tags are plain strings.");
   await heading.fill("fail once");
   await dialog.getByRole("button", { name: "Push & create" }).click();
   await dialog.getByText("GitHub rejected the request", { exact: false }).waitFor();
@@ -161,7 +202,7 @@ try {
   await capture("created");
   assert.deepEqual(await Bun.file(posted).json(), {
     title: "Give every project tags",
-    body: "Tags are plain strings.\n\nSigned-off-by: Example <example@example.invalid>",
+    body: "Tags are plain strings.",
     head: "feature/tags",
     base: "main",
     draft: true,

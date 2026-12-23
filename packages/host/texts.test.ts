@@ -118,6 +118,36 @@ test("a commit message describes the change and commits nothing", async () => {
   expect(calls.at(-1)!.signal.aborted).toBeTrue();
 });
 
+test("a pull request text describes the commits a base lacks and creates nothing", async () => {
+  const git = (...args: string[]) => {
+    const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/.test(key)));
+    const identity = ["-c", "user.name=Test", "-c", "user.email=test@example.invalid"];
+    expect(Bun.spawnSync(["git", ...identity, ...args], { cwd: root, env }).exitCode).toBe(0);
+  };
+  git("init", "-b", "main");
+  git("add", ".");
+  git("commit", "-m", "Start", "--no-gpg-sign");
+  git("update-ref", "refs/remotes/origin/main", "HEAD");
+  const write = () => api("generatePullText", root, "a", "codex", "main");
+  expect(await write()).toBe("Error: There are no commits to describe.");
+  expect(await api("generatePullText", root, "a", "codex", "gone")).toContain("Choose a branch");
+  await Bun.write(root + "/.env", "TOKEN=hunter2\n");
+  await Bun.write(root + "/tags.ts", "export type Tag = string;\n");
+  git("add", ".");
+  git("commit", "-m", "Give every project tags", "--no-gpg-sign");
+  await api("preferences", "device", { pullInstructions: "Rhyme." });
+  expect(await write()).toEqual({
+    title: "Case-insensitive search",
+    body: "- Trim the query first",
+    skipped: [".env"],
+  });
+  expect(calls).toHaveLength(1);
+  expect(calls[0].prompt).toContain("+export type Tag = string;");
+  expect(calls[0].prompt).toContain("Rhyme.");
+  expect(calls[0].prompt).not.toContain("hunter2");
+  expect(await api("usage")).toMatchObject([{ kind: "pull", thread: "a" }]);
+});
+
 test("a failing CLI, a second request, a deleted thread and a closing app all end the call", async () => {
   mode = "crash";
   expect(await title()).toBe("Error: Codex: boom");

@@ -72,8 +72,8 @@ export type UsageRecord = TokenUsage & {
   /** Empty when the thread left the model to the CLI and the CLI did not name it. */
   model: string;
   time: number;
-  /** Set for a call that wrote a title or a commit message. It is no turn, and `turn` its own ID. */
-  kind?: "title" | "commit";
+  /** Set for a call that wrote a text, such as a title. It is no turn, and `turn` its own ID. */
+  kind?: "title" | "commit" | "pull";
 };
 export type { ModelPrice, ProviderLimits, ResetOutcome, UsageWindow };
 export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
@@ -429,6 +429,13 @@ export type WorkspaceMethods = IssueMethods & {
    */
   generateCommitMessage: (thread: string, provider: Provider) => { message: string; skipped: string[] };
   cancelCommitMessage: (thread: string) => boolean;
+  /** Writes a title and description for the commits `base` lacks. It creates nothing. */
+  generatePullText: (
+    thread: string,
+    provider: Provider,
+    base: string,
+  ) => { title: string; body: string; skipped: string[] };
+  cancelPullText: (thread: string) => boolean;
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;
   pullFiles: (ref: PullRef, page: number) => PullFile[];

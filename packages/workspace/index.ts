@@ -16,7 +16,7 @@ import { searchContents } from "./search";
 import type { SearchOptions } from "../protocol/search";
 import { applyGitAction, commitChanges, gitDiff, gitStatus, indexBytes, recentSubjects } from "./git";
 import { branchAction, branches } from "./branches";
-import { comparison, pushBranch, remoteBranches } from "./publish";
+import { branchChanges, comparison, pushBranch, remoteBranches } from "./publish";
 import { detectIndentation } from "../editor/model";
 import type { BranchAction, GitAction, GitScope, TurnChange } from "../protocol";
 import { changeEntry, explorerEntries, findPaths, listFiles } from "./explorer";
@@ -297,6 +297,9 @@ export class Workspace {
   }
   comparison(base: string) {
     return comparison(this.target("", "directory"), base);
+  }
+  branchChanges(base: string, limit: number) {
+    return branchChanges(this.target("", "directory"), base, limit);
   }
 
   private changingGit = false;

@@ -21,7 +21,15 @@ import { availableProviders, runAgent } from "../agents";
 import { cachedLimits, readLimits, redeemReset } from "../agents/limits";
 import { modelPrices } from "./prices";
 import { generateText, TextError } from "../agents/textGeneration";
-import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from "../agents/textPrompts";
+import {
+  cleanCommit,
+  cleanPull,
+  cleanTitle,
+  commitPrompt,
+  PATCH_LIMIT,
+  pullPrompt,
+  titlePrompt,
+} from "../agents/textPrompts";
 import { textWriter } from "./texts";
 import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
@@ -531,6 +539,27 @@ export function startHost(options: HostOptions) {
       return { message, skipped };
     },
     cancelCommitMessage: (_, thread) => texts.cancel("commit", thread),
+    async generatePullText(at, thread, provider, base) {
+      const settings = settingsAt(at);
+      let skipped: string[] = [];
+      const answer = await texts.write({
+        kind: "pull",
+        thread,
+        provider,
+        settings,
+        async prompt() {
+          const changes = await at.workspace.branchChanges(base, PATCH_LIMIT);
+          skipped = changes.skipped;
+          if (!changes.commits.length) throw Error("There are no commits to describe.");
+          return pullPrompt({ ...changes, base, instructions: settings.pullInstructions });
+        },
+        keys: ["title", "body"],
+      });
+      const written = cleanPull(answer);
+      if (!written) throw new TextError("The model gave no usable title.");
+      return { ...written, skipped };
+    },
+    cancelPullText: (_, thread) => texts.cancel("pull", thread),
     pulls: async (at, filters, after) => (await pullProvider(at.root)).list(filters, after),
     pull: async (at, ref) => (await pullProvider(at.root)).detail(ref),
     pullFiles: async (at, ref, page) => (await pullProvider(at.root)).files(ref, page),

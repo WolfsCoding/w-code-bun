@@ -338,6 +338,7 @@ export function Changes({
           )}
           {proposing && (
             <PullDialog
+              thread={thread}
               uncommitted={repo.changes.length}
               link={linkPull}
               open={openPull}
