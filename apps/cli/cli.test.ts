@@ -1,5 +1,5 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,6 +7,8 @@ import { lockDatabase, startHost } from "../../packages/host";
 import { control } from "../../packages/remote/control";
 import { stopWaiting } from "./serve";
 
+// Every command is a process of its own.
+setDefaultTimeout(30_000);
 let folder = "";
 let profile = "";
 let assets = "";
@@ -21,9 +23,19 @@ afterEach(() => rm(folder, { recursive: true, force: true, maxRetries: 10, retry
 
 /** The command as the user runs it, on a profile of its own. */
 async function cli(...args: string[]) {
+  return typed("", ...args);
+}
+/** The same, with something typed at its prompt. */
+async function typed(input: string, ...args: string[]) {
   const child = Bun.spawn(
     [process.execPath, join(import.meta.dir, "main.ts"), ...args, "--profile", profile],
-    { stdout: "pipe", stderr: "pipe", windowsHide: true },
+    {
+      stdin: Buffer.from(input),
+      stdout: "pipe",
+      stderr: "pipe",
+      windowsHide: true,
+      env: { ...process.env, WCB_RELAY_KEY: undefined },
+    },
   );
   const [out, error] = await Promise.all([
     new Response(child.stdout).text(),
@@ -97,6 +109,44 @@ test("status, network, pair, devices, revoke and stop drive the running host", a
   expect(child.exitCode).toBe(0);
   lockDatabase(join(profile, "state.sqlite"))();
   expect((await cli("status")).code).toBe(3);
+});
+
+test("a relay makes its key once, and a host joins it with that key", async () => {
+  const child = await hosted();
+  const start = () =>
+    Bun.spawn(
+      [
+        process.execPath,
+        join(import.meta.dir, "main.ts"),
+        ...["relay", "--port", "0", "--profile", profile],
+      ],
+      { stdout: "pipe", windowsHide: true },
+    );
+  const greeting = async (relay: ReturnType<typeof start>) =>
+    new TextDecoder().decode((await relay.stdout.getReader().read()).value);
+  const relay = start();
+  const text = await greeting(relay);
+  const [url] = /http:\/\/127\.0\.0\.1:\d+/.exec(text)!;
+  const key = readFileSync(join(profile, "relay.key"), "utf8").trim();
+  expect(key).toHaveLength(43);
+  // This output is not a terminal, so it may be a log.
+  expect(text).not.toContain(key);
+  const again = start();
+  await greeting(again);
+  expect(readFileSync(join(profile, "relay.key"), "utf8").trim()).toBe(key);
+
+  const wrong = await typed("some-other-access-key\n", "network", "relay", url);
+  expect(wrong).toMatchObject({ code: 1, error: expect.stringContaining("Check the access key") });
+  const right = await typed(key + "\n", "network", "relay", url);
+  expect(right.out).toContain(`Relay     ${url} online`);
+  expect((await cli("pair")).out).toMatch(new RegExp(url + "/pair#[0-9A-Z-]{14}\\.[\\w-]{43}"));
+  expect((await cli("network", "relay", "off")).out).not.toContain("Relay");
+  await cli("stop");
+  await child.exited;
+  for (const process of [relay, again]) {
+    process.kill();
+    await process.exited;
+  }
 });
 
 test("a host waits while the app has the profile, and the command leaves the app alone", async () => {

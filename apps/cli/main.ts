@@ -9,6 +9,7 @@ import { exec } from "../../packages/remote/network";
 import { answerLine } from "../../packages/remote/reach";
 import { backgroundService } from "../../packages/remote/service";
 import type { AccessSnapshot, NetworkMode } from "../../packages/remote/types";
+import { runRelay } from "./relay";
 import { serve, stopWaiting } from "./serve";
 
 const help = `w-code: W Code without its window, and access from other devices
@@ -21,12 +22,17 @@ const help = `w-code: W Code without its window, and access from other devices
 
   w-code network off|tailscale|lan [--port <number>]
                                    Choose who may reach this computer. Off at first
-  w-code pair                      Show a code that lets one device in
+  w-code network relay <address>|off
+                                   Let paired devices come in through a relay
+  w-code pair                     Show a code that lets one device in
   w-code devices                   List paired devices
   w-code revoke <id>|--all         End a device's access
 
   w-code service install           Start W Code at sign-in and keep it running
   w-code service status|restart|uninstall
+
+  w-code relay [--host <address>] [--port <number>]
+                                   Run a relay in this terminal, on 127.0.0.1:4790 unless told
 
 Options
   --profile <folder>               Use another profile than ~/.w-code-bun
@@ -38,6 +44,7 @@ const { values, positionals } = parseArgs({
   options: {
     profile: { type: "string" },
     port: { type: "string" },
+    host: { type: "string" },
     log: { type: "string" },
     json: { type: "boolean" },
     all: { type: "boolean" },
@@ -111,6 +118,7 @@ function showAccess(state: AccessSnapshot) {
   say("Network   " + modeNames[state.network]);
   for (const { url } of state.endpoints) say("          " + url);
   if (state.problem) say("          " + state.problem);
+  if (state.relay) say(`Relay     ${state.relay.url} ${state.relay.error ?? state.relay.state}`);
 }
 function showDevices(devices: AccessSnapshot["devices"]) {
   if (!devices.length) return say("No device is paired.");
@@ -173,8 +181,15 @@ const commands: Record<string, () => Promise<unknown>> = {
     say("W Code stopped.");
   },
   async network() {
-    const [name = ""] = rest;
-    if (!Object.hasOwn(modes, name)) throw Error("Use: w-code network off|tailscale|lan");
+    const [name = "", url] = rest;
+    if (name === "relay" && url) {
+      if (url === "off") return showAccess(await control(profile, "access", { type: "relayOff" }));
+      // An argument would stay in the shell's history.
+      const key = process.env.WCB_RELAY_KEY || prompt("Access key:") || "";
+      return showAccess(await control(profile, "access", { type: "relay", url, key }));
+    }
+    if (!Object.hasOwn(modes, name))
+      throw Error("Use: w-code network off|tailscale|lan, or w-code network relay <address>|off");
     const port = values.port === undefined ? undefined : Number(values.port);
     showAccess(await control(profile, "access", { type: "network", mode: modes[name], port }));
   },
@@ -223,6 +238,12 @@ const commands: Record<string, () => Promise<unknown>> = {
     await control(profile, "access", { type: "revoke", id: found[0].id });
     say(found[0].name + " is out.");
   },
+  relay: () =>
+    runRelay({
+      profile,
+      hostname: values.host,
+      port: values.port === undefined ? undefined : Number(values.port),
+    }),
   async service() {
     const manager = service();
     const state = await running();

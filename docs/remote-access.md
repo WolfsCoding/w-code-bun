@@ -42,6 +42,18 @@ Agents are found through the `PATH` of your login shell on the other side. If `c
 
 If WSL connects but does not open, check that `localhostForwarding` is not turned off in `.wslconfig`.
 
+## Use a relay
+
+A relay connects two computers when neither can reach the other, for example at home and at work. It passes on encrypted data. It can see which addresses connect and when, and it cannot read or change what they send. W Code has no public relay, so you run your own:
+
+1. On a machine both sides can reach, run `w-code relay`. It listens on `127.0.0.1:4790` and prints its access key. Put a reverse proxy with HTTPS and WebSocket support in front of it, or use `--host` to listen on the network itself.
+2. On the computer you want to reach, open **W Connect → Sharing & access**, choose **Set up…** next to **Relay** and enter the relay's address and access key. This needs no open port and no firewall rule.
+3. Choose **Pair a device** there, copy the link with the relay's address, and paste it under **Add a machine** on the other computer.
+
+Browsers cannot use a relay, and neither can guests. **Turn off** ends every connection through it.
+
+The access key only lets computers register at the relay. Someone who has it can use your relay, and still cannot get into a computer without a pairing code. Limit connections per address in the proxy if the relay is on the internet: W Code's relay caps how many each computer gets, not who takes them.
+
 ## Move a thread to another machine
 
 Choose **Move to another machine…** from a thread's menu and pick the machine. It needs the same Git project open there, and the thread must not be running.
@@ -66,4 +78,4 @@ Choose **Share with a guest…** from a thread's menu and send the link to one p
 
 ## Verify
 
-`bun test packages/remote packages/host/sync.test.ts` covers wrong, expired and reused codes, guessing, revoked sessions, foreign origins, DNS rebinding and two pages on one host. After `bun run build:web`, `bun scripts/remote.ts` pairs a second browser and uses one thread from both, `bun scripts/machines.ts` adds and opens another machine, `bun scripts/move-thread.ts` moves a thread with changed files between two hosts, and `bun scripts/guests.ts` shares a thread with a second browser. `bun test packages/workspace/pack.test.ts` covers what a move sends and refuses. All stay on loopback and use fakes for Tailscale, SSH and WSL. The SSH and WSL tests run the real scripts in a local shell. Nobody has run them against a real SSH server or WSL yet.
+`bun test packages/remote packages/host/sync.test.ts` covers wrong, expired and reused codes, guessing, revoked sessions, foreign origins, DNS rebinding and two pages on one host. After `bun run build:web`, `bun scripts/remote.ts` pairs a second browser and uses one thread from both, `bun scripts/machines.ts` adds and opens another machine, `bun scripts/move-thread.ts` moves a thread with changed files between two hosts, and `bun scripts/guests.ts` shares a thread with a second browser. `bun scripts/relay.ts` pairs and uses a machine through a relay. `bun test packages/workspace/pack.test.ts` covers what a move sends and refuses. All stay on loopback and use fakes for Tailscale, SSH and WSL. The SSH and WSL tests run the real scripts in a local shell. Nobody has run them against a real SSH server or WSL yet, or the relay on a public server.

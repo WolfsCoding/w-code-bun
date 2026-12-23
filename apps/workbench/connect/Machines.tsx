@@ -6,7 +6,12 @@ import { call } from "../api";
 import { Row, type Context } from "./Connections";
 import "./access.css";
 
-const kinds: Record<Machine["kind"], string> = { direct: "Paired", ssh: "SSH", wsl: "WSL" };
+const kinds: Record<Machine["kind"], string> = {
+  direct: "Paired",
+  ssh: "SSH",
+  wsl: "WSL",
+  relay: "Relay",
+};
 const waits: Partial<Record<MachineAction["type"], string>> = {
   ssh: "Connecting over SSH. The first time, W Code copies itself there.",
   wsl: "Starting W Code in WSL. The first time, W Code copies itself there.",
@@ -125,11 +130,11 @@ export function Machines({ tick, add }: { tick: ConnectSnapshot; add: () => void
             <div className="wc-row" key={id}>
               <div className="wc-machine">
                 <i className={"wc-dot" + (connected ? " online" : "")} />
-                {kind === "direct" ? <Laptop /> : <Terminal />}
+                {kind === "direct" || kind === "relay" ? <Laptop /> : <Terminal />}
                 <div>
                   <strong>{label}</strong>
                   <p>
-                    {kinds[kind]} · {target.replace(/^http:\/\//, "")}
+                    {kinds[kind]} · {target.replace(/^http:\/\/|#.*/g, "")}
                     {connected && " · Connected"}
                   </p>
                 </div>

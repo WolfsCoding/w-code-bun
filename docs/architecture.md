@@ -131,13 +131,21 @@ What a guest gets is built field by field in `view`, so a new field on a thread 
 
 A relay lets two machines meet when neither can reach the other. The host keeps a connection to it, and the app asks it for one. `w-code relay` runs one. W Code does not come with a public relay, and the W Connect account is not involved.
 
-The two ends set up their own encryption through it: X25519 with a fresh key on each side plus the host's fixed key, HKDF-SHA256 and AES-256-GCM, with a counter as nonce and an authenticated end of stream. The host's key is in the pairing link, so the relay cannot pose as the host. Inside is the same gateway with the same checks.
+The two ends set up their own encryption through it: X25519 with a fresh key on each side plus the host's fixed key, HKDF-SHA256 and AES-256-GCM, with a counter as nonce and an authenticated end of stream. The host's key is in the pairing link, `<relay>/pair#<code>.<host key>`, so the relay cannot pose as the host. Inside is the same gateway with the same checks.
 
 | The relay sees | The relay does not see |
 | --- | --- |
-| The addresses of both ends, the host's id, when they connect and how much they send | Codes, sessions, threads, files, commands |
+| The addresses of both ends, the host's key, when they connect and how much they send | Codes, sessions, threads, files, commands |
 
-It can refuse, delay or cut connections. It cannot read, change or replay them. A host proves that it owns its id with its key, so nobody can take its place, and it needs the relay's access key to register. A browser cannot use a relay: the page would have to come from the relay, which could then change it.
+It can refuse, delay or cut connections. It cannot read, change or replay them, and a connection it cuts is reset, so it does not pass for a finished one. A host proves that it owns its key, so nobody can take its place, and it needs the relay's access key to register. Neither is sent: both answer a challenge. Whoever knows a host's key can open a connection to it, and then needs a code or a session like everyone else. A browser cannot use a relay: the page would have to come from the relay, which could then change it.
+
+A client opens one WebSocket to `<relay>/connect/<host key>` for each TCP connection it would make to the gateway, and waits for the text `open`. From then on every message is binary:
+
+1. The client sends `0x01` and its one-time public key (32 bytes).
+2. The host sends its own one-time public key (32 bytes) and a sealed frame of type 0.
+3. Both send sealed frames: type 1 holds up to 32 KB of the connection's bytes, type 2 a 32-bit big-endian count of bytes the sender may send again, and type 3 ends that direction.
+
+The keys are 64 bytes of HKDF-SHA256, the first half for client to host and the second for host to client. The input is X25519(client one-time, host key) followed by X25519(client one-time, host one-time). The salt is SHA-256 of `w-code relay 1` and the raw host key, client one-time key and host one-time key. The info is `frames`. A sealed frame is AES-256-GCM over the type byte and content, with the 16-byte tag at the end. Its nonce is the number of frames that direction has sent before, as 12 bytes big-endian. A side may have 512 KB on the way before it waits for a type 2 frame. Anything unexpected ends the connection.
 
 ### Limits
 

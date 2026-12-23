@@ -58,10 +58,10 @@ export type AccessReply = AccessSnapshot & { code?: PairingCode };
 export type Machine = {
   id: string;
   label: string;
-  kind: "direct" | "ssh" | "wsl";
-  /** Its address, SSH destination or WSL distribution. */
+  kind: "direct" | "ssh" | "wsl" | "relay";
+  /** Its address, SSH destination, WSL distribution, or `<relay>#<its key>`. */
   target: string;
-  /** Whether an SSH or WSL connection is open. */
+  /** Whether an SSH, WSL or relay connection is open. */
   connected: boolean;
 };
 /** Only the app on this computer sends these. */

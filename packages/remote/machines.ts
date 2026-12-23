@@ -16,6 +16,7 @@ import {
 } from "./reach";
 import { cleanName } from "./store";
 import type { HostDescriptor, Machine, MachineAction, MachineReply, PairReply } from "./types";
+import { readRelayLink, relayForward } from "./viaRelay";
 
 type Row = Omit<Machine, "connected">;
 export type MachineDeps = {
@@ -112,6 +113,28 @@ export function machineStore(db: Database, deps: MachineDeps) {
       throw Error("That machine ended this computer's access. Pair again with a new code.");
     return { id, address: target };
   }
+  /** Through a relay. With a code it pairs, and without one it uses the saved session. */
+  async function connectRelayed(target: string, id?: string, code?: string) {
+    const [relay, key] = target.split("#");
+    const held = await relayForward(relay, key);
+    const address = "http://127.0.0.1:" + held.port;
+    try {
+      const host = await describe(address).catch(() => {
+        throw Error("Could not reach that machine through the relay. Check that W Code runs there.");
+      });
+      if (id && host.id !== id) throw Error("Another W Code answers there now. Pair again.");
+      if (code) await pair(address, code, host, "relay", target);
+      else if (!(await accepted(address, host.id)))
+        throw Error("That machine ended this computer's access. Pair again with a new code.");
+      if (closed) throw Error("W Code is closing.");
+      disconnect(host.id);
+      ways.set(host.id, { address, held });
+      return { id: host.id, address };
+    } catch (error) {
+      held.stop();
+      throw error;
+    }
+  }
   /** SSH and WSL: starts the host over there and opens a way to its gateway. */
   async function connectThrough(kind: "ssh" | "wsl", target: string) {
     const shell = kind === "ssh" ? sshShell(run, target) : wslShell(run, target);
@@ -166,7 +189,9 @@ export function machineStore(db: Database, deps: MachineDeps) {
       promise = (
         row.kind === "direct"
           ? connectDirect(find(row.id!))
-          : connectThrough(row.kind as "ssh" | "wsl", row.target)
+          : row.kind === "relay"
+            ? connectRelayed(row.target, row.id)
+            : connectThrough(row.kind, row.target)
       ).finally(() => opening.delete(key));
       opening.set(key, promise);
     }
@@ -181,6 +206,11 @@ export function machineStore(db: Database, deps: MachineDeps) {
         case "list":
           break;
         case "add": {
+          const relayed = readRelayLink(action.link);
+          if (relayed) {
+            await connectRelayed(relayed.relay + "#" + relayed.host, undefined, relayed.code);
+            break;
+          }
           let link: URL;
           try {
             link = new URL(action.link.trim());
@@ -212,10 +242,18 @@ export function machineStore(db: Database, deps: MachineDeps) {
           break;
         case "forget": {
           const row = find(action.id);
-          const address = ways.get(row.id)?.address ?? (row.kind === "direct" ? row.target : undefined);
           const secret = deps.secrets(row.id);
           const token = await secret.get();
           // Best effort: a machine that is off keeps this computer in its list until it expires.
+          const address =
+            row.kind === "direct"
+              ? row.target
+              : row.kind === "relay"
+                ? await connect(row).then(
+                    (way) => way.address,
+                    () => undefined,
+                  )
+                : ways.get(row.id)?.address;
           if (address && token)
             await fetch(address + "/sign-out", {
               method: "POST",

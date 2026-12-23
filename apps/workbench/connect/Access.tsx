@@ -9,6 +9,7 @@ import type {
   Device,
   NetworkMode,
   PairingCode,
+  RelayState,
 } from "../../../packages/remote/types";
 import { call, signOut } from "../api";
 import { Row } from "./Connections";
@@ -70,7 +71,11 @@ function Code({ code, done }: { code: PairingCode; done: () => void }) {
         />
       )}
       <div>
-        <p>Scan this with the other device, or open the address there and type the code.</p>
+        <p>
+          {link?.kind === "relay"
+            ? "Scan this with the W Code app, or paste the link in W Code on another computer, under Add a machine. A browser cannot use a relay."
+            : "Scan this with the other device, or open the address there and type the code."}
+        </p>
         {code.links.length > 1 && (
           <select aria-label="Address" value={chosen} onChange={(e) => choose(Number(e.target.value))}>
             {code.links.map(({ url, kind }, i) => (
@@ -80,8 +85,12 @@ function Code({ code, done }: { code: PairingCode; done: () => void }) {
             ))}
           </select>
         )}
-        {link && <code>{link.url.split("#")[0]}</code>}
-        <output aria-label="Pairing code">{code.code}</output>
+        {link?.kind !== "relay" && (
+          <>
+            {link && <code>{link.url.split("#")[0]}</code>}
+            <output aria-label="Pairing code">{code.code}</output>
+          </>
+        )}
         <p>
           Works once, for {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")} more. Whoever uses
           it can read your files, run commands and use your agents.
@@ -98,7 +107,7 @@ function Code({ code, done }: { code: PairingCode; done: () => void }) {
               }
             >
               <Copy />
-              <span role="status">
+              <span aria-live="polite">
                 {copied ? "Copied" : copied === false ? "Could not copy" : "Copy link"}
               </span>
             </button>
@@ -133,10 +142,13 @@ function useAccess(tick: unknown) {
     setError("");
     try {
       take(await call("access", action));
+      return true;
     } catch (reason) {
       setError((reason as Error).message);
+      return false;
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   }
   // The panel asks for its own state every two seconds while it is on screen, and this follows.
   useEffect(() => {
@@ -150,6 +162,82 @@ function useAccess(tick: unknown) {
     };
   }, [tick]);
   return { data, error, busy, code, act, hide: () => setCode(undefined) };
+}
+
+function Relay({ relay, act }: { relay?: RelayState; act: (action: AccessAction) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState("");
+  const [key, setKey] = useState("");
+  if (relay)
+    return (
+      <Row
+        title="Relay"
+        detail={
+          relay.state === "online"
+            ? "Connected to " + relay.url
+            : relay.state === "failed"
+              ? relay.url + ": " + relay.error
+              : "Connecting to " + relay.url + "…"
+        }
+      >
+        <button className="wc-action" onClick={() => act({ type: "relayOff" })}>
+          Turn off
+        </button>
+      </Row>
+    );
+  if (!open)
+    return (
+      <Row
+        title="Relay"
+        detail="Reach this computer from other networks through a relay you run. It passes on encrypted data and cannot read it."
+      >
+        <button className="wc-action" onClick={() => setOpen(true)}>
+          Set up…
+        </button>
+      </Row>
+    );
+  return (
+    <div className="wc-row wc-stack">
+      <div>
+        <strong>Relay</strong>
+        <p>Run w-code relay on a machine that both sides can reach. It shows the access key.</p>
+      </div>
+      <form
+        onSubmit={async (event) => {
+          event.preventDefault();
+          if (!(await act({ type: "relay", url, key }))) return;
+          setOpen(false);
+          setKey("");
+        }}
+      >
+        <input
+          autoFocus
+          className="fill"
+          aria-label="Relay address"
+          placeholder="https://relay.example.com"
+          spellCheck={false}
+          autoComplete="off"
+          value={url}
+          onChange={(event) => setUrl(event.target.value)}
+        />
+        <input
+          className="fill"
+          type="password"
+          aria-label="Access key"
+          placeholder="Access key"
+          autoComplete="off"
+          value={key}
+          onChange={(event) => setKey(event.target.value)}
+        />
+        <button type="button" onClick={() => setOpen(false)}>
+          Cancel
+        </button>
+        <button className="wc-primary" disabled={!url.trim() || !key.trim()}>
+          Connect
+        </button>
+      </form>
+    </div>
+  );
 }
 
 /** Who else may reach this computer's W Code, and how. */
@@ -168,7 +256,7 @@ export function RemoteAccess({ tick }: { tick: ConnectSnapshot }) {
       </section>
     );
   const { devices, tailscale } = data;
-  const reachable = data.endpoints.length > 0 || !!data.relay;
+  const reachable = data.endpoints.length > 0 || data.relay?.state === "online";
   return (
     <section aria-busy={busy} inert={busy}>
       <h2>
@@ -223,6 +311,7 @@ export function RemoteAccess({ tick }: { tick: ConnectSnapshot }) {
             onClick={() => act({ type: "tailscaleServe", on: !data.tailscaleServe })}
           />
         </Row>
+        <Relay relay={data.relay} act={act} />
         {devices.map((device) => {
           const Icon = icons[device.kind];
           return (
@@ -252,7 +341,7 @@ export function RemoteAccess({ tick }: { tick: ConnectSnapshot }) {
           <p className="wc-hint">
             {reachable
               ? "No device is paired."
-              : "No device is paired. Turn on network access to pair one."}
+              : "No device is paired. Turn on network access or a relay to pair one."}
           </p>
         )}
         {devices.length > 1 &&

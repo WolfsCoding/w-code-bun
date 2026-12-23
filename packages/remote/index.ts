@@ -17,6 +17,7 @@ import type {
   PairingCode,
   TailscaleStatus,
 } from "./types";
+import { joinRelay, relayUrl } from "./viaRelay";
 
 export type RemoteOptions = {
   /** The folder that gets host.json, for the `w-code` command. */
@@ -77,10 +78,16 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
     tailscale = await tailscaleStatus(run);
     checked = Date.now();
   }
-  const needed = () => !!store.settings().tailscaleServe;
+  let relayed: ReturnType<typeof joinRelay> | undefined;
+  const join = (relay: { url: string; key: string }) =>
+    joinRelay(relay, { publicKey: store.publicKey, privateKey: store.privateKey }, () =>
+      gateway.ensure(),
+    );
+  const needed = () => !!store.settings().tailscaleServe || !!store.settings().relay;
   const started = (async () => {
-    const { network, tailscaleServe } = store.settings();
-    if (network === "off" && !tailscaleServe) return;
+    const { network, relay } = store.settings();
+    if (network === "off" && !needed()) return;
+    if (relay) relayed = join(relay);
     await checkTailscale();
     if (!closed) await gateway.set(network, needed());
   })().catch((error) => console.error("Could not start remote access.", error));
@@ -94,14 +101,19 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
       endpoints: gateway.endpoints(tailscale.name, tailscaleServe),
       tailscale,
       tailscaleServe,
+      ...(relayed && { relay: relayed.state }),
       devices: store.devices().map((device) => ({ ...device, online: gateway.online(device.id) })),
       problem: gateway.problem,
     };
   }
   function pairingCode(): PairingCode {
-    const { endpoints } = snapshot();
+    const { endpoints, relay } = snapshot();
     const { code, expires } = store.createCode();
-    const links = endpoints.map(({ url, kind }) => ({ url: url + "/pair#" + code, kind }));
+    const links: { url: string; kind: PairingCode["links"][number]["kind"] }[] = endpoints.map(
+      ({ url, kind }) => ({ url: url + "/pair#" + code, kind }),
+    );
+    if (relay?.state === "online")
+      links.push({ url: `${relay.url}/pair#${code}.${store.publicKey}`, kind: "relay" });
     return {
       code,
       expires,
@@ -131,6 +143,26 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
         await tailscaleServe(run, gateway.ensure(), action.on === true);
         store.save({ tailscaleServe: action.on === true });
         if (!action.on && store.settings().network === "off") await gateway.set("off", needed());
+        break;
+      case "relay": {
+        const relay = { url: relayUrl(action.url), key: String(action.key).trim() };
+        const next = join(relay);
+        const { state, error } = await next.settled;
+        if (closed || state !== "online") {
+          next.close();
+          throw Error(error ?? "Could not join the relay.");
+        }
+        relayed?.close();
+        relayed = next;
+        store.save({ relay });
+        gateway.ensure();
+        break;
+      }
+      case "relayOff":
+        relayed?.close();
+        relayed = undefined;
+        store.save({ relay: undefined });
+        if (store.settings().network === "off") await gateway.set("off", needed());
         break;
       case "code":
         await checkTailscale();
@@ -182,6 +214,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
     askMachine: machines.ask,
     async close() {
       closed = true;
+      relayed?.close();
       machines.close();
       await gateway.stop();
     },

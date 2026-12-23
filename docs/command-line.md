@@ -12,6 +12,8 @@ From a checkout, run `bun run build:web` once, then `bun run w-code <command>`. 
 | Open it, and add a folder to its projects | `w-code open [folder]`                                        |
 | Stop it                                   | `w-code stop`                                                 |
 | Choose who may reach this computer        | `w-code network off\|tailscale\|lan [--port <number>]`        |
+| Come in through a relay                   | `w-code network relay <address>`, `w-code network relay off`  |
+| Run a relay for others to meet at         | `w-code relay [--host <address>] [--port <number>]`           |
 | Let one device in                         | `w-code pair`                                                 |
 | List devices, and end access              | `w-code devices`, `w-code revoke <id>`, `w-code revoke --all` |
 | Start at sign-in and keep running         | `w-code service install`                                      |
@@ -23,6 +25,8 @@ One process works on a profile at a time:
 
 - When you open the desktop app while a host runs, its window shows that host. Agents keep running when you close the window. Folder pickers and other native dialogs are missing in that window, so type paths instead.
 - When the desktop app is open first, commands talk to it, and a second host waits. It takes over once the app closes.
+
+`w-code relay` makes its access key the first time and keeps it in `relay.key` in the profile. `WCB_RELAY_KEY` sets another one, of at least 16 characters. `w-code network relay` reads the same variable, or asks for the key. It is no argument because those stay in the shell's history.
 
 ## Background service
 
