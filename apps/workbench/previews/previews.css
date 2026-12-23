@@ -197,3 +197,64 @@ div.preview-code {
   white-space: pre;
   width: max-content;
 }
+
+.preview-notebook section {
+  margin-bottom: 20px;
+}
+.preview-notebook section > :first-child {
+  margin-top: 0;
+}
+.preview-notebook pre {
+  max-height: 480px;
+  margin: 8px 0 0;
+  padding: 0 14px;
+  overflow: auto;
+  font:
+    12.5px/1.55 var(--font-mono, "Cascadia Mono"),
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+}
+.preview-notebook pre[data-kind="error"] {
+  color: var(--negative);
+}
+.preview-notebook pre[data-kind="note"] {
+  color: var(--muted);
+}
+.preview-notebook section > img {
+  display: block;
+  max-height: 480px;
+  margin: 8px 14px 0;
+  background: #fff;
+}
+
+.preview-media {
+  height: 100%;
+  padding: 24px;
+  display: grid;
+  place-items: center;
+}
+.preview-media audio {
+  width: 100%;
+  max-width: 560px;
+}
+.preview-media video {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+}
+.preview-font {
+  padding: 24px 32px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.preview-font p {
+  margin: 0 0 20px;
+}
+.preview-font small {
+  display: block;
+  color: var(--muted);
+  font:
+    12px var(--font-ui, Inter),
+    sans-serif;
+}

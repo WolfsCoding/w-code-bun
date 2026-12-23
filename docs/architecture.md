@@ -78,7 +78,7 @@ The host can call `revealLine(line, column = 1, length = 0)` with one-based coor
 
 ### Previews
 
-A tab shows images and PDFs as what they are. Markdown, CSV, TSV, HTML and SVG open as source and switch to a preview, and `rendered` in the group state lists the files that show one. Markdown and tables follow the shared text buffer, unsaved edits included. The other kinds show the saved file. Files over the editor's size limit can still be previewed.
+A tab shows images, PDFs, audio, video and fonts as what they are. Markdown, CSV, TSV, HTML, SVG and Jupyter notebooks open as source and switch to a preview, and `rendered` in the group state lists the files that show one. Markdown, tables and notebooks follow the shared text buffer, unsaved edits included. The other kinds show the saved file. Files over the editor's size limit can still be previewed.
 
 Files in a workspace are untrusted, so they never share the origin that holds the session token. The host opens a second loopback port that only serves files, read-only. `previewFile(root, path)` returns an address there with a random key for the workspace, and the session token is never sent to that port. The server takes the same paths as the editor, without links that lead outside, and stops serving a workspace when it is removed. Only the workbench may frame these files or read them in a script.
 
@@ -86,6 +86,7 @@ Files in a workspace are untrusted, so they never share the origin that holds th
 - **SVG** is drawn as an image, which runs no scripts and loads nothing.
 - **PDF** uses the browser's viewer, which does not start in a sandbox. Its response is typed as a PDF and cannot be taken for a page.
 - **Markdown** leaves out raw HTML. Images from the web become links, so opening a file contacts no server.
+- **Notebooks** show the saved outputs as text or images. Code never runs, and an output that exists only as HTML is named but not shown.
 
 After `bun run build:web`, `bun scripts/previews.ts` checks this in Chromium, including a page that tries to reach the workbench and one stuck in a loop.
 

@@ -3,6 +3,7 @@ import type { PreviewFile } from "../protocol";
 
 // The types a page needs to show a file or a web page needs to load one. Any other file is bytes.
 const types: Record<string, string> = {
+  aac: "audio/aac",
   apng: "image/apng",
   avif: "image/avif",
   bmp: "image/bmp",

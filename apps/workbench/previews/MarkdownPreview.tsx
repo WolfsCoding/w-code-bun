@@ -9,13 +9,13 @@ const limit = 150_000;
 /** Keeps anchors named by a file apart from the ids of the workbench. Footnotes have it already. */
 const prefix = "user-content-";
 
-type Place = {
+export type Place = {
   path: string;
   /** The address of the file, once the host gave one. Images next to it load from there. */
   url?: string;
   open: (path: string, line?: number) => void;
 };
-const PlaceContext = createContext<Place>({ path: "", open: () => {} });
+export const PlaceContext = createContext<Place>({ path: "", open: () => {} });
 
 const aliases: Record<string, string> = {
   bash: "sh",

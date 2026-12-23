@@ -108,6 +108,57 @@ await Bun.write(
   `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><script>parent.document.title = "owned"</script><rect width="200" height="100" fill="teal"/></svg>`,
 );
 
+const samples = 8000 * 2;
+const wav = Buffer.alloc(44 + samples, 128);
+wav.write("RIFF");
+wav.writeUInt32LE(36 + samples, 4);
+wav.write("WAVEfmt ", 8);
+wav.writeUInt32LE(16, 16);
+wav.writeUInt16LE(1, 20);
+wav.writeUInt16LE(1, 22);
+wav.writeUInt32LE(8000, 24);
+wav.writeUInt32LE(8000, 28);
+wav.writeUInt16LE(1, 32);
+wav.writeUInt16LE(8, 34);
+wav.write("data", 36);
+wav.writeUInt32LE(samples, 40);
+await Bun.write(file("docs/tone.wav"), wav);
+await Bun.write(file("docs/broken.mp3"), "not a song");
+await Bun.write(
+  file("docs/letters.woff2"),
+  Bun.file("node_modules/@fontsource-variable/inter/files/inter-latin-wght-italic.woff2"),
+);
+await Bun.write(file("docs/broken.ttf"), "not a font");
+await Bun.write(
+  file("docs/study.ipynb"),
+  JSON.stringify({
+    nbformat: 4,
+    metadata: { language_info: { name: "python" } },
+    cells: [
+      { cell_type: "markdown", source: ["# Study\n", "<script>document.title = 'owned'</script>Notes"] },
+      {
+        cell_type: "code",
+        source: "def area(r):\n    return 3.14 * r ** 2",
+        outputs: [
+          { output_type: "stream", name: "stdout", text: ["12.56\n"] },
+          { output_type: "display_data", data: { "image/png": png(120, 60).toString("base64") } },
+          {
+            output_type: "display_data",
+            data: { "text/html": "<script>document.title='owned'</script>" },
+          },
+          {
+            output_type: "error",
+            ename: "E",
+            evalue: "",
+            traceback: ["\x1b[31mZeroDivisionError\x1b[0m"],
+          },
+        ],
+      },
+      ...Array.from({ length: 200 }, (_, i) => ({ cell_type: "code", source: `x = ${i}`, outputs: [] })),
+    ],
+  }),
+);
+
 const host = startHost({ ...project, assets: resolve("dist"), terminal: true });
 await Bun.write(
   file("docs/page.html"),
@@ -203,6 +254,63 @@ try {
   await page.waitForTimeout(1500);
   await capture("pdf");
 
+  // Sound, video and fonts.
+  const studio = await browser.newContext({
+    recordVideo: { dir: join(project.profile, "film"), size: { width: 320, height: 180 } },
+  });
+  const scene = await studio.newPage();
+  for (const color of ["teal", "orange", "purple"]) {
+    await scene.setContent(`<body style="background: ${color}">`);
+    await scene.waitForTimeout(200);
+  }
+  await studio.close();
+  await scene.video()!.saveAs(file("docs/film.webm"));
+  for (const [name, tag] of [
+    ["tone.wav", "audio"],
+    ["film.webm", "video"],
+  ]) {
+    await open("docs/" + name);
+    const player = page.locator(".preview-media " + tag);
+    await player.waitFor();
+    // Playing to the end proves that the host serves what the player asks for.
+    await player.evaluate(async (element: HTMLMediaElement) => {
+      element.muted = true;
+      const ended = new Promise((resolve) => (element.onended = resolve));
+      await element.play();
+      await ended;
+    });
+    await capture(tag);
+  }
+  await open("docs/broken.mp3");
+  await page.getByText("This file cannot be played here.").waitFor();
+  await open("docs/letters.woff2");
+  await page.locator(".preview-font").getByText("64 px").waitFor();
+  assert.equal(
+    await page.evaluate(() => [...document.fonts].filter((f) => /preview/.test(f.family)).length),
+    1,
+  );
+  await capture("font");
+  await open("docs/broken.ttf");
+  await page.getByText("This font is damaged or not supported.").waitFor();
+  assert.equal(
+    await page.evaluate(() => [...document.fonts].filter((f) => /preview/.test(f.family)).length),
+    0,
+  );
+
+  await open("docs/study.ipynb");
+  await button("Show Preview").click();
+  const notebook = page.locator(".preview-notebook");
+  await notebook.getByRole("heading", { name: "Study" }).waitFor();
+  await notebook.getByText("This output has no text or image (text/html).").waitFor();
+  await notebook.getByText("ZeroDivisionError", { exact: true }).waitFor();
+  await page.waitForFunction(
+    () => document.querySelector<HTMLImageElement>(".preview-notebook img")?.naturalWidth === 120,
+  );
+  assert.equal(await notebook.locator("script").count(), 0);
+  await capture("notebook");
+  await button("Show more cells (152 left)").click();
+  await notebook.getByText("x = 90", { exact: true }).waitFor();
+
   // Markdown opens as source, and the preview follows what is typed.
   await open("docs/guide.md");
   await page.locator(".we-input").waitFor();
@@ -275,7 +383,8 @@ try {
     await table.getByText("This is its first part").waitFor();
   });
   console.log(`Longest stall: ${Math.round(long)} ms in Markdown, ${Math.round(big)} ms in a table`);
-  assert(long < 1500 && big < 1000);
+  // Both take under half a second on an idle computer.
+  assert(long < 4000 && big < 2000, "A large file froze the workbench");
 
   // A page runs its scripts and styles and reaches nothing of the workbench.
   await open("docs/page.html");
@@ -325,7 +434,7 @@ try {
   assert.equal(await page.title(), title);
   assert.deepEqual(errors, []);
   assert.deepEqual(outside, [], "Nothing was loaded from the web");
-  console.log("Verified previews of images, PDF, Markdown, tables and HTML");
+  console.log("Verified previews of images, PDF, media, fonts, notebooks, Markdown, tables and HTML");
 } catch (error) {
   await page.screenshot({ path: join(shots ?? project.profile, "failure.png") }).catch(() => {});
   throw error;

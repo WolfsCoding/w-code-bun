@@ -4,6 +4,8 @@ import { callIn } from "../api";
 import { nameOf } from "../state";
 import { hasSource, previewOf } from "./kinds";
 import { MarkdownPreview } from "./MarkdownPreview";
+import { FontPreview, MediaPreview } from "./MediaPreview";
+import { NotebookPreview } from "./NotebookPreview";
 import { TablePreview } from "./TablePreview";
 import "./previews.css";
 
@@ -120,6 +122,12 @@ function TextPreview({ file, ...props }: { file: PreviewFile } & PreviewProps) {
   if (read.text === undefined) return <Message>{read.error}</Message>;
   if (previewOf(path) === "markdown")
     return <MarkdownPreview text={read.text} url={file.url} {...{ path, open }} />;
+  if (previewOf(path) === "notebook")
+    return props.text === undefined && file.size > maxText ? (
+      <Message>Notebook previews are limited to 10 MB.</Message>
+    ) : (
+      <NotebookPreview text={read.text} url={file.url} {...{ path, open }} />
+    );
   return (
     <TablePreview
       text={read.text}
@@ -151,7 +159,7 @@ export function FilePreview(props: PreviewProps) {
   if (error) return <Message>{error}</Message>;
   if (!file) return <Message>Opening preview…</Message>;
   const kind = previewOf(path);
-  const live = kind === "markdown" || kind === "table";
+  const live = kind === "markdown" || kind === "table" || kind === "notebook";
   return (
     <div className="preview">
       {dirty && !live && hasSource(path) && (
@@ -161,6 +169,10 @@ export function FilePreview(props: PreviewProps) {
         <TextPreview file={file} {...props} />
       ) : kind === "image" ? (
         <ImagePreview {...{ file, path }} />
+      ) : kind === "audio" || kind === "video" ? (
+        <MediaPreview key={file.url} {...{ file, path, kind }} />
+      ) : kind === "font" ? (
+        <FontPreview key={file.url} file={file} />
       ) : (
         <FramePreview file={file} {...props} />
       )}
