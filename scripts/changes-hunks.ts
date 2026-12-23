@@ -44,7 +44,7 @@ await Bun.write(join(root, "README.md"), "# Orbit\n");
 const host = startHost({ ...project, assets: resolve("dist") });
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
+  const page = await browser.newPage({ viewport: { width: 1550, height: 832 } });
   page.setDefaultTimeout(5000);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -178,7 +178,7 @@ try {
     if (target !== current) {
       // Separate programmatic changes from a burst of window resize events.
       await page.waitForTimeout(250);
-      await page.setViewportSize({ width: page.viewportSize()!.width + target - current, height: 824 });
+      await page.setViewportSize({ width: page.viewportSize()!.width + target - current, height: 832 });
     }
     await page.waitForFunction(
       ({ target, split }) => {
@@ -356,10 +356,10 @@ try {
   // quick changes alone don't engage smooth resizing, while a series does.
   const burst = async (start: number, widths: number[]) => {
     const base = page.viewportSize()!.width - 1200;
-    await page.setViewportSize({ width: base + start, height: 824 });
+    await page.setViewportSize({ width: base + start, height: 832 });
     await page.waitForTimeout(300);
     for (const width of widths) {
-      await page.setViewportSize({ width: base + width, height: 824 });
+      await page.setViewportSize({ width: base + width, height: 832 });
       await page.waitForTimeout(35);
     }
     await page.waitForTimeout(260);
@@ -445,7 +445,7 @@ try {
   await Bun.write(disk, original);
   git("add", file);
   await Bun.write(disk, both);
-  await page.setViewportSize({ width: 1550, height: 824 });
+  await page.setViewportSize({ width: 1550, height: 832 });
   await refresh();
   await choose("Changes");
   await stage.nth(1).waitFor();
@@ -520,10 +520,10 @@ try {
   assert.equal(await cellWidth(), beforeGutter);
   assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
   await scroller.evaluate((node) => node.style.removeProperty("padding-right"));
-  await page.setViewportSize({ width: 1850, height: 824 });
+  await page.setViewportSize({ width: 1850, height: 832 });
   await addedLines.first().locator(".patch-break").waitFor({ state: "detached" });
   assert.deepEqual((await wraps()).slice(0, 3), [[], [], []]);
-  await page.setViewportSize({ width: 1550, height: 824 });
+  await page.setViewportSize({ width: 1550, height: 832 });
   await addedLines.first().locator(".patch-break").waitFor({ state: "attached" });
   assert.deepEqual(await wraps(), [[66], [64], [64], [5, 73]]);
   await chooseMode("Split");
@@ -624,13 +624,13 @@ try {
   await preview.locator(".patch-code.split").getByText("// Match names and tags.").waitFor();
   await assertReveal(14, 50, 346);
   await capture("whole-lines-split-reopen");
-  await page.setViewportSize({ width: 1550, height: 724 });
+  await page.setViewportSize({ width: 1550, height: 732 });
   await assertReveal(14, 50, 346);
   await closeDiff();
   await choose("Changes");
   await assertReveal(14, 100, 296);
   await capture("whole-lines-short-reopen");
-  await page.setViewportSize({ width: 1550, height: 824 });
+  await page.setViewportSize({ width: 1550, height: 832 });
   await preview.getByLabel("Stacked diff view").click();
   assert.equal(await disk.text(), oneSided);
   assert.equal(index(), original);

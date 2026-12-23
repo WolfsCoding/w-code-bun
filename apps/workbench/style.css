@@ -756,6 +756,53 @@ footer {
   min-height: 19px;
   padding: 2px 4px;
 }
+.status-bar {
+  height: 36px;
+  font-size: 13px;
+  line-height: 1.3;
+  gap: 18px;
+  padding: 0 14px 0 8px;
+  white-space: nowrap;
+}
+.status-bar > :not(.fill) {
+  flex: none;
+}
+.workbench .status-bar button {
+  font-size: 13px;
+  gap: 6px;
+  min-height: 26px;
+  padding: 3px 6px;
+}
+.workbench .status-bar :is(svg, .pj-icon) {
+  width: 16px;
+  height: 16px;
+}
+.workbench .status-bar .crumbs > svg {
+  width: 14px;
+  height: 14px;
+}
+.status-bar .indentation {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.crumbs {
+  gap: 2px;
+}
+.crumbs > :is(svg, button:first-child) {
+  flex: none;
+}
+.crumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 6px;
+}
+/* The folders give way before the file name does. */
+.crumb.file {
+  flex-shrink: 0.01;
+}
 @media (max-width: 850px) {
   .sidebar-host {
     position: absolute;
@@ -767,6 +814,10 @@ footer {
     max-width: 85vw;
   }
   .sidebar-host + .divider {
+    display: none;
+  }
+  .crumb:not(.file),
+  .crumb:not(.file) + svg {
     display: none;
   }
   .right {

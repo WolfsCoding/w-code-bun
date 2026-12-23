@@ -62,28 +62,6 @@ export const nameOf = (path: string) => path.split("/").pop() || path;
 export function positionLabel(line: number, column: number, selected = 0) {
   return selected ? `Ln ${line}, Col ${column} (${selected} selected)` : `${line}:${column}`;
 }
-export function language(path: string) {
-  const key = path.split(".").pop()?.toLowerCase() || "";
-  return (
-    (
-      {
-        ts: "TypeScript",
-        tsx: "TypeScript React",
-        js: "JavaScript",
-        jsx: "JavaScript React",
-        json: "JSON",
-        md: "Markdown",
-        css: "CSS",
-        html: "HTML",
-        py: "Python",
-        rs: "Rust",
-        go: "Go",
-        sh: "Shell",
-        yaml: "YAML",
-      } as Record<string, string>
-    )[key] || "Plain text"
-  );
-}
 export type Panel =
   | "Threads"
   | "Explorer"

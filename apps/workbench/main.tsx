@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { TerminalPanel, useTerminal } from "./terminal";
 import { createRoot } from "react-dom/client";
-import { GitBranch, GitFork, X, FolderPlus, Command, FilePlus2, Files, SquarePen } from "lucide-react";
+import {
+  GitBranch,
+  GitFork,
+  X,
+  FolderPlus,
+  Command,
+  FilePlus2,
+  Files,
+  FileSearch,
+  SquarePen,
+} from "lucide-react";
 import { EditorGroups } from "./editorGroups";
 import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/groups";
 import { editDirtyBuffers, type BufferEdit } from "../../packages/editor/bufferEdits";
@@ -27,8 +37,8 @@ import type {
   Repo,
 } from "../../packages/protocol";
 import { isFixedShortcut, orderProjects } from "./projects/model";
-import { ProjectIcon } from "./projects/ProjectIcon";
-import { initial, createThread, language, nameOf, positionLabel, type Panel } from "./state";
+import { Breadcrumbs } from "./Breadcrumbs";
+import { initial, createThread, nameOf, positionLabel, type Panel } from "./state";
 import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
 import { isPending } from "./chat/display";
@@ -837,6 +847,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       checkpointChanged,
       pullDraft,
       explorer,
+      reveal,
     };
   }
   const s = workspace ? session(selected, workspace) : undefined;
@@ -1425,30 +1436,25 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             toggle={(name) => (panel === name && right ? rightPane(false) : view(name))}
           />
         </main>
-        <footer className="row">
-          {s && (
-            <button data-tip={s.ws.root} onClick={() => view("Explorer")}>
-              <ProjectIcon project={{ id: s.ws.project, name: s.ws.name, icon: s.ws.icon }} />
-              {s.ws.name}
-            </button>
+        <footer className="row status-bar">
+          {s ? (
+            <Breadcrumbs
+              ws={s.ws}
+              path={statusPath || undefined}
+              explore={() => view("Explorer")}
+              // The explorer follows the open file, which a diff need not be of.
+              reveal={
+                s.review
+                  ? undefined
+                  : () => {
+                      view("Explorer");
+                      s.reveal();
+                    }
+              }
+            />
+          ) : (
+            <span className="fill" />
           )}
-          {s?.repo.branch && (
-            <button onClick={() => view("Source Control")}>
-              <GitBranch />
-              {s.repo.branch}
-              {s.repo.changes.length ? " · " + s.repo.changes.length : ""}
-            </button>
-          )}
-          {hasWorktrees && (
-            <button
-              data-tip="Manage Worktrees"
-              aria-keyshortcuts={ariaKey("worktrees")}
-              onClick={() => showWorktrees(true)}
-            >
-              <GitFork /> Worktrees
-            </button>
-          )}
-          <span className="fill" />
           {s?.review
             ? reviewPosition && (
                 <button
@@ -1468,8 +1474,28 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               <span>UTF-8</span>
             </>
           )}
-          {metadata && <span>{metadata.indentation}</span>}
-          {statusPath && <span>{"{} " + language(statusPath)}</span>}
+          {metadata && (
+            <span className="indentation">
+              <FileSearch />
+              {metadata.indentation}
+            </span>
+          )}
+          {s?.repo.branch && (
+            <button onClick={() => view("Source Control")}>
+              <GitBranch />
+              {s.repo.branch}
+              {s.repo.changes.length ? " · " + s.repo.changes.length : ""}
+            </button>
+          )}
+          {hasWorktrees && (
+            <button
+              data-tip="Manage Worktrees"
+              aria-keyshortcuts={ariaKey("worktrees")}
+              onClick={() => showWorktrees(true)}
+            >
+              <GitFork /> Worktrees
+            </button>
+          )}
         </footer>
         {s && <Announcer key={s.thread.id} busy={activity ?? ""} messages={s.thread.messages} />}
         {s && historyId !== undefined && (
