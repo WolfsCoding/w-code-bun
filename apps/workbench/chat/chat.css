@@ -666,6 +666,11 @@ a.chat-mention:hover {
   border-radius: 4px;
   object-fit: cover;
 }
+.agent-chat .chat-file-note {
+  margin: 0 8px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .agent-chat .chat-suggestions,
 .agent-chat .chat-queue {
   background: var(--menu);

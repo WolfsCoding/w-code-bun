@@ -61,12 +61,10 @@ import { permissionModes } from "./permissions";
 import { enterIntent, followUpAction, otherShortcut, sendLabel, steerBlock } from "./queue";
 import {
   type Suggestion,
-  checkAttachments,
-  readAttachment,
-  shrinkImage,
   useSuggestions,
 } from "./composer";
 import { addAttachments, detectSecret } from "./attachments";
+import { attachFiles, checkAttachments, inlineText, pastedName, pathNote, useCopying } from "./files";
 import { PromptEditor, type PromptHandle } from "./PromptEditor";
 import { tokenBefore } from "./mentions";
 import { useMentions } from "./useMentions";
@@ -84,7 +82,7 @@ type ChatProps = {
   status: Record<string, string>;
   /** Whether a model is writing the thread's title. */
   titling?: boolean;
-  patch: (change: Partial<Thread>) => void;
+  patch: (change: Partial<Thread> | ((thread: Thread) => Partial<Thread>), id?: string) => void;
   /** Saves the models starred in the model picker. */
   setFavoriteModels: (keys: string[]) => void;
   send: (how?: SendMode) => void;
@@ -131,7 +129,11 @@ export function Chat(props: ChatProps) {
   const preferences = usePreferences();
   const [picker, pick] = useState<Picker>();
   const [secret, askSecret] = useState<SecretDraft>();
-  const [reading, load] = useState(false);
+  /** Whether the last key was Ctrl+Shift+V, which pastes a long text into the message. */
+  const asText = useRef(false);
+  const [loading, load] = useState(false);
+  const copying = useCopying(t.id);
+  const reading = loading || !!copying;
   const [error, warn] = useState("");
   const [token, suggest] = useState("");
   const [index, focus] = useState(0);
@@ -285,6 +287,7 @@ export function Chat(props: ChatProps) {
   const queued = !!busy || !!t.queue?.length;
   const valid = !!t.draft.trim() && info.providers[t.provider] && !reading;
   const attachments = t.attachments ?? [];
+  const note = pathNote(attachments, t.provider);
   const permission = permissionModes[t.access];
   const live = useLiveModels();
   const installed = info.providers[t.provider];
@@ -323,23 +326,27 @@ export function Chat(props: ChatProps) {
     warn("");
     close();
   }
+  /** Copying a large file takes a while, so the thread is named and another one may be open then. */
   async function upload(picked: File[]) {
     if (reading || !picked.length) return;
-    load(true);
     try {
-      const files =
-        preferences.resizeImages && picked.length <= 12
-          ? await Promise.all(picked.map(shrinkImage))
-          : picked;
-      if (files.length > 12 || files.reduce((sum, f) => sum + f.size, 0) > 6000000)
-        throw Error("Choose up to 12 files and 6 MB.");
-      add(await Promise.all(files.map(readAttachment)));
+      checkAttachments([...attachments, ...picked.map(({ name }) => ({ name }))]);
+      close();
+      // This puts a new thread into the list, where the files find it.
+      patch({ attachments });
+      const { added, failed } = await attachFiles(t.id, picked, attachments, preferences.resizeImages);
+      latest.current.patch(
+        (thread) => ({ attachments: addAttachments(thread.attachments ?? [], added) }),
+        t.id,
+      );
+      warn(failed.join("\n"));
     } catch (e) {
-      warn(String(e));
-    } finally {
-      load(false);
+      warn(e instanceof Error ? e.message : String(e));
     }
   }
+  /** Text of the editor or a project file. A long one is copied, like a file from elsewhere. */
+  const attachText = (name: string, text: string) =>
+    text.length > inlineText ? upload([new File([text], name)]) : add([{ name, text }]);
   async function attachFolder(path?: string) {
     close();
     try {
@@ -398,11 +405,11 @@ export function Chat(props: ChatProps) {
           item.path === t.active && editorText !== undefined
             ? editorText
             : (await ws.call("read", item.path)).text;
-        add([{ name: item.path, text }]);
-      } catch (e) {
-        warn(String(e));
-      } finally {
         load(false);
+        await attachText(item.path, text);
+      } catch (e) {
+        load(false);
+        warn(String(e));
       }
     }
   }
@@ -575,9 +582,17 @@ export function Chat(props: ChatProps) {
                     <X />
                   </button>
                 ))}
-                {reading && <small>Attaching…</small>}
+                {reading && (
+                  <small role="status">
+                    Attaching…
+                    {copying && copying.total > 32 * 1024 * 1024
+                      ? ` ${Math.floor((copying.copied / copying.total) * 100)}%`
+                      : ""}
+                  </small>
+                )}
               </div>
             )}
+            {note && <p className="chat-file-note">{note}</p>}
             <PromptEditor
               ref={input}
               placeholder="Ask anything. @ mention, # pull request, $ skill, / command"
@@ -588,10 +603,13 @@ export function Chat(props: ChatProps) {
                   void upload([...files]);
                   return true;
                 }
-                const text = e.clipboardData!.getData("text/plain");
+                const text = e.clipboardData!.getData("text/plain").replace(/\r\n?/g, "\n");
                 const key = detectSecret(text);
                 if (key) askSecret({ ...key, text });
-                return !!key;
+                if (key) return true;
+                if (asText.current || new Blob([text]).size < inlineText) return false;
+                void upload([new File([text], pastedName(attachments), { type: "text/plain" })]);
+                return true;
               }}
               onChange={(text, at) => {
                 patch({ draft: text });
@@ -605,6 +623,7 @@ export function Chat(props: ChatProps) {
                 if (at !== cursor.current) suggest("");
               }}
               onKeyDown={(e) => {
+                asText.current = (e.ctrlKey || e.metaKey) && e.shiftKey && e.code === "KeyV";
                 if (token && suggestions.length) {
                   if (e.key === "ArrowUp" || e.key === "ArrowDown") {
                     focus(
@@ -699,7 +718,8 @@ export function Chat(props: ChatProps) {
                       disabled={editorText === undefined}
                       onClick={() => {
                         try {
-                          add([{ name: t.active, text: editorText }]);
+                          void attachText(t.active, editorText!);
+                          close();
                         } catch (e) {
                           warn(String(e));
                           close();

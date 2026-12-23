@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runAgentWith, buildArgs, type RunInput, type AgentEvent } from "./index";
 import { createReplies } from "../host/agentReplies";
@@ -220,6 +222,43 @@ test("image transport uses Claude stdin and private, cleaned Codex temp files", 
     "Invalid image",
   );
   await expect(prepareInput(codex, "codex.cmd", [])).rejects.toThrow("native");
+});
+test("images on disk go to Codex by path and to Claude as far as a request takes them", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "wcb-test-"));
+  try {
+    const image = async (name: string, start: string, size: number) => {
+      const path = join(dir, name);
+      await writeFile(path, Buffer.concat([Buffer.from(start, "latin1"), Buffer.alloc(size)]));
+      return path;
+    };
+    // The name of the first one lies about its type, and only one of the large ones fits.
+    const images = [
+      await image("a.png", "\xff\xd8\xff", 100),
+      await image("large.png", "\x89PNG", 15e6),
+      await image("larger.png", "\x89PNG", 15e6),
+      await image("not-an-image.png", "hello", 10),
+      await image("c.gif", "GIF89a", 100),
+    ];
+    const claude = await prepareInput({ ...base, images }, "claude", buildArgs(base));
+    const { content } = JSON.parse(claude.prompt).message;
+    expect(content.map((part: any) => part.source?.media_type)).toEqual([
+      "image/jpeg",
+      "image/png",
+      "image/gif",
+      undefined,
+    ]);
+    const codex = { ...base, provider: "codex" as const, images };
+    const argv = buildArgs(codex);
+    expect((await prepareInput(codex, "codex", argv)).clean).toBeUndefined();
+    expect(argv.filter((_, i) => argv[i - 1] === "--image").sort()).toEqual([...images].sort());
+    const shim = buildArgs(codex);
+    await prepareInput(codex, "codex.cmd", shim);
+    expect(shim).not.toContain("--image");
+    const gone = { ...base, images: [join(dir, "gone.png")] };
+    await expect(prepareInput(gone, "claude", [])).rejects.toThrow("gone.png is gone");
+  } finally {
+    await rm(dir, { recursive: true });
+  }
 });
 test("catalog only exposes visible model labels and validated IDs", () => {
   const items = [

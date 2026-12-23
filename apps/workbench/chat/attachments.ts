@@ -1,8 +1,11 @@
 import type { Attachment, FollowUp } from "../../../packages/protocol";
 import { mentionedFolders } from "../../../packages/protocol/mentions";
 
-/** What the provider reads for an attachment. An image travels beside the prompt instead. */
-export function attachmentPrompt({ name, text, folder, secret }: Attachment) {
+/** What the provider reads for an attachment. An image travels beside the prompt as well. */
+export function attachmentPrompt({ name, text, folder, secret, file, image }: Attachment) {
+  // The wording of T3 Code's attachmentPrompt.ts.
+  if (file)
+    return `[Attached ${image ? "image" : "file"} ${JSON.stringify(name)} is saved at: ${file}]`;
   if (folder) return "Attached folder: `" + name + "`";
   // The wording of T3 Code's pastedSecretReference.
   if (secret) return `${name} (saved in \`${secret}\`; read it inside commands and never print it)`;

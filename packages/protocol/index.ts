@@ -28,13 +28,17 @@ import type {
 } from "../pulls/model";
 export type { Access, RunAccess, Provider, AgentEvent, TokenUsage };
 /**
- * A text file or an image, whose content goes along. For a folder `name` is its full path, and
- * for a secret `secret` is the host's file that holds its value.
+ * A short text file, whose `text` goes along, or a `file`: the full path of the host's copy, with
+ * its `size`. If the provider can see it, `image` is a small preview. Drafts saved by older
+ * versions hold the whole image there and no `file`. For a folder `name` is its full path, and for
+ * a secret `secret` is the host's file that holds its value.
  */
 export type Attachment = {
   name: string;
   text?: string;
   image?: string;
+  file?: string;
+  size?: number;
   folder?: true;
   secret?: string;
 };
@@ -59,6 +63,8 @@ export type Message = {
   /** Work messages preceding the answer when later commentary shares its step index. */
   answerWorkIndex?: number;
   files?: string[];
+  /** The host's copies of those files. A copy stays as long as something saved names it. */
+  copies?: string[];
   usage?: TokenUsage;
 };
 /** The tokens one turn used, as the host recorded them when the provider reported them. */
@@ -318,6 +324,7 @@ export type Job = Pick<
   userText?: string;
   prepareWorkspace?: boolean;
   turnId?: string;
+  /** Data URLs, or paths of the host's copies. */
   images?: string[];
 };
 /** What the user sends into a running turn. Only `text` is recorded in the turn's journal. */

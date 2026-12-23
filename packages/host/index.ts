@@ -39,6 +39,7 @@ import type {
   WorkspaceMethods,
 } from "../protocol";
 import { readReferences, type ReadReference } from "./references";
+import { attachmentFiles } from "./attachments";
 import { secretFiles } from "./secrets";
 import { forgetTurns, history } from "./history";
 import { changes, snapshot } from "./checkpoints";
@@ -171,6 +172,7 @@ export function startHost(options: HostOptions) {
   const preferences = preferenceStore(db, store.scope, options.frontend);
   const ledger = usageLedger(db, options.frontend);
   const secrets = secretFiles(join(dirname(options.database), "secrets"));
+  const attachments = attachmentFiles(join(dirname(options.database), "attachments"), store.texts);
   const limitsStop = new AbortController();
   // Each read starts the CLIs. A minute covers the app start, the dialog and its tabs.
   const limits = cachedLimits(
@@ -852,6 +854,7 @@ export function startHost(options: HostOptions) {
         throw Error("Invalid message");
       const job = jobs.get(id);
       if (!job?.steer) return false;
+      attachments.check(message.images);
       const { text, prompt } = message;
       const context = await readReferences(text, readerAt(job.root), job.stop.signal, () => {});
       return job.steer?.({ ...message, prompt: prompt + context }) ?? false;
@@ -894,6 +897,7 @@ export function startHost(options: HostOptions) {
       (folders && !(Array.isArray(folders) && folders.every((folder) => isAbsolute(folder))))
     )
       throw Error("Invalid job");
+    attachments.check(body.images);
     const at = await checkout(body.workspace);
     const { root, workspace } = at;
     if (jobs.has(id)) throw Error("This thread is already working");
@@ -1027,7 +1031,8 @@ export function startHost(options: HostOptions) {
                 cwd: root,
                 ask: channel.ask,
                 images: body.images,
-                folders,
+                folders:
+                  provider === "claude" ? [...(folders ?? []), ...attachments.folder()] : folders,
                 provider,
                 prompt: prompt + context,
                 access,
@@ -1154,6 +1159,11 @@ export function startHost(options: HostOptions) {
         server.timeout(req, 0);
         const method = url.pathname.slice(5);
         if (!url.pathname.startsWith("/api/")) throw Error("Unknown request");
+        if (method === "attach") {
+          const part = await req.arrayBuffer();
+          requireOpen();
+          return Response.json(await attachments.write(url.searchParams, part));
+        }
         const args = await req.json();
         requireOpen();
         if (method === "run") return await run(args);
@@ -1183,6 +1193,7 @@ export function startHost(options: HostOptions) {
       if (stopping) return stopping;
       connections?.close();
       secrets.close();
+      attachments.close();
       terminals.close();
       limitsStop.abort();
       texts.close();

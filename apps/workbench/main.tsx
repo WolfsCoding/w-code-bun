@@ -524,9 +524,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           editorGroups: undefined,
           activeGroup: undefined,
         };
-  function writeOpener(written: Partial<Thread>) {
+  function writeOpener(written: Partial<Thread> | ((thread: Thread) => Partial<Thread>)) {
     if (!opener) return;
-    start({ ...opener, ...written });
+    start({ ...opener, ...(typeof written === "function" ? written(opener) : written) });
     const { projectScope } = state;
     if (projectScope?.length && !projectScope.includes(opener.project))
       change({ projectScope: [...projectScope, opener.project] });

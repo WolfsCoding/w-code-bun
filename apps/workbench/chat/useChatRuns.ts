@@ -27,7 +27,12 @@ type Patch = (changes: Partial<Thread> | ((t: Thread) => Partial<Thread>), id?: 
  */
 export type SendMode = "send" | "steer";
 
-const images = (draft: FollowUp) => draft.attachments?.flatMap((a) => (a.image ? [a.image] : []));
+const images = (draft: FollowUp) =>
+  draft.attachments?.flatMap((a) => (a.image ? [a.file ?? a.image] : []));
+const copies = (draft: FollowUp) => {
+  const files = draft.attachments?.flatMap((a) => a.file ?? []);
+  return files?.length ? { copies: files } : {};
+};
 
 export function useChatRuns(
   state: State,
@@ -81,6 +86,7 @@ export function useChatRuns(
       role: "user",
       text: draft.text,
       files: draft.attachments?.map(attachmentLabel),
+      ...copies(draft),
       turnId,
       createdAt: now,
     };
@@ -300,7 +306,20 @@ export function useChatRuns(
     } catch (error) {
       report(error);
     }
-    if (sent) return;
+    if (sent) {
+      // The steer itself is in the journal without its files, so the turn's message names them.
+      const added = copies(draft).copies;
+      if (added)
+        patch((t) => {
+          const last = t.messages.findLastIndex((m) => m.role === "user");
+          return {
+            messages: t.messages.map((m, i) =>
+              i === last ? { ...m, copies: [...(m.copies ?? []), ...added] } : m,
+            ),
+          };
+        }, id);
+      return;
+    }
     // The turn ended first, so nothing was sent. The message is next in line instead, and
     // starts now when that turn is already over here too.
     if (!active.current.has(id)) advance.current.add(id);
