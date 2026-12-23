@@ -1,0 +1,11 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "allowImportingTsExtensions": true,
+    "lib": ["DOM", "DOM.Iterable", "DOM.AsyncIterable", "ESNext"],
+    "types": ["bun"]
+  },
+  "include": ["src", "index.ts", "app.config.ts"],
+  "exclude": ["src/**/*.test.ts"]
+}

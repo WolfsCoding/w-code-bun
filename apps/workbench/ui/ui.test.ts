@@ -261,6 +261,7 @@ test("no element in the app uses a native tooltip, select or color picker", asyn
     const root = join(import.meta.dir, "../../..", folder);
     for await (const path of new Bun.Glob("**/*.tsx").scan(root)) {
       if (path.replaceAll("\\", "/") === "workbench/test/ui.tsx") continue;
+      if (path.includes("node_modules")) continue;
       native.push(...nativeControls(path, await Bun.file(join(root, path)).text()));
     }
   }

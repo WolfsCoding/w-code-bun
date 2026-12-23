@@ -22,6 +22,8 @@ A device shows the same projects, threads and settings, and changes show up on b
 
 Folder pickers and other native dialogs only open on this computer. Type the path instead.
 
+A phone can use its browser, or the [phone app](mobile.md), which also gets alerts.
+
 ## Remove a device
 
 Choose **Revoke** next to it. Its page closes at once, terminals end, and it needs a new code to come back. On the device itself, choose **W Connect → Sign out**. A device that is not used for 30 days is removed.

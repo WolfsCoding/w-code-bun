@@ -1,2 +1,5 @@
 [serve.static]
 plugins = ["./scripts/devFont.ts"]
+[test]
+# The phone app has its own packages and lockfile. Run its tests in apps/mobile.
+pathIgnorePatterns = ["apps/mobile/**"]

@@ -103,6 +103,7 @@ async function windowDemo(name: string, via: "palette" | "menu") {
           endpoints: [],
           tailscale: { state: "missing" },
           tailscaleServe: false,
+          alerts: "off",
           devices: [],
         } satisfies AccessSnapshot,
         machines: { machines: [], distros: [] } satisfies MachineReply,

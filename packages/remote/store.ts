@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto";
 import { hostname } from "node:os";
-import type { Device, NetworkMode } from "./types";
+import type { AlertMode, Device, NetworkMode } from "./types";
 
 /** Crockford's base 32. Reading back, O counts as 0, and I and L as 1. */
 const alphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
@@ -67,6 +67,7 @@ export type Settings = {
   port: number;
   tailscaleServe?: boolean;
   relay?: { url: string; key: string };
+  alerts?: AlertMode;
   label?: string;
 };
 type DeviceRow = { id: string; name: string; kind: string; created: number; seen: number };
@@ -134,6 +135,7 @@ export function remoteStore(db: Database, now: () => number = Date.now) {
       port: row.port,
       tailscaleServe: row.tailscaleServe,
       relay: row.relay,
+      alerts: row.alerts,
       label: row.label,
     }),
     save(patch: Partial<Settings>) {

@@ -394,3 +394,12 @@ test("Tailscale Serve is only touched when it is switched, and its name is then 
   expect(calls).toContain("tailscale serve --https=443 off");
   await expect(fetch("http://127.0.0.1:" + on.port)).rejects.toThrow();
 });
+
+test("a device whose page the host forgot is told to load again", async () => {
+  const gateway = await open();
+  const { token } = await paired(gateway);
+  const page = { "x-w-code-page": "phone" };
+  expect((await remote(gateway, token, "sync", [], page)).status).toBe(409);
+  await remote(gateway, token, "init", [], page);
+  expect((await remote(gateway, token, "sync", [], page)).ok).toBeTrue();
+});
