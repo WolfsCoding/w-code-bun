@@ -16,7 +16,7 @@ const names = (token: string, atStart = true, skillsWithCommands = true) =>
   );
 
 test("the agent's commands join the composer's own at the start of a message", () => {
-  const own = ["model", "attach", "actions", "permissions", "fork"];
+  const own = ["model", "attach", "actions", "permissions", "fork", "side"];
   expect(names("/")).toEqual([...own, "clear", "agent compact", "agent tidy", "project ship"]);
   expect(names("/", false)).toEqual([...own, "project tidy", "project ship"]);
   expect(names("/", true, false)).not.toContain("agent tidy");

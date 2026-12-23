@@ -26,7 +26,7 @@ export function groupThreads({ threads, busy }: Pick<View, "threads" | "busy">, 
     Settled: [],
   };
   for (const thread of [...threads].sort((a, b) => b.updated - a.updated)) {
-    if (isBlank(thread)) continue;
+    if (isBlank(thread) || thread.side) continue;
     const doing = busy[thread.id];
     if (needsYou(doing)) groups["Needs you"].push(thread);
     else if (doing) groups.Working.push(thread);

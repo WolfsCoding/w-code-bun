@@ -12,6 +12,8 @@ type ProviderInfo = {
   homeVariable?: string;
   /** Sign-ins a CLI takes from the app's own environment. Only its first account gets them. */
   credentials?: readonly string[];
+  /** A session can be continued in a copy, which leaves the original as it is. */
+  forks?: true;
   /** Off until the user turns it on. */
   optional?: true;
   /** Has no CLI of its own. Each account is an agent the user names a program for. */
@@ -23,12 +25,14 @@ export const providerInfo: Record<Provider, ProviderInfo> = {
     name: "Codex",
     modes: everyMode,
     homeVariable: "CODEX_HOME",
+    forks: true,
     credentials: ["CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_API_KEY"],
   },
   claude: {
     name: "Claude Code",
     modes: everyMode,
     homeVariable: "CLAUDE_CONFIG_DIR",
+    forks: true,
     credentials: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"],
   },
   antigravity: {

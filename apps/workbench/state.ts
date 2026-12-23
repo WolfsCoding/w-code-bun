@@ -48,6 +48,8 @@ export function isBlank(t: Thread) {
     t.pullRequests?.length
   );
 }
+/** Whether the lists of threads show it. */
+export const isListed = (t: Thread) => !t.side && !isBlank(t);
 export function initial(info: Info): State {
   // Older builds stored "dark" even when the user had never chosen a theme.
   const { installed, theme } = info.state;

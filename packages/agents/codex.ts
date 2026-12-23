@@ -459,7 +459,11 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
       ...model,
     };
     const loaded = input.sessionId
-      ? await call("thread/resume", { threadId: input.sessionId, excludeTurns: true, ...load })
+      ? await call(input.forkSession ? "thread/fork" : "thread/resume", {
+          threadId: input.sessionId,
+          excludeTurns: true,
+          ...load,
+        })
       : await call("thread/start", load);
     thread = (loaded.thread as { id: string }).id;
     emit({ type: "session", value: thread });

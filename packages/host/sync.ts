@@ -92,12 +92,20 @@ export function stateSync(store: Store, running: () => ActiveTurn[]) {
         page.wake?.();
       }, 150);
   }
+  function saved(id: string) {
+    for (const project of store.open()) {
+      const found = threadsOf(project).find((thread) => thread.id === id);
+      if (found) return found;
+    }
+  }
   function merge(page: Page, mine: Thread[], theirs: Thread[], partial: boolean) {
     const rest = new Map(theirs.map((thread) => [thread.id, thread]));
     const merged: Thread[] = [];
     for (const thread of mine) {
       const base = page.threads.get(thread.id);
-      const other = rest.get(thread.id);
+      // This page moved the thread here. Until its old project is saved too, it is still in there.
+      const moved = base && base.project !== thread.project;
+      const other = rest.get(thread.id) ?? (moved ? saved(thread.id) : undefined);
       rest.delete(thread.id);
       if (base && other) merged.push(mergeThread(base, other, thread));
       // Known before and gone now: another page deleted it.
@@ -202,12 +210,7 @@ export function stateSync(store: Store, running: () => ActiveTurn[]) {
       return next;
     },
     /** A thread as saved. Never to be changed in place. */
-    thread(id: string) {
-      for (const project of store.open()) {
-        const found = threadsOf(project).find((thread) => thread.id === id);
-        if (found) return found;
-      }
-    },
+    thread: saved,
     /** What this page does not have yet. It counts as sent. */
     changes(id: string): SyncChanges {
       const page = find(id);

@@ -23,6 +23,9 @@ export type PromptHandle = {
 type Props = {
   ref?: Ref<PromptHandle>;
   value: string;
+  /** The name assistive technology reads. It stays as it was first given. */
+  label: string;
+  readOnly: boolean;
   placeholder: string;
   /** A whole message that Tab would put in. It stands in for the placeholder. */
   suggestion?: string;
@@ -69,7 +72,7 @@ function ghost(placeholder: string, suggestion?: string) {
  * agent gets. What it shows differently is decoration.
  */
 export function PromptEditor(props: Props) {
-  const { value, placeholder, suggestion, rich } = props;
+  const { value, placeholder, suggestion, rich, readOnly } = props;
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView>(null);
   const latest = useRef(props);
@@ -78,6 +81,7 @@ export function PromptEditor(props: Props) {
   const shown = useRef(value);
   const placeholders = useRef(new Compartment());
   const markdown = useRef(new Compartment());
+  const locked = useRef(new Compartment());
   /** Whether the last change was typed, not pasted, recalled or restored. */
   const typed = useRef(false);
 
@@ -96,8 +100,9 @@ export function PromptEditor(props: Props) {
           mentionChips,
           placeholders.current.of(ghost(placeholder, suggestion)),
           markdown.current.of(rich ? liveMarkdown : []),
+          locked.current.of(EditorState.readOnly.of(readOnly)),
           EditorView.contentAttributes.of({
-            "aria-label": "Message agent",
+            "aria-label": props.label,
             "aria-autocomplete": "list",
             spellcheck: "true",
           }),
@@ -171,38 +176,47 @@ export function PromptEditor(props: Props) {
   useLayoutEffect(() => {
     view.current!.dispatch({ effects: markdown.current.reconfigure(rich ? liveMarkdown : []) });
   }, [rich]);
+  useLayoutEffect(() => {
+    view.current!.dispatch({
+      effects: locked.current.reconfigure(EditorState.readOnly.of(readOnly)),
+    });
+  }, [readOnly]);
 
-  useImperativeHandle(props.ref, () => {
-    const replace = (from: number, to: number, text: string) =>
-      view.current!.dispatch({
-        changes: { from, to, insert: text },
-        selection: { anchor: from + text.length },
-        annotations: isolateHistory.of("full"),
-        scrollIntoView: true,
-      });
-    return {
-      focus: () => view.current!.focus(),
-      get text() {
-        return view.current!.state.doc.toString();
-      },
-      get cursor() {
-        return view.current!.state.selection.main.head;
-      },
-      atEdge(edge) {
-        const editor = view.current!;
-        const { head } = editor.state.selection.main;
-        const at = editor.coordsAtPos(head);
-        const end = editor.coordsAtPos(edge === "start" ? 0 : editor.state.doc.length);
-        // Lines wrap, so only the position on screen tells the first and the last one.
-        return !!at && !!end && Math.abs(at.top - end.top) < 4;
-      },
-      takesEnter: () => latest.current.rich && takesEnter(view.current!.state, typed.current),
-      replace,
-      insert(text) {
-        const { from, to } = view.current!.state.selection.main;
-        replace(from, to, text);
-      },
-    };
-  }, []);
+  useImperativeHandle(
+    props.ref,
+    () => {
+      const replace = (from: number, to: number, text: string) =>
+        view.current!.dispatch({
+          changes: { from, to, insert: text },
+          selection: { anchor: from + text.length },
+          annotations: isolateHistory.of("full"),
+          scrollIntoView: true,
+        });
+      return {
+        focus: () => view.current!.focus(),
+        get text() {
+          return view.current!.state.doc.toString();
+        },
+        get cursor() {
+          return view.current!.state.selection.main.head;
+        },
+        atEdge(edge) {
+          const editor = view.current!;
+          const { head } = editor.state.selection.main;
+          const at = editor.coordsAtPos(head);
+          const end = editor.coordsAtPos(edge === "start" ? 0 : editor.state.doc.length);
+          // Lines wrap, so only the position on screen tells the first and the last one.
+          return !!at && !!end && Math.abs(at.top - end.top) < 4;
+        },
+        takesEnter: () => latest.current.rich && takesEnter(view.current!.state, typed.current),
+        replace,
+        insert(text) {
+          const { from, to } = view.current!.state.selection.main;
+          replace(from, to, text);
+        },
+      };
+    },
+    [],
+  );
   return <div ref={host} className="prompt-editor" />;
 }

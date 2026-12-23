@@ -28,10 +28,11 @@ export const listAccounts = ({ providers, accounts }: Found): ShownAccount[] =>
 
 let accounts: ShownAccount[] = [];
 const listeners = new Set<() => void>();
-export function showAccounts(found: Found) {
-  accounts = listAccounts(found);
+export function setAccounts(list: ShownAccount[]) {
+  accounts = list;
   for (const notify of listeners) notify();
 }
+export const showAccounts = (found: Found) => setAccounts(listAccounts(found));
 /** Looks for the CLIs again. */
 export async function checkAccounts() {
   const [providers, accounts] = await Promise.all([call("checkProviders"), call("accounts")]);

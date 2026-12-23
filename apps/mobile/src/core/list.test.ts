@@ -24,6 +24,7 @@ test("what waits for the user is on top, and nothing that waits is hidden in ano
     thread("woke", 4, { snoozedUntil: 50 }),
     thread("settled", 4, { settled: true }),
     thread("archived", 4, { archivedAt: 1 }),
+    thread("side chat", 4, { side: true, parent: "new" }),
   ];
   const busy = { asks: "Needs approval", works: "Thinking" };
   expect(

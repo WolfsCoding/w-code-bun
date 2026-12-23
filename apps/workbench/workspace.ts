@@ -4,6 +4,7 @@ import type {
   ProjectIcon,
   ProjectPatch,
   Thread,
+  ThreadGroup,
   WorkspaceMethods,
 } from "../../packages/protocol";
 import { callIn } from "./api";
@@ -46,8 +47,8 @@ export type ProjectActions = {
   update: (id: string, patch: ProjectPatch) => void;
   /** Opens Settings at the project's panel. */
   settings: (id: string) => void;
-  /** Starts a thread in `project`, or in the selected thread's project. */
-  newThread: (project?: string) => void;
+  /** Starts a thread in `project`, or in the selected thread's project. It joins `group`. */
+  newThread: (project?: string, group?: ThreadGroup) => void;
 };
 
 // One object per root, so effects that depend on a workspace run only when the root changes.

@@ -97,7 +97,7 @@ try {
   await list.getByText("/goal", { exact: true }).waitFor();
   await list.getByText("$ship", { exact: true }).waitFor();
   assert.deepEqual(await names(), [
-    ...["/model", "/attach", "/actions", "/permissions", "/fork", "/clear"],
+    ...["/model", "/attach", "/actions", "/permissions", "/fork", "/side", "/clear"],
     ...["/compact", "/goal", "/tidy", "$ship"],
   ]);
   await shot("codex-list");
@@ -201,7 +201,7 @@ try {
   await thread("Add keyboard shortcuts");
   await input.fill("/");
   await list.getByText("/tidy", { exact: true }).waitFor();
-  assert.deepEqual((await names()).slice(6), ["/tidy", "/compact", "$ship"]);
+  assert.deepEqual((await names()).slice(7), ["/tidy", "/compact", "$ship"]);
   assert.equal(await list.getByText("[files] · Tidy the code (user)", { exact: true }).count(), 1);
   await shot("claude-list");
   await input.fill("$ti");

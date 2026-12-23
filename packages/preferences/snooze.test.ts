@@ -1,6 +1,13 @@
 import { expect, test } from "bun:test";
 import { defaults } from ".";
-import { snoozeOptions, validSnoozePresets, type SnoozePreset } from "./snooze";
+import {
+  inputDate,
+  snoozeAt,
+  snoozeFor,
+  snoozeOptions,
+  validSnoozePresets,
+  type SnoozePreset,
+} from "./snooze";
 
 const clock = (time: number) => new Date(time).getHours() + ":00";
 const labels = (now: Date, presets: SnoozePreset[] = defaults.snoozePresets) =>
@@ -50,4 +57,14 @@ test("only well-formed presets are accepted", () => {
   ])
     expect(validSnoozePresets([preset])).toBe(false);
   expect(validSnoozePresets(Array(9).fill({ kind: "after", minutes: 5 }))).toBe(false);
+});
+test("a custom snooze needs a real time in the future or a positive duration", () => {
+  const now = new Date(2026, 9, 6, 12, 30, 20);
+  expect(snoozeAt("2026-10-06", "12:31", now)).toBe(+new Date(2026, 9, 6, 12, 31));
+  expect(snoozeAt("2026-10-06", "12:30", now)).toBeUndefined();
+  expect(snoozeAt("2026-02-30", "09:00", now)).toBeUndefined();
+  expect(snoozeAt("", "09:00", now)).toBeUndefined();
+  expect(snoozeAt(inputDate(now), "23:00", now)).toBe(+new Date(2026, 9, 6, 23));
+  expect(snoozeFor(1.5, 60, now)).toBe(+now + 90 * 60000);
+  for (const amount of [0, -1, NaN, Infinity]) expect(snoozeFor(amount, 60, now)).toBeUndefined();
 });

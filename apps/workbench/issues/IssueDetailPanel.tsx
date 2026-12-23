@@ -43,7 +43,9 @@ function ThreadLinks({ state, change, select, d }: Links & { d: IssueDetail }) {
   const [q, setQ] = useState("");
   const [only, setOnly] = useState(false);
   const count = state.threads.filter((t) => linked(t, d)).length;
-  const rows = state.threads.filter((t) => (!only || linked(t, d)) && fold(t.title).includes(fold(q)));
+  const rows = state.threads.filter(
+    (t) => !t.side && (!only || linked(t, d)) && fold(t.title).includes(fold(q)),
+  );
   function show(value: boolean) {
     setQ("");
     setOnly(value);

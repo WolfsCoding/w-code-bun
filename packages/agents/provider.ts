@@ -49,6 +49,8 @@ export type RunInput = {
   model?: string;
   effort?: string;
   sessionId?: string;
+  /** Continue `sessionId` in a new session with its history. The session itself stays as it is. */
+  forkSession?: boolean;
   /** Claude only. Resume the session as it was after this assistant message. */
   resumeSessionAt?: string;
   signal: AbortSignal;

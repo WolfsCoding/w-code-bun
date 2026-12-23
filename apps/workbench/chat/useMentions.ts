@@ -107,7 +107,7 @@ export function useMentions(
   thread: Thread,
   threads: Thread[],
   projects: Project[],
-  info: Info,
+  info: Pick<Info, "providers" | "scratch">,
 ): { items: Suggestion[]; note?: string } {
   const ws = useWorkspace();
   const live = useLiveModels();

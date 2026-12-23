@@ -6,7 +6,8 @@ import { createConnect, type WindowDirectory } from "../connect";
 import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
-import { fetchRemote, resolveWorktree, worktrees } from "../workspace/worktrees";
+import { fetchRemote, resolveWorktree, worktreePaths, worktrees } from "../workspace/worktrees";
+import { locate, savedSessions, sessionHomes, type SessionHomes } from "./savedSessions";
 import { issueMethods } from "../issues";
 import { terminalServer, profiles } from "./terminal";
 import { socketRouter } from "./sockets";
@@ -22,7 +23,7 @@ import { replyImage } from "./replyImage";
 import { mcpApps } from "./apps";
 import { framePath, frameStore } from "./frames";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
-import { findRepository, github, publishRepository, sourceControl } from "../github";
+import { findRepository, github, originRepository, publishRepository, sourceControl } from "../github";
 import { createPull, pulls, pull, pullDraft, pullFiles } from "../pulls";
 import {
   agentCommands,
@@ -139,6 +140,15 @@ export type HostOptions = {
   setTitle?: (title: string) => void;
   /** Present when the shell can capture windows and the screen. */
   snapShots?: import("../snapshots").SnapShotHost;
+  /** Windows that each show one thread of the main window. `path` is the page's, on this host. */
+  popouts?: {
+    open: (thread: string, path: string) => void;
+    close: (thread: string) => void;
+    setTitle: (thread: string, title: string) => void;
+    showMain: () => void;
+  };
+  /** Hands over the prompt links that arrived since the last call. */
+  promptLinks?: () => string[];
   run?: typeof runAgent;
   /** Lists an agent's own commands. A host with its own `run` lists none unless it passes this. */
   commands?: typeof agentCommands;
@@ -160,6 +170,8 @@ export type HostOptions = {
   generate?: typeof generateText;
   /** Looks up the pull requests and issues a message mentions. GitHub unless a test passes its own. */
   references?: ReadReference;
+  /** Where Claude Code and Codex save conversations. A host with its own `run` lists none unless it passes this. */
+  sessions?: SessionHomes;
   /** The clock scheduled tasks run by. The system clock unless a test passes its own. */
   clock?: TaskClock;
   /** Further tools for the MCP server every run of the built-in workbench gets. */
@@ -296,10 +308,17 @@ export function startHost(options: HostOptions) {
     },
     options.generate || options.run ? undefined : accounts.launch,
   );
+  const homes = options.sessions ?? (options.run ? undefined : sessionHomes());
+  const sessions = homes && savedSessions(homes);
   const builtin = options.frontend === undefined;
   // A custom frontend works in the folders it was given and cannot look for others.
   function requireBuiltin() {
     if (!builtin) throw Error("This requires the built-in workbench.");
+  }
+  function windows() {
+    requireBuiltin();
+    if (!options.popouts) throw Error("This requires the desktop app.");
+    return options.popouts;
   }
   const newProjectsFolder = resolve(dirname(options.database), "projects");
   const scratch = builtin
@@ -996,9 +1015,10 @@ export function startHost(options: HostOptions) {
     openApp: apps.openApp,
     callAppTool: apps.callAppTool,
     readAppResource: apps.readAppResource,
-    async windowTitle(title) {
+    async windowTitle(title, thread) {
       if (typeof title !== "string") throw Error("Invalid title");
-      options.setTitle?.(title.slice(0, 300));
+      if (thread) windows().setTitle(thread, title.slice(0, 300));
+      else options.setTitle?.(title.slice(0, 300));
       return !!options.setTitle;
     },
     async models(provider, account) {
@@ -1022,6 +1042,42 @@ export function startHost(options: HostOptions) {
     async pauseSnapShots(on) {
       options.snapShots?.pause(on === true);
       return !!options.snapShots;
+    },
+    async popOut(thread) {
+      if (typeof thread !== "string" || !thread) throw Error("Unknown thread");
+      windows().open(thread, "/?thread=" + encodeURIComponent(thread) + "#" + token);
+      return true;
+    },
+    async popIn(thread) {
+      windows().close(thread);
+      windows().showMain();
+      return true;
+    },
+    async showMainWindow() {
+      windows().showMain();
+      return true;
+    },
+    async savedSessions() {
+      requireBuiltin();
+      if (!sessions) return [];
+      // A profile without a project has no journal yet.
+      const known = db.query("SELECT 1 FROM sqlite_master WHERE name='turns'").get()
+        ? db
+            .query<{ session: string }, []>(
+              "SELECT DISTINCT session FROM turns WHERE session IS NOT NULL",
+            )
+            .all()
+        : [];
+      const found = await sessions.list(new Set(known.map((row) => row.session)));
+      return locate(found, store.open(), worktreePaths);
+    },
+    async readSession(provider, id) {
+      requireBuiltin();
+      if (!sessions || (provider !== "codex" && provider !== "claude"))
+        throw Error("Unknown conversation");
+      const { total, ...conversation } = await sessions.read(provider, id);
+      if (total) ledger.start(id, total);
+      return conversation;
     },
     async projects() {
       return store.list();
@@ -1075,6 +1131,19 @@ export function startHost(options: HostOptions) {
     },
     async findRepository(name) {
       return findRepository(name);
+    },
+    async takePromptLinks() {
+      requireBuiltin();
+      return options.promptLinks?.() ?? [];
+    },
+    async projectRepositories() {
+      requireBuiltin();
+      const found = await Promise.all(
+        store
+          .open()
+          .map(async ({ id, root }) => [id, await originRepository(root).catch(() => null)] as const),
+      );
+      return Object.fromEntries(found.flatMap(([id, name]) => (name ? [[id, name]] : [])));
     },
     async cloneProject(url, destination) {
       requireBuiltin();
@@ -1159,6 +1228,7 @@ export function startHost(options: HostOptions) {
         accounts: shownAccounts(),
         desktop: !!options.chooseFolder && !this.device,
         ...(remote ? { remote: { host: remote.label(), device: this.device?.name } } : {}),
+        popouts: builtin && !!options.popouts && !this.device,
         newProjectsFolder,
         scratch,
         worktrees: worktreeSupport,
@@ -1329,7 +1399,7 @@ export function startHost(options: HostOptions) {
           if (event.type === "usage" && !stopping) {
             const total =
               adapters[provider].sessionUsage && session ? { session, total: event.value } : undefined;
-            if (total) event = { ...event, value: ledger.spent(total.session, total.total) };
+            if (total) event = { ...event, value: ledger.spent(total.session, total.total, sessionId) };
             try {
               ledger.record(
                 {
@@ -1470,6 +1540,7 @@ export function startHost(options: HostOptions) {
                 effort,
                 model: model || undefined,
                 sessionId,
+                forkSession: body.forkSession === true,
                 resumeSessionAt: body.resumeSessionAt,
                 signal: job.signal,
                 steering(steer) {

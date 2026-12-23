@@ -14,6 +14,8 @@ export type SnoozePreset =
   { kind: "after"; minutes: number } | { kind: "at"; day: SnoozeDay; time: string };
 export const maxSnoozePresets = 8;
 export const maxSnoozeMinutes = 43200;
+/** The wake time of a thread that sleeps until the user wakes it. */
+export const snoozeForever = Date.parse("9999-12-31T23:59:59Z");
 
 export function validSnoozePresets(value: unknown): value is SnoozePreset[] {
   return (
@@ -81,4 +83,23 @@ export function snoozeOptions(now: Date, presets: SnoozePreset[], clock: (time: 
     items.filter((other) => other.label === label).length > 1 ? label + " " + clock(time) : label,
     time,
   ]);
+}
+
+const pad = (value: number, length = 2) => String(value).padStart(length, "0");
+/** A time as the date and time inputs hold it. */
+export const inputDate = (at: Date) =>
+  `${pad(at.getFullYear(), 4)}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+export const inputTime = (at: Date) => `${pad(at.getHours())}:${pad(at.getMinutes())}`;
+
+/** When a date and time from the inputs is, or undefined when it is past or does not exist. */
+export function snoozeAt(date: string, time: string, now: Date) {
+  const until = new Date(`${date}T${time}`);
+  // Clocks that change skip an hour, and Date would move a time in it.
+  if (inputDate(until) !== date || inputTime(until) !== time) return;
+  return +until > +now ? +until : undefined;
+}
+/** When an amount of minutes, hours or days ends, or undefined when it is not a positive one. */
+export function snoozeFor(amount: number, minutes: number, now: Date) {
+  const until = +new Date(+now + amount * minutes * 60000);
+  return amount > 0 && Number.isFinite(until) ? until : undefined;
 }

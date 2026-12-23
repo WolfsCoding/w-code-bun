@@ -161,8 +161,12 @@ export async function publishRepository(root: string, name: string) {
   return repository;
 }
 
+/** `owner/name` of the checkout's origin, or null when that is not on GitHub. */
+export const originRepository = async (root: string) =>
+  githubRepository(await execute("git", ["remote", "get-url", "origin"], root));
+
 export async function github(root: string): Promise<GitHub> {
-  const repository = githubRepository(await execute("git", ["remote", "get-url", "origin"], root));
+  const repository = await originRepository(root);
   if (!repository) throw Error("Issues and pull requests require a github.com origin.");
   return {
     repository,

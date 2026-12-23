@@ -1,6 +1,6 @@
 import type { SearchOptions, SearchResults } from "./search";
 import type { SourceReply, SourceRequest } from "./sourceFiles";
-import type { Project, ProjectPatch } from "./project";
+import type { Project, ProjectIcon, ProjectPatch } from "./project";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
 import type { TaskList, TaskSettings } from "../tasks";
@@ -98,6 +98,7 @@ export type UsageRecord = TokenUsage & {
 };
 export type { ModelPrice, ProviderLimits, ResetOutcome, UsageWindow };
 export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
+export type ThreadGroup = { id: string; name: string; icon?: ProjectIcon };
 export type Thread = {
   issues?: IssueLink[];
   pullRequests?: PullLink[];
@@ -105,6 +106,8 @@ export type Thread = {
   project: string;
   /** A checkout of the project that this thread works in instead of the project folder. */
   worktree?: string;
+  /** Set when it came from another folder. The turns before `at` are recorded under the folders in `from`. */
+  moved?: { at: number; from: string[] };
   title: string;
   provider: Provider;
   /** The account of the provider, where it is not the first one. */
@@ -114,11 +117,17 @@ export type Thread = {
   effort?: string;
   access: Access;
   sessionId?: string;
+  /** The session belongs to another conversation. The next request copies it into one of its own. */
+  forkSession?: boolean;
   /** Set by a rewind. The next Claude request resumes the session after this assistant message. */
   resumeSessionAt?: string;
   /** Set by `/clear`. The next message starts a session that knows nothing of the earlier ones. */
   fresh?: true;
   parent?: string;
+  /** A side chat of its parent. It shows beside the parent and on no list of threads. */
+  side?: true;
+  /** Threads that share a goal, also from several projects. Each one holds the name and icon. */
+  group?: ThreadGroup;
   settled: boolean;
   pinned: boolean;
   createdAt?: number;
@@ -152,6 +161,26 @@ export type Thread = {
   agent?: "thread" | "delegate";
   /** Set once another machine has the thread. This one is read-only then. */
   movedTo?: import("../remote/types").MovedTo;
+  /** The saved Claude or Codex session this thread was imported from. */
+  imported?: string;
+};
+/** A conversation that Claude Code or Codex saved in its own folder. */
+export type SavedSession = {
+  provider: "codex" | "claude";
+  id: string;
+  title: string;
+  folder: string;
+  updated: number;
+  /** The folder is gone, so nothing can run there. */
+  missing?: true;
+  /** The listed project the folder belongs to. */
+  home?: Pick<Thread, "project" | "worktree">;
+};
+export type SavedConversation = {
+  model: string;
+  messages: Message[];
+  /** How many messages after the first were left out of a long conversation. */
+  omitted: number;
 };
 /** An entry of the user's own todo list for a project. */
 export type Todo = {
@@ -358,6 +387,8 @@ export type Info = {
   snapShots?: boolean;
   /** The host has native dialogs. */
   desktop: boolean;
+  /** The shell can show a thread in a window of its own. */
+  popouts?: boolean;
   /**
    * Present when this window can show a custom frontend. `saved` is its remembered address or
    * build folder, and it is not `active` when that was unavailable at the start.
@@ -379,6 +410,7 @@ export type Job = Pick<
   | "model"
   | "effort"
   | "sessionId"
+  | "forkSession"
   | "resumeSessionAt"
   | "folders"
   | "fresh"
@@ -572,6 +604,13 @@ export type Methods = {
   newProject: (name: string) => AddedProject & { commitError?: string };
   /** The project of the threads started without one. Its folder is created when it is missing. */
   openScratch: () => AddedProject;
+  /**
+   * The prompt links the desktop app received since the last call. They come from outside. The app
+   * raises a `prompt-link` event on the page when there are new ones.
+   */
+  takePromptLinks: () => string[];
+  /** The GitHub `owner/name` of each open project that has one, by project id. */
+  projectRepositories: () => Record<string, string>;
   /** Creates a private GitHub repository for a new project, pushes to it and returns its name. */
   publishProject: (id: string) => string;
   /** Looks up `owner/name` on GitHub. A name alone is one of the signed-in account's. */
@@ -631,6 +670,10 @@ export type Methods = {
    * `partial` the state holds only the threads that changed, and the rest stay as they are.
    */
   persist: (state: State, projects: string[], partial?: boolean) => boolean;
+  /** The conversations Claude Code and Codex saved, newest first, without the ones W Code started. */
+  savedSessions: () => SavedSession[];
+  /** Reads one of them for a new thread. The saved file stays as it is. */
+  readSession: (provider: SavedSession["provider"], id: string) => SavedConversation;
   /**
    * Drops the saved turns and checkpoints of a deleted thread. `workspace` is the root the
    * thread worked in. Its folder can be gone.
@@ -701,7 +744,6 @@ export type Methods = {
   taskEvents: (seen: number) => { version: number; threads: Thread[]; activeTurns: ActiveTurn[] };
   /** Answers once agents did something in the app after version `seen`. */
   agentEvents: (seen: number) => AgentEvents;
-  windowTitle: (title: string) => boolean;
   /** Answers once there is something new after version `seen`. Nothing up to it is kept. */
   snapShots: (seen: number) => import("../snapshots").SnapShotEvents;
   /** Lets go of the SnapShot shortcuts while the settings record one. */
@@ -713,6 +755,13 @@ export type Methods = {
   stopDevices: DeviceMethods["stopDevices"];
   deviceAction: DeviceMethods["deviceAction"];
   deviceDetail: DeviceMethods["deviceDetail"];
+  /** `thread` names the window of that thread. Without it the title is the main window's. */
+  windowTitle: (title: string, thread?: string) => boolean;
+  /** Shows a thread in a window of its own, or raises the one it has. */
+  popOut: (thread: string) => boolean;
+  /** Closes the window of a thread and raises the main window. */
+  popIn: (thread: string) => boolean;
+  showMainWindow: () => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
   /** Answers a request for secrets by name. The agent gets a private file for each. */
   respondSecret: (id: string, requestId: string, values: Record<string, string>) => boolean;

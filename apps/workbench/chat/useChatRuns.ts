@@ -14,6 +14,7 @@ import { appendReplyText, appendSteer, CONTINUE_PROMPT } from "../../../packages
 import { plainMentions } from "../../../packages/protocol/mentions";
 import { call, run } from "../api";
 import { isClosed, promptFor, titleSeed } from "../state";
+import { sidePrompt, sideRun } from "../threads/sideChats";
 import { attachedFolders, attachmentLabel, attachmentPrompt } from "./attachments";
 import { expandMentions } from "./mentions";
 import { completedText } from "./work";
@@ -101,7 +102,16 @@ export function useChatRuns(
     // Two pages can both send the next queued message. With its id the second joins the first.
     const turnId = resume?.id ?? (from === "queue" ? draft.id : crypto.randomUUID());
     const access = resume?.access ?? thread.access;
-    const sessionId = access === thread.access && !thread.fresh ? thread.sessionId : undefined;
+    const kept = access === thread.access && !thread.fresh;
+    const own = { ...thread, sessionId: kept ? thread.sessionId : undefined };
+    const { sessionId, forkSession, resumeSessionAt, messages } =
+      thread.side && !thread.fresh
+        ? sideRun(
+            own,
+            state.threads.find((t) => t.id === thread.parent),
+          )
+        : own;
+    const prompt = promptFor({ ...thread, sessionId, messages }, draftPrompt(draft));
     const attached = [...new Set([...(thread.folders ?? []), ...attachedFolders(draft)])];
     const folders = attached.length ? attached : undefined;
     const now = resume?.started ?? Date.now();
@@ -151,8 +161,9 @@ export function useChatRuns(
           folders,
           fresh: undefined,
           sessionId,
+          forkSession: sessionId ? forkSession : undefined,
           // A rewind point belongs to the session it was recorded in.
-          resumeSessionAt: sessionId ? t.resumeSessionAt : undefined,
+          resumeSessionAt: sessionId ? resumeSessionAt : undefined,
         }),
         id,
       );
@@ -187,8 +198,9 @@ export function useChatRuns(
           access,
           fresh: thread.fresh,
           sessionId,
-          resumeSessionAt: sessionId ? thread.resumeSessionAt : undefined,
-          prompt: promptFor({ ...thread, sessionId }, draftPrompt(draft)),
+          forkSession: sessionId ? forkSession : undefined,
+          resumeSessionAt: sessionId ? resumeSessionAt : undefined,
+          prompt: thread.side ? sidePrompt(prompt, { sessionId, forkSession }) : prompt,
           userText: draft.text,
           prepareWorkspace: !thread.messages.length && !sessionId,
           images: images(draft),
@@ -216,7 +228,13 @@ export function useChatRuns(
             access === thread.access &&
             (!resume || accountId(resume) === accountId(thread))
           )
-            patch({ sessionId: event.value }, id);
+            patch(
+              (t) => ({
+                sessionId: event.value,
+                forkSession: t.sessionId === event.value ? t.forkSession : undefined,
+              }),
+              id,
+            );
           if (event.type === "text" && event.value) {
             working("Streaming…");
             reply((m) => ({ ...m, ...appendReplyText(m, event) }));

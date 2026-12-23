@@ -82,8 +82,10 @@ export function Permissions({ t, patch, close }: Control) {
             onFocus={() => setPreview(mode)}
             onBlur={() => setPreview(undefined)}
             onClick={() => {
-              // A provider session keeps the permissions it started with.
-              if (mode !== t.access) patch({ access: mode, sessionId: undefined });
+              // A provider session keeps the permissions it started with. One that is still to be
+              // copied gets the thread's.
+              if (mode !== t.access)
+                patch({ access: mode, sessionId: t.forkSession ? t.sessionId : undefined });
               close();
             }}
           >

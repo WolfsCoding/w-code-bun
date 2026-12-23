@@ -87,6 +87,10 @@ async function checkouts(root: string) {
     });
 }
 
+/** Every folder this repository is checked out in. */
+export const worktreePaths = async (root: string) =>
+  (await checkouts(root)).filter((tree) => !tree.unavailable).map((tree) => tree.path);
+
 export async function worktrees(root: string): Promise<WorktreeCatalog> {
   const common = await repository(root);
   const result = await catalog(root);

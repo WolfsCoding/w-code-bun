@@ -94,6 +94,7 @@ export function buildArgs(input: RunInput, project?: ProjectSetup): string[] {
     ...(input.effort ? ["--effort", input.effort] : []),
     ...(input.model ? ["--model", input.model] : []),
     ...(input.sessionId ? ["--resume", input.sessionId] : []),
+    ...(input.sessionId && input.forkSession ? ["--fork-session"] : []),
     // The CLI rejects this option without --resume.
     ...(input.sessionId && input.resumeSessionAt ? ["--resume-session-at", input.resumeSessionAt] : []),
   ];

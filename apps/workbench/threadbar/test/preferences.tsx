@@ -85,6 +85,11 @@ function Harness() {
           },
         }}
         fork={() => {}}
+        canMove={() => true}
+        askMove={() => {}}
+        canPopOut={() => false}
+        popOut={() => {}}
+        editSnoozes={() => {}}
         titles={{ writing: {}, name: () => {}, regenerate: () => {} }}
         openPullRequest={() => {}}
         remove={async (id) =>

@@ -8,6 +8,7 @@ import {
   useCallback,
   type ComponentProps,
   type CSSProperties,
+  type ReactNode,
   type Ref,
 } from "react";
 import { flushSync } from "react-dom";
@@ -74,10 +75,12 @@ import { SecretDialog, type SecretDraft } from "./SecretDialog";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import { usePreferences } from "../settings/context";
 import type { RequestAnswer, SendMode } from "./useChatRuns";
+import type { ModelPick } from "../threads/severalModels";
+import { sideQuestion } from "../threads/sideChats";
 import "./chat.css";
 
 type ChatProps = {
-  info: Info;
+  info: Pick<Info, "providers" | "desktop" | "scratch" | "remote">;
   thread: Thread;
   /** Every thread a message can mention. */
   threads: Thread[];
@@ -93,6 +96,8 @@ type ChatProps = {
   /** Saves the models starred in the model picker. */
   setFavoriteModels: (keys: string[]) => void;
   send: (how?: SendMode) => void;
+  /** Sends the message to each model in a thread of its own. Returns those that could not start. */
+  sendToModels?: (picks: ModelPick[]) => Promise<ModelPick[]>;
   /** Starts a queued follow-up now: the first one, or the one with this id. */
   sendQueued: (item?: string) => void;
   /** Goes on with a turn that a usage limit cut short. */
@@ -102,6 +107,12 @@ type ChatProps = {
   /** Absent while the thread is not on the list. It joins the list with its first change. */
   menu?: (event?: React.MouseEvent<HTMLButtonElement>) => void;
   menuOpen?: boolean;
+  /** More buttons for the header. */
+  tools?: ReactNode;
+  /** Replaces the header. A side chat has its own. */
+  head?: ReactNode;
+  /** Opens a side chat, and asks the question there if there is one. */
+  askAside?: (question?: string) => void;
   /** Absent where there is no terminal to run them in. */
   projectActions?: ComponentProps<typeof ActionButtons>;
   openParent: () => void;
@@ -138,6 +149,8 @@ export function Chat(props: ChatProps) {
   const { thread: t, info, patch, send, status, menu, cancel, requests, respond, editorText } = props;
   const preferences = usePreferences();
   const [picker, pick] = useState<Picker>();
+  const [several, setSeveral] = useState<ModelPick[]>([]);
+  const [starting, setStarting] = useState(false);
   const [secret, askSecret] = useState<SecretDraft>();
   /** Whether the last key was Ctrl+Shift+V, which pastes a long text into the message. */
   const asText = useRef(false);
@@ -190,7 +203,7 @@ export function Chat(props: ChatProps) {
   }
   useImperativeHandle(props.ref, () => ({
     forks() {
-      const { thread, openParent } = latest.current;
+      const { thread, openParent, askAside } = latest.current;
       const actions = (["edit", "rewind", "fork"] as const).filter(
         (action) => action === "fork" || !isClosed(thread),
       );
@@ -198,6 +211,7 @@ export function Chat(props: ChatProps) {
         title: thread.title,
         items: [
           ...actions.map((action): Action => [forkActions[action], () => void pickMessage(action)]),
+          ...(askAside ? [["Ask in a Side Chat", () => askAside()] as Action] : []),
           ...(thread.parent ? [["Open Parent", openParent] as Action] : []),
         ],
       });
@@ -296,11 +310,12 @@ export function Chat(props: ChatProps) {
       : "Needs approval"
     : busy;
   const draft = t.messages.length === 0 && !isClosed(t);
-  const showContext = t.project !== props.projects.scratch && (draft || preferences.composerContext);
+  const showContext =
+    !t.side && t.project !== props.projects.scratch && (draft || preferences.composerContext);
   const queued = !!busy || !!t.queue?.length;
   const accounts = useAccounts();
   const trouble = accountTrouble(accounts, t);
-  const valid = !!t.draft.trim() && !trouble && !reading;
+  const valid = !!t.draft.trim() && !trouble && !reading && !starting;
   const attachments = t.attachments ?? [];
   const note = pathNote(attachments, t.provider);
   const permission = permissionModes[t.access];
@@ -385,14 +400,29 @@ export function Chat(props: ChatProps) {
       patch({ draft: "" });
       return clear();
     }
+    const question = props.askAside && sideQuestion(t.draft);
+    if (question !== undefined) {
+      patch({ draft: "" });
+      props.askAside!(question);
+      return;
+    }
     const blocked = isCommand(t.draft) && !queued && commandBlock(t);
     if (blocked) return warn(blocked);
+    if (several.length) return void startSeveral();
     send(followUp(other) === "steer" ? "steer" : "send");
   }
   /** The next message then starts a new session. */
   function clear() {
     if (queued) warn("Finish queued turns before starting a fresh session.");
     else if (t.messages.length) patch({ fresh: true });
+  }
+  // The message stays until every model took it, and then for the ones that did not.
+  async function startSeveral() {
+    setStarting(true);
+    const failed = await props.sendToModels!(several);
+    setSeveral(failed);
+    if (!failed.length) patch({ draft: "", attachments: [] });
+    setStarting(false);
   }
   function startQueued(item?: string) {
     if (pending) return;
@@ -482,6 +512,9 @@ export function Chat(props: ChatProps) {
         case "attach":
           pick("attach");
           break;
+        case "side":
+          props.askAside?.();
+          break;
       }
     } else if (item.path) {
       load(true);
@@ -500,7 +533,8 @@ export function Chat(props: ChatProps) {
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
-      if (pending) return;
+      // With a side chat open there are two composers. The keys are for the one in use.
+      if (pending || !!document.activeElement?.closest(".side-chat") !== !!t.side) return;
       if (e.key === "Escape" && (picker || token || stashIndex !== undefined)) {
         e.preventDefault();
         close();
@@ -524,37 +558,40 @@ export function Chat(props: ChatProps) {
       className={"agent-chat" + (draft ? " draft" : "")}
       style={{ "--chat-size": preferences.chatFontSize + "px" } as CSSProperties}
     >
-      <div className="row chat-head">
-        <ProjectIcon project={{ id: ws.project, name: ws.name, icon: ws.icon }} />
-        <span className="clip project">{ws.name}</span>
-        <span className="slash">/</span>
-        <strong className={"clip fill" + (props.titling ? " titling" : "")} aria-busy={props.titling}>
-          {t.title}
-        </strong>
-        {pending && (
-          <button data-tip aria-label="Stop agent" onClick={cancel}>
-            <Square fill="currentColor" />
-          </button>
-        )}
-        {props.projectActions && <ActionButtons {...props.projectActions} />}
-        {menu && (
-          <>
-            <button
-              data-tip
-              aria-label="Thread actions"
-              onClick={menu}
-              aria-haspopup="menu"
-              aria-expanded={!!props.menuOpen}
-            >
-              <Ellipsis />
+      {props.head ?? (
+        <div className="row chat-head">
+          <ProjectIcon project={{ id: ws.project, name: ws.name, icon: ws.icon }} />
+          <span className="clip project">{ws.name}</span>
+          <span className="slash">/</span>
+          <strong className={"clip fill" + (props.titling ? " titling" : "")} aria-busy={props.titling}>
+            {t.title}
+          </strong>
+          {pending && (
+            <button data-tip aria-label="Stop agent" onClick={cancel}>
+              <Square fill="currentColor" />
             </button>
-            <button data-tip aria-label="Fork thread with context" onClick={() => props.fork()}>
-              <GitFork />
-            </button>
-          </>
-        )}
-      </div>
-      {t.parent && (
+          )}
+          {props.projectActions && <ActionButtons {...props.projectActions} />}
+          {menu && (
+            <>
+              <button
+                data-tip
+                aria-label="Thread actions"
+                onClick={menu}
+                aria-haspopup="menu"
+                aria-expanded={!!props.menuOpen}
+              >
+                <Ellipsis />
+              </button>
+              <button data-tip aria-label="Fork thread with context" onClick={() => props.fork()}>
+                <GitFork />
+              </button>
+            </>
+          )}
+          {props.tools}
+        </div>
+      )}
+      {t.parent && !t.side && (
         <button className="parent" onClick={props.openParent}>
           <GitFork />
           Go to parent thread
@@ -582,7 +619,15 @@ export function Chat(props: ChatProps) {
         <div className="chat-compose">
           {draft && (
             <div className="chat-intro">
-              <DraftHeading projects={props.projects} current={t.project} moveTo={props.moveTo} />
+              {t.side ? (
+                <p className="th-side-note">
+                  This chat knows the thread so far. The thread goes on and does not see what you ask
+                  here.
+                </p>
+              ) : (
+                <DraftHeading projects={props.projects} current={t.project} moveTo={props.moveTo} />
+              )}
+              {t.group && <p className="th-side-note">In group {t.group.name}</p>}
             </div>
           )}
           {trouble && <p className="warning">{trouble}</p>}
@@ -738,12 +783,19 @@ export function Chat(props: ChatProps) {
               </div>
             )}
             {note && <p className="chat-file-note">{note}</p>}
+            {starting && (
+              <p className="chat-starting" role="status">
+                Starting {several.length} threads…
+              </p>
+            )}
             <PromptEditor
               ref={input}
+              label={t.side ? "Message side chat" : "Message agent"}
               placeholder="Ask anything. @ mention, # pull request, $ skill, / command"
               suggestion={offered}
               rich={preferences.richComposer}
               value={t.draft}
+              readOnly={starting}
               onPaste={(e) => {
                 const { files } = e.clipboardData!;
                 if (files.length) {
@@ -836,7 +888,7 @@ export function Chat(props: ChatProps) {
               >
                 <Paperclip />
               </button>
-              {draft && (
+              {draft && !t.side && (
                 <span className="row chat-local">
                   <Monitor />
                   Local
@@ -847,15 +899,22 @@ export function Chat(props: ChatProps) {
                 data-tip="Select agent and model"
                 aria-expanded={picker === "model"}
                 className="model"
-                disabled={queued}
+                disabled={queued || starting}
                 onClick={() => pick("model")}
               >
-                <Logo id={t.provider} />
-                {t.account !== undefined && (
+                {[...new Set(several.length ? several.map((p) => p.provider) : [t.provider])].map(
+                  (id) => (
+                    <Logo key={id} id={id} />
+                  ),
+                )}
+                {!several.length && t.account !== undefined && (
                   <span className="clip chat-account">{accountLabel(accounts, t)}</span>
                 )}
-                <span className="clip">{modelName(t, live)}</span>
+                <span className="clip">
+                  {several.length > 1 ? several.length + " models" : modelName(several[0] ?? t, live)}
+                </span>
                 {effort &&
+                  !several.length &&
                   (effortBars ? (
                     <EffortGlyph {...effortBars} label={effortLabel(effort) + " effort"} />
                   ) : (
@@ -892,6 +951,8 @@ export function Chat(props: ChatProps) {
                     close={close}
                     favorites={preferences.favoriteModels}
                     setFavorites={props.setFavoriteModels}
+                    several={several}
+                    setSeveral={draft && props.sendToModels ? setSeveral : undefined}
                   />
                 ) : picker === "permissions" ? (
                   <Permissions t={t} patch={patch} close={close} />

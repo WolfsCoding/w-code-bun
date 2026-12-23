@@ -231,6 +231,7 @@ export async function fakeCodex(mode: string, args: string[], lines: Lines) {
     "config/read": () => ({ config: {}, layers: [], origins: {} }),
     "thread/start": load,
     "thread/resume": load,
+    "thread/fork": (params) => load({ ...params, threadId: "fork-of-" + params.threadId }),
     "thread/goal/get": () => ({ goal: goal ?? null }),
     "thread/goal/set": ({ objective, status }) => {
       const wakes = status === "active" && goal?.status === "paused" && !turn;

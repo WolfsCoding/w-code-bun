@@ -18,6 +18,7 @@ const own = [
   ["actions", "Browse thread actions"],
   ["permissions", "Choose permissions"],
   ["fork", "Fork thread with context"],
+  ["side", "Ask in a side chat, next to this thread"],
   ["clear", "Start a fresh session in this thread"],
 ].map(([name, hint]) => ({ name, hint }));
 

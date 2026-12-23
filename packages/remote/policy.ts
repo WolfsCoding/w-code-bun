@@ -20,6 +20,11 @@ const methods: (keyof Methods)[] = [
   "restoreFrontend",
   "revealEntry",
   "windowTitle",
+  "popOut",
+  "popIn",
+  "showMainWindow",
+  // Links that were opened on this computer. Whoever takes them first has them.
+  "takePromptLinks",
   // Pictures of this computer's screen.
   "snapShots",
   "pauseSnapShots",

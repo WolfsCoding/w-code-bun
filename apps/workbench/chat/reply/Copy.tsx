@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Check, Clipboard, X } from "lucide-react";
 
 /** The label of a copy button, which says for a moment how the last copy went. */
-export function useCopy() {
+export function useCopy(idle: ReactNode = <Clipboard />) {
   const [state, set] = useState("");
   useEffect(() => {
     if (!state) return;
@@ -17,12 +17,20 @@ export function useCopy() {
       set("Unable to copy");
     }
   }
-  const icon = state === "Copied" ? <Check /> : state ? <X /> : <Clipboard />;
+  const icon = state === "Copied" ? <Check /> : state ? <X /> : idle;
   return { state, copy, icon };
 }
 
-export function Copy({ text, title = "Copy message" }: { text: string; title?: string }) {
-  const { state, copy, icon } = useCopy();
+export function Copy({
+  text,
+  title = "Copy message",
+  icon: idle,
+}: {
+  text: string;
+  title?: string;
+  icon?: ReactNode;
+}) {
+  const { state, copy, icon } = useCopy(idle);
   return (
     <button
       data-tip

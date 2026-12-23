@@ -5,6 +5,7 @@ import {
   Eraser,
   FileCode,
   GitFork,
+  Link,
   LoaderCircle,
   PanelRightOpen,
   Pencil,
@@ -16,6 +17,7 @@ import type { Message, Thread } from "../../../packages/protocol";
 import { CONTINUE_PROMPT } from "../../../packages/protocol/transcript";
 import type { ToolStep } from "../../../packages/agents";
 import { usePreferences } from "../settings/context";
+import { promptLink } from "../threads/promptLinks";
 import { MentionText } from "./MentionText";
 import { clock } from "../time";
 import { isPending, shownWork, streamedMessage } from "./display";
@@ -373,7 +375,9 @@ const Row = memo(function Row({
       .flatMap((s) => s.changes ?? [])
       .map((c) => [c.path, c.kind]),
   );
-  const review = m.turnId && m.finishedAt && onReviewTurn ? () => onReviewTurn(m.turnId!) : undefined;
+  // The files of a turn sent elsewhere are recorded with the other thread or folder.
+  const review =
+    rewindable && m.turnId && m.finishedAt && onReviewTurn ? () => onReviewTurn(m.turnId!) : undefined;
   function errorRow(message: Message, at: number) {
     const stopped = isUserStop(message);
     return (
@@ -391,6 +395,7 @@ const Row = memo(function Row({
   const stopped = terminal && isUserStop(terminal);
   const notice = terminal && errorRow(terminal, index + 1);
   const user = m.role === "user";
+  const link = user && promptLink(m.text);
   const pending = isPending(busy);
   const inlineAnswer =
     !!m.text &&
@@ -480,6 +485,7 @@ const Row = memo(function Row({
             </span>
           )}
           {m.text && <Copy text={m.text} />}
+          {link && <Copy text={link} title="Copy prompt link" icon={<Link />} />}
           {user ? (
             <>
               <button data-tip aria-label="Use in draft" onClick={() => reuse(m.text)}>

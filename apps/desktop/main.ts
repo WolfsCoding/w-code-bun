@@ -14,6 +14,7 @@ import { watchFrontend } from "./frontendReload";
 import { WindowDirectory } from "../../packages/connect";
 import { desktopAccount } from "../../packages/connect/desktop";
 import { memorySecrets, osSecrets, type SecretStore } from "../../packages/connect/secrets";
+import { promptLinks } from "../../packages/connect/promptLinks";
 import { sweepServerFolders } from "../../packages/agents/mcp";
 import { windowsSnapShots } from "../../packages/snapshots/windows";
 import { control } from "../../packages/remote/control";
@@ -162,6 +163,9 @@ onMenu("application-menu-clicked", (event) => {
   );
 });
 
+let showPromptLinks = () => {};
+const links = promptLinks(profile, () => showPromptLinks());
+
 // A separate loopback origin and fresh capability for each window. The built-in workbench is
 // one window for every project, and a custom frontend can take its place there. Opened on a
 // project instead, a custom frontend gets a window and a state of its own.
@@ -176,6 +180,8 @@ function openWindow(folder?: string, assets = bundled) {
   }
   /** Whether the page draws the window controls in place of the system's title bar. */
   let chrome = false;
+  /** The windows of single threads. They show what the page in the main window tells them. */
+  const popouts = new Map<string, BrowserWindow>();
   const host = startHost({
     connect: builtin ? { directory, ports: process.env.WCB_CONNECT_PORTS, account } : undefined,
     root,
@@ -236,6 +242,31 @@ function openWindow(folder?: string, assets = bundled) {
       return chooseFolder(folder && existsSync(folder) ? folder : undefined);
     },
     setTitle: (title) => views.get(key)?.setTitle(title),
+    popouts: builtin
+      ? {
+          open(thread, path) {
+            const existing = popouts.get(thread);
+            if (existing) return existing.activate();
+            const win = new BrowserWindow({
+              title: "W Code Bun",
+              hidden: process.env.WCB_VERIFY === "1",
+              renderer: "native",
+              frame: { width: 760, height: 900 },
+              sandbox: true,
+              preload: bridgePreload,
+              navigationRules: JSON.stringify(["^*", host.origin + "/*"]),
+              url: host.origin + path,
+            });
+            popouts.set(thread, win);
+            windows?.setWindowIcon(win, join(bundled, "code.ico"));
+            win.on("close", () => popouts.delete(thread));
+          },
+          close: (thread) => popouts.get(thread)?.close(),
+          setTitle: (thread, title) => popouts.get(thread)?.setTitle(title),
+          showMain: () => views.get(key)?.activate(),
+        }
+      : undefined,
+    promptLinks: builtin ? links.take : undefined,
     openBuiltin() {
       openWindow();
       return true;
@@ -265,6 +296,8 @@ function openWindow(folder?: string, assets = bundled) {
           : [],
       );
     const previous = views.get(key);
+    // They mirror the page that goes away, and another frontend need not know them.
+    for (const popout of popouts.values()) popout.close();
     const maximized = previous?.isMaximized();
     const win = new BrowserWindow({
       title: "W Code Bun",
@@ -300,6 +333,7 @@ function openWindow(folder?: string, assets = bundled) {
         picker?.close();
         frontend.stop();
       }
+      for (const popout of popouts.values()) popout.close();
       host.close();
       // Their connections went through this host.
       if (builtin) for (const machine of [...machines]) machine.close();
@@ -307,7 +341,14 @@ function openWindow(folder?: string, assets = bundled) {
     previous?.close();
   }
   show();
-  if (builtin) reopenMain = () => show();
+  if (builtin) {
+    reopenMain = () => show();
+    showPromptLinks = () => {
+      const main = views.get(key);
+      main?.activate();
+      main?.webview.executeJavascript('dispatchEvent(new Event("prompt-link"))');
+    };
+  }
 }
 // A dev server that runs answers at once. One that does not must not hold up the window.
 const started = frontend.start();

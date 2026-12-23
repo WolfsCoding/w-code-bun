@@ -47,11 +47,16 @@ export function usageLedger(db: Database, frontend = "") {
       usage.reasoning ?? 0,
     );
   }
-  /** What a turn used, from the total its Codex session reports. */
-  function spent(session: string, total: TokenUsage) {
-    const last = db
+  const lastTotal = (session: string) =>
+    db
       .query<{ total: string }, [string]>("SELECT total FROM codexSessions WHERE session=?")
       .get(session);
+  /**
+   * What a turn used, from the total its Codex session reports. A session forked from `source`
+   * starts at the total of that one.
+   */
+  function spent(session: string, total: TokenUsage, source = session) {
+    const last = lastTotal(session) ?? lastTotal(source);
     return since(last ? JSON.parse(last.total) : undefined, total);
   }
   const saveTotal = (session: string, total: TokenUsage) =>
@@ -146,6 +151,10 @@ export function usageLedger(db: Database, frontend = "") {
   );
   return {
     spent,
+    /** What a Codex session had used before W Code continued it. */
+    start(session: string, total: TokenUsage) {
+      db.run("INSERT OR IGNORE INTO codexSessions VALUES(?,?)", [session, JSON.stringify(total)]);
+    },
     /** A Codex turn passes its session and the total the session reported. */
     record: db.transaction(
       (turn: Turn, usage: TokenUsage, codex?: { session: string; total: TokenUsage }) => {

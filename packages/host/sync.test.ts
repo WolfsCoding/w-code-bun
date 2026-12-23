@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createThread } from "../../apps/workbench/state";
@@ -119,6 +119,38 @@ test("new and deleted threads reach the other page, and a stale save does not br
   expect(desk.pull().added).toEqual([]);
   desk.save();
   expect(saved().threads).toHaveLength(2);
+  close();
+});
+
+test("a thread one page moves to another project arrives there while a second page is open", () => {
+  const { sync, page, thread, saved, store, project, folder, close } = setup();
+  mkdirSync(join(folder, "other"));
+  const other = store.add(join(folder, "other")).id;
+  const desk = page("desk");
+  const [moves, stays] = [thread("Moves"), thread("Stays")];
+  desk.edit((s) => ({ ...s, threads: [moves, stays] }));
+  desk.save();
+  const phone = page("phone");
+  phone.patch(moves.id, { pinned: true });
+  phone.save();
+
+  // The workbench saves the project a thread arrives in before the one it left.
+  desk.patch(moves.id, { project: other });
+  for (const id of [other, project])
+    sync.write(
+      "desk",
+      { ...desk.state, threads: desk.state.threads.filter((item) => item.project === id) },
+      [id],
+    );
+  const where = (state: State) => state.threads.map((item) => [item.title, item.project]).sort();
+  const expected = [
+    ["Moves", other],
+    ["Stays", project],
+  ];
+  expect(where(saved())).toEqual(expected);
+  expect(saved().threads.find((item) => item.id === moves.id)?.pinned).toBeTrue();
+  phone.pull();
+  expect(where(phone.state)).toEqual(expected);
   close();
 });
 

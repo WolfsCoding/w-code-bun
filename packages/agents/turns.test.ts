@@ -161,6 +161,14 @@ describe("codex", () => {
     expect((await run("codex", "ok", { prompt: "/goal", sessionId: "s" })).text).toBe("No goal set");
   });
 
+  test("a forked session goes on in a copy, and only an existing one can be forked", async () => {
+    const session = async (extra: Partial<RunInput>) =>
+      (await run("codex", "ok", extra)).of("session")[0].value;
+    expect(await session({ sessionId: "s", forkSession: true })).toBe("fork-of-s");
+    expect(await session({ sessionId: "s" })).toBe("s");
+    expect(await session({ forkSession: true })).toBe("thread-1");
+  });
+
   test("/compact compacts a session, and a skill goes out under its own name", async () => {
     const compacted = await run("codex", "ok", { prompt: "/compact", sessionId: "s" });
     expect(compacted.of("tool").at(-1)?.value).toMatchObject({

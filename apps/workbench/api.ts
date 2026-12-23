@@ -9,7 +9,7 @@ const token =
   location.hash.slice(1) || sessionStorage.getItem("session") || localStorage.getItem("device");
 if (token) {
   if (token !== localStorage.getItem("device")) sessionStorage.setItem("session", token);
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(null, "", location.pathname + location.search);
 }
 // The editor's language services read a workspace's files in a worker, with this session's access.
 serveProjectFiles({

@@ -502,6 +502,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         (thread.account ?? null) === turn.account &&
         thread.access === turn.access
       ) {
+        if (thread.sessionId !== turn.session) thread.forkSession = undefined;
         thread.sessionId = turn.session;
         // A session event only says the provider started. Its session ends at the rewind
         // point once this later turn recorded a message of its own. Until then the saved

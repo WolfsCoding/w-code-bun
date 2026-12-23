@@ -1,8 +1,13 @@
 // Windows starts this for every w-code: link, whether or not the app is running.
 // While a browser sign-in waits, the app keeps its account server's port in the file named
-// first, and the sign-in's return link goes there. Every other link is dropped.
+// first, and the sign-in's return link goes there. A prompt link is left in the profile, which
+// holds that file, and the app is started when it does not take the link. Others are dropped.
+import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+
 const [waiting, link, ...extra] = process.argv.slice(2);
 const callback = "w-code://w-code.wc-threads/clerk-callback?";
+const prompt = /^w-code:\/\/new\/?\?[^\r\n"]+$/i;
 
 function expected() {
   if (!waiting || extra.length || !link?.startsWith(callback)) return false;
@@ -26,4 +31,21 @@ if (expected()) {
       redirect: "error",
       signal: AbortSignal.timeout(5000),
     }).catch(() => {});
+} else if (waiting && !extra.length && prompt.test(link)) {
+  const profile = dirname(waiting);
+  const file = join(profile, "links", crypto.randomUUID());
+  mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+  writeFileSync(file, link, { mode: 0o600 });
+  // The app reads only whole files.
+  renameSync(file, file + ".link");
+  for (let i = 0; i < 20 && existsSync(file + ".link"); i++) await Bun.sleep(100);
+  const app = join(dirname(process.execPath), "launcher.exe");
+  if (existsSync(file + ".link") && existsSync(app))
+    Bun.spawn([app], {
+      cwd: dirname(app),
+      env: { ...process.env, WCB_PROFILE: profile },
+      stdio: ["ignore", "ignore", "ignore"],
+      // Windows would end it together with this process.
+      detached: true,
+    }).unref();
 }
