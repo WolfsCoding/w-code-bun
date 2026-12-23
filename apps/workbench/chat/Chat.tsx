@@ -72,6 +72,7 @@ import { SecretDialog, type SecretDraft } from "./SecretDialog";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import { usePreferences } from "../settings/context";
 import type { SendMode } from "./useChatRuns";
+import type { ModelPick } from "../threads/severalModels";
 import { sideQuestion } from "../threads/sideChats";
 import "./chat.css";
 
@@ -85,6 +86,8 @@ type ChatProps = {
   /** Saves the models starred in the model picker. */
   setFavoriteModels: (keys: string[]) => void;
   send: (how?: SendMode) => void;
+  /** Sends the message to each model in a thread of its own. Returns those that could not start. */
+  sendToModels?: (picks: ModelPick[]) => Promise<ModelPick[]>;
   /** Starts a queued follow-up now: the first one, or the one with this id. */
   sendQueued: (item?: string) => void;
   cancel: () => void;
@@ -133,6 +136,8 @@ export function Chat(props: ChatProps) {
   const { thread: t, info, patch, send, status, menu, cancel, requests, respond, editorText } = props;
   const preferences = usePreferences();
   const [picker, pick] = useState<Picker>();
+  const [several, setSeveral] = useState<ModelPick[]>([]);
+  const [starting, setStarting] = useState(false);
   const [secret, askSecret] = useState<SecretDraft>();
   const [reading, load] = useState(false);
   const [error, warn] = useState("");
@@ -289,7 +294,7 @@ export function Chat(props: ChatProps) {
   const showContext =
     !t.side && t.project !== props.projects.scratch && (draft || preferences.composerContext);
   const queued = !!busy || !!t.queue?.length;
-  const valid = !!t.draft.trim() && info.providers[t.provider] && !reading;
+  const valid = !!t.draft.trim() && info.providers[t.provider] && !reading && !starting;
   const attachments = t.attachments ?? [];
   const permission = permissionModes[t.access];
   const live = useLiveModels();
@@ -321,7 +326,16 @@ export function Chat(props: ChatProps) {
       props.askAside!(question);
       return;
     }
+    if (several.length) return void startSeveral();
     send(followUp(other) === "steer" ? "steer" : "send");
+  }
+  // The message stays until every model took it, and then for the ones that did not.
+  async function startSeveral() {
+    setStarting(true);
+    const failed = await props.sendToModels!(several);
+    setSeveral(failed);
+    if (!failed.length) patch({ draft: "", attachments: [] });
+    setStarting(false);
   }
   function startQueued(item?: string) {
     if (pending) return;
@@ -599,12 +613,18 @@ export function Chat(props: ChatProps) {
                 {reading && <small>Attaching…</small>}
               </div>
             )}
+            {starting && (
+              <p className="chat-starting" role="status">
+                Starting {several.length} threads…
+              </p>
+            )}
             <textarea
               ref={input}
               rows={2}
               placeholder="Ask anything. @ files, $ skills, / commands"
               aria-label={t.side ? "Message side chat" : "Message agent"}
               value={t.draft}
+              readOnly={starting}
               aria-autocomplete="list"
               onPaste={(e) => {
                 if (e.clipboardData.files.length) {
@@ -677,12 +697,19 @@ export function Chat(props: ChatProps) {
                 data-tip="Select agent and model"
                 aria-expanded={picker === "model"}
                 className="model"
-                disabled={queued}
+                disabled={queued || starting}
                 onClick={() => pick("model")}
               >
-                <Logo id={t.provider} />
-                <span className="clip">{modelName(t, live)}</span>
+                {[...new Set(several.length ? several.map((p) => p.provider) : [t.provider])].map(
+                  (id) => (
+                    <Logo key={id} id={id} />
+                  ),
+                )}
+                <span className="clip">
+                  {several.length > 1 ? several.length + " models" : modelName(several[0] ?? t, live)}
+                </span>
                 {effort &&
+                  !several.length &&
                   (effortBars ? (
                     <EffortGlyph {...effortBars} label={effortLabel(effort) + " effort"} />
                   ) : (
@@ -720,6 +747,8 @@ export function Chat(props: ChatProps) {
                     info={info}
                     favorites={preferences.favoriteModels}
                     setFavorites={props.setFavoriteModels}
+                    several={several}
+                    setSeveral={draft && props.sendToModels ? setSeveral : undefined}
                   />
                 ) : picker === "permissions" ? (
                   <Permissions t={t} patch={patch} close={close} />

@@ -112,6 +112,11 @@
   text-align: center;
   text-wrap: balance;
 }
+.composer .chat-starting {
+  margin: 0 8px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .th-group > form {
   display: flex;
   flex-direction: column;

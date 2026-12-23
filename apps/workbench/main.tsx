@@ -74,6 +74,7 @@ import { Sidebar } from "./threadbar/Sidebar";
 import { createGroup } from "./threadbar/groups";
 import { placement } from "./threadbar/model";
 import { ImportDialog } from "./threads/ImportDialog";
+import { sendToModels, type ModelPick } from "./threads/severalModels";
 import { SideChatHead, SideChatPane, SideChatsButton } from "./threads/SideChat";
 import { useSideChats } from "./threads/useSideChats";
 import { GlobalPanel, Panels } from "./panels";
@@ -354,6 +355,24 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     if (state.projectScope?.length && !state.projectScope.includes(project))
       change({ projectScope: [project] });
     return next;
+  }
+  async function sendToSeveral(source: Thread, picks: ModelPick[]) {
+    const { failed, error } = await sendToModels({
+      ...{ source, picks },
+      call: callIn,
+      root: rootOf(source)!,
+      branchPrefix: preferences.branchPrefix,
+      send(next) {
+        set((s) => ({ ...s, threads: [next, ...s.threads] }));
+        send(next);
+      },
+    });
+    const count = picks.length - failed.length;
+    const started = count ? `Started ${count} thread${count === 1 ? "" : "s"}. ` : "";
+    const models = failed.map(({ model }) => model).join(", ");
+    const reason = error instanceof Error ? error.message : String(error);
+    notify(started + (models && `${models} could not start: ${reason}`));
+    return failed;
   }
   function askAside(parent: Thread, question?: string) {
     const next = sides.start(parent);
@@ -1614,6 +1633,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   requests={requests[chatThread.id] ?? []}
                   respond={(id, answer) => respond(chatThread.id, id, answer)}
                   send={(how) => send(chatThread, how)}
+                  sendToModels={(picks) => sendToSeveral(chatThread, picks)}
                   sendQueued={(item) => sendQueued(chatThread, item)}
                   editorText={s?.file?.text}
                   branch={(listed && s?.repo.branch) || ""}

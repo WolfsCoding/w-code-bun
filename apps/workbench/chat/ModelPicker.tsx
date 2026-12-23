@@ -18,6 +18,7 @@ import {
 } from "./models";
 import { permissionOptions } from "./permissions";
 import { loadModels, useLiveModels } from "./useModels";
+import type { ModelPick } from "../threads/severalModels";
 
 const OLDER = "older";
 const plain = (e: KeyboardEvent) => !e.altKey && !e.ctrlKey && !e.metaKey;
@@ -34,6 +35,10 @@ export function ModelPicker(props: {
   info: Info;
   favorites: readonly string[];
   setFavorites: (keys: string[]) => void;
+  /** The models a new thread's message goes to when there is more than one. */
+  several: readonly ModelPick[];
+  /** Absent where the message can only go to one. */
+  setSeveral?: (picks: ModelPick[]) => void;
 }) {
   const { t, patch, info } = props;
   const id = useId();
@@ -51,6 +56,12 @@ export function ModelPicker(props: {
   const keyOf = (choice: Choice) => modelKey(choice.provider, choice.id);
   const active = threadModel(t, live);
   const activeKey = active.id ? modelKey(t.provider, active.id) : undefined;
+  const picks = props.several.length
+    ? props.several
+    : active.id
+      ? [{ provider: t.provider, model: active.id }]
+      : [];
+  const picked = picks.map((pick) => modelKey(pick.provider, pick.model));
   const [tab, setTab] = useState<Tab>(() =>
     all.some((choice) => favorites.has(keyOf(choice))) ? "favorites" : t.provider,
   );
@@ -91,7 +102,18 @@ export function ModelPicker(props: {
       column?.querySelector<HTMLElement>('[role="radio"]')
     )?.focus({ preventScroll: true });
   }
-  function choose(choice: Choice) {
+  /** With Shift a model joins the others or leaves them. */
+  function choose(choice: Choice, shift = false) {
+    if (shift && props.setSeveral) {
+      const key = keyOf(choice);
+      const next = picked.includes(key)
+        ? picks.filter((_, i) => picked[i] !== key)
+        : [...picks, { provider: choice.provider, model: choice.id }];
+      if (next.length > 1) return props.setSeveral(next);
+      const last = next[0] && modelKey(next[0].provider, next[0].model);
+      choice = all.find((item) => keyOf(item) === last) ?? choice;
+    }
+    props.setSeveral?.([]);
     patch({
       provider: choice.provider,
       model: choice.id,
@@ -103,14 +125,14 @@ export function ModelPicker(props: {
     // The column renders the new model's levels on commit.
     requestAnimationFrame(focusEffort);
   }
-  function activate(key: string | undefined) {
+  function activate(key: string | undefined, shift = false) {
     if (key === OLDER && older) {
       const next = new Set(expanded);
       if (!next.delete(older.provider)) next.add(older.provider);
       setExpanded(next);
     }
     const choice = models.find((item) => keyOf(item) === key);
-    if (choice) choose(choice);
+    if (choice) choose(choice, shift);
   }
   function selectTab(next: Tab) {
     setTab(next);
@@ -137,7 +159,7 @@ export function ModelPicker(props: {
       document.getElementById(id + next)?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter") {
       e.preventDefault();
-      activate(current);
+      activate(current, e.shiftKey);
     } else if (
       !searching &&
       ((e.key === "ArrowLeft" && !e.shiftKey && !query) || (e.key === "Tab" && e.shiftKey))
@@ -268,7 +290,13 @@ export function ModelPicker(props: {
               />
             </div>
           </label>
-          <div id={id} className="chat-model-rows scroll" role="listbox" aria-label="Models">
+          <div
+            id={id}
+            className="chat-model-rows scroll"
+            role="listbox"
+            aria-label="Models"
+            aria-multiselectable={!!props.setSeveral}
+          >
             {models.map((choice) => {
               const key = keyOf(choice);
               const favorite = favorites.has(key);
@@ -277,17 +305,17 @@ export function ModelPicker(props: {
                   key={key}
                   id={id + key}
                   role="option"
-                  aria-selected={key === activeKey}
+                  aria-selected={picked.includes(key)}
                   className={key === current ? "highlight" : undefined}
                   onPointerMove={() => key !== current && highlight(key)}
                   // Focus stays in the search, which names the highlighted row.
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => choose(choice)}
+                  onClick={(e) => choose(choice, e.shiftKey)}
                 >
                   <Logo id={choice.provider} />
                   <span className="chat-model-name">
                     <span className="clip">{choice.name}</span>
-                    {key === activeKey && <Check aria-hidden="true" />}
+                    {picked.includes(key) && <Check aria-hidden="true" />}
                   </span>
                   <button
                     data-tip
