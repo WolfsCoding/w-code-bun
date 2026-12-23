@@ -13,10 +13,9 @@ export function tableHtml(table: HTMLTableElement) {
       element.replaceWith(...element.childNodes);
       continue;
     }
-    const href = element.matches("a") && element.getAttribute("href");
     const align = element instanceof HTMLElement && element.style.textAlign;
-    for (const { name } of [...element.attributes]) element.removeAttribute(name);
-    if (href) element.setAttribute("href", href);
+    for (const { name } of [...element.attributes])
+      if (!["href", "src", "alt"].includes(name)) element.removeAttribute(name);
     if (align) element.setAttribute("align", align);
   }
   return copy.outerHTML;

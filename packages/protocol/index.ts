@@ -397,6 +397,8 @@ export type WorkspaceMethods = IssueMethods & {
    * others take a typed path. Null when the user cancels.
    */
   attachFolder: (path?: string) => string | null;
+  /** An image file a reply names, as a data URL. The path can be outside the project. */
+  replyImage: (path: string) => string;
   read: (path: string) => { text: string; version: string };
   save: (path: string, text: string, version: string | null) => { version: string };
   search: (query: string) => Match[];

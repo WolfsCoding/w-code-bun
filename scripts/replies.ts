@@ -1,16 +1,40 @@
 // Run after build:web. What an agent's reply shows: tables and how they copy, task lists,
-// strikethrough, breaks and footnotes, and that raw HTML in it stays out.
+// strikethrough, breaks and footnotes, images with their larger view, and that raw HTML stays out.
 // No provider is contacted. Screenshots go to the folder given, or artifacts/replies.
 import { chromium } from "playwright";
-import { mkdir, rm } from "node:fs/promises";
+import { cp, mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
+import { tip } from "./ui";
 import { startHost } from "../packages/host";
 
 const shots = resolve(process.argv[2] ?? "artifacts/replies");
 await mkdir(shots, { recursive: true });
 const project = await fixture();
+const profile = await realpath(project.profile);
+const svg = (color: string, width = 320, height = 120) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><rect width="100%" height="100%" fill="${color}"/><script>window.top.hacked = 1</script></svg>`;
+await cp("docs/w-code.png", join(project.root, "shots/before it.png"));
+await Bun.write(join(project.root, "shots/secret.png"), "TOKEN=1");
+await Bun.write(join(profile, "after.svg"), svg("seagreen", 320, 2400));
+const requests: { path: string; referrer: string | null; origin: string | null }[] = [];
+// Stands in for another site. It has its own port, so it is another origin.
+const remote = Bun.serve({
+  port: 0,
+  hostname: "127.0.0.1",
+  fetch(request) {
+    const { pathname } = new URL(request.url);
+    requests.push({
+      path: pathname,
+      referrer: request.headers.get("referer"),
+      origin: request.headers.get("origin"),
+    });
+    return new Response(svg(pathname === "/badge.svg" ? "steelblue" : "peru", 160, 40), {
+      headers: { "Content-Type": "image/svg+xml" },
+    });
+  },
+});
 
 const table = `| File | Change | Lines |
 | :--- | --- | ---: |
@@ -33,6 +57,21 @@ ${table}
 <img src="x" onerror="window.hacked = 1"><script>window.hacked = 1</script>
 
 [^1]: From the price list.
+`,
+  "Show the screenshots": `The window before, by its path in the project:
+
+![Before](shots/before%20it.png)
+
+After, from the temporary folder and from a server:
+
+![After](<${join(profile, "after.svg")}>)
+![Badge](${remote.url}badge.svg)
+
+[![Linked](${remote.url}linked.svg)](https://example.com/build)
+
+![Gone](shots/gone.png) ![Not one](shots/secret.png) ![Share](//127.0.0.1/share/a.png)
+
+![Notes](src/project.ts)
 `,
 };
 const host = startHost({
@@ -135,10 +174,80 @@ notes.md,"Say ""hello""",3`,
   await answer.getByRole("button", { name: "project.ts" }).click();
   await page.locator(".tab.active", { hasText: "project.ts" }).waitFor();
 
+  await ask("Show the screenshots");
+  await answer.getByRole("button", { name: "View Badge" }).waitFor();
+  await answer.getByRole("button", { name: /Image unavailable · Share/ }).waitFor();
+  assert.deepEqual(await answer.locator(".chat-image-missing").allInnerTexts(), [
+    "Image unavailable · Gone",
+    "Image unavailable · Not one",
+    "Image unavailable · Share",
+  ]);
+  await page.waitForFunction(() => {
+    const images = [...document.querySelectorAll<HTMLImageElement>(".answer img")];
+    return images.length === 4 && images.every((image) => image.naturalWidth);
+  });
+  // The images came after the text, and the conversation still ends at its bottom.
+  assert.ok(
+    await chat
+      .locator(".chat-log")
+      .evaluate((log) => log.scrollHeight - log.clientHeight - log.scrollTop < 2),
+  );
+  assert.deepEqual(requests.map((request) => request.path).sort(), ["/badge.svg", "/linked.svg"]);
+  assert.ok(requests.every((request) => !request.referrer && !request.origin));
+  assert.equal(await answer.locator("a img").count(), 1);
+  assert.equal(await answer.getByRole("button", { name: "View Linked" }).count(), 0);
+  await answer.getByRole("button", { name: "Notes" }).waitFor();
+  await shot("images");
+
+  // The file turns up later.
+  await cp("docs/w-code.png", join(project.root, "shots/gone.png"));
+  await answer.getByRole("button", { name: /Gone/ }).click();
+  await answer.getByRole("button", { name: "View Gone" }).click();
+  const viewer = page.locator(".chat-viewer");
+  await viewer.getByText("4 / 4").waitFor();
+  await page.keyboard.press("ArrowRight");
+  await viewer.getByText("1 / 4").waitFor();
+  await page.waitForFunction(
+    () => document.querySelector<HTMLImageElement>(".chat-viewer img")?.naturalWidth,
+  );
+  // How far the image goes past the start and the end of what can be seen without scrolling.
+  const overflow = () =>
+    viewer.locator("img").evaluate((image) => {
+      const box = image.getBoundingClientRect();
+      const area = image.parentElement!;
+      const view = area.getBoundingClientRect();
+      const at = [box.left - view.left + area.scrollLeft, box.top - view.top + area.scrollTop];
+      return {
+        start: Math.min(...at),
+        end: Math.max(box.right - view.right, box.bottom - view.bottom),
+      };
+    });
+  assert.ok((await overflow()).end <= 0);
+  await shot("viewer");
+  await page.keyboard.press("Enter");
+  await viewer.getByRole("button", { name: "Fit to window" }).waitFor();
+  const full = await overflow();
+  assert.ok(full.end > 0 && full.start >= 0, JSON.stringify(full));
+  await shot("viewer-full");
+  await page.keyboard.press("Enter");
+  await tip(viewer, "Next image").click();
+  await viewer.getByText("2 / 4").waitFor();
+  await page.waitForFunction(
+    () => document.querySelector<HTMLImageElement>(".chat-viewer img")?.naturalHeight === 2400,
+  );
+  assert.ok((await overflow()).end <= 0);
+  await tip(viewer, "Next image").click();
+  await viewer.getByText("3 / 4").waitFor();
+  assert.equal(await tip(viewer, "Open in browser").getAttribute("href"), remote.url + "badge.svg");
+  await page.keyboard.press("Escape");
+  await viewer.waitFor({ state: "detached" });
+  assert.equal(await page.evaluate(() => "hacked" in window), false);
+
   assert.deepEqual(errors, []);
   console.log("Replies hold up. Screenshots in " + shots);
 } finally {
   await browser.close();
   await host.close();
+  await remote.stop(true);
   await rm(project.profile, { recursive: true, force: true });
 }

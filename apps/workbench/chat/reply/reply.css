@@ -77,3 +77,94 @@
     opacity: 0;
   }
 }
+.workbench .chat-image {
+  display: inline-block;
+  height: auto;
+  min-height: 0;
+  max-width: 100%;
+  padding: 0;
+  vertical-align: middle;
+  cursor: zoom-in;
+}
+.chat-markdown img {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  border-radius: 6px;
+}
+.chat-markdown :is(a, td, th) img {
+  display: inline-block;
+  max-height: 160px;
+}
+.chat-image-loading {
+  display: inline-block;
+  width: min(240px, 100%);
+  height: 120px;
+  border-radius: 6px;
+  background: var(--chat-widget);
+}
+.workbench .chat-image-missing {
+  height: auto;
+  min-height: 28px;
+  padding: 2px 8px;
+  gap: 6px;
+  color: var(--muted);
+  background: var(--chat-widget);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.chat-viewer-keys {
+  display: contents;
+}
+.chat-viewer[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: calc(100vw - 32px);
+  height: calc(100dvh - 32px);
+  overflow: hidden;
+}
+.chat-viewer > header {
+  padding: 8px;
+  padding-inline-start: 16px;
+  gap: 4px;
+  border-bottom: 1px solid var(--edge);
+}
+.chat-viewer > header :is(button, a) {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--muted);
+}
+.chat-viewer > header small {
+  margin-inline-end: 4px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.workbench .chat-viewer > .scroll {
+  display: grid;
+  place-content: normal;
+  place-items: normal;
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+  background: none;
+  border-radius: 0;
+  cursor: zoom-in;
+}
+.workbench .chat-viewer > .scroll.full {
+  overflow: auto;
+  cursor: zoom-out;
+}
+/* Unlike centering, automatic margins leave the start of a larger image in reach. */
+.chat-viewer .scroll > * {
+  margin: auto;
+}
+.chat-viewer .scroll:not(.full) {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.chat-viewer .scroll:not(.full) > * {
+  max-width: 100%;
+  max-height: 100%;
+}

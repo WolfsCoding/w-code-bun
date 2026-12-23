@@ -16,6 +16,7 @@ import { usePreferences } from "../settings/context";
 import { clock } from "../time";
 import { isPending, shownWork, streamedMessage } from "./display";
 import { Copy } from "./reply/Copy";
+import { onGrown } from "./reply/grown";
 import { projectPath } from "./reply/paths";
 import { ReplyMarkdown } from "./reply/ReplyMarkdown";
 import { sentHere } from "./rewind";
@@ -233,11 +234,7 @@ function ToolGroup({
 }
 
 function MessageBody({ text, actions, work }: { text: string; actions: Actions; work?: boolean }) {
-  return (
-    <div className={work ? "chat-markdown" : "answer chat-markdown"}>
-      <ReplyMarkdown text={text} actions={actions} />
-    </div>
-  );
+  return <ReplyMarkdown className={work ? "" : "answer"} text={text} actions={actions} />;
 }
 
 function Work({
@@ -545,7 +542,9 @@ export function Timeline({
     observer.observe(el);
     const toggled = () => updatePosition(el);
     el.addEventListener("toggle", toggled, true);
+    const ignore = onGrown(el, () => pinned.current && bottom());
     return () => {
+      ignore();
       observer.disconnect();
       el.removeEventListener("toggle", toggled, true);
     };

@@ -7,6 +7,7 @@ import { ActionMenu } from "../../popover";
 import { usePreferences } from "../../settings/context";
 import { splitBlocks } from "./blocks";
 import { Copy, useCopy } from "./Copy";
+import { GalleryContext, ImageViewer, ReplyImage, showsImage, type Gallery } from "./images";
 import { remarkMath } from "./math";
 import { projectPath } from "./paths";
 import { tableCsv, tableHtml } from "./table";
@@ -103,7 +104,16 @@ function Table({ node, children }: Tag<"table">) {
   );
 }
 
-function Link({ children, href = "", id }: Tag<"a">) {
+/** An image in a link stays part of the link. */
+function Link(props: Tag<"a">) {
+  return (
+    <GalleryContext value={null}>
+      <LinkTarget {...props} />
+    </GalleryContext>
+  );
+}
+
+function LinkTarget({ children, href = "", id }: Tag<"a">) {
   const { root, open } = use(ActionsContext);
   const { openPullsInApp } = usePreferences();
   if (/^https?:\/\//i.test(href)) {
@@ -160,7 +170,12 @@ const components: Components = {
   pre: Pre,
   table: Table,
   a: Link,
-  img: ({ alt }) => <span>{alt}</span>,
+  img: ({ src = "", alt = "" }) =>
+    showsImage(src) ? (
+      <ReplyImage key={src} src={src} alt={alt} />
+    ) : (
+      <Link href={src}>{alt || src}</Link>
+    ),
 };
 
 /** Agents break lines in table cells with `<br>`. All other HTML stays out. */
@@ -189,12 +204,28 @@ const Block = memo(function Block({ source }: { source: string }) {
 });
 
 /** An agent's text. It is untrusted: nothing in it runs, and links open only when clicked. */
-export function ReplyMarkdown({ text, actions }: { text: string; actions: ReplyActions }) {
+export function ReplyMarkdown({
+  text,
+  actions,
+  className,
+}: {
+  text: string;
+  actions: ReplyActions;
+  className: string;
+}) {
+  const [gallery, setGallery] = useState<Gallery | null>(null);
   return (
-    <ActionsContext value={actions}>
-      {splitBlocks(text).map((source, index) => (
-        <Block key={index} source={source} />
-      ))}
-    </ActionsContext>
+    <>
+      <div className={className + " chat-markdown"}>
+        <ActionsContext value={actions}>
+          <GalleryContext value={setGallery}>
+            {splitBlocks(text).map((source, index) => (
+              <Block key={index} source={source} />
+            ))}
+          </GalleryContext>
+        </ActionsContext>
+      </div>
+      {gallery && <ImageViewer {...gallery} close={() => setGallery(null)} />}
+    </>
   );
 }

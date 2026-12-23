@@ -14,6 +14,7 @@ import { resolvePreferences } from "../preferences";
 import { existingFolder, projectStore } from "./projects";
 import { browseFolders, cloneRepository, createRepository, ensureFolder, fullPath } from "./newProject";
 import { findFavicon, imageUrl } from "./projectImage";
+import { replyImage } from "./replyImage";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { findRepository, github, publishRepository, sourceControl } from "../github";
 import { createPull, pulls, pull, pullDraft, pullFiles } from "../pulls";
@@ -428,6 +429,7 @@ export function startHost(options: HostOptions) {
       const folder = await options.chooseFolder(at.root);
       return folder === undefined ? null : existingFolder(folder);
     },
+    replyImage: (at, path) => replyImage(at.root, path, builtin),
     read: (at, path) => at.workspace.read(path),
     save: (at, path, text, version) => at.workspace.save(path, text, version),
     search: (at, q) => at.workspace.search(q),
@@ -1109,10 +1111,10 @@ export function startHost(options: HostOptions) {
               "Content-Security-Policy":
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
                 (options.terminal ? `; connect-src 'self' ws://${host}` : "") +
-                // The W Connect account page and the signed-in avatar. Clerk never runs here.
-                (accountOrigin
-                  ? `; img-src 'self' data: blob: https://img.clerk.com; frame-src ${accountOrigin}`
-                  : "; img-src 'self' data: blob:"),
+                // Replies show images from any address, as T3 Code does.
+                "; img-src 'self' data: blob: http: https:" +
+                // The W Connect account page. Clerk never runs here.
+                (accountOrigin ? `; frame-src ${accountOrigin}` : ""),
             },
           });
         } catch {
