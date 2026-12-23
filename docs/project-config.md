@@ -33,7 +33,7 @@ Put a `w.json` in the project's folder and commit it to share actions with every
 | `runOnSettle` | Runs in a worktree once the last thread in it settles. |
 | `stopOnSettle` | Ends the action's terminals when their thread settles. |
 | `previewUrl`, `autoOpenPreview` | An HTTPS address or a server on this computer, and whether it opens once the server answers. |
-| `ignoreRepositories` | Folders whose repositories W Code leaves out. |
+| `ignoreRepositories` | Folders, relative to the project, that W Code does not search for repositories. |
 
 The names match T3 Code's `t3.json`. Only the file in the project's own folder counts, never one in a worktree. Your own action replaces a shared one with the same name. A file with a mistake shares nothing, and **Settings → Projects** says what is wrong with it.
 

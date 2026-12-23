@@ -816,6 +816,10 @@
     pointer-events: auto;
   }
 }
+.changes-repository {
+  flex: none;
+  padding: 8px 8px 0;
+}
 .compare-views {
   flex: none;
   gap: 2px;

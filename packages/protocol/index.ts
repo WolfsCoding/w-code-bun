@@ -1,6 +1,7 @@
 import type { SearchOptions, SearchResults } from "./search";
 import type { SourceReply, SourceRequest } from "./sourceFiles";
 import type { Project, ProjectAction, ProjectConfig, ProjectPatch } from "./project";
+import type { Repository } from "./repository";
 import type { CleanupReport, RemovedWorktree, WorktreeLoss, WorktreeRemoval } from "./worktree";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
@@ -76,6 +77,7 @@ export type UsageRecord = TokenUsage & {
   kind?: "title" | "commit";
 };
 export type { ModelPrice, ProviderLimits, ResetOutcome, UsageWindow };
+export type { Repository } from "./repository";
 export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
 export type Thread = {
   issues?: IssueLink[];
@@ -452,6 +454,8 @@ export type WorkspaceMethods = IssueMethods & {
   pullFiles: (ref: PullRef, page: number) => PullFile[];
   branches: () => Branches;
   /** What the checkout adds to a branch, uncommitted changes included. Picks the base without `ref`. */
+  /** The Git repositories in this folder and the folder's own. Empty when there are none inside it. */
+  repositories: () => Repository[];
   compareBranch: (ref?: string | null) => BranchComparison;
   /** The latest 100 commits of the checkout. */
   commits: () => Commit[];

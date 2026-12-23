@@ -22,7 +22,7 @@ One built-in window and one host serve every project. A project is `{ id, root, 
 
 Threads started without a project belong to a project of their own, the `scratch` folder beside the database. `init` names it as `scratch` and `openScratch()` creates it. The workbench leaves it off its project lists until it has threads, and does not remove or archive it. Custom frontends have none.
 
-The host opens one checkout per workspace root. A checkout owns its files, turn journal, search request and Git locks, so two projects never wait on each other: a search in one does not cancel a search in the other, and a restore or rewind is refused only while a turn runs in the same checkout. A root is accepted when it is a listed project or a Git worktree of one, which the host asks Git to confirm.
+The host opens one checkout per workspace root. A checkout owns its files, turn journal, search request and Git locks, so two projects never wait on each other: a search in one does not cancel a search in the other, and a restore or rewind is refused only while a turn runs in the same checkout. A root is accepted when it is a listed project, a Git worktree of one, which the host asks Git to confirm, or a repository that `repositories` finds inside either. Such a repository belongs to the same project, and its branches stay put while an agent works in the folder around it.
 
 The host is also the only one that removes a worktree. `createdWorktrees` records the ones it made, and `removeWorktree` takes the fingerprint of a loss the user reviewed. While a removal runs, no agent, terminal or call can start in that folder. See [Removing worktrees](worktree-port.md#removing-worktrees).
 

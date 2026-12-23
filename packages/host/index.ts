@@ -6,6 +6,7 @@ import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
 import { fetchRemote, resolveWorktree, worktrees } from "../workspace/worktrees";
+import { findRepositories, repositories, requireRepository } from "../workspace/repositories";
 import { issueMethods } from "../issues";
 import { terminalServer, profiles } from "./terminal";
 import { keepAwake } from "./awake";
@@ -282,8 +283,27 @@ export function startHost(options: HostOptions) {
   const checkouts = new Map<string, Checkout>();
   // Worktree roots this host has verified, with the project each belongs to.
   const worktreeOwners = new Map<string, string>();
-  const owner = (root: string) =>
-    store.open().some((project) => project.id === root) ? root : worktreeOwners.get(root);
+  // Repositories inside one of those folders, with the folder each was found in.
+  const repositoryHolders = new Map<string, string>();
+  const owner = (root: string): string | undefined => {
+    if (store.open().some((project) => project.id === root)) return root;
+    const holder = repositoryHolders.get(root);
+    return worktreeOwners.get(root) ?? (holder && owner(holder));
+  };
+  async function holdsRepository(root: string) {
+    for (const holder of [...store.open().map((project) => project.id), ...worktreeOwners.keys()]) {
+      const project = owner(holder);
+      if (!project || !within(holder)(root)) continue;
+      const found = findRepositories(holder, configs.read(project).ignored);
+      if (!found.some((path) => join(holder, path) === root)) continue;
+      await requireRepository(root);
+      requireOpen();
+      created?.requireKept(root);
+      repositoryHolders.set(root, holder);
+      return true;
+    }
+    return false;
+  }
   function mount(root: string) {
     let checkout = checkouts.get(root);
     if (!checkout) checkouts.set(root, (checkout = openCheckout(root)));
@@ -292,7 +312,7 @@ export function startHost(options: HostOptions) {
   async function checkout(root: unknown) {
     if (typeof root !== "string" || !isAbsolute(root)) throw Error("Unknown workspace");
     created?.requireKept(root);
-    if (!owner(root)) {
+    if (!owner(root) && !(await holdsRepository(root))) {
       // A thread saved in an earlier session names its worktree. Ask Git before trusting it.
       const verified = await Promise.all(
         (worktreeSupport ? store.open() : []).map((project) =>
@@ -591,13 +611,15 @@ export function startHost(options: HostOptions) {
     pull: async (at, ref) => pull(await github(at.root), ref),
     pullFiles: async (at, ref, page) => pullFiles(await github(at.root), ref, page),
     branches: (at) => at.workspace.branches(),
+    repositories: (at) => repositories(at.root, configs.read(owner(at.root) ?? at.root).ignored),
     compareBranch: (at, ref) => at.workspace.compareBranch(ref),
     commits: (at) => at.workspace.commits(),
     commitFiles: (at, id) => at.workspace.commitFiles(id),
     rangeDiff: (at, range, path, from) => at.workspace.rangeDiff(range, path, from),
     async branchAction(at, action) {
       const wait = () => {
-        if ([...jobs.values()].some((job) => job.root === at.root))
+        const folders = [at.root, repositoryHolders.get(at.root)];
+        if ([...jobs.values()].some((job) => folders.includes(job.root)))
           throw Error("An agent is working in this folder. Try again when it is done.");
       };
       wait();

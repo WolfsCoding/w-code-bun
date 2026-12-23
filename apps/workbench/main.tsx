@@ -77,7 +77,8 @@ import { Sidebar } from "./threadbar/Sidebar";
 import { placement } from "./threadbar/model";
 import { GlobalPanel, Panels } from "./panels";
 import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
-import { ChangesDiff, type DiffMetadata, type Review } from "./changes-diff";
+import type { DiffMetadata, Review } from "./changes-diff";
+import { RepositoryDiff, reviewPath, type StateAt } from "./changes-repositories";
 import type { GoToDiff } from "./changes-keys";
 import type { DiffPosition } from "./changes-layout";
 import { explorerActions } from "./explorer/explorerActions";
@@ -734,6 +735,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     });
   }, []);
 
+  const stateAt: StateAt = (root) => ({
+    repo: repos[root] ?? noRepo,
+    revision: revisions[root] ?? 0,
+    refresh: () => refresh(root),
+  });
   // What one thread does in its workspace. The selected thread gets one, and so does every
   // thread whose panels stay mounted while another thread is selected.
   function session(thread: Thread, ws: Workspace) {
@@ -988,9 +994,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       active,
       review,
       setReview,
-      repo: repos[root] ?? noRepo,
-      revision: revisions[root] ?? 0,
-      refresh: () => refresh(root),
+      ...stateAt(root),
+      stateAt,
       dirty,
       pathKey,
       update,
@@ -1014,7 +1019,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const s = workspace ? session(selected, workspace) : undefined;
   const hasWorktrees = !!s && info.worktrees && !!s.repo.branch;
   const page = s && isPage(panel) ? panel : undefined;
-  const statusPath = s && (s.review ? s.review.path : s.file && s.active);
+  const statusPath = s && (s.review ? reviewPath(s.review) : s.file && s.active);
   const metadata = s
     ? s.review
       ? reviewMetadata
@@ -1501,10 +1506,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   }
                   review={
                     s.review && (
-                      <ChangesDiff
+                      <RepositoryDiff
                         review={s.review}
-                        repo={s.repo}
-                        revision={s.revision}
+                        stateAt={s.stateAt}
                         open={s.open}
                         dirty={s.dirty}
                         preferences={preferences}
@@ -1682,6 +1686,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                         open={owner.open}
                         repo={owner.repo}
                         refresh={owner.refresh}
+                        stateAt={owner.stateAt}
                         revision={owner.revision}
                         activate={owner.activate}
                         explorer={owner.explorer}

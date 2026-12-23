@@ -11,6 +11,7 @@ W Code Bun is a new workbench using selected code and design assets from the fol
 - Removing worktrees and the cleanup rules follow T3 Code's worktreeRemoval.ts, worktreeContentsWorker.ts and storageCleanup.ts in apps/server/src. See the [T3 Code MIT notice](licenses/t3code.txt).
 - The options of project actions, their setup and settle runs, their previews and the fields of w.json follow T3 Code's projectScripts and ProjectScriptsControl.tsx. See the [T3 Code MIT notice](licenses/t3code.txt).
 - The Uncommitted, Changes and Commits views of Source Control and the comments on diff lines follow T3 Code's DiffPanel.tsx and reviewCommentContext.ts. See the [T3 Code MIT notice](licenses/t3code.txt).
+- Finding the repositories of a project follows T3 Code's WorkspaceFolders.ts. See the [T3 Code MIT notice](licenses/t3code.txt).
 - Explorer adapts W Code's apps/web/src/pierre-icons.ts, pierre-tree-theme.ts and components/chat/PierreEntryIcon.tsx, along with T3 Code's FileBrowserPanel interactions and composerTrigger link escaping. The tree uses @pierre/trees 1.4.0, Apache-2.0. Its package includes LICENSE.md and NOTICE.md. Sprite source comments retain the Lucide, Simple Icons and Pierre icon credits.
 - Inter is distributed through @fontsource-variable/inter. See the [SIL Open Font License](licenses/inter.txt).
 - The terminal adapts W Code's thread tools, pane headers and W Midnight terminal palette. It renders with [xterm.js](licenses/xterm.txt) and the [fit addon](licenses/xterm-fit.txt), both MIT licensed.

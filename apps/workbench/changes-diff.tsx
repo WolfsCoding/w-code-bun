@@ -30,7 +30,14 @@ import {
   X,
 } from "lucide-react";
 import type { PreferencePatch, Preferences } from "../../packages/preferences";
-import type { Attachment, GitEntry, GitRange, GitScope, Repo } from "../../packages/protocol";
+import type {
+  Attachment,
+  GitEntry,
+  GitRange,
+  GitScope,
+  Repo,
+  Repository,
+} from "../../packages/protocol";
 import { detectEol, detectIndentation } from "../../packages/editor/model";
 import { hunkId, textHunks } from "../../packages/workspace/git-hunks";
 import { useWorkspace } from "./workspace";
@@ -67,6 +74,8 @@ export type Review = {
   scope: GitScope;
   /** Compares these files of two commits instead, or of a commit and the disk. Nothing can be staged. */
   range?: GitRange & { title: string; files: GitEntry[] };
+  /** The repository inside the workspace the files belong to, when it is not the workspace's own. */
+  repository?: Repository;
   path?: string;
   buffer?: object;
   refresh: () => Promise<void>;

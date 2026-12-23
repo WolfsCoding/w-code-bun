@@ -36,6 +36,8 @@ type Props = {
   linkPull: (pull: PullLink) => void;
   openPull: (pull: PullLink) => void;
   error: (error: unknown) => void;
+  view: CompareView;
+  setView: (view: CompareView) => void;
 };
 const groups = ["tracked", "unversioned"] as const;
 const labels = { tracked: "Changes", unversioned: "Unversioned Files" };
@@ -82,6 +84,8 @@ export function Changes({
   openPull,
   error,
   FileIcon,
+  view,
+  setView,
 }: Props) {
   const ws = useWorkspace();
   const { checkout, branch } = repo;
@@ -92,7 +96,6 @@ export function Changes({
   const [maximized, maximize] = useState(false);
   const [menu, show] = useState<HTMLElement | null>(null);
   const [proposing, propose] = useState(false);
-  const [view, setView] = useState<CompareView>("uncommitted");
   const shown = useRef(review);
   useLayoutEffect(() => {
     shown.current = review;
