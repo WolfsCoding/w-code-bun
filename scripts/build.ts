@@ -19,6 +19,17 @@ async function build() {
     cp("apps/account/index.html", "dist/account/index.html"),
     cp("apps/account/account.css", "dist/account/account.css"),
     cp("apps/account/callback.js", "dist/account/callback.js"),
+    cp("apps/pair/index.html", "dist/pair/index.html"),
+    cp("apps/pair/pair.css", "dist/pair/pair.css"),
+    Bun.build({
+      entrypoints: ["apps/pair/main.ts"],
+      outdir: "dist/pair",
+      naming: "pair.js",
+      target: "browser",
+      minify: true,
+    }).then((result) => {
+      if (!result.success) throw new AggregateError(result.logs, "Pairing page build failed");
+    }),
     Bun.build({
       entrypoints: ["apps/account/main.ts"],
       outdir: "dist/account",

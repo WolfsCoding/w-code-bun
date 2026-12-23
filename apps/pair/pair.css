@@ -1,0 +1,102 @@
+@font-face {
+  font-family: Inter;
+  src: url(/inter.woff2) format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+:root {
+  --bg: #1e1f22;
+  --panel: #2b2d30;
+  --fg: #dfe1e5;
+  --muted: #a8adbd;
+  --edge: #4e5157;
+  --button: #3574cc;
+  --negative: #f38d92;
+  color-scheme: dark;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  min-height: 100dvh;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  background: var(--bg);
+  color: var(--fg);
+  font:
+    15px/1.5 Inter,
+    "Segoe UI",
+    system-ui,
+    sans-serif;
+}
+main {
+  width: min(400px, 100%);
+  padding: 24px 20px;
+}
+h1 {
+  margin: 12px 0 4px;
+  font-size: 22px;
+  font-weight: 600;
+}
+p {
+  margin: 0;
+  color: var(--muted);
+}
+b,
+code {
+  color: var(--fg);
+  font-weight: 500;
+}
+form {
+  margin: 24px 0 20px;
+  display: grid;
+  gap: 6px;
+}
+label:not(:first-child) {
+  margin-top: 10px;
+}
+input,
+button {
+  min-height: 44px;
+  border-radius: 6px;
+  font: inherit;
+}
+input {
+  width: 100%;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  background: var(--panel);
+  color: var(--fg);
+}
+#code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 18px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+#code::placeholder {
+  color: #7d828f;
+}
+input:focus-visible,
+button:focus-visible {
+  outline: 2px solid var(--button);
+  outline-offset: 1px;
+}
+button {
+  margin-top: 14px;
+  border: 0;
+  background: var(--button);
+  color: #fff;
+  font-weight: 500;
+}
+button:disabled {
+  opacity: 0.6;
+}
+#error {
+  margin-top: 6px;
+  color: var(--negative);
+}
+.note {
+  font-size: 13px;
+}

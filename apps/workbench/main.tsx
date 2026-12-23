@@ -79,6 +79,8 @@ import type { DiffPosition } from "./changes-layout";
 import { explorerActions } from "./explorer/explorerActions";
 import { reconcileThread } from "./explorer/tabs";
 import { call, callIn } from "./api";
+import { applyChanges } from "../../packages/protocol/sync";
+import { useSync } from "./useSync";
 import { Worktrees } from "./Worktrees";
 import { IssuesPage } from "./issues/IssuesPage";
 import type { IssueRef } from "../../packages/issues/types";
@@ -669,6 +671,14 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     if (!created.length) return;
     set((s) => ({ ...s, threads: [...created, ...s.threads] }));
     follow(turns, created);
+  });
+  // Another window or device works on the same host.
+  useSync((changes) => {
+    if (changes.projects) setProjects(changes.projects);
+    const next = applyChanges(latestState.current, changes);
+    set((s) => applyChanges(s, changes));
+    if (changes.removed.length) terminal.keep(new Set(next.threads.map((x) => x.id)));
+    follow(changes.activeTurns, next.threads);
   });
   const activity = workspace ? status[selected.id] : undefined;
   const windowTitle = [
@@ -1639,6 +1649,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               <div className="panel-view">
                 <GlobalPanel
                   panel={panel}
+                  info={info}
                   state={state}
                   change={change}
                   activate={() => notify("Select a thread first")}

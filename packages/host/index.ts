@@ -41,6 +41,13 @@ import type {
 import { secretFiles } from "./secrets";
 import { forgetTurns, history } from "./history";
 import { changes, snapshot } from "./checkpoints";
+import { liveSockets } from "./live";
+import { stateSync, UnknownPage } from "./sync";
+import { createRemote, type RemoteOptions } from "../remote";
+import { announceHost } from "../remote/control";
+import { protocolHeader, socketToken, type SocketData } from "../remote/gateway";
+import { localOnly } from "../remote/policy";
+import type { Device } from "../remote/types";
 
 export type HostOptions = {
   connect?: {
@@ -49,6 +56,8 @@ export type HostOptions = {
     account?: import("../connect/account").AccountSource;
   };
   terminal?: boolean;
+  /** Lets paired devices in, once the user turns that on. Only for the built-in workbench. */
+  remote?: RemoteOptions;
   /** A folder to add to the project list and report as the project to start in. */
   root?: string;
   assets: string;
@@ -91,6 +100,10 @@ export type HostOptions = {
   /** The clock scheduled tasks run by. The system clock unless a test passes its own. */
   clock?: TaskClock;
 };
+
+/** Who made a call: the page, when it told, and the device when it came through the gateway. */
+type Caller = { page?: string; device?: Device };
+const pageOf = (req: Request) => (new URL(req.url).searchParams.get("page") ?? "").slice(0, 64);
 
 export function assetPath(dir: string, path: string) {
   const resolved = realpathSync(join(dir, path));
@@ -373,6 +386,15 @@ export function startHost(options: HostOptions) {
   const token = crypto.randomUUID();
   const catalog = new Map<string, ReturnType<typeof discoverModels>>();
   const terminals = terminalServer((root) => checkouts.has(root), token);
+  // Several pages of the built-in workbench can work on its state at once.
+  const sync = builtin
+    ? stateSync(store, () =>
+        [...checkouts.values()].flatMap((at) =>
+          at.journal.activeTurns().map((turn) => ({ ...turn, workspace: at.root })),
+        ),
+      )
+    : undefined;
+  const websocket = liveSockets(sync, terminals.websocket);
   const preferenceSnapshot = () => ({
     device: preferences.read().device,
     projects: Object.fromEntries(
@@ -386,7 +408,7 @@ export function startHost(options: HostOptions) {
       at: Checkout,
       ...args: Parameters<WorkspaceMethods[M]>
     ) => ReturnType<WorkspaceMethods[M]> | Promise<ReturnType<WorkspaceMethods[M]>>;
-  } = {
+  } & ThisType<Caller> = {
     issueList: (at, ...args) => at.issues.issueList(...args),
     issueDetail: (at, ...args) => at.issues.issueDetail(...args),
     issueComments: (at, ...args) => at.issues.issueComments(...args),
@@ -424,7 +446,7 @@ export function startHost(options: HostOptions) {
       return true;
     },
     async attachFolder(at, path) {
-      if (!options.chooseFolder) return existingFolder(path);
+      if (!options.chooseFolder || this.device) return existingFolder(path);
       const folder = await options.chooseFolder(at.root);
       return folder === undefined ? null : existingFolder(folder);
     },
@@ -570,6 +592,7 @@ export function startHost(options: HostOptions) {
     if ([...jobs].some(([thread, job]) => mine.has(thread) || owned.includes(job.root)))
       throw Error("Stop the running threads in " + name + " first.");
     leave();
+    sync?.reload(id);
     // A worktree can be a project of its own and the workspace of another project's thread.
     const used = new Set(threads.filter((thread) => !mine.has(thread.id)).map(rootOf));
     const roots = owned.filter((root) => !used.has(root));
@@ -581,6 +604,7 @@ export function startHost(options: HostOptions) {
     }
   }
   function attach(project: Project): Promise<AddedProject> {
+    sync?.reload(project.id);
     const { threads, recovery } = store.saved(project);
     return restore([project], threads).then((activeTurns) => ({
       project,
@@ -602,8 +626,16 @@ export function startHost(options: HostOptions) {
     [M in Exclude<keyof Methods, keyof WorkspaceMethods>]: (
       ...args: Parameters<Methods[M]>
     ) => Promise<ReturnType<Methods[M]>>;
-  } = {
+  } & ThisType<Caller> = {
     ...tasks.methods,
+    async sync() {
+      if (!sync || !this.page) throw Error("This page cannot follow others.");
+      return sync.changes(this.page);
+    },
+    async access(action) {
+      if (!remote) throw Error("Remote access is unavailable in this window.");
+      return remote.access(action);
+    },
     async taskEvents(seen) {
       const version = await tasks.until(seen);
       requireOpen();
@@ -682,7 +714,7 @@ export function startHost(options: HostOptions) {
     },
     async addProject(path, create) {
       let folder: string | undefined;
-      if (options.chooseFolder && (path == null || !builtin))
+      if (options.chooseFolder && !this.device && (path == null || !builtin))
         folder = await options.chooseFolder(
           resolvePreferences(preferences.read(), "device").addProjectFolder,
         );
@@ -765,6 +797,7 @@ export function startHost(options: HostOptions) {
       if (pinned !== undefined && typeof pinned !== "boolean") throw Error("Invalid project pin");
       const project = store.update(id, { name, icon: parsed, pinned, actions });
       if (!project) throw Error("Unknown project");
+      sync?.changed();
       return project;
     },
     // The path is read inside the project folder only, links followed.
@@ -784,13 +817,14 @@ export function startHost(options: HostOptions) {
     },
     saveSecret: async (value) => secrets.save(value),
     async init() {
-      const started = startProject;
-      startProject = undefined;
+      const started = this.device ? undefined : startProject;
+      if (!this.device) startProject = undefined;
       const providers = await availableProviders();
       requireOpen();
       if (scratch && store.find(scratch)) ensureFolder(scratch);
       const state = store.read();
       const projects = store.list();
+      if (this.page) sync?.join(this.page);
       const activeTurns = await restore(store.open(), state.threads);
       // Started on a folder, the app opens on the thread that project last had selected.
       const project = projects.find((item) => item.id === started);
@@ -803,16 +837,17 @@ export function startHost(options: HostOptions) {
         projects,
         startProject: started,
         providers,
-        desktop: !!options.chooseFolder,
+        desktop: !!options.chooseFolder && !this.device,
+        ...(remote ? { remote: { host: remote.label(), device: this.device?.name } } : {}),
         newProjectsFolder,
         scratch,
         worktrees: worktreeSupport,
         terminalProfiles: options.terminal ? profiles : [],
-        windows: !!options.windows,
-        frontend: options.customFrontend && {
-          saved: options.customFrontend.saved,
-          active: !!options.customFrontend.current,
-        },
+        windows: !!options.windows && !this.device,
+        frontend:
+          options.customFrontend && !this.device
+            ? { saved: options.customFrontend.saved, active: !!options.customFrontend.current }
+            : undefined,
         state: { ...state, current },
         activeTurns,
       };
@@ -821,9 +856,9 @@ export function startHost(options: HostOptions) {
       if (!state || !Array.isArray(state.threads) || !Array.isArray(loaded))
         throw Error("Invalid state");
       db.transaction(() => {
-        store.write(state, loaded);
-        tasks.delivered(state.threads);
-        for (const at of checkouts.values()) at.journal.acknowledge(state.threads);
+        const { threads } = sync ? sync.write(this.page, state, loaded) : (store.write(state, loaded), state);
+        tasks.delivered(threads);
+        for (const at of checkouts.values()) at.journal.acknowledge(threads);
       })();
       return true;
     },
@@ -884,6 +919,9 @@ export function startHost(options: HostOptions) {
       throw Error("Invalid job");
     const at = await checkout(body.workspace);
     const { root, workspace } = at;
+    // Another page sent this queued message first, so this one joins its turn.
+    if (body.turnId && at.journal.hasTurn(id, body.turnId))
+      return streamResponse(at.journal.follow(id, body.turnId));
     if (jobs.has(id)) throw Error("This thread is already working");
     const turn = db.transaction(() => {
       claim?.();
@@ -1075,11 +1113,73 @@ export function startHost(options: HostOptions) {
     });
     return streamResponse(stream);
   }
-  const server = Bun.serve({
+  /** Answers one call. The caller has been signed in, here or by the gateway. */
+  async function answer(method: string, req: Request, device?: Device) {
+    if (device && localOnly.has(method)) throw Error("Only W Code on that computer can do this.");
+    const args = await req.json();
+    requireOpen();
+    const id = req.headers.get("x-w-code-page");
+    const caller: Caller = { device, page: id && id.length <= 64 ? id : undefined };
+    if (method === "run" || method === "follow") sync?.follows(caller.page, args.turnId);
+    if (method === "run") return await run(args);
+    if (method === "follow")
+      return streamResponse((await checkout(args.workspace)).journal.follow(args.id, args.turnId));
+    if (!Array.isArray(args)) throw Error("Unknown method");
+    if (Object.hasOwn(scoped, method)) {
+      const [root, ...rest] = args;
+      const at = await checkout(root);
+      return Response.json(
+        await Reflect.apply(scoped[method as keyof typeof scoped], caller, [at, ...rest]),
+      );
+    }
+    if (!Object.hasOwn(methods, method)) throw Error("Unknown method");
+    return Response.json(await Reflect.apply(methods[method as keyof typeof methods], caller, args));
+  }
+  /** A file of a frontend. `sources` adds to the policy on where the page may connect. */
+  function page(folder: string, path: string, sources: string) {
+    return new Response(
+      Bun.file(assetPath(folder, path === "/" ? "index.html" : decodeURIComponent(path.slice(1)))),
+      {
+        headers: {
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "same-origin",
+          "Content-Security-Policy":
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
+            sources,
+        },
+      },
+    );
+  }
+  const live = { "sec-websocket-protocol": protocolHeader };
+  const remote =
+    options.remote && builtin
+      ? createRemote(db, options.remote, {
+          call: answer,
+          // The bundled workbench, never a custom frontend: that one was trusted for this window.
+          asset(path, host) {
+            try {
+              return page(
+                assets,
+                path === "/pair" ? "/pair/index.html" : path,
+                `; connect-src 'self' ws://${host} wss://${host}; img-src 'self' data: blob:`,
+              );
+            } catch {
+              return new Response(null, { status: 404 });
+            }
+          },
+          upgrade(req, path, device, accept) {
+            if (path === "/api/live") return accept(req, { page: pageOf(req) }, live);
+            return path === "/api/terminal" && !!options.terminal && accept(req, {}, live);
+          },
+          websocket,
+        })
+      : undefined;
+  const server = Bun.serve<SocketData>({
     hostname: "127.0.0.1",
     port: 0,
     maxRequestBodySize: 32 * 1024 * 1024,
-    websocket: terminals.websocket,
+    websocket,
     async fetch(req, server): Promise<Response | undefined> {
       const url = new URL(req.url);
       const host = "127.0.0.1:" + server.port;
@@ -1094,27 +1194,25 @@ export function startHost(options: HostOptions) {
           return;
         return new Response(null, { status: 403 });
       }
+      if (url.pathname === "/api/live") {
+        const signedIn = req.headers.get("origin") === "http://" + host && socketToken(req) === token;
+        if (signedIn && server.upgrade(req, { data: { page: pageOf(req) }, headers: live })) return;
+        return new Response(null, { status: 403 });
+      }
+      if (url.pathname.startsWith("/control/"))
+        return commands?.answer(req, url.pathname.slice(9)) ?? new Response(null, { status: 403 });
       if (req.method === "GET") {
         const custom = options.customFrontend?.current;
         try {
-          const path = assetPath(
+          return page(
             custom ?? assets,
-            url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname.slice(1)),
+            url.pathname,
+            (options.terminal || sync ? `; connect-src 'self' ws://${host}` : "") +
+              // The W Connect account page and the signed-in avatar. Clerk never runs here.
+              (accountOrigin
+                ? `; img-src 'self' data: blob: https://img.clerk.com; frame-src ${accountOrigin}`
+                : "; img-src 'self' data: blob:"),
           );
-          return new Response(Bun.file(path), {
-            headers: {
-              "Cache-Control": "no-store",
-              "X-Content-Type-Options": "nosniff",
-              "Referrer-Policy": "same-origin",
-              "Content-Security-Policy":
-                "default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
-                (options.terminal ? `; connect-src 'self' ws://${host}` : "") +
-                // The W Connect account page and the signed-in avatar. Clerk never runs here.
-                (accountOrigin
-                  ? `; img-src 'self' data: blob: https://img.clerk.com; frame-src ${accountOrigin}`
-                  : "; img-src 'self' data: blob:"),
-            },
-          });
         } catch {
           return custom && url.pathname === "/"
             ? unavailableFrontend(custom)
@@ -1130,35 +1228,47 @@ export function startHost(options: HostOptions) {
         return new Response(null, { status: 403 });
       try {
         server.timeout(req, 0);
-        const method = url.pathname.slice(5);
         if (!url.pathname.startsWith("/api/")) throw Error("Unknown request");
-        const args = await req.json();
-        requireOpen();
-        if (method === "run") return await run(args);
-        if (method === "follow")
-          return streamResponse((await checkout(args.workspace)).journal.follow(args.id, args.turnId));
-        if (!Array.isArray(args)) throw Error("Unknown method");
-        if (Object.hasOwn(scoped, method)) {
-          const [root, ...rest] = args;
-          const at = await checkout(root);
-          return Response.json(
-            await Reflect.apply(scoped[method as keyof typeof scoped], scoped, [at, ...rest]),
-          );
-        }
-        if (!Object.hasOwn(methods, method)) throw Error("Unknown method");
-        const result = await Reflect.apply(methods[method as keyof typeof methods], methods, args);
-        return Response.json(result);
+        return await answer(url.pathname.slice(5), req);
       } catch (error) {
-        return new Response(error instanceof Error ? error.message : "Bad request", { status: 400 });
+        return new Response(error instanceof Error ? error.message : "Bad request", {
+          status: error instanceof UnknownPage ? 409 : 400,
+        });
       }
     },
   });
   const origin = "http://127.0.0.1:" + server.port;
-  return {
+  // The `w-code` command reaches the running host through this.
+  const commands =
+    remote &&
+    announceHost(options.remote!.profile, server.port!, {
+      status: async () => ({
+        ...(await remote.access({ type: "snapshot" })),
+        pid: process.pid,
+        running: jobs.size,
+      }),
+      access: remote.access,
+      window: () => ({ url: self.url }),
+      project(folder) {
+        requireOpen();
+        const { id, name, root } = store.add(ensureFolder(folder));
+        sync?.reload(id);
+        return { name, root };
+      },
+      gateway: remote.gatewayPort,
+      stop() {
+        setTimeout(options.remote!.stop ?? self.close, 50);
+        return true;
+      },
+    });
+  const self = {
     origin,
     url: origin + "/#" + token,
     close() {
       if (stopping) return stopping;
+      commands?.remove();
+      void remote?.close();
+      sync?.close();
       connections?.close();
       secrets.close();
       terminals.close();
@@ -1183,4 +1293,5 @@ export function startHost(options: HostOptions) {
       return stopping;
     },
   };
+  return self;
 }

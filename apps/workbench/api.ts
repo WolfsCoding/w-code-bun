@@ -1,10 +1,14 @@
+import "./insecure";
 import type { Job, Methods, WireEvent, WorkspaceMethods } from "../../packages/protocol";
 import type { TerminalProfile, TerminalRequest } from "../../packages/protocol/terminal";
 import { serveProjectFiles } from "../../packages/editor/language/services";
 
-const token = location.hash.slice(1) || sessionStorage.getItem("session");
+/** Names this load of the page to the host, which keeps apart what each page has. */
+const page = crypto.randomUUID();
+const token =
+  location.hash.slice(1) || sessionStorage.getItem("session") || localStorage.getItem("device");
 if (token) {
-  sessionStorage.setItem("session", token);
+  if (token !== localStorage.getItem("device")) sessionStorage.setItem("session", token);
   history.replaceState(null, "", location.pathname);
 }
 // The editor's language services read a workspace's files in a worker, with this session's access.
@@ -12,12 +16,51 @@ serveProjectFiles({
   url: location.origin + "/api/sourceFiles",
   headers: { authorization: "Bearer " + token },
 });
+// A browser cannot send an Authorization header with a WebSocket.
+const protocols = ["w-code", token || "none"];
+/** Forgets a paired device's session, which has ended, and asks for a new code. */
+function signedOut() {
+  sessionStorage.removeItem("session");
+  localStorage.removeItem("device");
+  location.replace("/pair");
+}
+export async function signOut() {
+  await fetch("/sign-out", { method: "POST", headers: { authorization: "Bearer " + token } });
+  signedOut();
+}
+/** Calls `changed` when another page changed something, and after every new connection. */
+export function listen(changed: () => void) {
+  let socket: WebSocket;
+  let timer: number | undefined;
+  let wait = 1000;
+  function open() {
+    socket = new WebSocket("/api/live?page=" + page, protocols);
+    socket.onopen = () => {
+      wait = 1000;
+      changed();
+    };
+    socket.onmessage = changed;
+    socket.onclose = ({ code }) => {
+      if (code === 4001) return signedOut();
+      // The host restarted or forgot this page. What it saved is there after a load.
+      if (code === 4002) return location.reload();
+      timer = window.setTimeout(open, wait);
+      wait = Math.min(wait * 2, 15000);
+    };
+  }
+  open();
+  return () => {
+    clearTimeout(timer);
+    socket.onclose = null;
+    socket.close();
+  };
+}
 export function connectTerminal(
   profile: TerminalProfile,
   cwd: string,
   size: () => { cols: number; rows: number },
 ) {
-  const socket = new WebSocket("/api/terminal");
+  const socket = new WebSocket("/api/terminal", protocols);
   socket.binaryType = "arraybuffer";
   const send = (request: TerminalRequest) => socket.send(JSON.stringify(request));
   let pending = "";
@@ -48,9 +91,15 @@ export function connectTerminal(
 async function post(name: string, data: unknown) {
   const res = await fetch("/api/" + name, {
     method: "POST",
-    headers: { authorization: "Bearer " + token, "Content-Type": "application/json" },
+    headers: {
+      authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+      "x-w-code-page": page,
+    },
     body: JSON.stringify(data),
   });
+  if (res.status === 401) signedOut();
+  if (res.status === 409) location.reload();
   if (!res.ok) throw Error((await res.text()) || "Disconnected from workspace");
   return res;
 }

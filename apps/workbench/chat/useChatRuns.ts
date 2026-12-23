@@ -66,7 +66,8 @@ export function useChatRuns(
     const effort = threadEffort(listed, thread.effort);
     const workspace = resume?.workspace ?? rootOf(thread);
     if (!workspace || active.current.has(id) || (thread.settled && !resume)) return;
-    const turnId = resume?.id ?? crypto.randomUUID();
+    // Two pages can both send the next queued message. With its id the second joins the first.
+    const turnId = resume?.id ?? (queued ? draft.id : crypto.randomUUID());
     const access = resume?.access ?? thread.access;
     const sessionId = access === thread.access ? thread.sessionId : undefined;
     const attached = [...new Set([...(thread.folders ?? []), ...attachedFolders(draft)])];
@@ -109,7 +110,7 @@ export function useChatRuns(
           updated: now,
           unread: false,
           snoozedUntil: undefined,
-          messages: [...t.messages, user, assistant],
+          messages: [...t.messages.filter((m) => m.turnId !== turnId), user, assistant],
           folders,
           sessionId,
           // A rewind point belongs to the session it was recorded in.

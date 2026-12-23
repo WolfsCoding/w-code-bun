@@ -299,6 +299,8 @@ export type Info = {
    * and it is not `active` when the folder was missing at the start.
    */
   frontend?: { saved?: string; active: boolean };
+  /** The name of the host's computer, and of this device when it is a paired one. */
+  remote?: { host: string; device?: string };
   /** The folder that holds the projects made with New project. */
   newProjectsFolder: string;
   /** The id of the project that holds the threads started without one. Only the built-in workbench has it. */
@@ -489,6 +491,12 @@ export type Methods = {
   /** Saves a secret for a message to a private file and returns its path. It lasts 24 hours. */
   saveSecret: (value: string) => string;
   init: () => Info;
+  /** What other pages of this host changed since this one last asked. */
+  sync: () => import("./sync").SyncChanges;
+  /** Who may reach this host from other devices. Never answered for one of those. */
+  access: (
+    action: import("../remote/types").AccessAction,
+  ) => import("../remote/types").AccessReply;
   models: (provider: Provider) => import("../agents/catalog").Model[];
   /** `projects` lists the projects whose threads this state holds. Others keep theirs. */
   persist: (state: State, projects: string[]) => boolean;

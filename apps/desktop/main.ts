@@ -120,6 +120,7 @@ function openWindow(folder?: string, assets = bundled) {
     assets,
     frontend: builtin ? undefined : assets,
     terminal: builtin,
+    remote: builtin ? { profile } : undefined,
     mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
     get windows() {
       return chrome;

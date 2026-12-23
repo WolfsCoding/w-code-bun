@@ -1,0 +1,54 @@
+.workbench .wc-connect {
+  & .wc-stack {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+  & .wc-stack .wc-segments {
+    align-self: start;
+  }
+  & .wc-stack .wc-segments button {
+    font-size: 13px;
+  }
+  & :is(.wc-stack, .wc-pair) code {
+    display: block;
+    margin-top: 6px;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+    user-select: text;
+  }
+  & .wc-pair {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: 16px;
+    border-bottom: 1px solid var(--divider);
+  }
+  & .wc-pair > div {
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+  & .wc-pair img {
+    width: 168px;
+    height: 168px;
+    border-radius: 8px;
+    background: white;
+  }
+  & .wc-pair select {
+    width: 100%;
+    margin-top: 8px;
+  }
+  & .wc-pair output {
+    display: block;
+    margin: 8px 0;
+    font:
+      600 20px/28px var(--font-mono, Consolas),
+      monospace;
+    letter-spacing: 0.06em;
+    user-select: text;
+  }
+  & .wc-pair .wc-actions {
+    justify-content: start;
+    margin: 10px 0 0;
+  }
+}
