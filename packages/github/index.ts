@@ -80,6 +80,19 @@ async function api<T>(args: string[], input?: string): Promise<T> {
   }
 }
 
+/** Creates an issue or a comment, or changes an issue. `path` comes from server code only. */
+export function writeIssue<T>(
+  repository: string,
+  method: "POST" | "PATCH",
+  path: string,
+  data: Record<string, string | string[]>,
+) {
+  return api<T>(
+    ["--method", method, `repos/${repository}/issues${path}`, "--input", "-"],
+    JSON.stringify(data),
+  );
+}
+
 /** Only versions and the login leave this function. The rest of the output describes the token. */
 export async function sourceControl(): Promise<SourceControlStatus> {
   const [git, gh, auth] = await Promise.all([

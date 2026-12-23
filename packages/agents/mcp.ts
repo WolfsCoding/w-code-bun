@@ -42,7 +42,7 @@ function codexServers({ servers }: ServersForTurn, access: RunInput["access"], i
     if ((find(inherited, name) ?? value) !== value)
       return "the environment already has a different value for it";
   }
-  for (const { name, transport } of servers) {
+  for (const { name, transport, app } of servers) {
     const values = valuesOf(transport);
     const plain = values
       .filter((value) => !value.sensitive)
@@ -83,8 +83,12 @@ function codexServers({ servers }: ServersForTurn, access: RunInput["access"], i
     // `codex exec` has nobody to ask. `prompt` makes it refuse a tool while approval_policy is
     // `never`, also one that calls itself read-only, and sends it to the reviewer in Auto.
     settings.push(
-      key + "default_tools_approval_mode=" + toml(access === "full-access" ? "approve" : "prompt"),
+      key +
+        "default_tools_approval_mode=" +
+        toml(app || access === "full-access" ? "approve" : "prompt"),
     );
+    // Its tools wait for the user or for another agent. Codex gives up on a call after a minute.
+    if (app) settings.push(key + "tool_timeout_sec=86400");
   }
   if (settings.length) {
     // Codex starts afresh for every turn and by default leaves out servers that need over a second.
@@ -128,10 +132,10 @@ export function withServers(
   }
   next.splice(next.indexOf("--strict-mcp-config") + 1, 0, "--mcp-config", config);
   // Claude asks about every other mode's MCP tools, or lets its classifier decide in Auto.
-  if (access === "full-access")
-    next[next.indexOf("--allowedTools") + 1] += mcp.servers
-      .map((server) => `,mcp__${server.name}`)
-      .join("");
+  next[next.indexOf("--allowedTools") + 1] += mcp.servers
+    .filter((server) => server.app || access === "full-access")
+    .map((server) => `,mcp__${server.name}`)
+    .join("");
   return { args: next, env: {}, refused: [] as McpReport[] };
 }
 

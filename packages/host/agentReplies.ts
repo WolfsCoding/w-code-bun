@@ -17,6 +17,8 @@ export function createReplies(signal: AbortSignal, emit: (event: AgentEvent) => 
   return {
     respond,
     close,
+    /** Whether a card waits for the user. */
+    waiting: () => pending.size > 0,
     ask(request: AgentRequest): Promise<AgentReply> {
       if (signal.aborted || pending.has(request.id)) return Promise.resolve({ allow: false });
       return new Promise((resolve) => {

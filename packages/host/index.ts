@@ -26,6 +26,9 @@ import { textWriter } from "./texts";
 import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
+import { agentApp } from "./agentApp";
+import type { AgentTool } from "./agentServer";
+import type { Outcome } from "./agentThreads";
 import { isRunAccess } from "../agents/access";
 import type {
   ActiveTurn,
@@ -90,6 +93,8 @@ export type HostOptions = {
   generate?: typeof generateText;
   /** The clock scheduled tasks run by. The system clock unless a test passes its own. */
   clock?: TaskClock;
+  /** Further tools for the MCP server every run of the built-in workbench gets. */
+  agentTools?: AgentTool[];
 };
 
 export function assetPath(dir: string, path: string) {
@@ -310,7 +315,8 @@ export function startHost(options: HostOptions) {
   // since the threads were last saved. A missing folder keeps its threads listed.
   async function restore(projects: Project[], threads: Thread[]) {
     // A scheduled run's thread is the host's to hand over until a saved state holds it.
-    threads.unshift(...tasks.unsaved(projects));
+    // So is a thread an agent started.
+    threads.unshift(...tasks.unsaved(projects), ...agents.unsaved(projects));
     const owners = new Map<string, Pick<Thread, "project" | "worktree">>(
       projects.map((project) => [project.root, { project: project.id }]),
     );
@@ -598,6 +604,37 @@ export function startHost(options: HostOptions) {
     providers: options.run ? async () => ({ codex: true, claude: true }) : availableProviders,
     start: async (job, claim) => ({ done: lastEvent(await run(job, claim)) }),
   });
+  const agents = agentApp(
+    db,
+    {
+      run,
+      rootOf,
+      projects: store.list,
+      addProject: (path) => store.add(fullPath(path)),
+      updateProject: (id, patch) => store.update(id, patch)!,
+      providers: options.run ? async () => ({ codex: true, claude: true }) : availableProviders,
+      models: (provider) => methods.models(provider),
+      steer: (id, message) => jobs.get(id)?.steer?.(message) ?? false,
+      cancel: (id) => jobs.get(id)?.stop.abort(),
+      activity: (id) =>
+        !jobs.has(id) ? "idle" : replies.get(id)?.waiting() ? "waiting for the user" : "working",
+      workspace: async (root) => (await checkout(root)).workspace,
+      async read() {
+        const { threads } = store.read();
+        await restore(store.open(), threads);
+        return threads;
+      },
+      async createWorktree(root, branch) {
+        const { trees, bases } = await worktrees(root);
+        const from = trees.find((tree) => tree.current)?.branch;
+        const base = bases.find((item) => item.ref === from);
+        if (!base) throw Error("Check out a branch first. The new worktree starts from it.");
+        const request = { kind: "create" as const, branch, ...base };
+        return (await scoped.openWorktree(await checkout(root), request)).root;
+      },
+    },
+    options.agentTools,
+  );
   const methods: {
     [M in Exclude<keyof Methods, keyof WorkspaceMethods>]: (
       ...args: Parameters<Methods[M]>
@@ -617,6 +654,18 @@ export function startHost(options: HostOptions) {
       const created = threads.filter((thread) => thread.scheduled !== undefined);
       const ids = new Set(created.map((thread) => thread.id));
       return { version, threads: created, activeTurns: turns.filter((turn) => ids.has(turn.thread)) };
+    },
+    async agentEvents(seen) {
+      const events = await agents.events(seen);
+      requireOpen();
+      const ids = new Set(agents.unsaved(store.open()).map((thread) => thread.id));
+      const threads: Thread[] = [];
+      const active = ids.size ? await restore(store.open(), threads) : [];
+      return {
+        ...events,
+        threads: threads.filter((thread) => ids.has(thread.id)),
+        activeTurns: active.filter((turn) => ids.has(turn.thread)),
+      };
     },
     async connect(action) {
       if (!connections) throw Error("W Connect is unavailable in this frontend.");
@@ -823,6 +872,7 @@ export function startHost(options: HostOptions) {
       db.transaction(() => {
         store.write(state, loaded);
         tasks.delivered(state.threads);
+        agents.delivered(state.threads);
         for (const at of checkouts.values()) at.journal.acknowledge(state.threads);
       })();
       return true;
@@ -834,6 +884,7 @@ export function startHost(options: HostOptions) {
       texts.cancel("title", id);
       forgetTurns(db, store.scope(root), id);
       tasks.forget(id);
+      agents.forget(id);
       return true;
     },
     async respond(id, requestId, reply) {
@@ -945,6 +996,8 @@ export function startHost(options: HostOptions) {
         const channel = createReplies(job.signal, emit);
         replies.set(id, channel);
         const capture = () => snapshot(root, workspace, job.signal).catch(() => null);
+        let app: ReturnType<typeof agents.join> | undefined;
+        let outcome: Outcome = "failed";
         async function execute() {
           let before = null;
           let result: WireEvent = { type: "end", value: "" };
@@ -997,8 +1050,19 @@ export function startHost(options: HostOptions) {
             const project = store.open().some((item) => item.id === body.project)
               ? body.project
               : owner(root);
-            const servers = access === "read-only" ? undefined : await mcp?.forTurn(project, provider);
+            const others = access === "read-only" ? undefined : await mcp?.forTurn(project, provider);
             job.signal.throwIfAborted();
+            if (mcp && access !== "read-only")
+              app = agents.join(
+                {
+                  ...{ thread: id, turn: turn.id, project, root, provider, model, effort, access },
+                  signal: job.signal,
+                  ask: channel.ask,
+                },
+                origin,
+                others,
+              );
+            const servers = app?.servers;
             await (options.run ?? runAgent)(
               {
                 ...(servers ? { mcp: servers } : {}),
@@ -1029,6 +1093,7 @@ export function startHost(options: HostOptions) {
           } catch (e) {
             result = { type: "error", value: e instanceof Error ? e.message : String(e) };
           }
+          app?.end();
           channel.close();
           const after = before
             ? await snapshot(root, workspace, AbortSignal.timeout(4500)).catch(() => null)
@@ -1044,6 +1109,7 @@ export function startHost(options: HostOptions) {
                   files: [],
                 };
           if (job.signal.aborted) result = { type: "error", value: "Stopped", stoppedByUser: true };
+          outcome = job.signal.aborted ? "stopped" : result.type === "end" ? "completed" : "failed";
           result = {
             ...result,
             startedAt: turn.startedAt,
@@ -1064,6 +1130,7 @@ export function startHost(options: HostOptions) {
             channel.close();
             replies.delete(id);
             jobs.delete(id);
+            agents.ended(id, outcome);
             syncAwake();
           });
       },
@@ -1093,6 +1160,10 @@ export function startHost(options: HostOptions) {
         )
           return;
         return new Response(null, { status: 403 });
+      }
+      if (url.pathname === "/mcp") {
+        server.timeout(req, 0);
+        return agents.fetch(req);
       }
       if (req.method === "GET") {
         const custom = options.customFrontend?.current;
@@ -1165,6 +1236,7 @@ export function startHost(options: HostOptions) {
       limitsStop.abort();
       texts.close();
       tasks.close();
+      agents.close();
       for (const job of jobs.values()) job.stop.abort();
       for (const at of checkouts.values()) {
         at.search?.abort();

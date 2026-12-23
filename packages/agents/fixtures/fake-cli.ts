@@ -208,10 +208,12 @@ if (mode === "steer" || mode === "steer-late") {
     uuid?: string;
     message: { content: { text: string }[] };
   };
-  const read = async () => {
+  const read = async (): Promise<Message> => {
     const line = await lines.next();
     if (line.done) throw Error("Input closed while a message was expected");
     const message: Message = JSON.parse(line.value);
+    // The app asks how its MCP servers are doing.
+    if (message.type === "control_request") return read();
     if (message.type !== "user" || message.priority !== "next") throw Error("Not a steer");
     return message;
   };
@@ -276,7 +278,7 @@ if (mode === "steer" || mode === "steer-late") {
       if (line.done) break;
       const frame = JSON.parse(line.value);
       if (frame.type === "user") taken.push(frame);
-      else {
+      else if (frame.type !== "control_request") {
         allowed = frame.response.response.behavior === "allow";
         break;
       }

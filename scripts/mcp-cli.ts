@@ -3,7 +3,14 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { runAgentWith, type AgentEvent, type Provider, type RunAccess } from "../packages/agents";
+import {
+  runAgentWith,
+  type AgentEvent,
+  type AgentRequest,
+  type Provider,
+  type RunAccess,
+} from "../packages/agents";
+import { agentServer, agentTool } from "../packages/host/agentServer";
 import type { McpReport, ReadyServer } from "../packages/mcp";
 
 // Runs the installed Codex and Claude Code with a local stdio MCP server in every permission mode.
@@ -120,9 +127,42 @@ const provider = {
 };
 const codexModel = Object.entries(provider).flatMap(([key, value]) => ["-c", `${key}=${value}`]);
 
+// W Code's own server, with one tool that waits longer than Codex lets a call take by default.
+const app = agentServer();
+const used: string[] = [];
+app.register(
+  agentTool({
+    name: "greet",
+    description: "Greets",
+    effect: "app",
+    always: true,
+    fields: { seconds: { type: "integer" } },
+    async run({ seconds = 0 }, { access }) {
+      await Bun.sleep(seconds * 1000);
+      used.push(access);
+      return "greetings from w-code";
+    },
+  }),
+);
+const own = Bun.serve({
+  hostname: "127.0.0.1",
+  port: 0,
+  fetch(request, server) {
+    server.timeout(request, 0);
+    return app.fetch(request);
+  },
+});
+
 let count = 0;
-type Case = { provider: Provider; access: RunAccess; call?: [string, object]; servers?: ReadyServer[] };
-async function turn({ provider, access, call, servers = [] }: Case, executable?: string[]) {
+type Case = {
+  provider: Provider;
+  access: RunAccess;
+  call?: [string, object];
+  servers?: ReadyServer[];
+  /** Whether the run also gets W Code's own server. */
+  own?: boolean;
+};
+async function turn({ provider, access, call, servers = [], ...options }: Case, executable?: string[]) {
   const cwd = join(base, "work" + ++count);
   const log = join(base, `calls${count}.log`);
   await mkdir(cwd);
@@ -141,6 +181,15 @@ async function turn({ provider, access, call, servers = [] }: Case, executable?:
       ],
     },
   };
+  const signal = AbortSignal.timeout(options.own ? 100000 : 50000);
+  const ask = async (request: AgentRequest) => {
+    asked.push(request.name);
+    return { allow: true };
+  };
+  if (options.own) {
+    const caller = { thread: "t", turn: "t", root: cwd, provider, access, delegate: false, signal, ask };
+    servers = [app.admit(caller, "http://127.0.0.1:" + own.port).server, ...servers];
+  }
   await runAgentWith(
     {
       provider,
@@ -148,11 +197,8 @@ async function turn({ provider, access, call, servers = [] }: Case, executable?:
       cwd,
       model: provider === "codex" ? "gpt-test" : "claude-test",
       prompt: call ? `CALL ${call[0]} ${JSON.stringify(call[1])}END` : "Say hello",
-      signal: AbortSignal.timeout(50000),
-      ask: async (request) => {
-        asked.push(request.name);
-        return { allow: true };
-      },
+      signal,
+      ask,
       mcp: { servers: [server, ...servers], report: (items) => reports.push(...items) },
     },
     (event) => seen.push(event),
@@ -188,6 +234,23 @@ const modes: RunAccess[] = [
   "full-access",
 ];
 
+// The CLI asks nobody about W Code's own tools. The server does, where the mode wants it.
+for (const [provider, path, call] of [
+  ["codex", codexPath, "mcp__w_code/greet"],
+  ["claude", claudePath, "mcp__w-code__greet"],
+] as const)
+  for (const access of path ? modes.slice(1) : [])
+    checks.push([
+      `${provider} ${access} calls W Code's own tool`,
+      async () => {
+        const seconds = access === "full-access" ? 65 : 0;
+        const { asked, output } = await turn({ provider, access, call: [call, { seconds }], own: true });
+        const asks = access === "approval-required" || access === "auto-accept-edits";
+        assert.deepEqual(asked, asks ? ["W Code tool greet"] : []);
+        assert.match(output, /greetings from w-code/);
+        assert.ok(used.includes(access));
+      },
+    ]);
 if (codexPath) {
   for (const access of modes)
     for (const tool of ["echo", "look"])
@@ -335,7 +398,7 @@ try {
     [],
   );
 } finally {
-  await model.stop(true);
+  await Promise.all([model.stop(true), own.stop(true)]);
   await rm(base, { recursive: true, force: true, maxRetries: 5 }).catch(() => {});
 }
 assert.deepEqual(failures, []);

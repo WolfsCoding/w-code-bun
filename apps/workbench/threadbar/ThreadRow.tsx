@@ -2,6 +2,7 @@ import { useState, type MouseEvent, type DragEvent } from "react";
 import {
   Archive,
   Bell,
+  Bot,
   CalendarClock,
   Check,
   CircleAlert,
@@ -103,6 +104,12 @@ export function ThreadRow(p: Props) {
   const draft = !!t.draft.trim() && !current;
   const provider = t.provider === "codex" ? "Codex" : "Claude Code";
   const pr = linkedPull(t);
+  const origin =
+    t.agent === "delegate"
+      ? "Subagent" + (p.parent ? " of " + p.parent : "")
+      : t.agent
+        ? "Started by an agent"
+        : p.parent && "Fork of " + p.parent;
   const subject = (
     <span className={"subject tb-title clip" + (p.titling ? " titling" : "")}>{t.title}</span>
   );
@@ -151,7 +158,7 @@ export function ThreadRow(p: Props) {
             provider,
             t.model,
             row.label,
-            p.parent && "Fork of " + p.parent,
+            origin,
             t.scheduled !== undefined && "Started by a schedule",
             p.titling && "Writing a title",
           ]
@@ -160,7 +167,7 @@ export function ThreadRow(p: Props) {
           data-tip={[
             t.title,
             name + " · " + provider + (t.model ? " · " + t.model : ""),
-            p.parent && "Fork of " + p.parent,
+            origin,
             t.scheduled !== undefined && "Started by the scheduled task “" + t.scheduled + "”",
             dateTime(t.updated, timeFormat),
           ]
@@ -188,7 +195,7 @@ export function ThreadRow(p: Props) {
                 <span className="clip">{name}</span>
               </>
             )}
-            {p.parent && <GitFork aria-label="Fork" />}
+            {t.agent ? <Bot aria-label={origin} /> : p.parent && <GitFork aria-label="Fork" />}
             {t.scheduled !== undefined && <CalendarClock aria-label="Started by a schedule" />}
             {draft && <SquarePen aria-label="Unsent draft" className="tb-draft-icon" />}
             <Time {...{ row, now, timeFormat }} />

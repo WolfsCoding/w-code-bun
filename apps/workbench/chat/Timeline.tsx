@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import {
+  Bot,
   Check,
   ChevronRight,
   Clipboard,
@@ -512,6 +513,12 @@ const Row = memo(function Row({
       {!stopped && notice}
       {user ? (
         <div className="chat-bubble">
+          {m.from !== undefined && (
+            <div className="row">
+              <Bot />
+              From {m.from}
+            </div>
+          )}
           {m.files?.map((file, i) => (
             <div className="row" key={i}>
               <FileCode />

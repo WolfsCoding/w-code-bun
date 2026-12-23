@@ -17,9 +17,13 @@ type Server<Value> = {
 };
 export type McpServer = Server<McpValue> & { id: string; enabled: boolean };
 export type McpServerInput = Server<McpInputValue> & { id?: string };
+/** The name of the server W Code itself gives to every run. */
+export const appServer = "w-code";
 /** A server with its values filled in. It exists in the host only, for one turn. */
 export type ReadyServer = {
   name: string;
+  /** W Code's own server. The host asks the user where the thread's mode wants it, so the CLI does not. */
+  app?: true;
   transport: Transport<{ name: string; value: string; sensitive: boolean }>;
 };
 
@@ -43,7 +47,7 @@ export const maxSecretBytes = 2500;
 // Claude names a tool mcp__<server>__<tool>, so a double underscore would be ambiguous.
 const serverName = /^[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*$/;
 // Claude Code skips the first three, and Codex uses the last for its own connectors.
-const reserved = new Set(["workspace", "claude-in-chrome", "computer-use", "codex_apps"]);
+const reserved = new Set(["workspace", "claude-in-chrome", "computer-use", "codex_apps", appServer]);
 const variableName = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const headerName = /^[A-Za-z0-9_-]+$/;
 const control = /[\0-\x1f\x7f]/;
