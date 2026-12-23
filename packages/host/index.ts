@@ -42,6 +42,12 @@ import { secretFiles } from "./secrets";
 import { forgetTurns, history } from "./history";
 import { changes, snapshot } from "./checkpoints";
 
+/** What the window shows in place of the bundled workbench. */
+export type CustomFrontend =
+  | { directory: string }
+  /** A trusted dev server on this device. Nothing is asked of its address unless it is `connected`. */
+  | { server: string; connected: boolean };
+
 export type HostOptions = {
   connect?: {
     directory?: WindowDirectory;
@@ -67,12 +73,12 @@ export type HostOptions = {
   openFrontend?: (root: string) => Promise<boolean>;
   openBuiltin?: () => boolean;
   /**
-   * A build folder the shell can show in place of `assets`, on the same projects, threads and
-   * agents. The shell asks for trust before `current` changes and then loads the window again.
+   * What the shell can show in place of `assets`, on the same projects, threads and agents. The
+   * shell asks for trust before `current` changes and then loads the window again.
    */
   customFrontend?: {
     readonly saved?: string;
-    readonly current?: string;
+    readonly current?: CustomFrontend;
     choose: () => Promise<boolean>;
     restore: () => void;
   };
@@ -101,7 +107,8 @@ export function assetPath(dir: string, path: string) {
 }
 
 // Adapted from unavailableHtml in T3 Code. The window's own menu restores the bundled workbench.
-function unavailableFrontend(directory: string) {
+function unavailableFrontend(custom: CustomFrontend) {
+  const server = "server" in custom;
   return new Response(
     `<!doctype html><html lang="en"><meta charset="utf-8"><title>Custom frontend unavailable</title>
 <style>
@@ -113,8 +120,12 @@ function unavailableFrontend(directory: string) {
 </style>
 <main>
   <h1>Custom frontend unavailable</h1>
-  <p>There is no index.html in this folder. The window reloads when a build puts one there.</p>
-  <p><code>${Bun.escapeHTML(directory)}</code></p>
+  <p>${
+    server
+      ? "Its dev server is not running. The window reloads when you start it again."
+      : "There is no index.html in this folder. The window reloads when a build puts one there."
+  }</p>
+  <p><code>${Bun.escapeHTML(server ? custom.server : custom.directory)}</code></p>
   <p>To go back, choose <b>View → Restore Bundled Frontend</b>.</p>
   <a href="/">Try again</a>
 </main></html>`,
@@ -1096,25 +1107,39 @@ export function startHost(options: HostOptions) {
       }
       if (req.method === "GET") {
         const custom = options.customFrontend?.current;
+        const server = custom && "server" in custom ? custom.server : undefined;
+        const path = url.pathname === "/" ? "/index.html" : url.pathname;
+        const headers = {
+          "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Referrer-Policy": "same-origin",
+          "Content-Security-Policy":
+            "default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
+            // A dev server sends hot updates over its own socket, and they run as blob scripts.
+            (server ? "; script-src 'self' 'unsafe-inline' blob:" : "") +
+            (options.terminal || server
+              ? `; connect-src 'self' ws://${host} ${server?.replace("http:", "ws:") ?? ""}`
+              : "") +
+            // The W Connect account page and the signed-in avatar. Clerk never runs here.
+            (accountOrigin
+              ? `; img-src 'self' data: blob: https://img.clerk.com; frame-src ${accountOrigin}`
+              : "; img-src 'self' data: blob:"),
+        };
         try {
-          const path = assetPath(
-            custom ?? assets,
-            url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname.slice(1)),
-          );
-          return new Response(Bun.file(path), {
-            headers: {
-              "Cache-Control": "no-store",
-              "X-Content-Type-Options": "nosniff",
-              "Referrer-Policy": "same-origin",
-              "Content-Security-Policy":
-                "default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
-                (options.terminal ? `; connect-src 'self' ws://${host}` : "") +
-                // The W Connect account page and the signed-in avatar. Clerk never runs here.
-                (accountOrigin
-                  ? `; img-src 'self' data: blob: https://img.clerk.com; frame-src ${accountOrigin}`
-                  : "; img-src 'self' data: blob:"),
-            },
-          });
+          if (custom && "server" in custom) {
+            if (!custom.connected) throw Error("Disconnected");
+            const {
+              status,
+              body,
+              headers: sent,
+            } = await fetch(custom.server + path + url.search, {
+              redirect: "error",
+            });
+            const type = sent.get("content-type") ?? "application/octet-stream";
+            return new Response(body, { status, headers: { ...headers, "Content-Type": type } });
+          }
+          const file = assetPath(custom?.directory ?? assets, decodeURIComponent(path.slice(1)));
+          return new Response(Bun.file(file), { headers });
         } catch {
           return custom && url.pathname === "/"
             ? unavailableFrontend(custom)

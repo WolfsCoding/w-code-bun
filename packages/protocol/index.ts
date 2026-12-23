@@ -295,8 +295,8 @@ export type Info = {
   /** The host has native dialogs. */
   desktop: boolean;
   /**
-   * Present when this window can show a custom frontend. `saved` is its remembered build folder,
-   * and it is not `active` when the folder was missing at the start.
+   * Present when this window can show a custom frontend. `saved` is its remembered address or
+   * build folder, and it is not `active` when that was unavailable at the start.
    */
   frontend?: { saved?: string; active: boolean };
   /** The folder that holds the projects made with New project. */
@@ -500,8 +500,8 @@ export type Methods = {
   /** Shows the built-in workbench window. */
   openBuiltin: () => boolean;
   /**
-   * Asks for a build folder and for trust, then shows it in this window in place of the bundled
-   * workbench. It is remembered. False when the user cancels.
+   * Asks for a dev server or build folder and for trust, then shows it in this window in place of
+   * the bundled workbench. It is remembered. False when the user cancels.
    */
   useFrontend: () => boolean;
   /** Forgets the custom frontend and shows the bundled workbench. */

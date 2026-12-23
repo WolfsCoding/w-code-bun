@@ -871,7 +871,8 @@ const searchItems: Result[] = [
     page: "General",
     id: "frontend",
     title: "Custom frontend",
-    terms: "desktop index.html build folder fork replace restore bundled",
+    terms:
+      "desktop development server url hot reload index.html build folder fork replace restore bundled",
     when: ({ desktop }) => desktop,
   },
   {

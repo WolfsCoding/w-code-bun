@@ -313,7 +313,7 @@ export function LocalPages(props: Props) {
                 info.frontend.saved
                   ? (info.frontend.active ? "This window shows " : "Not available at the last start: ") +
                     info.frontend.saved
-                  : "Replace this workbench with a trusted build folder, such as the dist folder of your own W Code Bun checkout. Your projects, threads and running agents stay."
+                  : "Replace this workbench with a trusted development server or build folder, such as your own W Code Bun checkout. Your projects, threads and running agents stay."
               }
               reset={info.frontend.saved ? () => frontend(() => call("restoreFrontend")) : undefined}
             >

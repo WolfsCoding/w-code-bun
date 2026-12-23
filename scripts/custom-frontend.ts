@@ -8,7 +8,8 @@ import { chromium, type Browser, type Page } from "playwright";
 import { fixture } from "./fixture";
 
 // Run on Windows after `WCB_VERIFY_BUILD=1 bun run build`. Drives the desktop app with a throwaway
-// profile, its folder and trust dialogs included. They show on screen for a moment.
+// profile, its picker window and a dev server of this checkout included. Pass a directory to
+// record the picker.
 const project = await fixture();
 const profile = await realpath(project.profile);
 const build = join(profile, "fork");
@@ -22,9 +23,6 @@ const choice = join(profile, "custom-frontend.json");
 const { symbols: user } = dlopen("user32.dll", {
   FindWindowExW: { args: ["usize", "usize", "ptr", "ptr"], returns: "usize" },
   GetWindowThreadProcessId: { args: ["usize", "ptr"], returns: "u32" },
-  GetClassNameW: { args: ["usize", "ptr", "i32"], returns: "i32" },
-  GetWindowTextW: { args: ["usize", "ptr", "i32"], returns: "i32" },
-  GetDlgItem: { args: ["usize", "i32"], returns: "usize" },
   GetMenu: { args: ["usize"], returns: "usize" },
   GetSubMenu: { args: ["usize", "i32"], returns: "usize" },
   GetMenuItemCount: { args: ["usize"], returns: "i32" },
@@ -33,25 +31,14 @@ const { symbols: user } = dlopen("user32.dll", {
   PostMessageW: { args: ["usize", "u32", "usize", "usize"], returns: "i32" },
 });
 type Handle = number | bigint;
-const WM_SETTEXT = 0x0c;
 // Electrobun menus report by position (MNS_NOTIFYBYPOS), so a click arrives as this message.
 const WM_MENUCOMMAND = 0x126;
-const BM_CLICK = 0xf5;
-const wide = (text: string) => Buffer.from(text + "\0", "utf16le");
 function read(fill: (buffer: ReturnType<typeof ptr>, size: number) => number) {
   const buffer = Buffer.alloc(1024);
   return buffer.toString("utf16le", 0, fill(ptr(buffer), 512) * 2);
 }
-const classOf = (window: Handle) => read((p, size) => user.GetClassNameW(window, p, size));
-const textOf = (window: Handle) => read((p, size) => user.GetWindowTextW(window, p, size));
 function* children(parent: Handle): Generator<Handle> {
   for (let at: Handle = 0; (at = user.FindWindowExW(parent, at, null, null));) yield at;
-}
-function* descendants(parent: Handle): Generator<Handle> {
-  for (const child of children(parent)) {
-    yield child;
-    yield* descendants(child);
-  }
 }
 async function until<T>(what: string, find: () => T | undefined | false) {
   for (let i = 0; i < 100; i++) {
@@ -80,6 +67,21 @@ const app = Bun.spawn([join(bin, "launcher.exe")], {
   stdout: "inherit",
   stderr: "inherit",
 });
+/** Starts this checkout's dev server and resolves with its address. */
+async function startServer() {
+  const server = Bun.spawn([process.execPath, "scripts/dev.ts"], {
+    env: { ...process.env, WCB_PROFILE: profile },
+    stdout: "pipe",
+  });
+  let printed = "";
+  for await (const text of server.stdout.pipeThrough(new TextDecoderStream())) {
+    printed += text;
+    const url = /hot reload: (\S+)/.exec(printed)?.[1];
+    if (url) return { url, stop: () => (server.kill(), server.exited) };
+  }
+  throw Error("The dev server stopped: " + printed);
+}
+let server: Awaited<ReturnType<typeof startServer>> | undefined;
 let browser: Browser | undefined;
 try {
   for (let i = 0; i < 80 && !browser; i++) {
@@ -148,39 +150,31 @@ try {
   assert.equal(menu(), undefined, "The bundled workbench draws its own menu");
   const address = origin(page);
 
-  // View → Use Custom Frontend… in the workbench, through both native dialogs.
-  const use = async (button: "Cancel" | "Trust and open") => {
+  // View → Use Custom Frontend… in the workbench opens the picker.
+  const pick = async () => {
+    const opened = context.waitForEvent("page");
     await page.keyboard.press("Control+Shift+p");
     await page.getByRole("combobox").fill("Use Custom Frontend");
     await page.keyboard.press("Enter");
-    const picker = await until("folder dialog", () =>
-      windows().find(
-        (window) =>
-          classOf(window) === "#32770" && [...descendants(window)].some((c) => classOf(c) === "Edit"),
-      ),
-    );
-    await Bun.sleep(500);
-    const folder = [...descendants(picker)].find((child) => classOf(child) === "Edit")!;
-    user.SendMessageW(folder, WM_SETTEXT, 0, ptr(wide(build)));
-    user.PostMessageW(user.GetDlgItem(picker, 1 /* IDOK */), BM_CLICK, 0, 0);
-    const trust = await until("trust dialog", () =>
-      windows().find(
-        (window) =>
-          window !== picker && classOf(window) === "#32770" && textOf(window) === "Custom frontend",
-      ),
-    );
-    const target = await until(button, () =>
-      [...descendants(trust)].find(
-        (child) => classOf(child) === "Button" && textOf(child).replace("&", "") === button,
-      ),
-    );
-    user.PostMessageW(target, BM_CLICK, 0, 0);
+    const picker = await opened;
+    picker.setDefaultTimeout(8000);
+    await picker.getByRole("heading", { name: "Custom frontend" }).waitFor();
+    return picker;
   };
-  await use("Cancel");
-  await Bun.sleep(500);
+  const source = (picker: Page) => picker.getByLabel("Development server URL or build folder");
+  const trust = (picker: Page) => picker.getByRole("button", { name: "Trust and Use" }).click();
+  let picker = await pick();
+  assert.equal(await source(picker).inputValue(), "");
+  await source(picker).fill(join(profile, "missing"));
+  await trust(picker);
+  await picker.getByRole("alert").getByText("index.html").waitFor();
+  await Promise.all([picker.waitForEvent("close"), picker.keyboard.press("Escape")]);
   assert(!existsSync(choice));
-  assert.equal(origin(context.pages()[0]), address);
-  page = await swap(() => use("Trust and open"));
+  assert.equal(origin(page), address);
+
+  picker = await pick();
+  await source(picker).fill(build);
+  page = await swap(() => trust(picker));
   await page.locator('body[data-fork="one"]').waitFor();
   await threads(page);
   assert.equal(origin(page), address, "The host stays up");
@@ -215,11 +209,38 @@ try {
   assert.equal(await page.locator("body[data-fork]").count(), 0);
   assert(!existsSync(choice));
   assert.equal(menu(), undefined);
+
+  // A running dev server is offered by its address.
+  server = await startServer();
+  picker = await pick();
+  assert.equal(await source(picker).inputValue(), server.url);
+  await picker.getByRole("button", { name: server.url }).click();
+  await picker.locator("[aria-pressed=true]").waitFor();
+  const shots = process.argv[2];
+  if (shots) await picker.screenshot({ path: join(shots, "picker.png") });
+  page = await swap(() => trust(picker));
+  await threads(page);
+  await controls(page).waitFor();
+  assert.equal(await page.locator('script[src^="/client/"]').count(), 1);
+  assert.equal(origin(page), address);
+  assert.equal((await Bun.file(choice).json()).server, server.url);
+
+  // The window keeps its page while the server is away and loads it again afterwards.
+  await page.evaluate(() => document.body.setAttribute("data-kept", ""));
+  await server.stop();
+  await Bun.sleep(500);
+  assert.equal(await page.locator("body[data-kept]").count(), 1);
+  server = await startServer();
+  await page.locator("body:not([data-kept])").waitFor();
+  await threads(page);
   assert.deepEqual(errors, []);
   await controls(page).click();
   await until("exit", () => app.exitCode !== null);
-  console.log("Custom frontend passed: dialogs, trust, swap on one host, rebuild reload and restore.");
+  console.log(
+    "Custom frontend passed: picker, swap on one host, rebuild reload, restore and dev server.",
+  );
 } finally {
+  await server?.stop();
   await browser?.close().catch(() => {});
   if (app.exitCode === null) Bun.spawnSync(["taskkill.exe", "/PID", String(app.pid), "/T", "/F"]);
   await Bun.sleep(500);

@@ -118,7 +118,7 @@ const needsThread = (panel: Panel) =>
 const showsFiles = (panel: Panel) =>
   panel === "Explorer" || panel === "Search" || panel === "Source Control";
 
-function Workbench({ info: initialInfo }: { info: Info }) {
+export function Workbench({ info: initialInfo }: { info: Info }) {
   const [providers, detected] = useState(initialInfo.providers);
   const info = providers === initialInfo.providers ? initialInfo : { ...initialInfo, providers };
   const [state, set] = useState(() => initial(info));
@@ -1806,8 +1806,12 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   );
   return <PreferencesContext value={preferences}>{workbench}</PreferencesContext>;
 }
-installKeymap();
-const root = createRoot(document.getElementById("root")!);
-call("init")
-  .then((info) => root.render(<Workbench info={info} />))
-  .catch((e) => root.render(<p>Unable to load workspace. {e.message}</p>));
+const container = document.getElementById("root")!;
+// A hot update runs this file again with the workbench already in place.
+if (!container.firstChild) {
+  installKeymap();
+  const root = createRoot(container);
+  call("init")
+    .then((info) => root.render(<Workbench info={info} />))
+    .catch((e) => root.render(<p>Unable to load workspace. {e.message}</p>));
+}

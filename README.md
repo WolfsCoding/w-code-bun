@@ -148,16 +148,18 @@ Choose **View → Extensions** from the application menu or press **Ctrl+Shift+X
 
 ### Custom frontends
 
-Run your own build of the workbench in your everyday window, or watch an agent's UI edits live. A custom frontend works on your projects and threads with your permissions, and so does every later rebuild of it. Only use builds you trust.
+Run your own version of the workbench in your everyday window, or watch an agent's UI edits live. A custom frontend works on your projects and threads with your permissions, and so does every later edit of it. Only use code you trust.
 
-1. In the checkout you are editing, run `bun install`, then `bun run dev:web`. It builds the workbench into `dist` and rebuilds it on every edit. A failed build keeps the last good one.
-2. In the desktop app, choose **View → Use Custom Frontend…**, pick that `dist` folder and choose **Trust and open**.
+1. In the checkout you are editing, run `bun install`, then `bun run dev:web`. It serves the workbench with hot reload and prints its address, such as `http://127.0.0.1:5873`.
+2. In the desktop app, choose **View → Use Custom Frontend…**. Pick a running server or enter its address, then choose **Trust and Use**.
 
-The window reloads after each rebuild. Agents keep running and the choice is remembered, but a reload ends open terminals. Use a checkout that matches your app, because an incompatible frontend works on the same saved threads.
+React and CSS edits appear without a page reload, so drafts and terminals stay. An edit outside a component can reload the page, which ends open terminals. A stylesheet you edited applies after all others until the next reload. If the server stops, the window keeps its page and loads it again once the same checkout's server is back. If another checkout takes over the address, the app asks again.
 
-Any folder with an `index.html` works, such as [examples/frontend](examples/frontend). Its scripts must be files of that folder, since the host blocks inline and remote ones.
+You can also enter the full path of a build folder with an `index.html`, such as the `dist` folder of `bun run build:web --watch` or [examples/frontend](examples/frontend). The window reloads after each build. The scripts must be files of that folder, since the host blocks inline and remote ones.
 
-On Windows, a page that draws no window controls within ten seconds, such as a blank one, gets the system's title bar and a native menu, so **View → Restore Bundled Frontend** still works. If the folder is missing when the app starts, the bundled workbench opens. Deleting `custom-frontend.json` in `~/.w-code-bun` also forgets the choice.
+Agents keep running through all of this and the choice is remembered. Use a checkout that matches your app, because an incompatible frontend works on the same saved threads.
+
+On Windows, a page that draws no window controls within ten seconds, such as a blank one, gets the system's title bar and a native menu, so **View → Restore Bundled Frontend** still works. If the server or folder is missing when the app starts, the bundled workbench opens. Deleting `custom-frontend.json` in `~/.w-code-bun` also forgets the choice.
 
 To keep a frontend apart from your threads, choose **Settings → General → Separate frontend window**. It opens on the project of the selected thread and keeps its own project list, threads and settings.
 

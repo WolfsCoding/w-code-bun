@@ -1,5 +1,6 @@
-import { readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { writePacked } from "../packed";
 
 const packages = [
   "vscode-html-languageservice",
@@ -35,8 +36,5 @@ export function packWebWorker() {
   ]);
   if (worker.exitCode) throw Error("Language worker build failed: " + worker.stderr.toString());
   const source = "/* " + notices.join("\n").replaceAll("*/", "* /") + " */\n" + worker.stdout;
-  const path = join(import.meta.dir, "..", "generated", "web-worker.gz");
-  const temp = path + "." + crypto.randomUUID() + ".tmp";
-  writeFileSync(temp, Bun.gzipSync(source, { level: 6 }));
-  renameSync(temp, path);
+  writePacked("web-worker.gz", source);
 }

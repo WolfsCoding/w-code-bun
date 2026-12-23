@@ -1,6 +1,6 @@
 /** Starts a worker from a gzipped script that the build put beside the page. */
 export async function startWorker(asset: string, name: string) {
-  const response = await fetch(new URL(asset, import.meta.url), {
+  const response = await fetch(asset, {
     mode: "same-origin",
     redirect: "error",
   });

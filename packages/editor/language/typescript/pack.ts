@@ -1,5 +1,6 @@
-import { readdirSync, readFileSync, writeFileSync, renameSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
+import { writePacked } from "../packed";
 
 // Bun macro. Keep the existing single-entry web build: the file loader fingerprints
 // the generated asset, and neither compiler nor declaration text enters main.js.
@@ -31,8 +32,5 @@ export function packLanguageWorker() {
     "const standardLibraries = " + JSON.stringify(declarations) + ";",
     worker.stdout.toString(),
   ].join("\n");
-  const path = join(import.meta.dir, "..", "generated", "typescript-worker.gz");
-  const temp = path + "." + crypto.randomUUID() + ".tmp";
-  writeFileSync(temp, Bun.gzipSync(source, { level: 6 }));
-  renameSync(temp, path);
+  writePacked("typescript-worker.gz", source);
 }

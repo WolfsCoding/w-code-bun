@@ -7,7 +7,7 @@
     "start": "bun scripts/start.ts",
     "build": "bun scripts/build.ts && bun node_modules/electrobun/bin/electrobun.cjs build --env=dev",
     "build:web": "bun scripts/build.ts",
-    "dev:web": "bun scripts/build.ts --watch",
+    "dev:web": "bun scripts/dev.ts",
     "check": "bun node_modules/electrobun/bin/electrobun.cjs prepare && bun --bun tsc --noEmit",
     "test": "bun test",
     "web": "bun run build:web && bun scripts/web.ts",
