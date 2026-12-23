@@ -92,7 +92,7 @@ try {
   const composer = page.locator(".composer [contenteditable], .composer textarea").first();
   await composer.fill("Add a tag type");
   await page.keyboard.press("Enter");
-  await page.getByText("I see src/tags.ts here.").waitFor();
+  await page.getByText("I see src/tags.ts here.", { exact: true }).waitFor();
 
   await page.getByRole("button", { name: "Thread actions" }).click();
   await shot(page, "menu");
@@ -113,10 +113,10 @@ try {
   const other = await context.newPage();
   await other.goto(there.url);
   await other.locator(".threadbar").getByRole("button", { name: title }).first().click();
-  await other.getByText("I see src/tags.ts here.").waitFor();
+  await other.getByText("I see src/tags.ts here.", { exact: true }).waitFor();
   await other.locator(".composer [contenteditable], .composer textarea").first().fill("Use it");
   await other.keyboard.press("Enter");
-  await other.getByText("I see src/tags.ts here.").nth(1).waitFor();
+  await other.getByText("I see src/tags.ts here.", { exact: true }).nth(1).waitFor();
   assert.match(prompts.at(-1)!, /Add a tag type/, "The agent there gets the conversation so far");
   await shot(other, "continued");
   const info: Info = await call(there, "init");
