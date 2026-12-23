@@ -22,6 +22,7 @@ import { ConfirmDialog } from "../dialogs";
 import { dateTime } from "../time";
 import type { ProjectActions } from "../workspace";
 import { Advanced, FieldControl, Group, ModelInput, Row, Switch, type ControlProps } from "./Controls";
+import { AppHealth } from "./Diagnostics";
 import { QuotaSources } from "./QuotaSources";
 import { applies, background, folderRows, healthCheck, type Page } from "./catalog";
 
@@ -394,6 +395,7 @@ export function LocalPages(props: Props) {
               </Row>
             </Group>
           </section>
+          <AppHealth desktop={info.desktop} format={prefs.timeFormat} />
         </>
       )}
       {page === "Labs" && (

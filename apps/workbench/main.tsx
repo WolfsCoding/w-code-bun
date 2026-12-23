@@ -72,6 +72,7 @@ import { useTaskEvents } from "./tasks/useTaskEvents";
 import { Sidebar } from "./threadbar/Sidebar";
 import { placement } from "./threadbar/model";
 import { GlobalPanel, Panels } from "./panels";
+import { noteProblems } from "./problems";
 import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
 import { ChangesDiff, type DiffMetadata, type Review } from "./changes-diff";
 import type { GoToDiff } from "./changes-keys";
@@ -1808,6 +1809,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   return <PreferencesContext value={preferences}>{workbench}</PreferencesContext>;
 }
 installKeymap();
+noteProblems();
 const root = createRoot(document.getElementById("root")!);
 call("init")
   .then((info) => root.render(<Workbench info={info} />))

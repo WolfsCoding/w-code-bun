@@ -27,6 +27,8 @@ import { usageLedger } from "./usage";
 import { sessionLogs } from "./sessionLogs";
 import { logFolders, type LogFolders } from "../agents/sessionLogs";
 import { limitSources } from "./limitSources";
+import { diagnostics } from "./diagnostics";
+import { describeError } from "../diagnostics";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
 import { isRunAccess } from "../agents/access";
@@ -229,6 +231,18 @@ export function startHost(options: HostOptions) {
   function quotaSources() {
     if (!quotas) throw Error("Quota sources require the built-in workbench.");
     return quotas;
+  }
+  const health =
+    options.frontend === undefined
+      ? diagnostics(options.database, {
+          desktop: !!options.chooseFolder,
+          tools: !options.run,
+          reveal: options.revealEntry,
+        })
+      : undefined;
+  function ownHealth() {
+    if (!health) throw Error("Diagnostics require the built-in workbench.");
+    return health;
   }
   // Worktree threads live in the built-in workbench's project list.
   const worktreeSupport = options.frontend === undefined;
@@ -685,6 +699,12 @@ export function startHost(options: HostOptions) {
     addLimitSource: async (source) => quotaSources().add(source),
     removeLimitSource: async (id) => quotaSources().remove(id),
     sourceLimits: (fresh) => quotaReads(fresh === true),
+    diagnostics: async () => ownHealth().read(),
+    saveDiagnostics: async () => ownHealth().save(),
+    async pageError(problem) {
+      health?.pageError(problem);
+      return true;
+    },
     modelPrices(models) {
       if (!Array.isArray(models) || !models.every((model) => typeof model === "string"))
         throw Error("Invalid models");
@@ -982,6 +1002,7 @@ export function startHost(options: HostOptions) {
         replies.set(id, channel);
         const capture = () => snapshot(root, workspace, job.signal).catch(() => null);
         async function execute() {
+          let thrown: unknown;
           let before = null;
           let result: WireEvent = { type: "end", value: "" };
           try {
@@ -1063,6 +1084,7 @@ export function startHost(options: HostOptions) {
               emit,
             );
           } catch (e) {
+            thrown = e;
             result = { type: "error", value: e instanceof Error ? e.message : String(e) };
           }
           channel.close();
@@ -1093,6 +1115,13 @@ export function startHost(options: HostOptions) {
             review.coverage,
             review.files,
           );
+          const stopped = job.signal.aborted;
+          health?.log.turn({
+            provider,
+            outcome: stopped ? "stopped" : result.type === "end" ? "completed" : "failed",
+            seconds: (Date.now() - turn.startedAt) / 1000,
+            ...(thrown !== undefined && !stopped && { problem: describeError(thrown) }),
+          });
           finish(result);
         }
         void execute()
@@ -1186,6 +1215,13 @@ export function startHost(options: HostOptions) {
         const result = await Reflect.apply(methods[method as keyof typeof methods], methods, args);
         return Response.json(result);
       } catch (error) {
+        const method = url.pathname.slice(5);
+        if (
+          ["run", "follow"].includes(method) ||
+          Object.hasOwn(scoped, method) ||
+          Object.hasOwn(methods, method)
+        )
+          health?.log.request(method, error);
         return new Response(error instanceof Error ? error.message : "Bad request", { status: 400 });
       }
     },
@@ -1202,6 +1238,7 @@ export function startHost(options: HostOptions) {
       limitsStop.abort();
       clearInterval(logTimer);
       logs?.close();
+      health?.log.close();
       texts.close();
       tasks.close();
       for (const job of jobs.values()) job.stop.abort();

@@ -861,6 +861,12 @@ const searchItems: Result[] = [
   { page: "Environments", id: "local", title: "Local environment", terms: "machine providers" },
   { page: "Maintenance", id: "diagnostics", title: "Diagnostics", terms: "status refresh CLI" },
   {
+    page: "Maintenance",
+    id: "report",
+    title: "Diagnostics report",
+    terms: "report a problem logs events errors processes cpu memory copy save export",
+  },
+  {
     page: "Labs",
     id: "folders",
     title: "Boring sidebar",

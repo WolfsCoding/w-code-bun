@@ -1,0 +1,50 @@
+#pref-system p > span,
+.diag-message {
+  display: block;
+}
+.diag-message {
+  color: var(--fg);
+}
+.diag-scroll {
+  max-height: 260px;
+  overflow: auto;
+}
+.diag-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.diag-table :is(th, td) {
+  padding: 4px 8px 4px 24px;
+  font-weight: 400;
+  text-align: right;
+}
+.diag-table :is(th, td):first-child {
+  padding-left: 0;
+  text-align: left;
+}
+.diag-table th,
+.diag-events time,
+.diag-events small {
+  color: var(--muted);
+}
+.diag-events {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  font-size: 12px;
+  list-style: none;
+  user-select: text;
+}
+.diag-events li {
+  display: grid;
+  grid-template-columns: 170px 1fr;
+}
+.diag-events small {
+  display: block;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}

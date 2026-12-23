@@ -15,6 +15,7 @@ import type {
 } from "../agents";
 import type { ProviderLimits, ResetCredits, ResetOutcome, UsageWindow } from "../agents/limits";
 import type { LimitSource, LimitSourceInput, SourceLimits } from "../host/limitSources";
+import type { Diagnostics, Problem } from "../diagnostics";
 import type { ModelPrice } from "../host/prices";
 import type { McpServerEntry, McpServerInput } from "../mcp";
 import type {
@@ -546,6 +547,12 @@ export type Methods = {
   removeLimitSource: (id: string) => LimitSource[];
   /** What the added sources report. Kept for a minute as `usageLimits` is. */
   sourceLimits: (fresh?: boolean) => SourceLimits[];
+  /** The app's own log, processes and versions. Nothing in it is private. */
+  diagnostics: () => Diagnostics;
+  /** Writes the last answer of `diagnostics` to a text file and shows it. Desktop only. */
+  saveDiagnostics: () => boolean;
+  /** Puts an error of the page in the app's log. */
+  pageError: (problem: Problem) => boolean;
   /** The list prices of these models. A model without a known price is left out. */
   modelPrices: (models: string[]) => Record<string, ModelPrice>;
   sourceControl: () => SourceControlStatus;
