@@ -396,7 +396,7 @@ const Row = memo(function Row({
           stop={stopped && notice}
         />
       )}
-      <Visuals steps={message.steps} />
+      <Visuals steps={message.steps} addToDraft={reuse} />
       {!stopped && notice}
       {user ? (
         <div className="chat-bubble">

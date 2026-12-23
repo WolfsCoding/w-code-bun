@@ -207,6 +207,52 @@
   max-width: 1144px;
   margin-inline: auto;
 }
+.chat-app {
+  margin-block: 8px;
+}
+.chat-app-box {
+  position: static;
+  display: block;
+  width: auto;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 10px;
+}
+/* A border would take height from the page, which then scrolls. */
+.chat-app-box.bordered:not(:popover-open) {
+  outline: 1px solid var(--edge);
+  outline-offset: -1px;
+}
+.chat-app-box:popover-open {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  background: var(--surface);
+  border: 0;
+  border-radius: 0;
+}
+.chat-app-box > header {
+  padding: 8px;
+  padding-inline-start: 16px;
+  border-bottom: 1px solid var(--edge);
+}
+.chat-app-page {
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+}
+.chat-app-page > .chat-frame {
+  height: 100%;
+}
 /* Its buttons are not part of what a selection copies or quotes. */
 .chat-code > .row,
 .chat-table > button {

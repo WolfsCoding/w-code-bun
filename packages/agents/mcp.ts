@@ -4,11 +4,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { valuesOf, type McpReport, type ReadyServer } from "../mcp";
 import type { AgentEvent, AgentRequest, RunInput } from "./index";
+import { callReader, type ToolCall } from "./toolCalls";
 
 export type ServersForTurn = {
   servers: ReadyServer[];
   /** Told what the CLI says about each server, without any secret in it. */
   report: (reports: McpReport[]) => void;
+  /** Told of each finished call that can have an app to show. It can hold secrets. */
+  called?: (call: ToolCall) => void;
 };
 type Ask = NonNullable<RunInput["ask"]>;
 type Env = Record<string, string | undefined>;
@@ -291,8 +294,9 @@ function removeNow(dir: string) {
 export async function prepareServers(
   input: Target & Pick<RunInput, "signal">,
   args: string[],
-  { servers, report }: ServersForTurn,
+  { servers, report, called }: ServersForTurn,
 ) {
+  const readCalls = callReader({ servers, report, called });
   const redact = redactor({ servers, report });
   const tell = (reports: McpReport[]) =>
     report(
@@ -326,6 +330,7 @@ export async function prepareServers(
       log: (text: string) => tell(codexReports(text, given)),
       /** Reads Claude's frames about servers. True for one that has no other meaning. */
       frame(raw: object, ask?: (line: string) => void) {
+        readCalls(raw);
         const frame = raw as ClaudeFrame;
         if (frame.type === "control_response" && frame.response?.request_id === STATUS_REQUEST) {
           tell((frame.response.response?.mcpServers ?? []).map(claudeReport));

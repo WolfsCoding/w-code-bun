@@ -1,3 +1,5 @@
+import type { AppLink } from "../protocol/frame";
+
 export type Change = { path: string; kind: string };
 export type ToolStep = {
   id: string;
@@ -7,6 +9,8 @@ export type ToolStep = {
   exitCode?: number;
   status: "running" | "completed" | "failed" | "interrupted";
   changes?: Change[];
+  /** The page of its server that shows the result. The host adds it after the call. */
+  app?: AppLink;
 };
 type CodexItem = {
   id?: string;

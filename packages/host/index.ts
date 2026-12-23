@@ -15,11 +15,13 @@ import { existingFolder, projectStore } from "./projects";
 import { browseFolders, cloneRepository, createRepository, ensureFolder, fullPath } from "./newProject";
 import { findFavicon, imageUrl } from "./projectImage";
 import { replyImage } from "./replyImage";
+import { mcpApps } from "./apps";
 import { framePath, frameStore } from "./frames";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { findRepository, github, publishRepository, sourceControl } from "../github";
 import { createPull, pulls, pull, pullDraft, pullFiles } from "../pulls";
-import { availableProviders, runAgent } from "../agents";
+import { availableProviders, runAgent, type ToolStep } from "../agents";
+import type { ToolCall } from "../agents/toolCalls";
 import { cachedLimits, readLimits, redeemReset } from "../agents/limits";
 import { modelPrices } from "./prices";
 import { generateText, TextError } from "../agents/textGeneration";
@@ -207,6 +209,7 @@ export function startHost(options: HostOptions) {
     options.frontend === undefined
       ? mcpStore(db, options.mcpSecrets ?? noSecrets, (id) => !!store.find(id))
       : undefined;
+  const apps = mcpApps(frames, async (project) => mcp?.forTurn(project, "claude"));
   function mcpServers() {
     if (!mcp) throw Error("MCP servers require the built-in workbench.");
     return mcp;
@@ -667,6 +670,9 @@ export function startHost(options: HostOptions) {
     saveMcpServer: async (server) => mcpServers().save(server),
     enableMcpServer: async (id, enabled) => mcpServers().enable(id, enabled),
     removeMcpServer: async (id) => mcpServers().remove(id),
+    openApp: apps.openApp,
+    callAppTool: apps.callAppTool,
+    readAppResource: apps.readAppResource,
     async windowTitle(title) {
       if (typeof title !== "string") throw Error("Invalid title");
       options.setTitle?.(title.slice(0, 300));
@@ -923,8 +929,11 @@ export function startHost(options: HostOptions) {
         writers.add(finish);
         let messageRecorded = false;
         let session = sessionId;
+        const steps = new Map<string, ToolStep>();
+        const lookups: Promise<void>[] = [];
         const emit = (reported: WireEvent) => {
           let event = reported;
+          if (event.type === "tool") steps.set(event.value.id, event.value);
           if (event.type === "session") session = event.value;
           if (event.type === "usage" && !stopping) {
             const codex = provider === "codex" && session ? { session, total: event.value } : undefined;
@@ -1007,9 +1016,20 @@ export function startHost(options: HostOptions) {
               : owner(root);
             const servers = access === "read-only" ? undefined : await mcp?.forTurn(project, provider);
             job.signal.throwIfAborted();
+            const called = (call: ToolCall) =>
+              void lookups.push(
+                apps.find(call, servers!, { thread: id, project, root }, job.signal).then(
+                  (app) => {
+                    const step = steps.get(call.step);
+                    if (app && step) emit({ type: "tool", value: { ...step, app } });
+                  },
+                  // The step stays as it is.
+                  () => {},
+                ),
+              );
             await (options.run ?? runAgent)(
               {
-                ...(servers ? { mcp: servers } : {}),
+                ...(servers ? { mcp: { ...servers, called } } : {}),
                 cwd: root,
                 ask: channel.ask,
                 images: body.images,
@@ -1037,6 +1057,7 @@ export function startHost(options: HostOptions) {
           } catch (e) {
             result = { type: "error", value: e instanceof Error ? e.message : String(e) };
           }
+          await Promise.all(lookups);
           channel.close();
           const after = before
             ? await snapshot(root, workspace, AbortSignal.timeout(4500)).catch(() => null)
@@ -1171,6 +1192,7 @@ export function startHost(options: HostOptions) {
     close() {
       if (stopping) return stopping;
       connections?.close();
+      apps.close();
       secrets.close();
       terminals.close();
       limitsStop.abort();

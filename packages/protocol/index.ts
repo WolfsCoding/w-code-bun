@@ -529,6 +529,15 @@ export type Methods = {
   saveMcpServer: (server: McpServerInput) => McpServerEntry[];
   enableMcpServer: (id: string, enabled: boolean) => McpServerEntry[];
   removeMcpServer: (id: string) => McpServerEntry[];
+  openApp: (id: string) => import("./frame").AppView;
+  /** Calls a tool of an app's own server. `ask` names one the user has to allow first. */
+  callAppTool: (
+    id: string,
+    tool: string,
+    input: object,
+    allowed: boolean,
+  ) => { result: object } | { ask: string };
+  readAppResource: (id: string, uri: string) => object;
   tasks: () => TaskList;
   /** Saves a new scheduled task, or the one with this id. */
   saveTask: (task: TaskSettings, id?: string) => TaskList;

@@ -12,6 +12,7 @@ import {
   type FrameTheme,
 } from "../../../../packages/protocol/frame";
 import { Modal } from "../../dialogs";
+import { AppFrame } from "./AppFrame";
 import { guardFocus } from "./frameFocus";
 import { heightFollower } from "./frameHeight";
 import { grown } from "./grown";
@@ -47,7 +48,7 @@ const series = {
   dark: ["#2dd4bf", "#fbbf24", "#c084fc", "#fb7185", "#a3e635"],
 };
 
-function themeAt(element: Element): FrameTheme {
+export function themeAt(element: Element): FrameTheme {
   const style = getComputedStyle(element);
   const value = (name: string) => style.getPropertyValue("--" + name).trim();
   const scheme = element.closest("[data-theme=light]") ? "light" : "dark";
@@ -71,6 +72,16 @@ function themeAt(element: Element): FrameTheme {
   };
 }
 
+/** Calls `changed` after each theme change around the element. */
+export function watchTheme(element: Element, changed: () => void) {
+  const observer = new MutationObserver(changed);
+  observer.observe(element.closest(".workbench")!, { attributeFilter: ["style", "data-theme"] });
+  return () => observer.disconnect();
+}
+/** A page can send what it likes. Anything it opens needs the reader to have just used it. */
+export const usedByReader = (frame: HTMLIFrameElement) =>
+  document.activeElement === frame && navigator.userActivation.isActive;
+
 /**
  * A page from an agent. It is untrusted: it has an origin of its own and reaches the workbench
  * only through the messages read here.
@@ -89,7 +100,6 @@ function Frame({
   const [follow] = useState(heightFollower);
   useLayoutEffect(() => {
     const el = frame.current!;
-    const root = el.closest(".workbench")!;
     // The page loads once. A later theme reaches it as a message.
     setSrc(`/frame/${id}#theme=${encodeURIComponent(JSON.stringify(themeAt(el)))}`);
     const tell = () => {
@@ -98,11 +108,10 @@ function Frame({
       const params = { theme: scheme, styles: { variables } };
       el.contentWindow?.postMessage({ jsonrpc: "2.0", method: contextChanged, params }, "*");
     };
-    const observer = new MutationObserver(tell);
-    observer.observe(root, { attributeFilter: ["style", "data-theme"] });
+    const unwatch = watchTheme(el, tell);
     el.addEventListener("load", tell);
     return () => {
-      observer.disconnect();
+      unwatch();
       el.removeEventListener("load", tell);
     };
   }, [id]);
@@ -113,11 +122,8 @@ function Frame({
       const { method, params } = data ?? {};
       if (method === sizeChanged && Number.isFinite(params?.height))
         return setFit(follow(params.height, timeStamp));
-      // A page can send what it likes. The rest needs the reader to have just used it.
-      if (document.activeElement !== el) return;
-      if (method === escaped) return close?.();
-      const { isActive } = navigator.userActivation;
-      if (isActive && method === openLink && /^https?:\/\//i.test(params?.url))
+      if (method === escaped && document.activeElement === el) return close?.();
+      if (method === openLink && usedByReader(el) && /^https?:\/\//i.test(params?.url))
         window.open(params.url, "_blank", "noopener,noreferrer");
     };
     window.addEventListener("message", heard);
@@ -146,6 +152,13 @@ function Frame({
   );
 }
 
+export const Stopped = ({ title }: { title: string }) => (
+  <p className="chat-visual-stopped" role="status">
+    <CircleStop />
+    {title} was stopped because it kept taking the keyboard.
+  </p>
+);
+
 function Visual(link: FrameLink) {
   const [over, setOver] = useState(false);
   const [open, setOpen] = useState(false);
@@ -155,13 +168,7 @@ function Visual(link: FrameLink) {
     setStopped(true);
     setOpen(false);
   }, []);
-  if (stopped)
-    return (
-      <p className="chat-visual-stopped" role="status">
-        <CircleStop />
-        {link.title} was stopped because it kept taking the keyboard.
-      </p>
-    );
+  if (stopped) return <Stopped title={link.title} />;
   return (
     <div
       className="chat-visual"
@@ -191,9 +198,16 @@ function Visual(link: FrameLink) {
   );
 }
 
-/** The pages an agent showed with its tools. */
-export const Visuals = ({ steps = [] }: { steps?: ToolStep[] }) =>
+/** The pages an agent showed with its tools, and the apps of the tools it called. */
+export const Visuals = ({
+  steps = [],
+  addToDraft,
+}: {
+  steps?: ToolStep[];
+  addToDraft: (text: string) => void;
+}) =>
   steps.map((step) => {
+    if (step.app) return <AppFrame key={step.id} app={step.app} addToDraft={addToDraft} />;
     const link = frameOf(step);
     return link && <Visual key={step.id} {...link} />;
   });

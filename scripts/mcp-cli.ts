@@ -2,8 +2,9 @@ import { strict as assert } from "node:assert";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { runAgentWith, type AgentEvent, type Provider, type RunAccess } from "../packages/agents";
+import type { ToolCall } from "../packages/agents/toolCalls";
 import type { McpReport, ReadyServer } from "../packages/mcp";
 
 // Runs the installed Codex and Claude Code with a local stdio MCP server in every permission mode.
@@ -129,6 +130,7 @@ async function turn({ provider, access, call, servers = [] }: Case, executable?:
   const seen: AgentEvent[] = [];
   const reports: McpReport[] = [];
   const asked: string[] = [];
+  const calls: ToolCall[] = [];
   const server: ReadyServer = {
     name: "probe",
     transport: {
@@ -153,7 +155,11 @@ async function turn({ provider, access, call, servers = [] }: Case, executable?:
         asked.push(request.name);
         return { allow: true };
       },
-      mcp: { servers: [server, ...servers], report: (items) => reports.push(...items) },
+      mcp: {
+        servers: [server, ...servers],
+        report: (items) => reports.push(...items),
+        called: (item) => calls.push(item),
+      },
     },
     (event) => seen.push(event),
     executable ?? (provider === "codex" ? [codexPath!, ...codexModel] : [claudePath!]),
@@ -166,6 +172,8 @@ async function turn({ provider, access, call, servers = [] }: Case, executable?:
   const steps = seen.flatMap((event) => (event.type === "tool" ? event.value : []));
   return {
     asked,
+    calls,
+    log: basename(log),
     output: steps.at(-1)?.output ?? "",
     ran: existsSync(log) ? (await Bun.file(log).text()).trim() : "",
     reports: Object.fromEntries(reports.map(({ name, ...state }) => [name, state])),
@@ -178,6 +186,18 @@ const server = (name: string, command: string, args: string[]): ReadyServer => (
 });
 const broken = server("broken", process.execPath, [probe, "fail"]);
 const gone = server("gone", "no-such-command-wcb", []);
+const withApps = server("apps", process.execPath, [resolve("packages/mcp/fixtures/app-server.ts")]);
+/** Both CLIs pass on what an app needs of a call. */
+async function checkApp(provider: Provider, tool: string) {
+  const { calls } = await turn({
+    ...{ provider, access: "full-access", servers: [withApps] },
+    call: [tool, { text: "hi" }],
+  });
+  assert.equal(calls.length, 1);
+  const { server, tool: name, input, result } = calls[0];
+  assert.deepEqual([server, name, input], ["apps", "chart", { text: "hi" }]);
+  assert.deepEqual(result.structuredContent, { calls: 1 });
+}
 const temporary = async () => (await readdir(tmpdir())).filter((name) => name.startsWith("wcb-mcp-"));
 const checks: [string, () => Promise<void>][] = [];
 const modes: RunAccess[] = [
@@ -213,6 +233,7 @@ if (codexPath) {
       ]);
   const shell = process.platform === "win32" ? "$env:PROBE_TOKEN" : "$PROBE_TOKEN";
   checks.push(
+    ["codex tells what an app needs", () => checkApp("codex", "mcp__apps/chart")],
     [
       "codex keeps the secret from its shell",
       async () => {
@@ -285,16 +306,27 @@ if (claudePath) {
         },
       ]);
   checks.push(
+    ["claude tells what an app needs", () => checkApp("claude", "mcp__apps__chart")],
+    [
+      "claude tells which tools have no app",
+      async () => {
+        const call: Case["call"] = ["mcp__probe__look", { text: "hi" }];
+        const { ran, calls } = await turn({ provider: "claude", access: "full-access", call });
+        assert.equal(ran, "look");
+        assert.deepEqual(calls, []);
+      },
+    ],
     [
       "claude has no secret in its shell, and its file is gone",
       async () => {
-        const { output } = await turn({
+        const { output, log } = await turn({
           provider: "claude",
           access: "full-access",
           call: ["Bash", { command: `echo "left=[$PROBE_TOKEN]"; cat "$TMP"/wcb-mcp-*/servers.json` }],
         });
         assert.match(output, /left=\[\]/);
-        assert.doesNotMatch(output, /mcpServers|••••/);
+        // The files of turns that start at the same time can still be there.
+        assert.ok(!output.includes(log));
       },
     ],
     [

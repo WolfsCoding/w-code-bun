@@ -3,6 +3,11 @@ import type { ToolStep } from "../agents";
 /** A page of an agent, kept by the host and shown in a sandboxed frame. */
 export type FrameLink = { id: string; title: string; height: number };
 
+/** An app of an MCP server, kept and framed like a page. */
+export type AppLink = { id: string; server: string; title: string };
+/** What the app has to show: one call of its tool. */
+export type AppView = { input: object; result: object; border: boolean };
+
 export const minHeight = 80;
 export const maxHeight = 2000;
 export const maxTitle = 200;

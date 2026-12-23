@@ -1,7 +1,9 @@
 import type { Database } from "bun:sqlite";
+import { appPolicy } from "../mcp/app";
 import { contextChanged, escaped, openLink, sizeChanged, type FrameTheme } from "../protocol/frame";
 
-type Names = Record<"contextChanged" | "escaped" | "openLink" | "sizeChanged", string>;
+const names = { contextChanged, escaped, openLink, sizeChanged };
+type Names = Record<keyof typeof names, string>;
 /** Runs in the frame ahead of its page. It is sent as text, so it can use nothing outside itself. */
 function bridge(names: Names) {
   const sheet = document.getElementById("w-code-theme")!;
@@ -70,9 +72,26 @@ body{margin:0}
 code,kbd,pre,samp{font-family:var(--font-mono)}
 :focus-visible{outline:2px solid var(--ring);outline-offset:-2px}`;
 // The parser takes a doctype, html or head tag that follows as a part of this document.
-const head = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style id="w-code-theme"></style><style>${base}</style><script>(${bridge})(${JSON.stringify(
-  { contextChanged, escaped, openLink, sizeChanged } satisfies Names,
-)})</script>`;
+const head = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><style id="w-code-theme"></style><style>${base}</style><script>(${bridge})(${JSON.stringify(names)})</script>`;
+
+/** Runs ahead of an app, which speaks to the workbench itself. */
+function appBridge(names: Names) {
+  const meta = document.createElement("meta");
+  meta.name = "color-scheme";
+  const paint = (scheme: unknown) => {
+    if (scheme === "light" || scheme === "dark") meta.content = scheme;
+  };
+  paint(location.hash.slice("#theme=".length));
+  document.head.append(meta);
+  addEventListener("message", ({ source, data }) => {
+    if (source === parent && data?.method === names.contextChanged) paint(data.params.theme);
+  });
+  window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !event.defaultPrevented)
+      parent.postMessage({ jsonrpc: "2.0", method: names.escaped, params: {} }, "*");
+  });
+}
+const appHead = `<!doctype html><meta charset="utf-8"><script>(${appBridge})(${JSON.stringify(names)})</script>`;
 
 const remote = "https:";
 const policy = [
@@ -93,33 +112,42 @@ const policy = [
 export const framePath = "/frame/";
 
 /**
- * Pages agents show in a thread. They are untrusted. A page is a document of its own, as `srcdoc`
- * would take over the workbench's policy, and its address is a random name only the thread holds.
+ * Pages agents show in a thread, and the apps of MCP servers. They are untrusted. A page is a
+ * document of its own, as `srcdoc` would take over the workbench's policy, and its address is a
+ * random name only the thread holds.
  */
 export function frameStore(db: Database) {
   db.run(
-    "CREATE TABLE IF NOT EXISTS frames(id TEXT PRIMARY KEY, thread TEXT NOT NULL, html TEXT NOT NULL)",
+    "CREATE TABLE IF NOT EXISTS frames(id TEXT PRIMARY KEY, thread TEXT NOT NULL, html TEXT NOT NULL, app TEXT)",
   );
-  const insert = db.query("INSERT INTO frames VALUES (?,?,?)");
-  const find = db.query<{ html: string }, [string]>("SELECT html FROM frames WHERE id=?");
+  const insert = db.query("INSERT INTO frames VALUES (?,?,?,?)");
+  const find = db.query<{ html: string; app: string | null }, [string]>(
+    "SELECT html,app FROM frames WHERE id=?",
+  );
   const ofThread = db.query<{ id: string }, [string]>("SELECT id FROM frames WHERE thread=?");
   const drop = db.query("DELETE FROM frames WHERE id=?");
   return {
-    add(thread: string, html: string) {
+    /** `app` is what an app is about, as JSON. A `csp` in it names the domains the app may use. */
+    add(thread: string, html: string, app?: string) {
       const id = crypto.randomUUID();
-      insert.run(id, thread, html);
+      insert.run(id, thread, html, app ?? null);
       return id;
+    },
+    app<App>(id: string) {
+      const app = find.get(id)?.app;
+      return app ? (JSON.parse(app) as App) : undefined;
     },
     serve(id: string, origin: string) {
       const frame = find.get(id);
       if (!frame) return new Response(null, { status: 404 });
-      return new Response(head + frame.html, {
+      const rules = frame.app ? appPolicy(JSON.parse(frame.app).csp, URL.parse(origin)?.host) : policy;
+      return new Response((frame.app ? appHead : head) + frame.html, {
         headers: {
           "Content-Type": "text/html; charset=utf-8",
           "Cache-Control": "no-store",
           "X-Content-Type-Options": "nosniff",
           "Referrer-Policy": "no-referrer",
-          "Content-Security-Policy": [...policy, "frame-ancestors " + origin].join("; "),
+          "Content-Security-Policy": [...rules, "frame-ancestors " + origin].join("; "),
         },
       });
     },
