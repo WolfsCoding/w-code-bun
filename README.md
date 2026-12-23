@@ -134,7 +134,9 @@ Uncommitted changes come along to another branch, and Git refuses a checkout tha
 
 To stage single lines, open a modified text file and check the added and removed lines you want to stage. Shift-click selects a range, including changes in separate hunks of the same file. For a replacement, select both the removed and added lines. **Stage Selected Lines** changes the Git index and leaves the working file untouched. To unstage lines, point at the file in the list and choose **Show Staged Part**. Save unsaved editor changes first.
 
-**Commit** makes a local commit, and **Commit & Push** in the menu beside it also sends the branch to `origin`. **Create PR** pushes the branch and opens a pull request on GitHub, as a draft if you like. It needs the GitHub CLI, signed in. From the base branch it asks for a new branch name first. Pushes never force.
+**Commit** makes a local commit, and **Commit & Push** in the menu beside it also sends the branch to `origin`. **Create PR** pushes the branch and opens a pull request, as a draft if you like. For GitHub it needs the GitHub CLI, signed in. From the base branch it asks for a new branch name first. Pushes never force.
+
+**Pull Requests** and **Issues** follow the `origin` of the project. Besides GitHub that can be GitLab, Bitbucket, Azure DevOps, Forgejo or Gitea, GitCafe, TanStack Source or Cursor Origin. Sign in under **Settings → Source control & issues**, for your own server with its address. Cursor Origin uses its CLI, signed in with `origin auth login`. Bitbucket and Cursor Origin have no issues here. **Issues** can also show a Linear team or a Jira project, whatever the origin is. To merge, review or comment there, open the pull request on the service.
 
 Working diffs hide leading and trailing whitespace changes and line ending changes, like W Code. Shown lines can still be staged one by one. A hunk that hides an edit, or that W Code shows with other lines than Git, shows a hint instead of its hunk button, and **Show Raw Changes** stages it whole.
 
