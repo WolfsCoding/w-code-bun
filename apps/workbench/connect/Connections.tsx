@@ -16,6 +16,7 @@ import {
 import type { ConnectAction, ConnectSnapshot, Machine } from "../../../packages/connect/types";
 import { RemoteAccess } from "./Access";
 import { EnvironmentMap, jobs, statusLabel } from "./EnvironmentMap";
+import { AddMachine, Machines } from "./Machines";
 import { ConnectAccount } from "./SignIn";
 
 export type Page = "Environments" | "Sharing & access" | "Account" | "Add environment";
@@ -188,6 +189,7 @@ export function Environments({ data, go, run, wide }: Context & { wide: boolean 
           </Row>
         </div>
       </section>
+      <Machines tick={data} add={add} />
       <section>
         <h2>
           Environments
@@ -251,6 +253,7 @@ export function AddEnvironment({ data, go, run }: Context) {
   };
   return (
     <>
+      <AddMachine data={data} go={go} run={run} />
       <section>
         <h2>Link an environment</h2>
         <div className="wc-rows">

@@ -144,6 +144,11 @@ export function createGateway(deps: GatewayDeps) {
       const guest = deps.guest?.(request, path, peer);
       if (guest) return await guest;
       const device = signedIn(/^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1]);
+      if (path === "/session")
+        return Response.json({
+          device,
+          host: { id: store.id, label: store.label },
+        } satisfies Omit<PairReply, "token">);
       if (path === "/sign-out") {
         store.revoke(device.id);
         disconnect(device.id);

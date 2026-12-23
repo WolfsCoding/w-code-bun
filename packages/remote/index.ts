@@ -1,9 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { renderSVG } from "uqr";
+import { osSecrets, type SecretStore } from "../connect/secrets";
 import { createGateway, type GatewayDeps } from "./gateway";
 import type { HostKind } from "./control";
+import { machineStore } from "./machines";
 import { exec, tailscaleServe, tailscaleStatus, type Exec } from "./network";
-import { cleanName, remoteStore } from "./store";
+import { hold, runtimeOf, type Hold, type Runtime } from "./reach";
+import { remoteStore } from "./store";
 import type { AccessAction, AccessReply, AccessSnapshot, PairingCode, TailscaleStatus } from "./types";
 
 export type RemoteOptions = {
@@ -13,12 +16,23 @@ export type RemoteOptions = {
   kind?: HostKind;
   /** Runs `tailscale`, `ssh` and `wsl`. Tests pass their own. */
   exec?: Exec;
+  /** Keeps an SSH forward or WSL open. */
+  hold?: Hold;
+  machineSecrets?: (id: string) => SecretStore;
+  /** Shows another machine's workbench in a window of its own. */
+  openMachine?: (url: string, title: string) => void;
   now?: () => number;
   /** Ends the process, for a host that is one. */
   stop?: () => void;
   bind?: GatewayDeps["bind"];
 };
-type Deps = Pick<GatewayDeps, "asset" | "call" | "upgrade" | "websocket">;
+type Deps = Pick<GatewayDeps, "asset" | "call" | "upgrade" | "websocket"> & { assets: string };
+
+function checkedPort(port: number) {
+  if (!Number.isInteger(port) || port < 1024 || port > 65535)
+    throw Error("Pick a port from 1024 to 65535.");
+  return port;
+}
 
 /** Paired devices and the gateway of one host. */
 export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
@@ -32,6 +46,16 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
     store,
     tailnetName: () => tailscale.name,
     bind: options.bind,
+  });
+  const secrets = options.machineSecrets ?? ((id) => osSecrets(options.profile, "machine-" + id));
+  let runtime: Promise<Runtime> | undefined;
+  const machines = machineStore(db, {
+    own: { id: store.id, label: () => store.label },
+    run,
+    hold: options.hold ?? hold,
+    secrets,
+    runtime: () => (runtime ??= runtimeOf(deps.assets).finally(() => (runtime = undefined))),
+    open: options.openMachine,
   });
 
   async function checkTailscale() {
@@ -79,11 +103,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
         break;
       case "network":
         if (!["off", "tailnet", "lan"].includes(action.mode)) throw Error("Unknown network access");
-        if (action.port !== undefined) {
-          if (!Number.isInteger(action.port) || action.port < 1024 || action.port > 65535)
-            throw Error("Pick a port from 1024 to 65535.");
-          store.save({ port: action.port });
-        }
+        if (action.port !== undefined) store.save({ port: checkedPort(action.port) });
         checked = 0;
         await checkTailscale();
         store.save({ network: action.mode });
@@ -97,9 +117,6 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
         await tailscaleServe(run, gateway.ensure(), action.on === true);
         store.save({ tailscaleServe: action.on === true });
         if (!action.on && store.settings().network === "off") await gateway.set("off", needed());
-        break;
-      case "rename":
-        store.save({ label: cleanName(action.label, "") || undefined });
         break;
       case "code":
         await checkTailscale();
@@ -126,12 +143,17 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
     access,
     label: () => store.label,
     /** The gateway's loopback port. It starts the gateway when none runs. */
-    async gatewayPort() {
+    async gatewayPort(wanted?: number) {
       await started;
-      return { port: gateway.ensure(), id: store.id };
+      // WSL shares its ports with Windows, so the first time Windows says which one is free there.
+      if (wanted && !gateway.running && !store.settings().port)
+        store.save({ port: checkedPort(wanted) });
+      return { port: gateway.ensure(), id: store.id, label: store.label };
     },
+    machines: machines.machines,
     async close() {
       closed = true;
+      machines.close();
       await gateway.stop();
     },
   };

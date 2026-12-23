@@ -14,7 +14,7 @@ export type ControlMethods = {
   /** Adds a folder to the project list. */
   project: (folder: string) => { name: string; root: string };
   /** The loopback port of the gateway, for a machine that came in over SSH or WSL. */
-  gateway: () => { port: number; id: string };
+  gateway: (port?: number) => { port: number; id: string; label: string };
   stop: () => boolean;
 };
 type Commands = {

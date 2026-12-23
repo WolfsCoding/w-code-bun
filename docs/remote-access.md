@@ -28,6 +28,20 @@ Choose **Revoke** next to it. Its page closes at once, terminals end, and it nee
 
 Revoke does not undo what a device did. If someone you do not trust had access, check this computer too.
 
+## Use another machine
+
+**W Connect → Environments → Add a machine** connects this W Code to one on another computer. The machine opens in a window of its own and shows its own projects, threads and agent sign-ins.
+
+- **Pairing link**: for a machine this one reaches over the network. Get the link there, from **Pair a device** or `w-code pair`.
+- **SSH address**: `user@host`, `host:port` or a name from your SSH config, for Linux and macOS. Signing in has to work without a prompt, so connect once in a terminal to check the host key and add your key to the SSH agent. W Code reads no keys and asks for no passwords.
+- **WSL**: each distribution on this computer has a **Connect** button.
+
+Over SSH and WSL the other side needs [Bun](https://bun.sh) 1.4 or newer. W Code copies itself to `~/.w-code-bun/runtime` there and starts, without opening anything to the network. It keeps running after you disconnect, so agents finish their work. Stop it there with `sh ~/.w-code-bun/runtime/<version>/run stop`. After an update of W Code here, the new version is copied over and is used once the old one there has stopped. Old versions stay in that folder until you delete them.
+
+Agents are found through the `PATH` of your login shell on the other side. If `codex` or `claude` is missing there, set `PATH` in `~/.profile` or `~/.zprofile` rather than `~/.bashrc`.
+
+If WSL connects but does not open, check that `localhostForwarding` is not turned off in `.wslconfig`.
+
 ## Verify
 
-`bun test packages/remote packages/host/sync.test.ts` covers wrong, expired and reused codes, guessing, revoked sessions, foreign origins, DNS rebinding and two pages on one host. After `bun run build:web`, `bun scripts/remote.ts` pairs a second browser and uses one thread from both. Both stay on loopback and use a fake Tailscale.
+`bun test packages/remote packages/host/sync.test.ts` covers wrong, expired and reused codes, guessing, revoked sessions, foreign origins, DNS rebinding and two pages on one host. After `bun run build:web`, `bun scripts/remote.ts` pairs a second browser and uses one thread from both, and `bun scripts/machines.ts` adds and opens another machine. All stay on loopback and use fakes for Tailscale, SSH and WSL. The SSH and WSL tests run the real scripts in a local shell. Nobody has run them against a real SSH server or WSL yet.

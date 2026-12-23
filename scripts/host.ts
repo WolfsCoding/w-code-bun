@@ -7,6 +7,7 @@ import { mkdir, realpath, rm } from "node:fs/promises";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { chromium, type Browser } from "playwright";
+import { startHost } from "../packages/host";
 import { control } from "../packages/remote/control";
 import { fixture } from "./fixture";
 
@@ -75,6 +76,17 @@ async function openApp() {
   return { ...self, page, errors };
 }
 
+const there = await fixture();
+const other = startHost({
+  database: there.database,
+  assets: resolve("dist"),
+  run: async () => {},
+  remote: {
+    profile: there.profile,
+    bind: { lan: "127.0.0.1", port: 0 },
+    exec: async () => ({ code: 1, stdout: "", stderr: "" }),
+  },
+});
 try {
   await cli("start");
   assert.match(await cli("status"), /Runs without a window/);
@@ -93,6 +105,32 @@ try {
 
   const alone = await openApp();
   assert.match(await cli("status"), /Runs in its window/);
+
+  // Another machine opens in a native window of its own. It is a host of this process here.
+  await control(there.profile, "access", { type: "network", mode: "lan" });
+  const { code } = await control(there.profile, "access", { type: "code" });
+  const { page } = alone;
+  const button = (name: string | RegExp) => page.getByRole("button", { name });
+  await page.locator(".threadbar").getByRole("button", { name: "Add keyboard shortcuts" }).click();
+  await page.keyboard.press("Control+k");
+  const command = page.getByRole("combobox", { name: "Type a command", exact: true });
+  await command.fill("W Connect");
+  await command.press("Enter");
+  await button("Add a machine").click();
+  await page.getByLabel("Pairing link").fill(code!.links[0].url);
+  await button(/^Pair$/).click();
+  const opened = page.context().waitForEvent("page");
+  await button(/^Open /).click();
+  const machine = await opened;
+  await machine.getByText("Improve project search").first().waitFor();
+  assert.equal(new URL(machine.url()).origin, new URL(code!.links[0].url).origin);
+  // Its page gets nothing of this app, and cannot leave its host's address.
+  await machine.evaluate((url) => void (location.href = url), page.url());
+  await machine.waitForTimeout(500);
+  assert.equal(new URL(machine.url()).origin, new URL(code!.links[0].url).origin);
+  await machine.screenshot({ path: join(shots, "machine.png"), animations: "disabled" });
+  assert.deepEqual(alone.errors, []);
+
   const waiting = run("serve");
   const reader = waiting.stdout.getReader();
   assert.match(new TextDecoder().decode((await reader.read()).value), /already open/);
@@ -104,8 +142,10 @@ try {
 } finally {
   for (const app of open) await app.stop();
   await control(profile, "stop").catch(() => {});
+  await other.close();
   await Bun.sleep(500);
-  await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() =>
-    console.warn("Temporary profile still locked", profile),
-  );
+  for (const folder of [profile, there.profile])
+    await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }).catch(() =>
+      console.warn("Temporary profile still locked", folder),
+    );
 }

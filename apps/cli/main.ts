@@ -6,6 +6,7 @@ import { parseArgs } from "node:util";
 import { renderANSI } from "uqr";
 import { control, NoHost } from "../../packages/remote/control";
 import { exec } from "../../packages/remote/network";
+import { answerLine } from "../../packages/remote/reach";
 import { backgroundService } from "../../packages/remote/service";
 import type { AccessSnapshot, NetworkMode } from "../../packages/remote/types";
 import { serve, stopWaiting } from "./serve";
@@ -40,12 +41,13 @@ const { values, positionals } = parseArgs({
     log: { type: "string" },
     json: { type: "boolean" },
     all: { type: "boolean" },
+    pair: { type: "boolean" },
     service: { type: "boolean" },
     help: { type: "boolean", short: "h" },
   },
 });
 const [command = "help", ...rest] = positionals;
-const profile = resolve(values.profile ?? process.env.WCB_PROFILE ?? join(homedir(), ".w-code-bun"));
+const profile = resolve(values.profile || process.env.WCB_PROFILE || join(homedir(), ".w-code-bun"));
 const log = join(profile, "host.log");
 // Built, this file is dist/cli/main.js, next to the workbench it serves.
 const bundled =
@@ -190,6 +192,19 @@ const commands: Record<string, () => Promise<unknown>> = {
     for (const { url } of code.links) say("  " + url);
     say("\nCode  " + code.code);
     say("It works once, for five minutes. Whoever uses it can run commands as you on " + label + ".");
+  },
+  /** What W Code on another machine runs here over SSH or WSL. Not in the help. */
+  async connect() {
+    await start();
+    const host = await control(
+      profile,
+      "gateway",
+      values.port === undefined ? undefined : Number(values.port),
+    );
+    const code = values.pair
+      ? (await control(profile, "access", { type: "code" })).code?.code
+      : undefined;
+    say(answerLine({ ...host, code }));
   },
   async devices() {
     const { devices } = await control(profile, "access", { type: "snapshot" });

@@ -9,7 +9,7 @@ import { buildFolder, customFrontend } from "./customFrontend";
 import { watchFrontend } from "./frontendReload";
 import { WindowDirectory } from "../../packages/connect";
 import { desktopAccount } from "../../packages/connect/desktop";
-import { osSecrets } from "../../packages/connect/secrets";
+import { memorySecrets, osSecrets, type SecretStore } from "../../packages/connect/secrets";
 import { sweepServerFolders } from "../../packages/agents/mcp";
 import { control } from "../../packages/remote/control";
 import { bridgePreload, openRemoteWindow } from "./remoteWindow";
@@ -21,6 +21,9 @@ const bundled = join(dirname(process.execPath), "../Resources/app/web");
 const windows = process.platform === "win32" ? await import("./windows") : null;
 windows?.setAppIdentity();
 const views = new Map<string, BrowserWindow>();
+const verifySecrets = new Map<string, SecretStore>();
+/** Windows on other machines. */
+const machines = new Set<BrowserWindow>();
 const directory = new WindowDirectory();
 const database = join(profile, "state.sqlite");
 let account: ReturnType<typeof desktopAccount>;
@@ -128,7 +131,25 @@ function openWindow(folder?: string, assets = bundled) {
     assets,
     frontend: builtin ? undefined : assets,
     terminal: builtin,
-    remote: builtin ? { profile } : undefined,
+    remote: builtin
+      ? {
+          profile,
+          // A verify run leaves nothing in the system's credential store.
+          machineSecrets:
+            process.env.WCB_VERIFY === "1"
+              ? (id) => {
+                  const kept = verifySecrets.get(id) ?? memorySecrets();
+                  verifySecrets.set(id, kept);
+                  return kept;
+                }
+              : undefined,
+          openMachine(url, title) {
+            const win = openRemoteWindow(url, title, bundled);
+            machines.add(win);
+            win.on("close", () => machines.delete(win));
+          },
+        }
+      : undefined,
     mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
     get windows() {
       return chrome;
@@ -217,6 +238,8 @@ function openWindow(folder?: string, assets = bundled) {
       views.delete(key);
       if (builtin) reopenMain = () => {};
       host.close();
+      // Their connections went through this host.
+      if (builtin) for (const machine of [...machines]) machine.close();
     });
     previous?.close();
   }

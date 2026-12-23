@@ -497,6 +497,10 @@ export type Methods = {
   access: (
     action: import("../remote/types").AccessAction,
   ) => import("../remote/types").AccessReply;
+  /** This computer's connections to W Code on other ones. Never answered for a paired device. */
+  machines: (
+    action: import("../remote/types").MachineAction,
+  ) => import("../remote/types").MachineReply;
   models: (provider: Provider) => import("../agents/catalog").Model[];
   /** `projects` lists the projects whose threads this state holds. Others keep theirs. */
   persist: (state: State, projects: string[]) => boolean;

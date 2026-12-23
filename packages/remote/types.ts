@@ -47,8 +47,32 @@ export type AccessAction =
   | { type: "tailscaleServe"; on: boolean }
   | { type: "relay"; url: string; key: string }
   | { type: "relayOff" }
-  | { type: "rename"; label: string }
   | { type: "code" }
   | { type: "revoke"; id: string }
   | { type: "revokeAll" };
 export type AccessReply = AccessSnapshot & { code?: PairingCode };
+
+/** Another computer whose W Code this one uses. `id` is that host's. */
+export type Machine = {
+  id: string;
+  label: string;
+  kind: "direct" | "ssh" | "wsl";
+  /** Its address, SSH destination or WSL distribution. */
+  target: string;
+  /** Whether an SSH or WSL connection is open. */
+  connected: boolean;
+};
+/** Only the app on this computer sends these. */
+export type MachineAction =
+  | { type: "list" }
+  | { type: "add"; link: string }
+  | { type: "ssh"; target: string }
+  | { type: "wsl"; distro: string }
+  | { type: "open" | "disconnect" | "forget"; id: string };
+export type MachineReply = {
+  machines: Machine[];
+  /** WSL distributions on this computer. */
+  distros: string[];
+  /** The machine's workbench with its session, when the page has to open it itself. */
+  url?: string;
+};

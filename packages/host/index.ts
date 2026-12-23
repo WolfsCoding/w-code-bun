@@ -636,6 +636,10 @@ export function startHost(options: HostOptions) {
       if (!remote) throw Error("Remote access is unavailable in this window.");
       return remote.access(action);
     },
+    async machines(action) {
+      if (!remote) throw Error("Other machines are unavailable in this window.");
+      return remote.machines(action);
+    },
     async taskEvents(seen) {
       const version = await tasks.until(seen);
       requireOpen();
@@ -1155,6 +1159,7 @@ export function startHost(options: HostOptions) {
   const remote =
     options.remote && builtin
       ? createRemote(db, options.remote, {
+          assets,
           call: answer,
           // The bundled workbench, never a custom frontend: that one was trusted for this window.
           asset(path, host) {
