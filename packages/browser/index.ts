@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { findChromium, launchChromium, type CdpEvent, type Chromium } from "./chromium";
 import { createPage, defaultSize, type Page } from "./page";
 import { localServers } from "./servers";
+import { signInCookies, signInProfiles, signInSites } from "./signIns";
 import {
   addressOf,
   pageActionRule,
@@ -538,6 +539,27 @@ export function browserService(options: {
       case "dismissRecording":
         threadOf(message.thread).recording = undefined;
         return changed(message.thread);
+      case "signIns":
+        return send(ws, { type: "signIns", profiles: signInProfiles() });
+      case "signInSites":
+        return send(ws, { type: "signIns", sites: signInSites(message.profile) });
+      case "importSignIns": {
+        const cookies = signInCookies(message.profile, message.sites);
+        const { chromium } = await browser();
+        // One by one, since Chromium refuses a whole list for one cookie it does not accept.
+        const results = await Promise.allSettled(
+          cookies.map((cookie) => chromium.send("Storage.setCookies", { cookies: [cookie] })),
+        );
+        const imported = results.filter((result) => result.status === "fulfilled").length;
+        const refused = results.length - imported;
+        const status =
+          `${imported === 1 ? "1 cookie" : imported + " cookies"} imported. Reload a page to use ${imported === 1 ? "it" : "them"}.` +
+          (refused ? ` The browser did not accept ${refused}.` : "");
+        return send(ws, { type: "signIns", status });
+      }
+      case "clearSignIns":
+        await (await browser()).chromium.send("Storage.clearCookies");
+        return send(ws, { type: "signIns", status: "All cookies of the built-in browser are gone." });
       case "answer": {
         const thread = threadOf(message.thread);
         if (thread.ask?.id === message.id) thread.answer?.(message.allow, !!message.always);
@@ -604,9 +626,12 @@ export function browserService(options: {
           threads: Object.fromEntries([...threads].map(([id, thread]) => [id, stateOf(thread)])),
         });
       }
-      request(ws, message).catch((error) =>
-        send(ws, { type: "error", message: error instanceof Error ? error.message : String(error) }),
-      );
+      request(ws, message).catch((error) => {
+        const text = error instanceof Error ? error.message : String(error);
+        // These are asked for in a dialog, which shows its own errors.
+        if (/signIn/i.test(message.type)) send(ws, { type: "signIns", status: text });
+        else send(ws, { type: "error", message: text });
+      });
     },
     close(ws) {
       clearTimeout(ws.data.timer);

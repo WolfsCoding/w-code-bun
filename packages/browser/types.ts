@@ -59,6 +59,8 @@ export type Pick = {
   source?: string;
   image?: string;
 };
+export type SignInProfile = { id: string; name: string };
+export type SignInSite = { site: string; cookies: number };
 export type LocalServer = { port: number; url: string; title: string };
 export type SelectMenu = Size & {
   x: number;
@@ -107,6 +109,9 @@ export type BrowserRequest =
   /** The binary messages that follow, up to "recorded", are the video. */
   | { type: "record"; tab: string; format: "mp4" | "webm" }
   | { type: "recorded" }
+  | { type: "signIns" | "clearSignIns" }
+  | { type: "signInSites"; profile: string }
+  | { type: "importSignIns"; profile: string; sites: string[] }
   | { type: "revealRecording" | "dismissRecording"; thread: string }
   | { type: "answer"; thread: string; id: string; allow: boolean; always?: boolean }
   | { type: "agent"; thread: string; stopped: boolean };
@@ -121,6 +126,7 @@ export type BrowserEvent =
   | { type: "console"; tab: string; entries: LogEntry[]; reset: boolean }
   | { type: "pointer"; tab: string; x: number; y: number; press: boolean }
   | { type: "servers"; servers: LocalServer[] }
+  | { type: "signIns"; profiles?: SignInProfile[]; sites?: SignInSite[]; status?: string }
   | { type: "clipboard"; text: string }
   | { type: "cursor"; cursor: string }
   | { type: "options"; tab: string; menu: SelectMenu | null }

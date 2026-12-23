@@ -4,6 +4,7 @@ import { copyFile, mkdir, readdir, rm } from "node:fs/promises";
 import { extname, join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
+import { firefoxFixture } from "./firefox";
 import { fixture } from "./fixture";
 import { startHost } from "../packages/host";
 import { browserTools } from "../packages/browser/tools";
@@ -19,6 +20,9 @@ const shots = resolve(
 );
 await mkdir(shots, { recursive: true });
 const { profile, root, database } = await fixture();
+// Sign-ins only ever come from this made-up profile, never from a browser on this computer.
+process.env.WCB_FIREFOX_PROFILES = join(profile, "firefox");
+await firefoxFixture(process.env.WCB_FIREFOX_PROFILES);
 
 const style = `<style>
   :root{color-scheme:light dark;font:16px/1.5 system-ui} body{margin:0;background:#f4f6fb;color:#1b2340}
@@ -42,8 +46,11 @@ const site = Bun.serve({
   port: 0,
   fetch(req) {
     const { pathname } = new URL(req.url);
+    const headers = { "content-type": "text/html" };
+    if (pathname === "/cookies")
+      return new Response(`<title>${req.headers.get("cookie")}</title>`, { headers });
     if (pathname === "/video") return new Response(Bun.file(video));
-    return new Response(pages[pathname] ?? "", { headers: { "content-type": "text/html" } });
+    return new Response(pages[pathname] ?? "", { headers });
   },
 });
 {
@@ -122,6 +129,7 @@ try {
     await tabsCheck(page);
     await viewCheck(page);
     await recordCheck(page);
+    await signInCheck(page);
     if (host) await agentCheck(page);
   };
   await checks().catch(async (error) => {
@@ -387,6 +395,25 @@ async function recordCheck(page: Page) {
   await saved.waitFor();
   assert.equal(await record.getAttribute("aria-pressed"), "false");
   await saved.getByRole("button", { name: "Dismiss" }).click();
+}
+
+async function signInCheck(page: Page) {
+  const pane = page.getByRole("region", { name: "Browser", exact: true });
+  await pane.getByRole("button", { name: "New tab" }).click();
+  await pane.getByRole("button", { name: "Import sign-ins" }).click();
+  const dialog = page.getByRole("dialog", { name: "Import sign-ins" });
+  await dialog.getByRole("button", { name: "Firefox · default" }).click();
+  await dialog.getByRole("checkbox", { name: "127.0.0.1" }).check();
+  await page.waitForTimeout(350);
+  await page.screenshot({ path: join(shots, "sign-ins.png") });
+  await dialog.getByRole("button", { name: "Import 1 site" }).click();
+  await dialog.getByText("1 cookie imported").waitFor();
+  await dialog.getByRole("button", { name: "Close" }).click();
+  await dialog.waitFor({ state: "detached" });
+  await pane.getByRole("textbox", { name: "Address" }).click();
+  await page.keyboard.type("127.0.0.1:" + site.port + "/cookies");
+  await page.keyboard.press("Enter");
+  await pane.getByRole("tab", { name: "session=signed-in", exact: true }).waitFor();
 }
 
 async function viewCheck(page: Page) {

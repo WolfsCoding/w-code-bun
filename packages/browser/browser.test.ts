@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { firefoxFixture } from "../../scripts/firefox";
 import { fixture } from "../../scripts/fixture";
 import { startHost } from "../host";
 import type { AgentContext } from "./index";
@@ -156,6 +157,8 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
         }
         if (pathname === "/file")
           return new Response("x", { headers: { "content-disposition": "attachment; filename=a.exe" } });
+        if (pathname === "/cookies")
+          return html("<title>Cookies " + req.headers.get("cookie") + "</title>");
         if (pathname === "/hostile") return html(hostile(host.origin, other.url.href));
         return pages[pathname] ? html(pages[pathname]) : new Response("no", { status: 404 });
       },
@@ -260,6 +263,38 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     client.send({ type: "dismissRecording", thread: "video" });
     await client.until(() => !client.threads.video.recording);
     expect(await Bun.file(saved.file).exists()).toBeTrue();
+  });
+
+  test("chosen sign-ins come over from a Firefox profile and can be removed", async () => {
+    const profile = await firefoxFixture(join(project.profile, "firefox"));
+    process.env.WCB_FIREFOX_PROFILES = join(project.profile, "firefox");
+    /** Sends a request and waits for what the dialog is told. */
+    const status = async (message: BrowserRequest) => {
+      const before = client.events.length;
+      client.send(message);
+      return client.until(() =>
+        client.events
+          .slice(before)
+          .flatMap((event) => (event.type === "signIns" ? event.status : []))
+          .at(0),
+      );
+    };
+    const take = (site: string, from = profile) =>
+      status({ type: "importSignIns", profile: from, sites: [site] });
+    const { id: tab } = await open("signIns", "/cookies");
+    const shows = (title: string) => {
+      client.send({ type: "reload", tab });
+      return client.until(() => client.active("signIns")?.title === title);
+    };
+    await shows("Cookies null");
+    expect(await take("bank.example")).toStartWith("1 cookie imported");
+    await shows("Cookies null");
+    expect(await take("127.0.0.1")).toStartWith("1 cookie imported");
+    await shows("Cookies session=signed-in");
+    expect(await take("127.0.0.1", project.profile)).toBe("This profile is not there.");
+    expect(await status({ type: "clearSignIns" })).toStartWith("All cookies");
+    await shows("Cookies null");
+    delete process.env.WCB_FIREFOX_PROFILES;
   });
 
   test("a window opens as a tab and a download is refused", async () => {

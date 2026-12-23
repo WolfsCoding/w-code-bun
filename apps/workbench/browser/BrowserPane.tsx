@@ -19,6 +19,7 @@ import { AgentBar } from "./AgentBar";
 import { canRecord } from "./recording";
 import { SavedRecording } from "./SavedRecording";
 import { ConsoleDrawer, PageTools, SizeBar } from "./PageTools";
+import { SignIns } from "./SignIns";
 import { Surface } from "./Surface";
 import "./browser.css";
 
@@ -44,6 +45,7 @@ export function BrowserPane({
   const [focusRequest, focusPage] = useState(0);
   const [logs, showLogs] = useState(false);
   const [recording, record] = useState(false);
+  const [signIns, showSignIns] = useState(false);
   const newTab = () => {
     browser.send({ type: "new", thread });
     address.current?.focus();
@@ -203,13 +205,14 @@ export function BrowserPane({
             {tab.dialog && <PageDialog key={tab.dialog.message} tab={tab} />}
           </div>
         ) : (
-          <StartPage ready={ready} open={go} />
+          <StartPage ready={ready} open={go} signIn={() => showSignIns(true)} />
         )}
         {state && <AgentBar thread={thread} state={state} />}
       </div>
       {logs && tab?.url && (
         <ConsoleDrawer key={tab.id + "-log"} tab={tab.id} close={() => showLogs(false)} />
       )}
+      {signIns && <SignIns close={() => showSignIns(false)} />}
     </section>
   );
 }
@@ -256,7 +259,15 @@ function Address({
   );
 }
 
-function StartPage({ ready, open }: { ready: boolean; open: (url: string) => void }) {
+function StartPage({
+  ready,
+  open,
+  signIn,
+}: {
+  ready: boolean;
+  open: (url: string) => void;
+  signIn: () => void;
+}) {
   const [servers, found] = useState<LocalServer[]>();
   useEffect(() => {
     if (!ready) return;
@@ -291,6 +302,9 @@ function StartPage({ ready, open }: { ready: boolean; open: (url: string) => voi
           <p>Enter an address above, or run a dev script. Local servers show up here.</p>
         </>
       )}
+      <button className="wb-import" disabled={!ready} onClick={signIn}>
+        Import sign-ins…
+      </button>
     </div>
   );
 }
