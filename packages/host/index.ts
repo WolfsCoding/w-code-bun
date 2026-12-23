@@ -25,6 +25,7 @@ import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from 
 import { textWriter } from "./texts";
 import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
+import { forges as forgeStore, type ForgeOptions } from "../forges";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
 import { isRunAccess } from "../agents/access";
 import type {
@@ -86,6 +87,8 @@ export type HostOptions = {
   prices?: ReturnType<typeof modelPrices>;
   /** Where the secrets of MCP servers are kept. Without it none can be saved. */
   mcpSecrets?: McpSecrets;
+  /** Keeps the tokens of the services besides GitHub, and sends their requests. */
+  forges?: ForgeOptions;
   /** Writes titles and commit messages. A host with its own `run` calls no model for them unless it passes this. */
   generate?: typeof generateText;
   /** The clock scheduled tasks run by. The system clock unless a test passes its own. */
@@ -204,6 +207,12 @@ export function startHost(options: HostOptions) {
     options.frontend === undefined
       ? mcpStore(db, options.mcpSecrets ?? noSecrets, (id) => !!store.find(id))
       : undefined;
+  // The token of a service belongs to the user, so a custom frontend cannot use or replace one.
+  const forgeAccess = builtin ? forgeStore(db, options.forges ?? { secrets: noSecrets }) : undefined;
+  function forges() {
+    if (!forgeAccess) throw Error("Services besides GitHub require the built-in workbench.");
+    return forgeAccess;
+  }
   function mcpServers() {
     if (!mcp) throw Error("MCP servers require the built-in workbench.");
     return mcp;
@@ -659,6 +668,9 @@ export function startHost(options: HostOptions) {
       return prices(models, limitsStop.signal);
     },
     sourceControl,
+    forgeAccounts: async () => forges().accounts.entries(),
+    signInForge: async (input) => forges().accounts.signIn(input),
+    signOutForge: async (id) => forges().accounts.signOut(id),
     mcpServers: async () => mcpServers().entries(),
     saveMcpServer: async (server) => mcpServers().save(server),
     enableMcpServer: async (id, enabled) => mcpServers().enable(id, enabled),

@@ -17,6 +17,7 @@ const host = startHost({
   assets: resolve("dist"),
   terminal: true,
   mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
+  forges: { secrets: (key) => osSecrets(profile, "forge-" + key) },
   database,
 });
 console.log("Keep this URL private. Anyone with it can run commands as your user.\n" + host.url);

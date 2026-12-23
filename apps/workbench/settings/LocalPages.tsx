@@ -22,6 +22,7 @@ import { ConfirmDialog } from "../dialogs";
 import { dateTime } from "../time";
 import type { ProjectActions } from "../workspace";
 import { Advanced, FieldControl, Group, ModelInput, Row, Switch, type ControlProps } from "./Controls";
+import { Forges } from "./Forges";
 import { applies, background, folderRows, healthCheck, type Page } from "./catalog";
 
 const licenses = {
@@ -93,6 +94,10 @@ function SourceControl() {
                   : `gh ${status.gh} is not signed in. Run gh auth login in a terminal.`
           }
         />
+        <Forges group="code" />
+      </Group>
+      <Group title="Issue trackers">
+        <Forges group="issues" />
       </Group>
       {error && <p role="alert">{error}</p>}
     </>

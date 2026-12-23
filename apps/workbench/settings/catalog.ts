@@ -17,6 +17,7 @@ import {
   Settings2,
   Wrench,
 } from "lucide-react";
+import { serviceIds, services } from "../../../packages/forges/services";
 import {
   projectKeys,
   type NumericKey,
@@ -844,6 +845,12 @@ const searchItems: Result[] = [
     title: "GitHub",
     terms: "gh CLI account sign in issues pull requests rescan",
   },
+  ...serviceIds.map((id) => ({
+    page: "Source control & issues" as const,
+    id: "forge-" + id,
+    title: services[id].name,
+    terms: "account sign in token issues " + services[id].offers,
+  })),
   { page: "Environments", id: "local", title: "Local environment", terms: "machine providers" },
   { page: "Maintenance", id: "diagnostics", title: "Diagnostics", terms: "status refresh CLI" },
   {

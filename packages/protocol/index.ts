@@ -16,6 +16,7 @@ import type {
 import type { ProviderLimits, ResetOutcome, UsageWindow } from "../agents/limits";
 import type { ModelPrice } from "../host/prices";
 import type { McpServerEntry, McpServerInput } from "../mcp";
+import type { ForgeAccount, SignIn } from "../forges/services";
 import type {
   NewPull,
   PullDetail,
@@ -521,6 +522,11 @@ export type Methods = {
   /** The list prices of these models. A model without a known price is left out. */
   modelPrices: (models: string[]) => Record<string, ModelPrice>;
   sourceControl: () => SourceControlStatus;
+  /** The services besides GitHub the user signed in to. Never a token. */
+  forgeAccounts: () => ForgeAccount[];
+  /** Asks the service who the token belongs to, then saves it. Replaces a sign-in for the same address. */
+  signInForge: (input: SignIn) => ForgeAccount[];
+  signOutForge: (id: string) => ForgeAccount[];
   /** The MCP servers agents get, and what the CLIs last said about them. Never a secret. */
   mcpServers: () => McpServerEntry[];
   /** Adds a server, or replaces the one with the same id. */

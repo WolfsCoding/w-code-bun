@@ -121,6 +121,7 @@ function openWindow(folder?: string, assets = bundled) {
     frontend: builtin ? undefined : assets,
     terminal: builtin,
     mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
+    forges: { secrets: (key) => osSecrets(profile, "forge-" + key) },
     get windows() {
       return chrome;
     },
