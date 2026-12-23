@@ -1,6 +1,13 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
-import type { McpServerEntry, McpStatus } from "../../../packages/mcp";
+import {
+  canSignIn,
+  covers,
+  type FoundServer,
+  type McpServerEntry,
+  type McpServerInput,
+  type McpStatus,
+} from "../../../packages/mcp";
 import { call } from "../api";
 import { ConfirmDialog } from "../dialogs";
 import type { ProjectActions } from "../workspace";
@@ -10,6 +17,7 @@ import "./mcp.css";
 
 const agents = { codex: "Codex", claude: "Claude Code" };
 const SHOWN_TOOLS = 12;
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 function Status({ status }: { status: McpStatus }) {
   const agent = agents[status.provider];
@@ -32,17 +40,134 @@ function Status({ status }: { status: McpStatus }) {
   );
 }
 
+function ServerRow({
+  server,
+  scope,
+  update,
+  fail,
+  edit,
+  remove,
+}: {
+  server: McpServerEntry;
+  scope: string;
+  update: (servers: McpServerEntry[]) => void;
+  fail: (failure: string) => void;
+  edit: () => void;
+  remove: () => void;
+}) {
+  const { id, name, enabled, transport, statuses, signedIn } = server;
+  /** Set from the click until the sign-in is over. The page to approve it on comes later. */
+  const [signingIn, setSigningIn] = useState<{ page?: string }>();
+  const cancelled = useRef(false);
+  function run(work: Promise<McpServerEntry[]>) {
+    fail("");
+    work.then(update).catch((error) => fail(message(error)));
+  }
+  async function signIn() {
+    fail("");
+    setSigningIn({});
+    cancelled.current = false;
+    try {
+      const page = await call("signInMcpServer", id);
+      setSigningIn({ page });
+      window.open(page, "_blank", "noopener,noreferrer");
+      update(await call("mcpServerSignedIn", id));
+    } catch (error) {
+      if (!cancelled.current) fail(`${name}: ${message(error)}`);
+    } finally {
+      setSigningIn(undefined);
+    }
+  }
+  return (
+    <div id={"pref-mcp-" + name} tabIndex={-1} className="pref-row">
+      <div className="mcp-server">
+        <h3>
+          {name}
+          <small>{scope}</small>
+        </h3>
+        <p>
+          <code>
+            {transport.type === "http"
+              ? transport.url
+              : [transport.command, ...transport.args].join(" ")}
+          </code>
+        </p>
+        {signingIn ? (
+          <p role="status">
+            {signingIn.page ? (
+              <>
+                Approve the sign-in in your browser.{" "}
+                <a href={signingIn.page} target="_blank" rel="noopener noreferrer">
+                  Open the page again
+                </a>
+              </>
+            ) : (
+              "Asking the server how to sign in…"
+            )}
+          </p>
+        ) : !enabled ? (
+          <p>Off. Agents don't get it.</p>
+        ) : statuses.length ? (
+          statuses.map((status) => <Status key={status.provider} status={status} />)
+        ) : (
+          <p>{signedIn ? "Signed in. " : ""}Starts with the next agent turn.</p>
+        )}
+      </div>
+      <div className="pref-control pj-controls">
+        {signingIn ? (
+          <button
+            className="pref-action"
+            disabled={!signingIn.page}
+            onClick={() => {
+              cancelled.current = true;
+              call("cancelMcpSignIn", id).catch((error) => fail(message(error)));
+            }}
+          >
+            Cancel
+          </button>
+        ) : (
+          canSignIn(server) && (
+            <button
+              className="pref-action"
+              aria-label={`Sign ${signedIn ? "out of" : "in to"} ${name}`}
+              onClick={() => (signedIn ? run(call("signOutMcpServer", id)) : void signIn())}
+            >
+              {signedIn ? "Sign out" : "Sign in"}
+            </button>
+          )
+        )}
+        <Switch
+          title={"Use " + name}
+          value={enabled}
+          update={(enabled) => run(call("enableMcpServer", id, enabled))}
+        />
+        <button data-tip aria-label={"Edit " + name} onClick={edit}>
+          <Pencil />
+        </button>
+        <button data-tip aria-label={"Remove " + name} onClick={remove}>
+          <Trash2 />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export function McpServers({ projects }: { projects: ProjectActions }) {
   const [servers, setServers] = useState<McpServerEntry[]>();
+  const [found, setFound] = useState<FoundServer[]>([]);
   const [loading, setLoading] = useState(true);
   const [failure, setFailure] = useState("");
-  const [editing, edit] = useState<{ server?: McpServerEntry }>();
+  const [editing, edit] = useState<{ server?: McpServerEntry; found?: FoundServer }>();
   const [removing, remove] = useState<McpServerEntry>();
   useEffect(() => {
     if (!loading) return;
     let active = true;
-    call("mcpServers")
-      .then((next) => active && setServers(next))
+    Promise.all([call("mcpServers"), call("findMcpServers")])
+      .then(([next, others]) => {
+        if (!active) return;
+        setServers(next);
+        setFound(others);
+      })
       .catch((error: Error) => active && setFailure(error.message))
       .finally(() => active && setLoading(false));
     return () => {
@@ -50,16 +175,11 @@ export function McpServers({ projects }: { projects: ProjectActions }) {
     };
   }, [loading]);
   const known = [...projects.list, ...projects.archived];
-  const scope = ({ project }: McpServerEntry) =>
+  const scope = ({ project }: McpServerInput) =>
     project === undefined
       ? "All projects"
       : (known.find((item) => item.id === project)?.name ?? project + " (not in your list)");
-  function toggle({ id }: McpServerEntry, enabled: boolean) {
-    setFailure("");
-    call("enableMcpServer", id, enabled)
-      .then(setServers)
-      .catch((error: Error) => setFailure(error.message));
-  }
+  const offered = found.filter((item) => !servers?.some((server) => covers(server, item.server)));
   return (
     <>
       {failure && <p role="alert">{failure}</p>}
@@ -79,46 +199,17 @@ export function McpServers({ projects }: { projects: ProjectActions }) {
           </button>
         }
       >
-        {servers?.map((server) => {
-          const { id, name, enabled, transport, statuses } = server;
-          return (
-            <div key={id} id={"pref-mcp-" + name} tabIndex={-1} className="pref-row">
-              <div className="mcp-server">
-                <h3>
-                  {name}
-                  <small>{scope(server)}</small>
-                </h3>
-                <p>
-                  <code>
-                    {transport.type === "http"
-                      ? transport.url
-                      : [transport.command, ...transport.args].join(" ")}
-                  </code>
-                </p>
-                {!enabled ? (
-                  <p>Off. Agents don't get it.</p>
-                ) : statuses.length ? (
-                  statuses.map((status) => <Status key={status.provider} status={status} />)
-                ) : (
-                  <p>Starts with the next agent turn.</p>
-                )}
-              </div>
-              <div className="pref-control pj-controls">
-                <Switch
-                  title={"Use " + name}
-                  value={enabled}
-                  update={(enabled) => toggle(server, enabled)}
-                />
-                <button data-tip aria-label={"Edit " + name} onClick={() => edit({ server })}>
-                  <Pencil />
-                </button>
-                <button data-tip aria-label={"Remove " + name} onClick={() => remove(server)}>
-                  <Trash2 />
-                </button>
-              </div>
-            </div>
-          );
-        })}
+        {servers?.map((server) => (
+          <ServerRow
+            key={server.id}
+            server={server}
+            scope={scope(server)}
+            update={setServers}
+            fail={setFailure}
+            edit={() => edit({ server })}
+            remove={() => remove(server)}
+          />
+        ))}
         <Row
           id="mcp-add"
           title="Add a server"
@@ -130,6 +221,44 @@ export function McpServers({ projects }: { projects: ProjectActions }) {
           </button>
         </Row>
       </Group>
+      {servers && offered.length > 0 && (
+        <Group title="Found in your agents">
+          <p className="mcp-found">
+            Servers from your agents' own settings. Adding one copies it here without changing their
+            files.
+          </p>
+          {offered.map((item, index) => {
+            const { name, transport } = item.server;
+            return (
+              <div key={index} className="pref-row">
+                <div className="mcp-server">
+                  <h3>
+                    {name}
+                    <small>
+                      {item.agents.map((agent) => agents[agent]).join(", ")} · {scope(item.server)}
+                    </small>
+                  </h3>
+                  <p>
+                    <code>
+                      {transport.type === "http" ? new URL(transport.url).host : transport.command}
+                    </code>
+                  </p>
+                </div>
+                <div className="pref-control">
+                  <button
+                    className="pref-action"
+                    aria-label={`Add ${name}…`}
+                    onClick={() => edit({ found: item })}
+                  >
+                    <Plus />
+                    Add…
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </Group>
+      )}
       <Group title="What each permission mode allows">
         <Row
           id="mcp-claude"
@@ -144,7 +273,7 @@ export function McpServers({ projects }: { projects: ProjectActions }) {
       </Group>
       {editing && servers && (
         <McpServerDialog
-          server={editing.server}
+          {...editing}
           taken={servers.filter(({ id }) => id !== editing.server?.id).map(({ name }) => name)}
           projects={known}
           save={async (input) => setServers(await call("saveMcpServer", input))}
@@ -155,7 +284,7 @@ export function McpServers({ projects }: { projects: ProjectActions }) {
         <ConfirmDialog
           dialog={{
             title: `Remove ${removing.name}?`,
-            description: "Agents stop getting it, and its saved secrets are deleted.",
+            description: "Agents stop getting it, and its saved secrets and sign-in are deleted.",
             confirmLabel: "Remove server",
             destructive: true,
             onConfirm: async () => setServers(await call("removeMcpServer", removing.id)),

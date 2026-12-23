@@ -25,6 +25,7 @@ import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from 
 import { textWriter } from "./texts";
 import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
+import { findServers, type AgentConfigs } from "./mcpImport";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
 import { agentApp } from "./agentApp";
 import type { AgentTool } from "./agentServer";
@@ -89,6 +90,8 @@ export type HostOptions = {
   prices?: ReturnType<typeof modelPrices>;
   /** Where the secrets of MCP servers are kept. Without it none can be saved. */
   mcpSecrets?: McpSecrets;
+  /** The agents' own settings files, to offer the MCP servers in them. Without it none are read. */
+  agentConfigs?: AgentConfigs;
   /** Writes titles and commit messages. A host with its own `run` calls no model for them unless it passes this. */
   generate?: typeof generateText;
   /** The clock scheduled tasks run by. The system clock unless a test passes its own. */
@@ -713,6 +716,17 @@ export function startHost(options: HostOptions) {
     saveMcpServer: async (server) => mcpServers().save(server),
     enableMcpServer: async (id, enabled) => mcpServers().enable(id, enabled),
     removeMcpServer: async (id) => mcpServers().remove(id),
+    signInMcpServer: async (id) => mcpServers().signIn(id),
+    mcpServerSignedIn: async (id) => mcpServers().signedIn(id),
+    cancelMcpSignIn: async (id) => mcpServers().cancelSignIn(id),
+    signOutMcpServer: async (id) => mcpServers().signOut(id),
+    async findMcpServers() {
+      mcpServers();
+      return findServers(
+        options.agentConfigs,
+        store.open().map((item) => item.id),
+      );
+    },
     async windowTitle(title) {
       if (typeof title !== "string") throw Error("Invalid title");
       options.setTitle?.(title.slice(0, 300));
@@ -1237,6 +1251,7 @@ export function startHost(options: HostOptions) {
       if (stopping) return stopping;
       connections?.close();
       secrets.close();
+      mcp?.close();
       terminals.close();
       limitsStop.abort();
       texts.close();

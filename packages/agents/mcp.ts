@@ -245,7 +245,8 @@ function claudeReport({ name = "", status, error, tools = [] }: ClaudeServer): M
     return {
       name,
       state: "failed",
-      error: "The server wants a sign-in, which W Code Bun cannot do. Add a header with a token.",
+      error:
+        "The server wants a sign-in. Sign in under Settings → MCP servers, or add a header with a token.",
     };
   if (status === "failed")
     return { name, state: "failed", error: error?.slice(0, 500) || "The server did not start." };

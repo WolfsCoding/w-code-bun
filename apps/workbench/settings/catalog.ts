@@ -818,7 +818,8 @@ const searchItems: Result[] = [
     page: "MCP servers",
     id: "mcp-add",
     title: "MCP servers",
-    terms: "add tools model context protocol stdio http command url header secret permissions approval",
+    terms:
+      "add tools model context protocol stdio http command url header secret permissions approval sign in oauth import",
   },
   ...commandIds.map((id) => ({
     page: "Hotkeys" as const,

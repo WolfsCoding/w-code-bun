@@ -15,7 +15,7 @@ import type {
 } from "../agents";
 import type { ProviderLimits, ResetOutcome, UsageWindow } from "../agents/limits";
 import type { ModelPrice } from "../host/prices";
-import type { McpServerEntry, McpServerInput } from "../mcp";
+import type { FoundServer, McpServerEntry, McpServerInput } from "../mcp";
 import type {
   NewPull,
   PullDetail,
@@ -547,6 +547,14 @@ export type Methods = {
   saveMcpServer: (server: McpServerInput) => McpServerEntry[];
   enableMcpServer: (id: string, enabled: boolean) => McpServerEntry[];
   removeMcpServer: (id: string) => McpServerEntry[];
+  /** Starts a sign-in and returns the page the user approves it on. */
+  signInMcpServer: (id: string) => string;
+  /** Answers once the sign-in that is waiting is over. */
+  mcpServerSignedIn: (id: string) => McpServerEntry[];
+  cancelMcpSignIn: (id: string) => McpServerEntry[];
+  signOutMcpServer: (id: string) => McpServerEntry[];
+  /** The servers in the settings of the installed agents, without the values written there. */
+  findMcpServers: () => FoundServer[];
   tasks: () => TaskList;
   /** Saves a new scheduled task, or the one with this id. */
   saveTask: (task: TaskSettings, id?: string) => TaskList;

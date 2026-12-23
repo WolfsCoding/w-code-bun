@@ -14,9 +14,23 @@ type Server<Value> = {
   /** The one project whose threads get the server. Without it every project does. */
   project?: string;
   transport: Transport<Value>;
+  /** The client to sign in as, for a URL server that does not let W Code register its own. */
+  client?: { id: string; issuer?: string; secret?: Value };
 };
-export type McpServer = Server<McpValue> & { id: string; enabled: boolean };
+export type McpServer = Server<McpValue> & {
+  id: string;
+  enabled: boolean;
+  /** The entries of the credential store that hold the sign-in, in order. */
+  grant?: string[];
+};
 export type McpServerInput = Server<McpInputValue> & { id?: string };
+/** A server from an agent's own settings. A `set` value was left out and has to be typed again. */
+export type FoundServer = {
+  agents: Provider[];
+  server: McpServerInput;
+  /** Settings of the agent that W Code has no counterpart for. */
+  dropped: string[];
+};
 /** The name of the server W Code itself gives to every run. */
 export const appServer = "w-code";
 /** A server with its values filled in. It exists in the host only, for one turn. */
@@ -34,12 +48,25 @@ export type McpState =
   | { state: "unreported" };
 export type McpReport = McpState & { name: string };
 export type McpStatus = McpState & { provider: Provider; time: number };
-export type McpServerEntry = McpServer & { statuses: McpStatus[] };
+export type McpServerEntry = Omit<McpServer, "grant"> & { signedIn: boolean; statuses: McpStatus[] };
 
 export const valuesOf = <Value>(transport: Transport<Value>) =>
   transport.type === "stdio" ? transport.env : transport.headers;
 export function withValues<From, To>(transport: Transport<From>, values: To[]): Transport<To> {
   return transport.type === "stdio" ? { ...transport, env: values } : { ...transport, headers: values };
+}
+/** A URL server without a token of its own can be signed in to. */
+export const canSignIn = ({ transport }: Pick<McpServerInput, "transport">) =>
+  transport.type === "http" &&
+  !transport.headers.some(({ name }) => name.toLowerCase() === "authorization");
+/** Whether a saved server already does what a found one would. */
+export function covers(saved: McpServerInput, found: McpServerInput) {
+  const target = ({ transport }: McpServerInput) =>
+    transport.type === "stdio" ? JSON.stringify([transport.command, transport.args]) : transport.url;
+  return (
+    target(saved) === target(found) &&
+    (saved.project === undefined || found.project === undefined || saved.project === found.project)
+  );
 }
 
 /** The Windows credential store holds at most 2,560 bytes per entry. */
@@ -53,7 +80,7 @@ const headerName = /^[A-Za-z0-9_-]+$/;
 const control = /[\0-\x1f\x7f]/;
 
 export type McpProblem = {
-  field: "name" | "command" | "args" | "url" | "value";
+  field: "name" | "command" | "args" | "url" | "value" | "client" | "issuer" | "secret";
   /** The position of the variable or header the problem is in. */
   index?: number;
   message: string;
@@ -68,7 +95,7 @@ function valueProblem(value: McpInputValue) {
 }
 /** The first thing that stops a save. `taken` holds the names of the other servers. */
 export function serverProblem(
-  { name, transport }: McpServerInput,
+  { name, transport, client }: McpServerInput,
   taken: readonly string[],
 ): McpProblem | undefined {
   if (name.length > 48 || !serverName.test(name))
@@ -108,6 +135,13 @@ export function serverProblem(
     const message = valueProblem(value);
     if (message) return problem(message);
   }
+  if (!client) return;
+  if (!client.id || control.test(client.id) || client.id.length > 500)
+    return { field: "client", message: "Enter the ID of the client you registered." };
+  const message = client.secret && valueProblem(client.secret);
+  if (message) return { field: "secret", message };
+  if (client.issuer !== undefined && !/^https?:$/.test(URL.parse(client.issuer)?.protocol ?? ""))
+    return { field: "issuer", message: "Enter an https:// URL." };
 }
 
 const isText = (value: unknown) => typeof value === "string";
@@ -121,6 +155,17 @@ const isValue = (value: unknown) =>
 export function isServerInput(input: unknown): input is McpServerInput {
   if (!isRecord(input) || !isText(input.name) || !isRecord(input.transport)) return false;
   if (![input.id, input.project].every((value) => value === undefined || isText(value))) return false;
+  const { client } = input;
+  if (
+    client !== undefined &&
+    !(
+      isRecord(client) &&
+      isText(client.id) &&
+      (client.issuer === undefined || isText(client.issuer)) &&
+      (client.secret === undefined || isValue(client.secret))
+    )
+  )
+    return false;
   const { type, command, args, env, url, headers } = input.transport;
   const values = type === "stdio" ? env : headers;
   if (!Array.isArray(values) || values.length > 50 || !values.every(isValue)) return false;
@@ -166,6 +211,8 @@ export type McpDraft = {
   savedArgs: string[];
   url: string;
   values: McpValueDraft[];
+  /** The user's own client, while they chose to enter one. */
+  client?: { id: string; issuer: string; secret: McpValueDraft };
 };
 export const newValue = (): McpValueDraft => ({
   key: crypto.randomUUID(),
@@ -173,7 +220,19 @@ export const newValue = (): McpValueDraft => ({
   value: "",
   sensitive: true,
 });
-export function draftOf(server?: McpServer): McpDraft {
+const valueDraft = (value: McpInputValue): McpValueDraft => ({
+  ...newValue(),
+  name: value.name,
+  ...("secret" in value ? { saved: value.secret } : {}),
+  ...("value" in value ? { value: value.value, sensitive: false } : {}),
+});
+export const newClient = (): NonNullable<McpDraft["client"]> => ({
+  id: "",
+  issuer: "",
+  secret: { ...newValue(), name: "Client secret" },
+});
+export function draftOf(server?: McpServerInput): McpDraft {
+  const client = server?.client;
   const transport = server?.transport;
   const stdio = transport?.type === "stdio" ? transport : undefined;
   return {
@@ -185,21 +244,38 @@ export function draftOf(server?: McpServer): McpDraft {
     args: stdio?.args.join("\n") ?? "",
     savedArgs: stdio?.args ?? [],
     url: transport?.type === "http" ? transport.url : "",
-    values: (transport ? valuesOf<McpValue>(transport) : []).map((value) => ({
-      ...newValue(),
-      name: value.name,
-      ...("secret" in value ? { saved: value.secret } : { value: value.value, sensitive: false }),
-    })),
+    values: (transport ? valuesOf(transport) : []).map(valueDraft),
+    ...(client
+      ? {
+          client: {
+            id: client.id,
+            issuer: client.issuer ?? "",
+            secret: client.secret ? valueDraft(client.secret) : newClient().secret,
+          },
+        }
+      : {}),
   };
 }
 export function inputOf(draft: McpDraft): McpServerInput {
-  const values = draft.values.map(({ name, value, sensitive, saved }): McpInputValue => {
+  const typed = ({ name, value, sensitive, saved }: McpValueDraft): McpInputValue => {
     const named = { name: name.trim() };
     if (saved !== undefined && !value) return { ...named, secret: saved };
     return sensitive ? { ...named, set: value } : { ...named, value };
-  });
+  };
+  const values = draft.values.map(typed);
   const { id, project } = draft;
+  const client = draft.type === "http" ? draft.client : undefined;
   return {
+    ...(client
+      ? {
+          client: {
+            id: client.id.trim(),
+            ...(client.issuer.trim() ? { issuer: client.issuer.trim() } : {}),
+            // Many clients have no secret.
+            ...(client.secret.value || client.secret.saved ? { secret: typed(client.secret) } : {}),
+          },
+        }
+      : {}),
     ...(id === undefined ? {} : { id }),
     ...(project === undefined ? {} : { project }),
     name: draft.name.trim(),

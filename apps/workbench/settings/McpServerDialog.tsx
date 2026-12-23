@@ -4,8 +4,10 @@ import { Plus, X } from "lucide-react";
 import {
   draftOf,
   inputOf,
+  newClient,
   newValue,
   serverProblem,
+  type FoundServer,
   type McpDraft,
   type McpServerEntry,
   type McpServerInput,
@@ -32,14 +34,16 @@ function Field({ label, problem, children }: { label: string; problem?: string; 
 type Props = {
   /** The server to edit, or undefined for a new one. */
   server?: McpServerEntry;
+  /** A new server to start from, found in an agent's own settings. */
+  found?: FoundServer;
   /** The names of the other servers. */
   taken: string[];
   projects: Project[];
   save: (server: McpServerInput) => Promise<void>;
   close: () => void;
 };
-export function McpServerDialog({ server, taken, projects, save, close }: Props) {
-  const [draft, setDraft] = useState(() => draftOf(server));
+export function McpServerDialog({ server, found, taken, projects, save, close }: Props) {
+  const [draft, setDraft] = useState(() => draftOf(server ?? found?.server));
   const [attempted, setAttempted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState("");
@@ -52,7 +56,7 @@ export function McpServerDialog({ server, taken, projects, save, close }: Props)
   const title = server ? "Edit MCP server" : "Add MCP server";
   const http = draft.type === "http";
   const noun = http ? "header" : "variable";
-  const { project } = draft;
+  const { project, client } = draft;
   const text = { type: "text", autoComplete: "off", spellCheck: false };
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -91,7 +95,7 @@ export function McpServerDialog({ server, taken, projects, save, close }: Props)
               onChange={(e) => edit({ name: e.target.value })}
             />
           </Field>
-          {!server && (
+          {!server && !found && (
             <div className="pj-picker-kinds" role="group" aria-label="Server type">
               {(["stdio", "http"] as const).map((type) => (
                 <button
@@ -175,7 +179,9 @@ export function McpServerDialog({ server, taken, projects, save, close }: Props)
                     // Browsers offer saved logins for "off", but not for a new password.
                     autoComplete={value.sensitive ? "new-password" : "off"}
                     aria-label={`Value of ${noun} ${index + 1}`}
-                    placeholder={kept ? "Saved. Type to replace it." : "Value"}
+                    placeholder={
+                      kept ? "Saved. Type to replace it." : found ? "Enter this value again" : "Value"
+                    }
                     aria-invalid={wrong}
                     value={value.value}
                     onChange={(e) => editValue(value.key, { value: e.target.value })}
@@ -206,6 +212,65 @@ export function McpServerDialog({ server, taken, projects, save, close }: Props)
               Write <code>{"${NAME}"}</code> to use a variable of the environment W Code Bun runs in.
             </small>
           </div>
+          {http && (
+            <div className="pj-picker-field">
+              <span className="pj-picker-label">Client registration</span>
+              <Choice
+                title="Client registration"
+                value={client ? "manual" : "automatic"}
+                options={{ automatic: "Automatic", manual: "Manual" }}
+                select={(value) => edit({ client: value === "manual" ? newClient() : undefined })}
+              />
+              <small className="mcp-hint">
+                {client
+                  ? "Use a client you registered with the provider, for servers such as Google's that don't let W Code Bun register one. Its redirect address is http://127.0.0.1 with any port and the path /callback."
+                  : "If the server wants a sign-in, W Code Bun registers a client itself."}
+              </small>
+            </div>
+          )}
+          {http && client && (
+            <>
+              <Field label="Client ID" problem={problemIn("client")}>
+                <input
+                  {...text}
+                  aria-invalid={problem?.field === "client"}
+                  value={client.id}
+                  onChange={(e) => edit({ client: { ...client, id: e.target.value } })}
+                />
+              </Field>
+              <Field label="Client secret" problem={problemIn("secret")}>
+                <input
+                  {...text}
+                  type="password"
+                  autoComplete="new-password"
+                  placeholder={
+                    client.secret.saved ? "Saved. Type to replace it." : "Only if the client has one"
+                  }
+                  aria-invalid={problem?.field === "secret"}
+                  value={client.secret.value}
+                  onChange={(e) =>
+                    edit({ client: { ...client, secret: { ...client.secret, value: e.target.value } } })
+                  }
+                />
+              </Field>
+              <Field label="Provider, if not the server's own address" problem={problemIn("issuer")}>
+                <input
+                  {...text}
+                  inputMode="url"
+                  className="pj-command"
+                  placeholder="https://"
+                  aria-invalid={problem?.field === "issuer"}
+                  value={client.issuer}
+                  onChange={(e) => edit({ client: { ...client, issuer: e.target.value } })}
+                />
+              </Field>
+            </>
+          )}
+          {!!found?.dropped.length && (
+            <small className="mcp-hint">
+              W Code Bun doesn't take these settings along: {found.dropped.join(", ")}.
+            </small>
+          )}
           <div className="pj-picker-field">
             <span className="pj-picker-label">Available in</span>
             <Choice
