@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { RefreshCw, X } from "lucide-react";
 import type {
+  LoggedUsage,
+  LogProgress,
   ModelPrice,
   Project,
   Provider,
@@ -18,6 +20,7 @@ import { Segments } from "./Segments";
 import { TokensTab } from "./TokensTab";
 import {
   entries,
+  plural,
   projectLabel,
   providerNames,
   providers,
@@ -85,7 +88,14 @@ export function UsageDialog({
   const [{ metric, range }, setSaved] = useState(saved);
   const [project, setProject] = useState("");
   const [provider, setProvider] = useState<Provider | "">("");
-  const [usage, setUsage] = useState<{ records: UsageRecord[]; archived: Thread[]; now: number }>();
+  const [usage, setUsage] = useState<{
+    records: UsageRecord[];
+    logged: LoggedUsage;
+    archived: Thread[];
+    now: number;
+  }>();
+  const [logs, setLogs] = useState<LogProgress & { done: boolean }>();
+  const open = useRef(true);
   const [prices, setPrices] = useState<{ table: Record<string, ModelPrice>; failed?: boolean }>();
   const [refreshing, setRefreshing] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -99,7 +109,11 @@ export function UsageDialog({
     const el = dialog.current!;
     el.showModal();
     el.focus();
-    return () => el.close();
+    open.current = true;
+    return () => {
+      open.current = false;
+      el.close();
+    };
   }, []);
   function save(patch: Partial<Saved>) {
     const next = { metric, range, ...patch };
@@ -108,11 +122,25 @@ export function UsageDialog({
       localStorage.setItem(STORAGE, JSON.stringify(next));
     } catch {}
   }
-  const readUsage = () =>
-    Promise.all([call("usage"), call("archivedThreads")]).then(
-      ([records, archived]) => setUsage({ records, archived, now: Date.now() }),
-      report,
+  const loadUsage = () =>
+    Promise.all([call("usage"), call("loggedUsage"), call("archivedThreads")]).then(
+      ([records, logged, archived]) => setUsage({ records, logged, archived, now: Date.now() }),
     );
+  /** Shows what is known, then again once the session logs are read up to their ends. */
+  async function readUsage() {
+    try {
+      await loadUsage();
+      while (open.current) {
+        const progress = await call("readSessionLogs");
+        setLogs(progress);
+        if (!progress.done) continue;
+        if (progress.total) await loadUsage();
+        return;
+      }
+    } catch (error) {
+      report(error);
+    }
+  }
   useEffect(() => {
     void readUsage();
   }, [running, projects]);
@@ -132,7 +160,7 @@ export function UsageDialog({
     ...threads,
     ...(usage?.archived.filter((thread) => archived.has(thread.project)) ?? []),
   ];
-  const all = usage && entries(usage.records, everyThread);
+  const all = usage && entries(usage.records, everyThread, usage.logged);
   const models = all && JSON.stringify([...new Set(all.map((entry) => entry.model))].sort());
   useEffect(() => {
     if (models === undefined) return;
@@ -273,6 +301,18 @@ export function UsageDialog({
               />
             ) : summary ? (
               <>
+                {logs && !logs.done && (
+                  <p className="us-note" role="status">
+                    Reading the logs of sessions outside W Code
+                    {logs.total > 0 && ", " + Math.floor((logs.read / logs.total) * 100) + "%"}…
+                  </p>
+                )}
+                {logs?.done && logs.failed > 0 && (
+                  <p className="us-note">
+                    {plural(logs.failed, "session log")} could not be read. Usage in{" "}
+                    {logs.failed === 1 ? "it" : "them"} may be missing here.
+                  </p>
+                )}
                 {prices?.failed && (
                   <p className="us-note">Model prices could not be loaded, so costs are missing.</p>
                 )}

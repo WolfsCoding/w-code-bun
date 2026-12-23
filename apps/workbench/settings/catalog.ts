@@ -755,6 +755,14 @@ export const background: Field[] = [
       "Fetch the current branch’s remote in the background to keep ahead and behind counts fresh. Set to 0 to disable.",
     unit: "seconds",
   },
+  {
+    kind: "switch",
+    id: "outsideUsage",
+    title: "Usage outside W Code",
+    description:
+      "Count Claude Code and Codex sessions you run in a terminal or another app on the Usage page. Their logs are only read, and only on this computer.",
+    terms: "tokens cost sessions logs terminal",
+  },
 ];
 export const folderRows: Field = {
   kind: "switch",

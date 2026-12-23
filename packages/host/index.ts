@@ -24,6 +24,8 @@ import { generateText, TextError } from "../agents/textGeneration";
 import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from "../agents/textPrompts";
 import { textWriter } from "./texts";
 import { usageLedger } from "./usage";
+import { sessionLogs } from "./sessionLogs";
+import { logFolders, type LogFolders } from "../agents/sessionLogs";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
 import { isRunAccess } from "../agents/access";
@@ -84,6 +86,8 @@ export type HostOptions = {
   redeem?: typeof redeemReset;
   /** Reads model prices. A host with its own `run` knows none unless it passes this. */
   prices?: ReturnType<typeof modelPrices>;
+  /** The session logs of the CLIs. A host with its own `run` reads none unless it passes this. */
+  logs?: LogFolders;
   /** Where the secrets of MCP servers are kept. Without it none can be saved. */
   mcpSecrets?: McpSecrets;
   /** Writes titles and commit messages. A host with its own `run` calls no model for them unless it passes this. */
@@ -167,6 +171,14 @@ export function startHost(options: HostOptions) {
   const store = projectStore(db, options.frontend);
   const preferences = preferenceStore(db, store.scope, options.frontend);
   const ledger = usageLedger(db, options.frontend);
+  const logs =
+    options.frontend === undefined && (options.logs || !options.run)
+      ? sessionLogs(db, options.logs ?? logFolders())
+      : undefined;
+  const readsLogs = () => logs && resolvePreferences(preferences.read(), "device").outsideUsage;
+  // Claude Code deletes its logs after 30 days, so they are read without Usage being opened too.
+  const logTimer = setInterval(() => void (readsLogs() && logs?.read(0).catch(() => {})), 3 * 3600000);
+  logTimer.unref();
   const secrets = secretFiles(join(dirname(options.database), "secrets"));
   const limitsStop = new AbortController();
   // Each read starts the CLIs. A minute covers the app start, the dialog and its tabs.
@@ -636,6 +648,12 @@ export function startHost(options: HostOptions) {
     async usage() {
       return ledger.list();
     },
+    async loggedUsage() {
+      return readsLogs() ? logs!.usage() : { sessions: [], rows: [] };
+    },
+    async readSessionLogs() {
+      return readsLogs() ? logs!.read(1000) : { read: 0, total: 0, failed: 0, done: true };
+    },
     async archivedThreads() {
       return store
         .list()
@@ -917,7 +935,11 @@ export function startHost(options: HostOptions) {
         let session = sessionId;
         const emit = (reported: WireEvent) => {
           let event = reported;
-          if (event.type === "session") session = event.value;
+          if (event.type === "session") {
+            session = event.value;
+            if (!stopping)
+              ledger.enter({ thread: id, turn: turn.id, provider }, session, turn.startedAt);
+          }
           if (event.type === "usage" && !stopping) {
             const codex = provider === "codex" && session ? { session, total: event.value } : undefined;
             if (codex) event = { ...event, value: ledger.spent(codex.session, codex.total) };
@@ -1044,6 +1066,7 @@ export function startHost(options: HostOptions) {
                   files: [],
                 };
           if (job.signal.aborted) result = { type: "error", value: "Stopped", stoppedByUser: true };
+          if (!stopping) ledger.leave({ thread: id, turn: turn.id });
           result = {
             ...result,
             startedAt: turn.startedAt,
@@ -1163,6 +1186,8 @@ export function startHost(options: HostOptions) {
       secrets.close();
       terminals.close();
       limitsStop.abort();
+      clearInterval(logTimer);
+      logs?.close();
       texts.close();
       tasks.close();
       for (const job of jobs.values()) job.stop.abort();

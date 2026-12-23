@@ -72,6 +72,22 @@ export type UsageRecord = TokenUsage & {
   /** Set for a call that wrote a title or a commit message. It is no turn, and `turn` its own ID. */
   kind?: "title" | "commit";
 };
+/**
+ * What the CLIs' session logs hold and `usage` does not. `session` is an index into `sessions`,
+ * and `time` starts a quarter of an hour. A row with a `thread` is of a turn of the app that was
+ * stopped, or of a subagent, and every other one was used outside of the app.
+ */
+export type LoggedUsage = {
+  sessions: { id: string; provider: Provider; folder: string }[];
+  rows: (Omit<TokenUsage, "model"> & {
+    session: number;
+    model: string;
+    time: number;
+    thread?: string;
+  })[];
+};
+/** In bytes. `failed` counts the logs that could not be read. */
+export type LogProgress = { read: number; total: number; failed: number };
 export type { ModelPrice, ProviderLimits, ResetOutcome, UsageWindow };
 export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
 export type Thread = {
@@ -509,6 +525,10 @@ export type Methods = {
   checkProviders: () => Info["providers"];
   /** Every turn's recorded usage, including turns of threads that are no longer listed. */
   usage: () => UsageRecord[];
+  /** Usage of Claude Code and Codex sessions the app has no record of, as far as their logs were read. */
+  loggedUsage: () => LoggedUsage;
+  /** Reads the session logs on. Answers when that is done, or within a second with how far it is. */
+  readSessionLogs: () => LogProgress & { done: boolean };
   /** The saved threads of archived projects, which no other call loads. */
   archivedThreads: () => Thread[];
   /**

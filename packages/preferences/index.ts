@@ -91,6 +91,8 @@ export type Preferences = {
   branchPrefix: string;
   keepAwake: boolean;
   gitFetchSeconds: number;
+  /** Count Claude Code and Codex sessions run outside the app, from the logs they keep. */
+  outsideUsage: boolean;
   twoLineFolderRows: boolean;
   bindings: Bindings;
 };
@@ -181,6 +183,7 @@ export const defaults: Preferences = {
   branchPrefix: "",
   keepAwake: true,
   gitFetchSeconds: 0,
+  outsideUsage: true,
   twoLineFolderRows: false,
   bindings: {},
 };

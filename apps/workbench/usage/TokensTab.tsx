@@ -126,9 +126,11 @@ export function TokensTab({
           <p className="us-sub">
             {plural(totals.turns, "turn")} ·{" "}
             {plural(
-              summary.projects.reduce((sum, project) => sum + project.threads.length, 0),
+              summary.projects.flatMap((project) => project.threads.filter((row) => !row.outside))
+                .length,
               "thread",
             )}
+            {summary.sessions > 0 && " · " + plural(summary.sessions, "session") + " outside W Code"}
             {totals.texts > 0 && " · " + plural(totals.texts, "generated text")}
             {costs && " · API estimate"}
           </p>
@@ -139,7 +141,10 @@ export function TokensTab({
                   <span className="us-dot" data-provider={item.provider} />
                   <Mark provider={item.provider} />
                   {providerNames[item.provider]}
-                  <span>{plural(item.turns, "turn")}</span>
+                  <span>
+                    {plural(item.turns, "turn")}
+                    {item.sessions > 0 && " · " + plural(item.sessions, "session")}
+                  </span>
                 </dt>
                 <dd>
                   <b data-tip={exact(item.total)}>{costs ? money(item) : formatTokens(item.total)}</b>
@@ -293,7 +298,7 @@ export function TokensTab({
             </thead>
             {summary.projects.length + summary.texts.length ? (
               summary.projects.map((project) => (
-                <tbody key={project.id ?? ""}>
+                <tbody key={project.id ?? project.name}>
                   <tr className="us-project">
                     <th scope="rowgroup" className="us-wide">
                       {project.name}
@@ -303,15 +308,24 @@ export function TokensTab({
                   {project.threads.map((thread) => (
                     <tr key={thread.id}>
                       <td className="us-wide">
-                        <button
-                          className="us-name"
-                          data-tip={project.archived ? undefined : "Open thread"}
-                          disabled={project.archived}
-                          onClick={() => select(thread.id)}
-                        >
-                          <Mark provider={thread.provider} />
-                          <span className="clip">{thread.title}</span>
-                        </button>
+                        {thread.outside ? (
+                          <span className="row us-name">
+                            <Mark provider={thread.provider} />
+                            {project.id === undefined
+                              ? providerNames[thread.provider]
+                              : providerNames[thread.provider] + " outside W Code"}
+                          </span>
+                        ) : (
+                          <button
+                            className="us-name"
+                            data-tip={project.archived ? undefined : "Open thread"}
+                            disabled={project.archived}
+                            onClick={() => select(thread.id)}
+                          >
+                            <Mark provider={thread.provider} />
+                            <span className="clip">{thread.title}</span>
+                          </button>
+                        )}
                       </td>
                       {figures(thread)}
                     </tr>

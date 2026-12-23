@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Project, Thread, UsageRecord } from "../../../packages/protocol";
+import type { LoggedUsage, Project, Thread, UsageRecord } from "../../../packages/protocol";
 import { createThread } from "../state";
 import {
   allowance,
@@ -346,5 +346,64 @@ test("figures are short but never round a part to nothing or to all", () => {
     "29.4%",
     ">99.9%",
     "100.0%",
+  ]);
+});
+
+test("sessions outside the app count in the project they ran in, but as no turn or thread", () => {
+  const logged: LoggedUsage = {
+    sessions: [
+      { id: "s1", provider: "claude", folder: "/orbit/src" },
+      { id: "s2", provider: "codex", folder: "/orbital" },
+      { id: "s3", provider: "codex", folder: "/trees/feature" },
+      { id: "old", provider: "codex", folder: "/orbit" },
+    ],
+    rows: [
+      { session: 0, model: "opus", time: at(22), input: 70, output: 7 },
+      { session: 0, model: "opus", time: at(21), input: 700, output: 70 },
+      { session: 1, model: "gpt-test", time: at(22), input: 5, output: 0 },
+      { session: 2, model: "gpt-test", time: at(22), input: 3, output: 0 },
+      // A turn the user stopped. Its thread is known.
+      { session: 2, model: "gpt-test", time: at(22), input: 40, output: 0, thread: "a" },
+      // Used before and after the only message that an early build saved without a record.
+      { session: 3, model: "gpt-test", time: at(19), input: 900, output: 0 },
+      { session: 3, model: "gpt-test", time: at(21), input: 11, output: 0 },
+    ],
+  };
+  const saved = [
+    thread("a", "/orbit"),
+    thread("b", "/comet", { worktree: "/trees/feature" }),
+    thread("c", "/orbit", {
+      sessionId: "old",
+      messages: [{ role: "assistant", text: "", finishedAt: at(20), usage: { input: 900, output: 90 } }],
+    }),
+  ];
+  const week = summarize(entries([], saved, logged), { range: "7", now, threads: saved, projects });
+  expect(week.totals).toMatchObject({ total: 847 + 5 + 3 + 40 + 990 + 11, turns: 1 });
+  expect(week.sessions).toBe(4);
+  expect(week.providers.map(({ provider, sessions }) => [provider, sessions])).toEqual([
+    ["codex", 3],
+    ["claude", 1],
+  ]);
+  expect(
+    week.projects.map(({ id, name, total, threads }) => [
+      id,
+      name,
+      total,
+      threads.map((row) => [row.title, row.total]),
+    ]),
+  ).toEqual([
+    [
+      "/orbit",
+      "orbit",
+      1888,
+      [
+        ["Thread c", 990],
+        ["Outside W Code", 847],
+        ["Thread a", 40],
+        ["Outside W Code", 11],
+      ],
+    ],
+    ["/comet", "comet", 3, [["Outside W Code", 3]]],
+    [undefined, "Outside W Code, in other folders", 5, [["Outside W Code", 5]]],
   ]);
 });
