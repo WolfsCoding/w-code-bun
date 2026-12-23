@@ -1,0 +1,236 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { accessModes } from "./access";
+import { approvalForm } from "./codex";
+import { allowRules } from "./codexRules";
+import { runAgentWith, type AgentEvent, type AgentRequest, type Provider, type RunInput } from "./index";
+
+const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
+async function run(provider: Provider, mode: string, extra: Partial<RunInput> = {}) {
+  const events: AgentEvent[] = [];
+  const error = await runAgentWith(
+    {
+      provider,
+      cwd: import.meta.dir,
+      prompt: "hi",
+      access: "approval-required",
+      signal: new AbortController().signal,
+      ...extra,
+    },
+    (event) => events.push(event),
+    [process.execPath, fake, provider, mode],
+  ).then(
+    () => undefined,
+    (failure: Error) => failure.message,
+  );
+  const of = <T extends AgentEvent["type"]>(type: T) =>
+    events.filter((event): event is AgentEvent & { type: T } => event.type === type);
+  const text = of("text")
+    .map((event) => event.value)
+    .join("");
+  return { events, error, of, text };
+}
+
+describe("codex", () => {
+  test("asks before edits and commands as the thread's mode says", async () => {
+    // Codex runs a command inside the sandbox by itself. The fake's command wants out of it.
+    const asks = {
+      "approval-required": [true, true],
+      "auto-accept-edits": [false, true],
+      auto: [false, false],
+      "full-access": [false, false],
+    };
+    for (const access of accessModes)
+      for (const [i, mode] of ["requests", "command"].entries()) {
+        const asked: AgentRequest[] = [];
+        const ask = async (request: AgentRequest) => {
+          asked.push(request);
+          return { allow: true };
+        };
+        const { of, error } = await run("codex", mode, { access, ask });
+        expect(error).toBeUndefined();
+        expect(asked).toHaveLength(Number(asks[access][i]));
+        expect(of("tool").at(-1)?.value.status).toBe("completed");
+        if (asked.length)
+          expect(asked[0]).toMatchObject(
+            mode === "command"
+              ? { name: "Command", detail: "bun test" }
+              : { name: "Edit", detail: "src/search.ts\n-left\n+right" },
+          );
+      }
+  });
+
+  test("a declined command fails, the turn goes on, and nobody to ask means no", async () => {
+    for (const ask of [async () => ({ allow: false }), undefined]) {
+      const { of, text } = await run("codex", "command", { ask });
+      expect(of("tool").at(-1)?.value.status).toBe("failed");
+      expect(text).toBe("First second");
+    }
+  });
+
+  test("puts its questions to the user", async () => {
+    const { text } = await run("codex", "question", {
+      ask: async ({ questions }) => {
+        expect(questions).toEqual([
+          {
+            header: "Files",
+            question: "Which files?",
+            options: [{ label: "Sources", description: "" }],
+          },
+        ]);
+        return { allow: true, answers: { "Which files?": "Sources" } };
+      },
+    });
+    expect(text).toBe("Answer: Sources");
+  });
+
+  test("shows what an MCP tool is called with", async () => {
+    const { text } = await run("codex", "mcp-ask", {
+      ask: async (request) => {
+        expect(request).toMatchObject({
+          name: "MCP tool add from notes",
+          detail: 'Allow notes to run add?\n\n{\n  "text": "hi"\n}',
+        });
+        return { allow: true };
+      },
+    });
+    expect(text).toBe("MCP accept");
+  });
+
+  test("an approval fills in the answer that holds once, and no form with more in it", () => {
+    const choice = (options: string[]) => ({
+      required: ["scope"],
+      properties: { scope: { enum: options } },
+    });
+    expect(approvalForm({ properties: {} })).toEqual({});
+    expect(approvalForm(choice(["allow_always", "allow_once"]))).toEqual({ scope: "allow_once" });
+    expect(approvalForm(choice(["allow_for_session"]))).toBeUndefined();
+    expect(approvalForm({ required: ["email"], properties: { email: {} } })).toBeUndefined();
+  });
+
+  test("sends images, the model and the reasoning level with the turn", async () => {
+    const url = "data:image/png;base64,SGk=";
+    const { text } = await run("codex", "ok", { images: [url], model: "gpt-test", effort: "high" });
+    expect(text).toContain(
+      `"model":"gpt-test","effort":"high","attached":[{"type":"image","url":"${url}"}]`,
+    );
+  });
+
+  test("/goal keeps the run going until Codex meets the goal", async () => {
+    const { text, of } = await run("codex", "ok", { prompt: "/goal ship it" });
+    expect(text).toStartWith("Goal set: ship it\n\nargs=");
+    expect(text).toEndWith("|prompt=ship it\n\nGoal reached");
+    expect(of("status").filter((event) => event.value === "done")).toHaveLength(1);
+    expect((await run("codex", "ok", { prompt: "/goal", sessionId: "s" })).text).toBe("No goal set");
+  });
+
+  test("/compact compacts a session, and a skill goes out under its own name", async () => {
+    const compacted = await run("codex", "ok", { prompt: "/compact", sessionId: "s" });
+    expect(compacted.of("tool").at(-1)?.value).toMatchObject({
+      name: "Compact context",
+      status: "completed",
+    });
+    expect(compacted.text).toBe("Compacted the conversation.");
+    expect((await run("codex", "ok", { prompt: "/compact" })).text).toBe(
+      "There is nothing to compact yet.",
+    );
+    const skill = await run("codex", "ok", { prompt: "/tidy the tests" });
+    expect(skill.text).toEndWith("|prompt=$tidy the tests");
+    expect(skill.text).toContain('{"type":"skill","name":"tidy","path":"/skills/tidy/SKILL.md"}');
+    // Anything else that starts with a slash is a message.
+    expect((await run("codex", "ok", { prompt: "/tmp is full" })).text).toEndWith(
+      "|prompt=/tmp is full",
+    );
+  });
+
+  test("Stop interrupts the turn and rejects", async () => {
+    const stop = new AbortController();
+    const { error } = await run("codex", "requests", {
+      signal: stop.signal,
+      ask: async () => {
+        stop.abort();
+        return { allow: true };
+      },
+    });
+    expect(error).toBe("Aborted");
+  });
+
+  test("saved rules that let commands run are asked about", async () => {
+    const root = await mkdtemp(join(tmpdir(), "wcb-rules-"));
+    try {
+      const file = join(root, "config.toml");
+      await Bun.write(
+        join(root, "rules", "default.rules"),
+        [
+          "# prefix_rule(pattern=['commented'])",
+          `prefix_rule(pattern=["git", "push"], decision="allow")`,
+          `prefix_rule(pattern=["bun"])`,
+          `prefix_rule(pattern=["rm"], decision="forbidden")`,
+        ].join("\n"),
+      );
+      expect(await allowRules([{ name: { type: "user", file } }])).toEqual([
+        `prefix_rule(pattern=["git", "push"], decision="allow")`,
+        `prefix_rule(pattern=["bun"])`,
+      ]);
+      expect(await allowRules([{ name: { type: "user", file }, disabledReason: "x" }])).toEqual([]);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+});
+
+test("a subagent's steps and text carry its ID, and the run waits for its report", async () => {
+  const seen = {
+    codex: { id: "agent-1", name: "Scout", task: "Look around", report: "Found it" },
+    claude: { id: "agent-1", name: "Explore", task: "Find the search code", report: "Found it" },
+  };
+  const texts = {
+    codex: "Scout is looking\n\nScout found it",
+    claude: "Explore is looking\n\nExplore found it",
+  };
+  for (const provider of ["codex", "claude"] as const) {
+    const { of, text, error } = await run(provider, "agents");
+    expect(error).toBeUndefined();
+    expect(text).toBe(texts[provider]);
+    expect(of("subagent").at(-1)?.value).toEqual({
+      ...seen[provider],
+      step: "spawn",
+      status: "completed",
+    });
+    expect(of("subagentText")).toEqual([{ type: "subagentText", agent: "agent-1", value: "Found it" }]);
+    expect(
+      of("tool")
+        .filter(({ value }) => value.agent === "agent-1")
+        .at(-1)?.value,
+    ).toMatchObject({
+      id: "look",
+      detail: "ls",
+      status: "completed",
+    });
+    // The agent's own step says nothing the user should not read.
+    expect(of("tool").find(({ value }) => value.output === "Internal note")).toBeUndefined();
+    expect(of("status").filter((event) => event.value === "done")).toHaveLength(1);
+  }
+});
+
+test("a run reports how full the context window is", async () => {
+  const codex = await run("codex", "usage");
+  expect(codex.of("context").at(-1)?.value).toEqual({ used: 1000, window: 272000 });
+  const claude = await run("claude", "agents");
+  expect(claude.of("context").at(-1)?.value).toEqual({ used: 1207, window: 200000 });
+  const compacted = await run("claude", "compact", { prompt: "/compact", sessionId: "s" });
+  expect(compacted.of("context").at(-1)?.value).toEqual({ used: 2600, window: 200000 });
+  expect(compacted.text).toBe("Compacted the conversation.");
+});
+
+test("a turn that hits a usage limit says which and until when", async () => {
+  for (const provider of ["codex", "claude"] as const) {
+    const { of, error } = await run(provider, "limit");
+    expect(of("limit").map((event) => event.value)).toEqual([
+      { window: "Session", resetsAt: 1_900_000_000_000 },
+    ]);
+    expect(error).toContain("hit your");
+  }
+});

@@ -90,12 +90,13 @@ export function Permissions({ t, patch, close }: Control) {
       </div>
       {options.map((option) => (
         <span key={option.mode} id={id + option.mode} hidden>
-          {option.description}
+          {[option.description, option.off].filter(Boolean).join(" ")}
         </span>
       ))}
       <div className="chat-permission-shown" aria-hidden="true">
         <span className={shown.mode === t.access ? "current" : undefined}>{shown.label}</span>
         <small>{shown.description}</small>
+        <small>{shown.off}</small>
       </div>
     </div>
   );

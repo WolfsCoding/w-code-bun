@@ -10,6 +10,8 @@ import type {
   Provider,
   AgentEvent,
   AgentReply,
+  ContextUsage,
+  LimitHit,
   TokenUsage,
   ToolStep,
 } from "../agents";
@@ -60,6 +62,10 @@ export type Message = {
   answerWorkIndex?: number;
   files?: string[];
   usage?: TokenUsage;
+  /** How full the model's context window was after this turn. */
+  context?: ContextUsage;
+  /** Set on an error when the turn stopped at a usage limit. */
+  limit?: LimitHit;
 };
 /** The tokens one turn used, as the host recorded them when the provider reported them. */
 export type UsageRecord = TokenUsage & {

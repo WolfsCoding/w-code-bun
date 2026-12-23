@@ -1,49 +1,86 @@
 import { claudeStep, type ToolStep } from "./activity";
 import type { RunAccess } from "./access";
 import { claudeModels } from "./catalog";
-import { claudeMessage, prepareInput } from "./media";
+import { initialize, modeHook, POLICY_FLAGS, projectSetup, type ProjectSetup } from "./claudeSetup";
+import { claudeMessage } from "./media";
 import { prepareServers } from "./mcp";
 import { checkTokens, commandFor, isShim, startCli } from "./process";
-import type { AgentProvider, Emit, RunInput } from "./provider";
-import { permission, CLAUDE_COMMAND_TOOLS, CLAUDE_EDIT_TOOLS, type ControlRequest } from "./requests";
+import type { AgentProvider, Emit, LimitHit, RunInput, Subagent } from "./provider";
+import { permission, CLAUDE_COMMAND_TOOLS, type ControlRequest } from "./requests";
 import { addUsage, claudeUsage, type TokenUsage } from "./usage";
 
-const CLAUDE_READ_TOOLS = ["Read", "Grep", "Glob", "LS"];
-// Restricted mode refuses bypassPermissions, so Full access allows every tool instead.
-const CLAUDE_MODE: Record<RunAccess, string> = {
+const MODE: Record<RunAccess, string> = {
   "read-only": "manual",
   "approval-required": "manual",
   "auto-accept-edits": "acceptEdits",
   auto: "auto",
-  "full-access": "manual",
+  "full-access": "bypassPermissions",
 };
+const READ_TOOLS = ["Read", "Grep", "Glob", "LS"];
+// Below Full access Claude gets the tools the modes were checked with, and no others.
+const TOOLS = [
+  "Read",
+  "Grep",
+  "Glob",
+  "Edit",
+  "Write",
+  "NotebookEdit",
+  ...CLAUDE_COMMAND_TOOLS,
+  "WebFetch",
+  "WebSearch",
+  "Agent",
+  "Skill",
+  "AskUserQuestion",
+  "TodoWrite",
+  "TaskStop",
+  "TaskOutput",
+  "ToolSearch",
+];
+// W Code Bun has no plan mode, makes the worktrees itself, and ends the process with the turn,
+// so nothing would be left to wake up.
+const UNFIT_TOOLS = [
+  "EnterPlanMode",
+  "ExitPlanMode",
+  "EnterWorktree",
+  "ExitWorktree",
+  "CronCreate",
+  "CronDelete",
+  "CronList",
+  "ScheduleWakeup",
+];
 
-export function buildArgs(input: RunInput): string[] {
+function toolArgs({ access, ask }: RunInput, project?: ProjectSetup) {
+  if (access === "read-only")
+    return [
+      "--restricted",
+      "--strict-mcp-config",
+      "--disable-slash-commands",
+      "--tools",
+      (ask ? [...READ_TOOLS, "AskUserQuestion"] : READ_TOOLS).join(","),
+      "--allowedTools",
+      READ_TOOLS.join(","),
+    ];
+  if (access === "full-access") return ["--disallowedTools", UNFIT_TOOLS.join(",")];
+  return [...POLICY_FLAGS, "--setting-sources", project?.sources ?? "user", "--tools", TOOLS.join(",")];
+}
+
+export function buildArgs(input: RunInput, project?: ProjectSetup): string[] {
   checkTokens(input);
-  const tools =
-    input.access === "read-only"
-      ? CLAUDE_READ_TOOLS
-      : [...CLAUDE_READ_TOOLS, ...CLAUDE_EDIT_TOOLS, ...CLAUDE_COMMAND_TOOLS];
   return [
     "-p",
+    "--input-format",
+    "stream-json",
+    "--replay-user-messages",
     "--output-format",
     "stream-json",
     "--verbose",
     "--include-partial-messages",
-    "--restricted",
-    "--strict-mcp-config",
-    "--disable-slash-commands",
     ...(input.folders?.length ? ["--add-dir", ...input.folders] : []),
-    "--tools",
-    (input.ask ? [...tools, "AskUserQuestion"] : tools).join(","),
+    ...toolArgs(input, project),
     "--permission-mode",
-    CLAUDE_MODE[input.access],
-    // With nobody to answer, Claude denies whatever the mode would ask about.
-    ...(input.ask
-      ? ["--permission-prompts", "host", "--permission-prompt-tool", "stdio"]
-      : ["--permission-prompts", "none"]),
-    "--allowedTools",
-    (input.access === "full-access" ? tools : CLAUDE_READ_TOOLS).join(","),
+    MODE[input.access],
+    "--permission-prompt-tool",
+    "stdio",
     ...(input.effort ? ["--effort", input.effort] : []),
     ...(input.model ? ["--model", input.model] : []),
     ...(input.sessionId ? ["--resume", input.sessionId] : []),
@@ -52,184 +89,340 @@ export function buildArgs(input: RunInput): string[] {
   ];
 }
 
-type State = {
-  error?: string;
-  text?: boolean;
-  tools: Map<string, ToolStep>;
-  partial?: boolean;
+type Counts = Record<string, unknown>;
+type RateLimit = {
+  status?: string;
+  rateLimitType?: string;
+  resetsAt?: number;
+  overageStatus?: string;
+  isUsingOverage?: boolean;
+  overageInUse?: boolean;
+};
+type Frame = {
+  type?: string;
+  subtype?: string;
+  session_id?: string;
+  uuid?: string;
+  isReplay?: boolean;
+  parent_tool_use_id?: string | null;
+  agent_id?: string;
+  is_error?: boolean;
+  result?: string;
   model?: string;
-  usage?: TokenUsage;
+  usage?: Counts;
+  modelUsage?: Record<string, { contextWindow?: number } | undefined>;
+  message?: {
+    model?: string;
+    usage?: Counts;
+    content?: string | (Parameters<typeof claudeStep>[0] & { text?: string })[];
+  };
+  event?: {
+    type?: string;
+    delta?: { type?: string; text?: string };
+    content_block?: { type?: string; name?: string };
+  };
+  // Of `system` frames.
+  status?: string | null;
+  compact_metadata?: { trigger?: string; post_tokens?: number };
+  task_id?: string;
+  tool_use_id?: string;
+  task_type?: string;
+  subagent_type?: string;
+  description?: string;
+  prompt?: string;
+  summary?: string;
+  tasks?: { task_id: string; task_type?: string }[];
+  rate_limit_info?: RateLimit;
 };
 
-function parse(raw: object, emit: Emit, state: State) {
-  const event = raw as {
-    type?: string;
-    subtype?: string;
-    session_id?: string;
-    uuid?: string;
-    parent_tool_use_id?: string | null;
-    is_error?: boolean;
-    result?: string;
-    model?: string;
-    usage?: Record<string, unknown>;
-    message?: { content?: (Parameters<typeof claudeStep>[0] & { text?: string })[] };
-    event?: {
-      type?: string;
-      delta?: { type?: string; text?: string };
-      content_block?: { type?: string; name?: string };
-    };
+/** Turns Claude's frames into events, and keeps what the run has to know at its end. */
+function reader(send: Emit) {
+  const tools = new Map<string, ToolStep>();
+  const agents = new Map<string, Subagent>();
+  const limits = new Map<string, LimitHit>();
+  const known: { error?: string; limits: typeof limits } = { limits };
+  let said = false;
+  let partial = false;
+  let model: string | undefined;
+  let used: number | undefined;
+  let usage: TokenUsage | undefined;
+
+  const say = (text: string, starts: boolean) => {
+    send({
+      type: "text",
+      value: (said && starts ? "\n\n" : "") + text,
+      ...(starts ? { startsMessage: true } : {}),
+    });
+    said = true;
   };
-  if (event.type === "system" && event.subtype === "init" && event.session_id) {
-    if (typeof event.model === "string") state.model = event.model;
-    emit({ type: "session", value: event.session_id });
-    emit({ type: "status", value: "running" });
-  } else if (
-    (event.type === "assistant" || event.type === "user") &&
-    Array.isArray(event.message?.content)
-  ) {
-    let firstText = true;
-    for (const block of event.message.content) {
-      const step = claudeStep(block, state.tools);
-      if (step) emit({ type: "tool", value: step });
-      if (!state.partial && event.type === "assistant" && block.type === "text" && block.text) {
-        emit({
+  const agent = (id: string, changes: Partial<Subagent>) => {
+    const next: Subagent = { id, status: "running", ...agents.get(id), ...changes };
+    agents.set(id, next);
+    send({ type: "subagent", value: next });
+  };
+
+  function message(frame: Frame) {
+    const blocks = frame.message?.content;
+    if (!Array.isArray(blocks)) return;
+    const assistant = frame.type === "assistant";
+    const step = frame.parent_tool_use_id;
+    const child = step
+      ? (frame.agent_id ?? [...agents.values()].find((item) => item.step === step)?.id ?? step)
+      : undefined;
+    let first = true;
+    for (const block of blocks) {
+      const value = claudeStep(block, tools, child);
+      if (value) {
+        // Claude's note to itself that the agent went to the background.
+        const away = [...agents.values()].some(
+          (item) => item.step === value.id && item.status === "running",
+        );
+        send({ type: "tool", value: away ? { ...value, output: undefined } : value });
+      }
+      if (!assistant || block.type !== "text" || !block.text) continue;
+      if (child) send({ type: "subagentText", agent: child, value: block.text });
+      else if (!partial) {
+        // Blocks of one message stay one message.
+        send({
           type: "text",
-          value: (state.text ? "\n\n" : "") + block.text,
-          ...(firstText ? { startsMessage: true } : {}),
+          value: (said ? "\n\n" : "") + block.text,
+          ...(first ? { startsMessage: true } : {}),
         });
-        firstText = false;
+        said = true;
+        first = false;
       }
     }
-    if (event.type === "assistant") state.partial = false;
     // Subagent messages live in a side transcript that a resume cannot target.
-    if (event.type === "assistant" && typeof event.uuid === "string" && !event.parent_tool_use_id)
-      emit({ type: "cursor", value: event.uuid });
-  } else if (event.type === "stream_event") {
-    const inner = event.event;
-    if (
-      inner?.type === "content_block_delta" &&
-      inner.delta?.type === "text_delta" &&
-      inner.delta.text
-    ) {
-      emit({
-        type: "text",
-        value: (state.text && !state.partial ? "\n\n" : "") + inner.delta.text,
-        ...(!state.partial ? { startsMessage: true } : {}),
-      });
-      state.partial = true;
-    } else if (inner?.type === "content_block_start" && inner.content_block?.type === "thinking") {
-      emit({ type: "status", value: "reasoning" });
-    } else if (inner?.type === "content_block_start" && inner.content_block?.type === "tool_use") {
-      emit({ type: "status", value: `tool:${inner.content_block.name ?? "unknown"}` });
-    }
-  } else if (event.type === "result") {
-    const usage = claudeUsage(event.usage, state.model);
-    // Claude can answer a message sent into the turn in a further turn of its own. Each
-    // result counts its own turn, so the run reports their sum.
-    if (usage) {
-      state.usage = state.usage ? addUsage(state.usage, usage) : usage;
-      emit({ type: "usage", value: state.usage });
-    }
-    if (event.is_error || event.subtype !== "success")
-      state.error = event.result || `Claude ${event.subtype ?? "error"}`;
-    else {
-      if (!state.text && event.result) emit({ type: "text", value: event.result });
-      emit({ type: "status", value: "done" });
+    if (!assistant || child) return;
+    partial = false;
+    if (frame.uuid) send({ type: "cursor", value: frame.uuid });
+    const counts = claudeUsage(frame.message?.usage);
+    if (!counts?.input) return;
+    model = frame.message?.model ?? model;
+    used = counts.input + counts.output;
+    send({ type: "context", value: { used } });
+  }
+
+  function system(frame: Frame) {
+    switch (frame.subtype) {
+      case "init":
+        if (!frame.session_id) return;
+        model = frame.model ?? model;
+        send({ type: "session", value: frame.session_id });
+        return send({ type: "status", value: "running" });
+      case "status":
+        if (frame.status === "compacting") send({ type: "status", value: "compacting" });
+        return;
+      case "compact_boundary": {
+        const { trigger, post_tokens } = frame.compact_metadata ?? {};
+        send({
+          type: "tool",
+          value: { id: crypto.randomUUID(), name: "Compact context", status: "completed" },
+        });
+        if (post_tokens) send({ type: "context", value: { used: (used = post_tokens) } });
+        if (trigger === "manual") say("Compacted the conversation.", true);
+        return;
+      }
+      case "task_started": {
+        if (frame.task_type !== "local_agent" || !frame.task_id) return;
+        const parent = tools.get(frame.tool_use_id ?? "")?.agent;
+        return agent(frame.task_id, {
+          status: "running",
+          ...(frame.tool_use_id ? { step: frame.tool_use_id } : {}),
+          ...(parent ? { parent } : {}),
+          ...(frame.subagent_type ? { name: frame.subagent_type } : {}),
+          ...(frame.prompt || frame.description ? { task: frame.prompt || frame.description } : {}),
+        });
+      }
+      case "task_notification":
+        if (!frame.task_id || !agents.has(frame.task_id)) return;
+        return agent(frame.task_id, {
+          status:
+            frame.status === "completed" || frame.status === "failed" ? frame.status : "interrupted",
+          ...(frame.summary ? { report: frame.summary } : {}),
+        });
     }
   }
+
+  function limit({ status, rateLimitType = "", resetsAt, ...overage }: RateLimit) {
+    const paid =
+      overage.isUsingOverage || overage.overageInUse || /^allowed/.test(overage.overageStatus ?? "");
+    if (status !== "rejected" || paid) return void limits.delete(rateLimitType);
+    const window =
+      rateLimitType === "five_hour"
+        ? "Session"
+        : rateLimitType.startsWith("seven_day")
+          ? "Weekly"
+          : undefined;
+    limits.set(rateLimitType, {
+      ...(window ? { window } : {}),
+      ...(resetsAt ? { resetsAt: resetsAt * 1000 } : {}),
+    });
+  }
+
+  function result(frame: Frame) {
+    const turn = claudeUsage(frame.usage, model);
+    // Claude can answer a message sent into the turn, or the report of a subagent, in a further
+    // turn of its own. Each result counts its own turn, so the run reports their sum.
+    if (turn) {
+      usage = usage ? addUsage(usage, turn) : turn;
+      send({ type: "usage", value: usage });
+    }
+    const window = frame.modelUsage?.[model ?? ""]?.contextWindow;
+    if (window && used) send({ type: "context", value: { used, window } });
+    if (frame.is_error || frame.subtype !== "success")
+      known.error = frame.result || `Claude ${frame.subtype ?? "error"}`;
+    else if (!said && frame.result) say(frame.result, false);
+  }
+
+  return Object.assign(known, {
+    read(frame: Frame) {
+      if (frame.type === "system") return system(frame);
+      if (frame.type === "assistant" || frame.type === "user") return message(frame);
+      if (frame.type === "rate_limit_event") return limit(frame.rate_limit_info ?? {});
+      if (frame.type === "result") return result(frame);
+      if (frame.type !== "stream_event" || frame.parent_tool_use_id) return;
+      const { type, delta, content_block: block } = frame.event ?? {};
+      if (type === "content_block_delta" && delta?.type === "text_delta" && delta.text) {
+        say(delta.text, !partial);
+        partial = true;
+      } else if (type === "content_block_start" && block?.type === "thinking") {
+        // Only that it thinks. Never what.
+        send({ type: "status", value: "reasoning" });
+      } else if (type === "content_block_start" && block?.type === "tool_use")
+        send({ type: "status", value: `tool:${block.name ?? "unknown"}` });
+    },
+  });
 }
+
+// Claude reads the report of a background agent in a turn it starts by itself. It has this long.
+const GRACE = 5000;
 
 async function run(input: RunInput, emit: Emit, [binary, ...prefix]: string[]) {
   // cmd.exe would act on these characters in the arguments of a shim.
   const unsafe = isShim(binary) && input.folders?.find((path) => /[&|<>^%!"]/.test(path));
   if (unsafe) throw Error(`This Claude Code installation cannot open the attached folder ${unsafe}`);
-  const mcp = input.mcp && (await prepareServers(input, buildArgs(input), input.mcp));
-  const args = mcp?.args ?? buildArgs(input);
+  const prompt = claudeMessage(input.prompt, input.images);
+  const project = await projectSetup(input.cwd);
+  const plain = buildArgs(input, project);
+  const mcp = input.mcp && (await prepareServers(input, plain, input.mcp));
   try {
-    const { prompt } = await prepareInput(input, binary, args);
-    const cli = startCli(commandFor(binary, [...prefix, ...args]), {
+    const cli = startCli(commandFor(binary, [...prefix, ...(mcp?.args ?? plain)]), {
       cwd: input.cwd,
       env: mcp?.env,
       signal: input.signal,
     });
-    const interactive = !!input.ask;
-    const state: State = { tools: new Map() };
-    // Whether Claude still reads messages, and whether it has one left to answer.
-    let reading = interactive;
-    let owed = false;
+    const claude = reader(emit);
+    // Whether Claude still reads messages, and whether it finished the last one it has.
+    let reading = true;
+    let resting = false;
     let completed = false;
+    let grace: ReturnType<typeof setTimeout> | undefined;
     // The messages sent into the turn that Claude has not echoed yet, oldest first.
     const unechoed: string[] = [];
-    const answer = (frame: ControlRequest) =>
-      permission(frame, input)
-        .then(async (response) => {
-          if (cli.child.exitCode !== null || input.signal.aborted || completed) return;
-          await cli.write(
-            JSON.stringify({
-              type: "control_response",
-              response: { subtype: "success", request_id: frame.request_id, response },
-            }) + "\n",
-          );
-        })
-        .catch(() => {
-          state.error = "Unable to reply to Claude";
-          cli.stop();
-        });
+    const background = new Set<string>();
+
+    const respond = (request_id: string, response: object) =>
+      cli.write(
+        JSON.stringify({
+          type: "control_response",
+          response: { subtype: "success", request_id, response },
+        }) + "\n",
+      );
+    const answer = async (frame: ControlRequest) => {
+      const { subtype, input: asked } = frame.request;
+      if (subtype === "hook_callback") return respond(frame.request_id, modeHook(asked));
+      if (subtype !== "can_use_tool")
+        return cli.write(
+          JSON.stringify({
+            type: "control_response",
+            response: {
+              subtype: "error",
+              request_id: frame.request_id,
+              error: "Not supported by W Code Bun",
+            },
+          }) + "\n",
+        );
+      const response = await permission(frame, input);
+      if (cli.child.exitCode !== null || input.signal.aborted || !reading) return;
+      await respond(frame.request_id, response);
+    };
+    const finish = () => {
+      clearTimeout(grace);
+      if (!reading) return;
+      reading = false;
+      input.steering?.();
+      void cli.end();
+      if (claude.error) return;
+      completed = true;
+      emit({ type: "status", value: "done" });
+    };
+    /** Ends the run once Claude rests and will not go on by itself. */
+    const settle = () => {
+      clearTimeout(grace);
+      if (!resting) return;
+      if (claude.error) return finish();
+      // Claude Code 2.1.355 reports queued_turn_count 0 even before it answers a message in a
+      // turn of its own. The missing echo is what tells.
+      if (unechoed.length || background.size) return;
+      if (!waited) return finish();
+      grace = setTimeout(finish, GRACE);
+    };
+    // Whether a background agent ended since Claude last began a turn.
+    let waited = false;
+
     try {
+      if (input.access !== "read-only") void cli.write(initialize(input, project));
       void cli.write(prompt);
-      if (interactive)
-        input.steering?.((text, images) => {
-          if (!reading || cli.child.exitCode !== null || input.signal.aborted) return false;
-          const uuid = crypto.randomUUID();
-          void cli.write(claudeMessage(text, images, uuid));
-          unechoed.push(uuid);
-          return true;
-        });
-      else await cli.end();
+      input.steering?.((text, images) => {
+        if (!reading || cli.child.exitCode !== null || input.signal.aborted) return false;
+        const uuid = crypto.randomUUID();
+        void cli.write(claudeMessage(text, images, uuid));
+        unechoed.push(uuid);
+        clearTimeout(grace);
+        return true;
+      });
       await cli.read((raw) => {
-        const frame = raw as ControlRequest & {
-          type?: string;
-          subtype?: string;
-          is_error?: boolean;
-          isReplay?: boolean;
-          uuid?: string;
-        };
-        if (interactive && frame.type === "control_request") return void answer(frame);
-        if (mcp?.frame(raw, interactive ? (line) => void cli.write(line) : undefined)) return;
+        const frame = raw as Frame;
+        if (frame.type === "control_request")
+          return void answer(raw as ControlRequest).catch(() => {
+            claude.error = "Unable to reply to Claude";
+            cli.stop();
+          });
+        if (mcp?.frame(raw, (line) => reading && void cli.write(line))) return;
         // Claude echoes a message in the turn that takes it. Several taken together share the
         // echo of the newest.
-        if (interactive && frame.type === "user" && frame.isReplay && frame.uuid)
+        if (frame.type === "user" && frame.isReplay && frame.uuid)
           unechoed.splice(0, unechoed.indexOf(frame.uuid) + 1);
-        if (interactive && frame.type === "result") {
-          // A message Claude took in too late for this turn gets a turn and a result of its
-          // own, yet Claude Code 2.1.355 reports queued_turn_count 0 before it. So the run
-          // ends with the first result that leaves no message without its echo.
-          owed = !frame.is_error && frame.subtype === "success" && unechoed.length > 0;
-          if (!owed) {
-            reading = false;
-            input.steering?.();
-            void cli.end();
-          }
+        if (frame.type === "system" && frame.subtype === "init") {
+          resting = waited = false;
+          clearTimeout(grace);
         }
-        parse(
-          raw,
-          (event) => {
-            if (event.type === "status" && event.value === "done") {
-              if (owed) return;
-              completed = true;
-            }
-            if (event.type === "text") state.text = true;
-            emit(event);
-          },
-          state,
-        );
+        if (frame.type === "system" && frame.subtype === "background_tasks_changed") {
+          const before = background.size;
+          background.clear();
+          for (const { task_id, task_type } of frame.tasks ?? [])
+            if (task_type === "local_agent") background.add(task_id);
+          waited ||= background.size < before;
+          settle();
+        }
+        claude.read(frame);
+        if (frame.type === "result") {
+          resting = true;
+          settle();
+        }
       });
       const failure = await cli.failure("claude");
       input.signal.throwIfAborted();
-      if (state.error) throw new Error(state.error);
+      if (claude.error) {
+        const [limit] = claude.limits.values();
+        if (limit) emit({ type: "limit", value: limit });
+        throw new Error(claude.error);
+      }
       if (failure) throw failure;
       if (!completed) throw Error("Agent exited without a completion event. Check CLI compatibility.");
     } finally {
+      clearTimeout(grace);
       reading = false;
       input.steering?.();
       cli.close();

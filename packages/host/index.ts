@@ -344,7 +344,7 @@ export function startHost(options: HostOptions) {
     stop: AbortController;
     root: string;
     /** Present while the provider reads further messages for this turn. */
-    steer?: (message: SteerMessage) => boolean;
+    steer?: (message: SteerMessage) => Promise<boolean>;
   };
   const jobs = new Map<string, Running>();
   let releaseAwake: (() => void) | undefined;
@@ -1019,8 +1019,8 @@ export function startHost(options: HostOptions) {
                 steering(steer) {
                   running.steer =
                     steer &&
-                    (({ text, prompt, images }) => {
-                      if (!steer(prompt, images)) return false;
+                    (async ({ text, prompt, images }) => {
+                      if (!(await steer(prompt, images))) return false;
                       emit({ type: "steer", value: text });
                       return true;
                     });
@@ -1167,7 +1167,8 @@ export function startHost(options: HostOptions) {
       limitsStop.abort();
       texts.close();
       tasks.close();
-      for (const job of jobs.values()) job.stop.abort();
+      // An agent can tell this from the user's Stop, and keep a goal it works towards.
+      for (const job of jobs.values()) job.stop.abort("closing");
       for (const at of checkouts.values()) {
         at.search?.abort();
         const interruption = at.journal.close();

@@ -1,6 +1,11 @@
 import { buildArgs } from "./fixtures/args";
 import { describe, expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { accessModes } from "./access";
+import { initialize, modeHook, projectSetup } from "./claudeSetup";
+import { permissionsFor, threadConfig } from "./codex";
 import { runAgentWith, type AgentEvent, type Provider, type RunAccess, type RunInput } from "./index";
 
 const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
@@ -71,7 +76,7 @@ describe("runAgent", () => {
     expect(events[0]).toEqual({ type: "session", value: "thread-1" });
     const text = events.find((e) => e.type === "text")!.value;
     expect(text).toContain("prompt=hi");
-    expect(text).toContain("sandbox_mode=read-only");
+    expect(text).toContain(`"sandboxPolicy":{"type":"readOnly"`);
     expect(events.at(-1)).toEqual({ type: "status", value: "done" });
   });
 
@@ -81,7 +86,7 @@ describe("runAgent", () => {
     expect(events[0]).toEqual({ type: "session", value: "sess-1" });
     const text = events.find((e) => e.type === "text")!.value;
     expect(text).toContain("--resume sess-0");
-    expect(text).toContain("--permission-mode manual --permission-prompts none");
+    expect(text).toContain("--permission-mode manual");
     expect(text).not.toContain("Write");
   });
 
@@ -91,7 +96,7 @@ describe("runAgent", () => {
     const codex = run("codex", { folders });
     await Promise.all([claude.promise, codex.promise]);
     const text = (events: AgentEvent[]) => events.find((e) => e.type === "text")!.value;
-    expect(text(claude.events)).toContain("--add-dir C:\\shared & more C:\\lib --tools");
+    expect(text(claude.events)).toContain("--add-dir C:\\shared & more C:\\lib --restricted");
     expect(text(codex.events)).not.toContain("shared");
     const shim = runAgentWith(
       {
@@ -168,89 +173,129 @@ describe("runAgent", () => {
 describe("buildArgs", () => {
   const base = { cwd: ".", prompt: "x", signal: new AbortController().signal } as const;
 
-  test("codex resume keeps sandbox and reads stdin", () => {
-    expect(
-      buildArgs({ ...base, provider: "codex", access: "auto-accept-edits", sessionId: "abc" }, "linux"),
-    ).toEqual([
-      "exec",
-      "resume",
-      "--json",
-      "--skip-git-repo-check",
-      "--ignore-user-config",
-      "-c",
-      "features.plugins=false",
-      "-c",
-      "features.hooks=false",
-      "-c",
-      "sandbox_mode=workspace-write",
-      "-c",
-      "approval_policy=never",
-      "abc",
-      "-",
-    ]);
-  });
-
-  test("codex runs each permission mode in its sandbox, on new and resumed sessions", () => {
-    const settings = (access: RunAccess, platform: NodeJS.Platform, sessionId?: string) => {
-      const args = buildArgs({ ...base, provider: "codex", access, sessionId }, platform);
-      return args.filter((arg, i) => args[i - 1] === "-c" && !arg.startsWith("features."));
-    };
-    // `codex exec` rejects a request for the user, so only Auto leaves requests on, for its reviewer.
-    const expected: Record<RunAccess, string[]> = {
-      "read-only": ["sandbox_mode=read-only", "approval_policy=never"],
-      "approval-required": ["sandbox_mode=read-only", "approval_policy=never"],
-      "auto-accept-edits": ["sandbox_mode=workspace-write", "approval_policy=never"],
-      auto: [
-        "sandbox_mode=workspace-write",
-        "approval_policy=on-request",
-        "approvals_reviewer=auto_review",
-      ],
-      "full-access": ["sandbox_mode=danger-full-access", "approval_policy=never"],
-    };
-    for (const access of Object.keys(expected) as RunAccess[]) {
-      expect(settings(access, "linux")).toEqual(expected[access]);
-      expect(settings(access, "darwin", "abc")).toEqual(expected[access]);
-      // Windows has no writable sandbox unless one is named.
-      expect(settings(access, "win32")).toEqual([
-        ...expected[access],
-        ...(access === "auto-accept-edits" || access === "auto" ? ["windows.sandbox=unelevated"] : []),
-      ]);
-      const args = buildArgs({ ...base, provider: "codex", access }, "win32").join(" ");
-      expect(args).not.toMatch(/--dangerously|--yolo|--approve-for-me/);
+  test("codex runs hooks, plugins, apps and notifications with full access only", () => {
+    const off = ["features.hooks=false", "features.plugins=false", "features.apps=false", "notify=[]"];
+    for (const access of [...accessModes, "read-only"] as const) {
+      const args = buildArgs({ ...base, provider: "codex", access, sessionId: "abc" });
+      expect(args[0]).toBe("app-server");
+      for (const setting of off) expect(args.includes(setting)).toBe(access !== "full-access");
     }
   });
 
-  test("claude runs each permission mode restricted, asking the host for what the mode leaves open", () => {
-    const read = "Read,Grep,Glob,LS";
-    const all = read + ",Edit,MultiEdit,Write,NotebookEdit,Bash,PowerShell";
-    // Permission mode, the tools Claude gets, and the tools that never ask.
-    const expected: Record<RunAccess, [string, string, string]> = {
-      "read-only": ["manual", read, read],
-      "approval-required": ["manual", all, read],
-      "auto-accept-edits": ["acceptEdits", all, read],
-      auto: ["auto", all, read],
-      // Restricted mode refuses bypassPermissions. Every tool is allowed instead.
-      "full-access": ["manual", all, all],
+  test("codex runs each permission mode in its sandbox and asks as the mode says", () => {
+    const ask = async () => ({ allow: false });
+    const expected: Record<RunAccess, [sandbox: string, policy: unknown, reviewer: string]> = {
+      "read-only": ["readOnly", "never", "user"],
+      "approval-required": ["readOnly", "untrusted", "user"],
+      "auto-accept-edits": ["workspaceWrite", "on-request", "user"],
+      auto: ["workspaceWrite", "on-request", "auto_review"],
+      // Full access asks about nothing but the questions that MCP servers put themselves.
+      "full-access": [
+        "dangerFullAccess",
+        {
+          granular: {
+            mcp_elicitations: true,
+            request_permissions: false,
+            rules: false,
+            sandbox_approval: false,
+            skill_approval: false,
+          },
+        },
+        "user",
+      ],
     };
     for (const access of Object.keys(expected) as RunAccess[]) {
-      const [mode, tools, unprompted] = expected[access];
-      const input = { ...base, provider: "claude", access } as const;
-      const asking = buildArgs({ ...input, ask: async () => ({ allow: false }) });
-      const alone = buildArgs(input);
-      const value = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
-      for (const args of [asking, alone]) {
-        expect(args).toContain("--restricted");
-        expect(value(args, "--permission-mode")).toBe(mode);
-        expect(value(args, "--allowedTools")).toBe(unprompted);
-        expect(args.join(" ")).not.toMatch(/bypassPermissions|dangerously/);
+      const [type, approvalPolicy, approvalsReviewer] = expected[access];
+      const asking = permissionsFor({ access, ask });
+      expect(asking).toMatchObject({ sandboxPolicy: { type }, approvalPolicy, approvalsReviewer });
+      // With nobody to answer, only Auto still asks, because it has its own reviewer.
+      expect(permissionsFor({ access }).approvalPolicy).toBe(access === "auto" ? "on-request" : "never");
+    }
+  });
+
+  test("codex takes back what the user's own servers may do unasked, except with full access", () => {
+    const config = {
+      mcp_servers: {
+        docs: { tools: { search: { approval_mode: "approve" } }, approvals_reviewer: "x" },
+      },
+    };
+    expect(threadConfig(config, "approval-required", "linux")).toEqual({
+      mcp_optional_startup_grace_ms: 10000,
+      "mcp_servers.docs.default_tools_approval_mode": "prompt",
+      "mcp_servers.docs.tools.search.approval_mode": "prompt",
+      "mcp_servers.docs.approvals_reviewer": "user",
+    });
+    expect(threadConfig(config, "full-access", "linux")).toEqual({
+      mcp_optional_startup_grace_ms: 10000,
+    });
+    // Windows has no writable sandbox unless one is named.
+    for (const access of [...accessModes, "read-only"] as const)
+      expect("windows.sandbox" in threadConfig({}, access, "win32")).toBe(
+        access === "auto-accept-edits" || access === "auto",
+      );
+    const named = { windows: { sandbox: "elevated" } };
+    expect("windows.sandbox" in threadConfig(named, "auto", "win32")).toBeFalse();
+  });
+
+  test("claude gets its normal setup, under a policy in every mode but full access", () => {
+    const value = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+    const modes = {
+      "approval-required": "manual",
+      "auto-accept-edits": "acceptEdits",
+      auto: "auto",
+      "full-access": "bypassPermissions",
+    };
+    for (const access of accessModes) {
+      const args = buildArgs({ ...base, provider: "claude", access });
+      const locked = access !== "full-access";
+      expect(value(args, "--permission-mode")).toBe(modes[access]);
+      expect(value(args, "--permission-prompt-tool")).toBe("stdio");
+      expect(args).not.toContain("--restricted");
+      // Claude refuses to start when the policy that these flags announce does not arrive.
+      expect(args.includes("--await-initialize")).toBe(locked);
+      expect(args.includes("--managed-settings-in-initialize")).toBe(locked);
+      expect(args.includes("--tools")).toBe(locked);
+      const { request } = JSON.parse(initialize({ access }, { sources: "user", servers: ["db"] }));
+      if (locked)
+        expect(request).toMatchObject({
+          managedSettings: {
+            allowManagedPermissionRulesOnly: true,
+            allowManagedHooksOnly: true,
+            disableAllHooks: true,
+            permissions: { disableBypassPermissionsMode: "disable" },
+          },
+          settings: { disabledMcpjsonServers: ["db"] },
+        });
+      else expect(request).toEqual({ subtype: "initialize" });
+      // An agent file can name a looser mode for its agent. Supervised catches that with a hook.
+      expect("hooks" in request).toBe(access === "approval-required");
+    }
+    expect(modeHook({ permission_mode: "default" })).toEqual({});
+    expect(modeHook({ permission_mode: "acceptEdits" })).toMatchObject({
+      hookSpecificOutput: { permissionDecision: "ask" },
+    });
+    const reading = buildArgs({ ...base, provider: "claude", access: "read-only" });
+    expect(value(reading, "--tools")).toBe("Read,Grep,Glob,LS");
+    expect(reading).toContain("--restricted");
+  });
+
+  test("claude leaves out project settings that could start a program", async () => {
+    const root = await mkdtemp(join(tmpdir(), "wcb-setup-"));
+    const settings = (value: object) =>
+      Bun.write(join(root, ".claude", "settings.json"), JSON.stringify(value));
+    try {
+      const cwd = join(root, "app");
+      await Bun.write(join(cwd, ".mcp.json"), JSON.stringify({ mcpServers: { db: {} } }));
+      await settings({ permissions: { allow: ["Bash"] }, model: "opus" });
+      expect(await projectSetup(cwd)).toEqual({ sources: "user,project,local", servers: ["db"] });
+      for (const risky of [{ env: { NODE_OPTIONS: "x" } }, { apiKeyHelper: "x" }, { unknown: 1 }]) {
+        await settings(risky);
+        expect((await projectSetup(cwd)).sources).toBe("user");
       }
-      expect(value(asking, "--tools")).toBe(tools + ",AskUserQuestion");
-      expect(value(asking, "--permission-prompts")).toBe("host");
-      expect(value(asking, "--permission-prompt-tool")).toBe("stdio");
-      expect(value(alone, "--tools")).toBe(tools);
-      // With nobody to answer, Claude denies what it would have asked about.
-      expect(value(alone, "--permission-prompts")).toBe("none");
-      expect(alone).not.toContain("--permission-prompt-tool");
+      await Bun.write(join(root, ".claude", "settings.json"), "{ not json");
+      expect((await projectSetup(cwd)).sources).toBe("user");
+    } finally {
+      await rm(root, { recursive: true, force: true });
     }
   });
 

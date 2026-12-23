@@ -57,7 +57,7 @@ test("only a Claude turn takes a message while it works, and no folder it was no
   expect(steerBlock({ provider: "claude" }, { attachments })).toBe(
     "A new folder needs a turn of its own",
   );
-  expect(steerBlock({ provider: "codex" }, {})).toBe("Codex reads no messages while it works");
+  expect(steerBlock({ provider: "codex" }, { attachments })).toBeUndefined();
 });
 
 test("Enter sends, and the key for the other action depends on the send shortcut", () => {

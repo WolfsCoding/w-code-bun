@@ -7,7 +7,15 @@ export type { Access, RunAccess } from "./access";
 export type { ToolStep } from "./activity";
 export type { AgentReply, AgentRequest } from "./requests";
 export type { TokenUsage } from "./usage";
-export type { AgentEvent, AgentProvider, RunInput, Steer } from "./provider";
+export type {
+  AgentEvent,
+  AgentProvider,
+  ContextUsage,
+  LimitHit,
+  RunInput,
+  Steer,
+  Subagent,
+} from "./provider";
 export type { Provider };
 
 /** Every agent the host can run. A new one adds its ID to `providerIds` and its adapter here. */

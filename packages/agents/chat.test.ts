@@ -1,10 +1,9 @@
-import { buildArgs } from "./fixtures/args";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { runAgentWith, type RunInput, type AgentEvent } from "./index";
 import { createReplies } from "../host/agentReplies";
 import { permission } from "./requests";
-import { prepareInput } from "./media";
+import { checkImages, claudeMessage } from "./media";
 import { codexStep } from "./activity";
 import { catalogEntries } from "./catalog";
 
@@ -74,7 +73,7 @@ test("Claude input answers are scoped to the question, and requests outside the 
   const questions = [{ question: "Which files?" }];
   const input = {
     ...base,
-    access: "full-access" as const,
+    access: "approval-required" as const,
     ask: async () => ({ allow: true, answers: { "Which files?": "Sources", unexpected: "ignored" } }),
   };
   const request = {
@@ -90,19 +89,47 @@ test("Claude input answers are scoped to the question, and requests outside the 
     request: { ...request.request, tool_name: "Edit", input: { file_path: "../outside" } },
   };
   expect((await permission(unsafe, input)).behavior).toBe("deny");
-  // A command without text, a tool the app never enables, and anything in a read-only turn.
+  // A command without text, and anything in a read-only turn.
   const tool = (tool_name: string, args: Record<string, unknown>) => ({
     ...request,
     request: { ...request.request, tool_name, input: args },
   });
   expect((await permission(tool("Bash", { questions }), input)).behavior).toBe("deny");
-  expect((await permission(tool("WebFetch", { url: "https://example.com" }), input)).behavior).toBe(
-    "deny",
-  );
   expect((await permission(tool("Bash", { command: "ls" }), input)).behavior).toBe("allow");
   const reading = { ...input, access: "read-only" as const };
   expect((await permission(tool("Bash", { command: "ls" }), reading)).behavior).toBe("deny");
   expect((await permission(tool("Edit", { file_path: "a.ts" }), reading)).behavior).toBe("deny");
+});
+test("the approval card says what each Claude tool is about to do, and a skill needs none", async () => {
+  const shown: [string, string][] = [];
+  const input = {
+    ...base,
+    access: "approval-required" as const,
+    ask: async ({ name, detail }: { name: string; detail: string }) => {
+      shown.push([name, detail]);
+      return { allow: true };
+    },
+  };
+  const calls: [string, Record<string, unknown>][] = [
+    ["Skill", { skill: "tidy" }],
+    ["WebFetch", { url: "https://example.com", prompt: "Summarize" }],
+    ["WebSearch", { query: "bun docs" }],
+    ["Read", { file_path: "/elsewhere/notes.md" }],
+    ["SomethingNew", { a: 1 }],
+  ];
+  for (const [tool_name, args] of calls) {
+    const request = { subtype: "can_use_tool", tool_name, input: args };
+    expect(await permission({ request_id: "a", request }, input)).toMatchObject({
+      behavior: "allow",
+      updatedInput: args,
+    });
+  }
+  expect(shown).toEqual([
+    ["WebFetch", "https://example.com"],
+    ["WebSearch", "bun docs"],
+    ["Read", "/elsewhere/notes.md"],
+    ["SomethingNew", '{\n  "a": 1\n}'],
+  ]);
 });
 test("Claude passes valid question metadata and only returns named string answers", async () => {
   const questions = [
@@ -178,49 +205,32 @@ test("request channels reject duplicate, cross-run and stale answers and cancel 
 test("Codex reports completed changes and failed commands without exposing reasoning", () => {
   expect(codexStep({ type: "reasoning", id: "1", text: "private" }, true)).toBeUndefined();
   expect(
-    codexStep({ type: "command_execution", id: "2", command: "bun test", exit_code: 1 }, true)?.status,
+    codexStep({ type: "commandExecution", id: "2", command: "bun test", exitCode: 1 }, true)?.status,
   ).toBe("failed");
-  const changes = [{ path: "a.ts", kind: "update" }];
-  expect(codexStep({ type: "file_change", id: "3", changes }, false)?.changes).toBeUndefined();
-  expect(codexStep({ type: "file_change", id: "3", changes }, true)?.changes).toEqual(changes);
+  const changes = [{ path: "a.ts", kind: { type: "update" }, diff: "" }];
+  expect(codexStep({ type: "fileChange", id: "3", changes }, false)?.changes).toBeUndefined();
+  expect(codexStep({ type: "fileChange", id: "3", changes }, true)?.changes).toEqual([
+    { path: "a.ts", kind: "update" },
+  ]);
 });
 test("Codex preserves reported command exit codes without inferring one from a failure", () => {
-  const command = { type: "command_execution", id: "run", command: "bun test" };
-  for (const exit_code of [0, 1, 127, -1]) {
-    const step = codexStep({ ...command, exit_code }, true);
-    expect(step?.exitCode).toBe(exit_code);
-    expect(step?.status).toBe(exit_code ? "failed" : "completed");
+  const command = { type: "commandExecution", id: "run", command: "bun test" };
+  for (const exitCode of [0, 1, 127, -1]) {
+    const step = codexStep({ ...command, exitCode }, true);
+    expect(step?.exitCode).toBe(exitCode);
+    expect(step?.status).toBe(exitCode ? "failed" : "completed");
   }
-  for (const exit_code of [null, undefined, "1", false, 1.5, Infinity, NaN]) {
-    const step = codexStep(
-      { ...command, exit_code, status: "failed", aggregated_output: "Exit 1" },
-      true,
-    );
+  for (const exitCode of [null, undefined, "1", false, 1.5, Infinity, NaN]) {
+    const step = codexStep({ ...command, exitCode, status: "failed", aggregatedOutput: "Exit 1" }, true);
     expect(step?.exitCode).toBeUndefined();
     expect(step?.status).toBe("failed");
   }
-  expect(codexStep({ ...command, type: "file_change", exit_code: 1 }, true)?.exitCode).toBeUndefined();
+  expect(codexStep({ ...command, type: "fileChange", exitCode: 1 }, true)?.exitCode).toBeUndefined();
 });
-test("image transport uses Claude stdin and private, cleaned Codex temp files", async () => {
-  const images = ["data:image/png;base64,SGk="];
-  const args = buildArgs(base);
-  const result = await prepareInput({ ...base, images }, "claude", args);
-  expect(JSON.parse(result.prompt).message.content[0].source.data).toBe("SGk=");
-  const codex = { ...base, provider: "codex" as const, sessionId: "session", images };
-  const argv = buildArgs(codex);
-  const media = await prepareInput(codex, "codex", argv);
-  const file = argv[argv.indexOf("--image") + 1];
-  try {
-    expect(await Bun.file(file).text()).toBe("Hi");
-    expect(argv.slice(-2)).toEqual(["session", "-"]);
-  } finally {
-    await media.clean?.();
-  }
-  expect(await Bun.file(file).exists()).toBeFalse();
-  await expect(prepareInput({ ...codex, images: ["file:///private"] }, "codex", [])).rejects.toThrow(
-    "Invalid image",
-  );
-  await expect(prepareInput(codex, "codex.cmd", [])).rejects.toThrow("native");
+test("only attached images are sent, and never a file of the computer", () => {
+  const sent = JSON.parse(claudeMessage("Look", ["data:image/png;base64,SGk="]));
+  expect(sent.message.content[0].source.data).toBe("SGk=");
+  expect(() => checkImages(["file:///private"])).toThrow("Invalid image");
 });
 test("catalog only exposes visible model labels and validated IDs", () => {
   const items = [

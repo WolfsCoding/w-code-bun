@@ -7,20 +7,26 @@ export type ToolStep = {
   exitCode?: number;
   status: "running" | "completed" | "failed" | "interrupted";
   changes?: Change[];
+  /** The subagent that ran it. Absent for the thread's own agent. */
+  agent?: string;
 };
-type CodexItem = {
+/** What the workbench needs of a `ThreadItem` of Codex's app server. */
+export type CodexItem = {
   id?: string;
   type?: string;
   text?: string;
   command?: string;
-  aggregated_output?: string;
+  aggregatedOutput?: string | null;
   status?: string;
-  exit_code?: unknown;
+  exitCode?: unknown;
   tool?: string;
   query?: string;
-  changes?: Change[];
-  result?: { content?: unknown };
-  error?: { message?: string };
+  path?: string;
+  prompt?: string | null;
+  changes?: { path: string; kind: { type: string }; diff?: string }[];
+  result?: { content?: unknown } | null;
+  error?: { message?: string } | null;
+  agentsStates?: Record<string, { message?: string | null } | undefined>;
 };
 type ClaudeBlock = {
   id?: string;
@@ -45,32 +51,55 @@ function output(content: unknown) {
       .join("\n"),
   );
 }
+const codexNames: Record<string, string> = {
+  commandExecution: "Command",
+  fileChange: "Edit",
+  mcpToolCall: "Tool",
+  webSearch: "Search",
+  imageView: "View image",
+  contextCompaction: "Compact context",
+  spawnAgent: "Agent",
+};
+// Messages, reasoning and what a subagent is told have events of their own or stay out.
+const codexSilent = ["userMessage", "agentMessage", "reasoning", "hookPrompt", "subAgentActivity"];
 export function codexStep(item: CodexItem, completed: boolean): ToolStep | undefined {
-  if (!item.id || !item.type || ["agent_message", "reasoning"].includes(item.type)) return;
+  if (!item.id || !item.type || codexSilent.includes(item.type)) return;
   const exitCode =
-    item.type === "command_execution" &&
-    typeof item.exit_code === "number" &&
-    Number.isSafeInteger(item.exit_code)
-      ? item.exit_code
+    item.type === "commandExecution" &&
+    typeof item.exitCode === "number" &&
+    Number.isSafeInteger(item.exitCode)
+      ? item.exitCode
       : undefined;
   const failed = item.status === "failed" || item.status === "declined" || !!exitCode || !!item.error;
-  const names: Record<string, string> = {
-    command_execution: "Command",
-    file_change: "Edit",
-    mcp_tool_call: "Tool",
-    web_search: "Search",
-  };
+  const name = item.tool ? (codexNames[item.tool] ?? item.tool) : codexNames[item.type];
+  const reports = Object.values(item.agentsStates ?? {}).flatMap((state) => state?.message ?? []);
   return {
     id: item.id,
-    name: item.tool || names[item.type] || item.type.replaceAll("_", " "),
-    detail: clip(item.command || item.query || item.changes?.map((c) => c.path).join(", ")),
-    output: clip(item.error?.message || item.aggregated_output) || output(item.result?.content),
+    name: name ?? item.type.replace(/[A-Z]/g, (letter) => " " + letter.toLowerCase()),
+    detail: clip(
+      item.command ||
+        item.query ||
+        item.changes?.map((c) => c.path).join(", ") ||
+        item.path ||
+        item.prompt,
+    ),
+    output:
+      clip(item.error?.message || item.aggregatedOutput) ||
+      output(item.result?.content) ||
+      clip(reports.join("\n\n") || undefined),
     ...(exitCode !== undefined ? { exitCode } : {}),
     status: failed ? "failed" : completed ? "completed" : "running",
-    changes: completed && !failed ? item.changes : undefined,
+    changes:
+      completed && !failed
+        ? item.changes?.map(({ path, kind }) => ({ path, kind: kind.type }))
+        : undefined,
   };
 }
-export function claudeStep(block: ClaudeBlock, tools: Map<string, ToolStep>): ToolStep | undefined {
+export function claudeStep(
+  block: ClaudeBlock,
+  tools: Map<string, ToolStep>,
+  agent?: string,
+): ToolStep | undefined {
   if (block.type === "tool_use" && block.id && block.name) {
     const arg = block.input;
     const path = clip(arg?.file_path ?? arg?.notebook_path);
@@ -78,11 +107,22 @@ export function claudeStep(block: ClaudeBlock, tools: Map<string, ToolStep>): To
       id: block.id,
       name: block.name,
       status: "running",
-      detail: path ?? clip(arg?.command ?? arg?.pattern ?? arg?.path),
+      detail:
+        path ??
+        clip(
+          arg?.command ??
+            arg?.pattern ??
+            arg?.path ??
+            arg?.url ??
+            arg?.query ??
+            arg?.skill ??
+            arg?.description,
+        ),
       changes:
         path && ["Write", "Edit", "MultiEdit", "NotebookEdit"].includes(block.name)
           ? [{ path, kind: block.name.toLowerCase() }]
           : undefined,
+      ...(agent ? { agent } : {}),
     };
     tools.set(step.id, step);
     return step;

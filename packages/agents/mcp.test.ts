@@ -15,7 +15,6 @@ import {
 } from "./index";
 import {
   claudeConfig,
-  codexReports,
   prepareServers,
   redactEvents,
   redactor,
@@ -67,16 +66,6 @@ const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
 const settings = (args: string[]) => args.filter((_, i) => args[i - 1] === "-c");
 
 test("without servers each CLI starts with the arguments it always had", async () => {
-  const expected = {
-    codex:
-      "--json --skip-git-repo-check --ignore-user-config -c features.plugins=false -c features.hooks=false " +
-      "-c sandbox_mode=danger-full-access -c approval_policy=never -",
-    claude:
-      "--output-format stream-json --verbose --include-partial-messages --restricted --strict-mcp-config " +
-      "--disable-slash-commands --tools Read,Grep,Glob,LS,Edit,MultiEdit,Write,NotebookEdit,Bash,PowerShell,AskUserQuestion " +
-      "--permission-mode manual --permission-prompts host --permission-prompt-tool stdio " +
-      "--allowedTools Read,Grep,Glob,LS,Edit,MultiEdit,Write,NotebookEdit,Bash,PowerShell --input-format stream-json --replay-user-messages",
-  };
   for (const provider of ["codex", "claude"] as const) {
     let text = "";
     await runAgentWith(
@@ -86,8 +75,7 @@ test("without servers each CLI starts with the arguments it always had", async (
       },
       [process.execPath, join(import.meta.dir, "fixtures", "fake-cli.ts"), provider, "ok"],
     );
-    const first = provider === "codex" ? "exec " : "-p ";
-    expect(text).toBe(`args=${first}${expected[provider]}|prompt=x`);
+    expect(text).toStartWith(`args=${buildArgs(input(provider, "full-access")).join(" ")}|`);
   }
 });
 
@@ -107,31 +95,21 @@ describe("arguments", () => {
         `mcp_servers.tracker.http_headers={"X-Team"="orbit"}`,
         `mcp_servers.tracker.env_http_headers={"Authorization"="WCB_MCP_1"}`,
         `mcp_servers.tracker.default_tools_approval_mode="${approval}"`,
-        "mcp_optional_startup_grace_ms=10000",
         `shell_environment_policy.exclude=["NOTES_TOKEN","WCB_MCP_1"]`,
       ];
       expect(settings(args)).toEqual([...added, ...settings(plain)]);
       expect(args.filter((arg) => arg !== "-c" && !added.includes(arg))).toEqual(
         plain.filter((arg) => arg !== "-c"),
       );
-      expect(args).toContain("--ignore-user-config");
       expect(env).toMatchObject({ NOTES_TOKEN: "stdio-secret", WCB_MCP_1: "Bearer http-secret" });
       expect(refused).toEqual([]);
     });
 
-    test(`claude, ${access}: loads only these servers and allows them unasked with full access only`, () => {
+    test(`claude, ${access}: adds these servers, allows none of their tools, and waits for them`, () => {
       const plain = buildArgs(input("claude", access));
       const { args, env } = withServers(plain, input("claude", access), mcp, "servers.json", {});
-      const allowed = after(plain, "--allowedTools");
-      expect(after(args, "--strict-mcp-config")).toBe("--mcp-config");
-      expect(after(args, "--mcp-config")).toBe("servers.json");
-      expect(after(args, "--allowedTools")).toBe(
-        access === "full-access" ? allowed + ",mcp__notes,mcp__tracker" : allowed,
-      );
-      expect(after(args, "--permission-mode")).toBe(after(plain, "--permission-mode"));
-      expect(args).toContain("--restricted");
-      expect(args.length).toBe(plain.length + 2);
-      expect(env).toEqual({});
+      expect(args).toEqual(["-p", "--mcp-config", "servers.json", ...plain.slice(1)]);
+      expect(env).toEqual({ MCP_CONNECTION_NONBLOCKING: "0" });
     });
   }
 
@@ -184,7 +162,7 @@ describe("arguments", () => {
     );
     expect(refused.map((item) => item.name)).toEqual(["two", "images", "github"]);
     expect(JSON.stringify(refused)).not.toMatch(/stdio-secret|different"|mine/);
-    expect(Object.keys(env)).toEqual(["API_KEY", "SHARED", "RUST_LOG"]);
+    expect(Object.keys(env)).toEqual(["API_KEY", "SHARED"]);
     // The shell keeps what the user's environment already gives it.
     expect(args).toContain('shell_environment_policy.exclude=["API_KEY"]');
     expect(args.join(" ")).not.toMatch(/mcp_servers\.(two|images|github)/);
@@ -204,7 +182,7 @@ describe("permission", () => {
     request_id: "one",
     request: { subtype: "can_use_tool", tool_name, input: { text: "hi" } },
   });
-  test("claude's question about an MCP tool reaches the user, and only for a server of the turn", async () => {
+  test("claude's question about an MCP tool reaches the user, also for a server of their own", async () => {
     const asked: string[] = [];
     const ask = async (request: { name: string; detail: string }) => {
       asked.push(request.name + " " + request.detail.replace(/\s/g, ""));
@@ -212,11 +190,15 @@ describe("permission", () => {
     };
     for (const access of modes) {
       const run = { ...input("claude", access), mcp, ask };
-      const reply = await permission(frame("mcp__notes__add__note"), run);
-      expect(reply.behavior).toBe(access === "read-only" ? "deny" : "allow");
-      expect((await permission(frame("mcp__other__add"), run)).behavior).toBe("deny");
+      for (const tool of ["mcp__notes__add__note", "mcp__other__add"]) {
+        const reply = await permission(frame(tool), run);
+        expect(reply.behavior).toBe(access === "read-only" ? "deny" : "allow");
+      }
     }
-    expect(asked).toEqual(Array(4).fill('MCP tool add__note from notes {"text":"hi"}'));
+    expect(asked).toHaveLength(8);
+    expect(new Set(asked)).toEqual(
+      new Set(['MCP tool add__note from notes {"text":"hi"}', 'MCP tool add from other {"text":"hi"}']),
+    );
     const declined = {
       ...input("claude", "approval-required"),
       mcp,
@@ -227,16 +209,22 @@ describe("permission", () => {
 });
 
 describe("reports", () => {
-  test("codex's log names the servers that failed", () => {
-    const log = [
-      `2026-01-01T00:00:00Z  WARN codex_mcp::rmcp_client: MCP server startup failed server_name="notes" error=program not found`,
-      `2026-01-01T00:00:01Z  WARN codex_mcp_startup: MCP server unavailable server_name="tracker" reason="HTTP request failed"`,
-    ];
-    expect(codexReports(log.join("\r\n"), mcp)).toEqual([
-      { name: "notes", state: "failed", error: "program not found" },
-      { name: "tracker", state: "failed", error: "HTTP request failed" },
+  test("codex's servers count as unreported until one fails, and only listed servers are told of", async () => {
+    const reports: McpReport[] = [];
+    const given = { servers: [notes, tracker], report: (items: McpReport[]) => reports.push(...items) };
+    const run = await prepareServers(input("codex", "auto"), buildArgs(input("codex", "auto")), given);
+    expect(reports).toEqual([
+      { name: "notes", state: "unreported" },
+      { name: "tracker", state: "unreported" },
     ]);
-    expect(codexReports("", mcp).map((item) => item.state)).toEqual(["unreported", "unreported"]);
+    reports.length = 0;
+    run.failed("tracker", "401: Bearer http-secret");
+    run.failed("notes", null);
+    run.failed("mine", "not in Settings");
+    expect(reports).toEqual([
+      { name: "tracker", state: "failed", error: "401: ••••" },
+      { name: "notes", state: "failed", error: "The server did not start." },
+    ]);
   });
 
   test("a secret is replaced wherever a server repeats it", () => {

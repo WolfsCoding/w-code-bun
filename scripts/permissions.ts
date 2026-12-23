@@ -8,8 +8,8 @@ import { buildArgs } from "../packages/agents/fixtures/args";
 import { fixture } from "./fixture";
 import { tip } from "./ui";
 
-// Run after build:web. The real argument builder and permission handler drive a fake CLI
-// that asks as Claude does. No provider is contacted.
+// Run after build:web. The real adapters drive fake CLIs that ask as Codex and Claude do. No
+// provider is contacted.
 const project = await fixture();
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
@@ -21,12 +21,11 @@ const host = startHost({
   run: async (input, emit) => {
     const run = { input, args: buildArgs(input), approvals: 0 };
     runs.push(run);
-    const mode = input.provider === "claude" ? "command" : "ok";
     const ask: RunInput["ask"] = (request) => {
       run.approvals++;
       return input.ask!(request);
     };
-    await runAgentWith({ ...input, ask }, emit, [process.execPath, fake, input.provider, mode]);
+    await runAgentWith({ ...input, ask }, emit, [process.execPath, fake, input.provider, "command"]);
   },
 });
 const browser = await chromium.launch();
@@ -62,6 +61,7 @@ try {
   const input = page.getByLabel("Message agent");
   const approval = chat.getByRole("group", { name: "Approval required", exact: true });
   const checked = () => menu.locator('[aria-checked="true"]').getAttribute("aria-label");
+  const claudeOff = "Hooks, /goal and this project's own MCP servers are off in this mode.";
   const labels = ["Supervised", "Auto-accept edits", "Auto", "Full access"];
 
   // A thread opens in the default mode, Full access.
@@ -78,7 +78,10 @@ try {
   assert.deepEqual(await modes.evaluateAll((items) => items.map((item) => item.ariaLabel)), labels);
   assert.equal(await checked(), "Full access");
   assert.equal(await shown.locator("span").textContent(), "Full access");
-  assert.equal(await shown.locator("small").textContent(), "Allow commands and edits without prompts.");
+  assert.deepEqual(await shown.locator("small").allTextContents(), [
+    "Allow commands and edits without prompts.",
+    "",
+  ]);
   assert.equal((await menu.boundingBox())!.width, 288);
   const below = (await trigger.boundingBox())!;
   const popup = (await menu.boundingBox())!;
@@ -101,19 +104,38 @@ try {
   await page.mouse.move(0, 0);
   assert.equal(await shown.locator("span").textContent(), "Full access");
 
-  // The fixture thread runs Codex, which cannot ask from `codex exec`. The popup says so.
+  // The popup says what of the user's Codex setup a mode leaves out.
   await modes.nth(0).hover();
-  assert.match((await shown.locator("small").textContent())!, /Codex can't ask for approval here/);
+  assert.deepEqual(await shown.locator("small").allTextContents(), [
+    "Ask before file changes and before commands that change anything.",
+    "Hooks, plugins, apps and notify commands of your Codex setup are off in this mode.",
+  ]);
   await capture("menu-codex-supervised");
-  await page.keyboard.press("Escape");
-  await menu.waitFor({ state: "detached" });
 
-  // Codex, Full access: the sandbox is off and nothing is asked.
-  await input.fill("List the files");
+  // Codex, Supervised: it asks before the command and goes on with the answer.
+  await modes.nth(0).click();
+  await menu.waitFor({ state: "detached" });
+  await input.fill("Run the tests");
   await title("Send message").click();
-  await chat.getByText(/sandbox_mode=danger-full-access/).waitFor();
-  assert.equal(runs[0].input.access, "full-access");
-  assert.equal(runs[0].approvals, 0);
+  await approval.getByText("Approval required", { exact: true }).waitFor();
+  assert.equal(await approval.locator("pre").textContent(), "bun test");
+  await capture("codex-approval");
+  await approval.getByRole("button", { name: "Approve", exact: true }).click();
+  await chat.getByText("First second", { exact: true }).waitFor();
+  await title("Stop agent").waitFor({ state: "detached" });
+  assert.equal(runs[0].input.access, "approval-required");
+  assert.equal(runs[0].approvals, 1);
+
+  // Codex, Full access: the same command runs and nothing is asked.
+  await trigger.click();
+  await modes.nth(3).click();
+  await menu.waitFor({ state: "detached" });
+  await input.fill("Run the tests");
+  await title("Send message").click();
+  await chat.getByText("First second", { exact: true }).nth(1).waitFor();
+  await title("Stop agent").waitFor({ state: "detached" });
+  assert.equal(runs[1].input.access, "full-access");
+  assert.equal(runs[1].approvals, 0);
 
   // Keyboard: the shortcut opens the popup on the current mode, arrows move, Enter picks.
   await title("Select agent and model").click();
@@ -128,17 +150,17 @@ try {
       .nth(0)
       .getAttribute("aria-describedby")
       .then((id) => page.locator(`[id="${id}"]`).textContent()),
-    "Ask before file changes and before commands that change anything.",
+    "Ask before file changes and before commands that change anything. " + claudeOff,
   );
   await page.keyboard.press("ArrowLeft");
   assert.equal(await page.evaluate(() => document.activeElement?.ariaLabel), "Auto");
   assert.equal(await shown.locator("span").textContent(), "Auto");
   await page.keyboard.press("Home");
   assert.equal(await shown.locator("span").textContent(), "Supervised");
-  assert.equal(
-    await shown.locator("small").textContent(),
+  assert.deepEqual(await shown.locator("small").allTextContents(), [
     "Ask before file changes and before commands that change anything.",
-  );
+    claudeOff,
+  ]);
   await capture("menu-keyboard");
   await page.keyboard.press("Enter");
   await menu.waitFor({ state: "detached" });
@@ -153,13 +175,13 @@ try {
   assert.equal(await page.getByText("Allow once").count(), 0);
   await capture("supervised-approval");
   await approval.getByRole("button", { name: "Approve", exact: true }).click();
-  await chat.getByText("First second", { exact: true }).waitFor();
+  await chat.getByText("First second", { exact: true }).nth(2).waitFor();
   await input.waitFor();
   const supervised = runs.at(-1)!;
   assert.equal(supervised.input.access, "approval-required");
   assert.equal(supervised.approvals, 1);
-  assert.match(supervised.args.join(" "), /--permission-mode manual --permission-prompts host/);
-  assert.match(supervised.args.join(" "), /--allowedTools Read,Grep,Glob,LS( |$)/);
+  assert.match(supervised.args.join(" "), /--permission-mode manual --permission-prompt-tool stdio/);
+  assert.match(supervised.args.join(" "), /--managed-settings-in-initialize/);
 
   // Full access: the same command runs and nothing is asked.
   await trigger.click();
@@ -168,13 +190,13 @@ try {
   assert.equal((await trigger.textContent())?.trim(), "Full access");
   await input.fill("Run the tests again");
   await page.keyboard.press("Enter");
-  await chat.getByText("First second", { exact: true }).nth(1).waitFor();
+  await chat.getByText("First second", { exact: true }).nth(3).waitFor();
   await title("Stop agent").waitFor({ state: "detached" });
   const full = runs.at(-1)!;
   assert.equal(full.input.access, "full-access");
   assert.equal(full.approvals, 0);
   assert.equal(await approval.count(), 0);
-  assert.match(full.args.join(" "), /--allowedTools \S*Bash,PowerShell/);
+  assert.match(full.args.join(" "), /--permission-mode bypassPermissions/);
   await capture("full-access-no-approval", chat);
 
   // Settings > Threads > New threads > Permissions sets the mode of the next new thread.

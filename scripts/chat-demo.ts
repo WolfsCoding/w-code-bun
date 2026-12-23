@@ -181,14 +181,14 @@ const options: HostOptions = {
         await pause();
         return;
       }
-      const command = { type: "command_execution", id: "fixture-test", command: "bun test" };
+      const command = { type: "commandExecution", id: "fixture-test", command: "bun test" };
       emit({ type: "tool", value: codexStep(command, false)! });
       if (prompt.endsWith(stopCommand)) {
         if (commandScenario === "completion") {
           await Bun.sleep(2000);
           emit({
             type: "tool",
-            value: codexStep({ ...command, exit_code: 0, aggregated_output: "Fixture complete" }, true)!,
+            value: codexStep({ ...command, exitCode: 0, aggregatedOutput: "Fixture complete" }, true)!,
           });
           await Bun.sleep(5000);
           emit({ type: "text", value: "All checks passed." });
@@ -203,7 +203,7 @@ const options: HostOptions = {
       }
       emit({
         type: "tool",
-        value: codexStep({ ...command, exit_code: 1, aggregated_output: assertion }, true)!,
+        value: codexStep({ ...command, exitCode: 1, aggregatedOutput: assertion }, true)!,
       });
       if (commandScenario === "partial") emit({ type: "text", value: "The search tests cover tags." });
       throw Error(assertion);

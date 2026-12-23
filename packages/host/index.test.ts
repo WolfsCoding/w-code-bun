@@ -359,8 +359,9 @@ test("a steer reaches the running Claude turn, is journaled where it was sent an
   const codex = events(
     await api("run", { ...key, id: "codex", provider: "codex", access: "read-only", prompt: "hi" }),
   );
-  await codex.until((event) => event.type === "session");
-  expect(await (await api("steer", ["codex", first])).json()).toBeFalse();
+  await codex.until((event) => event.type === "status" && event.value === "running");
+  expect(await (await api("steer", ["codex", first])).json()).toBeTrue();
+  await codex.until((event) => event.type === "steer");
   expect(await (await api("cancel", ["codex"])).json()).toBeTrue();
   await codex.until((event) => event.type === "error");
 

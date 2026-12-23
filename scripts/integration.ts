@@ -129,8 +129,8 @@ try {
   await page.keyboard.press("Escape");
   await input.fill("codex test");
   await title("Send message").click();
-  await page.locator(".answer").filter({ hasText: "sandbox_mode=" }).waitFor();
-  assert((await page.locator(".answer").last().innerText()).includes("model_reasoning_effort"));
+  await page.locator(".answer").filter({ hasText: "sandboxPolicy" }).waitFor();
+  assert((await page.locator(".answer").last().innerText()).includes('"effort"'));
   await title("Fork thread with context").click();
   await page.getByText("Go to parent thread", { exact: true }).waitFor();
   await title("Select agent and model").click();
@@ -139,10 +139,10 @@ try {
   await page.keyboard.press("Escape");
   await input.fill("claude test");
   await title("Send message").click();
-  await page.locator(".answer").filter({ hasText: "--restricted" }).waitFor();
+  await page.locator(".answer").filter({ hasText: "--permission-mode" }).waitFor();
   await title("Thread actions").click();
   await page.getByText("Copy reply into parent draft", { exact: true }).click();
-  assert((await input.inputValue()).includes("--restricted"));
+  assert((await input.inputValue()).includes("--permission-mode"));
   await input.fill("stop test");
   await title("Send message").click();
   await title("Stop agent").click();

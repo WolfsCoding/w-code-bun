@@ -384,6 +384,8 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       const steps = new Map<string, NonNullable<Message["steps"]>[number]>();
       const statuses: NonNullable<Message["providerStatuses"]> = [];
       let usage: Message["usage"],
+        context: Message["context"],
+        limit: Message["limit"],
         finishedAt = turn.started;
       let answer: ReplyText = {
         text: "",
@@ -398,8 +400,11 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         const page = turnEvents(turn.thread, turn.id, cursor);
         for (const { event, sequence, time } of page) {
           finishedAt = time;
-          if (event.type === "tool") steps.set(event.value.id, event.value);
+          // A subagent's steps stay in the journal and out of the thread's own work.
+          if (event.type === "tool" && !event.value.agent) steps.set(event.value.id, event.value);
           if (event.type === "usage") usage = event.value;
+          if (event.type === "context") context = { ...context, ...event.value };
+          if (event.type === "limit") limit = event.value;
           if (
             event.type === "status" &&
             (event.value === "running" || event.value === "done" || event.value === "reasoning")
@@ -442,6 +447,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
             : step,
         ),
         usage,
+        ...(context ? { context } : {}),
         providerStatuses: activity.length ? activity : undefined,
         createdAt: turn.started,
         finishedAt: turn.status === "running" ? undefined : finishedAt,
@@ -451,7 +457,13 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       else if (response.text || response.workMessages?.length || steps.size || turn.status === "running")
         messages.push(response);
       if (error && !messages.some((m) => m.turnId === turn.id && m.role === "error"))
-        messages.push({ role: "error", turnId: turn.id, text: error, stoppedByUser });
+        messages.push({
+          role: "error",
+          turnId: turn.id,
+          text: error,
+          stoppedByUser,
+          ...(limit ? { limit } : {}),
+        });
       if (turn.session && thread.provider === turn.provider && thread.access === turn.access) {
         thread.sessionId = turn.session;
         // A session event only says the provider started. Its session ends at the rewind

@@ -130,6 +130,7 @@ export function useChatRuns(
     }
     const providerStatuses: ProviderStatus[] = [];
     let failure = "";
+    let limit: Message["limit"];
     let timing:
       | { startedAt?: number; finishedAt?: number; stoppedByUser?: boolean; messageRecorded?: boolean }
       | undefined;
@@ -157,8 +158,18 @@ export function useChatRuns(
             const status = event.value;
             if (status === "running" || status === "done" || status === "reasoning")
               providerStatuses.push(status);
-            if (status !== "done") working(status === "reasoning" ? "Thinking" : "Working…");
+            if (status !== "done")
+              working(
+                status === "reasoning"
+                  ? "Thinking"
+                  : status === "compacting" || status === "contextCompaction"
+                    ? "Compacting context…"
+                    : "Working…",
+              );
           }
+          if (event.type === "context")
+            reply((m) => ({ ...m, context: { ...m.context, ...event.value } }));
+          if (event.type === "limit") limit = event.value;
           if (
             event.type === "session" &&
             access === thread.access &&
@@ -171,7 +182,8 @@ export function useChatRuns(
           }
           if (event.type === "steer") reply((m) => ({ ...m, ...appendSteer(m, event.value) }));
           if (event.type === "usage") reply((m) => ({ ...m, usage: event.value }));
-          if (event.type === "tool") {
+          // A subagent's steps stay in the journal and out of the thread's own work.
+          if (event.type === "tool" && !event.value.agent) {
             working("Working…");
             const step = event.value;
             reply((m) => {
@@ -243,6 +255,7 @@ export function useChatRuns(
                 turnId,
                 createdAt: finishedAt,
                 stoppedByUser: !!timing?.stoppedByUser,
+                ...(limit ? { limit } : {}),
               },
             ];
           }),

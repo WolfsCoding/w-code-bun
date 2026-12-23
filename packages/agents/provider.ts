@@ -6,15 +6,40 @@ import type { Provider } from "./providers";
 import type { AgentReply, AgentRequest } from "./requests";
 import type { TokenUsage } from "./usage";
 
+/** How full the model's context window is after its last answer, in tokens. */
+export type ContextUsage = { used: number; window?: number };
+/** The allowance that ran out, where the provider names it, and when it is back. */
+export type LimitHit = { window?: string; resetsAt?: number };
+/** An agent that the thread's agent started. Its steps and text carry its `id` as `agent`. */
+export type Subagent = {
+  id: string;
+  /** The step that started it. */
+  step?: string;
+  /** The subagent that started it. Absent when the thread's own agent did. */
+  parent?: string;
+  name?: string;
+  task?: string;
+  status: "running" | "completed" | "failed" | "interrupted";
+  /** What it reported back at its end. */
+  report?: string;
+};
 export type AgentEvent =
   | { type: "text"; value: string; startsMessage?: true; commentary?: true }
   | { type: "status" | "session" | "resolved" | "cursor"; value: string }
+  /** A step of a subagent has `agent` set. */
   | { type: "tool"; value: ToolStep }
   | { type: "approval" | "input"; value: AgentRequest }
-  | { type: "usage"; value: TokenUsage };
+  | { type: "usage"; value: TokenUsage }
+  | { type: "context"; value: ContextUsage }
+  /** The turn stopped at a usage limit. It fails right after. */
+  | { type: "limit"; value: LimitHit }
+  /** Sent again whenever something about the subagent changes. */
+  | { type: "subagent"; value: Subagent }
+  /** One message of a subagent. */
+  | { type: "subagentText"; agent: string; value: string };
 export type Emit = (event: AgentEvent) => void;
-/** False when the turn no longer reads messages. */
-export type Steer = (prompt: string, images?: string[]) => boolean;
+/** Resolves to false when the turn no longer reads messages. */
+export type Steer = (prompt: string, images?: string[]) => boolean | Promise<boolean>;
 export type RunInput = {
   provider: Provider;
   cwd: string;

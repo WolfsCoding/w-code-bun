@@ -1,6 +1,6 @@
-// Run after build:web. Messages sent while a turn runs: a steer into a Claude turn, the queue,
-// the setting that picks between them, a stop, a reload and a thread in another project.
-// The real runner drives a fake CLI that reads stream-json input as Claude does. No provider
+// Run after build:web. Messages sent while a turn runs: a steer into a Claude and a Codex turn,
+// the queue, the setting that picks between them, a stop, a reload and a thread in another
+// project. The real runner drives fake CLIs that read messages as the real ones do. No provider
 // is contacted. Screenshots go to the folder given, or artifacts/steering.
 import { chromium, type Route } from "playwright";
 import { mkdir, realpath, rm } from "node:fs/promises";
@@ -183,25 +183,17 @@ try {
   assert.ok(await steers.isVisible());
   await shot("steered");
 
-  // Codex reads one prompt per turn. Its follow-ups queue and the button says why.
+  // Codex takes a message into its turn the same way.
+  reading = Promise.withResolvers();
   await thread("Add keyboard shortcuts");
-  await send("Hold the shortcut list");
-  await button("Stop agent").waitFor();
-  await input.fill("Add one for search");
-  const codex = button("Queue message");
-  assert.equal(
-    await codex.getAttribute("data-tip"),
-    "Queue message · Codex reads no messages while it works",
-  );
-  assert.equal(await codex.getAttribute("aria-keyshortcuts"), null);
-  await shot("codex-queues");
-  await input.press("Enter");
-  await queue.getByText("1 queued", { exact: true }).waitFor();
-  assert.equal(await tip(queue, "Send into the current turn").count(), 0);
-  release();
-  await chat.locator(".answer").filter({ hasText: "Add one for search" }).waitFor();
+  await send(review);
+  await reading.promise;
+  await send("Add one for search");
+  await steers.getByText("Add one for search", { exact: true }).waitFor();
+  await chat.locator(".answer").getByText("Steered: Add one for search", { exact: true }).waitFor();
   await idle();
-  assert.deepEqual(runs.slice(2).map(asked), ["Hold the shortcut list", "Add one for search"]);
+  await shot("codex-steered");
+  assert.deepEqual(runs.slice(2).map(asked), [review]);
 
   // The setting flips what Enter does.
   await openSetting();
