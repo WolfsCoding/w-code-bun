@@ -7,6 +7,7 @@ import {
   CircleDot,
   FilePen,
   FolderGit2,
+  FolderInput,
   GitFork,
   GitPullRequest,
   History,
@@ -74,6 +75,8 @@ import { Sidebar } from "./threadbar/Sidebar";
 import { createGroup } from "./threadbar/groups";
 import { placement } from "./threadbar/model";
 import { ImportDialog } from "./threads/ImportDialog";
+import { MoveDialog } from "./threads/MoveDialog";
+import { movedTo, withSideChats } from "./threads/moves";
 import { sendToModels, type ModelPick } from "./threads/severalModels";
 import { SideChatHead, SideChatPane, SideChatsButton } from "./threads/SideChat";
 import { useSideChats } from "./threads/useSideChats";
@@ -131,6 +134,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const latestState = useRef(state);
   latestState.current = state;
   const [importing, setImporting] = useState(false);
+  const [moving, askMove] = useState<Thread>();
   const [everyProject, setProjects] = useState(info.projects);
   // An archived project is only seen in Settings. Its threads are not loaded and never saved.
   const projects = useMemo(() => everyProject.filter((project) => !project.archived), [everyProject]);
@@ -674,6 +678,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           // Nothing was ever saved for a scratch project without threads.
           (part.id !== scratch || part.threads.length || sent.current.has(part.id)),
       );
+    // A moved thread is saved where it went before it leaves the row of its old project.
+    const arrival = (part: { threads: Thread[] }) =>
+      Math.max(0, ...part.threads.map((thread) => thread.moved?.at ?? 0));
+    changed.sort((a, b) => arrival(b) - arrival(a));
     // The shared state travels with every request. It goes alone when no project changed.
     const rest = JSON.stringify(shared);
     if (!changed.length && sent.current.get("") !== rest)
@@ -750,7 +758,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     for (const x of latestState.current.threads) if (x.side && x.parent === id) await removeThread(x.id);
     const thread = state.threads.find((x) => x.id === id);
     const root = thread && rootOf(thread);
-    if (root) await call("forgetThread", root, id);
+    if (root)
+      for (const folder of new Set([root, ...(thread.moved?.from ?? [])]))
+        await call("forgetThread", folder, id);
     terminal.keep(new Set(latestState.current.threads.map((x) => x.id).filter((x) => x !== id)));
     set((s) => ({
       ...s,
@@ -759,6 +769,23 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         .map((x) => (x.parent === id ? { ...x, parent: undefined } : x)),
       current: s.current === id ? null : s.current,
     }));
+  }
+  const canMove = (thread: Thread) =>
+    withSideChats(state.threads, thread.id).every((x) => !status[x.id]);
+  function moveThread({ id }: Thread, project: Project) {
+    const threads = withSideChats(state.threads, id);
+    const from = threads[0] && rootOf(threads[0]);
+    if (!from) return;
+    if (!threads.every(canMove)) return notify("Wait for the thread to finish before you move it.");
+    for (const thread of threads) patch(movedTo(thread, project.id, from), thread.id);
+    // Its panels show the folder it left.
+    remember((old) => ({ ...old, [id]: [] }));
+    setPanels((old) => ({ ...old, [id]: "Threads" }));
+    setReviews((old) => ({ ...old, [id]: null }));
+    // A sidebar that shows other projects would hide it.
+    if (state.projectScope?.length && !state.projectScope.includes(project.id))
+      change({ projectScope: [...state.projectScope, project.id] });
+    notify("Moved to " + (project.id === scratch ? "No project" : project.name) + ".");
   }
   const history = useThreadHistory(state.threads, state.current, select);
   useEffect(() => {
@@ -1203,6 +1230,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               ] as Action,
             ]
           : []),
+        ...(canMove(t) ? [["Move to project…", () => askMove(t)] as Action] : []),
         ...(!status[t.id]
           ? [["Start fresh provider session", () => patch({ sessionId: undefined }, t.id)] as Action]
           : []),
@@ -1343,6 +1371,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           createElement(actionGlyphs[item.icon]),
         ]),
       );
+      if (canMove(s.thread))
+        items.push(["Move to project…", () => askMove(s.thread), undefined, <FolderInput />]);
       if (listed)
         items.push([
           "Replace in files",
@@ -1503,7 +1533,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           />
           <div className="sidebar-host" hidden={!left} style={{ width: widths[0] }}>
             <Sidebar
-              {...{ info, status, state, select, preferences, fork, titles }}
+              {...{ info, status, state, select, preferences, fork, titles, canMove }}
+              askMove={askMove}
               projects={projectActions}
               update={set}
               openPullRequest={showPulls}
@@ -1893,6 +1924,15 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               notify(notice);
             }}
             close={() => setImporting(false)}
+          />
+        )}
+        {moving && (
+          <MoveDialog
+            thread={moving}
+            folder={rootOf(moving) ?? ""}
+            {...{ projects, scratch }}
+            move={(project) => moveThread(moving, project)}
+            close={() => askMove(undefined)}
           />
         )}
         {adding && (

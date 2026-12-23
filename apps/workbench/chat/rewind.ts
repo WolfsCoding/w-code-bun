@@ -11,9 +11,11 @@ export type RewindTarget = {
 };
 
 // A fork copies its parent's messages with their turn ids, and only the journal of
-// the thread that sent a message can rewind it. Copied messages predate the fork.
+// the thread that sent a message can rewind it. Copied messages predate the fork. The file
+// changes of messages sent before a move belong to the folder the thread left.
 export function sentHere(thread: Thread, message: Message) {
-  return !!message.turnId && (!thread.parent || (message.createdAt ?? 0) >= (thread.createdAt ?? 0));
+  const since = Math.max(thread.parent ? (thread.createdAt ?? 0) : 0, thread.moved?.at ?? 0);
+  return !!message.turnId && (message.createdAt ?? 0) >= since;
 }
 
 // Only a message sent from this thread has a turn in its journal.

@@ -464,7 +464,9 @@ const Row = memo(function Row({
       .flatMap((s) => s.changes ?? [])
       .map((c) => [c.path, c.kind]),
   );
-  const review = m.turnId && m.finishedAt && onReviewTurn ? () => onReviewTurn(m.turnId!) : undefined;
+  // The files of a turn sent elsewhere are recorded with the other thread or folder.
+  const review =
+    rewindable && m.turnId && m.finishedAt && onReviewTurn ? () => onReviewTurn(m.turnId!) : undefined;
   function errorRow(message: Message, at: number) {
     const stopped = isUserStop(message);
     return (

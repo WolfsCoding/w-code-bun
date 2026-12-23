@@ -154,6 +154,39 @@
   height: 16px;
   color: var(--muted);
 }
+.th-move-from {
+  margin: 14px 0 0;
+  font-size: 13px;
+}
+.th-group-body code {
+  display: block;
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+.th-move-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 252px;
+  margin-top: 12px;
+}
+.th-move-list > label {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  font-size: 13px;
+}
+.th-move-list > label:has(:checked) {
+  border-color: var(--blue);
+}
+.th-move-list input {
+  accent-color: var(--blue);
+}
 .th-group .th-group-preview {
   gap: 8px;
   min-height: 48px;

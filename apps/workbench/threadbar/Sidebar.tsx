@@ -18,6 +18,7 @@ import {
   Clock,
   CornerLeftUp,
   Ellipsis,
+  FolderInput,
   FolderMinus,
   FolderPlus,
   GitFork,
@@ -78,6 +79,10 @@ type Props = {
   update: Dispatch<SetStateAction<State>>;
   select: (id: string) => void;
   fork: (thread: Thread) => void;
+  /** Whether neither the thread nor one of its side chats runs. */
+  canMove: (thread: Thread) => boolean;
+  /** Opens the dialog that moves a thread to another project. */
+  askMove: (thread: Thread) => void;
   titles: Titles;
   /** Shows a pull request linked to `thread`. */
   openPullRequest: (link: NonNullable<ReturnType<typeof linkedPull>>, thread: string) => void;
@@ -98,6 +103,8 @@ export function Sidebar({
   update,
   select,
   fork,
+  canMove,
+  askMove,
   titles,
   openPullRequest,
   remove,
@@ -375,6 +382,12 @@ export function Sidebar({
               search("");
               fork(t);
             },
+          });
+          change.push({
+            label: "Move to Project…",
+            icon: <FolderInput />,
+            disabled: !canMove(t),
+            run: () => askMove(t),
           });
           if (t.parent && byId.has(t.parent))
             go.push({

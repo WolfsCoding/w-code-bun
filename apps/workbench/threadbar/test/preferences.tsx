@@ -85,6 +85,8 @@ function Harness() {
           },
         }}
         fork={() => {}}
+        canMove={() => true}
+        askMove={() => {}}
         titles={{ writing: {}, name: () => {}, regenerate: () => {} }}
         openPullRequest={() => {}}
         remove={async (id) =>
