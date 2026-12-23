@@ -5,7 +5,9 @@ import { basic } from "./fixtures";
 import { fakeAzure } from "./fixtures/azure";
 import { fakeBitbucket } from "./fixtures/bitbucket";
 import { fakeForgejo } from "./fixtures/forgejo";
+import { fakeGitcafe } from "./fixtures/gitcafe";
 import { fakeGitlab } from "./fixtures/gitlab";
+import { fakeTanstack } from "./fixtures/tanstack";
 import { count, splitPatch } from "./patch";
 
 afterAll(removeCheckouts);
@@ -417,4 +419,139 @@ test("lists, reads and opens Azure DevOps pull requests", async () => {
   await expect(provider.create(branch("trim"), input)).rejects.toThrow("already exists");
   // Everything stays within the organization that the token is for.
   expect(sent.every(({ path }) => path.startsWith("/acme/"))).toBe(true);
+});
+
+test("lists, reads and opens TanStack Source pull requests", async () => {
+  const host = "source.tanstack.com";
+  const repository = "team/orbit";
+  const { root, store } = await connected(
+    "https://source.tanstack.com/@team/orbit.git",
+    { service: "tanstack", token: "t-1" },
+    { ["https://" + host]: { authorization: "Bearer t-1", answer: fakeTanstack(repository) } },
+  );
+  const provider = (await store.pulls(root))!;
+  const first = await provider.list(defaults, null);
+  expect(first).toMatchObject({ service: "TanStack Source", host, repository, next: "40" });
+  expect(first.rows).toMatchObject([
+    {
+      number: 41,
+      labels: [{ name: "bug", color: "d9534f" }],
+      url: `https://${host}/@${repository}/pull/41`,
+    },
+    { number: 40, draft: true },
+  ]);
+  // What is held for moderation stays out.
+  expect(await provider.list(defaults, "40")).toMatchObject({ rows: [{ number: 38, conflicts: true }] });
+  const numbers = async (filters: object) =>
+    (await provider.list({ ...defaults, ...filters }, null)).rows.map((row) => row.number);
+  expect(await numbers({ state: "merged" })).toEqual([35]);
+  expect(await numbers({ state: "closed" })).toEqual([36]);
+  expect(await numbers({ involvement: "authored" })).toEqual([40]);
+  expect(await numbers({ involvement: "reviewing" })).toEqual([38]);
+  expect(await numbers({ search: "#40" })).toEqual([40]);
+  // The service takes one label, so the second is checked here.
+  expect(await numbers({ search: "label:bug label:docs" })).toEqual([38]);
+  await expect(numbers({ sort: "oldest" })).rejects.toThrow("newest");
+
+  const ref = { host, repository, number: 41 };
+  const item = await provider.detail(ref);
+  expect(item).toMatchObject({
+    review: "APPROVED",
+    checks: "FAILURE",
+    additions: 2,
+    deletions: 1,
+    partial: false,
+    runs: [
+      { name: "typecheck", state: "SUCCESS" },
+      { name: "unit tests", state: "FAILURE" },
+    ],
+  });
+  expect(item.events).toMatchObject([
+    { author: "kai", state: "APPROVED", body: "Good now." },
+    { author: "kai", state: "CHANGES_REQUESTED" },
+    { author: "kai", location: "src/search.ts:8", resolved: true },
+    { author: "maya", body: "Ready for another look." },
+  ]);
+  expect(await provider.files(ref, 1)).toMatchObject([
+    { filename: "src/search.ts", additions: 2, deletions: 1 },
+    { filename: "old/index.bin" },
+  ]);
+  await expect(provider.detail({ ...ref, number: 999 })).rejects.toThrow("unavailable");
+
+  expect((await provider.draft(branch("filters"))).existing).toMatchObject({ number: 40 });
+  const input = { head: "abc", branch: "trim", base: "main", title: "Trim", body: "", draft: true };
+  expect(await provider.create(branch("trim"), input)).toMatchObject({ number: 42 });
+  expect((await provider.list(defaults, null)).rows[0]).toMatchObject({ title: "Trim", draft: true });
+});
+
+test("lists, reads and opens GitCafe pull requests", async () => {
+  const host = "git.cafe";
+  const repository = "team/orbit";
+  const { root, store } = await connected(
+    "git@git.cafe:team/orbit.git",
+    { service: "gitcafe", token: "c-1" },
+    { "https://git.cafe": { authorization: "Bearer c-1", answer: fakeGitcafe(repository) } },
+  );
+  const provider = (await store.pulls(root))!;
+  const first = await provider.list(defaults, null);
+  expect(first).toMatchObject({ service: "GitCafe", host, repository, next: "2" });
+  expect(first.rows).toMatchObject([
+    { number: 41, review: "APPROVED", url: "https://git.cafe/team/orbit/pulls/41" },
+    { number: 40, author: "sam", draft: true },
+  ]);
+  expect(await provider.list(defaults, "2")).toMatchObject({
+    rows: [{ number: 38, author: "kai-gh", review: "REVIEW_REQUIRED", conflicts: true }],
+    next: null,
+  });
+  const numbers = async (filters: object) =>
+    (await provider.list({ ...defaults, ...filters }, null)).rows.map((row) => row.number);
+  expect(await numbers({ state: "merged" })).toEqual([35]);
+  expect(await numbers({ involvement: "authored" })).toEqual([40]);
+  expect(await numbers({ involvement: "reviewing" })).toEqual([38]);
+  expect(await numbers({ sort: "oldest" })).toEqual([38, 40]);
+  expect(await numbers({ search: "#40" })).toEqual([40]);
+  expect(await numbers({ search: "#999" })).toEqual([]);
+  // Several labels mean "any of" there, so the first page has no match at all.
+  expect(await numbers({ search: "label:bug label:docs" })).toEqual([38]);
+  expect(await numbers({ search: "label:none" })).toEqual([]);
+  await expect(numbers({ sort: "comments" })).rejects.toThrow("comments");
+
+  const ref = { host, repository, number: 41 };
+  const item = await provider.detail(ref);
+  expect(item).toMatchObject({
+    review: "APPROVED",
+    checks: "FAILURE",
+    changedFiles: 2,
+    assignees: ["maya"],
+    runs: [
+      { name: "typecheck", state: "SUCCESS", url: "https://git.cafe/runs/1" },
+      { name: "unit tests", state: "FAILURE" },
+      { name: "preview", state: "SKIPPED" },
+    ],
+  });
+  expect(item.events).toMatchObject([
+    { author: "kai", state: "APPROVED", body: "Good now." },
+    { author: "kai-gh", location: "src/search.ts:8", resolved: true },
+    { author: "kai", state: "CHANGES_REQUESTED" },
+    { author: "maya", body: "Ready for another look." },
+  ]);
+  const [file, binary] = await provider.files(ref, 1);
+  expect(file).toMatchObject({ filename: "src/search.ts", additions: 2, deletions: 1 });
+  expect(file.patch).toBe(
+    [
+      "@@ -7,2 +7,3 @@",
+      "-  const term = query.toLowerCase();",
+      "+  const term = query.trim().toLowerCase();",
+      "+  if (!term) return projects.slice(0, limit);",
+      " }",
+      "\\ No newline at end of file",
+    ].join("\n"),
+  );
+  expect(binary).toEqual({ filename: "old/index.bin", additions: 0, deletions: 0, patch: undefined });
+  await expect(provider.detail({ ...ref, number: 999 })).rejects.toThrow("unavailable");
+
+  expect((await provider.draft(branch("search-tags"))).existing).toMatchObject({ number: 41 });
+  const input = { head: "abc", branch: "trim", base: "main", title: "Trim", body: "", draft: true };
+  expect(await provider.create(branch("trim"), input)).toMatchObject({ number: 42 });
+  expect((await provider.list(defaults, null)).rows[0]).toMatchObject({ title: "Trim", draft: true });
 });

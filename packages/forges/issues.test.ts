@@ -7,9 +7,11 @@ import { connected, removeCheckouts } from "./fixtures/checkout";
 import { basic } from "./fixtures";
 import { fakeAzure } from "./fixtures/azure";
 import { fakeForgejo } from "./fixtures/forgejo";
+import { fakeGitcafe } from "./fixtures/gitcafe";
 import { fakeGitlab } from "./fixtures/gitlab";
 import { fakeJira } from "./fixtures/jira";
 import { fakeLinear } from "./fixtures/linear";
+import { fakeTanstack } from "./fixtures/tanstack";
 
 afterAll(removeCheckouts);
 
@@ -395,4 +397,88 @@ test("turns the HTML of a work item into Markdown", () => {
   );
   expect(read('<a href="javascript:alert(1)">x</a><script>')).toBe("x");
   expect(read("First line\nsecond &lt;line&gt;")).toBe("First line\nsecond <line>");
+});
+
+test("lists, reads and creates TanStack Source issues", async () => {
+  const scope = { host: "source.tanstack.com", repository: "team/orbit" };
+  const issues = page(
+    await connected(
+      "https://source.tanstack.com/team/orbit.git",
+      { service: "tanstack", token: "t-1" },
+      {
+        "https://source.tanstack.com": {
+          authorization: "Bearer t-1",
+          answer: fakeTanstack(scope.repository),
+        },
+      },
+    ),
+  );
+  const list = await issues.issueList(defaultFilters);
+  expect(list).toMatchObject({ service: "TanStack Source", creates: true, ...scope, next: null });
+  expect(list.rows).toMatchObject([
+    { number: 12, assignees: ["sam"], labels: [{ name: "bug", color: "d9534f" }] },
+    { number: 9 },
+  ]);
+  const numbers = async (filters: object) =>
+    (await issues.issueList({ ...defaultFilters, ...filters }, null, scope)).rows.map(
+      (row) => row.number,
+    );
+  expect(await numbers({ status: "closed" })).toEqual([4]);
+  expect(await numbers({ who: "assigned" })).toEqual([12]);
+  expect(await numbers({ who: "mentioned" })).toEqual([9]);
+  expect(await numbers({ labels: ["docs", "bug"] })).toEqual([]);
+
+  expect(await issues.issueDetail({ ...scope, number: 12 })).toMatchObject({
+    commentCount: 1,
+    comments: [{ author: "maya", body: "I can reproduce this with the keyboard alone." }],
+    events: [{ text: "closed this" }, { actor: "maya", text: "reopened this" }],
+    pulls: [{ ...scope, number: 41, url: "https://source.tanstack.com/@team/orbit/pull/41" }],
+  });
+  // Pull request 41 answers under the same address as an issue.
+  for (const number of [41, 99])
+    await expect(issues.issueDetail({ ...scope, number })).rejects.toThrow("not found");
+  expect((await issues.issueOptions(scope)).assignees).toEqual(["kai", "maya", "sam"]);
+  expect(
+    await issues.createIssue(scope, { title: "Add a shortcut", body: "", labels: ["docs"] }),
+  ).toMatchObject({ number: 13, url: "https://source.tanstack.com/@team/orbit/issues/13" });
+  expect(await numbers({ labels: ["docs"] })).toEqual([13, 9]);
+});
+
+test("lists, reads and creates GitCafe issues", async () => {
+  const scope = { host: "git.cafe", repository: "team/orbit" };
+  const issues = page(
+    await connected(
+      "https://git.cafe/team/orbit.git",
+      { service: "gitcafe", token: "c-1" },
+      { "https://git.cafe": { authorization: "Bearer c-1", answer: fakeGitcafe(scope.repository) } },
+    ),
+  );
+  const list = await issues.issueList(defaultFilters);
+  expect(list).toMatchObject({ service: "GitCafe", creates: true, ...scope, next: null });
+  expect(list.rows).toMatchObject([{ number: 12, state: "OPEN", assignees: ["sam"] }, { number: 9 }]);
+  const numbers = async (filters: object) =>
+    (await issues.issueList({ ...defaultFilters, ...filters }, null, scope)).rows.map(
+      (row) => row.number,
+    );
+  expect(await numbers({ status: "closed" })).toEqual([4]);
+  expect(await numbers({ who: "assigned" })).toEqual([12]);
+  expect(await numbers({ assignee: "sam" })).toEqual([12]);
+  expect(await numbers({ assignee: "nobody" })).toEqual([]);
+  expect(await numbers({ labels: ["docs", "bug"] })).toEqual([]);
+  await expect(numbers({ who: "mentioned" })).rejects.toThrow("mention you");
+
+  expect(await issues.issueDetail({ ...scope, number: 12 })).toMatchObject({
+    commentCount: 1,
+    comments: [{ author: "maya", body: "I can reproduce this with the keyboard alone." }],
+    reactions: [{ content: "HEART", count: 2 }],
+    pulls: [{ ...scope, number: 41, url: "https://git.cafe/team/orbit/pulls/41" }],
+  });
+  await expect(issues.issueDetail({ ...scope, number: 99 })).rejects.toThrow("not found");
+  expect(
+    await issues.createIssue(scope, { title: "Add a shortcut", body: "", labels: ["docs"] }),
+  ).toMatchObject({ number: 13, url: "https://git.cafe/team/orbit/issues/13" });
+  expect(await numbers({ labels: ["docs"] })).toEqual([13, 9]);
+  await expect(
+    issues.createIssue(scope, { title: "Add a shortcut", body: "", labels: ["gone"] }),
+  ).rejects.toThrow('no label "gone"');
 });

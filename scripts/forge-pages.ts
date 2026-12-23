@@ -6,9 +6,11 @@ import { basic, fakeNetwork, memoryStore, type Fake } from "../packages/forges/f
 import { fakeAzure } from "../packages/forges/fixtures/azure";
 import { fakeBitbucket } from "../packages/forges/fixtures/bitbucket";
 import { fakeForgejo } from "../packages/forges/fixtures/forgejo";
+import { fakeGitcafe } from "../packages/forges/fixtures/gitcafe";
 import { fakeGitlab } from "../packages/forges/fixtures/gitlab";
 import { fakeJira } from "../packages/forges/fixtures/jira";
 import { fakeLinear } from "../packages/forges/fixtures/linear";
+import { fakeTanstack } from "../packages/forges/fixtures/tanstack";
 import type { SignIn } from "../packages/forges/services";
 import { startHost } from "../packages/host";
 import { fixture } from "./fixture";
@@ -74,6 +76,34 @@ const services: Service[] = [
     signIn: { service: "azure", address: "acme", token: "a-1" },
     server: ["https://dev.azure.com", basic("", "a-1"), fakeAzure("Web Shop", "orbit")],
     origin: "https://acme@dev.azure.com/acme/Web%20Shop/_git/orbit",
+    pull: { open: "Match tags in project search", comment: "Can we also cover empty input?" },
+    issue: {
+      open: "Focus gets lost after clearing search",
+      name: "#12",
+      comment: "I can reproduce this with the keyboard alone.",
+      created: "#13",
+      label: "docs",
+    },
+  },
+  {
+    name: "TanStack Source",
+    signIn: { service: "tanstack", token: "t-1" },
+    server: ["https://source.tanstack.com", "Bearer t-1", fakeTanstack("team/orbit")],
+    origin: "https://source.tanstack.com/@team/orbit.git",
+    pull: { open: "Match tags in project search", comment: "Can we also cover empty input?" },
+    issue: {
+      open: "Focus gets lost after clearing search",
+      name: "#12",
+      comment: "I can reproduce this with the keyboard alone.",
+      created: "#13",
+      label: "docs",
+    },
+  },
+  {
+    name: "GitCafe",
+    signIn: { service: "gitcafe", token: "c-1" },
+    server: ["https://git.cafe", "Bearer c-1", fakeGitcafe("team/orbit")],
+    origin: "https://git.cafe/team/orbit.git",
     pull: { open: "Match tags in project search", comment: "Can we also cover empty input?" },
     issue: {
       open: "Focus gets lost after clearing search",

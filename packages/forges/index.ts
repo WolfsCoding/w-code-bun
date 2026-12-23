@@ -10,6 +10,7 @@ import { azurePulls } from "./azure";
 import { azureIssues } from "./azureIssues";
 import { bitbucketPulls } from "./bitbucket";
 import { forgejoIssues, forgejoPulls } from "./forgejo";
+import { gitcafeIssues, gitcafePulls } from "./gitcafe";
 import { gitlabPulls } from "./gitlab";
 import { gitlabIssues } from "./gitlabIssues";
 import type { Api, Fetch } from "./http";
@@ -20,6 +21,7 @@ import { pullsOf, type PullService } from "./pulls";
 import { accountFor, parseRemote, serviceAt } from "./remote";
 import { hostOf, services, trackers, type ServiceId } from "./services";
 import { sourcesOf } from "./sources";
+import { tanstackIssues, tanstackPulls } from "./tanstack";
 
 export type ForgeOptions = {
   /** One entry of the credential store. Without it no token can be saved. */
@@ -42,11 +44,15 @@ const pullServices: Partial<Record<ServiceId, (context: ServiceContext) => PullS
   bitbucket: bitbucketPulls,
   azure: azurePulls,
   forgejo: forgejoPulls,
+  gitcafe: gitcafePulls,
+  tanstack: tanstackPulls,
 };
 const issueServices: Partial<Record<ServiceId, (context: ServiceContext) => IssueService>> = {
   gitlab: gitlabIssues,
   azure: azureIssues,
   forgejo: forgejoIssues,
+  gitcafe: gitcafeIssues,
+  tanstack: tanstackIssues,
   linear: linearIssues,
   jira: jiraIssues,
 };
