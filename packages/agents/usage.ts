@@ -65,3 +65,17 @@ export const codexTotal = (raw: Record<string, unknown>) =>
     cache_write_input_tokens: raw.cacheWriteInputTokens,
     reasoning_output_tokens: raw.reasoningOutputTokens,
   });
+
+/** What an ACP agent counted for one prompt. It keeps every kind of token apart. */
+export function acpUsage(raw: Counts, model?: string): TokenUsage | undefined {
+  if (typeof raw?.inputTokens !== "number" || typeof raw.outputTokens !== "number") return;
+  const cachedInput = count(raw.cachedReadTokens);
+  const cacheWrite = count(raw.cachedWriteTokens);
+  const reasoning = count(raw.thoughtTokens);
+  return usage(raw.inputTokens + cachedInput + cacheWrite, raw.outputTokens + reasoning, {
+    cachedInput,
+    cacheWrite,
+    reasoning,
+    model,
+  });
+}

@@ -98,6 +98,30 @@ test("a thread never moves to another account by itself", async () => {
   await expect(store.remove("claude")).rejects.toThrow("no longer exists");
 });
 
+test("an agent the user adds needs a program, and gets its arguments as they are", async () => {
+  const store = open();
+  // Nothing is listed for it before one is added.
+  expect(store.entries().some(({ provider }) => provider === "acp")).toBeFalse();
+  const agent = work({ provider: "acp", name: "OpenCode", binary: "", args: ["acp", "--print-logs"] });
+  await expect(store.save(agent)).rejects.toThrow("Enter the command that starts the agent");
+  const { id } = added(await store.save({ ...agent, binary: program }));
+  expect(await store.launch({ provider: "acp", account: id })).toMatchObject({
+    command: [program],
+    args: ["acp", "--print-logs"],
+  });
+  await expect(store.launch({ provider: "acp" })).rejects.toThrow("was removed");
+});
+
+test("a provider with one account takes no second one and no arguments", async () => {
+  const store = open();
+  await expect(store.save(work({ provider: "kiro", args: [] }))).rejects.toThrow("Kiro has one account");
+  await expect(store.save({ ...firstAccount("fx"), args: ["--yolo"] })).rejects.toThrow(
+    "fx takes no arguments here",
+  );
+  await store.save({ ...firstAccount("fx"), enabled: true, binary: program });
+  expect(store.ready({ kiro: true })).toMatchObject({ fx: true, kiro: false });
+});
+
 test("a folder the user named outlives the account", async () => {
   const store = open();
   const home = join(folder, "mine");

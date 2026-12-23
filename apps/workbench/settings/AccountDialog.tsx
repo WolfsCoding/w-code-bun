@@ -3,6 +3,7 @@ import { Plus, TriangleAlert, X } from "lucide-react";
 import {
   accountProblem,
   firstAccount,
+  takesArgs,
   type Account,
   type AccountInput,
 } from "../../../packages/agents/accounts";
@@ -12,7 +13,7 @@ import { Modal } from "../dialogs";
 import { Choice } from "./Controls";
 import "./mcp.css";
 
-const addable = providerIds.filter((id) => providerInfo[id].homeVariable);
+const addable = providerIds.filter((id) => providerInfo[id].homeVariable || providerInfo[id].custom);
 
 type FieldProps = { label: string; note?: ReactNode; problem?: string; children: ReactNode };
 function Field({ label, note, problem, children }: FieldProps) {
@@ -44,14 +45,14 @@ export function AccountDialog({ account, others, save, close }: Props) {
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState("");
   const { provider } = draft;
-  const { name: providerName, homeVariable } = providerInfo[provider];
+  const { name: providerName, homeVariable, custom } = providerInfo[provider];
   const input: AccountInput = {
     id: account?.id,
     provider,
     name: draft.name.trim(),
     enabled: draft.enabled,
     binary: draft.binary.trim(),
-    args: draft.args.split("\n").filter((arg) => arg.trim()),
+    args: takesArgs(provider) ? draft.args.split("\n").filter((arg) => arg.trim()) : [],
     env: inputValues(draft.values),
     home: draft.home.trim(),
   };
@@ -61,7 +62,8 @@ export function AccountDialog({ account, others, save, close }: Props) {
   const editValue = (key: string, patch: Partial<McpValueDraft>) =>
     edit({ values: draft.values.map((value) => (value.key === key ? { ...value, ...patch } : value)) });
   const first = account?.id === provider;
-  const title = account ? `Edit ${account.name || providerName}` : "Add account";
+  const noun = custom ? "agent" : "account";
+  const title = account ? `Edit ${account.name || providerName}` : `Add ${noun}`;
   const text = { type: "text", autoComplete: "off", spellCheck: false };
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -85,7 +87,9 @@ export function AccountDialog({ account, others, save, close }: Props) {
           <p>
             {account
               ? "Changes apply from the next message on. A running turn keeps what it started with."
-              : "Threads stay with the account they started on until you pick another one."}
+              : custom
+                ? "Any agent that speaks the Agent Client Protocol works. Install it and sign in to it first."
+                : "Threads stay with the account they started on until you pick another one."}
           </p>
         </div>
         <div className="pj-picker-body">
@@ -104,7 +108,7 @@ export function AccountDialog({ account, others, save, close }: Props) {
             <input
               {...text}
               data-initial-focus
-              placeholder={first ? providerName : providerName + " work"}
+              placeholder={first ? providerName : custom ? "OpenCode" : providerName + " work"}
               maxLength={60}
               aria-invalid={problem?.field === "name"}
               value={draft.name}
@@ -115,14 +119,16 @@ export function AccountDialog({ account, others, save, close }: Props) {
             label="Program"
             problem={problemIn("binary")}
             note={
-              draft.binary.trim() &&
-              `W Code Bun can't check this program. Permission modes only hold if it is a real ${providerName} CLI.`
+              custom
+                ? "The agent decides what it asks you about, in Supervised too. W Code Bun can't hold it to a permission mode, so only add one you trust."
+                : draft.binary.trim() &&
+                  `W Code Bun can't check this program. Permission modes only hold if it is a real ${providerName} CLI.`
             }
           >
             <input
               {...text}
               className="pj-command"
-              placeholder={`Finds ${providerName} on this computer`}
+              placeholder={custom ? "opencode" : `Finds ${providerName} on this computer`}
               aria-invalid={problem?.field === "binary"}
               value={draft.binary}
               onChange={(e) => edit({ binary: e.target.value })}
@@ -148,20 +154,27 @@ export function AccountDialog({ account, others, save, close }: Props) {
               />
             </Field>
           )}
-          <Field
-            label="Launch arguments, one per line"
-            problem={problemIn("args")}
-            note="Added to every thread of this account. Arguments that could loosen a permission mode are refused."
-          >
-            <textarea
-              className="pref-prose pj-command"
-              rows={2}
-              spellCheck={false}
-              aria-invalid={problem?.field === "args"}
-              value={draft.args}
-              onChange={(e) => edit({ args: e.target.value })}
-            />
-          </Field>
+          {takesArgs(provider) && (
+            <Field
+              label="Launch arguments, one per line"
+              problem={problemIn("args")}
+              note={
+                custom
+                  ? "What makes the program speak ACP, as its documentation says."
+                  : "Added to every thread of this account. Arguments that could loosen a permission mode are refused."
+              }
+            >
+              <textarea
+                className="pref-prose pj-command"
+                rows={2}
+                spellCheck={false}
+                placeholder={custom ? "acp" : undefined}
+                aria-invalid={problem?.field === "args"}
+                value={draft.args}
+                onChange={(e) => edit({ args: e.target.value })}
+              />
+            </Field>
+          )}
           <div className="mcp-values" role="group" aria-label="Environment variables">
             <div>
               <span className="pj-picker-label">Environment variables</span>
@@ -238,7 +251,7 @@ export function AccountDialog({ account, others, save, close }: Props) {
             Cancel
           </button>
           <button className="wc-primary" aria-disabled={saving}>
-            {account ? "Save account" : "Add account"}
+            {(account ? "Save " : "Add ") + noun}
           </button>
         </div>
       </form>

@@ -18,6 +18,7 @@ import type {
 } from "../agents";
 import type { AccountEntry, AccountInput } from "../agents/accounts";
 import type { CliInfo, CliRun } from "../agents/clis";
+import type { Found } from "../agents/providers";
 import type { ProviderLimits, ResetOutcome, UsageWindow } from "../agents/limits";
 import type { ModelPrice } from "../host/prices";
 import type { McpServerEntry, McpServerInput } from "../mcp";
@@ -313,7 +314,7 @@ export type Info = {
   /** The project named when the app was started. Reported once. */
   startProject?: string;
   /** Whether the first account of each provider is on and its CLI was found. */
-  providers: Record<Provider, boolean>;
+  providers: Found;
   /** Every account, the first one of each provider included. */
   accounts?: AccountEntry[];
   windows: boolean;

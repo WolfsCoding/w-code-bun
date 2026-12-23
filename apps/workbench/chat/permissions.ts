@@ -40,13 +40,23 @@ const claudeLimits: Partial<Record<Access, string>> = {
   "approval-required": "Ask before file changes and before commands that change anything.",
   "auto-accept-edits": "Edits and file commands such as rm and mv run. Other commands ask first.",
 };
-// These run programs of their own, which no mode but Full access could hold back.
+const limitsOf: Partial<Record<Provider, typeof codexLimits>> = {
+  codex: codexLimits,
+  claude: claudeLimits,
+  acp: { "approval-required": "Answer what the agent asks before it acts." },
+};
+// Codex and Claude Code run programs of their own, which no mode but Full access could hold back.
+const ownRules = "Hooks and allow rules in the agent's own settings still apply in this mode.";
 const off: Record<Provider, string> = {
   codex: "Hooks, plugins, apps and notify commands of your Codex setup are off in this mode.",
   claude: "Hooks, /goal and this project's own MCP servers are off in this mode.",
+  antigravity: ownRules,
+  kiro: ownRules,
+  fx: ownRules,
+  acp: "The agent decides what it asks about. W Code Bun can't hold it to this mode.",
 };
 export function permissionOptions(provider: Provider) {
-  const limits = provider === "codex" ? codexLimits : claudeLimits;
+  const limits = limitsOf[provider] ?? {};
   const held = accessModes.filter((mode) => providerInfo[provider].modes.includes(mode));
   return held.map((mode) => ({
     mode,

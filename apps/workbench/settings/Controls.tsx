@@ -12,6 +12,7 @@ import {
   sameValue,
   textModels,
 } from "../../../packages/preferences";
+import { cliProviders, providerNames } from "../../../packages/agents/providers";
 import { Select, SuggestInput } from "../ui/Select";
 import type { Field } from "./catalog";
 import type { SettingsController } from "./preferences";
@@ -359,11 +360,14 @@ function NewThreadModel({ prefs, update }: ModelProps) {
     <div className="pref-stack">
       <Choice
         title="Default provider"
-        options={{ last: "Last used", codex: "Codex", claude: "Claude Code" }}
+        options={{
+          last: "Last used",
+          ...Object.fromEntries(cliProviders.map((id) => [id, providerNames[id]])),
+        }}
         value={provider}
         select={(value) => update({ defaultProvider: value as Preferences["defaultProvider"] })}
       />
-      {provider !== "last" && (
+      {(provider === "codex" || provider === "claude") && (
         <ModelInput
           title={provider === "codex" ? "Codex" : "Claude Code"}
           provider={provider}

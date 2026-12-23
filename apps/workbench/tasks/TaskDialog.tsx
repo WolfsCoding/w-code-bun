@@ -3,6 +3,7 @@ import { useState, type FormEvent } from "react";
 import { TriangleAlert } from "lucide-react";
 import { accountId, accountName, refOf } from "../../../packages/agents/accounts";
 import { heldAccess } from "../../../packages/agents/providers";
+import { isTextProvider } from "../../../packages/preferences";
 import { maxTaskName, maxTaskPrompt, type TaskSettings } from "../../../packages/tasks";
 import { nextRun, type TimeOfDay } from "../../../packages/tasks/schedule";
 import { accountLabel, findAccount, useAccounts } from "../accounts";
@@ -221,7 +222,7 @@ export function TaskDialog({ task, projects, defaults, zone, format, save, close
                 placeholder="CLI default"
                 maxLength={200}
                 value={draft.model}
-                suggestions={models[draft.provider]}
+                suggestions={isTextProvider(draft.provider) ? models[draft.provider] : []}
                 onValue={(model) => {
                   follow(false);
                   edit({ model });
@@ -252,7 +253,7 @@ export function TaskDialog({ task, projects, defaults, zone, format, save, close
             ) : (
               <p className="st-note">
                 {mode?.description}
-                {draft.provider === "claude" &&
+                {draft.provider !== "codex" &&
                   " A run that has to ask waits in its thread until you answer."}
               </p>
             )}

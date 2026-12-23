@@ -16,7 +16,7 @@ export const FAVORITES = "favorites";
 
 const basicEfforts: EffortLevel[] = [{ id: "low" }, { id: "medium" }, { id: "high" }];
 // Offered while a CLI reports no models of its own.
-const listed: Record<Provider, Model[]> = {
+const listed: Partial<Record<Provider, Model[]>> = {
   codex: [
     { id: "gpt-6.3-astra", name: "GPT-6.3 Astra" },
     { id: "gpt-6.2-sol", name: "GPT-6.2 Sol" },
@@ -27,10 +27,12 @@ const listed: Record<Provider, Model[]> = {
     { id: "claude-sonnet-5-5", name: "Sonnet 5.5" },
   ],
 };
+const unlisted: Model[] = [{ id: "default", name: "Default model", efforts: [] }];
 
 export const modelKey = ({ provider, account }: AccountRef, id: string) =>
   provider + (account === undefined ? "" : "@" + account) + ":" + id;
-export const modelsOf = (live: Live, ref: AccountRef) => live[accountId(ref)] ?? listed[ref.provider];
+export const modelsOf = (live: Live, ref: AccountRef) =>
+  live[accountId(ref)] ?? listed[ref.provider] ?? unlisted;
 
 /** The model a thread runs: its own, or the one its CLI reports first. */
 export function threadModel(thread: Runs, live: Live) {

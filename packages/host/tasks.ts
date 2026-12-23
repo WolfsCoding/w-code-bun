@@ -1,4 +1,4 @@
-import { providerNames } from "../agents/providers";
+import { providerNames, type Found } from "../agents/providers";
 import type { Database } from "bun:sqlite";
 import { statSync } from "node:fs";
 import type { Job, Project, Thread, WireEvent } from "../protocol";
@@ -26,7 +26,7 @@ type Deps = {
   frontend?: string;
   clock?: TaskClock;
   projects: () => Project[];
-  providers: () => Promise<Record<Thread["provider"], boolean>>;
+  providers: () => Promise<Found>;
   /**
    * Starts a turn as the workbench does. `claim` runs in the transaction that records the
    * turn, so a run and its turn are saved together or not at all.

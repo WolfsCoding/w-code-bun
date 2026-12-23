@@ -1,3 +1,4 @@
+import { providerIds, providerNames } from "../../../packages/agents/providers";
 import type {
   ModelPrice,
   Project,
@@ -17,8 +18,7 @@ export const ranges = [
   ["all", "All time"],
 ] as const;
 export type Range = (typeof ranges)[number][0];
-export const providers: Provider[] = ["codex", "claude"];
-export const providerNames: Record<Provider, string> = { codex: "Codex", claude: "Claude Code" };
+export { providerIds as providers, providerNames };
 
 /** A turn's usage. One without a time comes from a message saved before turns were dated. */
 export type Entry = TokenUsage & {
@@ -204,7 +204,9 @@ export function summarize(
       start,
       total: 0,
       cost: 0,
-      byProvider: { codex: { tokens: 0, cost: 0 }, claude: { tokens: 0, cost: 0 } },
+      byProvider: Object.fromEntries(
+        providerIds.map((provider) => [provider, { tokens: 0, cost: 0 }]),
+      ) as Bucket["byProvider"],
     });
   const at = new Map(buckets.map((bucket) => [bucket.start, bucket]));
 
@@ -353,7 +355,7 @@ export function scale(peak: number, least = 1, count = 4) {
   return { max, ticks: Array.from({ length: Math.round(max / size) + 1 }, (_, i) => i * size) };
 }
 
-const short: Record<Provider, string> = { codex: "Codex", claude: "Claude" };
+const short: Record<Provider, string> = { ...providerNames, claude: "Claude" };
 /** The rail's ring: the window closest to its limit across the providers, or no value at all. */
 export function ring(limits: ProviderLimits[] = []): { label: string; percent?: number } {
   let top: { provider: Provider; window: UsageWindow } | undefined;

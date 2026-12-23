@@ -1,7 +1,7 @@
 // Browser-safe: the workbench imports this file directly.
 import { accessModes, type Access, type RunAccess } from "./access";
 
-export const providerIds = ["codex", "claude"] as const;
+export const providerIds = ["codex", "claude", "antigravity", "kiro", "fx", "acp"] as const;
 export type Provider = (typeof providerIds)[number];
 
 type ProviderInfo = {
@@ -14,6 +14,8 @@ type ProviderInfo = {
   credentials?: readonly string[];
   /** Off until the user turns it on. */
   optional?: true;
+  /** Has no CLI of its own. Each account is an agent the user names a program for. */
+  custom?: true;
 };
 const everyMode = [...accessModes, "read-only"] as const;
 export const providerInfo: Record<Provider, ProviderInfo> = {
@@ -29,10 +31,24 @@ export const providerInfo: Record<Provider, ProviderInfo> = {
     homeVariable: "CLAUDE_CONFIG_DIR",
     credentials: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"],
   },
+  antigravity: {
+    name: "Antigravity",
+    modes: ["approval-required", "auto", "full-access"],
+    optional: true,
+  },
+  kiro: { name: "Kiro", modes: ["approval-required", "full-access"], optional: true },
+  fx: { name: "fx", modes: ["approval-required", "auto", "full-access"], optional: true },
+  // Nothing about an unknown agent can be enforced, and the permission menu says so.
+  acp: { name: "ACP agent", modes: ["approval-required", "full-access"], custom: true },
 };
 export const providerNames = Object.fromEntries(
   providerIds.map((id) => [id, providerInfo[id].name]),
 ) as Record<Provider, string>;
+/** The providers that have a first account. */
+export const cliProviders = providerIds.filter((id) => !providerInfo[id].custom);
+
+/** Which providers were found. One that is missing here was not. */
+export type Found = Partial<Record<Provider, boolean>>;
 
 export function isProvider(value: unknown): value is Provider {
   return providerIds.includes(value as Provider);

@@ -90,6 +90,9 @@ const argsProblem: Partial<Record<Provider, (args: string[]) => string | undefin
   claude: claudeArgs,
   codex: codexArgs,
 };
+/** Whether threads can pass arguments on. Which ones are safe for the others is not known. */
+export const takesArgs = (provider: Provider) =>
+  provider in argsProblem || !!providerInfo[provider].custom;
 // These switch off or replace what holds an agent to the thread's mode.
 const lockedVariables: Partial<Record<Provider, RegExp>> = {
   claude:
@@ -111,19 +114,24 @@ export function accountProblem(
   others: readonly Account[],
 ): AccountProblem | undefined {
   const { provider, id, name, binary, args, env, home } = input;
-  const { homeVariable } = providerInfo[provider];
-  if (id !== provider && !name) return { field: "name", message: "Enter a name for this account." };
+  const { homeVariable, custom } = providerInfo[provider];
+  if (id !== provider && !name)
+    return { field: "name", message: `Enter a name for this ${custom ? "agent" : "account"}.` };
   if (name.length > 60 || control.test(name))
     return { field: "name", message: "Use a shorter name on one line." };
   const shown = accountName(input).toLowerCase();
   if (others.some((other) => accountName(other).toLowerCase() === shown))
     return { field: "name", message: "Another account already has this name." };
+  if (custom && !binary)
+    return { field: "binary", message: "Enter the command that starts the agent, such as opencode." };
   if (binary.length > 1000 || control.test(binary))
     return { field: "binary", message: "Use a shorter path on one line." };
   if (/[\\/]/.test(binary) && !fullPath.test(binary))
     return { field: "binary", message: "Enter the full path, or only the name of the command." };
   if (args.some((arg) => control.test(arg)) || args.join("").length > 8000)
     return { field: "args", message: "Use shorter arguments, one per line." };
+  if (args.length && !takesArgs(provider))
+    return { field: "args", message: `${providerInfo[provider].name} takes no arguments here.` };
   const refused = argsProblem[provider]?.(args);
   if (refused) return { field: "args", message: refused };
   if (home && (!homeVariable || home.length > 1000 || control.test(home) || !fullPath.test(home)))

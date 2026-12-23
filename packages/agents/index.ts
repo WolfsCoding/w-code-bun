@@ -1,10 +1,11 @@
 import { delimiter } from "node:path";
+import { acp, antigravity, fx, kiro } from "./acpAgents";
 import { claude } from "./claude";
 import { codex } from "./codex";
 import { toLaunch, type Launch } from "./launch";
 import { redactAsk, redactEvents, redactor } from "./mcp";
 import type { AgentCommand, AgentProvider, CommandScope, Emit, RunInput } from "./provider";
-import { providerIds, providerInfo, type Provider } from "./providers";
+import { cliProviders, providerInfo, type Found, type Provider } from "./providers";
 export type { Access, RunAccess } from "./access";
 export type { ToolStep } from "./activity";
 export type { Launch } from "./launch";
@@ -23,7 +24,14 @@ export type {
 export type { Provider };
 
 /** Every agent the host can run. A new one adds its ID to `providerIds` and its adapter here. */
-export const agents: Record<Provider, AgentProvider> = { codex, claude };
+export const agents: Record<Provider, AgentProvider> = {
+  codex,
+  claude,
+  antigravity,
+  kiro,
+  fx,
+  acp,
+};
 
 /** `how` is the command of the CLI alone, or the launch of an account. */
 export async function runAgentWith(input: RunInput, emit: Emit, how: string[] | Launch): Promise<void> {
@@ -80,9 +88,6 @@ export async function agentCommands(
   return JSON.parse(redactor(launch)(JSON.stringify(listed)));
 }
 
-export async function availableProviders(): Promise<Record<Provider, boolean>> {
-  return Object.fromEntries(providerIds.map((id) => [id, findCli(id) !== null])) as Record<
-    Provider,
-    boolean
-  >;
+export async function availableProviders(): Promise<Found> {
+  return Object.fromEntries(cliProviders.map((id) => [id, findCli(id) !== null]));
 }

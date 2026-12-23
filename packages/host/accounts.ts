@@ -23,7 +23,7 @@ import {
   type LimitAccount,
   type LimitProvider,
 } from "../agents/limits";
-import { providerIds, providerInfo, type Provider } from "../agents/providers";
+import { providerIds, providerInfo, type Found } from "../agents/providers";
 import type { McpValue } from "../mcp";
 import { requireCli } from "./clis";
 import type { McpSecrets } from "./mcp";
@@ -51,6 +51,7 @@ export function accountStore(
     const saved = rows.all().map((row): Account => JSON.parse(row.data));
     return providerIds.flatMap((provider) => {
       const own = saved.filter((account) => account.provider === provider);
+      if (providerInfo[provider].custom) return own;
       const first = own.find((account) => account.id === provider) ?? firstAccount(provider);
       return [first, ...own.filter((account) => account.id !== provider)];
     });
@@ -91,7 +92,7 @@ export function accountStore(
   }
 
   /** Corrects what a look on the PATH found for the first accounts that are started another way. */
-  function found(onPath: Record<Provider, boolean>) {
+  function found(onPath: Found) {
     const result = { ...onPath };
     for (const account of list())
       if (account.id === account.provider && (account.binary || account.env.length))
@@ -109,7 +110,7 @@ export function accountStore(
     },
     found,
     /** The first accounts a thread can start on: turned on, with a CLI. */
-    ready(onPath: Record<Provider, boolean>) {
+    ready(onPath: Found) {
       const result = found(onPath);
       for (const account of list())
         if (account.id === account.provider && !account.enabled) result[account.provider] = false;
@@ -121,8 +122,9 @@ export function accountStore(
         const all = list();
         const before = all.find(({ id, provider }) => id === input.id && provider === input.provider);
         if (input.id !== undefined && !before) throw Error("This account no longer exists.");
-        if (!before && !providerInfo[input.provider].homeVariable)
-          throw Error(`${providerInfo[input.provider].name} has one account.`);
+        const about = providerInfo[input.provider];
+        if (!before && !about.homeVariable && !about.custom)
+          throw Error(`${about.name} has one account.`);
         const problem = accountProblem(
           input,
           all.filter((account) => account !== before),

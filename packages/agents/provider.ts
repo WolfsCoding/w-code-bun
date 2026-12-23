@@ -95,7 +95,7 @@ export type AgentProvider = {
   /** How Settings installs, signs in to and updates the CLI. */
   cli: CliSetup;
   run(input: RunInput, emit: Emit, launch: Launch): Promise<void>;
-  /** What the model picker offers. Sends no message and opens no session. */
+  /** What the model picker offers. Sends no message. An ACP agent only tells it in a new session. */
   models(launch: Launch): Promise<Model[]>;
   /** The agent's own commands and skills in a folder. Starts no turn, hook or MCP server. */
   commands?(scope: CommandScope, launch: Launch): Promise<AgentCommand[]>;

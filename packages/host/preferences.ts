@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { isAccess } from "../agents/access";
-import { isProvider, providerIds } from "../agents/providers";
+import { cliProviders, isProvider } from "../agents/providers";
 import {
   applyPatch,
   defaults,
@@ -32,7 +32,7 @@ const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
   diffLayout: ["auto", "stacked", "split"],
   diffFiles: ["expanded", "collapsed"],
   diffColors: ["red-green", "orange-blue"],
-  defaultProvider: ["last", ...providerIds],
+  defaultProvider: ["last", ...cliProviders],
   effort: ["", "low", "medium", "high"],
   streaming: ["live", "paragraph", "turn"],
   textProvider: ["thread", "codex", "claude"],

@@ -39,6 +39,8 @@ export async function fakeSetup(provider: string, args: string[], lines: AsyncIt
       process.exit(1);
     }
     console.error("Logged in using ChatGPT");
-  } else return false;
+  } else if (command === "whoami --format json") console.log('{"email":"sam@example.com"}\nRegion: us');
+  else if (command === "status --json") console.log('{"auth":"missing"}');
+  else return false;
   return true;
 }

@@ -6,7 +6,7 @@ import {
   type AccountEntry,
   type AccountRef,
 } from "../../packages/agents/accounts";
-import { providerIds, providerNames } from "../../packages/agents/providers";
+import { cliProviders, providerNames } from "../../packages/agents/providers";
 import type { Info } from "../../packages/protocol";
 import { call } from "./api";
 
@@ -16,15 +16,15 @@ export type ShownAccount = AccountEntry & { ready: boolean };
 
 // A host from before accounts lists none. It has the first one of each provider.
 export const listAccounts = ({ providers, accounts }: Found): ShownAccount[] =>
-  (accounts ?? providerIds.map((id) => ({ ...firstAccount(id), installed: providers[id] }))).map(
-    (account) => ({
-      ...account,
-      ready:
-        account.id === account.provider
-          ? providers[account.provider]
-          : account.enabled && account.installed,
-    }),
-  );
+  (
+    accounts ?? cliProviders.map((id) => ({ ...firstAccount(id), installed: providers[id] === true }))
+  ).map((account) => ({
+    ...account,
+    ready:
+      account.id === account.provider
+        ? providers[account.provider] === true
+        : account.enabled && account.installed,
+  }));
 
 let accounts: ShownAccount[] = [];
 const listeners = new Set<() => void>();

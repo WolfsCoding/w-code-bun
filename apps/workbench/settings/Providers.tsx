@@ -149,7 +149,7 @@ export function Providers({ controller, scope, brief }: Props) {
               )}
               {manage && (
                 <span className="pref-account">
-                  {enabled && infos[id] && (
+                  {enabled && !!infos[id]?.actions.length && (
                     <button
                       className="pref-action"
                       aria-label={`${cliLabel(infos[id])} ${name}`}
@@ -180,8 +180,8 @@ export function Providers({ controller, scope, brief }: Props) {
       {manage && (
         <Row
           id="account-add"
-          title="Add an account"
-          description="Use a provider with a second sign-in, such as one for work. It gets its own usage limits and its own entry in the model picker."
+          title="Add an account or agent"
+          description="Use Codex or Claude Code with a second sign-in, such as one for work, with its own usage limits and entry in the model picker. Or add any other agent that speaks the Agent Client Protocol (ACP)."
         >
           <button className="pref-action" onClick={() => edit({})}>
             <Plus />
@@ -210,11 +210,13 @@ export function Providers({ controller, scope, brief }: Props) {
           dialog={{
             title: `Remove ${accountName(removing)}?`,
             description:
-              (removing.home
-                ? `Its saved secrets are deleted. The folder ${removing.home} stays.`
-                : "Its sign-in, saved secrets and the agent's own copies of its sessions are deleted.") +
+              (providerInfo[removing.provider].custom
+                ? "Its saved secrets are deleted. The program and what it saved itself stay."
+                : removing.home
+                  ? `Its saved secrets are deleted. The folder ${removing.home} stays.`
+                  : "Its sign-in, saved secrets and the agent's own copies of its sessions are deleted.") +
               " Its threads stay and need another account to go on.",
-            confirmLabel: "Remove account",
+            confirmLabel: providerInfo[removing.provider].custom ? "Remove agent" : "Remove account",
             destructive: true,
             onConfirm: async () => {
               await call("removeAccount", removing.id);

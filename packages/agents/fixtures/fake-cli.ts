@@ -1,6 +1,7 @@
 // Fake codex/claude: echoes argv + stdin as provider-shaped JSONL. Mode is the second argv.
-// A Codex turn runs through its app server, which is in fake-codex.ts.
+// A Codex turn runs through its app server, which is in fake-codex.ts, and other agents speak ACP.
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import { fakeAcp } from "./fake-acp";
 import { fakeCodex } from "./fake-codex";
 import { fakeSetup } from "./fake-setup";
 
@@ -36,6 +37,10 @@ if (mode?.startsWith("resets")) {
 }
 if (args.includes("app-server")) {
   await fakeCodex(mode, args, lines);
+  process.exit(0);
+}
+if (args.includes("acp")) {
+  await fakeAcp(provider, mode, lines);
   process.exit(0);
 }
 if (mode === "limits") {
