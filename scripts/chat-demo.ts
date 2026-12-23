@@ -9,7 +9,7 @@ import { claudeStep, codexStep } from "../packages/agents/activity";
 import { permission, type AgentQuestion } from "../packages/agents/requests";
 import { workDuration } from "../apps/workbench/chat/work";
 import { fixture } from "./fixture";
-import { tip } from "./ui";
+import { draftOf, tip } from "./ui";
 import type { Job, State, Message } from "../packages/protocol";
 
 const project = await fixture();
@@ -631,7 +631,7 @@ try {
   await page.waitForTimeout(370);
   await page.reload();
   await title("Remove attachment · src/search.ts").waitFor();
-  assert.equal(await input.inputValue(), "Check @src/search.ts");
+  assert.equal(await draftOf(input), "Check @src/search.ts");
   await title("Remove attachment · src/search.ts").click();
   await attach.click();
   await page
@@ -697,18 +697,20 @@ try {
       );
     }, text);
   await input.fill("Use  now");
-  await input.evaluate((node: HTMLTextAreaElement) => node.setSelectionRange(4, 4));
+  await input.press("Home");
+  for (let i = 0; i < 4; i++) await input.press("ArrowRight");
   await paste("API_KEY=not-a-known-key");
   assert.equal(await secret.count(), 0);
+  assert.equal(await draftOf(input), "Use API_KEY=not-a-known-key now");
+  await input.press("Control+z");
   // Not a real key, so it may join the text of a draft that is never sent.
   const harmless = "ghp_" + "zY8xWVut".repeat(4) + "zY8x";
   await paste(harmless);
   await secret.getByRole("button", { name: "Paste as text", exact: true }).click();
-  assert.equal(await input.inputValue(), "Use " + harmless + " now");
-  assert.equal(
-    await input.evaluate((node: HTMLTextAreaElement) => node.selectionStart),
-    4 + harmless.length,
-  );
+  assert.equal(await draftOf(input), "Use " + harmless + " now");
+  await input.press("X");
+  assert.equal(await draftOf(input), "Use " + harmless + "X now");
+  await input.press("Backspace");
   await paste(secrets[1]);
   assert.equal(await secretField.inputValue(), "GITHUB_TOKEN");
   await capture("pasted-secret");
@@ -717,7 +719,7 @@ try {
   await capture("attachments");
   await input.fill("Outline improvements");
   await input.press("Shift+Enter");
-  assert((await input.inputValue()).endsWith("\n"));
+  assert((await draftOf(input)).endsWith("\n"));
   await input.press("Enter");
   await txt("Done with this follow-up.").waitFor();
   assert.match(calls[0].prompt, /Check search behavior/);
@@ -767,7 +769,7 @@ try {
   assert.equal(calls[2].prompt, "Summarize the results");
   assert.equal(calls[2].sessionId, "test-session");
   assert.deepEqual(calls[2].folders, [shared], "Later turns can still read the folder");
-  assert.equal(await input.inputValue(), "Keep this draft");
+  assert.equal(await draftOf(input), "Keep this draft");
   const command = chat.locator(".chat-agent").filter({ hasText: "All eight passed." });
   await command.locator(".chat-work > summary").click();
   await checkTranscript();
@@ -1304,7 +1306,7 @@ try {
   await commandRows.nth(2).click();
   await commandRows.last().hover();
   await commandRows.last().getByLabel("Restore prompt").click();
-  assert.equal(await input.inputValue(), failCommand);
+  assert.equal(await draftOf(input), failCommand);
   await page.setViewportSize({ width: 540, height: 650 });
   assert(await chat.evaluate((n) => n.scrollWidth === n.clientWidth));
   await page.keyboard.press("Control+n");
@@ -1433,10 +1435,10 @@ try {
   await title("Scroll to bottom").click();
   await title("Scroll to bottom").waitFor({ state: "hidden" });
   await stopped.getByLabel("Restore prompt").click();
-  assert.equal(await input.inputValue(), stopCommand);
+  assert.equal(await draftOf(input), stopCommand);
   await input.fill("");
   await partial.getByLabel("Restore prompt").click();
-  assert.equal(await input.inputValue(), failCommand);
+  assert.equal(await draftOf(input), failCommand);
 
   // Match W Code's two-second command, five-second result wait and failed read.
   commandScenario = "completion";
@@ -2067,7 +2069,7 @@ try {
   await running.getByText("Decisions received.", { exact: true }).waitFor();
   await input.waitFor();
   assert.deepEqual(decisions, [true, false]);
-  assert.equal(await input.inputValue(), "Keep this unsent draft");
+  assert.equal(await draftOf(input), "Keep this unsent draft");
   assert.equal(calls.at(-1)?.access, "approval-required");
   await title("Stop agent").waitFor({ state: "detached" });
   await input.fill(cancelPrompt);
@@ -2136,7 +2138,7 @@ try {
     }
     await input.waitFor();
     await title("Stop agent").waitFor({ state: "detached" });
-    assert.equal(await input.inputValue(), keptDraft);
+    assert.equal(await draftOf(input), keptDraft);
     assert(await input.evaluate((el) => el === document.activeElement));
     assert.equal(calls.length, questionCalls);
     assert.equal(await chat.locator(".chat-context").isVisible(), true);
@@ -2422,7 +2424,7 @@ try {
     await page.route("**/api/persist", (route) => route.fulfill({ json: true }));
     await keepFiles.click();
     await rewindDialog.waitFor({ state: "detached" });
-    assert.equal(await input.inputValue(), numberSteps);
+    assert.equal(await draftOf(input), numberSteps);
     assert(await input.evaluate((el) => el === document.activeElement));
     assert.equal(await userRows.count(), 4);
     assert.equal(await onDisk("notes.md"), "edited by hand");

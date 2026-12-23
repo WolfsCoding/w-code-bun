@@ -6,12 +6,15 @@ import type {
   FollowUp,
   Message,
   ActiveTurn,
+  Project,
   ProviderStatus,
 } from "../../../packages/protocol";
 import { appendReplyText, appendSteer } from "../../../packages/protocol/transcript";
+import { plainMentions } from "../../../packages/protocol/mentions";
 import { call, run } from "../api";
 import { promptFor, titleSeed } from "../state";
 import { attachedFolders, attachmentLabel, attachmentPrompt } from "./attachments";
+import { expandMentions } from "./mentions";
 import { completedText } from "./work";
 import { enqueue, nextQueued, removeQueued } from "./queue";
 import { threadEffort, threadModel } from "./models";
@@ -24,13 +27,6 @@ type Patch = (changes: Partial<Thread> | ((t: Thread) => Partial<Thread>), id?: 
  */
 export type SendMode = "send" | "steer";
 
-/** The message as the provider reads it: the text and the attachments. */
-function draftPrompt(draft: FollowUp) {
-  return [draft.text, ...(draft.attachments ?? []).map(attachmentPrompt)].filter(Boolean).join("\n\n");
-}
-export function composePrompt(thread: Thread, draft: FollowUp) {
-  return promptFor(thread, draftPrompt(draft));
-}
 const images = (draft: FollowUp) => draft.attachments?.flatMap((a) => (a.image ? [a.image] : []));
 
 export function useChatRuns(
@@ -45,7 +41,16 @@ export function useChatRuns(
   /** Called with a thread that got its first title from the message that started it. */
   started: (thread: Thread, message: string) => void,
   running: ActiveTurn[] = [],
+  projects: Project[] = [],
 ) {
+  /** The message as the provider reads it: the text, what it mentions and the attachments. */
+  const draftPrompt = (draft: FollowUp) =>
+    [
+      expandMentions(draft.text, state.threads, projects),
+      ...(draft.attachments ?? []).map(attachmentPrompt),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
   const [status, activity] = useState<Record<string, string>>({});
   const [requests, updateRequests] = useState<Record<string, AgentRequest[]>>({});
   const active = useRef(new Set<string>());
@@ -99,7 +104,7 @@ export function useChatRuns(
       );
     else {
       const title = titleSeed(user.text);
-      if (thread.title === "New thread") started({ ...thread, title }, user.text);
+      if (thread.title === "New thread") started({ ...thread, title }, plainMentions(user.text));
       patch(
         (t) => ({
           ...(queued
@@ -146,7 +151,7 @@ export function useChatRuns(
           access,
           sessionId,
           resumeSessionAt: sessionId ? thread.resumeSessionAt : undefined,
-          prompt: composePrompt({ ...thread, sessionId }, draft),
+          prompt: promptFor({ ...thread, sessionId }, draftPrompt(draft)),
           userText: draft.text,
           prepareWorkspace: !thread.messages.length && !sessionId,
           images: images(draft),

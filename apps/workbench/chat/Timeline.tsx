@@ -18,6 +18,7 @@ import type { Message, Thread } from "../../../packages/protocol";
 import type { ToolStep } from "../../../packages/agents";
 import { pullReference } from "../../../packages/pulls/model";
 import { usePreferences } from "../settings/context";
+import { MentionText } from "./MentionText";
 import { clock } from "../time";
 import { isPending, shownWork, streamedMessage } from "./display";
 import { sentHere } from "./rewind";
@@ -518,7 +519,9 @@ const Row = memo(function Row({
               {file}
             </div>
           ))}
-          <div className={long && !expand ? "folded" : ""}>{m.text}</div>
+          <div className={long && !expand ? "folded" : ""}>
+            <MentionText text={m.text} />
+          </div>
           {long && (
             <button onClick={() => toggle(!expand)}>{expand ? "Show less" : "Show full message"}</button>
           )}

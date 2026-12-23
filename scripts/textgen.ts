@@ -63,7 +63,7 @@ try {
   const bar = page.locator(".threadbar");
   const row = (title: string) => bar.getByRole("button", { name: title, exact: true });
   const busy = bar.locator('.tb-open[aria-busy="true"]');
-  const composer = page.locator(".composer textarea");
+  const composer = page.getByLabel("Message agent");
   const dialog = page.getByRole("dialog", { name: "Settings" });
   const field = (name: string) => dialog.getByLabel(name, { exact: true });
   const message = page.getByLabel("Commit Message", { exact: true });

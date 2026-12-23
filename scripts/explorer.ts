@@ -3,7 +3,7 @@ import { rm, mkdir, rename } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
-import { tip } from "./ui";
+import { draftOf, tip } from "./ui";
 import { startHost } from "../packages/host";
 
 // Run after build:web. Pass a screenshot directory to capture the disposable Orbit workspace.
@@ -235,7 +235,7 @@ try {
   await input("src/utils/token.ts").nth(1).waitFor();
   await page.keyboard.press("Control+n");
   // The files of a thread are out of reach until something is typed into it.
-  await page.locator(".composer textarea").fill("Look around");
+  await page.getByLabel("Message agent").fill("Look around");
   await title("Explorer").click();
   await row("src/utils/token.ts").waitFor();
   await input("src/utils/token.ts").nth(1).waitFor();
@@ -299,8 +299,8 @@ try {
   await page.keyboard.press("Escape");
   await row("README.md").click({ button: "right" });
   await menu("Add to chat").click();
-  await page.locator(".composer textarea").waitFor();
-  assert.match(await page.locator(".composer textarea").inputValue(), /\[README.md\]\(README.md\)/);
+  await page.getByLabel("Message agent").waitFor();
+  assert.match(await draftOf(page.getByLabel("Message agent")), /\[README.md\]\(README.md\)/);
   assert.deepEqual(errors, []);
   console.log("Explorer integration passed");
 } catch (e) {

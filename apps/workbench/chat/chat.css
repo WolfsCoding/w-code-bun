@@ -510,20 +510,46 @@
 .agent-chat .composer.drop {
   outline: 2px solid var(--blue);
 }
-.workbench .agent-chat .composer textarea {
+.agent-chat .prompt-editor .cm-editor {
+  outline: none;
+}
+.agent-chat .prompt-editor .cm-scroller {
   font:
     var(--prompt-size, 14px) / 1.625 var(--font-prompt, Inter),
     "Segoe UI",
     sans-serif;
   min-height: 43px;
   max-height: min(208px, 32vh);
-  padding: 0 7px;
-  field-sizing: content;
   overflow: auto;
-  resize: none;
-  display: block;
-  width: 100%;
+}
+.agent-chat .prompt-editor .cm-content {
+  padding: 0;
   color: var(--fg);
+  caret-color: var(--fg);
+}
+.agent-chat .prompt-editor .cm-line {
+  padding: 0 7px;
+}
+.agent-chat .prompt-editor .cm-placeholder {
+  color: var(--placeholder);
+}
+.chat-mention {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  line-height: 1.4;
+  margin-block: 1px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--blue) 16%, transparent);
+  color: color-mix(in srgb, var(--blue) 55%, var(--fg));
+  text-decoration: none;
+}
+a.chat-mention:hover {
+  text-decoration: underline;
 }
 .agent-chat .compose-tools {
   margin-top: 8px;
@@ -658,6 +684,11 @@
   margin-bottom: 0;
   max-height: min(28vh, 240px);
   padding-bottom: 6px;
+}
+.chat-suggestions .group {
+  padding: 6px 8px 3px;
+  color: var(--muted);
+  font-size: 11px;
 }
 .chat-suggestions button[aria-selected="true"] {
   background: var(--hover);

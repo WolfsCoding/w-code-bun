@@ -54,7 +54,16 @@ const commands = [
   ["permissions", "Choose permissions"],
   ["fork", "Fork thread with context"],
 ];
-export type Suggestion = { name: string; path?: string; hint?: string; directory?: boolean };
+export type Suggestion = {
+  name: string;
+  path?: string;
+  hint?: string;
+  directory?: boolean;
+  /** The heading it is listed under. */
+  group?: string;
+  /** The link that goes into the text for something other than a file. */
+  mention?: string;
+};
 
 /** Skills carry a path, which tells them apart from commands in the / list. */
 export function useSuggestions(token: string, tabs: string[], skillsWithCommands: boolean) {

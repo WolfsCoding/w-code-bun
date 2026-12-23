@@ -660,6 +660,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       if (settings.preferencesOf(thread.project).generateTitles) titles.name(thread, message);
     },
     info.activeTurns,
+    projects,
   );
   useAutoSettle(state, set, status, preferences, rootOf);
   // The host starts a scheduled run and keeps its thread until a saved state holds it.
@@ -1555,7 +1556,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 <Chat
                   ref={chat}
                   key={chatThread.id}
-                  {...{ info, thread: chatThread, status }}
+                  {...{ info, thread: chatThread, threads: state.threads, status }}
                   patch={s ? patch : writeOpener}
                   projects={projectActions}
                   moveTo={(project) => {

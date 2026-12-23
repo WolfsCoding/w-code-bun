@@ -3,7 +3,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { startHost } from "../packages/host";
-import { choose } from "./ui";
+import { choose, draftOf } from "./ui";
 import { worktreeFixture } from "./worktreeFixture";
 
 const shots = process.argv[2];
@@ -75,7 +75,7 @@ try {
   await branch("w/tag-filter").waitFor();
   await page.locator("dialog.worktrees").waitFor({ state: "detached" });
   assert.equal(context.pages().length, 1);
-  assert.equal(await composer.inputValue(), "What happens when the query is empty?");
+  assert.equal(await draftOf(composer), "What happens when the query is empty?");
   await page.getByText("Supervised", { exact: true }).waitFor();
   await source.waitFor();
   await page.locator('[data-tip="Manage Worktrees"]').click();
@@ -93,7 +93,7 @@ try {
   await saved;
   await page.reload();
   await branch("w/tag-filter").waitFor();
-  assert.equal(await composer.inputValue(), "");
+  assert.equal(await draftOf(composer), "");
   assert.equal(project.git("branch", "--show-current"), "main");
   // The thread it came from still works in the main checkout.
   await source.click();

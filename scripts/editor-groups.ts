@@ -3,7 +3,7 @@ import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { fixture } from "./fixture";
-import { tip } from "./ui";
+import { draftOf, tip } from "./ui";
 import { startHost } from "../packages/host";
 
 // Run after build:web. Uses an isolated Orbit workspace and a disposable database.
@@ -394,7 +394,7 @@ try {
   release.resolve();
   await first.waitFor();
   await page.keyboard.type("message");
-  assert.equal(await composer.inputValue(), "half a message");
+  assert.equal(await draftOf(composer), "half a message");
   assert.equal(await first.inputValue(), onDisk);
   await page.unroute("**/api/read");
   // With nothing being typed, the editor still takes it.

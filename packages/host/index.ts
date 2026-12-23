@@ -38,6 +38,7 @@ import type {
   WireEvent,
   WorkspaceMethods,
 } from "../protocol";
+import { readReferences, type ReadReference } from "./references";
 import { secretFiles } from "./secrets";
 import { forgetTurns, history } from "./history";
 import { changes, snapshot } from "./checkpoints";
@@ -88,6 +89,8 @@ export type HostOptions = {
   mcpSecrets?: McpSecrets;
   /** Writes titles and commit messages. A host with its own `run` calls no model for them unless it passes this. */
   generate?: typeof generateText;
+  /** Looks up the pull requests and issues a message mentions. GitHub unless a test passes its own. */
+  references?: ReadReference;
   /** The clock scheduled tasks run by. The system clock unless a test passes its own. */
   clock?: TaskClock;
 };
@@ -847,7 +850,11 @@ export function startHost(options: HostOptions) {
         !message.prompt.trim()
       )
         throw Error("Invalid message");
-      return jobs.get(id)?.steer?.(message) ?? false;
+      const job = jobs.get(id);
+      if (!job?.steer) return false;
+      const { text, prompt } = message;
+      const context = await readReferences(text, readerAt(job.root), job.stop.signal, () => {});
+      return job.steer?.({ ...message, prompt: prompt + context }) ?? false;
     },
     async cancel(id) {
       const job = jobs.get(id);
@@ -865,6 +872,11 @@ export function startHost(options: HostOptions) {
       return !!options.customFrontend;
     },
   };
+  const readerAt = (root: string): ReadReference =>
+    options.references ?? {
+      pull: async (ref) => pull(await github(root), ref),
+      issue: (ref) => mount(root).issues.issueDetail(ref),
+    };
   function streamResponse(stream: ReadableStream<Uint8Array>) {
     return new Response(stream, {
       headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" },
@@ -998,6 +1010,16 @@ export function startHost(options: HostOptions) {
               ? body.project
               : owner(root);
             const servers = access === "read-only" ? undefined : await mcp?.forTurn(project, provider);
+            const context = await readReferences(
+              body.userText ?? "",
+              readerAt(root),
+              job.signal,
+              (label, status, output) =>
+                emit({
+                  type: "tool",
+                  value: { id: "reference:" + label, name: "GitHub", detail: label, status, output },
+                }),
+            );
             job.signal.throwIfAborted();
             await (options.run ?? runAgent)(
               {
@@ -1007,7 +1029,7 @@ export function startHost(options: HostOptions) {
                 images: body.images,
                 folders,
                 provider,
-                prompt,
+                prompt: prompt + context,
                 access,
                 effort,
                 model: model || undefined,

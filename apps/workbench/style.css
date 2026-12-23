@@ -535,17 +535,6 @@ main {
 .composer:focus-within {
   border-color: color-mix(in srgb, currentColor 9%, transparent);
 }
-.workbench .composer textarea {
-  font:
-    14px/1.625 Inter,
-    sans-serif;
-  resize: none;
-  display: block;
-  min-height: 43px;
-  field-sizing: content;
-  max-height: min(208px, 32vh);
-  padding: 0 7px;
-}
 .compose-tools {
   margin-top: 8px;
   gap: 6px;

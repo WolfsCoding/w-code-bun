@@ -1,0 +1,161 @@
+import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
+import { history, isolateHistory, redo, selectAll, standardKeymap, undo } from "@codemirror/commands";
+import { Annotation, Compartment, EditorState, Prec } from "@codemirror/state";
+import { EditorView, keymap, placeholder as hint } from "@codemirror/view";
+import { commandOf } from "../../../packages/preferences/keys";
+import { mentionChips } from "./mentionChips";
+
+export type PromptHandle = {
+  focus: () => void;
+  /** The text on screen, with the line breaks the offsets here count. */
+  readonly text: string;
+  readonly cursor: number;
+  /** Replaces a part of the text as one undo step and leaves the cursor behind it. */
+  replace: (from: number, to: number, text: string) => void;
+  /** Replaces the selection. */
+  insert: (text: string) => void;
+};
+type Props = {
+  ref?: Ref<PromptHandle>;
+  value: string;
+  placeholder: string;
+  onChange: (text: string, cursor: number) => void;
+  onSelect: (cursor: number) => void;
+  onBlur: () => void;
+  /** Both return true when they dealt with the event. */
+  onKeyDown: (event: KeyboardEvent) => boolean;
+  onPaste: (event: ClipboardEvent) => boolean;
+};
+
+const external = Annotation.define<true>();
+
+/** The part of `before` that has to change for it to read `after`. */
+function difference(before: string, after: string) {
+  const shorter = Math.min(before.length, after.length);
+  let from = 0;
+  while (from < shorter && before[from] === after[from]) from++;
+  let end = 0;
+  while (end < shorter - from && before.at(-1 - end) === after.at(-1 - end)) end++;
+  return { from, to: before.length - end, insert: after.slice(from, after.length - end) };
+}
+
+function newline(view: EditorView) {
+  view.dispatch(view.state.replaceSelection("\n"), { scrollIntoView: true, userEvent: "input" });
+  return true;
+}
+
+/**
+ * The message box. It edits plain Markdown text, which is exactly what the draft holds and the
+ * agent gets. What it shows differently is decoration.
+ */
+export function PromptEditor(props: Props) {
+  const { value, placeholder } = props;
+  const host = useRef<HTMLDivElement>(null);
+  const view = useRef<EditorView>(null);
+  const latest = useRef(props);
+  latest.current = props;
+  // What the box last reported or was given, so its own change coming back is not a new one.
+  const shown = useRef(value);
+  const placeholders = useRef(new Compartment());
+
+  useLayoutEffect(() => {
+    const emptyCopy = (_: Event, view: EditorView) => view.state.selection.main.empty;
+    const editor = new EditorView({
+      parent: host.current!,
+      state: EditorState.create({
+        doc: value,
+        selection: { anchor: EditorState.create({ doc: value }).doc.length },
+        extensions: [
+          history(),
+          EditorView.lineWrapping,
+          mentionChips,
+          placeholders.current.of(hint(placeholder)),
+          EditorView.contentAttributes.of({
+            "aria-label": "Message agent",
+            "aria-autocomplete": "list",
+            spellcheck: "true",
+          }),
+          Prec.highest(
+            EditorView.domEventHandlers({
+              keydown(event, view) {
+                if (event.isComposing || event.keyCode === 229) return false;
+                const command = commandOf(event);
+                if (command === "undo") return undo(view) || true;
+                if (command === "redo") return redo(view) || true;
+                if (command === "selectAll") return selectAll(view);
+                return latest.current.onKeyDown(event);
+              },
+              paste: (event) => latest.current.onPaste(event),
+              // Files are the composer's to attach. Text drops into the prompt as usual.
+              drop: (event) => !!event.dataTransfer?.files.length,
+              copy: emptyCopy,
+              cut: emptyCopy,
+              blur: () => latest.current.onBlur(),
+            }),
+          ),
+          keymap.of([
+            {
+              key: "Enter",
+              run: newline,
+              shift: newline,
+            },
+            ...standardKeymap,
+          ]),
+          EditorView.updateListener.of((update) => {
+            const { head } = update.state.selection.main;
+            if (update.docChanged && !update.transactions.some((tr) => tr.annotation(external))) {
+              shown.current = update.state.doc.toString();
+              latest.current.onChange(shown.current, head);
+            } else if (update.selectionSet) latest.current.onSelect(head);
+          }),
+        ],
+      }),
+    });
+    // The box reads like the text field it is to page scripts, which cannot see hidden markup.
+    Object.defineProperty(editor.contentDOM, "value", { get: () => editor.state.doc.toString() });
+    view.current = editor;
+    return () => editor.destroy();
+  }, []);
+
+  useLayoutEffect(() => {
+    const editor = view.current!;
+    if (value === shown.current) return;
+    shown.current = value;
+    const { doc } = editor.state;
+    const changes = difference(doc.toString(), value.replace(/\r\n?/g, "\n"));
+    editor.dispatch({
+      changes,
+      selection: { anchor: changes.from + changes.insert.length },
+      annotations: [external.of(true), isolateHistory.of("full")],
+      scrollIntoView: true,
+    });
+  }, [value]);
+  useLayoutEffect(() => {
+    view.current!.dispatch({ effects: placeholders.current.reconfigure(hint(placeholder)) });
+  }, [placeholder]);
+
+  useImperativeHandle(props.ref, () => {
+    const replace = (from: number, to: number, text: string) =>
+      view.current!.dispatch({
+        changes: { from, to, insert: text },
+        selection: { anchor: from + text.length },
+        annotations: isolateHistory.of("full"),
+        scrollIntoView: true,
+      });
+    return {
+      focus: () => view.current!.focus(),
+      get text() {
+        return view.current!.state.doc.toString();
+      },
+      get cursor() {
+        return view.current!.state.selection.main.head;
+      },
+      replace,
+      insert(text) {
+        const { from, to } = view.current!.state.selection.main;
+        replace(from, to, text);
+      },
+    };
+  }, []);
+  return <div ref={host} className="prompt-editor" />;
+}

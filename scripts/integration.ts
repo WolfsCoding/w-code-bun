@@ -3,7 +3,7 @@ import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
-import { tip } from "./ui";
+import { draftOf, tip } from "./ui";
 import { startHost } from "../packages/host";
 import { runAgentWith } from "../packages/agents";
 
@@ -78,7 +78,7 @@ try {
     [".rail .selected", "color", "rgb(223, 225, 229)"],
     ["footer", "color", "rgb(168, 173, 189)"],
     [".chat-log", "font-size", "13px"],
-    [".composer textarea", "font-size", "14px"],
+    [".composer .cm-content", "font-size", "14px"],
     [".composer", "border-radius", "15px"],
     [".tab.active", "background-color", "rgb(37, 54, 83)"],
     [".thread.current", "background-color", "rgba(255, 255, 255, 0.11)"],
@@ -123,7 +123,7 @@ try {
   await page.getByText("Explain a file", { exact: true }).waitFor();
   await page.getByText("Run", { exact: true }).click();
   const input = page.getByLabel("Message agent");
-  assert((await input.inputValue()).includes("src/search.ts"));
+  assert((await draftOf(input)).includes("src/search.ts"));
   await title("Select agent and model").click();
   await page.getByRole("radio", { name: "High", exact: true }).click();
   await page.keyboard.press("Escape");
@@ -142,7 +142,7 @@ try {
   await page.locator(".answer").filter({ hasText: "--restricted" }).waitFor();
   await title("Thread actions").click();
   await page.getByText("Copy reply into parent draft", { exact: true }).click();
-  assert((await input.inputValue()).includes("--restricted"));
+  assert((await draftOf(input)).includes("--restricted"));
   await input.fill("stop test");
   await title("Send message").click();
   await title("Stop agent").click();

@@ -36,7 +36,7 @@ export function editQueued(thread: Queued, id: string, text: string): Partial<Th
  */
 export function steerBlock(
   thread: Pick<Thread, "provider" | "folders">,
-  followUp: Pick<FollowUp, "attachments">,
+  followUp: Partial<FollowUp>,
 ) {
   if (thread.provider === "codex") return "Codex reads no messages while it works";
   // Claude is told which folders it may read when a turn starts.

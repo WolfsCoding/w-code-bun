@@ -67,6 +67,9 @@ import {
   useSuggestions,
 } from "./composer";
 import { addAttachments, detectSecret } from "./attachments";
+import { PromptEditor, type PromptHandle } from "./PromptEditor";
+import { tokenBefore } from "./mentions";
+import { useMentions } from "./useMentions";
 import { SecretDialog, type SecretDraft } from "./SecretDialog";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import { usePreferences } from "../settings/context";
@@ -76,6 +79,8 @@ import "./chat.css";
 type ChatProps = {
   info: Info;
   thread: Thread;
+  /** Every thread a message can mention. */
+  threads: Thread[];
   status: Record<string, string>;
   /** Whether a model is writing the thread's title. */
   titling?: boolean;
@@ -131,14 +136,9 @@ export function Chat(props: ChatProps) {
   const [token, suggest] = useState("");
   const [index, focus] = useState(0);
   const [drag, dragging] = useState(false);
-  const input = useRef<HTMLTextAreaElement>(null);
+  const input = useRef<PromptHandle>(null);
+  // Where the cursor was when `token` was read.
   const cursor = useRef(0);
-  const caret = useRef<number | null>(null);
-  useLayoutEffect(() => {
-    if (caret.current === null) return;
-    input.current?.setSelectionRange(caret.current, caret.current);
-    caret.current = null;
-  });
   const latest = useRef(props);
   latest.current = props;
   const [dialog, show] = useState<WorkbenchDialog>();
@@ -257,7 +257,11 @@ export function Chat(props: ChatProps) {
     patch({ draft: [thread.draft, content].filter(Boolean).join("\n\n") });
     input.current?.focus();
   }, []);
-  const suggestions = useSuggestions(token, t.tabs, preferences.skillsInSlashMenu);
+  const mentions = useMentions(token, t, props.threads, props.projects.list, info);
+  const suggestions = [
+    ...useSuggestions(token, t.tabs, preferences.skillsInSlashMenu),
+    ...mentions.items,
+  ];
   const busy = status[t.id];
   const request = requests[0];
   const pending = !!request;
@@ -296,7 +300,7 @@ export function Chat(props: ChatProps) {
     suggest("");
     input.current?.focus();
   }
-  const steerBlocked = steerBlock(t, t);
+  const steerBlocked = steerBlock(t, { attachments: t.attachments, text: t.draft });
   const followUp = (other: boolean) =>
     busy ? followUpAction(preferences.followUpBehavior, other, steerBlocked) : undefined;
   const steers = followUp(false) === "steer";
@@ -355,26 +359,21 @@ export function Chat(props: ChatProps) {
     closeSecret();
   }
   function pasteAsText(text: string) {
-    const { selectionStart: start, selectionEnd: end } = input.current!;
-    patch({ draft: t.draft.slice(0, start) + text + t.draft.slice(end) });
-    caret.current = cursor.current = start + text.length;
+    input.current!.insert(text);
     closeSecret();
   }
   async function complete(item: Suggestion) {
     // A skill picked from the / list goes in the way $ would add it.
     const kind = token[0] === "/" && item.path ? "$" : token[0];
-    const before = t.draft.slice(0, cursor.current - token.length);
-    const after = t.draft.slice(cursor.current);
-    const prefix = before + (kind === "/" ? "" : kind + item.name + (item.directory ? "" : " "));
-    cursor.current = prefix.length;
-    patch({ draft: prefix + after });
+    const end = cursor.current;
+    const inserted =
+      item.mention ?? (kind === "/" ? "" : kind + item.name + (item.directory ? "" : " "));
+    // Picking a folder leaves "@folder/" before the cursor, which lists what is in it.
+    input.current!.replace(end - token.length, end, inserted + (item.mention ? " " : ""));
+    if (item.directory) return input.current!.focus();
     close();
     focus(0);
-    caret.current = prefix.length;
-    if (item.directory) {
-      suggest("@" + item.name);
-      return;
-    }
+    if (item.mention) return;
     if (kind === "/") {
       switch (item.name) {
         case "model":
@@ -516,13 +515,24 @@ export function Chat(props: ChatProps) {
           >
             {token && !picker && (
               <div className="chat-suggestions scroll" role="listbox" aria-label="Suggestions">
-                {!suggestions.length && (
+                {(mentions.note || !suggestions.length) && (
                   <p>
-                    No matching{" "}
-                    {token[0] === "$" ? "project skills" : token[0] === "@" ? "files" : "commands"}
+                    {mentions.note ??
+                      "No matching " +
+                        {
+                          $: "project skills",
+                          "@": "files, threads, projects or models",
+                          "#": "pull requests or issues",
+                          "/": "commands",
+                        }[token[0]]}
                   </p>
                 )}
-                {suggestions.map((item, i) => (
+                {suggestions.map((item, i) => [
+                  item.group && item.group !== suggestions[i - 1]?.group && (
+                    <div className="group" key={item.group} role="presentation">
+                      {item.group}
+                    </div>
+                  ),
                   <button
                     className="item"
                     role="option"
@@ -530,17 +540,17 @@ export function Chat(props: ChatProps) {
                     ref={(node) => {
                       if (i === index) node?.scrollIntoView({ block: "nearest" });
                     }}
-                    key={item.path || item.name}
+                    key={item.mention || item.path || item.name}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => complete(item)}
                   >
                     <span className="clip">
-                      {token[0] === "/" && item.path ? "$" : token[0]}
+                      {item.mention ? "" : token[0] === "/" && item.path ? "$" : token[0]}
                       {item.name}
                     </span>
                     <small className="clip">{item.hint}</small>
-                  </button>
-                ))}
+                  </button>,
+                ])}
               </div>
             )}
             {(attachments.length > 0 || reading) && (
@@ -568,62 +578,51 @@ export function Chat(props: ChatProps) {
                 {reading && <small>Attaching…</small>}
               </div>
             )}
-            <textarea
+            <PromptEditor
               ref={input}
-              rows={2}
-              placeholder="Ask anything. @ files, $ skills, / commands"
-              aria-label="Message agent"
+              placeholder="Ask anything. @ mention, # pull request, $ skill, / command"
               value={t.draft}
-              aria-autocomplete="list"
               onPaste={(e) => {
-                if (e.clipboardData.files.length) {
-                  e.preventDefault();
-                  void upload([...e.clipboardData.files]);
-                  return;
+                const { files } = e.clipboardData!;
+                if (files.length) {
+                  void upload([...files]);
+                  return true;
                 }
-                const text = e.clipboardData.getData("text/plain");
+                const text = e.clipboardData!.getData("text/plain");
                 const key = detectSecret(text);
-                if (key) {
-                  e.preventDefault();
-                  askSecret({ ...key, text });
-                }
+                if (key) askSecret({ ...key, text });
+                return !!key;
               }}
-              onChange={(e) => {
-                const text = e.target.value;
+              onChange={(text, at) => {
                 patch({ draft: text });
                 warn("");
-                cursor.current = e.target.selectionStart;
+                cursor.current = at;
                 focus(0);
-                const match = text.slice(0, cursor.current).match(/(?:^|\s)([@$/][^\s]*)$/);
-                suggest(match?.[1] ?? "");
+                suggest(tokenBefore(text, at));
               }}
               onBlur={() => suggest("")}
-              onSelect={(e) => {
-                if (e.currentTarget.selectionStart !== cursor.current) suggest("");
+              onSelect={(at) => {
+                if (at !== cursor.current) suggest("");
               }}
               onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
                 if (token && suggestions.length) {
                   if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-                    e.preventDefault();
                     focus(
                       (index + (e.key === "ArrowUp" ? -1 : 1) + suggestions.length) % suggestions.length,
                     );
-                    return;
+                    return true;
                   }
                   if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
-                    e.preventDefault();
                     void complete(suggestions[index] ?? suggestions[0]);
-                    return;
+                    return true;
                   }
                 }
                 const intent =
                   e.key === "Enter" &&
                   enterIntent(preferences.sendShortcut, t.draft, e.ctrlKey || e.metaKey, e.shiftKey);
-                if (intent) {
-                  e.preventDefault();
-                  if (!e.repeat && !picker) submit(intent === "other");
-                }
+                if (!intent) return false;
+                if (!e.repeat && !picker) submit(intent === "other");
+                return true;
               }}
             />
             <div className="row compose-tools">
