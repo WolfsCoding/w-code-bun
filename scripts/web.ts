@@ -17,6 +17,7 @@ const host = startHost({
   root: process.argv[2] ? resolve(process.argv[2]) : undefined,
   assets: resolve("dist"),
   terminal: true,
+  browser: join(profile, "browser"),
   mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
   agentConfigs: agentConfigs(),
   database,

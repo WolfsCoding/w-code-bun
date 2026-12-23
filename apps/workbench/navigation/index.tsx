@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { CircleDot, GitPullRequest, MessagesSquare } from "lucide-react";
+import { CircleDot, GitPullRequest, Globe, MessagesSquare } from "lucide-react";
 import type { Page, Panel } from "../state";
 import { ProjectSwitcher } from "../threadbar/ProjectMenus";
 import { shortcutText } from "../ui/shortcut";
@@ -345,6 +345,17 @@ export function ActivityRail({
           onClick={tools.terminal.run}
         >
           <Icon name="terminal" />
+        </button>
+      )}
+      {tools.browser && (
+        <button
+          data-tip="Browser"
+          aria-label="Browser"
+          aria-expanded={tools.browser.active}
+          className={tools.browser.active ? "selected" : ""}
+          onClick={tools.browser.run}
+        >
+          <Globe size={19} strokeWidth={1.6} />
         </button>
       )}
       {panels.slice(4).map(control)}

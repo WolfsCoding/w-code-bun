@@ -23,6 +23,7 @@ export type Caller = {
 type Field = { description?: string } & (
   | { type: "string"; enum?: readonly string[]; maxLength?: number }
   | { type: "integer"; minimum?: number; maximum?: number }
+  | { type: "number" }
   | { type: "boolean" }
   | { type: "array"; items: { type: "string" }; maxItems?: number }
 );
@@ -31,7 +32,7 @@ type Value<F> = F extends { type: "string"; enum: readonly (infer E)[] }
   ? E
   : F extends { type: "string" }
     ? string
-    : F extends { type: "integer" }
+    : F extends { type: "integer" | "number" }
       ? number
       : F extends { type: "boolean" }
         ? boolean
@@ -103,6 +104,8 @@ function problem(tool: AgentTool, args: Record<string, unknown>) {
       const { minimum = 0, maximum = 2147483647 } = field;
       if (!Number.isSafeInteger(value) || Number(value) < minimum || Number(value) > maximum)
         return `${name} must be a whole number from ${minimum} to ${maximum}.`;
+    } else if (field.type === "number") {
+      if (!Number.isFinite(value)) return `${name} must be a number.`;
     } else if (field.type === "boolean") {
       if (typeof value !== "boolean") return `${name} must be true or false.`;
     } else if (

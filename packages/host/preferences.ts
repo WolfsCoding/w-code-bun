@@ -20,6 +20,7 @@ import { isCustomTheme, isThemeId, maxCustomThemes } from "../themes";
 
 const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
   mode: ["dark", "light", "system"],
+  browserLinkTarget: ["system", "app"],
   chatWidth: ["comfortable", "wide", "full"],
   effortDisplay: ["word", "bars"],
   notificationMode: ["off", "notifications", "sound", "notifications-and-sound"],

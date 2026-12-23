@@ -1,0 +1,658 @@
+import type { Chromium } from "./chromium";
+import {
+  webAddress,
+  type LogEntry,
+  type PageDialog,
+  type PageInput,
+  type Pick,
+  type Scheme,
+  type SelectMenu,
+  type Size,
+} from "./types";
+import {
+  describeElement,
+  menuAt,
+  chooseOption,
+  cursorAt,
+  selectedText,
+  sourceOf,
+  watchTitle,
+} from "./scripts";
+import { outline, type AxNode } from "./outline";
+
+export type PageState = {
+  url: string;
+  title: string;
+  loading: boolean;
+  back: boolean;
+  forward: boolean;
+  error?: string;
+  notice?: string;
+  dialog?: PageDialog;
+  picking: boolean;
+};
+export type PageEvents = {
+  change: (patch: Partial<PageState>) => void;
+  frame: (image: Buffer, ack: () => void) => void;
+  log: (entry: LogEntry) => void;
+  picked: (pick: Pick) => void;
+  pointer: (x: number, y: number, press: boolean) => void;
+  options: (menu: SelectMenu | null) => void;
+  cursor: (cursor: string) => void;
+};
+export const defaultSize: Size = { width: 1280, height: 800 };
+const failures: Record<string, string> = {
+  ERR_CONNECTION_REFUSED: "Nothing is answering at this address. Is the server running?",
+  ERR_NAME_NOT_RESOLVED: "This address could not be found.",
+  ERR_INTERNET_DISCONNECTED: "This computer is offline.",
+  ERR_CONNECTION_TIMED_OUT: "The site took too long to answer.",
+};
+const failure = (text: string) => {
+  const code = text.replace(/^net::/, "");
+  return failures[code] ?? (code.startsWith("ERR_CERT") ? "The site's certificate is not valid." : code);
+};
+/** A page can be stuck in its own script or a dialog, and nothing here may wait on it forever. */
+async function within<T>(work: Promise<T>, ms = 5000): Promise<T> {
+  let timer: Timer | undefined;
+  work.catch(() => {});
+  try {
+    return await Promise.race([
+      work,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(Error("The page did not answer in time.")), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+/** The size a JPEG says it has in its frame header. */
+export function jpegSize(image: Buffer): Size | undefined {
+  for (let at = 2; at + 9 < image.length; at += 2 + image.readUInt16BE(at + 2)) {
+    const marker = image[at + 1];
+    if (marker >= 0xc0 && marker <= 0xc2)
+      return { width: image.readUInt16BE(at + 7), height: image.readUInt16BE(at + 5) };
+  }
+}
+const clip = (text: unknown, limit: number) => String(text ?? "").slice(0, limit);
+const keyCodes: Record<string, number> = {
+  Enter: 13,
+  Tab: 9,
+  Escape: 27,
+  Backspace: 8,
+  Delete: 46,
+  ArrowLeft: 37,
+  ArrowUp: 38,
+  ArrowRight: 39,
+  ArrowDown: 40,
+  Home: 36,
+  End: 35,
+  PageUp: 33,
+  PageDown: 34,
+  Space: 32,
+};
+export const pressable = Object.keys(keyCodes);
+
+export type Page = ReturnType<typeof createPage>;
+/** One live page. `target` is also the id of its main frame. */
+export function createPage(chromium: Chromium, session: string, target: string, on: PageEvents) {
+  const send = (method: string, params: Record<string, unknown> = {}) =>
+    chromium.send(method, params, session);
+  const quiet = (method: string, params?: Record<string, unknown>) =>
+    void send(method, params).catch(() => {});
+  let size = defaultSize;
+  const { scale } = chromium;
+  let casting = false;
+  let frames = 0;
+  let settling: Timer | undefined;
+  /** Counts documents, so a reference read from one page never points into the next. */
+  let documents = 0;
+  let dialog: PageDialog | undefined;
+  let picking = false;
+  let queue: Promise<unknown> = Promise.resolve();
+  let cursorTimer: Timer | undefined;
+  let hover = { x: 0, y: 0 };
+  let guarded = false;
+
+  /** Scripts run in a world of their own: they see the document and none of the page's code. */
+  async function world() {
+    const made = await send("Page.createIsolatedWorld", { frameId: target, worldName: "w-code" });
+    return made.executionContextId as number;
+  }
+  async function run<A extends unknown[], R>(script: (...args: A) => R, ...args: A): Promise<R> {
+    const { result, exceptionDetails } = await within(
+      send("Runtime.callFunctionOn", {
+        functionDeclaration: script.toString(),
+        executionContextId: await within(world()),
+        arguments: args.map((value) => ({ value })),
+        returnByValue: true,
+      }),
+    );
+    if (exceptionDetails) throw Error("The page could not be read.");
+    return result.value;
+  }
+  async function resolveNode(backendNodeId: number, executionContextId?: number) {
+    const { object } = await within(send("DOM.resolveNode", { backendNodeId, executionContextId }));
+    return object.objectId as string;
+  }
+  const callOn = async <R>(objectId: string, script: Function, ...args: object[]): Promise<R> => {
+    const { result, exceptionDetails } = await within(
+      send("Runtime.callFunctionOn", {
+        objectId,
+        functionDeclaration: script.toString(),
+        arguments: args,
+        returnByValue: true,
+      }),
+    );
+    if (exceptionDetails) throw Error("The element could not be read.");
+    return result.value;
+  };
+  async function history() {
+    const { currentIndex, entries } = await send("Page.getNavigationHistory");
+    // Every tab starts on a blank page that nobody asked for.
+    const start = entries[0]?.url === "about:blank" ? 1 : 0;
+    return {
+      currentIndex: currentIndex - start,
+      entries: entries.slice(start) as { id: number; url: string; title: string }[],
+    };
+  }
+  async function refreshHistory() {
+    const { currentIndex, entries } = await history();
+    const title = entries[currentIndex]?.title;
+    on.change({
+      back: currentIndex > 0,
+      forward: currentIndex < entries.length - 1,
+      ...(title ? { title: clip(title, 300) } : {}),
+    });
+  }
+  const metrics = () =>
+    send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: scale, mobile: false });
+  function startCast() {
+    quiet("Page.startScreencast", { format: "jpeg", quality: 85, everyNthFrame: 1 });
+  }
+  function frame(image: Buffer, ack = () => {}) {
+    // Right after a resize Chromium still sends the old surface, scaled. The next frame may be long.
+    const drawn = jpegSize(image);
+    const fits = (edge: number, wanted: number) => Math.abs(edge - wanted * scale) <= 2;
+    if (!casting || !drawn || !fits(drawn.width, size.width) || !fits(drawn.height, size.height))
+      return ack();
+    frames++;
+    on.frame(image, ack);
+  }
+  async function capture(params: Record<string, unknown>): Promise<string> {
+    const before = size;
+    try {
+      return (await within(send("Page.captureScreenshot", params), 10_000)).data;
+    } finally {
+      // Chromium ends a capture by restoring the page size it began with.
+      if (size !== before) await resized();
+    }
+  }
+  /** Applies the size. A page at rest sends no frame for seconds, so a picture fills in. */
+  async function resized() {
+    await metrics();
+    if (!casting) return;
+    clearTimeout(settling);
+    settling = setTimeout(() => void fillIn().catch(() => {}), 150);
+  }
+  async function fillIn() {
+    const seen = frames;
+    const data = await capture({ format: "jpeg", quality: 85, optimizeForSpeed: true });
+    if (frames === seen) frame(Buffer.from(data, "base64"));
+  }
+  async function setPicking(next: boolean) {
+    await send("Overlay.setInspectMode", {
+      mode: next ? "searchForNode" : "none",
+      highlightConfig: {
+        showInfo: true,
+        contentColor: { r: 53, g: 116, b: 204, a: 0.25 },
+        borderColor: { r: 117, g: 170, b: 255, a: 1 },
+      },
+    });
+    // Only now does a click pick and no longer reach the page.
+    picking = next;
+    on.change({ picking });
+  }
+  async function screenshot(format: "png" | "jpeg", area?: { x: number; y: number } & Size) {
+    if (!casting) await within(send("Page.bringToFront"));
+    const options = { format, ...(format === "jpeg" ? { quality: 80 } : {}) };
+    // What an agent gets is at most 1280 pixels wide, however large the page is shown.
+    const shrink = Math.min(1, 1280 / (size.width * scale));
+    const picture = async (params: object) =>
+      `data:image/${format};base64,${await capture({ ...options, ...params })}`;
+    if (!area && shrink === 1) return picture({});
+    const { cssVisualViewport: view } = await within(send("Page.getLayoutMetrics"));
+    const { x, y, ...box } = area ?? { x: 0, y: 0, width: view.clientWidth, height: view.clientHeight };
+    // A clipped picture changes what the page paints, and the stream would show that.
+    if (casting) await send("Page.stopScreencast");
+    try {
+      return await picture({
+        clip: { ...box, x: x + view.pageX, y: y + view.pageY, scale: area ? 1 : shrink },
+      });
+    } finally {
+      if (casting) startCast();
+    }
+  }
+  async function pickNode(backendNodeId: number) {
+    const url = (await history().then(({ currentIndex, entries }) => entries[currentIndex])).url;
+    const node = await resolveNode(backendNodeId, await world());
+    const found = await callOn<ReturnType<typeof describeElement>>(node, describeElement);
+    // Frameworks keep their source hints in the page's own world, so the page can forge them.
+    const hint = await resolveNode(backendNodeId)
+      .then((object) => callOn<ReturnType<typeof sourceOf>>(object, sourceOf))
+      .catch(() => undefined);
+    const { x, y, width, height } = found.box;
+    const left = Math.max(0, x - 8);
+    const top = Math.max(0, y - 8);
+    const area = {
+      x: left,
+      y: top,
+      width: Math.min(size.width, x + width + 8) - left,
+      height: Math.min(size.height, y + height + 8) - top,
+    };
+    const image =
+      area.width > 0 && area.height > 0
+        ? await screenshot("png", area).catch(() => undefined)
+        : undefined;
+    on.picked({
+      url: clip(url, 2000),
+      selector: clip(found.selector, 500),
+      tag: clip(found.tag, 60),
+      text: clip(found.text, 500),
+      html: clip(found.html, 2000),
+      size: { width: Math.round(width), height: Math.round(height) },
+      components: Array.isArray(hint?.components)
+        ? hint.components.slice(0, 6).map((name) => clip(name, 80))
+        : [],
+      source: hint?.source ? clip(hint.source, 300) : undefined,
+      image,
+    });
+  }
+
+  function handle(method: string, params: any) {
+    switch (method) {
+      case "Page.screencastFrame": {
+        const ack = () => quiet("Page.screencastFrameAck", { sessionId: params.sessionId });
+        frame(Buffer.from(params.data, "base64"), ack);
+        break;
+      }
+      case "Page.frameStartedLoading":
+        if (params.frameId === target) on.change({ loading: true, notice: undefined });
+        break;
+      case "Page.frameStoppedLoading":
+        if (params.frameId !== target) break;
+        on.change({ loading: false });
+        // Earlier than this the history can still point at the page before.
+        void refreshHistory().catch(() => {});
+        break;
+      case "Page.frameNavigated": {
+        const { frame } = params;
+        if (frame.parentId) break;
+        documents++;
+        on.options(null);
+        if (picking) void setPicking(false).catch(() => {});
+        if (frame.unreachableUrl) on.change({ url: frame.unreachableUrl, title: "" });
+        else if (frame.url !== "about:blank")
+          on.change({ url: frame.url + (frame.urlFragment ?? ""), title: "", error: undefined });
+        break;
+      }
+      case "Runtime.bindingCalled":
+        if (params.name === "wcodeTitle") on.change({ title: clip(params.payload, 300) });
+        break;
+      case "Page.navigatedWithinDocument":
+        if (params.frameId !== target) break;
+        on.change({ url: params.url });
+        void refreshHistory().catch(() => {});
+        break;
+      case "Page.javascriptDialogOpening":
+        dialog = {
+          type: params.type,
+          message: clip(params.message, 2000),
+          value: clip(params.defaultPrompt, 2000),
+        };
+        on.change({ dialog });
+        break;
+      case "Page.javascriptDialogClosed":
+        dialog = undefined;
+        on.change({ dialog });
+        break;
+      case "Page.fileChooserOpened":
+        on.change({ notice: "The page asked for a file. Choosing files is not available here." });
+        break;
+      case "Overlay.inspectNodeRequested":
+        void setPicking(false).catch(() => {});
+        void pickNode(params.backendNodeId).catch((error) =>
+          on.change({ notice: String(error.message) }),
+        );
+        break;
+      case "Inspector.targetCrashed":
+        on.change({ error: "This page crashed. Reload it to try again.", loading: false });
+        break;
+      case "Runtime.consoleAPICalled": {
+        const level = { error: "error", assert: "error", warning: "warning", info: "info" }[
+          params.type as string
+        ] as LogEntry["level"] | undefined;
+        const at = params.stackTrace?.callFrames?.[0];
+        on.log({
+          level: level ?? "log",
+          text: clip(
+            params.args
+              .map((arg: any) =>
+                arg.type === "string" ? arg.value : (arg.description ?? JSON.stringify(arg.value)),
+              )
+              .join(" "),
+            4000,
+          ),
+          source: at?.url ? clip(`${at.url}:${at.lineNumber + 1}`, 500) : undefined,
+          time: Date.now(),
+        });
+        break;
+      }
+      case "Runtime.exceptionThrown": {
+        const { exception, text, url, lineNumber } = params.exceptionDetails;
+        on.log({
+          level: "error",
+          text: clip(exception?.description ?? `${text} ${exception?.value ?? ""}`, 4000),
+          source: url ? clip(`${url}:${lineNumber + 1}`, 500) : undefined,
+          time: Date.now(),
+        });
+        break;
+      }
+      case "Log.entryAdded": {
+        const { level, text, url } = params.entry;
+        on.log({
+          level: level === "verbose" ? "log" : level,
+          text: clip(text, 4000),
+          source: url ? clip(url, 500) : undefined,
+          time: Date.now(),
+        });
+        break;
+      }
+    }
+  }
+
+  function mouse(type: string, x: number, y: number, extra: Record<string, unknown> = {}) {
+    return send("Input.dispatchMouseEvent", { type, x, y, ...extra });
+  }
+  // The popup of a select is drawn outside the page, where no frame shows it. The workbench
+  // draws the list instead and the press never reaches the page.
+  async function guardSelect(x: number, y: number) {
+    const menu = await run(menuAt, x, y).catch(() => null);
+    guarded = !!menu;
+    if (menu) on.options(menu);
+    return guarded;
+  }
+  async function input(event: PageInput) {
+    switch (event.type) {
+      case "mouse": {
+        const { x, y, modifiers, button, buttons, clicks } = event;
+        if (event.action === "down" && button === "left" && !picking && !dialog) {
+          if (await guardSelect(x, y)) return;
+        }
+        if (event.action === "up" && guarded) return void (guarded = false);
+        const type = { move: "mouseMoved", down: "mousePressed", up: "mouseReleased" }[event.action];
+        void mouse(type, x, y, { modifiers, button, buttons, clickCount: clicks }).catch(() => {});
+        hover = { x, y };
+        if (event.action === "move" && !cursorTimer && !dialog)
+          cursorTimer = setTimeout(() => {
+            cursorTimer = undefined;
+            run(cursorAt, hover.x, hover.y).then(on.cursor, () => {});
+          }, 80);
+        return;
+      }
+      case "wheel":
+        void mouse("mouseWheel", event.x, event.y, {
+          modifiers: event.modifiers,
+          deltaX: event.dx,
+          deltaY: event.dy,
+        }).catch(() => {});
+        return;
+      case "key": {
+        const printable = event.key.length === 1 && !(event.modifiers & 7);
+        const text = event.key === "Enter" ? "\r" : printable ? event.key : undefined;
+        quiet("Input.dispatchKeyEvent", {
+          type: event.action === "up" ? "keyUp" : text ? "keyDown" : "rawKeyDown",
+          key: event.key,
+          code: event.code,
+          windowsVirtualKeyCode: event.keyCode,
+          modifiers: event.modifiers,
+          autoRepeat: event.repeat,
+          ...(event.action === "down" && text ? { text } : {}),
+        });
+        return;
+      }
+      case "text":
+        return quiet("Input.insertText", { text: event.text });
+      case "option":
+        on.options(null);
+        if (event.index !== null) await run(chooseOption, event.index).catch(() => {});
+    }
+  }
+
+  const reference = (id: number) => `p${documents}e${id}`;
+  function nodeOf(ref: string) {
+    const match = /^p(\d+)e(\d+)$/.exec(ref);
+    if (!match) throw Error("Unknown element reference. Read the page and use one it lists.");
+    if (Number(match[1]) !== documents)
+      throw Error("The page changed since it was read. Read it again for new references.");
+    return Number(match[2]);
+  }
+  function requireNoDialog() {
+    if (dialog)
+      throw Error(
+        `The page shows a ${dialog.type} dialog: ${JSON.stringify(dialog.message)}. Answer it first.`,
+      );
+  }
+  async function pointOf(ref: string) {
+    const backendNodeId = nodeOf(ref);
+    try {
+      await within(send("DOM.scrollIntoViewIfNeeded", { backendNodeId }));
+      const { quads } = await within(send("DOM.getContentQuads", { backendNodeId }));
+      const quad = (quads as number[][]).find(
+        (q) => Math.abs(q[2] - q[0]) >= 1 && Math.abs(q[5] - q[1]) >= 1,
+      );
+      if (!quad) throw Error();
+      const x = (quad[0] + quad[2] + quad[4] + quad[6]) / 4;
+      const y = (quad[1] + quad[3] + quad[5] + quad[7]) / 4;
+      return { backendNodeId, x, y };
+    } catch {
+      throw Error("That element is no longer visible on the page. Read the page again.");
+    }
+  }
+  async function pressAt(x: number, y: number) {
+    on.pointer(x, y, false);
+    await within(mouse("mouseMoved", x, y));
+    on.pointer(x, y, true);
+    const press = { button: "left", buttons: 1, clickCount: 1 };
+    // A click that opens a dialog is only answered once the dialog is closed.
+    const settled = Promise.all([
+      mouse("mousePressed", x, y, press),
+      mouse("mouseReleased", x, y, press),
+    ]);
+    settled.catch(() => {});
+    for (const end = Date.now() + 5000; !dialog && Date.now() < end;)
+      if (await Promise.race([settled.then(() => true), Bun.sleep(50).then(() => false)])) break;
+  }
+
+  return {
+    handle,
+    async setup(userAgent: string) {
+      await Promise.all([
+        send("Page.enable"),
+        send("Runtime.enable"),
+        send("Log.enable"),
+        send("DOM.enable").then(() => send("Overlay.enable")),
+        send("Emulation.setUserAgentOverride", { userAgent }),
+        send("Emulation.setFocusEmulationEnabled", { enabled: true }),
+        send("Page.setInterceptFileChooserDialog", { enabled: true }),
+        send("Runtime.addBinding", { name: "wcodeTitle", executionContextName: "w-code-title" }),
+        send("Page.addScriptToEvaluateOnNewDocument", {
+          source: `(${watchTitle})()`,
+          worldName: "w-code-title",
+        }),
+        metrics(),
+      ]);
+    },
+    get size() {
+      return size;
+    },
+    get casting() {
+      return casting;
+    },
+    /** What an element is called, to say what an agent wants to do with it. */
+    async nameOf(ref: string) {
+      const node = await resolveNode(nodeOf(ref), await world()).catch(() => undefined);
+      if (!node) throw Error("That element is no longer on the page. Read the page again.");
+      return callOn<string>(node, function (this: Element) {
+        const field = this as HTMLInputElement;
+        const label = field.labels?.[0]?.innerText || this.getAttribute("aria-label");
+        return (label || (this as HTMLElement).innerText || field.placeholder || this.localName)
+          .trim()
+          .slice(0, 80);
+      });
+    },
+    async resize(next: Size) {
+      if (next.width === size.width && next.height === size.height) return;
+      size = next;
+      await resized();
+    },
+    scale,
+    scheme: (scheme: Scheme) =>
+      send("Emulation.setEmulatedMedia", {
+        features: [{ name: "prefers-color-scheme", value: scheme === "system" ? "" : scheme }],
+      }),
+    async navigate(url: string) {
+      const address = webAddress(url);
+      if (!address) throw Error("Only http and https pages open in the built-in browser.");
+      on.change({ url: address, error: undefined, notice: undefined, loading: true });
+      const { errorText } = await within(send("Page.navigate", { url: address }), 30_000);
+      // Aborted means a download or a newer navigation took its place.
+      if (errorText && errorText !== "net::ERR_ABORTED")
+        on.change({ error: failure(errorText), loading: false });
+      return errorText ? failure(errorText) : undefined;
+    },
+    async go(delta: -1 | 1) {
+      const { currentIndex, entries } = await history();
+      const entry = entries[currentIndex + delta];
+      if (entry) await send("Page.navigateToHistoryEntry", { entryId: entry.id });
+    },
+    reload: () => send("Page.reload"),
+    stop: () => send("Page.stopLoading"),
+    /** Starts over for a new viewer, since the first frame is only sent on a start. */
+    async cast(show: boolean) {
+      if (casting) await send("Page.stopScreencast");
+      casting = show;
+      if (!show) return;
+      await send("Page.bringToFront");
+      startCast();
+      void fillIn().catch(() => {});
+    },
+    input(event: PageInput) {
+      queue = queue.then(() => input(event)).catch(() => {});
+    },
+    pick: setPicking,
+    copy: () => run(selectedText),
+    answer: (accept: boolean, promptText?: string) =>
+      send("Page.handleJavaScriptDialog", { accept, promptText }),
+
+    // What an agent does. Each call ends or fails in bounded time.
+    screenshot: () => {
+      requireNoDialog();
+      return screenshot("jpeg");
+    },
+    async read() {
+      requireNoDialog();
+      const { nodes } = await within(send("Accessibility.getFullAXTree"));
+      return outline(nodes as AxNode[], reference);
+    },
+    async click(at: { ref: string } | { x: number; y: number }) {
+      requireNoDialog();
+      if (!("ref" in at)) {
+        if (at.x < 0 || at.y < 0 || at.x >= size.width || at.y >= size.height)
+          throw Error(`The page is ${size.width} × ${size.height}.`);
+        return pressAt(at.x, at.y);
+      }
+      const { backendNodeId, x, y } = await pointOf(at.ref);
+      const hit = await within(
+        send("DOM.getNodeForLocation", { x: Math.round(x), y: Math.round(y) }),
+      ).catch(() => undefined);
+      if (hit && hit.backendNodeId !== backendNodeId) {
+        const context = await world();
+        const cover = await callOn<string | null>(
+          await resolveNode(backendNodeId, context),
+          function (this: Element, other: Node) {
+            if (this.contains(other) || other.contains(this) || other.getRootNode() !== document)
+              return null;
+            const top = other instanceof Element ? other : other.parentElement;
+            if (!top || this.contains(top)) return null;
+            return top.tagName.toLowerCase() + (top.id ? "#" + top.id : "");
+          },
+          { objectId: await resolveNode(hit.backendNodeId, context) },
+        );
+        if (cover)
+          throw Error(`That element is covered by ${clip(cover, 80)}, so a click would not reach it.`);
+      }
+      await pressAt(x, y);
+    },
+    async type(ref: string, text: string, clear: boolean, submit: boolean) {
+      requireNoDialog();
+      const { backendNodeId, x, y } = await pointOf(ref);
+      on.pointer(x, y, false);
+      const node = await resolveNode(backendNodeId, await world());
+      const kind = await callOn<string>(
+        node,
+        function (this: Element, wanted: string) {
+          if (this instanceof HTMLSelectElement) {
+            const index = [...this.options].findIndex((o) => o.label === wanted || o.value === wanted);
+            if (index < 0) return "no-option";
+            this.selectedIndex = index;
+            this.dispatchEvent(new Event("input", { bubbles: true }));
+            this.dispatchEvent(new Event("change", { bubbles: true }));
+            return "select";
+          }
+          return (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) &&
+            (this.disabled || this.readOnly)
+            ? "locked"
+            : "text";
+        },
+        { value: text },
+      );
+      if (kind === "no-option") throw Error("The list has no option with that label or value.");
+      if (kind === "locked") throw Error("That field cannot be edited.");
+      if (kind === "select") return;
+      await within(send("DOM.focus", { backendNodeId })).catch(() => pressAt(x, y));
+      if (clear) {
+        await callOn(node, function (this: Element) {
+          if (this instanceof HTMLInputElement || this instanceof HTMLTextAreaElement) this.select();
+          else getSelection()?.selectAllChildren(this);
+        });
+        if (!text) await this.press("Delete");
+      }
+      if (text) await within(send("Input.insertText", { text }));
+      if (submit) await this.press("Enter");
+    },
+    async press(key: string, modifiers = 0) {
+      requireNoDialog();
+      const keyCode = keyCodes[key] ?? (/^[a-z\d]$/i.test(key) ? key.toUpperCase().charCodeAt(0) : 0);
+      const value = key === "Space" ? " " : key;
+      const event = { key: value, code: "", windowsVirtualKeyCode: keyCode, modifiers };
+      const text = key === "Enter" ? "\r" : value.length === 1 && !(modifiers & 7) ? value : undefined;
+      const down = send("Input.dispatchKeyEvent", {
+        type: text ? "keyDown" : "rawKeyDown",
+        ...event,
+        ...(text ? { text } : {}),
+      });
+      await within(Promise.race([down, Bun.sleep(1000)]));
+      quiet("Input.dispatchKeyEvent", { type: "keyUp", ...event });
+    },
+    async scroll(dx: number, dy: number) {
+      requireNoDialog();
+      const x = size.width / 2;
+      const y = size.height / 2;
+      on.pointer(x, y, false);
+      await within(mouse("mouseWheel", x, y, { deltaX: dx, deltaY: dy }));
+    },
+    /** The text a person can read, for a wait on it. */
+    text: () => run(() => document.body?.innerText ?? ""),
+  };
+}

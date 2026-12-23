@@ -10,6 +10,7 @@ The desktop and browser entry points share a web client and a Bun host. All runt
 | packages/host | Loopback HTTP, asset containment, SQLite, the project list, one checkout per workspace root and the cancellable job registry |
 | packages/workspace | File access, content version checks, search, Git status, diffs, staging, commits and pushes |
 | packages/agents | Argument validation, CLI processes, JSONL parsing and cancellation |
+| packages/browser | The pages of the [built-in browser](browser.md), their picture and input, and the tools agents use on them |
 | packages/mcp | The MCP server model and its validation, shared by the page and the host |
 | packages/editor | File buffers, text input, syntax, commands, search, undo and group state |
 | packages/themes | Theme library, color derivation, and theme file import and export |

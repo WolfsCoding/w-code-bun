@@ -329,6 +329,8 @@ export type Info = {
   cutShort?: string[];
   worktrees?: boolean;
   terminalProfiles?: import("./terminal").TerminalProfile[];
+  /** The built-in browser is on. */
+  browser?: boolean;
   preferences?: PreferenceSnapshot;
   projects: Project[];
   /** The project named when the app was started. Reported once. */
@@ -585,6 +587,8 @@ export type Methods = {
    * thread worked in. Its folder can be gone.
    */
   forgetThread: (workspace: string, id: string) => boolean;
+  /** Opens a web address in the system's browser. False when this host cannot. */
+  openLink: (url: string) => boolean;
   /** Shows the built-in workbench window. */
   openBuiltin: () => boolean;
   /**

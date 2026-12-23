@@ -46,6 +46,8 @@ The **Projects** button beside the sidebar search opens the same list and sets t
 
 Press **Ctrl+J** to open the [integrated terminal](docs/terminal.md). It starts in the folder of the selected thread. The agent's permission mode does not restrict your terminal commands.
 
+Press **Ctrl+Shift+J** to open web pages in the [built-in browser](docs/browser.md). You can hand an element to the agent, and the agent can use the page under the thread's permission mode.
+
 ## Work with agents
 
 W Code Bun runs Codex and Claude Code, and Antigravity, Kiro and fx once you turn them on. **Settings → Providers** installs their CLIs, signs in to them and updates them, where the CLI has a command for it. It shows the exact command and where it comes from, and runs it only when you click it. An update waits until no thread of that provider runs. A CLI you installed and signed in to yourself works as it is. The editor works without any provider. Your provider determines which models and reasoning levels you can use. Sending prompts uses your provider account and may incur costs.

@@ -9,6 +9,9 @@ import { Workspace } from "../workspace";
 import { fetchRemote, resolveWorktree, worktrees } from "../workspace/worktrees";
 import { issueMethods } from "../issues";
 import { terminalServer, profiles } from "./terminal";
+import { socketRouter } from "./sockets";
+import { browserService } from "../browser";
+import { webAddress } from "../browser/types";
 import { keepAwake } from "./awake";
 import { preferenceStore } from "./preferences";
 import { resolvePreferences } from "../preferences";
@@ -45,6 +48,7 @@ import { findSkills } from "./skills";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
 import { agentApp } from "./agentApp";
 import { agentTool, type AgentTool } from "./agentServer";
+import { browserAgentTools } from "./browserAgentTools";
 import { htmlRender } from "./htmlRender";
 import type { Outcome } from "./agentThreads";
 import { isRunAccess } from "../agents/access";
@@ -78,6 +82,10 @@ export type HostOptions = {
     account?: import("../connect/account").AccountSource;
   };
   terminal?: boolean;
+  /** Turns the built-in browser on. The folder keeps its cookies and storage. */
+  browser?: string;
+  /** Opens a web address in the system's browser. */
+  openExternal?: (url: string) => void;
   /** A folder to add to the project list and report as the project to start in. */
   root?: string;
   assets: string;
@@ -466,6 +474,15 @@ export function startHost(options: HostOptions) {
   const token = crypto.randomUUID();
   const catalog = new Map<string, Promise<Model[]>>();
   const terminals = terminalServer((root) => checkouts.has(root), token);
+  const browser = options.browser
+    ? browserService({
+        db,
+        folder: options.browser,
+        token,
+        ports: (): number[] => [server.port!],
+        reveal: options.revealEntry,
+      })
+    : undefined;
   const preferenceSnapshot = () => ({
     device: preferences.read().device,
     projects: Object.fromEntries(
@@ -734,7 +751,11 @@ export function startHost(options: HostOptions) {
         return (await scoped.openWorktree(await checkout(root), request)).root;
       },
     },
-    [agentTool(htmlRender(frames)), ...(options.agentTools ?? [])],
+    [
+      agentTool(htmlRender(frames)),
+      ...(browser ? browserAgentTools(browser) : []),
+      ...(options.agentTools ?? []),
+    ],
   );
   const methods: {
     [M in Exclude<keyof Methods, keyof WorkspaceMethods>]: (
@@ -1020,6 +1041,7 @@ export function startHost(options: HostOptions) {
         scratch,
         worktrees: worktreeSupport,
         terminalProfiles: options.terminal ? profiles : [],
+        browser: !!browser,
         windows: !!options.windows,
         frontend: options.customFrontend && {
           saved: options.customFrontend.saved,
@@ -1053,6 +1075,13 @@ export function startHost(options: HostOptions) {
       );
       tasks.forget(id);
       agents.forget(id);
+      browser?.forget(id);
+      return true;
+    },
+    async openLink(url) {
+      const address = webAddress(url);
+      if (!address || !options.openExternal) return false;
+      options.openExternal(address);
       return true;
     },
     async respond(id, requestId, reply) {
@@ -1353,21 +1382,25 @@ export function startHost(options: HostOptions) {
     });
     return streamResponse(stream);
   }
-  const server = Bun.serve({
+  const server: Bun.Server<unknown> = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     maxRequestBodySize: 32 * 1024 * 1024,
-    websocket: terminals.websocket,
+    websocket: socketRouter({
+      terminal: terminals.websocket,
+      browser: browser?.websocket ?? terminals.websocket,
+    }),
     async fetch(req, server): Promise<Response | undefined> {
       const url = new URL(req.url);
       const host = "127.0.0.1:" + server.port;
       if (req.headers.get("host") !== host) return new Response(null, { status: 403 });
-      if (url.pathname === "/api/terminal") {
+      if (url.pathname === "/api/terminal" || url.pathname === "/api/browser") {
+        const service = url.pathname === "/api/browser" ? "browser" : "terminal";
         if (
-          options.terminal &&
+          (service === "browser" ? browser : options.terminal) &&
           req.method === "GET" &&
           req.headers.get("origin") === "http://" + host &&
-          server.upgrade(req, { data: {} })
+          server.upgrade(req, { data: { service } })
         )
           return;
         return new Response(null, { status: 403 });
@@ -1390,7 +1423,7 @@ export function startHost(options: HostOptions) {
             "default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
             // A dev server sends hot updates over its own socket, and they run as blob scripts.
             (server ? "; script-src 'self' 'unsafe-inline' blob:" : "") +
-            (options.terminal || server
+            (options.terminal || browser || server
               ? `; connect-src 'self' ws://${host} ${server?.replace("http:", "ws:") ?? ""}`
               : "") +
             // Replies show images from any address, as T3 Code does.
@@ -1456,6 +1489,7 @@ export function startHost(options: HostOptions) {
   return {
     origin,
     url: origin + "/#" + token,
+    browser,
     close() {
       if (stopping) return stopping;
       connections?.close();
@@ -1478,10 +1512,11 @@ export function startHost(options: HostOptions) {
       }
       // An agent can tell this from the user's Stop, and keep a goal it works towards.
       for (const job of jobs.values()) job.stop.abort("closing");
+      const browserClosed = browser?.close();
       db.close();
       unlock();
       // Let connected clients receive their terminal event before closing sockets.
-      stopping = server.stop();
+      stopping = Promise.all([server.stop(), browserClosed]).then(() => {});
       syncAwake();
       const force = setTimeout(() => void server.stop(true), 1500);
       force.unref();

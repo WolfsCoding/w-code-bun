@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { realpath, rm } from "node:fs/promises";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { worktreeFixture } from "../../scripts/worktreeFixture";
 import type { AgentEvent, AgentRequest, RunInput } from "../agents";
 import type { AgentEvents, Info, Thread } from "../protocol";
@@ -35,6 +35,7 @@ beforeEach(async () => {
   host = startHost({
     root,
     database: project.database,
+    browser: join(project.profile, "browser"),
     assets,
     run: (input, emit) =>
       new Promise((resolve, reject) => {
@@ -325,6 +326,18 @@ test("a stopped parent takes its tasks along, and one task can be cancelled", as
   const stopped = new Promise((resolve) => two.input.signal.addEventListener("abort", resolve));
   await api("cancel", "t1");
   await stopped;
+});
+
+test("a run shows pages in its reply and uses its thread's browser", async () => {
+  const run = await begin("t1", "approval-required");
+  const page = "<!doctype html><p>Hi</p>";
+  const { frame } = await answer(run, "html_render", { html: page, title: "Hi" });
+  expect(await (await fetch(`${host.origin}/frame/${frame.id}`)).text()).toContain("<p>Hi</p>");
+  expect((await tool(run, "browser_tabs")).text).toBe("No tabs are open.");
+  expect(await tool(run, "browser_scroll", { pixels: "far" })).toEqual({
+    text: "pixels must be a number.",
+    isError: true,
+  });
 });
 
 test("a worktree thread works on a new branch apart from the caller's files", async () => {
