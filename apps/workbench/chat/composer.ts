@@ -57,7 +57,12 @@ const commands = [
 export type Suggestion = { name: string; path?: string; hint?: string; directory?: boolean };
 
 /** Skills carry a path, which tells them apart from commands in the / list. */
-export function useSuggestions(token: string, tabs: string[], skillsWithCommands: boolean) {
+export function useSuggestions(
+  token: string,
+  tabs: string[],
+  skillsWithCommands: boolean,
+  disabledSkills: string[],
+) {
   const ws = useWorkspace();
   const [items, set] = useState<Suggestion[]>([]);
   const kind = token[0];
@@ -96,7 +101,8 @@ export function useSuggestions(token: string, tabs: string[], skillsWithCommands
       active = false;
     };
   }, [kind, directory, tabs, skillsWithCommands]);
+  const usable = kind === "@" ? items : items.filter((item) => !disabledSkills.includes(item.name));
   const list: Suggestion[] =
-    kind === "/" ? [...commands.map(([name, hint]) => ({ name, hint })), ...items] : items;
+    kind === "/" ? [...commands.map(([name, hint]) => ({ name, hint })), ...usable] : usable;
   return list.filter((item) => item.name.toLowerCase().includes(query)).slice(0, 40);
 }

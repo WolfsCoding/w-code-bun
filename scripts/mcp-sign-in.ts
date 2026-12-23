@@ -3,7 +3,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { startHost } from "../packages/host";
-import { agentConfigs } from "../packages/host/mcpImport";
+import { agentConfigs } from "../packages/host/agentConfigs";
 import type { RunInput } from "../packages/agents";
 import { fixture } from "./fixture";
 import { oauthFixture } from "./oauthFixture";
@@ -18,7 +18,7 @@ const tracker = oauthFixture();
 const home = join(project.profile, "home");
 const configs = agentConfigs({}, home);
 await Bun.write(
-  configs.claude,
+  configs.claude.servers,
   JSON.stringify({
     mcpServers: {
       Tracker: { type: "http", url: tracker.url },
@@ -31,8 +31,8 @@ await Bun.write(
     },
   }),
 );
-await Bun.write(configs.codex, `[mcp_servers.tracker]\nurl = "${tracker.url}"\n`);
-const before = await Bun.file(configs.claude).text();
+await Bun.write(configs.codex.servers, `[mcp_servers.tracker]\nurl = "${tracker.url}"\n`);
+const before = await Bun.file(configs.claude.servers).text();
 
 const secrets = new Map<string, string>();
 const runs: RunInput[] = [];
@@ -106,7 +106,7 @@ try {
   await button("Remove docs").click();
   await page.getByRole("button", { name: "Remove server" }).click();
   await row("docs").waitFor({ state: "detached" });
-  assert.equal(await Bun.file(configs.claude).text(), before, "the agent's file is unchanged");
+  assert.equal(await Bun.file(configs.claude.servers).text(), before, "the agent's file is unchanged");
 
   // The tracker, whose sign-in is cancelled, declined and then allowed.
   await button("Add tracker…").click();

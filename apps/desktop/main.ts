@@ -5,7 +5,7 @@ import { join, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { startHost, ProfileInUse } from "../../packages/host";
-import { agentConfigs } from "../../packages/host/mcpImport";
+import { agentConfigs } from "../../packages/host/agentConfigs";
 import { buildFolder, customFrontend } from "./customFrontend";
 import { watchFrontend } from "./frontendReload";
 import { WindowDirectory } from "../../packages/connect";

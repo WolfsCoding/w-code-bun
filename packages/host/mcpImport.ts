@@ -1,17 +1,9 @@
 // After T3 Code's AgentMcpServers.ts. See licenses/t3code.txt.
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { Provider } from "../agents";
 import { isServerInput, type FoundServer, type McpInputValue, type McpServerInput } from "../mcp";
-
-/** The files in which the agents keep their own MCP servers. */
-export type AgentConfigs = Record<Provider, string>;
-export const agentConfigs = (env = process.env, home = homedir()): AgentConfigs => ({
-  // Without the variable Claude keeps this file beside its folder, not in it.
-  claude: join(env.CLAUDE_CONFIG_DIR || home, ".claude.json"),
-  codex: join(env.CODEX_HOME || join(home, ".codex"), "config.toml"),
-});
+import type { AgentConfigs } from "./agentConfigs";
 
 type Table = Record<string, unknown>;
 const table = (value: unknown): Table =>
@@ -137,8 +129,8 @@ export async function findServers(files: AgentConfigs | undefined, projects: str
       .then(parse)
       .catch((): FoundServer[] => []);
   const all = await Promise.all([
-    read(files.claude, (text) => claudeServers(text, projects)),
-    read(files.codex, codexServers),
+    read(files.claude.servers, (text) => claudeServers(text, projects)),
+    read(files.codex.servers, codexServers),
   ]);
   const same = new Map<string, FoundServer>();
   const id = (server: McpServerInput) => JSON.stringify(server);

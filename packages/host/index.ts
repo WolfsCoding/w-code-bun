@@ -25,7 +25,9 @@ import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from 
 import { textWriter } from "./texts";
 import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
-import { findServers, type AgentConfigs } from "./mcpImport";
+import type { AgentConfigs } from "./agentConfigs";
+import { findServers } from "./mcpImport";
+import { findSkills } from "./skills";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
 import { agentApp } from "./agentApp";
 import type { AgentTool } from "./agentServer";
@@ -727,6 +729,11 @@ export function startHost(options: HostOptions) {
         store.open().map((item) => item.id),
       );
     },
+    skills: async () =>
+      findSkills(
+        options.agentConfigs,
+        store.open().map((item) => item.id),
+      ),
     async windowTitle(title) {
       if (typeof title !== "string") throw Error("Invalid title");
       options.setTitle?.(title.slice(0, 300));
@@ -1082,9 +1089,12 @@ export function startHost(options: HostOptions) {
                 others,
               );
             const servers = app?.servers;
+            const { disabledSkills } = resolvePreferences(
+              preferences.read(store.find(project ?? "")?.root),
+            );
             await (options.run ?? runAgent)(
               {
-                ...(servers ? { mcp: servers } : {}),
+                ...(servers ? { mcp: { ...servers, disabledSkills } } : {}),
                 cwd: root,
                 ask: channel.ask,
                 images: body.images,

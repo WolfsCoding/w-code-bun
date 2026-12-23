@@ -13,6 +13,8 @@ export type ServersForTurn = {
   watch?: (frame: object, redact: (text: string) => string) => boolean;
   /** Other values to keep out of the conversation. The user can add one while the turn runs. */
   secrets?: () => string[];
+  /** Skills the user hid, by any name either agent knows them by. */
+  disabledSkills?: string[];
 };
 type Ask = NonNullable<RunInput["ask"]>;
 type Env = Record<string, string | undefined>;
@@ -119,6 +121,20 @@ export const claudeConfig = ({ servers }: ServersForTurn) =>
     ),
   });
 
+/** Hides skills from the model, whatever the user's or the project's own settings say. */
+function withoutSkills(provider: RunInput["provider"], names: string[] = []) {
+  if (!names.length) return [];
+  if (provider === "codex")
+    return [
+      "-c",
+      `skills.config=[${names.map((name) => `{name=${toml(name)},enabled=false}`).join(",")}]`,
+    ];
+  // The same names in JSON, which escapes UTF-16 units. They stay away from cmd.exe here too.
+  const json = (name: string) =>
+    `"${name.replace(/[^\w.:-]/g, (char) => "\\u" + char.charCodeAt(0).toString(16).padStart(4, "0"))}"`;
+  return ["--settings", `{"skillOverrides":{${names.map((name) => json(name) + ':"off"').join(",")}}}`];
+}
+
 /** `args` with the servers added, and what the CLI needs in its environment for them. */
 export function withServers(
   args: string[],
@@ -129,12 +145,14 @@ export function withServers(
   inherited: Env = process.env,
 ) {
   const next = [...args];
+  const skills = withoutSkills(provider, mcp.disabledSkills);
   if (provider === "codex") {
     const { settings, env, refused } = codexServers(mcp, access, inherited);
-    next.splice(next.indexOf("--json") + 1, 0, ...settings.flatMap((setting) => ["-c", setting]));
+    const added = [...settings.flatMap((setting) => ["-c", setting]), ...skills];
+    next.splice(next.indexOf("--json") + 1, 0, ...added);
     return { args: next, env, refused };
   }
-  next.splice(next.indexOf("--strict-mcp-config") + 1, 0, "--mcp-config", config);
+  next.splice(next.indexOf("--strict-mcp-config") + 1, 0, "--mcp-config", config, ...skills);
   // Claude asks about every other mode's MCP tools, or lets its classifier decide in Auto.
   next[next.indexOf("--allowedTools") + 1] += mcp.servers
     .filter((server) => server.app || access === "full-access")
@@ -301,14 +319,14 @@ function removeNow(dir: string) {
 export async function prepareServers(
   input: Target & Pick<RunInput, "signal">,
   args: string[],
-  { servers, report, watch, secrets }: ServersForTurn,
+  { servers, report, watch, secrets, disabledSkills }: ServersForTurn,
 ) {
   const redact = redactor({ servers, report, secrets });
   const tell = (reports: McpReport[]) =>
     report(
       reports.map((item) => (item.state === "failed" ? { ...item, error: redact(item.error) } : item)),
     );
-  const mcp = { servers, report: tell };
+  const mcp = { servers, report: tell, disabledSkills };
   const dir = input.provider === "claude" ? await privateFolder() : undefined;
   // An app that is closing stops its turns and may not live to see an awaited delete through.
   const drop = () => {

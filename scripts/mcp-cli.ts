@@ -30,6 +30,8 @@ const events = (list: Frame[]) =>
   new Response(list.map((data) => `event: ${data.type}\ndata: ${JSON.stringify(data)}\n\n`).join(""), {
     headers: { "content-type": "text/event-stream" },
   });
+/** Everything the CLIs sent to the model. */
+const prompts: string[] = [];
 const model = Bun.serve({
   hostname: "127.0.0.1",
   port: 0,
@@ -37,6 +39,7 @@ const model = Bun.serve({
     const { pathname } = new URL(request.url);
     if (request.method !== "POST") return Response.json({ data: [], models: [] });
     const body = await request.json().catch(() => ({}));
+    prompts.push(JSON.stringify(body));
     if (pathname.endsWith("/responses")) {
       const { tool, args } = wanted(body.input);
       const [namespace, name] = tool?.split("/") ?? [];
@@ -161,11 +164,19 @@ type Case = {
   servers?: ReadyServer[];
   /** Whether the run also gets W Code's own server. */
   own?: boolean;
+  /** Skills in the project, by the folder and the name in the file. */
+  skills?: Record<string, string>;
+  disabledSkills?: string[];
 };
 async function turn({ provider, access, call, servers = [], ...options }: Case, executable?: string[]) {
   const cwd = join(base, "work" + ++count);
   const log = join(base, `calls${count}.log`);
   await mkdir(cwd);
+  for (const [folder, name] of Object.entries(options.skills ?? {}))
+    await Bun.write(
+      join(cwd, ".agents/skills", folder, "SKILL.md"),
+      `---\nname: ${name}\ndescription: Probe\n---\n`,
+    );
   const seen: AgentEvent[] = [];
   const reports: McpReport[] = [];
   const asked: string[] = [];
@@ -199,7 +210,11 @@ async function turn({ provider, access, call, servers = [], ...options }: Case, 
       prompt: call ? `CALL ${call[0]} ${JSON.stringify(call[1])}END` : "Say hello",
       signal,
       ask,
-      mcp: { servers: [server, ...servers], report: (items) => reports.push(...items) },
+      mcp: {
+        servers: [server, ...servers],
+        report: (items) => reports.push(...items),
+        disabledSkills: options.disabledSkills,
+      },
     },
     (event) => seen.push(event),
     executable ?? (provider === "codex" ? [codexPath!, ...codexModel] : [claudePath!]),
@@ -300,6 +315,20 @@ if (codexPath) {
         assert.equal(reports.gone.state, "failed");
       },
     ],
+    [
+      "codex is not told about a hidden skill",
+      async () => {
+        await turn({
+          provider: "codex",
+          access: "full-access",
+          skills: { "folder-one": "shown-probe", "folder-two": "hidden-probe" },
+          disabledSkills: ["hidden-probe", "folder-two"],
+        });
+        const told = prompts.filter((prompt) => prompt.includes("shown-probe"));
+        assert.ok(told.length > 0);
+        assert.ok(!told.some((prompt) => prompt.includes("hidden-probe")));
+      },
+    ],
   );
   if (process.platform === "win32") {
     // How npm installs Codex: a batch file, whose arguments cmd.exe reads first.
@@ -367,6 +396,7 @@ if (claudePath) {
           provider: "claude",
           access: "full-access",
           servers: [broken, gone],
+          disabledSkills: ["review", "plugin:a b"],
         });
         assert.deepEqual(reports.broken, { state: "failed", error: "Connection closed" });
         assert.equal(reports.gone.state, "failed");

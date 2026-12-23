@@ -259,7 +259,8 @@ export function Chat(props: ChatProps) {
     patch({ draft: [thread.draft, content].filter(Boolean).join("\n\n") });
     input.current?.focus();
   }, []);
-  const suggestions = useSuggestions(token, t.tabs, preferences.skillsInSlashMenu);
+  const { skillsInSlashMenu, disabledSkills } = preferences;
+  const suggestions = useSuggestions(token, t.tabs, skillsInSlashMenu, disabledSkills);
   const busy = status[t.id];
   const request = requests[0];
   const pending = !!request;

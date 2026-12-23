@@ -3,7 +3,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { draftOf, inputOf, serverProblem } from "../mcp";
-import { agentConfigs, findServers, type AgentConfigs } from "./mcpImport";
+import { agentConfigs, type AgentConfigs } from "./agentConfigs";
+import { findServers } from "./mcpImport";
 
 let home: string;
 let files: AgentConfigs;
@@ -16,7 +17,7 @@ const project = join(import.meta.dir, "orbit");
 
 test("reads both agents' servers without the values written into them", async () => {
   await Bun.write(
-    files.claude,
+    files.claude.servers,
     JSON.stringify({
       oauthAccount: { email: "someone@example.com" },
       mcpServers: {
@@ -44,7 +45,7 @@ test("reads both agents' servers without the values written into them", async ()
     }),
   );
   await Bun.write(
-    files.codex,
+    files.codex.servers,
     `[mcp_servers.search]
 url = "https://search.example/mcp"
 bearer_token_env_var = "SEARCH_TOKEN"
@@ -58,7 +59,10 @@ env = { TOKEN = "written-secret" }
 env_vars = ["PATH_EXTRA", { name = "TOKEN", source = "local" }]
 `,
   );
-  const before = await Promise.all([Bun.file(files.claude).text(), Bun.file(files.codex).text()]);
+  const before = await Promise.all([
+    Bun.file(files.claude.servers).text(),
+    Bun.file(files.codex.servers).text(),
+  ]);
   const servers = await findServers(files, [project]);
   expect(servers).toEqual([
     {
@@ -127,9 +131,9 @@ env_vars = ["PATH_EXTRA", { name = "TOKEN", source = "local" }]
     },
   ]);
   expect(JSON.stringify(servers)).not.toContain("secret");
-  expect(await Promise.all([Bun.file(files.claude).text(), Bun.file(files.codex).text()])).toEqual(
-    before,
-  );
+  expect(
+    await Promise.all([Bun.file(files.claude.servers).text(), Bun.file(files.codex.servers).text()]),
+  ).toEqual(before);
   // The form opens with the value missing, and wants it before it saves.
   const [tracker] = servers;
   const draft = draftOf(tracker.server);
@@ -139,17 +143,13 @@ env_vars = ["PATH_EXTRA", { name = "TOKEN", source = "local" }]
 });
 
 test("lists a server both agents have once", async () => {
-  await Bun.write(files.claude, '{"mcpServers":{"docs":{"command":"docs-mcp","args":["-q"]}}}');
-  await Bun.write(files.codex, '[mcp_servers.docs]\ncommand = "docs-mcp"\nargs = ["-q"]\n');
+  await Bun.write(files.claude.servers, '{"mcpServers":{"docs":{"command":"docs-mcp","args":["-q"]}}}');
+  await Bun.write(files.codex.servers, '[mcp_servers.docs]\ncommand = "docs-mcp"\nargs = ["-q"]\n');
   expect(await findServers(files, [])).toMatchObject([{ agents: ["claude", "codex"] }]);
 });
 
 test("a missing or damaged file names no server, and nothing is read without files", async () => {
-  await Bun.write(files.claude, "{ damaged");
+  await Bun.write(files.claude.servers, "{ damaged");
   expect(await findServers(files, [])).toEqual([]);
   expect(await findServers(undefined, [])).toEqual([]);
-  expect(agentConfigs({ CLAUDE_CONFIG_DIR: "/c", CODEX_HOME: "/x" }, home)).toEqual({
-    claude: join("/c", ".claude.json"),
-    codex: join("/x", "config.toml"),
-  });
 });

@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { startHost } from "../packages/host";
-import { agentConfigs } from "../packages/host/mcpImport";
+import { agentConfigs } from "../packages/host/agentConfigs";
 import { desktopAccount } from "../packages/connect/desktop";
 import { osSecrets } from "../packages/connect/secrets";
 const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");

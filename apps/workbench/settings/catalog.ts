@@ -15,6 +15,7 @@ import {
   Plug,
   Server,
   Settings2,
+  Sparkles,
   Wrench,
 } from "lucide-react";
 import {
@@ -35,6 +36,7 @@ export const sections = {
   Providers: Bot,
   Threads: MessagesSquare,
   "MCP servers": Plug,
+  Skills: Sparkles,
   "Scheduled tasks": CalendarClock,
   Projects: PanelsTopLeft,
   "Source control & issues": GitBranch,
@@ -53,7 +55,7 @@ export const groups: { label: string; hidden?: true; pages: Page[] }[] = [
     hidden: true,
     pages: ["General", "Appearance", "Chat", "Diffs & pull requests", "Hotkeys"],
   },
-  { label: "Agents", pages: ["Providers", "Threads", "MCP servers", "Scheduled tasks"] },
+  { label: "Agents", pages: ["Providers", "Threads", "MCP servers", "Skills", "Scheduled tasks"] },
   { label: "Code", pages: ["Projects", "Source control & issues", "Worktrees"] },
   { label: "Connections", pages: ["Environments"] },
   { label: "More", hidden: true, pages: ["Maintenance", "Labs", "About", "Archive"] },
@@ -64,6 +66,7 @@ export const scoped = new Set<Page>([
   "Source control & issues",
   "Worktrees",
   "Hotkeys",
+  "Skills",
 ]);
 
 /** What decides whether a row applies: the app it runs in and the settings being edited. */
@@ -820,6 +823,12 @@ const searchItems: Result[] = [
     title: "MCP servers",
     terms:
       "add tools model context protocol stdio http command url header secret permissions approval sign in oauth import",
+  },
+  {
+    page: "Skills",
+    id: "disabledSkills",
+    title: "Hide a skill",
+    terms: "skills disable plugin codex claude SKILL.md",
   },
   ...commandIds.map((id) => ({
     page: "Hotkeys" as const,

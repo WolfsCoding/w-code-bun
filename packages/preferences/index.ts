@@ -51,6 +51,8 @@ export type Preferences = {
   followUpBehavior: "steer" | "queue";
   resizeImages: boolean;
   skillsInSlashMenu: boolean;
+  /** Names of skills the agents do not get. Codex and Claude Code can know one by different names. */
+  disabledSkills: string[];
   openAtLastMessage: boolean;
   toolCalls: "showAll" | "hideSuccessful" | "hideAll" | "zen";
   announcements: "status" | "messages" | "everything";
@@ -135,6 +137,7 @@ export const defaults: Preferences = {
   followUpBehavior: "steer",
   resizeImages: true,
   skillsInSlashMenu: true,
+  disabledSkills: [],
   openAtLastMessage: false,
   toolCalls: "showAll",
   announcements: "status",
@@ -226,6 +229,7 @@ export const projectKeys = new Set<keyof Preferences>([
   "worktreeFromRemote",
   "worktreeSubmodules",
   "branchPrefix",
+  "disabledSkills",
   "bindings",
 ]);
 /** Small, fast models for titles and commit messages, as T3 Code picks them. */

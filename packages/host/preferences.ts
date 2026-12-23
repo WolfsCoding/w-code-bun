@@ -64,6 +64,12 @@ function valid(key: keyof Preferences, value: unknown) {
         value.length <= 3 &&
         value.every((id) => ["pullRequests", "issues", "usage"].includes(id))
       );
+    case "disabledSkills":
+      return (
+        Array.isArray(value) &&
+        value.length <= 500 &&
+        value.every((name) => text(name, 200) && name.trim() !== "")
+      );
     case "favoriteModels":
       return (
         Array.isArray(value) &&
