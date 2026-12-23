@@ -359,6 +359,7 @@ export type TurnChange = {
   after: string | null;
   version: string | null;
 };
+export type PreviewFile = { url: string; size: number };
 /** Calls that act in one workspace. On the wire each takes the workspace root as its first argument. */
 export type WorkspaceMethods = IssueMethods & {
   turns: (thread: string) => TurnSummary[];
@@ -405,6 +406,8 @@ export type WorkspaceMethods = IssueMethods & {
    * read from `folders` and then from the root.
    */
   locateFiles: (texts: string[], folders?: string[]) => (string | null)[];
+  /** Where a preview loads a file of any size from. The URL changes when the file does. */
+  previewFile: (path: string) => PreviewFile;
   read: (path: string) => { text: string; version: string };
   save: (path: string, text: string, version: string | null) => { version: string };
   search: (query: string) => Match[];

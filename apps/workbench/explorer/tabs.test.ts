@@ -5,7 +5,11 @@ import { updateGroups } from "../../../packages/editor/groups";
 
 function splitThread() {
   const path = "src/shared.ts";
-  const t = { ...createThread("codex", { project: "/project" }), tabs: ["other.ts", path], active: path };
+  const t = {
+    ...createThread("codex", { project: "/project" }),
+    tabs: ["other.ts", path],
+    active: path,
+  };
   return { ...t, ...updateGroups(t, { type: "split", id: "main", newId: "right" }) };
 }
 
@@ -59,6 +63,37 @@ test("folder rename migrates both groups' selections, pins and preview, deletion
   expect(deleted.active).toBe("other.ts");
   expect(deleted.preview).toBeUndefined();
   expect(deleted.editorGroups![0].views).toEqual({});
+});
+
+test("a group remembers which files it shows rendered through splits, renames, joins and closing", () => {
+  const start = splitThread();
+  const path = start.active;
+  const shown = {
+    ...start,
+    ...updateGroups(start, { type: "render", id: "right", path, on: true }),
+  };
+  const rendered = (t: { editorGroups?: { rendered?: string[] }[] }) =>
+    t.editorGroups!.map((g) => g.rendered ?? []);
+  expect(rendered(shown)).toEqual([[], [path]]);
+  expect(rendered(updateGroups(shown, { type: "split", id: "right", newId: "third" }))).toEqual([
+    [],
+    [path],
+    [path],
+  ]);
+  const moved = reconcileThread(
+    shown,
+    { kind: "rename", path: "src", to: "lib", directory: true },
+    false,
+  );
+  expect(rendered(moved)).toEqual([[], ["lib/shared.ts"]]);
+  expect(rendered(updateGroups(shown, { type: "join", id: "right" }))).toEqual([[path]]);
+  expect(rendered(updateGroups(shown, { type: "join", id: "main" }))).toEqual([[]]);
+  const closed = updateGroups(shown, { type: "close", id: "right", path });
+  expect(rendered(updateGroups(closed, { type: "open", path }))).toEqual([[]]);
+  expect(rendered(updateGroups(shown, { type: "render", id: "right", path, on: false }))).toEqual([
+    [],
+    [],
+  ]);
 });
 
 test("previews reuse a clean slot, preserve pinned tabs and never replace dirty buffers", () => {

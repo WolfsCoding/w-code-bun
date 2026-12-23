@@ -8,6 +8,7 @@ import { Workspace } from "../workspace";
 import { fetchRemote, resolveWorktree, worktrees } from "../workspace/worktrees";
 import { issueMethods } from "../issues";
 import { terminalServer } from "./terminal";
+import { previewServer } from "./previews";
 import { keepAwake } from "./awake";
 import { preferenceStore } from "./preferences";
 import { resolvePreferences } from "../preferences";
@@ -377,6 +378,14 @@ export function startHost(options: HostOptions) {
     token,
     () => resolvePreferences(preferences.read(), "device").terminalShells,
   );
+  const previews = previewServer(
+    () => "http://127.0.0.1:" + server.port,
+    (root, path) => {
+      const open = checkouts.get(root);
+      if (!open) throw Error("This project is closed.");
+      return open.workspace.existingFile(path);
+    },
+  );
   const preferenceSnapshot = () => ({
     device: preferences.read().device,
     projects: Object.fromEntries(
@@ -433,6 +442,7 @@ export function startHost(options: HostOptions) {
       return folder === undefined ? null : existingFolder(folder);
     },
     locateFiles: (at, ...args) => at.workspace.locateFiles(...args),
+    previewFile: (at, path) => previews.file(at.root, path),
     read: (at, path) => at.workspace.read(path),
     save: (at, path, text, version) => at.workspace.save(path, text, version),
     search: (at, q) => at.workspace.search(q),
@@ -1120,11 +1130,14 @@ export function startHost(options: HostOptions) {
               "Referrer-Policy": "same-origin",
               "Content-Security-Policy":
                 "default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
-                (options.terminal ? `; connect-src 'self' ws://${host}` : "") +
+                `; connect-src 'self' ${previews.origin}` +
+                (options.terminal ? ` ws://${host}` : "") +
+                `; media-src ${previews.origin}` +
                 // The W Connect account page and the signed-in avatar. Clerk never runs here.
-                (accountOrigin
-                  ? `; img-src 'self' data: blob: https://img.clerk.com; frame-src ${accountOrigin}`
-                  : "; img-src 'self' data: blob:"),
+                `; img-src 'self' data: blob: ${previews.origin}` +
+                (accountOrigin ? " https://img.clerk.com" : "") +
+                `; frame-src ${previews.origin}` +
+                (accountOrigin ? " " + accountOrigin : ""),
             },
           });
         } catch {
@@ -1174,6 +1187,7 @@ export function startHost(options: HostOptions) {
       connections?.close();
       secrets.close();
       terminals.close();
+      void previews.close();
       limitsStop.abort();
       texts.close();
       tasks.close();

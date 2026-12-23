@@ -23,6 +23,7 @@ import {
   SquarePen,
 } from "lucide-react";
 import { EditorGroups } from "./editorGroups";
+import { hasSource, showsPreview } from "./previews/kinds";
 import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/groups";
 import { editDirtyBuffers, type BufferEdit } from "../../packages/editor/bufferEdits";
 import { editFiles } from "./fileEdits";
@@ -709,6 +710,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     const { id, active } = thread;
     const files = buffers[root] ?? noFiles;
     const file = Object.hasOwn(files, active) ? files[active] : undefined;
+    const group = groupsOf(thread).find((g) => g.id === thread.activeGroup) ?? groupsOf(thread)[0];
+    const rendered = showsPreview(active, group);
     const review = reviews[id] ?? null;
     const peers = state.threads.filter((x) => rootOf(x) === root);
     const dirty = (path: string) => files[path]?.text !== files[path]?.saved;
@@ -733,9 +736,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     }
     function open(path: string, line?: number, column?: number, length?: number) {
       reveal();
-      if (line && path === active && file && id === at) revealLine(line, column, length);
+      if (line && path === active && file && !rendered && id === at) revealLine(line, column, length);
       else requestedLine.current = line ? { thread: id, path, line, column, length } : null;
       dispatch({ type: "open", path });
+      // Only the source has lines.
+      if (line) dispatch({ type: "render", path, on: false });
     }
     // W Code opens to the side in the group right of the active one, or in a new group.
     function openToSide(path: string, line?: number, column?: number) {
@@ -953,6 +958,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       ws,
       files,
       file,
+      rendered,
       active,
       review,
       setReview,
@@ -982,14 +988,16 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const s = workspace ? session(selected, workspace) : undefined;
   const hasWorktrees = !!s && info.worktrees && !!s.repo.branch;
   const page = s && isPage(panel) ? panel : undefined;
-  const statusPath = s && (s.review ? s.review.path : s.file && s.active);
+  const statusPath = s && (s.review ? s.review.path : (s.file || s.rendered) && s.active);
   const metadata = s
     ? s.review
       ? reviewMetadata
-      : s.file && {
-          eol: getEditorEol(s.active, s.file.text, s.ws.root) === "\r\n" ? "CRLF" : "LF",
-          indentation: getEditorIndentation(s.active, s.file.text, s.ws.root).label,
-        }
+      : s.file && !s.rendered
+        ? {
+            eol: getEditorEol(s.active, s.file.text, s.ws.root) === "\r\n" ? "CRLF" : "LF",
+            indentation: getEditorIndentation(s.active, s.file.text, s.ws.root).label,
+          }
+        : null
     : null;
   const visibleFiles = JSON.stringify(
     s
@@ -1008,7 +1016,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     const { root } = s.ws;
     let alive = true;
     for (const path of JSON.parse(visibleFiles) as string[]) {
-      if (s.dirty(path)) continue;
+      if (s.dirty(path) || !hasSource(path)) continue;
       s.ws
         .call("read", path)
         .then((data) => {
@@ -1034,11 +1042,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   }, [visibleFiles, s?.revision, at]);
   useEffect(() => {
     const target = requestedLine.current;
-    if (target && s?.file && target.thread === at && target.path === s.active) {
+    if (target && s?.file && !s.rendered && target.thread === at && target.path === s.active) {
       requestedLine.current = null;
       requestAnimationFrame(() => revealLine(target.line, target.column, target.length));
     }
-  }, [s?.active, s?.thread.activeGroup, !!s?.file, at]);
+  }, [s?.active, s?.thread.activeGroup, !!s?.file, s?.rendered, at]);
   function confirmAction(ask: boolean, title: string, action: () => void) {
     if (ask)
       show({
@@ -1486,6 +1494,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   }
                   thread={s.thread}
                   workspace={s.ws.root}
+                  revision={s.revision}
                   buffers={s.files}
                   repo={s.repo}
                   dispatch={s.dispatch}
@@ -1692,7 +1701,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   {positionLabel(reviewPosition.line, reviewPosition.column, reviewPosition.selected)}
                 </button>
               )
-            : s?.file && (
+            : s?.file &&
+              !s.rendered && (
                 <button onClick={() => runEditorAction("editor.action.gotoLine")}>{position}</button>
               )}
           {metadata?.eol && (

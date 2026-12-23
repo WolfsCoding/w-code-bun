@@ -1,10 +1,23 @@
 import { Fragment, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Columns2, Combine, Ellipsis, PanelRight, Pin, PinOff, Save, X } from "lucide-react";
+import {
+  CodeXml,
+  Columns2,
+  Combine,
+  Ellipsis,
+  Eye,
+  PanelRight,
+  Pin,
+  PinOff,
+  Save,
+  X,
+} from "lucide-react";
 import { Editor, FindSession, type EditorProps, type FindOptions } from "../../packages/editor";
 import { groupsOf, type GroupAction, type EditorGroup } from "../../packages/editor/groups";
 import { commandOf } from "../../packages/preferences/keys";
 import type { Thread, State, Repo } from "../../packages/protocol";
 import { FileIcon } from "./panels";
+import { FilePreview } from "./previews/FilePreview";
+import { hasSource, previewOf, showsPreview } from "./previews/kinds";
 import { nameOf, positionLabel } from "./state";
 import "./editorGroups.css";
 
@@ -13,6 +26,8 @@ type Props = {
   thread: Thread;
   /** The root the thread works in. Its files are separate from every other root's. */
   workspace: string;
+  /** Changes when files in the workspace may have. */
+  revision: number;
   state: State;
   onFindOptionChange: (key: keyof FindOptions, enabled: boolean) => void;
   onGoToLine: EditorProps["onGoToLine"];
@@ -22,7 +37,7 @@ type Props = {
   dispatch: (action: GroupAction) => void;
   edit: (text: string, path: string) => void;
   /** Shows a place in a file of the workspace, such as a definition. */
-  openAt: NonNullable<EditorProps["onOpen"]>;
+  openAt: (path: string, line?: number, column?: number, length?: number) => void;
   /** Changes files other than the one in the editor, for a rename. */
   editFiles: NonNullable<EditorProps["onEdits"]>;
   save: () => void;
@@ -54,6 +69,7 @@ function GroupView({
   focused,
   thread,
   workspace,
+  revision,
   state,
   onFindOptionChange,
   onGoToLine,
@@ -84,6 +100,9 @@ function GroupView({
   };
   const file = Object.hasOwn(buffers, active) ? buffers[active] : undefined;
   const failed = Object.hasOwn(errors, active) ? errors[active] : undefined;
+  const preview = !!active && showsPreview(active, group);
+  const switches = !!previewOf(active) && hasSource(active);
+  const togglePreview = () => dispatch({ type: "render", id, path: active, on: !preview });
   const dirty = (path: string) => buffers[path]?.text !== buffers[path]?.saved;
   const split = () => dispatch({ type: "split", id, newId: crypto.randomUUID() });
   const focus = () => {
@@ -182,7 +201,12 @@ function GroupView({
             <Save />
           </button>
         )}
-        {file && (
+        {switches && (
+          <button data-tip aria-label={preview ? "Show Source" : "Show Preview"} onClick={togglePreview}>
+            {preview ? <CodeXml /> : <Eye />}
+          </button>
+        )}
+        {(file || preview) && (
           <button data-tip aria-label="Split Editor Right" onClick={split}>
             <Columns2 />
           </button>
@@ -217,7 +241,19 @@ function GroupView({
               </button>
             </>
           )}
-          {file && (
+          {switches && !preview && (
+            <button
+              onClick={() => {
+                const side = crypto.randomUUID();
+                dispatch({ type: "split", id, newId: side });
+                dispatch({ type: "render", id: side, path: active, on: true });
+              }}
+            >
+              <Eye />
+              Open Preview to the Side
+            </button>
+          )}
+          {(file || preview) && (
             <button onClick={split}>
               <Columns2 />
               Split Editor Right
@@ -237,7 +273,21 @@ function GroupView({
       )}
       <div className="fill editor-space" ref={input}>
         {focused && review}
-        {file ? (
+        {preview ? (
+          <FilePreview
+            key={active}
+            path={active}
+            {...{ workspace, revision }}
+            text={file?.text}
+            dirty={!!file && dirty(active)}
+            open={(path, line) => {
+              openAt(path, line);
+              // Following links from page to page stays in the preview.
+              if (!line && previewOf(path) === "markdown") dispatch({ type: "render", path, on: true });
+            }}
+            activate={focus}
+          />
+        ) : file ? (
           <Editor
             path={active}
             workspace={workspace}
