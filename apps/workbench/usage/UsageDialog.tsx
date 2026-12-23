@@ -7,6 +7,7 @@ import type {
   Project,
   Provider,
   ProviderLimits,
+  SourceLimits,
   Thread,
   UsageRecord,
 } from "../../../packages/protocol";
@@ -102,6 +103,7 @@ export function UsageDialog({
   const open = useRef(true);
   const [prices, setPrices] = useState<{ table: Record<string, ModelPrice>; failed?: boolean }>();
   const [pricing, setPricing] = useState<{ model?: string }>();
+  const [sources, setSources] = useState<SourceLimits[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const backdrop = useRef(false);
@@ -149,14 +151,14 @@ export function UsageDialog({
   useEffect(() => {
     void readUsage();
   }, [running, projects]);
+  const everyLimit = (fresh = false) =>
+    Promise.all([readLimits(fresh), call("sourceLimits", fresh).then(setSources)]).catch(report);
   useEffect(() => {
-    void readLimits().catch(report);
+    void everyLimit();
   }, []);
   function refresh() {
     setRefreshing(true);
-    void (metric === "limits" ? readLimits(true).catch(report) : readUsage()).finally(() =>
-      setRefreshing(false),
-    );
+    void (metric === "limits" ? everyLimit(true) : readUsage()).finally(() => setRefreshing(false));
   }
   const listed = projects.some((item) => item.id === project) ? project : "";
   // A project restored since the last read has its threads in both lists.
@@ -309,7 +311,7 @@ export function UsageDialog({
                 limits={limits?.list}
                 now={limits?.now ?? 0}
                 provider={provider || undefined}
-                {...{ timeFormat, readLimits }}
+                {...{ sources, timeFormat, readLimits }}
               />
             ) : summary ? (
               <>

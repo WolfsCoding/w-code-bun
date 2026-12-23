@@ -823,6 +823,12 @@ const searchItems: Result[] = [
   { page: "Providers", id: "codexModel", title: "Codex", terms: "openai model CLI default" },
   { page: "Providers", id: "claudeModel", title: "Claude Code", terms: "anthropic model CLI default" },
   {
+    page: "Providers",
+    id: "quota-add",
+    title: "Quota sources",
+    terms: "usage limits hub cliproxyapi http endpoint management key token accounts",
+  },
+  {
     page: "MCP servers",
     id: "mcp-add",
     title: "MCP servers",

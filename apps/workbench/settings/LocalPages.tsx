@@ -22,6 +22,7 @@ import { ConfirmDialog } from "../dialogs";
 import { dateTime } from "../time";
 import type { ProjectActions } from "../workspace";
 import { Advanced, FieldControl, Group, ModelInput, Row, Switch, type ControlProps } from "./Controls";
+import { QuotaSources } from "./QuotaSources";
 import { applies, background, folderRows, healthCheck, type Page } from "./catalog";
 
 const licenses = {
@@ -363,6 +364,7 @@ export function LocalPages(props: Props) {
           )}
         </Group>
       )}
+      {page === "Providers" && scope === "device" && <QuotaSources />}
       {page === "Source control & issues" && scope === "device" && <SourceControl />}
       {page === "Environments" && (
         <Group title="Environments">

@@ -504,6 +504,14 @@
 .us-limits h3 {
   gap: 8px;
 }
+.us-limits h3 small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.us-window-bar {
+  --us-color: var(--blue);
+}
 .us-limits h3 .provider {
   width: 20px;
   height: 20px;

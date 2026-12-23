@@ -13,7 +13,8 @@ import type {
   TokenUsage,
   ToolStep,
 } from "../agents";
-import type { ProviderLimits, ResetOutcome, UsageWindow } from "../agents/limits";
+import type { ProviderLimits, ResetCredits, ResetOutcome, UsageWindow } from "../agents/limits";
+import type { LimitSource, LimitSourceInput, SourceLimits } from "../host/limitSources";
 import type { ModelPrice } from "../host/prices";
 import type { McpServerEntry, McpServerInput } from "../mcp";
 import type {
@@ -88,7 +89,8 @@ export type LoggedUsage = {
 };
 /** In bytes. `failed` counts the logs that could not be read. */
 export type LogProgress = { read: number; total: number; failed: number };
-export type { ModelPrice, ProviderLimits, ResetOutcome, UsageWindow };
+export type { ModelPrice, ProviderLimits, ResetCredits, ResetOutcome, UsageWindow };
+export type { LimitSource, LimitSourceInput, SourceLimits };
 export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
 export type Thread = {
   issues?: IssueLink[];
@@ -538,6 +540,12 @@ export type Methods = {
   usageLimits: (fresh?: boolean) => ProviderLimits[];
   /** Spends one of the account's banked resets, of the given option if it has any. It cannot be undone. */
   redeemReset: (provider: Provider, option?: string) => ResetOutcome;
+  /** The quota sources the user added. Never a token. */
+  limitSources: () => LimitSource[];
+  addLimitSource: (source: LimitSourceInput) => LimitSource[];
+  removeLimitSource: (id: string) => LimitSource[];
+  /** What the added sources report. Kept for a minute as `usageLimits` is. */
+  sourceLimits: (fresh?: boolean) => SourceLimits[];
   /** The list prices of these models. A model without a known price is left out. */
   modelPrices: (models: string[]) => Record<string, ModelPrice>;
   sourceControl: () => SourceControlStatus;

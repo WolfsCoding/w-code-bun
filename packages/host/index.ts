@@ -26,6 +26,7 @@ import { textWriter } from "./texts";
 import { usageLedger } from "./usage";
 import { sessionLogs } from "./sessionLogs";
 import { logFolders, type LogFolders } from "../agents/sessionLogs";
+import { limitSources } from "./limitSources";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
 import { isRunAccess } from "../agents/access";
@@ -88,7 +89,7 @@ export type HostOptions = {
   prices?: ReturnType<typeof modelPrices>;
   /** The session logs of the CLIs. A host with its own `run` reads none unless it passes this. */
   logs?: LogFolders;
-  /** Where the secrets of MCP servers are kept. Without it none can be saved. */
+  /** Where the secrets of MCP servers and the tokens of quota sources are kept. Without it none can be saved. */
   mcpSecrets?: McpSecrets;
   /** Writes titles and commit messages. A host with its own `run` calls no model for them unless it passes this. */
   generate?: typeof generateText;
@@ -219,6 +220,15 @@ export function startHost(options: HostOptions) {
   function mcpServers() {
     if (!mcp) throw Error("MCP servers require the built-in workbench.");
     return mcp;
+  }
+  const quotas =
+    options.frontend === undefined
+      ? limitSources(db, options.mcpSecrets ?? noSecrets, limitsStop.signal)
+      : undefined;
+  const quotaReads = cachedLimits(async () => quotas?.read() ?? [], 60000);
+  function quotaSources() {
+    if (!quotas) throw Error("Quota sources require the built-in workbench.");
+    return quotas;
   }
   // Worktree threads live in the built-in workbench's project list.
   const worktreeSupport = options.frontend === undefined;
@@ -671,6 +681,10 @@ export function startHost(options: HostOptions) {
       await limits().catch(() => {});
       return outcome;
     },
+    limitSources: async () => quotaSources().list(),
+    addLimitSource: async (source) => quotaSources().add(source),
+    removeLimitSource: async (id) => quotaSources().remove(id),
+    sourceLimits: (fresh) => quotaReads(fresh === true),
     modelPrices(models) {
       if (!Array.isArray(models) || !models.every((model) => typeof model === "string"))
         throw Error("Invalid models");

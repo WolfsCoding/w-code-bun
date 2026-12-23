@@ -1,13 +1,28 @@
 import { useEffect, useRef, useState } from "react";
 import { Gauge, Ticket, TrendingDown, TrendingUp, TriangleAlert } from "lucide-react";
-import type { Provider, ProviderLimits, ResetOutcome, UsageWindow } from "../../../packages/protocol";
+import type {
+  Provider,
+  ProviderLimits,
+  ResetCredits,
+  ResetOutcome,
+  SourceLimits,
+  UsageWindow,
+} from "../../../packages/protocol";
 import { call } from "../api";
 import { ConfirmDialog } from "../dialogs";
 import { Popover } from "../popover";
 import { clock, type TimeFormat } from "../time";
 import { allowance, plural, providerNames, wait, type Pace } from "./model";
 
-type Report = Extract<ProviderLimits, { windows: unknown }>;
+/** An account's windows, from its CLI or from a source the user added. Only a CLI's has resets. */
+type Report = {
+  id: string;
+  name: string;
+  source?: string;
+  provider?: Provider;
+  windows: UsageWindow[];
+  resets?: ResetCredits | "unread";
+};
 
 const paces: Record<Pace, readonly [string, typeof Gauge]> = {
   ahead: ["Ahead of pace: spending faster than the window elapses", TrendingUp],
@@ -24,7 +39,7 @@ const outcomes: Record<ResetOutcome, string> = {
 type Credit = { provider: Provider; option?: string; description: string };
 type Choice = { summary: string; action?: string; credit?: Credit };
 function choices({ provider, resets }: Report, now: number): Choice[] {
-  if (!resets) return [];
+  if (!resets || !provider) return [];
   if (resets === "unread") {
     const summary = providerNames[provider] + " did not say which resets you have. Refresh in a minute.";
     return [{ summary }];
@@ -85,12 +100,12 @@ function Details({
   redeem: (credit: Credit) => void;
 }) {
   const { left, refill, timeLeft } = allowance(window, now);
-  const { provider, resets } = report;
+  const { provider, name, resets } = report;
   return (
     <>
       <p className="us-account row">
-        <Mark provider={provider} />
-        {providerNames[provider]}
+        {provider && <Mark provider={provider} />}
+        {name}
       </p>
       <dl>
         <dt>Left</dt>
@@ -209,7 +224,7 @@ function WindowBar(props: Parameters<typeof Details>[0]) {
         <Popover
           anchor={shown.anchor}
           side="top"
-          label={providerNames[report.provider] + " " + window.label}
+          label={report.name + " " + window.label}
           className="us-details"
           initialFocus={shown.focus}
           onClose={hide}
@@ -231,12 +246,14 @@ function WindowBar(props: Parameters<typeof Details>[0]) {
 
 export function Limits({
   limits,
+  sources,
   provider,
   now,
   timeFormat,
   readLimits,
 }: {
   limits?: ProviderLimits[];
+  sources: SourceLimits[];
   provider?: Provider;
   now: number;
   timeFormat?: TimeFormat;
@@ -263,17 +280,33 @@ export function Limits({
     }
   }
   if (!limits) return <p className="us-note">Asking the installed CLIs…</p>;
-  if (!limits.length) return <p className="us-note">No installed CLI reported its limits.</p>;
-  const shown = limits.filter((item) => !provider || item.provider === provider);
+  if (!limits.length && !sources.length)
+    return <p className="us-note">No installed CLI reported its limits.</p>;
+  type Failed = Omit<Report, "windows"> & { error: string };
+  const all: (Report | Failed)[] = [
+    ...limits.map((item) => ({ ...item, id: item.provider, name: providerNames[item.provider] })),
+    ...sources.flatMap((source): (Report | Failed)[] =>
+      "error" in source
+        ? [{ id: source.id, name: source.label, error: source.error }]
+        : source.accounts.map((account) => ({
+            ...account,
+            id: source.id + " " + account.id,
+            name: account.label,
+            source: source.label,
+          })),
+    ),
+  ];
+  const shown = all.filter((item) => !provider || item.provider === provider);
   const reports = shown.filter((item) => "windows" in item);
   const failed = shown.filter((item) => "error" in item);
   return (
     <div className="us-limits">
       {reports.map((report) => (
-        <section key={report.provider} aria-label={providerNames[report.provider] + " limits"}>
+        <section key={report.id} aria-label={report.name + " limits"}>
           <h3 className="row">
-            <Mark provider={report.provider} />
-            {providerNames[report.provider]}
+            {report.provider && <Mark provider={report.provider} />}
+            {report.name}
+            {report.source && <small>{report.source}</small>}
           </h3>
           {report.windows.map((window) => {
             const { left, pace } = allowance(window, now);
@@ -298,7 +331,7 @@ export function Limits({
               </div>
             );
           })}
-          {status?.provider === report.provider && (
+          {status?.provider === report.id && (
             <p role="status" className="us-note">
               {status.text}
             </p>
@@ -310,13 +343,23 @@ export function Limits({
           <TriangleAlert />
           <div>
             {failed.map((item) => (
-              <p key={item.provider}>
-                {providerNames[item.provider]}: {item.error}
+              <p key={item.id}>
+                {item.name}: {item.error}
               </p>
             ))}
           </div>
         </div>
       )}
+      {!provider &&
+        sources.map(
+          (source) =>
+            "skipped" in source &&
+            source.skipped && (
+              <p key={source.id} className="us-note">
+                {source.label} also has accounts that can't be read here: {source.skipped.join(", ")}.
+              </p>
+            ),
+        )}
       {confirming && (
         <ConfirmDialog
           dialog={{
