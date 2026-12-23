@@ -67,6 +67,7 @@ import { isPending } from "./chat/display";
 import { useChatRuns } from "./chat/useChatRuns";
 import { firstMessage } from "./chat/titles";
 import { useTitles } from "./chat/useTitles";
+import { usePullWatches } from "./usePullWatches";
 import { useAutoSettle } from "./threadbar/useAutoSettle";
 import { useTaskEvents } from "./tasks/useTaskEvents";
 import { Sidebar } from "./threadbar/Sidebar";
@@ -637,7 +638,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     return () => clearTimeout(timer);
   }, [state, buffers, projects]);
   const titles = useTitles(patch, rootOf, notify);
-  const { status, requests, send, sendQueued, respond, follow } = useChatRuns(
+  const { status, requests, send, sendQueued, wake, respond, follow } = useChatRuns(
     state,
     set,
     patch,
@@ -661,6 +662,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     },
     info.activeTurns,
   );
+  usePullWatches(state.threads, status, rootOf, patch, wake);
   useAutoSettle(state, set, status, preferences, rootOf);
   // The host starts a scheduled run and keeps its thread until a saved state holds it.
   const taskVersion = useTaskEvents((threads, turns) => {

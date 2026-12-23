@@ -4,6 +4,7 @@ import {
   Check,
   ChevronRight,
   ExternalLink,
+  Eye,
   FileDiff,
   Link,
   MessagesSquare,
@@ -19,6 +20,8 @@ import { Files } from "./pullCode";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./pullControls";
 import { Heading, Picker } from "./pullEdit";
 import { Content, Timeline } from "./pullReview";
+import { startWatch } from "../../packages/pulls/watch";
+import { withoutWatch } from "./usePullWatches";
 import { useWorkspace } from "./workspace";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
@@ -112,11 +115,9 @@ function ThreadActions({ item, props }: { item: PullDetail; props: PullProps }) 
   function toggle(id: string) {
     patch((t) => {
       const links = t.pullRequests ?? [];
-      return {
-        pullRequests: links.some((link) => samePull(link, item))
-          ? links.filter((link) => !samePull(link, item))
-          : [...links, linkOf(item)],
-      };
+      return links.some((link) => samePull(link, item))
+        ? { ...withoutWatch(t, item), pullRequests: links.filter((link) => !samePull(link, item)) }
+        : { pullRequests: [...links, linkOf(item)] };
     }, id);
   }
   const actions = [
@@ -192,6 +193,36 @@ function ThreadActions({ item, props }: { item: PullDetail; props: PullProps }) 
   );
 }
 
+function Watch({ item, thread, patch }: { item: PullDetail } & Pick<PullProps, "thread" | "patch">) {
+  const watched = thread.watching?.some((watch) => samePull(watch, item));
+  if (!watched && item.state !== "open") return null;
+  return (
+    <button
+      aria-label={watched ? "Stop watching" : "Watch"}
+      aria-pressed={!!watched}
+      data-tip={
+        watched
+          ? `“${thread.title}” continues when checks finish, someone comments or it is merged. Click to stop.`
+          : `Continue “${thread.title}” when checks finish, someone comments or it is merged`
+      }
+      onClick={() =>
+        patch((t) => {
+          const { watching } = withoutWatch(t, item);
+          if (watched) return { watching };
+          const links = t.pullRequests ?? [];
+          return {
+            watching: [...(watching ?? []), startWatch(item)],
+            pullRequests: links.some((link) => samePull(link, item)) ? links : [...links, linkOf(item)],
+          };
+        })
+      }
+    >
+      <Eye />
+      <span>{watched ? "Watching" : "Watch"}</span>
+    </button>
+  );
+}
+
 type Props = PullProps & {
   target: PullRef;
   revision: number;
@@ -208,10 +239,14 @@ export function PullInspector(props: Props) {
   const [tab, go] = useState("Summary");
   const [copy, setCopy] = useState("");
   const close = useRef<HTMLButtonElement>(null);
+  // Set once the user merged or closed it here. A watching thread need not tell them.
+  const ended = useRef(false);
   useEffect(() => close.current?.focus(), []);
   useEffect(() => {
     if (!item) return;
     for (const t of props.state.threads) {
+      if (ended.current && item.state !== "open" && t.watching?.some((watch) => samePull(watch, item)))
+        props.patch((thread) => withoutWatch(thread, item), t.id);
       const current = t.pullRequests?.find((link) => samePull(link, item));
       if (
         current &&
@@ -256,6 +291,7 @@ export function PullInspector(props: Props) {
   const act = useCallback<Act>(
     async (action) => {
       await ws.call("pullAction", { repository: target.repository, number: target.number }, action);
+      if (action.kind === "merge" || action.kind === "close") ended.current = true;
       refresh((n) => n + 1);
     },
     [ws, target.repository, target.number],
@@ -293,6 +329,7 @@ export function PullInspector(props: Props) {
             >
               {copy || <Link />}
             </button>
+            <Watch item={item} thread={props.thread} patch={props.patch} />
             <ThreadActions item={item} props={props} />
           </>
         )}

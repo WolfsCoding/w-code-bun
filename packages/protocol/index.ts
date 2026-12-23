@@ -119,6 +119,8 @@ export type Thread = {
   folders?: string[];
   queue?: FollowUp[];
   queueHeld?: boolean;
+  /** Pull requests whose news continue this thread. */
+  watching?: import("../pulls/watch").PullWatch[];
   /** The name of the scheduled task that started this thread. */
   scheduled?: string;
 };

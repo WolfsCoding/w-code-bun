@@ -35,13 +35,7 @@ export function Menu({
   const [open, show] = useState(false);
   return (
     <>
-      <button
-        ref={anchor}
-        className={className}
-        data-tip
-        aria-label={title}
-        popoverTarget={id}
-      >
+      <button ref={anchor} className={className} data-tip aria-label={title} popoverTarget={id}>
         {button}
       </button>
       <div

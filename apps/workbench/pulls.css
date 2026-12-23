@@ -523,7 +523,9 @@
 .pr-diff {
   container-type: inline-size;
   margin: 8px 0;
-  font: 12px / 20px var(--font-mono, "Cascadia Mono"), monospace;
+  font:
+    12px / 20px var(--font-mono, "Cascadia Mono"),
+    monospace;
 }
 .pr-code {
   position: relative;

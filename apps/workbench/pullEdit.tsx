@@ -13,15 +13,7 @@ const pickers = {
 } as const;
 
 /** Each click on an entry sets or removes it at once, so that one refusal concerns one entry. */
-export function Picker({
-  kind,
-  item,
-  act,
-}: {
-  kind: keyof typeof pickers;
-  item: PullDetail;
-  act: Act;
-}) {
+export function Picker({ kind, item, act }: { kind: keyof typeof pickers; item: PullDetail; act: Act }) {
   const [title] = pickers[kind];
   if (!item.can.includes(kind)) return null;
   return (
@@ -126,7 +118,7 @@ function Choices({ kind, item, act }: { kind: keyof typeof pickers; item: PullDe
       ) : (
         !names.length && <p>{options ? "Nothing matches that." : "Loading…"}</p>
       )}
-      {long && !search &&<p>There are more than these. Search to find them.</p>}
+      {long && !search && <p>There are more than these. Search to find them.</p>}
     </>
   );
 }

@@ -66,8 +66,8 @@ const detail = `query WorkspacePull($owner: String!, $name: String!, $number: In
       commits(last: 1) { nodes { commit { statusCheckRollup {
         state contexts(first: 100) {
           totalCount nodes {
-            ... on CheckRun { name status conclusion detailsUrl }
-            ... on StatusContext { context state targetUrl }
+            ... on CheckRun { name status conclusion detailsUrl isRequired(pullRequestNumber: $number) }
+            ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $number) }
           }
         }
       } } } }
@@ -78,9 +78,10 @@ const detail = `query WorkspacePull($owner: String!, $name: String!, $number: In
 type Nodes<T> = { nodes: T[] };
 type Page<T> = Nodes<T> & { totalCount: number };
 type Actor = { login: string };
-type Context =
+type Context = { isRequired: boolean } & (
   | { name: string; status: string; conclusion: string | null; detailsUrl: string | null }
-  | { context: string; state: string; targetUrl: string | null };
+  | { context: string; state: string; targetUrl: string | null }
+);
 type Rollup = { state: string };
 type Row<T = Rollup> = {
   repository: { nameWithOwner: string };
@@ -134,20 +135,21 @@ type Standing = {
     rules: Nodes<Rule | null> | null;
   } | null;
 };
-type Detail = Standing & Row<Rollup & { contexts: Page<Context> }> & {
-  body: string;
-  headRefName: string;
-  baseRefName: string;
-  headRefOid: string;
-  changedFiles: number;
-  assignees: Nodes<Actor>;
-  reviewRequests: Nodes<{ requestedReviewer: { login?: string; combinedSlug?: string } | null }>;
-  locked: boolean;
-  viewerDidAuthor: boolean;
-  reviews: Page<Comment & { state: string }>;
-  comments: Page<Comment>;
-  reviewThreads: Page<Thread>;
-};
+type Detail = Standing &
+  Row<Rollup & { contexts: Page<Context> }> & {
+    body: string;
+    headRefName: string;
+    baseRefName: string;
+    headRefOid: string;
+    changedFiles: number;
+    assignees: Nodes<Actor>;
+    reviewRequests: Nodes<{ requestedReviewer: { login?: string; combinedSlug?: string } | null }>;
+    locked: boolean;
+    viewerDidAuthor: boolean;
+    reviews: Page<Comment & { state: string }>;
+    comments: Page<Comment>;
+    reviewThreads: Page<Thread>;
+  };
 
 function row(item: Row): PullRow {
   const repository = item.repository.nameWithOwner;
@@ -379,6 +381,7 @@ export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
         name: "name" in run ? run.name : run.context,
         state: "name" in run ? (run.conclusion ?? run.status) : run.state,
         url: url?.startsWith("https://") ? url : undefined,
+        required: run.isRequired,
       };
     }),
   };

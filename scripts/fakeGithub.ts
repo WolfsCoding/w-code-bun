@@ -202,11 +202,11 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
     },
     addPullRequestReview({ pullRequestId, event, body = "", threads }) {
       const pull = byId(pullRequestId);
-      if (event !== "COMMENT" && pull.author === viewer)
-        return "Can not approve your own pull request";
+      if (event !== "COMMENT" && pull.author === viewer) return "Can not approve your own pull request";
       const state = { COMMENT: "COMMENTED", APPROVE: "APPROVED", REQUEST_CHANGES: "CHANGES_REQUESTED" };
       pull.reviews.push({ ...mine(body), state: state[event as keyof typeof state] });
-      for (const { body, ...thread } of threads) pull.threads.push({ ...thread, comments: [mine(body)] });
+      for (const { body, ...thread } of threads)
+        pull.threads.push({ ...thread, comments: [mine(body)] });
     },
   };
   function graphql({ query, variables }: { query: string; variables: any }): Answer {

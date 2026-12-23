@@ -33,6 +33,7 @@ import { useWorkspace } from "./workspace";
 import { Select } from "./ui/Select";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./pullControls";
 import { PullInspector } from "./pullInspector";
+import { withoutWatch } from "./usePullWatches";
 import "./pulls.css";
 
 export type PullProps = {
@@ -93,8 +94,7 @@ export function PullRequests(props: PullProps) {
   const loaded = useCallback(
     (item: PullRow) =>
       setPage(
-        (prev) =>
-          prev && { ...prev, rows: prev.rows.map((row) => (samePull(row, item) ? item : row)) },
+        (prev) => prev && { ...prev, rows: prev.rows.map((row) => (samePull(row, item) ? item : row)) },
       ),
     [],
   );
@@ -170,6 +170,7 @@ export function PullRequests(props: PullProps) {
                   aria-label={"Unlink #" + link.number}
                   onClick={() =>
                     props.patch((t) => ({
+                      ...withoutWatch(t, link),
                       pullRequests: t.pullRequests?.filter((other) => !samePull(link, other)),
                     }))
                   }

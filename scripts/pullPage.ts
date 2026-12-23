@@ -4,12 +4,20 @@ import assert from "node:assert/strict";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
-import { startHost } from "../packages/host";
+import { startHost, type HostOptions } from "../packages/host";
 import { fakeGithub, repository, type FakePull } from "./fakeGithub";
 import { fixture } from "./fixture";
 import { tip } from "./ui";
 
-export async function pullPage(pulls: FakePull[], check: (page: PullPage) => Promise<void>) {
+const noRun: HostOptions["run"] = async () => {
+  throw Error("Unexpected agent run");
+};
+/** With `clock`, the timers of the page can be moved by hand. */
+export async function pullPage(
+  pulls: FakePull[],
+  check: (page: PullPage) => Promise<void>,
+  { clock = false, ...options }: Pick<HostOptions, "run" | "generate"> & { clock?: boolean } = {},
+) {
   const project = await fixture();
   const git = (...args: string[]) =>
     assert.equal(Bun.spawnSync(["git", ...args], { cwd: project.root }).exitCode, 0, args.join(" "));
@@ -19,14 +27,14 @@ export async function pullPage(pulls: FakePull[], check: (page: PullPage) => Pro
   const host = startHost({
     ...project,
     assets: resolve("dist"),
-    run: async () => {
-      throw Error("Unexpected agent run");
-    },
+    run: noRun,
+    ...options,
   });
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
     page.setDefaultTimeout(6000);
+    if (clock) await page.clock.install();
     const errors: string[] = [];
     page.on("pageerror", (e) => {
       if (e.message !== "Canceled") errors.push(e.message);
@@ -47,15 +55,13 @@ export async function pullPage(pulls: FakePull[], check: (page: PullPage) => Pro
     await browser.close();
     await host.close();
     github.close();
-    await rm(project.profile, { recursive: true, force: true });
+    // A gh call that still ends keeps its folder on Windows. That must not hide why a check failed.
+    await rm(project.profile, { recursive: true, force: true }).catch(console.warn);
   }
 }
 
 type PullPage = ReturnType<typeof tools>;
-function tools(
-  page: import("playwright").Page,
-  github: Awaited<ReturnType<typeof fakeGithub>>,
-) {
+function tools(page: import("playwright").Page, github: Awaited<ReturnType<typeof fakeGithub>>) {
   const detail = page.locator(".pr-detail");
   const actions = detail.locator(".pr-actions");
   const row = (number: number) =>

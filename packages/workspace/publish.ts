@@ -68,7 +68,7 @@ export async function branchChanges(root: string, base: string, limit: number) {
   ]);
   const fields = names.split("\0");
   const entries: GitEntry[] = [];
-  for (let i = 0; i + 1 < fields.length; ) {
+  for (let i = 0; i + 1 < fields.length;) {
     const status = fields[i++][0];
     const from = status === "R" || status === "C" ? fields[i++] : undefined;
     entries.push({ status, from, path: fields[i++] });

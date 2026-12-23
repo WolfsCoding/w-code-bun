@@ -79,3 +79,15 @@ test("a thread is finished once, when its last open pull request closes and it i
   finishedPulls(two("open"), {}, open);
   expect(finishedPulls([thread("a")], {}, open)).toEqual([]);
 });
+
+test("a thread that watches a pull request settles only once the watch is over", () => {
+  const open = new Set<string>();
+  const at = (state: "open" | "merged", watching?: Thread["watching"]) => [
+    thread("a", { pullRequests: [link(state)], watching }),
+  ];
+  const watch: Thread["watching"] = [];
+  expect(settled(settleInactive(stateOf(at("open", watch)), {}, week, now))).toEqual([]);
+  finishedPulls(at("open", watch), {}, open);
+  expect(finishedPulls(at("merged", watch), {}, open)).toEqual([]);
+  expect(finishedPulls(at("merged"), {}, open)).toEqual(["a"]);
+});

@@ -137,7 +137,8 @@ export type PullDetail = PullRow & {
   /** Conversations on lines, the one with the latest comment first. */
   threads: PullThread[];
   partial: boolean;
-  runs: { name: string; state: string; url?: string }[];
+  /** A required one has to pass before the merge. */
+  runs: { name: string; state: string; url?: string; required?: boolean }[];
   partialChecks: boolean;
 };
 export type PullFile = Stats & { filename: string; patch?: string };

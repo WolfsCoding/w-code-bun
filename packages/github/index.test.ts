@@ -12,9 +12,9 @@ test("a refused write shows GitHub's own reason, and a failed connection or sign
   );
   const twice = { message: "A pull request already exists for kim:search." };
   expect(reason({ message: "Validation Failed", errors: [twice, twice] })).toBe(twice.message);
-  expect(reason({ message: "Unprocessable Entity", errors: ["Can not approve your own pull request"] })).toBe(
-    "Can not approve your own pull request",
-  );
+  expect(
+    reason({ message: "Unprocessable Entity", errors: ["Can not approve your own pull request"] }),
+  ).toBe("Can not approve your own pull request");
   expect(reason("", "gh: Pull Request is not mergeable (HTTP 405)")).toBe(
     "Pull Request is not mergeable",
   );

@@ -16,7 +16,7 @@ import {
   type DraftLine,
 } from "./pullDrafts";
 
-export const reason =(error: unknown) => (error instanceof Error ? error.message : String(error));
+export const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export function Content({ text }: { text: string }) {
   return (

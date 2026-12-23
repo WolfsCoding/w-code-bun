@@ -68,9 +68,7 @@ const sample = {
         viewerCanUnresolve: true,
         comments: {
           totalCount: 1,
-          nodes: [
-            { id: "C1", author: { login: "Ali" }, createdAt: "2026-04-01", body: "Trim input" },
-          ],
+          nodes: [{ id: "C1", author: { login: "Ali" }, createdAt: "2026-04-01", body: "Trim input" }],
         },
       },
     ],

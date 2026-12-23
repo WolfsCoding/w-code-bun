@@ -46,6 +46,7 @@ import {
 } from "./rewind";
 import { Timeline } from "./Timeline";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
+import { Watching } from "./Watching";
 import { ModelPicker } from "./ModelPicker";
 import {
   effortGlyph,
@@ -490,6 +491,7 @@ export function Chat(props: ChatProps) {
               </button>
             </div>
           )}
+          <Watching t={t} stop={() => patch({ watching: undefined })} />
           <Queue
             t={t}
             patch={patch}
