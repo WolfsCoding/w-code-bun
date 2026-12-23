@@ -461,6 +461,9 @@
   margin-top: 4px;
   color: var(--muted);
 }
+.us-left .row {
+  gap: 8px;
+}
 .us-left b {
   font-size: 30px;
   font-weight: 600;

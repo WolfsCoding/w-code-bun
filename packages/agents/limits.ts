@@ -22,10 +22,11 @@ export type ResetOutcome = "reset" | "nothingToReset" | "noCredit" | "alreadyRed
 /**
  * What a provider's CLI says about the signed-in account's allowance: window labels, which may
  * name a model, percentages, lengths, reset times and banked resets. Never a token, an account
- * or a plan. Without `resets` the CLI offers none that can be used from here.
+ * or a plan. Without `resets` the CLI offers none that can be used from here. "unread" ones
+ * may exist, but the provider did not answer.
  */
 export type ProviderLimits = { provider: Provider; checkedAt: number } & (
-  { windows: UsageWindow[]; resets?: ResetCredits } | { error: string }
+  { windows: UsageWindow[]; resets?: ResetCredits | "unread" } | { error: string }
 );
 
 const HOUR = 60;
@@ -351,7 +352,9 @@ export async function readLimitsWith(
       // After the CLI, which renews an expired sign-in.
       const resets =
         provider === "claude"
-          ? await claudeResets?.(executable, signal).catch(() => undefined)
+          ? await claudeResets?.(executable, signal).catch((error) =>
+              error instanceof SettledError ? undefined : ("unread" as const),
+            )
           : undefined;
       return { provider, checkedAt, ...reading, ...(resets && { resets }) };
     }),

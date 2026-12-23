@@ -25,6 +25,10 @@ type Credit = { provider: Provider; option?: string; description: string };
 type Choice = { summary: string; action?: string; credit?: Credit };
 function choices({ provider, resets }: Report, now: number): Choice[] {
   if (!resets) return [];
+  if (resets === "unread") {
+    const summary = providerNames[provider] + " did not say which resets you have. Refresh in a minute.";
+    return [{ summary }];
+  }
   const line = (expiresAt: number | undefined, ...parts: string[]) => {
     const expires = expiresAt && wait(expiresAt, now);
     return [...parts, ...(expires ? ["expires in " + expires] : [])].join(" · ");
@@ -154,7 +158,7 @@ function WindowBar(props: Parameters<typeof Details>[0]) {
     show(undefined);
   }
   const leave = () => later(() => pinned.current || hide());
-  const banked = report.resets?.count ?? 0;
+  const banked = !report.resets || report.resets === "unread" ? 0 : report.resets.count;
   const resets = window.resetsAt === undefined ? "" : refill ? "resets in " + refill : "resets now";
   const label = [
     window.label + ": " + left + "% left",
@@ -279,12 +283,15 @@ export function Limits({
                 <div>
                   <h4>{window.label}</h4>
                   <p className="us-left">
-                    <b>{left}%</b> <span>left</span>
-                    {pace && (
-                      <span role="img" data-tip aria-label={hint}>
-                        <Icon />
-                      </span>
-                    )}
+                    <b>{left}%</b>{" "}
+                    <span className="row">
+                      left
+                      {pace && (
+                        <span role="img" data-tip aria-label={hint}>
+                          <Icon />
+                        </span>
+                      )}
+                    </span>
                   </p>
                 </div>
                 <WindowBar {...{ report, window, now, timeFormat, busy }} redeem={confirm} />

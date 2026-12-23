@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { claudeAccount, claudeResets } from "./claudeResets";
-import { redeemer } from "./limits";
+import { readLimitsWith, redeemer } from "./limits";
 
 const now = Date.UTC(2026, 11, 22);
 const grant = (patch: object) => ({ id: "grant_a", resets_left: 1, usable_now: true, ...patch });
@@ -79,6 +79,27 @@ test("resets are read and claimed with the CLI's sign-in, at Anthropic's API onl
     grant_id: "grant_a",
     request_id: "key-1",
   });
+});
+
+test("a rate limit does not hide the resets last read, until one is claimed", async () => {
+  let limited = false;
+  const { resets, claim } = claudeAccount(folder, async (_, init) => {
+    if (init.method === "POST") return Response.json({ result: "reset" });
+    if (limited) return new Response("", { status: 429 });
+    return Response.json({ cedar_ember: { eligible: true, grants: [grant({})] } });
+  });
+  const read = async () => {
+    const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
+    const find = (provider: string) =>
+      provider === "claude" ? [process.execPath, fake, provider, "limits"] : undefined;
+    const [report] = await readLimitsWith(find, undefined, (_, signal) => resets(cli, signal));
+    return "windows" in report ? report.resets : report.error;
+  };
+  expect(await read()).toMatchObject({ count: 1 });
+  limited = true;
+  expect(await read()).toMatchObject({ count: 1 });
+  await claim(cli, "grant_a", "key-1");
+  expect(await read()).toBe("unread");
 });
 
 test("without a sign-in nothing is sent", async () => {
