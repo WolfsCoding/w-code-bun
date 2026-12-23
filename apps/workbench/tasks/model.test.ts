@@ -6,6 +6,7 @@ import {
   draftOf,
   followTasks,
   newDraft,
+  nextStep,
   relativeLabel,
   runLabel,
   timeLabel,
@@ -100,6 +101,20 @@ test("a draft says what is missing before it is saved", () => {
     expect(settingsOf({ ...webhook, ...half }, "UTC")).toStartWith("Enter a condition");
 });
 
+test("a workflow keeps its steps in the dialog, and each needs a prompt", () => {
+  const second = nextStep(start);
+  expect(second).toEqual({
+    ...{ provider: "claude", model: "", access: "approval-required" },
+    prompt: "Continue from this result:\n{{previous}}",
+  });
+  const workflow = { ...task({ kind: "manual" }), steps: [second, { ...second, prompt: "Fix it." }] };
+  const draft = draftOf(workflow, now, "UTC");
+  expect(settingsOf(draft, "UTC")).toEqual(workflow);
+  expect(settingsOf({ ...draft, steps: [second, { ...second, prompt: " " }] }, "UTC")).toBe(
+    "Enter a prompt for step 3.",
+  );
+});
+
 test("a failed call is made again and loses no run; only a host without tasks ends the listening", async () => {
   const answers = [1, Error("Failed to fetch"), 3, Error(tasksUnavailable), 9];
   const asked: number[] = [];
@@ -163,5 +178,9 @@ test("schedules, times and runs read in plain words", () => {
   expect(runLabel({ id: 2, started: now, outcome: "skipped", reason: "The project is archived." })).toBe(
     "Skipped: The project is archived.",
   );
+  const running = { started: now, outcome: "running", thread: "a" } as const;
+  expect(runLabel({ id: 3, ...running })).toBe("Running");
+  expect(runLabel({ id: 4, ...running, steps: [running, running] })).toBe("Running step 2");
+  expect(label({ kind: "manual" })).toBe("By hand");
   expect(daysIn({ year: 2028, month: 2 })).toBe(29);
 });

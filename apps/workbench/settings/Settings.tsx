@@ -241,8 +241,10 @@ export function Settings({
                   }}
                 />
               )}
-              {page === "Scheduled tasks" && (
+              {(page === "Scheduled tasks" || page === "Workflows") && (
                 <ScheduledTasks
+                  key={page}
+                  workflows={page === "Workflows"}
                   {...{ controller, projects }}
                   providers={info.providers}
                   threads={state.threads}

@@ -616,6 +616,7 @@ export function startHost(options: HostOptions) {
       return { thread: { ...thread, model, effort: known ? thread.effort : undefined }, workspace };
     },
     busy: (thread) => jobs.has(thread),
+    stop: (thread) => jobs.get(thread)?.stop.abort(),
   });
   const methods: {
     [M in Exclude<keyof Methods, keyof WorkspaceMethods>]: (

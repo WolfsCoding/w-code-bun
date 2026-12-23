@@ -41,6 +41,7 @@ function session(db = new Database(":memory:")) {
       return thread && { thread, workspace: orbit.root };
     },
     busy: (thread) => world.busy.has(thread),
+    stop() {},
   });
   open.push(tasks);
   return {

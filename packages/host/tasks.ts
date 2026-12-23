@@ -2,9 +2,23 @@ import type { Database } from "bun:sqlite";
 import { statSync } from "node:fs";
 import type { ActiveTurn, Job, Project, Thread, WireEvent } from "../protocol";
 import { promptFor } from "../protocol/transcript";
-import { parseTask, tasksUnavailable, type TaskList, type TaskRun, type TaskSettings } from "../tasks";
+import {
+  parseTask,
+  tasksUnavailable,
+  type TaskList,
+  type TaskRun,
+  type TaskSettings,
+  type TaskStep,
+} from "../tasks";
 import { due, nextRun, sameSchedule } from "../tasks/schedule";
-import { fillWebhook, maxFilledPrompt, passes, type WebhookRequest } from "../tasks/template";
+import {
+  fillPrompt,
+  maxFilledPrompt,
+  passes,
+  type Filling,
+  type WebhookRequest,
+} from "../tasks/template";
+import { taskSteps } from "./taskSteps";
 import { webhooks, type Answer } from "./webhooks";
 
 export type TaskClock = {
@@ -22,7 +36,7 @@ const systemClock: TaskClock = {
     return () => clearTimeout(timer);
   },
 };
-type Ending = Extract<WireEvent, { type: "error" | "end" }>;
+type Ending = Extract<WireEvent, { type: "error" | "end" }> & { result?: string };
 type Deps = {
   /** Names a custom frontend. Only the built-in workbench schedules tasks. */
   frontend?: string;
@@ -38,6 +52,8 @@ type Deps = {
   thread: (id: string) => Promise<{ thread: Thread; workspace: string } | undefined>;
   /** Whether a turn runs in this thread. */
   busy: (thread: string) => boolean;
+  /** Stops the turn that runs in this thread. */
+  stop: (thread: string) => void;
 };
 type Task = TaskSettings & { id: string; cursor: number };
 type TaskRow = { id: string; data: string; cursor: number };
@@ -52,10 +68,12 @@ type RunRow = {
 };
 /** The run a schedule asked for and the cursor that settles it. */
 type Slot = { slot: number; cursor: number };
-/** What started a run: its schedule, or a webhook request that filled in the prompt. The user otherwise. */
-type Cause = Slot | { prompt: string };
+/** What started a run: its schedule, or a request to its webhook. The user otherwise. */
+type Cause = Slot | { request: WebhookRequest };
 /** A recorded run that has not started, because its thread was working or had follow-ups queued. */
 type Waiting = { task: string; cause?: Cause };
+/** Where a run starts its turn: in the thread its task continues, or a new one. */
+type Target = { project: Project; workspace: string; thread?: Thread };
 
 // The longest the timer sleeps, so a changed system clock or time zone is noticed.
 const HEARTBEAT = 30000;
@@ -63,20 +81,32 @@ const KEPT_RUNS = 30;
 const SHOWN_RUNS = 8;
 const HOUR = 3600000;
 const MAX_WAITING = 5;
+const MAX_RESULT = 20000;
+
+const unstarted = "Stopped before it started.";
 
 const slotOf = (cause?: Cause) => (cause && "slot" in cause ? cause : undefined);
 
-/** The last event of a turn's stream. */
+/** The last event of a turn's stream, with the agent's last message as its result. */
 export async function lastEvent(response: Response): Promise<Ending> {
   let last = "";
   let rest = "";
+  let result = "";
   const text = new TextDecoder();
   for await (const chunk of response.body!) {
     const lines = (rest + text.decode(chunk, { stream: true })).split("\n");
     rest = lines.pop()!;
-    last = lines.findLast(Boolean) ?? last;
+    for (const line of lines) {
+      if (line) last = line;
+      if (!line.includes('"type":"text"')) continue;
+      const event: WireEvent = JSON.parse(line);
+      if (event.type === "text") result = (event.startsMessage ? "" : result) + event.value;
+    }
   }
-  return JSON.parse(last);
+  result = result.trim();
+  if (result.length > MAX_RESULT)
+    result = result.slice(0, MAX_RESULT) + "\n\n[Shortened. The thread has the whole message.]";
+  return { ...JSON.parse(last), result };
 }
 
 const refuse = async (): Promise<never> => {
@@ -88,6 +118,8 @@ const unavailable = {
     saveTask: refuse,
     removeTask: refuse,
     runTask: refuse,
+    stopTask: refuse,
+    stepResult: refuse,
     pauseTasks: refuse,
     taskWebhook: refuse,
   },
@@ -123,10 +155,13 @@ export function scheduledTasks(db: Database, deps: Deps) {
   `);
   if (!db.query("SELECT 1 FROM pragma_table_info('scheduledRuns') WHERE name='hook'").get())
     db.exec("ALTER TABLE scheduledRuns ADD COLUMN hook INTEGER");
+  const steps = taskSteps(db);
   // A run the last session left running ended with that session.
+  const interrupted = "W Code closed during this run.";
   db.run("UPDATE scheduledRuns SET outcome='interrupted',reason=? WHERE outcome='running'", [
-    "W Code closed during this run.",
+    interrupted,
   ]);
+  steps.interrupt(interrupted);
   db.run("UPDATE scheduledRuns SET outcome='skipped',reason=? WHERE outcome='waiting'", [
     "W Code closed before this run started.",
   ]);
@@ -164,14 +199,15 @@ export function scheduledTasks(db: Database, deps: Deps) {
   const endRun = db.query(
     "UPDATE scheduledRuns SET outcome=?,reason=? WHERE id=? AND outcome='running'",
   );
+  const moveRun = db.query("UPDATE scheduledRuns SET thread=? WHERE id=? AND outcome='running'");
   const runsOf = db.query<RunRow, [string]>(
     `SELECT id,slot,started,outcome,reason,thread,hook FROM scheduledRuns
       WHERE task=? ORDER BY id DESC LIMIT ${SHOWN_RUNS}`,
   );
-  /** The run a task has going, or else one that waits. */
-  const open = db.query<{ outcome: "running" | "waiting" }, [string]>(
-    `SELECT outcome FROM scheduledRuns WHERE task=? AND outcome IN ('running','waiting')
-      ORDER BY outcome LIMIT 1`,
+  /** The run a task has going, then the ones that wait. */
+  const open = db.query<Pick<RunRow, "id" | "outcome" | "thread">, [string]>(
+    `SELECT id,outcome,thread FROM scheduledRuns WHERE task=? AND outcome IN ('running','waiting')
+      ORDER BY outcome,id`,
   );
   const working = (task: string) => open.get(task)?.outcome === "running";
   const taken = db.query("SELECT 1 FROM scheduledRuns WHERE task=? AND slot=?");
@@ -209,12 +245,14 @@ export function scheduledTasks(db: Database, deps: Deps) {
       const hook = cause && !at ? 1 : null;
       const added = addRun.run(task, at?.slot ?? null, now, outcome, reason, thread, hook);
       trimRuns.run(task, now - HOUR);
+      steps.prune();
       return Number(added.lastInsertRowid);
     },
   );
   const remove = db.transaction((task: string) => {
     dropRow.run(task);
     dropRuns.run(task);
+    steps.prune();
   });
   function skip(task: Task, cause: Cause | undefined, reason: string, run?: number) {
     const at = slotOf(cause);
@@ -231,6 +269,8 @@ export function scheduledTasks(db: Database, deps: Deps) {
   const waiters = new Set<() => void>();
   const firing = new Set<string>();
   const waiting = new Map<number, Waiting>();
+  // Runs the user stopped that have not ended yet.
+  const stopped = new Set<number>();
   // Turns that runs started in threads the workbench holds, until a saved state shows them.
   const continued = new Map<string, ActiveTurn>();
   function arm() {
@@ -251,8 +291,12 @@ export function scheduledTasks(db: Database, deps: Deps) {
     waiters.clear();
     arm();
   }
-  /** Why a task cannot run now, or where it runs. `run` is the one that waited for its turn. */
-  async function destination(task: Task, run?: number) {
+  const partOf = (task: Task, step: number): TaskStep => (step === 1 ? task : task.steps![step - 2]);
+  /**
+   * Why a step of a task cannot run now, or where it runs. `run` is the one that waited for its
+   * turn or has come to this step.
+   */
+  async function destination(task: Task, step: number, run?: number) {
     const found = task.thread ? await deps.thread(task.thread) : undefined;
     // A thread can be in another project by now. Its run follows it there.
     const id = found?.thread.project ?? task.project;
@@ -263,7 +307,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
     if (found?.thread.archivedAt) return "The thread is archived.";
     if (found?.thread.access === "full-access" && task.access !== "full-access")
       return "The thread was switched to Full access. Save the task again to allow that.";
-    if (working(task.id)) return "The previous run was still working.";
+    if (step === 1 && working(task.id)) return "The previous run was still working.";
     if (run === undefined && open.get(task.id)) return "The previous run was still waiting.";
     const workspace = found?.workspace ?? project.root;
     try {
@@ -271,21 +315,27 @@ export function scheduledTasks(db: Database, deps: Deps) {
     } catch {
       return found?.thread.worktree ? "The worktree is missing." : "The project folder is missing.";
     }
-    const provider = found?.thread.provider ?? task.provider;
+    const provider = found?.thread.provider ?? partOf(task, step).provider;
     if (!(await deps.providers())[provider])
       return (provider === "codex" ? "Codex" : "Claude Code") + " is not installed.";
     return { project, workspace, thread: found?.thread };
   }
   /** What a run sends into a new thread, or into the one its task continues. */
-  function turn(task: Task, prompt: string, workspace: string, project: string, bound?: Thread) {
+  function turn(
+    task: Task,
+    step: number,
+    prompt: string,
+    { project, workspace, thread: bound }: Target,
+  ) {
     const now = clock.now();
+    const part = partOf(task, step);
     const thread: Thread = bound ?? {
       id: crypto.randomUUID(),
-      project,
-      title: task.name,
-      provider: task.provider,
-      model: task.model,
-      access: task.access,
+      project: project.id,
+      title: task.name + (task.steps ? " · Step " + step : ""),
+      provider: part.provider,
+      model: part.model,
+      access: part.access,
       scheduled: task.name,
       messages: [],
       tabs: [],
@@ -320,12 +370,76 @@ export function scheduledTasks(db: Database, deps: Deps) {
     };
     return { thread, job, active };
   }
+  function finish(run: number, outcome: TaskRun["outcome"], reason: string | null) {
+    stopped.delete(run);
+    endRun.run(outcome, reason, run);
+    changed();
+    pump();
+  }
+  /** Starts a step of a run, and the next one once it completed. `claim` records the run. */
+  async function begin(
+    task: Task,
+    step: number,
+    target: Target,
+    filling: Filling,
+    claim: (thread: Thread) => number,
+  ) {
+    const bound = target.thread;
+    const prompt = fillPrompt(partOf(task, step).prompt, filling);
+    if (prompt.length > maxFilledPrompt)
+      throw Error("Its prompt is longer than 100,000 characters with the results before it.");
+    const { thread, job, active } = turn(task, step, prompt, target);
+    let run = 0;
+    const { done } = await deps.start(job, () => {
+      run = claim(thread);
+      if (task.steps) steps.start(run, step, clock.now(), thread.id);
+      if (!bound) saveSeed.run(thread.id, thread.project, JSON.stringify(thread));
+    });
+    if (bound) continued.set(active.id, active);
+    if (stopped.has(run)) deps.stop(thread.id);
+    const end = (event: Ending) => {
+      // A closing host interrupts the turn. The next start records that.
+      if (closed) return;
+      const outcome = event.type === "end" ? "completed" : event.stoppedByUser ? "stopped" : "failed";
+      const failure = outcome === "failed" ? event.value || "The agent stopped." : null;
+      if (!task.steps) return finish(run, outcome, failure);
+      const { result = "" } = event;
+      steps.end(run, outcome, failure, result);
+      if (outcome === "completed" && step <= task.steps.length)
+        return void follow(task, step + 1, run, {
+          ...filling,
+          results: [...(filling.results ?? []), result],
+        });
+      const reason = outcome === "stopped" ? `At step ${step}.` : `Step ${step}: ${failure}`;
+      finish(run, outcome, outcome === "completed" ? null : reason);
+    };
+    void done.then(end, (error) => end({ type: "error", value: String(error) }));
+  }
+  /** Goes on with a workflow. The same rules hold as for a new run, since they can change meanwhile. */
+  async function follow(task: Task, step: number, run: number, filling: Filling) {
+    changed();
+    try {
+      const target = await destination(task, step, run);
+      // Removing a task keeps its turn going and starts no other.
+      if (closed || !read(task.id)) return;
+      if (stopped.has(run)) return finish(run, "stopped", `Before step ${step}.`);
+      if (typeof target === "string") throw Error(target);
+      await begin(task, step, target, filling, (thread) => {
+        if (!moveRun.run(thread.id, run).changes) throw Error("The task was removed.");
+        return run;
+      });
+      changed();
+    } catch (error) {
+      if (closed) return;
+      finish(run, "failed", `Step ${step}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
   async function fire(task: Task, cause?: Cause, waited?: number) {
     const at = slotOf(cause);
     firing.add(task.id);
     let waits = false;
     try {
-      const target = await destination(task, waited);
+      const target = await destination(task, 1, waited);
       if (closed) return;
       const current = read(task.id);
       // The task can be removed, switched off, paused or saved again while the checks ran.
@@ -336,9 +450,8 @@ export function scheduledTasks(db: Database, deps: Deps) {
         if (at && taken.get(task.id, at.slot)) return void moveCursor.run(at.cursor, task.id);
       } else if (off) {
         return skip(task, cause, "The task was off or paused when this run could start.", waited);
-      }
+      } else if (stopped.delete(waited)) return skip(task, cause, unstarted, waited);
       if (typeof target === "string") return skip(task, cause, target, waited);
-      const { project, workspace } = target;
       const bound = target.thread;
       // Follow-ups the user queued go first, as they were there first.
       const wait = () => {
@@ -348,29 +461,16 @@ export function scheduledTasks(db: Database, deps: Deps) {
         waiting.set(run, { task: task.id, cause });
       };
       if (bound && (deps.busy(bound.id) || bound.queue?.length)) return wait();
-      const prompt = cause && "prompt" in cause ? cause.prompt : task.prompt;
-      const { thread, job, active } = turn(task, prompt, workspace, project.id, bound);
-      let run = 0;
       try {
-        const { done } = await deps.start(job, () => {
-          run = record(task.id, cause, waited, "running", null, thread.id);
-          if (bound) return;
-          saveSeed.run(thread.id, thread.project, JSON.stringify(thread));
-          if (current.thread !== null) return;
-          const { id, cursor, ...settings } = read(task.id)!;
-          saveRow.run(id, JSON.stringify({ ...settings, thread: thread.id }), cursor);
+        const filling = { request: cause && "request" in cause ? cause.request : undefined };
+        await begin(task, 1, target, filling, (thread) => {
+          const run = record(task.id, cause, waited, "running", null, thread.id);
+          if (current.thread === null) {
+            const { id, cursor, ...settings } = read(task.id)!;
+            saveRow.run(id, JSON.stringify({ ...settings, thread: thread.id }), cursor);
+          }
+          return run;
         });
-        if (bound) continued.set(active.id, active);
-        const end = (event: Ending) => {
-          // A closing host interrupts the turn. The next start records that.
-          if (closed) return;
-          const failure = event.type === "end" ? null : event.value || "The agent stopped.";
-          const outcome = failure === null ? "completed" : event.stoppedByUser ? "stopped" : "failed";
-          endRun.run(outcome, failure, run);
-          changed();
-          pump();
-        };
-        void done.then(end, (error) => end({ type: "error", value: String(error) }));
       } catch (error) {
         if (closed) return;
         // The user can send a message while the run was being checked.
@@ -411,7 +511,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
     /** Notes why a request started nothing. Requests refused for the same reason share a row. */
     const refuse = (status: number, message: string, retryAfter?: number): Answer => {
       if (!repeatSkip.run(clock.now(), id, message).changes)
-        record(id, { prompt: "" }, undefined, "skipped", message);
+        record(id, { request }, undefined, "skipped", message);
       changed();
       return { status, message, retryAfter };
     };
@@ -423,11 +523,11 @@ export function scheduledTasks(db: Database, deps: Deps) {
     }
     if (waitingRuns.get(id)!.runs >= MAX_WAITING)
       return refuse(429, `${MAX_WAITING} runs were already waiting.`, 60);
-    const prompt = fillWebhook(task.prompt, request);
+    const prompt = fillPrompt(task.prompt, { request });
     if (prompt.length > maxFilledPrompt)
       return refuse(413, "The request makes the prompt longer than 100,000 characters.");
     if (!prompt.trim()) return refuse(422, "The request leaves the prompt empty.");
-    const cause = { prompt };
+    const cause = { request };
     const run = record(id, cause, undefined, "waiting", "It starts after the runs before it.");
     waiting.set(run, { task: id, cause });
     changed();
@@ -460,9 +560,14 @@ export function scheduledTasks(db: Database, deps: Deps) {
       ...(slot !== null && { slot }),
       ...(hook && { webhook: true as const }),
     };
-    return outcome === "skipped" || outcome === "waiting" || thread === null
-      ? { ...base, outcome: outcome === "waiting" ? outcome : "skipped", reason: reason ?? "" }
-      : { ...base, outcome, thread, ...(reason ? { reason } : {}) };
+    if (outcome === "skipped" || outcome === "waiting" || thread === null)
+      return { ...base, outcome: outcome === "waiting" ? outcome : "skipped", reason: reason ?? "" };
+    const parts = steps.of(id);
+    return {
+      ...{ ...base, outcome, thread },
+      ...(reason && { reason }),
+      ...(parts.length && { steps: parts }),
+    };
   }
   function list(): TaskList {
     const zone = clock.zone();
@@ -536,6 +641,22 @@ export function scheduledTasks(db: Database, deps: Deps) {
         if (firing.has(task.id)) throw Error("This task is already starting a run.");
         await fire(task);
         return list();
+      },
+      /** Stops the run a task has going, with the steps that would follow, and drops those that wait. */
+      async stopTask(id: string) {
+        for (const { id: run, outcome, thread } of open.all(id)) {
+          if (outcome === "waiting" && waiting.delete(run)) {
+            setRun.run(clock.now(), "skipped", unstarted, null, run);
+            continue;
+          }
+          stopped.add(run);
+          if (thread) deps.stop(thread);
+        }
+        changed();
+        return list();
+      },
+      async stepResult(run: number, step: number) {
+        return steps.result(run, step);
       },
       async pauseTasks(pause: boolean) {
         if (typeof pause !== "boolean") throw Error("Invalid request");

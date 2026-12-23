@@ -1,8 +1,14 @@
 // Follows the task dialog of T3 Code's ScheduledTasksSettings.
-import { useState, type FormEvent } from "react";
-import { TriangleAlert } from "lucide-react";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { Plus, Trash2, TriangleAlert } from "lucide-react";
 import type { Info, Provider, Thread } from "../../../packages/protocol";
-import { maxTaskName, maxTaskPrompt, type TaskSettings } from "../../../packages/tasks";
+import {
+  maxSteps,
+  maxTaskName,
+  maxTaskPrompt,
+  type TaskSettings,
+  type TaskStep,
+} from "../../../packages/tasks";
 import { nextRun, type TimeOfDay } from "../../../packages/tasks/schedule";
 import { defaultWebhookPrompt } from "../../../packages/tasks/template";
 import { permissionLabels, permissionOptions } from "../chat/permissions";
@@ -16,6 +22,7 @@ import {
   draftOf,
   months,
   newDraft,
+  nextStep,
   relativeLabel,
   scheduleOf,
   settingsOf,
@@ -35,6 +42,7 @@ const kinds = [
   ["once", "Once"],
   ["webhook", "On webhook"],
 ] as const;
+const workflowKinds = [["manual", "Only by hand"], ...kinds] as const;
 const providerNames = { codex: "Codex", claude: "Claude Code" };
 const destinations = [
   ["new", "New thread each run"],
@@ -42,6 +50,8 @@ const destinations = [
 ] as const;
 
 type Agent = Pick<TaskSettings, "provider" | "model" | "access">;
+const requestHint =
+  "{{body}} is the body of the request and {{body.action}} a field in it. {{headers.x-github-event}} and {{query.name}} work too.";
 const outside = " The text of a request comes from outside and can try to give the agent orders.";
 /** What a permission mode means for a run that nobody watches. */
 function AccessNote({ provider, access, webhook }: Omit<Agent, "model"> & { webhook: boolean }) {
@@ -110,6 +120,41 @@ function AgentFields({ value: { provider, model, access }, providers, webhook, c
     </>
   );
 }
+type PromptProps = { value: string; hint?: string; change: (prompt: string) => void };
+function PromptField({ value, hint, change }: PromptProps) {
+  return (
+    <div className="st-field">
+      <label className="st-field">
+        <span className="pj-picker-label">Prompt</span>
+        <textarea
+          placeholder="What the agent should do on every run"
+          rows={4}
+          maxLength={maxTaskPrompt}
+          value={value}
+          onChange={(e) => change(e.target.value)}
+        />
+      </label>
+      {hint && <p className="st-note">{hint}</p>}
+    </div>
+  );
+}
+type StepProps = { number: number; remove?: () => void; children: ReactNode };
+function Step({ number, remove, children }: StepProps) {
+  const name = "Step " + number;
+  return (
+    <div className="st-step" role="group" aria-label={name}>
+      <div className="st-step-head">
+        <h3>{name}</h3>
+        {remove && (
+          <button type="button" data-tip aria-label={"Remove step " + number} onClick={remove}>
+            <Trash2 />
+          </button>
+        )}
+      </div>
+      {children}
+    </div>
+  );
+}
 
 type TimeProps = { value: TimeOfDay; format: TimeFormat; change: (time: TimeOfDay) => void };
 function TimeField({ value, format, change }: TimeProps) {
@@ -167,6 +212,8 @@ type Start = Pick<TaskSettings, "project" | "provider" | "model" | "access">;
 type Props = {
   /** The task to edit, or undefined for a new one. */
   task?: TaskSettings;
+  /** Whether a new one is a workflow. */
+  workflow: boolean;
   /** Every project a task can run in, by id. */
   projects: (readonly [id: string, name: string])[];
   providers: Info["providers"];
@@ -185,14 +232,18 @@ type Props = {
 export function TaskDialog(props: Props) {
   const { task, projects, providers, threads, defaults, zone, format, save, close } = props;
   const [now] = useState(Date.now);
-  const [draft, setDraft] = useState<Draft>(() =>
-    task ? draftOf(task, now, zone) : newDraft(defaults(projects[0]?.[0] ?? ""), now, zone),
-  );
+  const [draft, setDraft] = useState<Draft>(() => {
+    if (task) return draftOf(task, now, zone);
+    const start = newDraft(defaults(projects[0]?.[0] ?? ""), now, zone);
+    return props.workflow ? { ...start, kind: "manual", steps: [nextStep(start)] } : start;
+  });
+  const { steps } = draft;
   // A new task takes its project's permission mode and model until the user picks their own.
   const [follows, follow] = useState(!task);
   const [problem, setProblem] = useState<string>();
   const [saving, setSaving] = useState(false);
-  const title = task ? "Edit scheduled task" : "Add scheduled task";
+  const what = steps ? "workflow" : "task";
+  const title = (task ? "Edit " : "Add ") + (steps ? "workflow" : "scheduled task");
   function edit(patch: Partial<Draft>) {
     setDraft({ ...draft, ...patch });
     setProblem(undefined);
@@ -220,22 +271,48 @@ export function TaskDialog(props: Props) {
       : schedule.kind === "interval"
         ? "The first run comes one interval after you save. Runs missed while W Code is closed are not made up."
         : schedule.kind === "webhook"
-          ? "Requests run one after the other. Only programs on this computer reach the address, while W Code is open. Whoever has it can start this task."
-          : next === null
-            ? "This time has passed."
-            : `Next run ${whenLabel(next, zone, format)} (${relativeLabel(next, now)}). Times are in ${zone}.`;
+          ? `Requests run one after the other. Only programs on this computer reach the address, while W Code is open. Whoever has it can start this ${what}.`
+          : schedule.kind === "manual"
+            ? "It runs when you start it on the Workflows page."
+            : next === null
+              ? "This time has passed."
+              : `Next run ${whenLabel(next, zone, format)} (${relativeLabel(next, now)}). Times are in ${zone}.`;
   // A run in a thread that is already there takes the thread's provider, model and mode.
   const bound = draft.thread ? threads.find((item) => item.id === draft.thread) : undefined;
   const webhook = draft.kind === "webhook";
   const known = projects.some(([id]) => id === draft.project);
   const listed = continuable(threads, draft.project).map((item) => [item.id, item.title] as const);
   const missing = draft.thread && !listed.some(([id]) => id === draft.thread);
+  const changeStep = (index: number, patch: Partial<TaskStep>) =>
+    edit({ steps: steps!.map((step, i) => (i === index ? { ...step, ...patch } : step)) });
+  const prompt = (
+    <PromptField
+      value={draft.prompt}
+      hint={webhook ? requestHint : undefined}
+      change={(prompt) => edit({ prompt })}
+    />
+  );
+  const agent = (
+    <AgentFields
+      value={draft}
+      providers={providers}
+      webhook={webhook}
+      change={(patch) => {
+        follow(false);
+        edit(patch);
+      }}
+    />
+  );
   return (
     <Modal label={title} className="wc-confirm pj-action st-dialog" dismissable={false} close={close}>
       <form onSubmit={submit}>
         <div className="wc-confirm-copy">
           <h2>{title}</h2>
-          <p>Each run sends the prompt to an agent in the project, while W Code is open.</p>
+          <p>
+            {steps
+              ? "Each step gives an agent a prompt in a new thread, once the step before it is done."
+              : "Each run sends the prompt to an agent in the project, while W Code is open."}
+          </p>
         </div>
         <div className="pj-picker-body">
           <label className="st-field">
@@ -250,68 +327,104 @@ export function TaskDialog(props: Props) {
               onChange={(e) => edit({ name: e.target.value })}
             />
           </label>
-          <div className="st-field">
-            <label className="st-field">
-              <span className="pj-picker-label">Prompt</span>
-              <textarea
-                placeholder="What the agent should do on every run"
-                rows={4}
-                maxLength={maxTaskPrompt}
-                value={draft.prompt}
-                onChange={(e) => edit({ prompt: e.target.value })}
-              />
-            </label>
-            {webhook && (
-              <p className="st-note">
-                {
-                  "{{body}} is the body of the request and {{body.action}} a field in it. {{headers.x-github-event}} and {{query.name}} work too."
-                }
-              </p>
-            )}
-          </div>
+          {!steps && prompt}
           <div className="st-field">
             <span className="pj-picker-label">Project</span>
             <Select
               label="Project"
               value={draft.project}
               options={known ? projects : [...projects, [draft.project, "Removed project"] as const]}
-              onChange={(project) =>
-                edit({ ...(follows ? defaults(project) : { project }), thread: draft.thread && null })
-              }
+              onChange={(project) => {
+                const start = defaults(project);
+                edit({
+                  ...(follows
+                    ? {
+                        ...start,
+                        steps: steps?.map(({ prompt }) => ({ ...nextStep(start), prompt })),
+                      }
+                    : { project }),
+                  thread: draft.thread && null,
+                });
+              }}
             />
           </div>
-          <div className="st-field">
-            <span className="pj-picker-label">Destination</span>
-            <div className="st-pair">
-              <Select
-                label="Destination"
-                value={draft.thread === undefined ? "new" : "one"}
-                options={destinations}
-                onChange={(kind) => edit({ thread: kind === "one" ? null : undefined })}
-              />
-              {draft.thread !== undefined && (
+          {!steps && (
+            <div className="st-field">
+              <span className="pj-picker-label">Destination</span>
+              <div className="st-pair">
                 <Select
-                  label="Thread"
-                  value={draft.thread ?? ""}
-                  options={[
-                    ["", "Start one on the first run"],
-                    ...listed,
-                    ...(missing ? [[draft.thread!, bound?.title ?? "Removed thread"] as const] : []),
-                  ]}
-                  onChange={(id) => edit({ thread: id || null })}
+                  label="Destination"
+                  value={draft.thread === undefined ? "new" : "one"}
+                  options={destinations}
+                  onChange={(kind) => edit({ thread: kind === "one" ? null : undefined })}
                 />
-              )}
+                {draft.thread !== undefined && (
+                  <Select
+                    label="Thread"
+                    value={draft.thread ?? ""}
+                    options={[
+                      ["", "Start one on the first run"],
+                      ...listed,
+                      ...(missing ? [[draft.thread!, bound?.title ?? "Removed thread"] as const] : []),
+                    ]}
+                    onChange={(id) => edit({ thread: id || null })}
+                  />
+                )}
+              </div>
+              <p className="st-note">
+                {draft.thread === undefined
+                  ? "Each run starts a new thread."
+                  : (draft.thread
+                      ? "Each run continues this conversation, in its workspace and with its current model."
+                      : "The first run starts a thread. Later runs continue that conversation.") +
+                    " A run waits while the thread is busy. Deleting the thread also deletes this task."}
+              </p>
             </div>
-            <p className="st-note">
-              {draft.thread === undefined
-                ? "Each run starts a new thread."
-                : (draft.thread
-                    ? "Each run continues this conversation, in its workspace and with its current model."
-                    : "The first run starts a thread. Later runs continue that conversation.") +
-                  " A run waits while the thread is busy. Deleting the thread also deletes this task."}
-            </p>
-          </div>
-          {bound ? (
+          )}
+          {steps ? (
+            <>
+              <Step number={1}>
+                {prompt}
+                {agent}
+              </Step>
+              {steps.map((step, i) => (
+                <Step
+                  key={i}
+                  number={i + 2}
+                  remove={
+                    steps.length > 1
+                      ? () => edit({ steps: steps.filter((_, at) => at !== i) })
+                      : undefined
+                  }
+                >
+                  <PromptField
+                    value={step.prompt}
+                    hint="{{previous}} is the last message of the step before, and {{steps.1}} that of step 1."
+                    change={(prompt) => changeStep(i, { prompt })}
+                  />
+                  <AgentFields
+                    value={step}
+                    providers={providers}
+                    webhook={webhook}
+                    change={(patch) => {
+                      follow(false);
+                      changeStep(i, patch);
+                    }}
+                  />
+                </Step>
+              ))}
+              {steps.length + 1 < maxSteps && (
+                <button
+                  type="button"
+                  className="pref-action"
+                  onClick={() => edit({ steps: [...steps, nextStep(steps.at(-1)!)] })}
+                >
+                  <Plus />
+                  Add step
+                </button>
+              )}
+            </>
+          ) : bound ? (
             <div className="st-field">
               <span className="pj-picker-label">Permission mode</span>
               <p className="st-note">
@@ -321,15 +434,7 @@ export function TaskDialog(props: Props) {
               <AccessNote provider={bound.provider} access={bound.access} webhook={webhook} />
             </div>
           ) : (
-            <AgentFields
-              value={draft}
-              providers={providers}
-              webhook={webhook}
-              change={(patch) => {
-                follow(false);
-                edit(patch);
-              }}
-            />
+            agent
           )}
           <div className="st-field">
             <span className="pj-picker-label">Schedule</span>
@@ -337,7 +442,7 @@ export function TaskDialog(props: Props) {
               <Select
                 label="Repeat"
                 value={draft.kind}
-                options={kinds}
+                options={steps ? workflowKinds : kinds}
                 onChange={(kind) =>
                   edit({
                     kind,
@@ -379,7 +484,7 @@ export function TaskDialog(props: Props) {
                     onChange={(unit) => edit({ unit })}
                   />
                 </>
-              ) : (
+              ) : draft.kind === "manual" ? null : (
                 <>
                   {draft.kind === "once" && (
                     <DateField
@@ -457,7 +562,7 @@ export function TaskDialog(props: Props) {
             Cancel
           </button>
           <button className="wc-primary" aria-disabled={saving}>
-            {task ? "Save task" : "Add task"}
+            {(task ? "Save " : "Add ") + what}
           </button>
         </div>
       </form>

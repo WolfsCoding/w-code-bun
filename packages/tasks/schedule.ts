@@ -12,7 +12,9 @@ export type Schedule =
   | { kind: "daily"; time: TimeOfDay }
   | { kind: "weekly"; time: TimeOfDay; days: number[] }
   /** Requests to an address of its own start it, up to `perHour` runs. */
-  | { kind: "webhook"; perHour: number; only?: WebhookFilter };
+  | { kind: "webhook"; perHour: number; only?: WebhookFilter }
+  /** Only the user starts it. */
+  | { kind: "manual" };
 
 export const maxPerHour = 60;
 export const minIntervalMinutes = 1;
@@ -36,6 +38,7 @@ export function parseSchedule(value: unknown): Schedule | undefined {
   if (kind === "once") return whole(at, 0, 8.64e15) ? { kind, at } : undefined;
   if (kind === "interval")
     return whole(minutes, minIntervalMinutes, maxIntervalMinutes) ? { kind, minutes } : undefined;
+  if (kind === "manual") return { kind };
   if (kind === "webhook") {
     const filter = parseFilter(only);
     if (!whole(perHour, 1, maxPerHour) || (only !== undefined && !filter)) return;
@@ -97,7 +100,7 @@ export function wallTime(wall: Wall, zone: string) {
 export function nextRun(schedule: Schedule, after: number, zone: string): number | null {
   if (schedule.kind === "once") return schedule.at > after ? schedule.at : null;
   if (schedule.kind === "interval") return after + schedule.minutes * MINUTE;
-  if (schedule.kind === "webhook") return null;
+  if (schedule.kind === "webhook" || schedule.kind === "manual") return null;
   const from = wallClock(after, zone);
   for (let offset = 0; offset <= 7; offset++) {
     const date = new Date(Date.UTC(from.year, from.month - 1, from.day + offset));

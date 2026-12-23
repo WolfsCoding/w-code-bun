@@ -10,7 +10,7 @@ import { scheduledTasks } from "./tasks";
 const at = (iso: string) => Date.parse(iso);
 const MINUTE = 60000;
 const start = at("2026-07-01T08:00:00Z");
-type Ending = Extract<WireEvent, { type: "error" | "end" }>;
+type Ending = Extract<WireEvent, { type: "error" | "end" }> & { result?: string };
 
 let folder: string;
 let orbit: Project;
@@ -40,6 +40,8 @@ function session(db = new Database(":memory:"), time = start) {
     /** How long the timer was set for, or undefined when none is set. */
     delay: undefined as number | undefined,
     started: [] as Job[],
+    /** The threads whose turn the scheduler stopped. */
+    stopped: [] as string[],
     /** The threads the workbench saved, and the ones with a turn the user started. */
     threads: [] as Thread[],
     busy: new Set<string>(),
@@ -78,6 +80,10 @@ function session(db = new Database(":memory:"), time = start) {
       return thread && project && { thread, workspace: project.root };
     },
     busy: (thread) => world.busy.has(thread),
+    stop(thread) {
+      world.stopped.push(thread);
+      endings.get(thread)?.({ type: "error", value: "Stopped", stoppedByUser: true });
+    },
   });
   open.push(tasks);
   open.push(db);
@@ -105,6 +111,17 @@ function session(db = new Database(":memory:"), time = start) {
       seen = await tasks.until(-1);
       endings.get(job.id)!(event);
       seen = await tasks.until(seen);
+    },
+    /** Waits for the scheduler to report changes until `done` holds. */
+    async settled(done: () => boolean) {
+      for (let version = -1; !done();) version = await tasks.until(version);
+    },
+    /** The latest run of the only task, once it has ended. */
+    async ended() {
+      for (let version = -1; ; version = await tasks.until(version)) {
+        const [run] = (await this.only()).runs;
+        if (run.outcome !== "running") return run;
+      }
     },
     async only() {
       const { tasks: listed } = await tasks.methods.tasks();
@@ -191,7 +208,7 @@ test("a failed or stopped turn shows on its run", async () => {
   await s.advance(start + 60 * MINUTE);
   await s.finish(s.world.started[1], { type: "error", value: "Stopped", stoppedByUser: true });
   expect((await s.only()).runs).toMatchObject([
-    { outcome: "stopped", reason: "Stopped" },
+    { outcome: "stopped" },
     { outcome: "failed", reason: "The CLI exited with code 1." },
   ]);
 });
@@ -646,6 +663,164 @@ test("an archived, removed or newly unrestricted thread gets no run", async () =
   expect(s.world.delay).toBeUndefined();
 });
 
+const review: TaskSettings["steps"] = [
+  { prompt: "Review {{previous}}", provider: "codex", model: "gpt-test", access: "approval-required" },
+  { prompt: "Fix {{steps.1}} after {{previous}}", provider: "claude", model: "", access: "full-access" },
+];
+const workflow = (patch: Partial<TaskSettings> = {}) =>
+  task({ name: "Release", steps: review, ...patch });
+const answered = (result: string): Ending => ({ type: "end", value: "", result });
+
+test("a workflow runs its steps in order, each with its own agent and the results before it", async () => {
+  const s = session();
+  const { id } = (await s.saveTask(workflow({ schedule: { kind: "manual" } }))).tasks[0];
+  expect(s.world.delay).toBeUndefined();
+  await s.runTask(id);
+  expect((await s.only()).runs[0]).toMatchObject({
+    outcome: "running",
+    steps: [{ outcome: "running" }],
+  });
+  await s.finish(s.world.started[0], answered("Two bugs."));
+  await s.settled(() => s.world.started.length === 2);
+  expect(s.world.started[1]).toMatchObject({
+    provider: "codex",
+    model: "gpt-test",
+    access: "approval-required",
+    prepareWorkspace: true,
+  });
+  expect(s.world.started[1].prompt).toMatch(/^Review <step-result-\w+>Two bugs\.<\/step-result-\w+>\n/);
+  await s.finish(s.world.started[1], answered("Agreed."));
+  await s.settled(() => s.world.started.length === 3);
+  expect(s.world.started[2].access).toBe("full-access");
+  expect(s.world.started[2].prompt).toMatch(/^Fix <[\w-]+>Two bugs\.<\/[\w-]+> after <[\w-]+>Agreed\.</);
+  await s.finish(s.world.started[2], answered("Fixed."));
+
+  const threads = s.world.started.map((job) => job.id);
+  expect(new Set(threads).size).toBe(3);
+  const [run] = (await s.only()).runs;
+  expect(run).toMatchObject({ outcome: "completed", thread: threads[2] });
+  expect("steps" in run && run.steps).toEqual(
+    threads.map((thread) => ({ started: start, outcome: "completed", thread })),
+  );
+  expect(await s.stepResult(run.id, 1)).toBe("Two bugs.");
+  expect(await s.stepResult(run.id, 3)).toBe("Fixed.");
+  expect(await s.stepResult(run.id, 4)).toBe("");
+  expect(s.scheduler.unsaved([orbit]).map((thread) => thread.title)).toEqual([
+    "Release · Step 1",
+    "Release · Step 2",
+    "Release · Step 3",
+  ]);
+});
+
+test("a workflow ends at the first step that does not complete, and never overlaps itself", async () => {
+  const s = session();
+  await s.saveTask(workflow());
+  await s.advance(start + 30 * MINUTE);
+  await s.finish(s.world.started[0], answered("Two bugs."));
+  await s.settled(() => s.world.started.length === 2);
+  await s.advance(start + 60 * MINUTE);
+  expect((await s.only()).runs[0].reason).toBe("The previous run was still working.");
+  await s.finish(s.world.started[1], { type: "error", value: "No credit left" });
+  expect((await s.only()).runs[1]).toMatchObject({
+    outcome: "failed",
+    reason: "Step 2: No credit left",
+    steps: [{ outcome: "completed" }, { outcome: "failed", reason: "No credit left" }],
+  });
+  expect(s.world.started.length).toBe(2);
+
+  // What a step needs is checked when it starts.
+  await s.advance(start + 90 * MINUTE);
+  s.world.providers = { codex: false, claude: true };
+  await s.finish(s.world.started[2], answered("One bug."));
+  expect(await s.ended()).toMatchObject({
+    outcome: "failed",
+    reason: "Step 2: Codex is not installed.",
+  });
+  s.world.providers.codex = true;
+  await s.advance(start + 120 * MINUTE);
+  await s.finish(s.world.started[3], answered("x".repeat(99990)));
+  expect((await s.ended()).reason).toStartWith("Step 2: Its prompt is longer than 100,000 characters");
+  expect(s.world.started.length).toBe(4);
+});
+
+test("stopping ends the running turn, the steps after it and the runs that wait", async () => {
+  const s = session();
+  const { id } = (await s.saveTask(workflow())).tasks[0];
+  await s.advance(start + 30 * MINUTE);
+  await s.finish(s.world.started[0], answered("Two bugs."));
+  await s.settled(() => s.world.started.length === 2);
+  await s.stopTask(id);
+  expect(s.world.stopped).toEqual([s.world.started[1].id]);
+  expect(await s.ended()).toMatchObject({
+    outcome: "stopped",
+    reason: "At step 2.",
+    steps: [{ outcome: "completed" }, { outcome: "stopped" }],
+  });
+
+  // Between two steps there is no turn to stop. The next one does not start.
+  await s.advance(start + 60 * MINUTE);
+  const checked = Promise.withResolvers<void>();
+  s.world.checking = checked.promise;
+  await s.finish(s.world.started[2], answered("One bug."));
+  await s.stopTask(id);
+  checked.resolve();
+  expect(await s.ended()).toMatchObject({ outcome: "stopped", reason: "Before step 2." });
+  expect(s.world.started.length).toBe(3);
+
+  // The schedule goes on.
+  s.world.checking = undefined;
+  await s.advance(start + 90 * MINUTE);
+  expect(s.world.started.length).toBe(4);
+
+  // A run that waits for its thread is dropped.
+  const other = session();
+  other.world.threads = [thread()];
+  const bound = (await other.saveTask(task({ thread: "thread-1" }))).tasks[0].id;
+  other.world.busy.add("thread-1");
+  await other.advance(start + 30 * MINUTE);
+  await other.stopTask(bound);
+  expect((await other.only()).runs[0]).toMatchObject({
+    outcome: "skipped",
+    reason: "Stopped before it started.",
+  });
+  other.world.busy.clear();
+  other.scheduler.resume(["thread-1"]);
+  expect(other.world.stopped).toEqual([]);
+});
+
+test("a restart or a removed task ends a workflow without its next step", async () => {
+  const db = new Database(":memory:");
+  const first = session(db);
+  const { id } = (await first.saveTask(workflow())).tasks[0];
+  await first.advance(start + 30 * MINUTE);
+  await first.finish(first.world.started[0], answered("Two bugs."));
+  await first.settled(() => first.world.started.length === 2);
+  first.scheduler.close();
+
+  const second = session(db, start + 40 * MINUTE);
+  const [run] = (await second.only()).runs;
+  expect(run).toMatchObject({
+    outcome: "interrupted",
+    steps: [{ outcome: "completed" }, { outcome: "interrupted" }],
+  });
+  expect(await second.stepResult(run.id, 1)).toBe("Two bugs.");
+  await second.advance(start + 60 * MINUTE);
+  await second.removeTask(id);
+  await second.finish(second.world.started[0], answered("One bug."));
+  expect(second.world.started.length).toBe(1);
+  expect(db.query("SELECT 1 FROM scheduledSteps").all()).toEqual([]);
+});
+
+test("a workflow has two to ten whole steps and no thread to continue", async () => {
+  const s = session();
+  const refused = (patch: Partial<TaskSettings>) => expect(s.saveTask(workflow(patch))).rejects;
+  await refused({ steps: [] }).toThrow("A workflow has 2 to 10 steps.");
+  await refused({ steps: Array(10).fill(review![0]) }).toThrow("A workflow has 2 to 10 steps.");
+  await refused({ steps: [{ ...review![0], prompt: " " }] }).toThrow("Enter a prompt.");
+  await refused({ thread: null }).toThrow("Each step of a workflow has a thread of its own.");
+  expect((await s.saveTask(workflow({ steps: Array(9).fill(review![0]) }))).tasks.length).toBe(1);
+});
+
 test("a custom frontend has no scheduled tasks", async () => {
   const db = new Database(":memory:");
   open.push(db);
@@ -658,6 +833,7 @@ test("a custom frontend has no scheduled tasks", async () => {
     },
     thread: async () => undefined,
     busy: () => false,
+    stop() {},
   });
   expect(tasks.methods.tasks()).rejects.toThrow("Scheduled tasks need the built-in workbench.");
   expect(tasks.unsaved([orbit])).toEqual([]);

@@ -15,6 +15,7 @@ import {
   Plug,
   Server,
   Settings2,
+  Workflow,
   Wrench,
 } from "lucide-react";
 import {
@@ -36,6 +37,7 @@ export const sections = {
   Threads: MessagesSquare,
   "MCP servers": Plug,
   "Scheduled tasks": CalendarClock,
+  Workflows: Workflow,
   Projects: PanelsTopLeft,
   "Source control & issues": GitBranch,
   Worktrees: FolderTree,
@@ -53,7 +55,7 @@ export const groups: { label: string; hidden?: true; pages: Page[] }[] = [
     hidden: true,
     pages: ["General", "Appearance", "Chat", "Diffs & pull requests", "Hotkeys"],
   },
-  { label: "Agents", pages: ["Providers", "Threads", "MCP servers", "Scheduled tasks"] },
+  { label: "Agents", pages: ["Providers", "Threads", "MCP servers", "Scheduled tasks", "Workflows"] },
   { label: "Code", pages: ["Projects", "Source control & issues", "Worktrees"] },
   { label: "Connections", pages: ["Environments"] },
   { label: "More", hidden: true, pages: ["Maintenance", "Labs", "About", "Archive"] },
@@ -866,6 +868,12 @@ const searchItems: Result[] = [
     id: "tasks-pause",
     title: "Pause all scheduled tasks",
     terms: "stop schedule automation",
+  },
+  {
+    page: "Workflows",
+    id: "workflows",
+    title: "Workflows",
+    terms: "workflow steps agents chain pipeline automation run stop result history",
   },
   {
     page: "General",

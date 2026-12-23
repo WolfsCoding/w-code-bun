@@ -148,6 +148,8 @@ Right-click a tab to pin it or use More Editor Actions to join split groups. Eac
 
 With **On webhook**, a program on this computer starts the task by sending a POST request to its private URL. Save the task and open it again to copy the URL. The prompt can use the request, for example `{{body.title}}`, and a condition such as `body.action` is `opened` ignores the others. Set how many runs an hour are allowed. The text comes from outside, so give such a task no more access than it needs.
 
+**Settings → Workflows** runs up to 10 steps one after the other, by hand, on a schedule or on a webhook. Each step has its own agent, permission mode and thread, and can use what an earlier step answered with `{{previous}}` or `{{steps.1}}`. The page shows each run with its steps and results, and can stop it. A step that fails ends the run.
+
 ## Extend the app
 
 Choose **View → Extensions** from the application menu or press **Ctrl+Shift+X** to install, run and uninstall the four bundled extensions. To add your own agent command, use **Import JSON** and choose [the example manifest](examples/explain.json). Imported commands put a prompt into the composer. Inspect it before sending. The store is local, with no executable third-party plugins or remote marketplace.

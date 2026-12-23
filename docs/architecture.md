@@ -84,6 +84,14 @@ The payload is untrusted. The prompt names the parts it wants as `{{body.title}}
 
 `startHost` returns `webhook(request)`, which answers a request that reached this computer another way. It runs the same checks as the listener. Whatever carries requests from outside should pass them there, keep the path and leave the listener on loopback. `address` in `webhooks.ts` is the one place that writes the origin of an address.
 
+### Workflows
+
+A workflow is a task with 2 to 10 steps, so schedules, webhooks, the pause and the history are those of tasks. It can also run only by hand. Each step has a prompt, provider, model and permission mode of its own, and starts a new thread through the host like any run. The next step starts when the one before it completed. A step that fails or is stopped ends the run. There are no loops, and a workflow never overlaps itself.
+
+A prompt takes the last message of the step before as `{{previous}}`, and that of any earlier step as `{{steps.1}}`. A result is cut at 20,000 characters and a filled prompt may have 100,000. Results stand in tags with a random name. If a webhook started the run, they count as untrusted like the request itself.
+
+`packages/host/taskSteps.ts` keeps each step with its thread, outcome and result, and `stepResult(run, step)` reads one. The project, its folder and the provider are checked again before every step. `stopTask(id)` stops the running turn, starts no further step and drops the runs that wait. Pausing or editing a workflow does not change a run that has started. Removing it keeps the current turn and starts no other. After a restart the run is marked as interrupted and does not go on.
+
 ## Boundaries for future work
 
 A remote web service would need authenticated users, workspace authorization, durable background jobs, event replay and conflict handling for concurrent clients. The local token is for one trusted browser or webview. Keep the host bound to loopback. A remote extension registry would also need distribution, signing and update policies. Local command manifests currently accept data only.
