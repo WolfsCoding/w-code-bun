@@ -12,6 +12,7 @@ import type {
   RelayState,
 } from "../../../packages/remote/types";
 import { call, signOut } from "../api";
+import { Select } from "../ui/Select";
 import { Row } from "./Connections";
 import "./access.css";
 
@@ -77,13 +78,14 @@ function Code({ code, done }: { code: PairingCode; done: () => void }) {
             : "Scan this with the other device, or open the address there and type the code."}
         </p>
         {code.links.length > 1 && (
-          <select aria-label="Address" value={chosen} onChange={(e) => choose(Number(e.target.value))}>
-            {code.links.map(({ url, kind }, i) => (
-              <option key={url} value={i}>
-                {linkKinds[kind]} · {new URL(url).host}
-              </option>
-            ))}
-          </select>
+          <Select
+            label="Address"
+            value={String(chosen)}
+            options={code.links.map(
+              ({ url, kind }, i) => [String(i), linkKinds[kind] + " · " + new URL(url).host] as const,
+            )}
+            onChange={(value) => choose(Number(value))}
+          />
         )}
         {link?.kind !== "relay" && (
           <>

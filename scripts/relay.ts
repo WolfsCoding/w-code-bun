@@ -76,7 +76,10 @@ try {
   await far.getByLabel("Access key").fill(accessKey);
   await button(far, "Connect").click();
   await far.getByText("Connected to " + relay.url).waitFor();
+  await button(far, "Local network").click();
   await button(far, "Pair a device").click();
+  await far.getByRole("combobox", { name: "Address" }).click();
+  await far.getByRole("option", { name: /^Relay · / }).click();
   await far.getByText(/paste the link in W Code on another computer/).waitFor();
   await shot(far, "pair");
   await button(far, "Copy link").click();

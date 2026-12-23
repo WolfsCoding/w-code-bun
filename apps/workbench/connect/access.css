@@ -34,7 +34,7 @@
     border-radius: 8px;
     background: white;
   }
-  & .wc-pair select {
+  & .wc-pair .wc-select {
     width: 100%;
     margin-top: 8px;
   }

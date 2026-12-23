@@ -106,7 +106,9 @@ const forward: Hold = (command, args) => {
                   data: (_, bytes) => void socket.write(bytes),
                   close: () => void socket.end(),
                 },
-              });
+              }).catch(() => undefined);
+              // The host at the other end is gone, as it can be when a test ends.
+              if (!other) return void socket.end();
               for (const bytes of socket.data.waiting) other.write(bytes);
               socket.data.other = other;
             },

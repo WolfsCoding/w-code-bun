@@ -4,6 +4,7 @@ import type { Thread } from "../../../packages/protocol";
 import type { GuestAction, GuestLink, GuestReply } from "../../../packages/remote/types";
 import { call, hostChanges } from "../api";
 import { Modal } from "../dialogs";
+import { Select } from "../ui/Select";
 import { Row } from "./Connections";
 import "./guests.css";
 
@@ -32,7 +33,7 @@ function useGuests() {
 }
 
 export function ShareThread({ thread, close }: { thread: Thread; close: () => void }) {
-  const [hours, setHours] = useState(24);
+  const [hours, setHours] = useState("24");
   const [messages, setMessages] = useState(false);
   const [urls, setUrls] = useState<GuestReply["urls"]>();
   const [error, setError] = useState("");
@@ -40,7 +41,8 @@ export function ShareThread({ thread, close }: { thread: Thread; close: () => vo
   async function share() {
     setError("");
     try {
-      setUrls((await call("guests", { type: "share", thread: thread.id, hours, messages })).urls);
+      const share = { thread: thread.id, hours: Number(hours), messages };
+      setUrls((await call("guests", { type: "share", ...share })).urls);
     } catch (reason) {
       setError((reason as Error).message);
     }
@@ -86,11 +88,16 @@ export function ShareThread({ thread, close }: { thread: Thread; close: () => vo
               <span>
                 <strong>Ends after</strong>
               </span>
-              <select value={hours} onChange={(event) => setHours(Number(event.target.value))}>
-                <option value={1}>1 hour</option>
-                <option value={24}>24 hours</option>
-                <option value={24 * 7}>7 days</option>
-              </select>
+              <Select
+                label="Ends after"
+                value={hours}
+                options={[
+                  ["1", "1 hour"],
+                  ["24", "24 hours"],
+                  ["168", "7 days"],
+                ]}
+                onChange={setHours}
+              />
             </label>
             <label>
               <input
