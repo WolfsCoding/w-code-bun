@@ -66,7 +66,11 @@ const pages: Record<string, { title: string; html: string }[]> = {
     { title: "Back", html: "<p>Back</p><script>history.go(-1)</script>" },
   ],
   "Never stop": [
-    { title: "Endless", html: "<p>Endless</p><script>setTimeout(() => { for (;;); }, 200)</script>" },
+    {
+      title: "Endless",
+      // Long enough to notice. The browser does not close while a page never stops.
+      html: "<p>Endless</p><script>setTimeout(() => { for (const end = Date.now() + 5000; Date.now() < end;); }, 200)</script>",
+    },
   ],
   "Fill the window": [
     { title: "Growing", html: '<body style="min-height:100vh"><p>Growing</p></body>' },
