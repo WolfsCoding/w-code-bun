@@ -1,4 +1,5 @@
 import { test, expect, beforeEach, afterEach } from "bun:test";
+import { existsSync } from "node:fs";
 import { mkdir, realpath, rename, rm, symlink } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fixture } from "../../scripts/fixture";
@@ -26,7 +27,14 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   host.close();
-  await rm(project.profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 200 });
+  // Windows frees the folder of a stopped shell a moment later, and `maxRetries` often gives up first.
+  for (let tries = 0; ; tries++)
+    try {
+      return await rm(project.profile, { recursive: true, force: true });
+    } catch (error) {
+      if (tries === 20) throw error;
+      await Bun.sleep(100);
+    }
 });
 
 function connect(target = host, origin = target.origin) {
@@ -196,7 +204,11 @@ test.if(windows)(
     const pid = Number(pattern.exec(first.output())![1]);
     first.send(print("'red' + [char]27 + '[31m' + 'text'"));
     await until(() => first.output().includes("text"));
-    first.send({ type: "input", data: "Start-Sleep -Milliseconds 600; 'aw' + 'ay'\r" });
+    const printed = resolve(root, "printed.txt");
+    first.send({
+      type: "input",
+      data: "Start-Sleep -Milliseconds 600; 'aw' + 'ay'; Set-Content printed.txt yes\r",
+    });
     first.ws.close();
     await first.closed;
 
@@ -222,7 +234,8 @@ test.if(windows)(
     expect(info.terminals.sessions).toEqual([
       { id, thread: "thread", profile: "PowerShell", cwd: root },
     ]);
-    await Bun.sleep(900);
+    // The shell has printed with no page attached once the file is there.
+    await until(() => existsSync(printed));
     const second = connect();
     expect(await second.opened).toBeTrue();
     second.attach(id);
@@ -231,7 +244,7 @@ test.if(windows)(
     expect({ cols, rows }).toEqual({ cols: 120, rows: 20 });
     expect(screen).toMatch(pattern);
     expect(screen).toContain("\x1b[31mtext");
-    expect(screen).toContain("away");
+    await until(() => second.output().includes("away"));
     second.send(print("'same=' + $PID + ';'"));
     await until(() => second.output().includes(`same=${pid};`));
 

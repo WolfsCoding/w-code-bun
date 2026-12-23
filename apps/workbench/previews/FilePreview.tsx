@@ -80,13 +80,15 @@ function FramePreview({ file, path, activate }: { file: PreviewFile } & PreviewP
     window.addEventListener("blur", blur);
     return () => window.removeEventListener("blur", blur);
   }, []);
-  const title = "Preview of " + nameOf(path);
+  const label = "Preview of " + nameOf(path);
   if (previewOf(path) === "html")
-    return <iframe key={file.url} ref={frame} title={title} src={file.url} sandbox="allow-scripts" />;
+    return (
+      <iframe key={file.url} ref={frame} aria-label={label} src={file.url} sandbox="allow-scripts" />
+    );
   // The browser's PDF viewer does not start in a sandbox. The host says that the file is a PDF
   // and nothing else, so no page can run here.
   return navigator.pdfViewerEnabled ? (
-    <iframe key={file.url} ref={frame} title={title} src={file.url} />
+    <iframe key={file.url} ref={frame} aria-label={label} src={file.url} />
   ) : (
     <Message>This window has no PDF viewer.</Message>
   );

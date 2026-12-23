@@ -40,7 +40,7 @@ export function TablePreview({ text, path, partial }: { text: string; path: stri
     );
   const cells = (row: string[]) =>
     widths.map((_, i) => (
-      <td key={i} title={row[i]?.length > 30 ? row[i].slice(0, 2000) : undefined}>
+      <td key={i} data-tip={row[i]?.length > 30 ? row[i].slice(0, 1000) : undefined}>
         {row[i]?.slice(0, 500)}
       </td>
     ));
@@ -61,7 +61,11 @@ export function TablePreview({ text, path, partial }: { text: string; path: stri
             <tr>
               <th />
               {widths.map((_, i) => (
-                <th key={i} scope="col" title={head[i]}>
+                <th
+                  key={i}
+                  scope="col"
+                  data-tip={head[i]?.length > 30 ? head[i].slice(0, 1000) : undefined}
+                >
                   {head[i]?.slice(0, 500)}
                 </th>
               ))}
