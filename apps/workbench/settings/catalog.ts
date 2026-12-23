@@ -862,6 +862,12 @@ const searchItems: Result[] = [
   { page: "Maintenance", id: "diagnostics", title: "Diagnostics", terms: "status refresh CLI" },
   {
     page: "Maintenance",
+    id: "storage",
+    title: "Storage",
+    terms: "disk space size clean up clear delete compact database log temporary files secrets",
+  },
+  {
+    page: "Maintenance",
     id: "report",
     title: "Diagnostics report",
     terms: "report a problem logs events errors processes cpu memory copy save export",

@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs";
+import { mkdirSync, rmSync, statSync } from "node:fs";
 import { arch, cpus, freemem, release, totalmem, type, version as systemVersion } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
 import { version } from "../../package.json";
@@ -17,9 +17,15 @@ export function diagnostics(database: string, options: Options) {
   // The desktop app and the web workbench can share a profile, and each has a database of its own.
   const name = basename(database, extname(database));
   const log = eventLog(join(folder, name + ".jsonl"));
+  const saved = join(folder, name + "-report.txt");
   let last: Diagnostics | undefined;
   return {
     log,
+    size: () => log.size() + (statSync(saved, { throwIfNoEntry: false })?.size ?? 0),
+    clear() {
+      rmSync(saved, { force: true });
+      log.clear();
+    },
     pageError: (problem: unknown) => log.page(checkedProblem(problem)),
     async read(): Promise<Diagnostics> {
       const [processes, tools] = await Promise.all([
@@ -44,10 +50,9 @@ export function diagnostics(database: string, options: Options) {
     async save() {
       if (!options.reveal) throw Error("Saving a file is only available on desktop");
       if (!last) throw Error("There is no report yet.");
-      const path = join(folder, name + "-report.txt");
       mkdirSync(folder, { recursive: true, mode: 0o700 });
-      await Bun.write(path, reportText(last));
-      options.reveal(path);
+      await Bun.write(saved, reportText(last));
+      options.reveal(saved);
       return true;
     },
   };

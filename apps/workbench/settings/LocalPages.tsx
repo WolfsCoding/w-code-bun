@@ -24,6 +24,7 @@ import type { ProjectActions } from "../workspace";
 import { Advanced, FieldControl, Group, ModelInput, Row, Switch, type ControlProps } from "./Controls";
 import { AppHealth } from "./Diagnostics";
 import { QuotaSources } from "./QuotaSources";
+import { StorageUse } from "./Storage";
 import { applies, background, folderRows, healthCheck, type Page } from "./catalog";
 
 const licenses = {
@@ -390,11 +391,9 @@ export function LocalPages(props: Props) {
           <section id="pref-diagnostics" tabIndex={-1}>
             <Group title="Diagnostics" action={refresh}>
               {providers}
-              <Row id="storage" title="Workspace storage" description="Local SQLite profile">
-                {state.threads.length} threads
-              </Row>
             </Group>
           </section>
+          <StorageUse threads={state.threads.length} />
           <AppHealth desktop={info.desktop} format={prefs.timeFormat} />
         </>
       )}

@@ -16,6 +16,7 @@ import type {
 import type { ProviderLimits, ResetCredits, ResetOutcome, UsageWindow } from "../agents/limits";
 import type { LimitSource, LimitSourceInput, SourceLimits } from "../host/limitSources";
 import type { Diagnostics, Problem } from "../diagnostics";
+import type { Storage, StoragePart } from "../host/storage";
 import type { ModelPrice } from "../host/prices";
 import type { McpServerEntry, McpServerInput } from "../mcp";
 import type {
@@ -92,6 +93,7 @@ export type LoggedUsage = {
 export type LogProgress = { read: number; total: number; failed: number };
 export type { ModelPrice, ProviderLimits, ResetCredits, ResetOutcome, UsageWindow };
 export type { LimitSource, LimitSourceInput, SourceLimits };
+export type { Storage, StoragePart };
 export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
 export type Thread = {
   issues?: IssueLink[];
@@ -553,6 +555,10 @@ export type Methods = {
   saveDiagnostics: () => boolean;
   /** Puts an error of the page in the app's log. */
   pageError: (problem: Problem) => boolean;
+  /** What the app's data takes up on this computer. */
+  storage: () => Storage;
+  /** Deletes one part for good and returns what is left. */
+  clearStorage: (part: StoragePart) => Storage;
   /** The list prices of these models. A model without a known price is left out. */
   modelPrices: (models: string[]) => Record<string, ModelPrice>;
   sourceControl: () => SourceControlStatus;

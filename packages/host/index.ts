@@ -28,6 +28,7 @@ import { sessionLogs } from "./sessionLogs";
 import { logFolders, type LogFolders } from "../agents/sessionLogs";
 import { limitSources } from "./limitSources";
 import { diagnostics } from "./diagnostics";
+import { storage } from "./storage";
 import { describeError } from "../diagnostics";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
@@ -244,6 +245,8 @@ export function startHost(options: HostOptions) {
     if (!health) throw Error("Diagnostics require the built-in workbench.");
     return health;
   }
+  const ownStorage = () =>
+    storage({ database: options.database, db, logs, log: ownHealth(), busy: () => jobs.size > 0 });
   // Worktree threads live in the built-in workbench's project list.
   const worktreeSupport = options.frontend === undefined;
   db.run(
@@ -705,6 +708,8 @@ export function startHost(options: HostOptions) {
       health?.pageError(problem);
       return true;
     },
+    storage: async () => ownStorage().read(),
+    clearStorage: async (part) => ownStorage().clear(part),
     modelPrices(models) {
       if (!Array.isArray(models) || !models.every((model) => typeof model === "string"))
         throw Error("Invalid models");
