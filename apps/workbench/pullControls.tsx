@@ -105,7 +105,7 @@ export function Signal({
     </span>
   );
 }
-export function Glyph({ item }: { item: PullLink }) {
+export function Glyph({ item }: { item: Pick<PullLink, "draft" | "state"> }) {
   return <Signal value={item.draft ? "DRAFT" : item.state} iconOnly />;
 }
 export function Changes({ item }: { item: Stats }) {

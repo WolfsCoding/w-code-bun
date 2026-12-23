@@ -59,6 +59,8 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
   const refusals = new Map<string, string>();
   const documents = new Map<string, string>();
   const rules = { methods: ["MERGE", "SQUASH", "REBASE"], queue: false, permission: "WRITE" };
+  /** The pull requests of each stack from the bottom up. The first stack is number 1. */
+  const stacks: number[][] = [];
   const find = (number: number) => pulls.find((pull) => pull.number === number);
   const byId = (id: string) => find(Number(id.replace("PR_", "")))!;
 
@@ -271,13 +273,70 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
             rebaseMergeAllowed: true,
             viewerDefaultMergeMethod: "SQUASH",
             viewerPermission: rules.permission,
+            defaultBranchRef: { name: "main" },
             pullRequest: pull ? raw(pull) : null,
           },
         },
       },
     };
   }
+  const stackJson = (index: number) => ({
+    number: index + 1,
+    url: `https://api.github.com/repos/${repository}/stacks/${index + 1}`,
+    base: { ref: "main" },
+    pull_requests: stacks[index].map(find).map((pull) => ({
+      number: pull!.number,
+      title: pull!.title,
+      draft: pull!.isDraft,
+      state: pull!.state === "OPEN" ? "open" : "closed",
+      merged_at: pull!.state === "MERGED" ? pull!.updatedAt : null,
+      head: { ref: pull!.head, sha: pull!.sha },
+    })),
+  });
+  const restPull = (pull: FakePull) => ({
+    number: pull.number,
+    base: { ref: pull.base, repo: { default_branch: "main" } },
+  });
+  /** Stacks and their merge, which answers at once and is asked for again until it is done. */
+  function stackRest(method: string, url: URL, body: any): Answer | undefined {
+    const path = url.pathname.replace(`/repos/${repository}/`, "");
+    const [, number, id] = /^pulls\/(\d+)\/merge-async(?:\/(.+))?$/.exec(path) ?? [];
+    const refused = refusals.get(method + " " + path.split("/")[0]);
+    if (method === "GET") {
+      if (path === "stacks") {
+        const member = Number(url.searchParams.get("pull_request"));
+        const index = stacks.findIndex((stack) => stack.includes(member));
+        return { json: index < 0 ? [] : [stackJson(index)] };
+      }
+      if (path === "pulls") {
+        const head = url.searchParams.get("head")!.split(":")[1];
+        return {
+          json: pulls.filter((pull) => pull.head === head && pull.state === "OPEN").map(restPull),
+        };
+      }
+      if (id) {
+        const message = refusals.get("merge-async");
+        if (message) return { json: { status: "failed", details: { message } } };
+        const stack = stacks.find((stack) => stack.includes(Number(number)))!;
+        for (const member of stack.slice(0, stack.indexOf(Number(number)) + 1))
+          find(member)!.state = "MERGED";
+        return { json: { status: "merged", details: {} } };
+      }
+      const plain = /^pulls\/(\d+)$/.exec(path);
+      return plain ? { json: restPull(find(Number(plain[1]))!) } : undefined;
+    }
+    const add = /^stacks\/(\d+)\/add$/.exec(path);
+    if (!number && !add && path !== "stacks") return;
+    if (refused) return { refused, status: 422 };
+    writes.push({ name: method + " " + path, input: body });
+    if (number) return { json: { status: "pending", details: { uuid: "m-1" } } };
+    if (add) stacks[Number(add[1]) - 1].push(...body.pull_requests);
+    else stacks.push(body.pull_requests);
+    return { json: stackJson(add ? Number(add[1]) - 1 : stacks.length - 1) };
+  }
   function rest(method: string, path: string, body: any): Answer {
+    const stacked = stackRest(method, new URL(path, "https://api.github.com/"), body);
+    if (stacked) return stacked;
     if (method === "GET" && path.startsWith(`repos/${repository}/pulls/`) && path.includes("/files"))
       return { json: files };
     const name = method + " " + path.replace(`repos/${repository}/`, "");
@@ -366,6 +425,7 @@ process.exitCode = answer.code;
     pulls,
     find: (number: number) => find(number)!,
     writes,
+    stacks,
     rules,
     /** Every GraphQL document the app sent, by name. */
     documents,

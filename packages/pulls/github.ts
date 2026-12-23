@@ -15,10 +15,13 @@ import type {
   PullPage,
   PullRef,
   PullRow,
+  PullStack,
   PullThread,
+  StackLayer,
   ViewedFiles,
 } from "./model";
-import { mergeMethods, verdicts } from "./model";
+import { mergeMethods, stackThrough, verdicts } from "./model";
+import { readStack } from "./githubStack";
 
 // W Code desktop github.ts listing fields, plus T3's per-context checks on the head commit.
 const fields = `
@@ -39,7 +42,7 @@ const detail = `query WorkspacePull($owner: String!, $name: String!, $number: In
   viewer { login }
   repository(owner: $owner, name: $name) {
     mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
-    viewerDefaultMergeMethod viewerPermission
+    viewerDefaultMergeMethod viewerPermission defaultBranchRef { name }
     pullRequest(number: $number) {
       ${fields}
       mergeStateStatus isInMergeQueue isMergeQueueEnabled autoMergeRequest { mergeMethod }
@@ -119,6 +122,7 @@ type RepositoryRules = {
   rebaseMergeAllowed: boolean;
   viewerDefaultMergeMethod: GitHubMethod;
   viewerPermission: string | null;
+  defaultBranchRef: { name: string } | null;
 };
 type Standing = {
   mergeStateStatus: string;
@@ -279,13 +283,27 @@ function mergeState(repository: RepositoryRules, item: Standing): MergeState {
     ...(blocked[item.mergeStateStatus] && { blocked: blocked[item.mergeStateStatus] }),
   };
 }
-function allowedActions(repository: RepositoryRules, item: Detail, merge: MergeState) {
+function allowedActions(
+  repository: RepositoryRules,
+  item: Detail,
+  merge: MergeState,
+  stack?: PullStack | null,
+) {
   const open = item.state === "OPEN";
+  const landing = stack ? stackThrough(stack, item.number) : [];
+  const whole = (layers: StackLayer[]) =>
+    !!layers.length && layers.every((layer) => layer.state === "open" && layer.sha);
   const writer = ["ADMIN", "MAINTAIN", "WRITE"].includes(repository.viewerPermission ?? "");
   const triager = writer || repository.viewerPermission === "TRIAGE";
   const speaker = !item.locked || writer;
+  const mergeable = open && writer && !item.isDraft && !merge.waiting && !!merge.methods.length;
   const offers: Record<PullAction["kind"], boolean> = {
-    merge: open && writer && !item.isDraft && !merge.waiting && !!merge.methods.length,
+    // On its own, a layer would only merge into the branch below it.
+    merge: mergeable && !stack,
+    mergeStack: mergeable && whole(landing) && !landing.some((layer) => layer.draft),
+    rebaseStack: writer && !!stack && whole(stack.layers.filter(({ state }) => state !== "merged")),
+    stack:
+      open && writer && stack === undefined && item.baseRefName !== repository.defaultBranchRef?.name,
     autoMerge: open && item.viewerCanEnableAutoMerge && !merge.waiting && !!merge.methods.length,
     cancelAutoMerge: open && !!merge.waiting && (item.viewerCanDisableAutoMerge || writer),
     close: open && item.viewerCanClose,
@@ -315,10 +333,14 @@ const remark = ({ id, author, createdAt, body }: Comment): PullComment => ({
 const newest = (a: PullComment, b: PullComment) => b.date.localeCompare(a.date);
 
 export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
-  const result = await client.query<{
-    viewer: Actor;
-    repository: (RepositoryRules & { pullRequest: Detail | null }) | null;
-  }>(detail, target(client, ref));
+  const [result, stack] = await Promise.all([
+    client.query<{
+      viewer: Actor;
+      repository: (RepositoryRules & { pullRequest: Detail | null }) | null;
+    }>(detail, target(client, ref)),
+    // Some accounts may not read stacks. The rest of the page works without them.
+    readStack(client, ref.number).catch(() => null),
+  ]);
   const item = result.repository?.pullRequest;
   if (
     !item ||
@@ -355,8 +377,9 @@ export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
     ...row(item),
     service: "GitHub",
     viewer: result.viewer.login,
-    can: allowedActions(repository, item, merge),
+    can: allowedActions(repository, item, merge, stack),
     merge,
+    stack,
     body: item.body,
     base: item.baseRefName,
     head: item.headRefName,

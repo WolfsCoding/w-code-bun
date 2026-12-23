@@ -7,10 +7,10 @@ import { looksSecret } from "./secrets";
 async function gitBytes(root: string, args: string[], input?: string, allowDifferences = false) {
   // A host launched by Git must never inherit a different index or working tree.
   const push = args[0] === "push";
-  const clone = args[0] === "clone";
+  const download = args[0] === "clone" || args[0] === "fetch";
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
-      ([key]) => !/^GIT_/i.test(key) || ((push || clone) && /^GIT_SSH/i.test(key)),
+      ([key]) => !/^GIT_/i.test(key) || ((push || download) && /^GIT_SSH/i.test(key)),
     ),
   );
   const proc = Bun.spawn(
@@ -36,9 +36,9 @@ async function gitBytes(root: string, args: string[], input?: string, allowDiffe
       stdout: "pipe",
       stderr: "pipe",
       // Stopping a switch or merge halfway would leave files of both branches.
-      timeout: clone
+      timeout: download
         ? 1_800_000
-        : push || args[0] === "switch" || args[0] === "merge"
+        : push || ["switch", "merge", "checkout", "rebase"].includes(args[0])
           ? 120_000
           : args[0] === "commit"
             ? 60_000

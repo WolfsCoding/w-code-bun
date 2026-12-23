@@ -58,7 +58,30 @@ export type PullAction =
   /** A team is written as owner/team, which no person's name can be. */
   | { kind: "labels" | "assignees" | "reviewers"; add: string[]; remove: string[] }
   /** `sha` is the head whose diff was on screen, since the service marks its newest version. */
-  | { kind: "viewed"; path: string; viewed: boolean; sha: string };
+  | { kind: "viewed"; path: string; viewed: boolean; sha: string }
+  /** Merges it with every open pull request below it. `heads` names all of them. */
+  | { kind: "mergeStack"; method: MergeMethod; stack: number; heads: StackHead[] }
+  /** Rebases every branch of the stack that is not merged. `heads` names all of them. */
+  | { kind: "rebaseStack"; stack: number; heads: StackHead[] }
+  /** Stacks it on the open pull request whose branch it is based on. */
+  | { kind: "stack" };
+export type StackHead = { number: number; sha: string };
+export type StackLayer = Pick<PullLink, "number" | "title" | "state" | "draft"> & {
+  head: string;
+  sha?: string;
+};
+export type PullStack = {
+  number: number;
+  /** The branch the lowest layer merges into. */
+  base: string;
+  /** From the bottom up. */
+  layers: StackLayer[];
+};
+/** What a merge of one layer lands: that layer and those below it that are not merged yet. */
+export function stackThrough({ layers }: PullStack, number: number) {
+  const end = layers.findIndex((layer) => layer.number === number) + 1;
+  return layers.slice(0, end).filter((layer) => layer.state !== "merged");
+}
 /** The files this account marked, with those that changed since it did. */
 export type ViewedFiles = Record<string, "viewed" | "changed">;
 /** What can be picked for a pull request of this repository. */
@@ -140,6 +163,8 @@ export type PullDetail = PullRow & {
   /** A required one has to pass before the merge. */
   runs: { name: string; state: string; url?: string; required?: boolean }[];
   partialChecks: boolean;
+  /** The stack it belongs to, or null when that could not be read. */
+  stack?: PullStack | null;
 };
 /** `from` is the earlier name of a renamed file. */
 export type PullFile = Stats & { filename: string; patch?: string; from?: string };

@@ -21,6 +21,7 @@ import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./p
 import { Heading, Picker } from "./pullEdit";
 import { Guide } from "./pullGuide";
 import { Content, Timeline } from "./pullReview";
+import { StackMenu } from "./pullStack";
 import { startWatch } from "../../packages/pulls/watch";
 import { withoutWatch } from "./usePullWatches";
 import { useWorkspace } from "./workspace";
@@ -294,7 +295,7 @@ export function PullInspector(props: Props) {
   const act = useCallback<Act>(
     async (action) => {
       await ws.call("pullAction", { repository: target.repository, number: target.number }, action);
-      if (action.kind === "merge" || action.kind === "close") ended.current = true;
+      if (["merge", "mergeStack", "close"].includes(action.kind)) ended.current = true;
       refresh((n) => n + 1);
     },
     [ws, target.repository, target.number],
@@ -373,6 +374,7 @@ export function PullInspector(props: Props) {
               {item.changedFiles}
               <Changes item={item} />
             </div>
+            <StackMenu item={item} act={act} choose={props.choose} />
             <PullActions item={item} act={act} />
             <div className="pr-tabs">
               <div role="group" aria-label="Pull request tabs">

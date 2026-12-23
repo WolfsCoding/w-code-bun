@@ -44,7 +44,7 @@ export async function pullPage(
       .getByRole("navigation", { name: "Pages" })
       .getByRole("button", { name: "Pull Requests", exact: true })
       .click();
-    await check(tools(page, github));
+    await check(tools(page, github, project.root));
     assert.deepEqual(errors, []);
     if (process.env.WCB_GRAPHQL_LOG)
       await Bun.write(
@@ -61,7 +61,11 @@ export async function pullPage(
 }
 
 type PullPage = ReturnType<typeof tools>;
-function tools(page: import("playwright").Page, github: Awaited<ReturnType<typeof fakeGithub>>) {
+function tools(
+  page: import("playwright").Page,
+  github: Awaited<ReturnType<typeof fakeGithub>>,
+  root: string,
+) {
   const detail = page.locator(".pr-detail");
   const actions = detail.locator(".pr-actions");
   const row = (number: number) =>
@@ -69,6 +73,8 @@ function tools(page: import("playwright").Page, github: Awaited<ReturnType<typeo
   return {
     page,
     github,
+    /** The project's checkout, whose origin is the fake repository. */
+    root,
     detail,
     actions,
     row,

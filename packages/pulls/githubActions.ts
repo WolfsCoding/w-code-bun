@@ -1,5 +1,7 @@
 import type { GitHub } from "../github";
+import type { StackRebase } from "../workspace/restack";
 import { target } from "./github";
+import { linkStack, mergeStack, rebaseStack } from "./githubStack";
 import {
   mergeMethods,
   type MergeMethod,
@@ -77,7 +79,12 @@ function written(body: string) {
   return body.trim();
 }
 
-export async function act(client: GitHub, ref: PullRef, action: PullAction): Promise<void> {
+export async function act(
+  client: GitHub,
+  ref: PullRef,
+  action: PullAction,
+  rebase: StackRebase,
+): Promise<void> {
   const variables = target(client, ref);
   // The ID is read here, so a page can only name pull requests of this repository.
   async function find() {
@@ -117,6 +124,13 @@ export async function act(client: GitHub, ref: PullRef, action: PullAction): Pro
       await client.mutate(mutations.autoMerge, { input: { pullRequestId: id, ...merge } });
       return;
     }
+    case "mergeStack":
+      if (!mergeMethods.includes(action.method)) throw Error("Invalid merge request.");
+      return mergeStack(client, ref.number, action);
+    case "rebaseStack":
+      return rebaseStack(client, ref.number, action, rebase);
+    case "stack":
+      return linkStack(client, ref.number);
     case "cancelAutoMerge": {
       const { id, isInMergeQueue } = await find();
       if (isInMergeQueue) await client.mutate(mutations.dequeue, { input: { id } });

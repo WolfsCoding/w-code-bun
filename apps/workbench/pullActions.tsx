@@ -7,12 +7,20 @@ import {
   GitMerge,
   GitPullRequest,
   GitPullRequestDraft,
+  Layers,
   type LucideIcon,
 } from "lucide-react";
-import type { MergeMethod, PullAction, PullDetail } from "../../packages/pulls/model";
+import {
+  stackThrough,
+  type MergeMethod,
+  type PullAction,
+  type PullDetail,
+  type PullStack,
+} from "../../packages/pulls/model";
 import { ConfirmDialog, type Confirmation } from "./dialogs";
 import { Menu } from "./pullControls";
 import { Refused, ReviewButton } from "./pullReview";
+import { headsOf, listed } from "./pullStack";
 
 /** Sends a write and rejects with the reason when the service refuses it. */
 export type Act = (action: PullAction) => Promise<void>;
@@ -22,7 +30,7 @@ const methodLabels: Record<MergeMethod, string> = {
   squash: "Squash and merge",
   rebase: "Rebase and merge",
 };
-type Immediate = "ready" | "draft" | "reopen" | "cancelAutoMerge";
+type Immediate = "ready" | "draft" | "reopen" | "cancelAutoMerge" | "stack";
 
 /** Merging and closing ask first. The other changes are easy to take back and happen at once. */
 export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
@@ -48,7 +56,23 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
     refuse("");
     ask(dialog);
   }
-  const askMerge = (method: MergeMethod) =>
+  const { stack } = item;
+  const landing = stack ? stackThrough(stack, number) : [];
+  const askStack = (method: MergeMethod, stack: PullStack) =>
+    confirm({
+      title: `Merge ${landing.length === 1 ? "#" + number : landing.length + " pull requests"} into ${stack.base}?`,
+      description: [
+        listed(landing),
+        `${methodLabels[method]}, from the top of this list down. ${service} checks the rules of each one, uses the merge queue where there is one, and rebases what is left of the stack.`,
+        merge.blocked && `${service} may refuse this now. ${merge.blocked}`,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      confirmLabel: "Merge stack",
+      onConfirm: () => act({ kind: "mergeStack", method, stack: stack.number, heads: headsOf(landing) }),
+    });
+  const askMerge = (method: MergeMethod) => {
+    if (stack) return askStack(method, stack);
     confirm({
       title: merge.queue ? `Add #${number} to the merge queue?` : `Merge #${number}?`,
       description: [
@@ -62,10 +86,11 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
       confirmLabel: merge.queue ? "Add to queue" : "Merge",
       onConfirm: () => act({ kind: "merge", method, sha: item.sha }),
     });
+  };
   const askAuto = (method: MergeMethod) =>
     confirm({
       title: `Turn on auto-merge for #${number}?`,
-      description: `${service} merges ${head} into ${base} by itself once every requirement is met${merge.queue ? "" : `, with "${methodLabels[method]}"`}.`,
+      description: `${stack ? `${listed(landing)}\n\n${service} merges these into ${stack.base}` : `${service} merges ${head} into ${base}`} by itself once every requirement is met${merge.queue ? "" : `, with "${methodLabels[method]}"`}.`,
       confirmLabel: "Turn on auto-merge",
       onConfirm: () => act({ kind: "autoMerge", method, sha: item.sha }),
     });
@@ -85,11 +110,12 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
     </button>
   );
   // With something in the way, waiting for it is the better offer where the repository has it.
-  const auto = offers("autoMerge") && (!!merge.blocked || !offers("merge"));
+  const now = offers("merge") || offers("mergeStack");
+  const auto = offers("autoMerge") && (!!merge.blocked || !now);
   return (
     <>
       <div className="pr-actions" aria-busy={!!busy}>
-        {method && (offers("merge") || auto) && (
+        {method && (now || auto) && (
           <span className="pr-split">
             <button
               className="pr-button pr-primary"
@@ -97,7 +123,13 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
               onClick={() => (auto ? askAuto(method) : askMerge(method))}
             >
               <GitMerge />
-              {auto ? "Auto-merge" : merge.queue ? "Merge when ready" : methodLabels[method]}
+              {auto
+                ? "Auto-merge"
+                : stack
+                  ? `Merge stack (${landing.length})`
+                  : merge.queue
+                    ? "Merge when ready"
+                    : methodLabels[method]}
             </button>
             <Menu title="Merge options" button={<ChevronDown />} className="pr-button pr-primary">
               {!merge.queue && <div className="pr-caption">Merge method</div>}
@@ -114,10 +146,10 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
                     {name === method && <Check />}
                   </button>
                 ))}
-              {auto && offers("merge") && (
+              {auto && now && (
                 <button className="item" onClick={() => askMerge(method)}>
                   <GitMerge />
-                  {merge.queue ? "Add to merge queue…" : "Merge now…"}
+                  {stack ? "Merge stack now…" : merge.queue ? "Add to merge queue…" : "Merge now…"}
                 </button>
               )}
               {!auto && offers("autoMerge") && (
@@ -143,8 +175,14 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
         {offers("ready") && button("ready", "Ready for review", GitPullRequest)}
         {offers("reopen") && button("reopen", "Reopen", GitPullRequest)}
         <ReviewButton item={item} act={act} />
-        {(offers("draft") || offers("close")) && (
+        {(offers("draft") || offers("close") || offers("stack")) && (
           <Menu title="More pull request actions" button={<Ellipsis />} iconOnly>
+            {offers("stack") && (
+              <button className="item" onClick={() => run("stack")}>
+                <Layers />
+                Stack on {base}
+              </button>
+            )}
             {offers("draft") && (
               <button className="item" onClick={() => run("draft")}>
                 <GitPullRequestDraft />
@@ -160,7 +198,12 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
           </Menu>
         )}
       </div>
-      {merge.blocked && offers("merge") && <small className="pr-blocked">{merge.blocked}</small>}
+      {merge.blocked && now && <small className="pr-blocked">{merge.blocked}</small>}
+      {stack && landing.some((layer) => layer.draft || layer.state !== "open") && (
+        <small className="pr-blocked">
+          The stack can merge once every pull request below is open and ready for review.
+        </small>
+      )}
       <Refused>{refused}</Refused>
       {dialog && <ConfirmDialog dialog={dialog} close={() => ask(undefined)} />}
     </>

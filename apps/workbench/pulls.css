@@ -317,6 +317,9 @@
   margin: 16px 0;
   flex-wrap: nowrap;
 }
+.pr-stack {
+  margin: -8px 0 12px -6px;
+}
 .pr-branch code.clip {
   max-width: 44%;
 }

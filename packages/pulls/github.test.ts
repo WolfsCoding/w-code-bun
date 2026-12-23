@@ -203,6 +203,33 @@ test("offers a verdict only on someone else's open pull request, and no comments
   expect(locked.can).not.toContain("review");
   expect((await read({ locked: true })).can).toContain("comment");
 });
+test("a pull request in a stack merges with those below it, and only when all of them can", async () => {
+  const layer = (number: number, patch = {}) => ({
+    number,
+    state: "open",
+    head: { ref: "part-" + number, sha: "abc" },
+    ...patch,
+  });
+  const read = async (stacks: unknown, item = {}) => {
+    const detail = found({ isDraft: false, ...item }, { defaultBranchRef: { name: "main" } });
+    const { client } = fixture(detail);
+    client.get = async <T>() => stacks as T;
+    const { can, stack } = await pull(client, ref);
+    const kinds = ["merge", "mergeStack", "rebaseStack", "stack"];
+    return { can: can.filter((kind) => kinds.includes(kind)), stack };
+  };
+  const stack = (...pull_requests: object[]) => [{ number: 1, url: "", base: "main", pull_requests }];
+  expect((await read(stack(layer(16), layer(17), layer(18)))).can).toEqual([
+    "mergeStack",
+    "rebaseStack",
+  ]);
+  expect((await read(stack(layer(16, { draft: true }), layer(17)))).can).toEqual(["rebaseStack"]);
+  expect((await read(stack(layer(16, { state: "closed" }), layer(17)))).can).toEqual([]);
+  expect((await read([], { baseRefName: "part-16" })).can).toEqual(["merge", "stack"]);
+  expect((await read([], { baseRefName: "main" })).can).toEqual(["merge"]);
+  // Without an answer the page says so, and the pull request can still be merged on its own.
+  expect(await read("unreadable")).toEqual({ can: ["merge"], stack: null });
+});
 test("offers the merge methods the repository and its branch rules allow, and only what is possible", async () => {
   const open = { isDraft: false, mergeStateStatus: "CLEAN" };
   const moves = ["merge", "cancelAutoMerge", "autoMerge", "close", "reopen", "ready", "draft"];

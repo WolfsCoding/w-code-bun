@@ -22,6 +22,7 @@ import {
   pullReference,
   rowStatus,
   samePull,
+  type PullDetail,
   type PullFilters,
   type PullLink,
   type PullPage,
@@ -90,14 +91,18 @@ export function PullRequests(props: PullProps) {
     choose(null);
     requestAnimationFrame(() => (selected.current ?? search.current)?.focus());
   }
-  // The detail is read after each change, so its row does not wait for the next list.
-  const loaded = useCallback(
-    (item: PullRow) =>
-      setPage(
-        (prev) => prev && { ...prev, rows: prev.rows.map((row) => (samePull(row, item) ? item : row)) },
-      ),
-    [],
-  );
+  // The detail is read after each change, so its row does not wait for the next list. A stack also
+  // merges the rows of its other layers.
+  const loaded = useCallback((item: PullDetail) => {
+    function current(row: PullRow): PullRow {
+      if (samePull(row, item)) return item;
+      const layer = item.stack?.layers.find(({ number }) =>
+        samePull(row, { repository: item.repository, number }),
+      );
+      return layer ? { ...row, state: layer.state, draft: layer.draft } : row;
+    }
+    setPage((prev) => prev && { ...prev, rows: prev.rows.map(current) });
+  }, []);
   useEffect(() => {
     let current = true;
     busy(true);

@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
 import type { GitHub } from "../github";
-import { act } from "./githubActions";
-import type { PullAction } from "./model";
+import { act as write } from "./githubActions";
+import type { PullAction, PullRef } from "./model";
+
+const act = (client: GitHub, ref: PullRef, action: PullAction) =>
+  write(client, ref, action, async () => {
+    throw Error("unexpected rebase");
+  });
 
 const ref = { repository: "example/orbit", number: 17 };
 const sha = "a".repeat(40);
