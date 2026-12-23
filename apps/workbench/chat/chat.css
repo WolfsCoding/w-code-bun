@@ -651,6 +651,35 @@
   width: 12px;
   height: 12px;
 }
+.agent-chat .chat-window {
+  --high: #f2bd6d;
+  flex: none;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+[data-theme="light"] .chat-window {
+  --high: #965700;
+}
+[data-palette][data-theme] .chat-window {
+  --high: var(--t-warningForeground);
+}
+.chat-window svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke-width: 2;
+  stroke: var(--chat-rule);
+  transform: rotate(-90deg);
+}
+.chat-window circle + circle {
+  stroke: currentColor;
+}
+.agent-chat .chat-window[data-level="high"] {
+  color: var(--high);
+}
+.agent-chat .chat-window[data-level="full"] {
+  color: var(--negative);
+}
 .agent-chat .chat-files {
   display: flex;
   flex-wrap: wrap;

@@ -1,6 +1,6 @@
 // Run after build:web. The composer's / and $ lists with each agent's own commands and skills,
-// /compact, /goal, a skill, a command sent while a turn runs, and /clear. The real adapters drive
-// fake CLIs. No provider is contacted. Screenshots go to the folder given, or artifacts/commands.
+// /compact, /goal, a skill, a command sent while a turn runs, /clear, and how full the context
+// window is. The real adapters drive fake CLIs. No provider is contacted. Screenshots go to the folder given, or artifacts/commands.
 import { chromium } from "playwright";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -37,16 +37,17 @@ const host = startHost({
   run: async (input, emit) => {
     runs.push(input);
     const mode =
-      input.prompt === "Work on it"
-        ? "steer"
-        : input.provider === "claude" && input.prompt === "/compact"
-          ? "compact"
-          : "ok";
+      {
+        "Work on it": "steer",
+        "How full": "usage",
+        "/compact": input.provider === "claude" ? "compact" : "ok",
+      }[input.prompt] ?? "ok";
     await runAgentWith(
       input,
       (event) => {
         if (mode === "steer" && event.type === "tool") working.resolve();
-        emit(event);
+        // The fake reports a nearly empty window.
+        emit(event.type === "context" ? { ...event, value: { ...event.value, used: 229000 } } : event);
       },
       [process.execPath, fake, input.provider, mode],
     );
@@ -131,6 +132,21 @@ try {
   await chat.getByText("Goal set: Reach the end").waitFor();
   await shot("codex-goal");
 
+  // How full the context window is, once the agent has said so.
+  const context = chat.getByRole("meter", { name: "Context window" });
+  assert.equal(await context.count(), 0);
+  await send("How full");
+  await context.waitFor();
+  await idle();
+  assert.equal(await context.innerText(), "84%");
+  assert.equal(
+    await context.getAttribute("aria-valuetext"),
+    "Context: 84% used · 229,000 of 272,000 tokens",
+  );
+  await context.hover();
+  await page.getByRole("tooltip").getByText("229,000 of 272,000", { exact: false }).waitFor();
+  await page.screenshot({ path: join(shots, "context.png"), animations: "disabled" });
+
   // Codex gets the skill itself, not only its name.
   await send("/tidy src");
   await answer("/skills/tidy/SKILL.md").waitFor();
@@ -163,6 +179,7 @@ try {
   await note.waitFor({ state: "detached" });
   await send("/clear");
   await note.waitFor();
+  assert.equal(await context.count(), 0);
   assert.equal(await input.inputValue(), "");
   await shot("clear");
   const before = runs.length;

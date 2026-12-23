@@ -63,6 +63,7 @@ import { enterIntent, followUpAction, otherShortcut, sendLabel, steerBlock } fro
 import { checkAttachments, readAttachment, shrinkImage, useSuggestions } from "./composer";
 import { commandBlock, isClear, isCommand, type Suggestion } from "./commands";
 import { useAgentCommands } from "./useAgentCommands";
+import { contextOf } from "./context";
 import { addAttachments, detectSecret } from "./attachments";
 import { SecretDialog, type SecretDraft } from "./SecretDialog";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
@@ -283,6 +284,7 @@ export function Chat(props: ChatProps) {
   const valid = !!t.draft.trim() && info.providers[t.provider] && !reading;
   const attachments = t.attachments ?? [];
   const permission = permissionModes[t.access];
+  const context = contextOf(t);
   const live = useLiveModels();
   const installed = info.providers[t.provider];
   useEffect(() => {
@@ -810,6 +812,33 @@ export function Chat(props: ChatProps) {
               </span>
             )}
             <span className="fill" />
+            {context && (
+              <span
+                className="row chat-window"
+                role="meter"
+                aria-label="Context window"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={context.percent ?? 0}
+                aria-valuetext={context.tip}
+                data-tip={context.tip}
+                data-level={context.level}
+              >
+                {context.percent !== undefined && (
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <circle cx="8" cy="8" r="6" />
+                    <circle
+                      cx="8"
+                      cy="8"
+                      r="6"
+                      pathLength="100"
+                      strokeDasharray={`${context.percent} 100`}
+                    />
+                  </svg>
+                )}
+                {context.label}
+              </span>
+            )}
             <button
               className="chat-permission"
               data-tip="Permissions"
