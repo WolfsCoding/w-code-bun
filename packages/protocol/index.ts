@@ -499,6 +499,13 @@ export type Methods = {
   newProject: (name: string) => AddedProject & { commitError?: string };
   /** The project of the threads started without one. Its folder is created when it is missing. */
   openScratch: () => AddedProject;
+  /**
+   * The prompt links the desktop app received since the last call. They come from outside. The app
+   * raises a `prompt-link` event on the page when there are new ones.
+   */
+  takePromptLinks: () => string[];
+  /** The GitHub `owner/name` of each open project that has one, by project id. */
+  projectRepositories: () => Record<string, string>;
   /** Creates a private GitHub repository for a new project, pushes to it and returns its name. */
   publishProject: (id: string) => string;
   /** Looks up `owner/name` on GitHub. A name alone is one of the signed-in account's. */

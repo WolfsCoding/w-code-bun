@@ -54,7 +54,8 @@ type Props = {
   info: Info;
   /** The folder browsing starts in, from Settings. */
   startIn: string;
-  start: "sources" | "new";
+  /** `clone` is the address of a repository, for which only the folder is left to choose. */
+  start: "sources" | "new" | { clone: string };
   close: () => void;
   /** `shown` is false when the dialog was closed before the project was ready. */
   added: (added: AddedProject, shown: boolean) => void;
@@ -79,9 +80,18 @@ const placeholders = {
 
 export function AddProject(props: Props) {
   const { info } = props;
-  const [stack, setStack] = useState<{ view: View; query: string }[]>([
-    { view: { name: props.start }, query: "" },
-  ]);
+  const start = startFolder(props.startIn);
+  const [stack, setStack] = useState<{ view: View; query: string }[]>(() => {
+    if (typeof props.start === "string") return [{ view: { name: props.start }, query: "" }];
+    const { clone } = props.start;
+    const title = cloneName(clone);
+    return [
+      {
+        view: { name: "destination", source: "github", title, url: clone, clone },
+        query: cloneFolder(start, title),
+      },
+    ];
+  });
   const { view, query } = stack[stack.length - 1];
   const [active, highlight] = useState<number>();
   const [listings, setListings] = useState<Record<string, FolderListing | null>>({});
@@ -124,7 +134,6 @@ export function AddProject(props: Props) {
       setError(messageOf(reason));
     }
   }
-  const start = startFolder(props.startIn);
   useEffect(() => void read(at ? at.folder : start), [at?.folder]);
 
   const reset = () => {

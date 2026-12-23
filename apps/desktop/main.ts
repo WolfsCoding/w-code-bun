@@ -9,6 +9,7 @@ import { buildFolder, customFrontend } from "./customFrontend";
 import { watchFrontend } from "./frontendReload";
 import { WindowDirectory } from "../../packages/connect";
 import { desktopAccount } from "../../packages/connect/desktop";
+import { promptLinks } from "../../packages/connect/promptLinks";
 import { osSecrets } from "../../packages/connect/secrets";
 import { sweepServerFolders } from "../../packages/agents/mcp";
 
@@ -114,6 +115,9 @@ const preload = windows
     });`
   : null;
 
+let showPromptLinks = () => {};
+const links = promptLinks(profile, () => showPromptLinks());
+
 // A separate loopback origin and fresh capability for each window. The built-in workbench is
 // one window for every project, and a custom frontend can take its place there. Opened on a
 // project instead, a custom frontend gets a window and a state of its own.
@@ -183,6 +187,7 @@ function openWindow(folder?: string, assets = bundled) {
           showMain: () => views.get(key)?.activate(),
         }
       : undefined,
+    promptLinks: builtin ? links.take : undefined,
     openBuiltin() {
       openWindow();
       return true;
@@ -255,7 +260,14 @@ function openWindow(folder?: string, assets = bundled) {
     previous?.close();
   }
   show();
-  if (builtin) reopenMain = () => show();
+  if (builtin) {
+    reopenMain = () => show();
+    showPromptLinks = () => {
+      const main = views.get(key);
+      main?.activate();
+      main?.webview.executeJavascript('dispatchEvent(new Event("prompt-link"))');
+    };
+  }
 }
 // A folder given at start joins the project list. Without one the saved projects open.
 openWindow(process.env.WCB_FOLDER ? resolve(process.env.WCB_FOLDER) : undefined);

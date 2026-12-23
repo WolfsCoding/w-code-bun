@@ -6,6 +6,7 @@ import {
   Clipboard,
   FileCode,
   GitFork,
+  Link,
   LoaderCircle,
   PanelRightOpen,
   Pencil,
@@ -18,6 +19,7 @@ import type { Message, Thread } from "../../../packages/protocol";
 import type { ToolStep } from "../../../packages/agents";
 import { pullReference } from "../../../packages/pulls/model";
 import { usePreferences } from "../settings/context";
+import { promptLink } from "../threads/promptLinks";
 import { clock } from "../time";
 import { isPending, shownWork, streamedMessage } from "./display";
 import { sentHere } from "./rewind";
@@ -44,7 +46,15 @@ import {
   workDuration,
 } from "./work";
 
-function Copy({ text, title = "Copy message" }: { text: string; title?: string }) {
+function Copy({
+  text,
+  title = "Copy message",
+  icon = <Clipboard />,
+}: {
+  text: string;
+  title?: string;
+  icon?: ReactNode;
+}) {
   const [state, set] = useState("");
   useEffect(() => {
     if (!state) return;
@@ -64,7 +74,7 @@ function Copy({ text, title = "Copy message" }: { text: string; title?: string }
         }
       }}
     >
-      {state === "Copied" ? <Check /> : state ? <X /> : <Clipboard />}
+      {state === "Copied" ? <Check /> : state ? <X /> : icon}
     </button>
   );
 }
@@ -484,6 +494,7 @@ const Row = memo(function Row({
   const stopped = terminal && isUserStop(terminal);
   const notice = terminal && errorRow(terminal, index + 1);
   const user = m.role === "user";
+  const link = user && promptLink(m.text);
   const pending = isPending(busy);
   const inlineAnswer =
     !!m.text &&
@@ -564,6 +575,7 @@ const Row = memo(function Row({
             </span>
           )}
           {m.text && <Copy text={m.text} />}
+          {link && <Copy text={link} title="Copy prompt link" icon={<Link />} />}
           {user ? (
             <>
               <button data-tip aria-label="Use in draft" onClick={() => reuse(m.text)}>

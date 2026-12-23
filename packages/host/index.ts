@@ -16,7 +16,7 @@ import { existingFolder, projectStore } from "./projects";
 import { browseFolders, cloneRepository, createRepository, ensureFolder, fullPath } from "./newProject";
 import { findFavicon, imageUrl } from "./projectImage";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
-import { findRepository, github, publishRepository, sourceControl } from "../github";
+import { findRepository, github, originRepository, publishRepository, sourceControl } from "../github";
 import { createPull, pulls, pull, pullDraft, pullFiles } from "../pulls";
 import { availableProviders, runAgent } from "../agents";
 import { cachedLimits, readLimits, redeemReset } from "../agents/limits";
@@ -85,6 +85,8 @@ export type HostOptions = {
     setTitle: (thread: string, title: string) => void;
     showMain: () => void;
   };
+  /** Hands over the prompt links that arrived since the last call. */
+  promptLinks?: () => string[];
   run?: typeof runAgent;
   /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
   limits?: typeof readLimits;
@@ -783,6 +785,19 @@ export function startHost(options: HostOptions) {
     },
     async findRepository(name) {
       return findRepository(name);
+    },
+    async takePromptLinks() {
+      requireBuiltin();
+      return options.promptLinks?.() ?? [];
+    },
+    async projectRepositories() {
+      requireBuiltin();
+      const found = await Promise.all(
+        store
+          .open()
+          .map(async ({ id, root }) => [id, await originRepository(root).catch(() => null)] as const),
+      );
+      return Object.fromEntries(found.flatMap(([id, name]) => (name ? [[id, name]] : [])));
     },
     async cloneProject(url, destination) {
       requireBuiltin();

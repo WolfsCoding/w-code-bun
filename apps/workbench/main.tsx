@@ -11,6 +11,7 @@ import {
   GitFork,
   GitPullRequest,
   History,
+  Link,
   MessageSquare,
   PictureInPicture2,
   Replace,
@@ -79,7 +80,9 @@ import { ImportDialog } from "./threads/ImportDialog";
 import { MoveDialog } from "./threads/MoveDialog";
 import { movedTo, withSideChats } from "./threads/moves";
 import { PoppedOut, Popout } from "./threads/Popout";
+import { promptLink } from "./threads/promptLinks";
 import { usePopouts } from "./threads/usePopouts";
+import { usePromptLinks } from "./threads/usePromptLinks";
 import { sendToModels, type ModelPick } from "./threads/severalModels";
 import { SideChatHead, SideChatPane, SideChatsButton } from "./threads/SideChat";
 import { useSideChats } from "./threads/useSideChats";
@@ -166,7 +169,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const keyHandler = useRef<(e: KeyboardEvent) => void>(null);
   const [dialog, show] = useState<WorkbenchDialog | null>(null);
   // `draft` is the thread whose unsent message moves to the added project.
-  const [adding, setAdding] = useState<{ start: "sources" | "new"; draft?: string }>();
+  const [adding, setAdding] = useState<{
+    start: "sources" | "new" | { clone: string };
+    draft?: string;
+  }>();
   const [notice, notify] = useState("");
   const [historyId, reviewTurn] = useState<string>();
   const [conflict, compare] = useState<{ thread: string; conflict: Conflict }>();
@@ -325,7 +331,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       (workspace && listed.some((project) => project.id === selected.project)
         ? selected
         : first && { project: first.id });
-    if (!target) return addProject();
+    if (!target) return void addProject();
     const next = freshThread(target);
     const blank = state.threads.find(
       (x) =>
@@ -473,6 +479,22 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     }
   }
   const addProject = () => setAdding({ start: "sources" });
+  usePromptLinks({
+    ...{ info, projects, threads: state.threads, show, notify, report },
+    draft: (project, extra) => flushSync(() => newThread({ project }, extra)),
+    clone: (url, draft) => setAdding({ start: { clone: url }, draft }),
+  });
+  async function copyPromptLink({ draft, provider, model, project }: Thread, context: boolean) {
+    const repository = context ? (await call("projectRepositories"))[project] : undefined;
+    const link = promptLink(draft, context ? { repository, provider, model } : {});
+    if (!link) return notify("This prompt is too long for a link.");
+    await navigator.clipboard.writeText(link);
+    notify(
+      context && !repository
+        ? "Copied a prompt link without a repository, because this project has none on GitHub."
+        : "Copied the prompt link.",
+    );
+  }
   // `leave` tells the host, and returns the project when it stays on the list as an archived one.
   async function detach(project: Project, leave: () => Promise<Project | void>) {
     await save();
@@ -1442,6 +1464,14 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         items.push(["Return to main window", () => popIn(at), undefined, <PictureInPicture2 />]);
       else if (canPopOut(s.thread))
         items.push(["Pop out into window", () => popOut(at), undefined, <PictureInPicture2 />]);
+      if (s.thread.draft.trim())
+        for (const context of [false, true])
+          items.push([
+            "Copy prompt link" + (context ? " with repo and model" : ""),
+            () => void copyPromptLink(s.thread, context).catch(report),
+            undefined,
+            <Link />,
+          ]);
       if (canMove(s.thread))
         items.push(["Move to project…", () => askMove(s.thread), undefined, <FolderInput />]);
       if (listed)
