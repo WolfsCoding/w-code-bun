@@ -7,7 +7,7 @@ import { codexWindows } from "./limits";
 import { checkImages } from "./media";
 import { prepareServers } from "./mcp";
 import { checkTokens, commandFor, startCli } from "./process";
-import type { AgentProvider, Emit, RunInput, Subagent } from "./provider";
+import type { AgentCommand, AgentProvider, CommandScope, Emit, RunInput, Subagent } from "./provider";
 import type { AgentQuestion } from "./requests";
 import { codexTotal, type TokenUsage } from "./usage";
 
@@ -594,9 +594,48 @@ async function listSkills(call: ReturnType<typeof connect>["call"], cwd: string)
   return (data ?? []).flatMap((entry) => entry.skills ?? []).filter((skill) => skill.enabled !== false);
 }
 
+const BUILT_IN: AgentCommand[] = [
+  {
+    name: "compact",
+    description: "Free up context by summarizing the conversation so far",
+  },
+  {
+    name: "goal",
+    description: "Set a goal and keep working until it is met",
+    hint: "[goal | pause | resume | clear]",
+  },
+];
+async function commands(scope: CommandScope, [binary, ...prefix]: string[]) {
+  const args = buildArgs({ provider: "codex", prompt: "", ...scope });
+  const cli = startCli(commandFor(binary, [...prefix, ...args]), scope);
+  const server = connect(cli, { notify() {}, request: async () => undefined });
+  const gone = server.closed.then(() => {
+    throw Error("Codex closed the connection.");
+  });
+  gone.catch(() => {});
+  try {
+    const skills = await Promise.race([
+      gone,
+      server.open().then(() => listSkills(server.call, scope.cwd)),
+    ]);
+    return [
+      ...BUILT_IN,
+      ...skills.map(({ name, shortDescription, description }): AgentCommand => ({
+        name,
+        description: shortDescription || description,
+        skill: true,
+      })),
+    ];
+  } finally {
+    cli.stop();
+    cli.close();
+  }
+}
+
 export const codex: AgentProvider = {
   command: "codex",
   run,
+  commands,
   models: codexModels,
   // Codex reports the total of its session.
   sessionUsage: true,

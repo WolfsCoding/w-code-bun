@@ -5,7 +5,16 @@ import { join } from "node:path";
 import { accessModes } from "./access";
 import { approvalForm } from "./codex";
 import { allowRules } from "./codexRules";
-import { runAgentWith, type AgentEvent, type AgentRequest, type Provider, type RunInput } from "./index";
+import {
+  agentCommands,
+  runAgentWith,
+  type Access,
+  type AgentCommand,
+  type AgentEvent,
+  type AgentRequest,
+  type Provider,
+  type RunInput,
+} from "./index";
 
 const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
 async function run(provider: Provider, mode: string, extra: Partial<RunInput> = {}) {
@@ -32,6 +41,32 @@ async function run(provider: Provider, mode: string, extra: Partial<RunInput> = 
     .join("");
   return { events, error, of, text };
 }
+
+test("lists each agent's own commands and skills, and none that the thread's mode cannot run", async () => {
+  const list = (provider: Provider, access: Access) =>
+    agentCommands(provider, { cwd: import.meta.dir, access, signal: AbortSignal.timeout(20000) }, [
+      process.execPath,
+      fake,
+      provider,
+      "commands",
+    ]);
+  const tidy = { name: "tidy", skill: true };
+  expect(await list("codex", "approval-required")).toMatchObject([
+    { name: "compact" },
+    { name: "goal" },
+    { ...tidy, description: "Tidy the code" },
+  ]);
+  const claude = [
+    { ...tidy, description: "Tidy the code (user)", hint: "[files]" },
+    { name: "compact", description: "Free up context", hint: "<instructions>" },
+  ];
+  expect(await list("claude", "auto-accept-edits")).toEqual(claude as AgentCommand[]);
+  expect((await list("claude", "full-access")).map((command) => command.name)).toEqual([
+    "tidy",
+    "compact",
+    "goal",
+  ]);
+});
 
 describe("codex", () => {
   test("asks before edits and commands as the thread's mode says", async () => {

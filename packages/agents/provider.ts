@@ -63,6 +63,17 @@ export type RunInput = {
   mcp?: ServersForTurn;
 };
 
+/** Something the agent runs for a message that starts with "/" and this name. */
+export type AgentCommand = {
+  name: string;
+  description?: string;
+  /** What may follow the name, such as "[files]". */
+  hint?: string;
+  /** Set for a skill, which the agent can also start by itself. */
+  skill?: true;
+};
+export type CommandScope = Pick<RunInput, "cwd" | "access" | "signal">;
+
 /**
  * What the host needs from an agent. The host knows no provider by name: it looks one up in
  * `agents` and passes every turn through `run`.
@@ -78,6 +89,8 @@ export type AgentProvider = {
   run(input: RunInput, emit: Emit, executable: string[]): Promise<void>;
   /** What the model picker offers. Sends no message and opens no session. */
   models(): Promise<Model[]>;
+  /** The agent's own commands and skills in a folder. Starts no turn, hook or MCP server. */
+  commands?(scope: CommandScope, executable: string[]): Promise<AgentCommand[]>;
   /** Set when `usage` holds what the whole session used so far, not what the turn used. */
   sessionUsage?: true;
 };

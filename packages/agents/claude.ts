@@ -5,7 +5,15 @@ import { initialize, modeHook, POLICY_FLAGS, projectSetup, type ProjectSetup } f
 import { claudeMessage } from "./media";
 import { prepareServers } from "./mcp";
 import { checkTokens, commandFor, isShim, startCli } from "./process";
-import type { AgentProvider, Emit, LimitHit, RunInput, Subagent } from "./provider";
+import type {
+  AgentCommand,
+  AgentProvider,
+  CommandScope,
+  Emit,
+  LimitHit,
+  RunInput,
+  Subagent,
+} from "./provider";
 import { permission, CLAUDE_COMMAND_TOOLS, type ControlRequest } from "./requests";
 import { addUsage, claudeUsage, type TokenUsage } from "./usage";
 
@@ -432,4 +440,77 @@ async function run(input: RunInput, emit: Emit, [binary, ...prefix]: string[]) {
   }
 }
 
-export const claude: AgentProvider = { command: "claude", run, models: claudeModels };
+// Commands that change what the composer sets, only concern Claude's own terminal, need the
+// tools above, or are not meant for people.
+const UNFIT_COMMANDS = new Set([
+  "agents",
+  "auto-mode-setup",
+  "clear",
+  "color",
+  "effort",
+  "focus",
+  "heapdump",
+  "list-agents",
+  "loop",
+  "model",
+  "rename",
+  "workflow-launch-exec",
+]);
+type ListedCommand = {
+  name: string;
+  description?: string;
+  menuDescription?: string;
+  argumentHint?: string;
+  builtin?: boolean;
+};
+async function commands(scope: CommandScope, [binary, ...prefix]: string[]) {
+  const project = await projectSetup(scope.cwd);
+  const cli = startCli(
+    commandFor(binary, [
+      ...prefix,
+      "-p",
+      "--input-format",
+      "stream-json",
+      "--output-format",
+      "stream-json",
+      "--verbose",
+      "--strict-mcp-config",
+      ...POLICY_FLAGS,
+      "--setting-sources",
+      project.sources,
+    ]),
+    scope,
+  );
+  const listed: AgentCommand[] = [];
+  try {
+    // Asked as for a mode that runs no hooks, whatever the thread's mode is.
+    void cli.write(initialize({ access: "auto-accept-edits" }, project));
+    void cli.end();
+    await cli.read((raw) => {
+      const { type, response } = raw as {
+        type?: string;
+        response?: { response?: { commands?: ListedCommand[] } };
+      };
+      if (type !== "control_response") return;
+      for (const command of response?.response?.commands ?? []) {
+        const { name, description, menuDescription, argumentHint, builtin } = command;
+        if (UNFIT_COMMANDS.has(name) || name.startsWith("__")) continue;
+        // It is a hook, and those only run with Full access.
+        if (name === "goal" && scope.access !== "full-access") continue;
+        listed.push({
+          name,
+          description: menuDescription || description,
+          ...(argumentHint ? { hint: argumentHint } : {}),
+          ...(builtin ? {} : { skill: true }),
+        });
+      }
+    });
+    const failure = await cli.failure("claude");
+    if (failure) throw failure;
+    return listed;
+  } finally {
+    cli.close();
+  }
+}
+
+export const claude: AgentProvider = { command: "claude", run, commands, models: claudeModels };

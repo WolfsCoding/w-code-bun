@@ -57,6 +57,25 @@ if (mode === "limits") {
   );
   process.exit(0);
 }
+if (mode === "commands") {
+  const { request } = JSON.parse((await lines.next()).value);
+  // Without these, listing commands could start the user's hooks or MCP servers.
+  const ok = args.includes("--strict-mcp-config") && request.managedSettings?.disableAllHooks;
+  const commands = [
+    { name: "tidy", description: "Tidy the code (user)", argumentHint: "[files]", source: "user" },
+    { name: "compact", description: "Free up context", argumentHint: "<instructions>", builtin: true },
+    { name: "clear", description: "Start a new session", argumentHint: "", builtin: true },
+    { name: "goal", description: "Set a goal", argumentHint: "", builtin: true },
+    { name: "__internal", description: "Not for people", argumentHint: "", builtin: true },
+  ];
+  console.log(
+    JSON.stringify({
+      type: "control_response",
+      response: { subtype: "success", request_id: "x", response: { commands: ok ? commands : [] } },
+    }),
+  );
+  process.exit(0);
+}
 // The first message. What the client sends to set Claude up comes before it.
 async function firstMessage() {
   for (;;) {

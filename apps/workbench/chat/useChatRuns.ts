@@ -68,7 +68,7 @@ export function useChatRuns(
     if (!workspace || active.current.has(id) || (thread.settled && !resume)) return;
     const turnId = resume?.id ?? crypto.randomUUID();
     const access = resume?.access ?? thread.access;
-    const sessionId = access === thread.access ? thread.sessionId : undefined;
+    const sessionId = access === thread.access && !thread.fresh ? thread.sessionId : undefined;
     const attached = [...new Set([...(thread.folders ?? []), ...attachedFolders(draft)])];
     const folders = attached.length ? attached : undefined;
     const now = resume?.started ?? Date.now();
@@ -76,6 +76,7 @@ export function useChatRuns(
       role: "user",
       text: draft.text,
       files: draft.attachments?.map(attachmentLabel),
+      ...(thread.fresh ? { fresh: true } : {}),
       turnId,
       createdAt: now,
     };
@@ -111,6 +112,7 @@ export function useChatRuns(
           snoozedUntil: undefined,
           messages: [...t.messages, user, assistant],
           folders,
+          fresh: undefined,
           sessionId,
           // A rewind point belongs to the session it was recorded in.
           resumeSessionAt: sessionId ? t.resumeSessionAt : undefined,
@@ -145,6 +147,7 @@ export function useChatRuns(
           model,
           effort,
           access,
+          fresh: thread.fresh,
           sessionId,
           resumeSessionAt: sessionId ? thread.resumeSessionAt : undefined,
           prompt: composePrompt({ ...thread, sessionId }, draft),

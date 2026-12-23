@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+import type { AgentCommand } from "../../../packages/agents";
 import type { Attachment } from "../../../packages/protocol";
 import { useWorkspace } from "../workspace";
+import { suggestionsFor, type Suggestion } from "./commands";
 
 export function checkAttachments(files: Attachment[]) {
   if (files.length > 12 || files.filter((f) => f.image).length > 4)
@@ -47,21 +49,16 @@ export async function readAttachment(file: File): Promise<Attachment> {
   }
 }
 
-const commands = [
-  ["model", "Switch response model"],
-  ["attach", "Attach files, folders or secrets"],
-  ["actions", "Browse thread actions"],
-  ["permissions", "Choose permissions"],
-  ["fork", "Fork thread with context"],
-];
-export type Suggestion = { name: string; path?: string; hint?: string; directory?: boolean };
-
-/** Skills carry a path, which tells them apart from commands in the / list. */
-export function useSuggestions(token: string, tabs: string[], skillsWithCommands: boolean) {
+export function useSuggestions(
+  token: string,
+  tabs: string[],
+  agent: AgentCommand[],
+  options: Parameters<typeof suggestionsFor>[3],
+) {
+  const { skillsWithCommands } = options;
   const ws = useWorkspace();
   const [items, set] = useState<Suggestion[]>([]);
   const kind = token[0];
-  const query = token.slice(1).toLowerCase();
   const directory = token.slice(1, token.lastIndexOf("/") + 1).replace(/\/$/, "");
   useEffect(() => {
     let active = true;
@@ -96,7 +93,5 @@ export function useSuggestions(token: string, tabs: string[], skillsWithCommands
       active = false;
     };
   }, [kind, directory, tabs, skillsWithCommands]);
-  const list: Suggestion[] =
-    kind === "/" ? [...commands.map(([name, hint]) => ({ name, hint })), ...items] : items;
-  return list.filter((item) => item.name.toLowerCase().includes(query)).slice(0, 40);
+  return token ? suggestionsFor(token, items, agent, options) : [];
 }

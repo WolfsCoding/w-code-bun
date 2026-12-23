@@ -5,7 +5,7 @@ import { lstatSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { fixture } from "../../scripts/fixture";
 import { Workspace } from "../workspace";
-import { forgetTurns, history } from "./history";
+import { forgetTurns, history, NEW_SESSION } from "./history";
 import { snapshot, changes } from "./checkpoints";
 import type { Thread, Job } from "../protocol";
 
@@ -62,6 +62,21 @@ test("replays interrupted turns after a database restart and preserves a later s
   expect(next.turnEvents("wrong", "turn-1")).toHaveLength(0);
   expect(history(db, "custom", workspace).turns(job.id)).toHaveLength(0);
 });
+test("a message rebuilt from the journal still starts the session that /clear asked for", () => {
+  const log = history(db, project.root, workspace);
+  threads[0].fresh = true;
+  const turn = log.start({ ...job, fresh: true });
+  turn.append({ type: "status", value: NEW_SESSION });
+  turn.append({ type: "session", value: "second" });
+  const thread = log.recover(threads, owner)[0];
+  expect(thread.messages.findLast((message) => message.role === "user")).toMatchObject({
+    text: "Explain",
+    fresh: true,
+  });
+  expect(thread).toMatchObject({ sessionId: "second" });
+  expect(thread.fresh).toBeUndefined();
+});
+
 test("recovers partial client writes exactly once and pages long streams", async () => {
   const log = history(db, project.root, workspace);
   const turn = log.start(job);

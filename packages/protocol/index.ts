@@ -8,6 +8,7 @@ import type {
   Access,
   RunAccess,
   Provider,
+  AgentCommand,
   AgentEvent,
   AgentReply,
   ContextUsage,
@@ -61,6 +62,8 @@ export type Message = {
   /** Work messages preceding the answer when later commentary shares its step index. */
   answerWorkIndex?: number;
   files?: string[];
+  /** Set on the message that `/clear` made the first of a new session. */
+  fresh?: true;
   usage?: TokenUsage;
   /** How full the model's context window was after this turn. */
   context?: ContextUsage;
@@ -96,6 +99,8 @@ export type Thread = {
   sessionId?: string;
   /** Set by a rewind. The next Claude request resumes the session after this assistant message. */
   resumeSessionAt?: string;
+  /** Set by `/clear`. The next message starts a session that knows nothing of the earlier ones. */
+  fresh?: true;
   parent?: string;
   settled: boolean;
   pinned: boolean;
@@ -313,7 +318,7 @@ export type Info = {
 };
 export type Job = Pick<
   Thread,
-  "id" | "provider" | "model" | "effort" | "sessionId" | "resumeSessionAt" | "folders"
+  "id" | "provider" | "model" | "effort" | "sessionId" | "resumeSessionAt" | "folders" | "fresh"
 > & {
   /** The root of the thread's workspace. */
   workspace: string;
@@ -405,6 +410,8 @@ export type WorkspaceMethods = IssueMethods & {
   attachFolder: (path?: string) => string | null;
   read: (path: string) => { text: string; version: string };
   save: (path: string, text: string, version: string | null) => { version: string };
+  /** The commands and skills the agent itself would run in this folder. */
+  agentCommands: (provider: Provider, access: Access) => AgentCommand[];
   search: (query: string) => Match[];
   searchContents: (options: SearchOptions) => SearchResults;
   git: () => Repo;

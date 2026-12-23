@@ -12,6 +12,8 @@ import type { Job, Message, Thread, TurnEvent, TurnChange, TurnSummary, WireEven
 import type { Workspace } from "../workspace";
 
 type Row = TurnSummary & { thread: string; session: string | null };
+/** The first status of a turn that `/clear` made the first of a new session. */
+export const NEW_SESSION = "New session";
 type RecordRow = { sequence: number; time: number; payload: string };
 
 function createTables(db: Database) {
@@ -386,6 +388,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       let usage: Message["usage"],
         context: Message["context"],
         limit: Message["limit"],
+        fresh: Message["fresh"],
         finishedAt = turn.started;
       let answer: ReplyText = {
         text: "",
@@ -405,6 +408,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           if (event.type === "usage") usage = event.value;
           if (event.type === "context") context = { ...context, ...event.value };
           if (event.type === "limit") limit = event.value;
+          if (event.type === "status" && event.value === NEW_SESSION) fresh = true;
           if (
             event.type === "status" &&
             (event.value === "running" || event.value === "done" || event.value === "reasoning")
@@ -426,7 +430,13 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       thread.updated = Math.max(thread.updated, finishedAt);
       const user = messages.find((m) => m.turnId === turn.id && m.role === "user");
       if (!user) {
-        messages.push({ role: "user", turnId: turn.id, text: turn.userText });
+        messages.push({
+          role: "user",
+          turnId: turn.id,
+          text: turn.userText,
+          ...(fresh ? { fresh } : {}),
+        });
+        delete thread.fresh;
         if (thread.draft === turn.userText) {
           thread.draft = "";
           thread.attachments = [];

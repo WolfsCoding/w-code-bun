@@ -18,7 +18,7 @@ import { findFavicon, imageUrl } from "./projectImage";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { findRepository, github, publishRepository, sourceControl } from "../github";
 import { createPull, pulls, pull, pullDraft, pullFiles } from "../pulls";
-import { agents, availableProviders, runAgent } from "../agents";
+import { agentCommands, agents, availableProviders, runAgent } from "../agents";
 import { cachedLimits, readLimits, redeemReset } from "../agents/limits";
 import { modelPrices } from "./prices";
 import { generateText, TextError } from "../agents/textGeneration";
@@ -40,7 +40,7 @@ import type {
   WorkspaceMethods,
 } from "../protocol";
 import { secretFiles } from "./secrets";
-import { forgetTurns, history } from "./history";
+import { forgetTurns, history, NEW_SESSION } from "./history";
 import { changes, snapshot } from "./checkpoints";
 
 export type HostOptions = {
@@ -79,6 +79,8 @@ export type HostOptions = {
   };
   setTitle?: (title: string) => void;
   run?: typeof runAgent;
+  /** Lists an agent's own commands. A host with its own `run` lists none unless it passes this. */
+  commands?: typeof agentCommands;
   /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
   limits?: typeof readLimits;
   /** Uses a banked reset. A host with its own `run` uses none unless it passes this. */
@@ -413,6 +415,12 @@ export function startHost(options: HostOptions) {
       requireOpen();
       at.validate();
       return at.journal.rewindThread(...args);
+    },
+    async agentCommands(at, provider, access) {
+      if (!isProvider(provider) || !isRunAccess(access)) throw Error("Invalid agent");
+      const signal = AbortSignal.any([limitsStop.signal, AbortSignal.timeout(20000)]);
+      const read = options.commands ?? (options.run ? async () => [] : agentCommands);
+      return read(provider, { cwd: at.root, access, signal });
     },
     list: (at, path) => at.workspace.list(path),
     explore: (at, path) => at.workspace.explore(path),
@@ -944,6 +952,8 @@ export function startHost(options: HostOptions) {
           if (event.type === "cursor") messageRecorded = true;
           else send(event);
         };
+        // A thread rebuilt from the journal then still hides what came before from the agent.
+        if (body.fresh === true) emit({ type: "status", value: NEW_SESSION });
         const channel = createReplies(job.signal, emit);
         replies.set(id, channel);
         const capture = () => snapshot(root, workspace, job.signal).catch(() => null);

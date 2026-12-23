@@ -405,7 +405,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
           kind: "switch",
           id: "skillsInSlashMenu",
           title: "Show skills in slash menu",
-          description: "List project skills next to commands when you type /. $ always lists them.",
+          description: "List skills next to commands when you type /. $ always lists them.",
         },
       ],
     },

@@ -68,7 +68,7 @@ The Usage dialog counts tokens the providers reported, one `turnUsage` row per t
 
 ## Agents
 
-[The provider interface](../packages/agents/provider.ts) is all the host knows of an agent. A new one adds its ID and name to `packages/agents/providers.ts`, implements `AgentProvider` and joins `agents` in `packages/agents/index.ts`. `run` works through one turn: it starts the process, reports `AgentEvent`s, puts open permissions and questions to `input.ask`, offers a way to steer, and leaves no process behind.
+[The provider interface](../packages/agents/provider.ts) is all the host knows of an agent. A new one adds its ID and name to `packages/agents/providers.ts`, implements `AgentProvider` and joins `agents` in `packages/agents/index.ts`. `run` works through one turn: it starts the process, reports `AgentEvent`s, puts open permissions and questions to `input.ask`, offers a way to steer, and leaves no process behind. The optional `commands` lists what the agent runs for a message that starts with `/`. Such a message reaches `run` as it was typed.
 
 Claude Code runs in print mode with stream-json in both directions. Codex runs through `codex app-server`, one server per turn. The permission mode is enforced against each agent's own setup, which could otherwise loosen it:
 

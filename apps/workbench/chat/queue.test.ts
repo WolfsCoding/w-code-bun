@@ -50,14 +50,22 @@ test("removing the last follow-up ends a pause, removing another keeps it", () =
   });
 });
 
-test("only a Claude turn takes a message while it works, and no folder it was not started with", () => {
+test("a running turn takes a message, but no command and for Claude no folder it was not started with", () => {
+  const text = "See /shared";
   const attachments = [{ name: "/shared", folder: true as const }];
-  expect(steerBlock({ provider: "claude" }, {})).toBeUndefined();
-  expect(steerBlock({ provider: "claude", folders: ["/shared"] }, { attachments })).toBeUndefined();
-  expect(steerBlock({ provider: "claude" }, { attachments })).toBe(
+  expect(steerBlock({ provider: "claude" }, { text })).toBeUndefined();
+  expect(
+    steerBlock({ provider: "claude", folders: ["/shared"] }, { text, attachments }),
+  ).toBeUndefined();
+  expect(steerBlock({ provider: "claude" }, { text, attachments })).toBe(
     "A new folder needs a turn of its own",
   );
-  expect(steerBlock({ provider: "codex" }, { attachments })).toBeUndefined();
+  expect(steerBlock({ provider: "codex" }, { text, attachments })).toBeUndefined();
+  for (const command of ["/compact", "/goal ship it", "/plugin:tidy src"])
+    expect(steerBlock({ provider: "codex" }, { text: command })).toBe(
+      "A command needs a turn of its own",
+    );
+  expect(steerBlock({ provider: "codex" }, { text: "/usr/bin is full" })).toBeUndefined();
 });
 
 test("Enter sends, and the key for the other action depends on the send shortcut", () => {

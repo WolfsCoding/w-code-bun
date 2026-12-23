@@ -96,6 +96,35 @@
 .chat-log .earlier {
   margin-block: 0 12px;
 }
+.chat-divider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: 6px 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.chat-divider::before,
+.chat-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--edge);
+}
+.chat-divider svg.lucide,
+.agent-chat .chat-fresh svg.lucide {
+  width: 13px;
+  height: 13px;
+}
+.agent-chat .chat-fresh {
+  gap: 8px;
+  margin: 0 10px 6px;
+  font-size: 12px;
+}
+.chat-fresh small {
+  color: var(--muted);
+  font-size: inherit;
+}
 .chat-log .chat-user {
   display: flex;
   flex-direction: column;

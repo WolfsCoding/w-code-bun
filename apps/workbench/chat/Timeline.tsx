@@ -1,9 +1,10 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import {
   Check,
   ChevronRight,
   Clipboard,
+  Eraser,
   FileCode,
   GitFork,
   LoaderCircle,
@@ -689,14 +690,21 @@ export function Timeline({
           </button>
         )}
         {visible.map((row) => (
-          <Row
-            key={row.index}
-            {...row}
-            busy={row.index === thread.messages.length - 1 ? busy : undefined}
-            rewindable={sentHere(thread, row.m)}
-            actions={actions}
-            reuse={reuse}
-          />
+          <Fragment key={row.index}>
+            {row.m.fresh && (
+              <div className="chat-divider" role="separator">
+                <Eraser />
+                New session
+              </div>
+            )}
+            <Row
+              {...row}
+              busy={row.index === thread.messages.length - 1 ? busy : undefined}
+              rewindable={sentHere(thread, row.m)}
+              actions={actions}
+              reuse={reuse}
+            />
+          </Fragment>
         ))}
       </div>
       {away && (
