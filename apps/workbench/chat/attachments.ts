@@ -1,9 +1,12 @@
 import type { Attachment, FollowUp } from "../../../packages/protocol";
+import { mentionedFolders } from "../../../packages/protocol/mentions";
 import { snapShotPrompt } from "../../../packages/snapshots";
 
-/** What the provider reads for an attachment. An image travels beside the prompt instead. */
-export function attachmentPrompt({ name, text, folder, secret, source }: Attachment) {
+/** What the provider reads for an attachment. An image travels beside the prompt as well. */
+export function attachmentPrompt({ name, text, folder, secret, file, image, source }: Attachment) {
   if (source) return snapShotPrompt(source);
+  // The wording of T3 Code's attachmentPrompt.ts.
+  if (file) return `[Attached ${image ? "image" : "file"} ${JSON.stringify(name)} is saved at: ${file}]`;
   if (folder) return "Attached folder: `" + name + "`";
   // The wording of T3 Code's pastedSecretReference.
   if (secret) return `${name} (saved in \`${secret}\`; read it inside commands and never print it)`;
@@ -14,8 +17,11 @@ export function attachmentPrompt({ name, text, folder, secret, source }: Attachm
 export const attachmentLabel = ({ name, folder, secret, source }: Attachment) =>
   folder ? name + " (folder)" : secret ? name + " (secret)" : source ? "SnapShot · " + name : name;
 
-export const attachedFolders = ({ attachments }: Pick<FollowUp, "attachments">) =>
-  attachments?.flatMap((item) => (item.folder ? [item.name] : [])) ?? [];
+/** The folders a message hands to the agent: attached ones and those of mentioned projects. */
+export const attachedFolders = ({ attachments, text }: Partial<FollowUp>) => [
+  ...(attachments?.flatMap((item) => (item.folder ? [item.name] : [])) ?? []),
+  ...mentionedFolders(text),
+];
 
 /** Adds to a draft. A folder is attached once, and a new secret replaces the one with its name. */
 export function addAttachments(current: Attachment[], added: Attachment[]) {

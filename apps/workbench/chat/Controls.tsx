@@ -6,6 +6,7 @@ import type { Thread, Provider } from "../../../packages/protocol";
 import { SecretRequest } from "./SecretRequest";
 import type { RequestAnswer } from "./useChatRuns";
 import { names } from "./models";
+import { plainMentions } from "../../../packages/protocol/mentions";
 import { permissionOptions } from "./permissions";
 
 export function Logo({ id }: { id: Provider }) {
@@ -278,8 +279,8 @@ export function Queue({
             </>
           ) : (
             <>
-              <span className="clip fill" data-tip={item.text}>
-                {item.text}
+              <span className="clip fill" data-tip={plainMentions(item.text)}>
+                {plainMentions(item.text)}
               </span>
               {i > 0 && (
                 <button data-tip aria-label="Move up" onClick={() => patch(moveQueued(t, item.id, -1))}>

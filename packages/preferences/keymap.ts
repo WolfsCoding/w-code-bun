@@ -85,6 +85,7 @@ export const commands = {
   thread9: jump(9),
   model: entry("Composer", "Choose model", outsideTerminal, "Ctrl+Shift+M"),
   permissions: entry("Composer", "Choose permissions", outsideTerminal, "Ctrl+Shift+A"),
+  stash: entry("Composer", "Stash prompt, or restore it when empty", "composerFocus", "Ctrl+S"),
 
   cut: edit("Cut", "Ctrl+X"),
   copy: edit("Copy", "Ctrl+C"),
@@ -93,7 +94,7 @@ export const commands = {
   undo: edit("Undo", { key: "Ctrl+Z", when: "inputFocus && !terminalFocus" }),
   redo: edit("Redo", "Ctrl+Y", "Ctrl+Shift+Z"),
 
-  save: entry("Editor", "Save file", outsideTerminal, "Ctrl+S"),
+  save: entry("Editor", "Save file", "!terminalFocus && !composerFocus", "Ctrl+S"),
   closeEditor: editor("Close editor", { key: "Ctrl+W", when: "editorPaneFocus" }),
   splitEditor: editor("Split editor right", { key: "Ctrl+\\", when: "editorPaneFocus" }),
   nextEditor: editor("Next editor", { key: "Ctrl+Tab", when: "editorPaneFocus && !isDesktop" }),

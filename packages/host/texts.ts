@@ -4,7 +4,7 @@ import { isProvider, providerNames } from "../agents/providers";
 import { TextError, type generateText } from "../agents/textGeneration";
 import { isTextProvider, textModels, type Preferences, type TextProvider } from "../preferences";
 
-export type TextKind = "title" | "commit";
+export type TextKind = "title" | "commit" | "suggestion";
 type Settings = Pick<Preferences, "textProvider" | "codexTextModel" | "claudeTextModel">;
 /** Names the account the thread uses. Settings can name another provider. */
 type Job<Key extends string> = AccountRef & {
@@ -42,7 +42,7 @@ export function textWriter(
         );
       const model =
         settings[provider === "codex" ? "codexTextModel" : "claudeTextModel"] || textModels[provider];
-      // A thread has one title and one message in the making. The latest request wins.
+      // A thread has one text of each kind in the making. The latest request wins.
       cancel(kind, thread);
       const stop = new AbortController();
       const key = kind + ":" + thread;
@@ -57,7 +57,7 @@ export function textWriter(
             model,
             prompt: text,
             keys,
-            timeout: kind === "title" ? 45_000 : 180_000,
+            timeout: kind === "commit" ? 180_000 : 45_000,
             signal: stop.signal,
             spent: (usage) => spent({ kind, thread, provider, model: usage.model ?? model }, usage),
           },

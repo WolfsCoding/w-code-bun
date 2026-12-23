@@ -8,6 +8,7 @@ import { runAgentWith } from "../packages/agents";
 import { startHost } from "../packages/host";
 import type { AddedProject, State } from "../packages/protocol";
 import { fixture } from "./fixture";
+import { draftOf } from "./ui";
 
 const shots = resolve("artifacts/new-thread");
 await mkdir(shots, { recursive: true });
@@ -166,7 +167,7 @@ try {
   // The first letter puts the thread on the list and the composer keeps the focus.
   await composer.click();
   await page.keyboard.type("comet launch check");
-  assert.equal(await composer.inputValue(), "comet launch check");
+  assert.equal(await draftOf(composer), "comet launch check");
   assert(await composer.evaluate((field) => field === document.activeElement));
   await onBranch("launch");
   await page.keyboard.press("Enter");
@@ -212,7 +213,7 @@ try {
   await onBranch("launch");
   await page.getByRole("button", { name: "or start without a project" }).click();
   await heading("What should we work on?").waitFor();
-  assert.equal(await composer.inputValue(), "plan a trip");
+  assert.equal(await draftOf(composer), "plan a trip");
   assert.equal(await branch.count(), 0);
   const answered = saved(({ threads }) =>
     threads.some((thread) => thread.title === "plan a trip" && thread.messages.at(-1)?.finishedAt),

@@ -102,20 +102,31 @@ export function connectBrowser() {
     socket.send(JSON.stringify({ type: "open", token: token ?? "", scale: devicePixelRatio }));
   return socket;
 }
-async function post(name: string, data: unknown) {
+const post = (name: string, data: unknown) => request(name, JSON.stringify(data), "application/json");
+async function request(name: string, body: BodyInit, type: string) {
   const res = await fetch("/api/" + name, {
     method: "POST",
-    headers: {
-      authorization: "Bearer " + token,
-      "Content-Type": "application/json",
-      "x-w-code-page": page,
-    },
-    body: JSON.stringify(data),
+    headers: { authorization: "Bearer " + token, "Content-Type": type, "x-w-code-page": page },
+    body,
   });
   if (res.status === 401) signedOut();
   if (res.status === 409) location.reload();
   if (!res.ok) throw Error((await res.text()) || "Disconnected from workspace");
   return res;
+}
+/** Copies a file to the host in parts, which its request limit asks for. Returns the copy's path. */
+export async function copyToHost(file: File, copied: (bytes: number) => void) {
+  const upload = crypto.randomUUID();
+  let path = "";
+  let offset = 0;
+  do {
+    const part = file.slice(offset, offset + 8 * 1024 * 1024);
+    const query = new URLSearchParams({ upload, name: file.name, offset: String(offset) });
+    path = await (await request("attach?" + query, part, "application/octet-stream")).json();
+    offset += part.size;
+    copied(part.size);
+  } while (offset < file.size);
+  return path;
 }
 export async function call<M extends Exclude<keyof Methods, keyof WorkspaceMethods>>(
   name: M,

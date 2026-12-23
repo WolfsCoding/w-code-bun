@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
-import { tip } from "./ui";
+import { draftOf, tip } from "./ui";
 import { startHost } from "../packages/host";
 import { agentCommands, runAgentWith, type RunInput } from "../packages/agents";
 import type { Thread } from "../packages/protocol";
@@ -118,7 +118,7 @@ try {
   // Enter completes a name that is not whole, and sends one that is.
   await input.fill("/comp");
   await input.press("Enter");
-  assert.equal(await input.inputValue(), "/compact ");
+  assert.equal(await draftOf(input), "/compact ");
   await send("/compact");
   await answer("Compacted the conversation.").waitFor();
   await idle();
@@ -180,7 +180,7 @@ try {
   await send("/clear");
   await note.waitFor();
   assert.equal(await context.count(), 0);
-  assert.equal(await input.inputValue(), "");
+  assert.equal(await draftOf(input), "");
   await shot("clear");
   const before = runs.length;
   await send("What now?");
@@ -206,7 +206,7 @@ try {
   await shot("claude-list");
   await input.fill("$ti");
   await list.getByText("$tidy", { exact: true }).click();
-  assert.equal(await input.inputValue(), "/tidy ");
+  assert.equal(await draftOf(input), "/tidy ");
   await send("/compact");
   await answer("Compacted the conversation.").waitFor();
   await idle();

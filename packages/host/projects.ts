@@ -203,6 +203,12 @@ export function projectStore(db: Database, frontend?: string) {
         current: data?.current ?? undefined,
       };
     },
+    /** Everything saved, of every frontend and of projects that are not listed. */
+    texts: () =>
+      db
+        .query<{ data: string }, []>("SELECT data FROM projects UNION ALL SELECT data FROM workbench")
+        .all()
+        .map(({ data }) => data),
     read(): State {
       const shared: Shared = JSON.parse(loadShared.get(owner)!.data);
       const threads: Thread[] = [];

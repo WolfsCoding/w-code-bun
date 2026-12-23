@@ -99,7 +99,7 @@ try {
   const other = await popup;
   await other.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\/$/);
   await other.locator(".threadbar").getByRole("button", { name: "Add keyboard shortcuts" }).click();
-  const composer = other.locator(".composer textarea");
+  const composer = other.getByLabel("Message agent");
   await composer.fill("Say something");
   await composer.press("Enter");
   await other.getByText("Answered over there", { exact: true }).waitFor();

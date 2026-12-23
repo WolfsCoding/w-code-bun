@@ -4,7 +4,7 @@ import { rm } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { chromium } from "playwright";
 import { fixture } from "./fixture";
-import { choose, tip } from "./ui";
+import { choose, draftOf, tip } from "./ui";
 import { startHost } from "../packages/host";
 import type { PullDetail, PullFilters, PullRow } from "../packages/pulls/model";
 
@@ -291,7 +291,7 @@ try {
   await page.keyboard.press("Escape");
   await click("Manage in Thread");
   await text("Review this PR").click();
-  assert((await page.getByLabel("Message agent").inputValue()).includes(rows[0].url));
+  assert((await draftOf(page.getByLabel("Message agent"))).includes(rows[0].url));
   detailFailure = true;
   await openLinkedPull("#284 " + rows[0].title);
   await page.locator(".pr-detail").getByRole("alert").waitFor();
@@ -305,7 +305,7 @@ try {
   await page.locator(".pr-detail").waitFor({ state: "detached" });
   await page.keyboard.press("Escape");
   await page.locator(".pulls").waitFor({ state: "detached" });
-  assert((await page.getByLabel("Message agent").inputValue()).includes(rows[0].url));
+  assert((await draftOf(page.getByLabel("Message agent"))).includes(rows[0].url));
   assert.deepEqual(errors, []);
   console.log(
     "Verified sidebar and palette launch, linked PR and number targeting, pagination retry, stale responses, tabs, responsive layout, persistence, empty/auth states and review draft.",

@@ -1,0 +1,154 @@
+import { useSyncExternalStore } from "react";
+import { providerNames } from "../../../packages/agents/providers";
+import type { Attachment, Provider } from "../../../packages/protocol";
+import { attachLimits, fitClaude } from "../../../packages/protocol/attachments";
+import { copyToHost } from "../api";
+
+/** Shorter text goes into the message itself, up to a total. The rest is a file the agent reads. */
+export const inlineText = 32 * 1024;
+const inlineTotal = 120000;
+
+/** The name for a pasted text that is too long for the message. */
+export function pastedName(files: Attachment[]) {
+  const names = new Set(files.map(({ name }) => name));
+  let number = 1;
+  const name = () => "pasted-text" + (number > 1 ? "-" + number : "") + ".txt";
+  while (names.has(name())) number++;
+  return name();
+}
+
+export function checkAttachments(files: Attachment[]) {
+  if (files.length > attachLimits.count)
+    throw Error(`Attach up to ${attachLimits.count} files to one message.`);
+  // A SnapShot has no copy on the host, so the draft itself holds the whole picture.
+  if (files.reduce((size, f) => size + (f.file ? 0 : (f.image?.length ?? 0)), 0) > 6000000)
+    throw Error("SnapShots in one message exceed 6 MB.");
+  return files;
+}
+
+async function draw(image: ImageBitmap, edge: number, type: string) {
+  const scale = Math.min(1, edge / Math.max(image.width, image.height));
+  const size = (length: number) => Math.max(1, Math.round(length * scale));
+  const canvas = new OffscreenCanvas(size(image.width), size(image.height));
+  canvas.getContext("2d")!.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.convertToBlob({ type, quality: 0.9 });
+}
+const dataUrl = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+/** What a provider can see, with a preview. Nothing for other files and for what will not open. */
+async function readImage(file: File, resize: boolean) {
+  if (!/^image\/(jpeg|png|gif|webp)$/.test(file.type)) return;
+  const image = await createImageBitmap(file).catch(() => undefined);
+  if (!image) return;
+  try {
+    // A canvas would drop the animation of a GIF.
+    const large = resize && file.type !== "image/gif" && Math.max(image.width, image.height) > 2000;
+    const sent = large
+      ? new File([await draw(image, 2000, file.type)], file.name, { type: file.type })
+      : file;
+    if (sent.size > attachLimits.image) return;
+    return { sent, preview: await dataUrl(await draw(image, 160, "image/webp")) };
+  } finally {
+    image.close();
+  }
+}
+async function readText(file: File) {
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+    return text.includes("\0") ? undefined : text;
+  } catch {}
+}
+
+type Copying = { files: number; copied: number; total: number };
+const copying = new Map<string, Copying>();
+const listeners = new Set<() => void>();
+function progress(thread: string, state?: Copying) {
+  if (state) copying.set(thread, state);
+  else copying.delete(thread);
+  for (const listener of listeners) listener();
+}
+/** What is being attached to a thread. It goes on while another thread is open. */
+export const useCopying = (thread: string) =>
+  useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => copying.get(thread),
+  );
+
+/**
+ * Turns files into attachments of a thread, copying to the host what does not go into the message.
+ * A file that fails does not keep the others from being attached.
+ */
+export async function attachFiles(
+  thread: string,
+  files: File[],
+  current: Attachment[],
+  resize: boolean,
+) {
+  const added: Attachment[] = [];
+  const failed: string[] = [];
+  const state = { files: files.length, copied: 0, total: files.reduce((sum, f) => sum + f.size, 0) };
+  let room = inlineTotal - current.reduce((sum, file) => sum + (file.text?.length ?? 0), 0);
+  let imageRoom =
+    attachLimits.images - current.reduce((sum, file) => sum + (file.image ? (file.size ?? 0) : 0), 0);
+  progress(thread, { ...state });
+  const copy = (file: File) =>
+    copyToHost(file, (bytes) => {
+      state.copied += bytes;
+      progress(thread, { ...state });
+    });
+  try {
+    for (const file of files) {
+      const { name, size } = file;
+      try {
+        if (size > attachLimits.file) throw Error("Attach files up to 2 GB each.");
+        const image = await readImage(file, resize);
+        if (image && image.sent.size <= imageRoom) {
+          const { sent, preview } = image;
+          imageRoom -= sent.size;
+          added.push({ name, image: preview, file: await copy(sent), size: sent.size });
+          continue;
+        }
+        const text = size <= Math.min(inlineText, room) ? await readText(file) : undefined;
+        if (text === undefined) added.push({ name, file: await copy(file), size });
+        else {
+          room -= text.length;
+          added.push({ name, text });
+        }
+      } catch (error) {
+        failed.push(name + ": " + (error instanceof Error ? error.message : String(error)));
+      }
+    }
+  } finally {
+    progress(thread);
+  }
+  return { added, failed };
+}
+
+const list = (names: string[]) =>
+  names.length > 3
+    ? names.slice(0, 2).join(", ") + ` and ${names.length - 2} more`
+    : names.join(", ").replace(/, ([^,]*)$/, " and $1");
+const paths = (names: string[]) => (names.length > 1 ? "paths" : "path") + " of " + list(names);
+/** Says which files the provider cannot take in itself. It opens those by their path. */
+export function pathNote(files: Attachment[], provider: Provider) {
+  const agent = provider === "claude" ? "Claude" : providerNames[provider];
+  const others = files.filter((item) => item.file && !item.image).map((item) => item.name);
+  const images = files.filter((item) => item.image);
+  const fits = provider === "claude" ? fitClaude(images.map((item) => item.size ?? 0)) : [];
+  const left = images.filter((_, i) => fits[i] === false).map((item) => item.name);
+  return [
+    others.length &&
+      `${agent} gets the ${paths(others)} and opens ${others.length > 1 ? "them" : "it"} with its tools.`,
+    left.length && `Claude takes about 21 MB of images in one message, so it gets the ${paths(left)}.`,
+  ]
+    .filter(Boolean)
+    .join(" ");
+}

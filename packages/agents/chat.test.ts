@@ -1,9 +1,12 @@
 import { expect, test } from "bun:test";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runAgentWith, type RunInput, type AgentEvent } from "./index";
 import { createReplies } from "../host/agentReplies";
 import { permission } from "./requests";
 import { checkImages, claudeMessage } from "./media";
+import { imageItem } from "./codex";
 import { codexStep } from "./activity";
 import { catalogEntries } from "./catalog";
 
@@ -231,6 +234,35 @@ test("only attached images are sent, and never a file of the computer", () => {
   const sent = JSON.parse(claudeMessage("Look", ["data:image/png;base64,SGk="]));
   expect(sent.message.content[0].source.data).toBe("SGk=");
   expect(() => checkImages(["file:///private"])).toThrow("Invalid image");
+});
+test("images on disk go to Codex by path and to Claude as far as a request takes them", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "wcb-test-"));
+  try {
+    const image = async (name: string, start: string, size: number) => {
+      const path = join(dir, name);
+      await writeFile(path, Buffer.concat([Buffer.from(start, "latin1"), Buffer.alloc(size)]));
+      return path;
+    };
+    // The name of the first one lies about its type, and only one of the large ones fits.
+    const images = [
+      await image("a.png", "\xff\xd8\xff", 100),
+      await image("large.png", "\x89PNG", 15e6),
+      await image("larger.png", "\x89PNG", 15e6),
+      await image("not-an-image.png", "hello", 10),
+      await image("c.gif", "GIF89a", 100),
+    ];
+    const { content } = JSON.parse(claudeMessage("Look", images)).message;
+    expect(content.map((part: any) => part.source?.media_type)).toEqual([
+      "image/jpeg",
+      "image/png",
+      "image/gif",
+      undefined,
+    ]);
+    expect(imageItem(images[0])).toEqual({ type: "localImage", path: images[0] });
+    expect(() => claudeMessage("Look", [join(dir, "gone.png")])).toThrow("gone.png is gone");
+  } finally {
+    await rm(dir, { recursive: true });
+  }
 });
 test("catalog only exposes visible model labels and validated IDs", () => {
   const items = [

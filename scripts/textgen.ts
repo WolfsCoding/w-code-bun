@@ -40,6 +40,8 @@ const host = startHost({
   assets: resolve("dist"),
   run: async (_, emit) => emit({ type: "text", value: "Search ignores case now." }),
   async generate(request) {
+    // scripts/suggestion.ts covers these.
+    if (request.keys.some((key) => key === "suggestion")) throw Error("No suggestion");
     calls.push(request);
     await gate;
     return generateTextWith(request, [process.execPath, fake, request.provider, mode]);
@@ -63,7 +65,7 @@ try {
   const bar = page.locator(".threadbar");
   const row = (title: string) => bar.getByRole("button", { name: title, exact: true });
   const busy = bar.locator('.tb-open[aria-busy="true"]');
-  const composer = page.locator(".composer textarea");
+  const composer = page.getByLabel("Message agent");
   const dialog = page.getByRole("dialog", { name: "Settings" });
   const field = (name: string) => dialog.getByLabel(name, { exact: true });
   const message = page.getByLabel("Commit Message", { exact: true });

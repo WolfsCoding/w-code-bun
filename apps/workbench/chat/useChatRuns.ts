@@ -7,12 +7,15 @@ import type {
   FollowUp,
   Message,
   ActiveTurn,
+  Project,
   ProviderStatus,
 } from "../../../packages/protocol";
 import { appendReplyText, appendSteer, CONTINUE_PROMPT } from "../../../packages/protocol/transcript";
+import { plainMentions } from "../../../packages/protocol/mentions";
 import { call, run } from "../api";
 import { isClosed, promptFor, titleSeed } from "../state";
 import { attachedFolders, attachmentLabel, attachmentPrompt } from "./attachments";
+import { expandMentions } from "./mentions";
 import { completedText } from "./work";
 import { resumeTime } from "./limitStop";
 import { enqueue, nextQueued, removeQueued } from "./queue";
@@ -28,14 +31,12 @@ export type SendMode = "send" | "steer";
 /** What the user answers a request with. Secrets go to the host alone, by name. */
 export type RequestAnswer = AgentReply | { secrets: Record<string, string> };
 
-/** The message as the provider reads it: the text and the attachments. */
-function draftPrompt(draft: FollowUp) {
-  return [draft.text, ...(draft.attachments ?? []).map(attachmentPrompt)].filter(Boolean).join("\n\n");
-}
-export function composePrompt(thread: Thread, draft: FollowUp) {
-  return promptFor(thread, draftPrompt(draft));
-}
-const images = (draft: FollowUp) => draft.attachments?.flatMap((a) => (a.image ? [a.image] : []));
+const images = (draft: FollowUp) =>
+  draft.attachments?.flatMap((a) => (a.image ? [a.file ?? a.image] : []));
+const copies = (draft: FollowUp) => {
+  const files = draft.attachments?.flatMap((a) => a.file ?? []);
+  return files?.length ? { copies: files } : {};
+};
 
 export function useChatRuns(
   state: State,
@@ -53,7 +54,18 @@ export function useChatRuns(
   running: ActiveTurn[] = [],
   /** The threads whose turn the last close of the app cut short, and which go on now. */
   cutShort: string[] = [],
+  projects: Project[] = [],
+  /** Called with a thread whose turn completed and left nothing queued. */
+  completed?: (thread: Thread) => void,
 ) {
+  /** The message as the provider reads it: the text, what it mentions and the attachments. */
+  const draftPrompt = (draft: FollowUp) =>
+    [
+      expandMentions(draft.text, state.threads, projects),
+      ...(draft.attachments ?? []).map(attachmentPrompt),
+    ]
+      .filter(Boolean)
+      .join("\n\n");
   const [status, activity] = useState<Record<string, string>>({});
   const [requests, updateRequests] = useState<Record<string, AgentRequest[]>>({});
   const active = useRef(new Set<string>());
@@ -98,6 +110,7 @@ export function useChatRuns(
       text: draft.text,
       files: draft.attachments?.map(attachmentLabel),
       ...(thread.fresh ? { fresh: true } : {}),
+      ...copies(draft),
       turnId,
       createdAt: now,
     };
@@ -121,7 +134,7 @@ export function useChatRuns(
       );
     else {
       const title = titleSeed(user.text);
-      if (thread.title === "New thread") started({ ...thread, title }, user.text);
+      if (thread.title === "New thread") started({ ...thread, title }, plainMentions(user.text));
       patch(
         (t) => ({
           ...(from === "queue"
@@ -175,7 +188,7 @@ export function useChatRuns(
           fresh: thread.fresh,
           sessionId,
           resumeSessionAt: sessionId ? thread.resumeSessionAt : undefined,
-          prompt: composePrompt({ ...thread, sessionId }, draft),
+          prompt: promptFor({ ...thread, sessionId }, draftPrompt(draft)),
           userText: draft.text,
           prepareWorkspace: !thread.messages.length && !sessionId,
           images: images(draft),
@@ -307,6 +320,7 @@ export function useChatRuns(
       if (status[t.id] || !advance.current.delete(t.id)) continue;
       const next = nextQueued(t);
       if (next) void launch(t, next, "queue");
+      else completed?.(t);
     }
   }, [state.threads, status]);
   const [checked, check] = useState(0);
@@ -355,7 +369,20 @@ export function useChatRuns(
     } catch (error) {
       report(error);
     }
-    if (sent) return;
+    if (sent) {
+      // The steer itself is in the journal without its files, so the turn's message names them.
+      const added = copies(draft).copies;
+      if (added)
+        patch((t) => {
+          const last = t.messages.findLastIndex((m) => m.role === "user");
+          return {
+            messages: t.messages.map((m, i) =>
+              i === last ? { ...m, copies: [...(m.copies ?? []), ...added] } : m,
+            ),
+          };
+        }, id);
+      return;
+    }
     // The turn ended first, so nothing was sent. The message is next in line instead, and
     // starts now when that turn is already over here too.
     if (!active.current.has(id)) advance.current.add(id);

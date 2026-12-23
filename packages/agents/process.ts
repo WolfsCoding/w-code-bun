@@ -62,9 +62,14 @@ export function startCli(
     child,
     stop,
     stderr,
-    write(line: string) {
-      child.stdin.write(line);
-      return child.stdin.flush();
+    async write(line: string) {
+      try {
+        await child.stdin.write(line);
+        await child.stdin.flush();
+      } catch (error) {
+        // A process that ended says why with its exit code. An answer to it has nowhere to go.
+        if (!(error instanceof Error && "code" in error && error.code === "EPIPE")) throw error;
+      }
     },
     end: () => child.stdin.end(),
     /** Hands over every line that is a JSON object, until the process closes its output. */

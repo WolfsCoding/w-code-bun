@@ -191,7 +191,7 @@ export function Sidebar({
     projects.newThread(project);
     if (empty)
       requestAnimationFrame(() =>
-        document.querySelector<HTMLTextAreaElement>(".right textarea")?.focus(),
+        document.querySelector<HTMLElement>(".right .composer [contenteditable]")?.focus(),
       );
   }
   function toggle(key: string) {

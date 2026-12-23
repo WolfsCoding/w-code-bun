@@ -9,6 +9,7 @@ import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
 import { hostilePage } from "./hostilePage";
+import { draftOf } from "./ui";
 import { startHost } from "../packages/host";
 import { frameStore } from "../packages/host/frames";
 import { htmlRender } from "../packages/host/htmlRender";
@@ -281,7 +282,7 @@ try {
   await input.click();
   await page.keyboard.type("my password", { delay: 30 });
   // One key can get there before the focus is back.
-  assert.ok((await input.inputValue()).length >= "my password".length - 1);
+  assert.ok((await draftOf(input)).length >= "my password".length - 1);
   await chat.getByText("Listener was stopped because it kept taking the keyboard.").waitFor();
   await page.screenshot({ path: join(shots, "hostile.png") });
   await input.fill("");
@@ -322,7 +323,7 @@ try {
   await page.evaluate(() => new Promise((done) => setTimeout(done, 400)));
   const started = performance.now();
   await input.fill("Still here");
-  assert.equal(await input.inputValue(), "Still here");
+  assert.equal(await draftOf(input), "Still here");
   assert.ok(performance.now() - started < 1000, "A page that hangs must not hang the workbench");
 
   assert.deepEqual(errors, []);

@@ -73,7 +73,7 @@ import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
 import { delegatesOf } from "./chat/delegates";
 import { addAttachments } from "./chat/attachments";
-import { checkAttachments } from "./chat/composer";
+import { checkAttachments } from "./chat/files";
 import { isPending } from "./chat/display";
 import { useChatRuns } from "./chat/useChatRuns";
 import { firstMessage } from "./chat/titles";
@@ -82,6 +82,7 @@ import { DeviceCard } from "./devices/DeviceCard";
 import { useDevices } from "./devices/useDevices";
 import { snapShotName, type SnapShot } from "../../packages/snapshots";
 import { useTitles } from "./chat/useTitles";
+import { useNextPrompt } from "./chat/useNextPrompt";
 import { useAutoSettle } from "./threadbar/useAutoSettle";
 import { useTaskEvents } from "./tasks/useTaskEvents";
 import { useAgentEvents } from "./useAgentEvents";
@@ -571,9 +572,9 @@ export function Workbench({ info }: { info: Info }) {
           editorGroups: undefined,
           activeGroup: undefined,
         };
-  function writeOpener(written: Partial<Thread>) {
+  function writeOpener(written: Partial<Thread> | ((thread: Thread) => Partial<Thread>)) {
     if (!opener) return;
-    start({ ...opener, ...written });
+    start({ ...opener, ...(typeof written === "function" ? written(opener) : written) });
     const { projectScope } = state;
     if (projectScope?.length && !projectScope.includes(opener.project))
       change({ projectScope: [...projectScope, opener.project] });
@@ -684,6 +685,7 @@ export function Workbench({ info }: { info: Info }) {
     return () => clearTimeout(timer);
   }, [state, buffers, projects]);
   const titles = useTitles(patch, rootOf, notify);
+  const nextPrompt = useNextPrompt(rootOf);
   const { status, requests, send, sendQueued, respond, follow, resume } = useChatRuns(
     state,
     set,
@@ -709,6 +711,12 @@ export function Workbench({ info }: { info: Info }) {
     (thread) => settings.preferencesOf(thread.project).resumeAfterLimits,
     info.activeTurns,
     info.cutShort,
+    projects,
+    (thread) => {
+      // Nobody asked for it, so a failure stays quiet.
+      if (settings.preferencesOf(thread.project).suggestPrompts)
+        nextPrompt.predict(thread).catch(() => {});
+    },
   );
   useAutoSettle(state, set, status, preferences, rootOf);
   // The host starts a scheduled run and keeps its thread until a saved state holds it.
@@ -1675,7 +1683,11 @@ export function Workbench({ info }: { info: Info }) {
                 <Chat
                   ref={chat}
                   key={chatThread.id}
-                  {...{ info, thread: chatThread, status }}
+                  {...{ info, thread: chatThread, threads: state.threads, status }}
+                  suggestion={nextPrompt.of(chatThread)}
+                  dismissSuggestion={() => nextPrompt.dismiss(chatThread.id)}
+                  stash={state.stash ?? []}
+                  setStash={(stash) => change({ stash })}
                   patch={s ? patch : writeOpener}
                   projects={projectActions}
                   moveTo={(project) => {

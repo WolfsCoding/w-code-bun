@@ -28,7 +28,7 @@ import {
   Square,
   X,
 } from "lucide-react";
-import type { Info, Thread, Attachment, WireEvent } from "../../../packages/protocol";
+import type { Info, Thread, Attachment, Stashed, WireEvent } from "../../../packages/protocol";
 import type { AgentRequest } from "../../../packages/agents";
 import { accountLabel, accountTrouble, useAccounts } from "../accounts";
 import { call } from "../api";
@@ -59,11 +59,17 @@ import { SnapShotChip } from "./SnapShotChip";
 import { loadModels, useLiveModels } from "./useModels";
 import { permissionModes } from "./permissions";
 import { enterIntent, followUpAction, otherShortcut, sendLabel, steerBlock } from "./queue";
-import { checkAttachments, readAttachment, shrinkImage, useSuggestions } from "./composer";
+import { useSuggestions } from "./composer";
 import { commandBlock, isClear, isCommand, type Suggestion } from "./commands";
 import { useAgentCommands } from "./useAgentCommands";
 import { contextOf } from "./context";
 import { addAttachments, detectSecret } from "./attachments";
+import { recall, sentPrompts, type Recalled } from "./history";
+import { StashMenu, stashLimit } from "./Stash";
+import { attachFiles, checkAttachments, inlineText, pastedName, pathNote, useCopying } from "./files";
+import { PromptEditor, type PromptHandle } from "./PromptEditor";
+import { tokenBefore } from "./mentions";
+import { useMentions } from "./useMentions";
 import { SecretDialog, type SecretDraft } from "./SecretDialog";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import { usePreferences } from "../settings/context";
@@ -73,10 +79,17 @@ import "./chat.css";
 type ChatProps = {
   info: Info;
   thread: Thread;
+  /** Every thread a message can mention. */
+  threads: Thread[];
+  /** A predicted next message. */
+  suggestion?: string;
+  dismissSuggestion: () => void;
+  stash: Stashed[];
+  setStash: (entries: Stashed[]) => void;
   status: Record<string, string>;
   /** Whether a model is writing the thread's title. */
   titling?: boolean;
-  patch: (change: Partial<Thread>) => void;
+  patch: (change: Partial<Thread> | ((thread: Thread) => Partial<Thread>), id?: string) => void;
   /** Saves the models starred in the model picker. */
   setFavoriteModels: (keys: string[]) => void;
   send: (how?: SendMode) => void;
@@ -126,19 +139,18 @@ export function Chat(props: ChatProps) {
   const preferences = usePreferences();
   const [picker, pick] = useState<Picker>();
   const [secret, askSecret] = useState<SecretDraft>();
-  const [reading, load] = useState(false);
+  /** Whether the last key was Ctrl+Shift+V, which pastes a long text into the message. */
+  const asText = useRef(false);
+  const [loading, load] = useState(false);
+  const copying = useCopying(t.id);
+  const reading = loading || !!copying;
   const [error, warn] = useState("");
   const [token, suggest] = useState("");
   const [index, focus] = useState(0);
   const [drag, dragging] = useState(false);
-  const input = useRef<HTMLTextAreaElement>(null);
+  const input = useRef<PromptHandle>(null);
+  // Where the cursor was when `token` was read.
   const cursor = useRef(0);
-  const caret = useRef<number | null>(null);
-  useLayoutEffect(() => {
-    if (caret.current === null) return;
-    input.current?.setSelectionRange(caret.current, caret.current);
-    caret.current = null;
-  });
   const latest = useRef(props);
   latest.current = props;
   const [dialog, show] = useState<WorkbenchDialog>();
@@ -258,11 +270,13 @@ export function Chat(props: ChatProps) {
     input.current?.focus();
   }, []);
   const agentCommands = useAgentCommands(token[0] === "/" || token[0] === "$", t);
-  const suggestions = useSuggestions(token, t.tabs, agentCommands ?? [], {
+  const commands = useSuggestions(token, t.tabs, agentCommands ?? [], {
     atStart: !t.draft.slice(0, cursor.current - token.length).trim(),
     skillsWithCommands: preferences.skillsInSlashMenu,
     disabledSkills: preferences.disabledSkills,
   });
+  const mentions = useMentions(token, t, props.threads, props.projects.list, info);
+  const suggestions = [...commands, ...mentions.items];
   const busy = status[t.id];
   const request = requests[0];
   const pending = !!request;
@@ -288,6 +302,7 @@ export function Chat(props: ChatProps) {
   const trouble = accountTrouble(accounts, t);
   const valid = !!t.draft.trim() && !trouble && !reading;
   const attachments = t.attachments ?? [];
+  const note = pathNote(attachments, t.provider);
   const permission = permissionModes[t.access];
   const context = contextOf(t);
   const live = useLiveModels();
@@ -303,7 +318,61 @@ export function Chat(props: ChatProps) {
     suggest("");
     input.current?.focus();
   }
-  const steerBlocked = steerBlock(t, { text: t.draft, attachments });
+  const offered = busy || t.draft || attachments.length ? undefined : props.suggestion;
+  const { stash } = props;
+  /** The entry the keys act on while the stash is open. Typing closes it. */
+  const [stashIndex, openStash] = useState<number>();
+  function toggleStash() {
+    const next = stashIndex === undefined ? 0 : undefined;
+    close();
+    openStash(next);
+  }
+  function removeStashed(entry: Stashed) {
+    const left = stash.filter((item) => item !== entry);
+    props.setStash(left);
+    openStash(left.length ? Math.min(stashIndex ?? 0, left.length - 1) : undefined);
+  }
+  /** Joins what is in the message box, so neither is lost. */
+  function restoreStashed(entry: Stashed) {
+    try {
+      const files = checkAttachments(addAttachments(attachments, entry.attachments ?? []));
+      const text = [t.draft.trimEnd(), entry.text].filter(Boolean).join("\n\n");
+      props.setStash(stash.filter((item) => item !== entry));
+      patch({ draft: text, attachments: files });
+      warn("");
+      openStash(undefined);
+      input.current?.focus();
+    } catch (e) {
+      warn(e instanceof Error ? e.message : String(e));
+    }
+  }
+  function stashDraft() {
+    if (reading) return warn("Wait for the files to finish attaching before stashing this prompt.");
+    if (!t.draft.trim() && !attachments.length) {
+      if (stash.length === 1 && stashIndex === undefined) restoreStashed(stash[0]);
+      else toggleStash();
+      return;
+    }
+    if (stash.length >= stashLimit)
+      return warn(`The stash holds ${stashLimit} prompts. Restore or delete one to make room.`);
+    const entry = { id: crypto.randomUUID(), text: t.draft, attachments, at: Date.now() };
+    props.setStash([entry, ...stash]);
+    patch({ draft: "", attachments: [] });
+    warn("");
+    close();
+    openStash(undefined);
+  }
+  const recalled = useRef<Recalled>(undefined);
+  function stepHistory(by: -1 | 1) {
+    if (attachments.length || !input.current!.atEdge(by < 0 ? "start" : "end")) return false;
+    const next = recall(sentPrompts(t.messages), by, input.current!.text, recalled.current);
+    if (!next) return false;
+    recalled.current = next;
+    input.current!.replace(0, input.current!.text.length, next.text);
+    suggest("");
+    return true;
+  }
+  const steerBlocked = steerBlock(t, { attachments: t.attachments, text: t.draft });
   const followUp = (other: boolean) =>
     busy ? followUpAction(preferences.followUpBehavior, other, steerBlocked) : undefined;
   const steers = followUp(false) === "steer";
@@ -337,23 +406,27 @@ export function Chat(props: ChatProps) {
     warn("");
     close();
   }
+  /** Copying a large file takes a while, so the thread is named and another one may be open then. */
   async function upload(picked: File[]) {
     if (reading || !picked.length) return;
-    load(true);
     try {
-      const files =
-        preferences.resizeImages && picked.length <= 12
-          ? await Promise.all(picked.map(shrinkImage))
-          : picked;
-      if (files.length > 12 || files.reduce((sum, f) => sum + f.size, 0) > 6000000)
-        throw Error("Choose up to 12 files and 6 MB.");
-      add(await Promise.all(files.map(readAttachment)));
+      checkAttachments([...attachments, ...picked.map(({ name }) => ({ name }))]);
+      close();
+      // This puts a new thread into the list, where the files find it.
+      patch({ attachments });
+      const { added, failed } = await attachFiles(t.id, picked, attachments, preferences.resizeImages);
+      latest.current.patch(
+        (thread) => ({ attachments: addAttachments(thread.attachments ?? [], added) }),
+        t.id,
+      );
+      warn(failed.join("\n"));
     } catch (e) {
-      warn(String(e));
-    } finally {
-      load(false);
+      warn(e instanceof Error ? e.message : String(e));
     }
   }
+  /** Text of the editor or a project file. A long one is copied, like a file from elsewhere. */
+  const attachText = (name: string, text: string) =>
+    text.length > inlineText ? upload([new File([text], name)]) : add([{ name, text }]);
   async function attachFolder(path?: string) {
     close();
     try {
@@ -373,29 +446,23 @@ export function Chat(props: ChatProps) {
     closeSecret();
   }
   function pasteAsText(text: string) {
-    const { selectionStart: start, selectionEnd: end } = input.current!;
-    patch({ draft: t.draft.slice(0, start) + text + t.draft.slice(end) });
-    caret.current = cursor.current = start + text.length;
+    input.current!.insert(text);
     closeSecret();
   }
   async function complete(item: Suggestion) {
-    const before = t.draft.slice(0, cursor.current - token.length);
-    const after = t.draft.slice(cursor.current);
+    const end = cursor.current;
+    const start = end - token.length;
     // A project skill picked from the / list goes in the way $ would add it. The agent's own
     // skill runs as a command where it can.
-    const kind = item.agent && !before.trim() ? "/" : token[0] === "/" && item.path ? "$" : token[0];
-    const typed = kind + item.name + (item.directory ? "" : " ");
-    const prefix = before + (kind === "/" && !item.agent ? "" : typed);
-    cursor.current = prefix.length;
-    patch({ draft: prefix + after });
+    const leads = !t.draft.slice(0, start).trim();
+    const kind = item.agent && leads ? "/" : token[0] === "/" && item.path ? "$" : token[0];
+    const typed = kind === "/" && !item.agent ? "" : kind + item.name + (item.directory ? "" : " ");
+    // Picking a folder leaves "@folder/" before the cursor, which lists what is in it.
+    input.current!.replace(start, end, item.mention ? item.mention + " " : typed);
+    if (item.directory) return input.current!.focus();
     close();
     focus(0);
-    caret.current = prefix.length;
-    if (item.directory) {
-      suggest("@" + item.name);
-      return;
-    }
-    if (item.agent) return;
+    if (item.mention || item.agent) return;
     if (kind === "/") {
       switch (item.name) {
         case "clear":
@@ -423,22 +490,27 @@ export function Chat(props: ChatProps) {
           item.path === t.active && editorText !== undefined
             ? editorText
             : (await ws.call("read", item.path)).text;
-        add([{ name: item.path, text }]);
-      } catch (e) {
-        warn(String(e));
-      } finally {
         load(false);
+        await attachText(item.path, text);
+      } catch (e) {
+        load(false);
+        warn(String(e));
       }
     }
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
       if (pending) return;
-      if (e.key === "Escape" && (picker || token)) {
+      if (e.key === "Escape" && (picker || token || stashIndex !== undefined)) {
         e.preventDefault();
         close();
+        openStash(undefined);
       }
       const command = commandOf(e);
+      if (command === "stash") {
+        e.preventDefault();
+        if (!e.repeat && !picker) stashDraft();
+      }
       if ((command === "model" || command === "permissions") && !queued && !isClosed(t)) {
         e.preventDefault();
         pick(command);
@@ -446,7 +518,7 @@ export function Chat(props: ChatProps) {
     }
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
-  }, [picker, token, queued, isClosed(t), pending]);
+  });
   return (
     <div
       className={"agent-chat" + (draft ? " draft" : "")}
@@ -550,6 +622,20 @@ export function Chat(props: ChatProps) {
           )}
           <Subagents thread={t} status={status} delegates={props.delegates} />
           <Queue t={t} patch={patch} busy={!!busy} disabled={!!trouble} sendNow={startQueued} />
+          {!pending && (
+            <StashMenu
+              entries={stash}
+              open={stashIndex !== undefined}
+              index={stashIndex ?? 0}
+              highlight={openStash}
+              toggle={() => {
+                toggleStash();
+                input.current?.focus();
+              }}
+              restore={restoreStashed}
+              remove={removeStashed}
+            />
+          )}
           {request && <Request key={request.id} request={request} respond={respond} />}
           <div
             className={"composer" + (drag ? " drop" : "")}
@@ -569,15 +655,24 @@ export function Chat(props: ChatProps) {
           >
             {token && !picker && (
               <div className="chat-suggestions scroll" role="listbox" aria-label="Suggestions">
-                {!suggestions.length && (
+                {(mentions.note || !suggestions.length) && (
                   <p>
-                    {token[0] === "@"
-                      ? "No matching files"
-                      : (agentCommands ? "No matching " : "Loading ") +
-                        (token[0] === "$" ? "skills" : "commands")}
+                    {mentions.note ??
+                      (agentCommands || !"$/".includes(token[0]) ? "No matching " : "Loading ") +
+                        {
+                          $: "skills",
+                          "@": "files, threads, projects or models",
+                          "#": "pull requests or issues",
+                          "/": "commands",
+                        }[token[0]]}
                   </p>
                 )}
-                {suggestions.map((item, i) => (
+                {suggestions.map((item, i) => [
+                  item.group && item.group !== suggestions[i - 1]?.group && (
+                    <div className="group" key={item.group} role="presentation">
+                      {item.group}
+                    </div>
+                  ),
                   <button
                     className="item"
                     role="option"
@@ -585,17 +680,17 @@ export function Chat(props: ChatProps) {
                     ref={(node) => {
                       if (i === index) node?.scrollIntoView({ block: "nearest" });
                     }}
-                    key={item.path || item.name}
+                    key={item.mention || item.path || item.name}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => complete(item)}
                   >
                     <span className="clip">
-                      {token[0] === "/" && item.path ? "$" : token[0]}
+                      {item.mention ? "" : token[0] === "/" && item.path ? "$" : token[0]}
                       {item.name}
                     </span>
                     <small className="clip">{item.hint}</small>
-                  </button>
-                ))}
+                  </button>,
+                ])}
               </div>
             )}
             {(attachments.length > 0 || reading) && (
@@ -632,68 +727,104 @@ export function Chat(props: ChatProps) {
                     </button>
                   );
                 })}
-                {reading && <small>Attaching…</small>}
+                {reading && (
+                  <small role="status">
+                    Attaching…
+                    {copying && copying.total > 32 * 1024 * 1024
+                      ? ` ${Math.floor((copying.copied / copying.total) * 100)}%`
+                      : ""}
+                  </small>
+                )}
               </div>
             )}
-            <textarea
+            {note && <p className="chat-file-note">{note}</p>}
+            <PromptEditor
               ref={input}
-              rows={2}
-              placeholder="Ask anything. @ files, $ skills, / commands"
-              aria-label="Message agent"
+              placeholder="Ask anything. @ mention, # pull request, $ skill, / command"
+              suggestion={offered}
+              rich={preferences.richComposer}
               value={t.draft}
-              aria-autocomplete="list"
               onPaste={(e) => {
-                if (e.clipboardData.files.length) {
-                  e.preventDefault();
-                  void upload([...e.clipboardData.files]);
-                  return;
+                const { files } = e.clipboardData!;
+                if (files.length) {
+                  void upload([...files]);
+                  return true;
                 }
-                const text = e.clipboardData.getData("text/plain");
+                const text = e.clipboardData!.getData("text/plain").replace(/\r\n?/g, "\n");
                 const key = detectSecret(text);
-                if (key) {
-                  e.preventDefault();
-                  askSecret({ ...key, text });
-                }
+                if (key) askSecret({ ...key, text });
+                if (key) return true;
+                if (asText.current || new Blob([text]).size < inlineText) return false;
+                void upload([new File([text], pastedName(attachments), { type: "text/plain" })]);
+                return true;
               }}
-              onChange={(e) => {
-                const text = e.target.value;
+              onChange={(text, at) => {
                 patch({ draft: text });
                 warn("");
-                cursor.current = e.target.selectionStart;
+                openStash(undefined);
+                cursor.current = at;
                 focus(0);
-                const match = text.slice(0, cursor.current).match(/(?:^|\s)([@$/][^\s]*)$/);
-                suggest(match?.[1] ?? "");
+                suggest(tokenBefore(text, at));
               }}
-              onBlur={() => suggest("")}
-              onSelect={(e) => {
-                if (e.currentTarget.selectionStart !== cursor.current) suggest("");
+              onBlur={() => {
+                suggest("");
+                openStash(undefined);
+              }}
+              onSelect={(at) => {
+                if (at !== cursor.current) suggest("");
               }}
               onKeyDown={(e) => {
-                if (e.nativeEvent.isComposing) return;
+                asText.current = (e.ctrlKey || e.metaKey) && e.shiftKey && e.code === "KeyV";
+                const plain = !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey);
+                const by = plain && (e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" && 1);
+                const entry = stashIndex === undefined ? undefined : stash[stashIndex];
+                if (entry) {
+                  if (by) {
+                    openStash((stash.indexOf(entry) + by + stash.length) % stash.length);
+                    return true;
+                  }
+                  if (e.key === "Enter" && plain) {
+                    if (!e.repeat) restoreStashed(entry);
+                    return true;
+                  }
+                  if (e.key === "Backspace" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+                    if (!e.repeat) removeStashed(entry);
+                    return true;
+                  }
+                }
                 if (token && suggestions.length) {
                   if (e.key === "ArrowUp" || e.key === "ArrowDown") {
-                    e.preventDefault();
                     focus(
                       (index + (e.key === "ArrowUp" ? -1 : 1) + suggestions.length) % suggestions.length,
                     );
-                    return;
+                    return true;
                   }
                   const picked = suggestions[index] ?? suggestions[0];
                   // Nothing is left to complete, so Enter sends it.
                   const whole = picked.agent && t.draft.trim() === "/" + picked.name;
                   if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !whole)) {
-                    e.preventDefault();
                     void complete(picked);
-                    return;
+                    return true;
                   }
                 }
+                if (offered && !token && !entry && plain) {
+                  if (e.key === "Tab" || e.key === "ArrowRight") {
+                    input.current!.replace(0, 0, offered);
+                    return true;
+                  }
+                  if (e.key === "Escape") {
+                    props.dismissSuggestion();
+                    return true;
+                  }
+                }
+                if (by && !token && !picker && stepHistory(by)) return true;
+                if (e.key === "Enter" && plain && input.current!.takesEnter()) return false;
                 const intent =
                   e.key === "Enter" &&
                   enterIntent(preferences.sendShortcut, t.draft, e.ctrlKey || e.metaKey, e.shiftKey);
-                if (intent) {
-                  e.preventDefault();
-                  if (!e.repeat && !picker) submit(intent === "other");
-                }
+                if (!intent) return false;
+                if (!e.repeat && !picker) submit(intent === "other");
+                return true;
               }}
             />
             <div className="row compose-tools">
@@ -772,7 +903,8 @@ export function Chat(props: ChatProps) {
                       disabled={editorText === undefined}
                       onClick={() => {
                         try {
-                          add([{ name: t.active, text: editorText }]);
+                          void attachText(t.active, editorText!);
+                          close();
                         } catch (e) {
                           warn(String(e));
                           close();

@@ -327,7 +327,7 @@ try {
   assert.ok(!kept.includes("Desk"), "Nothing of that computer stays on the phone");
   const before = pushes.length;
   await workbench.locator(".threadbar").getByRole("button", { name: "Add keyboard shortcuts" }).click();
-  const composer = workbench.locator(".composer textarea");
+  const composer = workbench.getByLabel("Message agent");
   await composer.fill("After the phone is gone");
   await composer.press("Enter");
   await workbench.getByText("Done with: After the phone is gone", { exact: true }).waitFor();

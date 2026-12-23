@@ -5,7 +5,7 @@ import { connect, type Json } from "./appServer";
 import { EFFORT, type Model } from "./catalog";
 import type { CliSetup } from "./clis";
 import { commandLine, type Launch } from "./launch";
-import { checkImages } from "./media";
+import { checkImages, readImage } from "./media";
 import { startCli } from "./process";
 import type { AgentCommand, AgentProvider, Emit, RunInput } from "./provider";
 import { providerInfo, type Provider } from "./providers";
@@ -450,11 +450,9 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
     if (images.length && !about.agentCapabilities?.promptCapabilities?.image)
       throw Error(`${name} takes no images.`);
     const prompt = [
-      ...images.map((url) => ({
-        type: "image",
-        mimeType: url.slice(5, url.indexOf(";")),
-        data: url.split(",")[1],
-      })),
+      ...images.map(readImage).flatMap(({ type, data }) => {
+        return type ? [{ type: "image", mimeType: type, data }] : [];
+      }),
       { type: "text", text: input.prompt },
     ];
     live = true;

@@ -9,6 +9,7 @@ import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
 import { hostilePage } from "./hostilePage";
+import { draftOf } from "./ui";
 import { startHost } from "../packages/host";
 import type { SecretStore } from "../packages/connect/secrets";
 
@@ -292,10 +293,10 @@ try {
 
   await press("Tell the agent");
   await dialog.getByText("Weigh names higher").waitFor();
-  assert.equal(await input.inputValue(), "");
+  assert.equal(await draftOf(input), "");
   await dialog.getByRole("button", { name: "Add to draft" }).click();
   await out("Done: {}");
-  assert.equal(await input.inputValue(), "Weigh names higher");
+  assert.equal(await draftOf(input), "Weigh names higher");
   await input.fill("");
 
   const [popup] = await Promise.all([context.waitForEvent("page"), press("Docs")]);
@@ -382,7 +383,7 @@ try {
   await refused(6);
   assert.equal(await dialog.count(), 0);
   assert.equal(await saved(), 1);
-  assert.equal(await input.inputValue(), "");
+  assert.equal(await draftOf(input), "");
 
   await ask("Listen to the keys");
   shown = await frame("Listener");
@@ -394,7 +395,7 @@ try {
   await input.click();
   await page.keyboard.type("my password", { delay: 30 });
   // One key can get there before the focus is back.
-  assert.ok((await input.inputValue()).length >= "my password".length - 1);
+  assert.ok((await draftOf(input)).length >= "my password".length - 1);
   await chat.getByText("Listener was stopped because it kept taking the keyboard.").waitFor();
   await input.fill("");
 

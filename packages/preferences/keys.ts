@@ -34,7 +34,7 @@ function contextOf(target: EventTarget | null): KeyContext {
     editorTextFocus: within(".we-input"),
     editorFocus: within(".we-editor"),
     editorPaneFocus: within(".editor-pane"),
-    composerFocus: within(".composer textarea"),
+    composerFocus: within(".composer .cm-content"),
     terminalFocus,
     terminalSelection: terminalFocus && !!terminalSelection,
   };
@@ -100,8 +100,11 @@ export function installKeymap() {
       if (!("command" in found) || !native.includes(found.command)) return;
       const { command } = found;
       const { target } = event;
-      // The code editor keeps its own undo history.
-      if ((command === "undo" || command === "redo") && contextOf(target).editorTextFocus) return;
+      // The code editor and the message box keep their own undo history. The message box also
+      // draws only the lines in view, so the browser could not select all of it.
+      const { editorTextFocus, composerFocus } = contextOf(target);
+      const history = command === "undo" || command === "redo";
+      if ((history && editorTextFocus) || ((history || command === "selectAll") && composerFocus)) return;
       if (rulesOf({}, command).some(({ key }) => pressed(event).includes(normalKey(key)!))) return;
       event.preventDefault();
       event.stopImmediatePropagation();

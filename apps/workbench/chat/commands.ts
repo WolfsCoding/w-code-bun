@@ -28,6 +28,9 @@ export type Suggestion = {
   directory?: boolean;
   /** The agent runs it, so it is sent as text. */
   agent?: true;
+  /** A heading for what a mention offers, and the text it puts into the message. */
+  group?: string;
+  mention?: string;
 };
 const without = <T extends Suggestion>(list: T[], known: Suggestion[]) =>
   list.filter((item) => !known.some(({ name }) => name === item.name));

@@ -482,6 +482,13 @@ export const pages: Partial<Record<Page, Section[]>> = {
       title: "Composer",
       fields: [
         {
+          kind: "switch",
+          id: "richComposer",
+          title: "Rich text composer",
+          description: "Show formatted Markdown as you type.",
+          terms: "markdown bold italic list code block format",
+        },
+        {
           kind: "choice",
           id: "sendShortcut",
           title: "Send shortcut",
@@ -755,7 +762,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "textProvider",
           title: "Text generation model",
           description:
-            "Writes thread titles and commit messages, in one short call on your own account each time. Codex also sends your global AGENTS.md and keeps a few inert tools.",
+            "Writes thread titles, commit messages and suggested prompts, in one short call on your own account each time. Codex also sends your global AGENTS.md and keeps a few inert tools.",
           terms: "provider codex claude small fast title commit message",
         },
         {
@@ -764,6 +771,14 @@ export const pages: Partial<Record<Page, Section[]>> = {
           title: "Generate thread titles",
           description:
             "Write a title from the first message of a new thread. When off, the start of the message is the title.",
+        },
+        {
+          kind: "switch",
+          id: "suggestPrompts",
+          title: "Suggest next prompt",
+          description:
+            "Show a predicted next message in the empty composer after a reply. Tab uses it. Each one is a call to the text generation model with the end of the conversation.",
+          terms: "suggestion predict autocomplete follow-up",
         },
       ],
       advanced: [

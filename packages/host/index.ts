@@ -38,7 +38,15 @@ import { accountLimits, accountReset, accountStore } from "./accounts";
 import { cliTools, requireCli, useCli } from "./clis";
 import { modelPrices } from "./prices";
 import { generateText, TextError } from "../agents/textGeneration";
-import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from "../agents/textPrompts";
+import {
+  cleanCommit,
+  cleanSuggestion,
+  cleanTitle,
+  commitPrompt,
+  PATCH_LIMIT,
+  suggestionPrompt,
+  titlePrompt,
+} from "../agents/textPrompts";
 import { textWriter } from "./texts";
 import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
@@ -66,6 +74,8 @@ import type {
   WorkspaceMethods,
 } from "../protocol";
 import { onePassword } from "./onePassword";
+import { readReferences, type ReadReference } from "./references";
+import { attachmentFiles } from "./attachments";
 import { secretFiles } from "./secrets";
 import { forgetTurns, history, NEW_SESSION } from "./history";
 import { changes, snapshot } from "./checkpoints";
@@ -148,6 +158,8 @@ export type HostOptions = {
   onePassword?: string[];
   /** Writes titles and commit messages. A host with its own `run` calls no model for them unless it passes this. */
   generate?: typeof generateText;
+  /** Looks up the pull requests and issues a message mentions. GitHub unless a test passes its own. */
+  references?: ReadReference;
   /** The clock scheduled tasks run by. The system clock unless a test passes its own. */
   clock?: TaskClock;
   /** Further tools for the MCP server every run of the built-in workbench gets. */
@@ -249,6 +261,7 @@ export function startHost(options: HostOptions) {
   /** What the user typed as a secret, or what it stands for in 1Password. */
   const typed = async (value: unknown) =>
     typeof value === "string" ? vault.reveal(value, true) : value;
+  const attachments = attachmentFiles(join(dirname(options.database), "attachments"), store.texts);
   const limitsStop = new AbortController();
   const accounts = accountStore(
     db,
@@ -662,6 +675,21 @@ export function startHost(options: HostOptions) {
       const clean = cleanTitle(title);
       if (!clean) throw new TextError("The model gave no usable title.");
       return clean;
+    },
+    async suggestPrompt(at, { thread, provider, account, conversation }) {
+      if (typeof conversation !== "string" || !conversation.trim()) throw Error("Nothing to go by");
+      const settings = settingsAt(at);
+      if (!settings.suggestPrompts) return "";
+      const { suggestion } = await texts.write({
+        kind: "suggestion",
+        thread,
+        provider,
+        account,
+        settings,
+        prompt: () => suggestionPrompt(conversation),
+        keys: ["suggestion"],
+      });
+      return cleanSuggestion(suggestion);
     },
     async generateCommitMessage(at, thread, provider, account) {
       const settings = settingsAt(at);
@@ -1199,7 +1227,12 @@ export function startHost(options: HostOptions) {
         !message.prompt.trim()
       )
         throw Error("Invalid message");
-      return jobs.get(id)?.steer?.(message) ?? false;
+      const job = jobs.get(id);
+      if (!job?.steer) return false;
+      attachments.check(message.images);
+      const { text, prompt } = message;
+      const context = await readReferences(text, readerAt(job.root), job.stop.signal, () => {});
+      return job.steer?.({ ...message, prompt: prompt + context }) ?? false;
     },
     async cancel(id) {
       const job = jobs.get(id);
@@ -1217,6 +1250,11 @@ export function startHost(options: HostOptions) {
       return !!options.customFrontend;
     },
   };
+  const readerAt = (root: string): ReadReference =>
+    options.references ?? {
+      pull: async (ref) => pull(await github(root), ref),
+      issue: (ref) => mount(root).issues.issueDetail(ref),
+    };
   function streamResponse(stream: ReadableStream<Uint8Array>) {
     return new Response(stream, {
       headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" },
@@ -1237,6 +1275,7 @@ export function startHost(options: HostOptions) {
       throw Error("Invalid job");
     const account = { provider, account: body.account };
     accounts.find(account);
+    attachments.check(body.images);
     const at = await checkout(body.workspace);
     const { root, workspace } = at;
     // Another page sent this queued message first, so this one joins its turn.
@@ -1374,6 +1413,16 @@ export function startHost(options: HostOptions) {
               : owner(root);
             const others = access === "read-only" ? undefined : await mcp?.forTurn(project, provider);
             const launch = options.run ? undefined : await accounts.launch(account);
+            const context = await readReferences(
+              body.userText ?? "",
+              readerAt(root),
+              job.signal,
+              (label, status, output) =>
+                emit({
+                  type: "tool",
+                  value: { id: "reference:" + label, name: "GitHub", detail: label, status, output },
+                }),
+            );
             job.signal.throwIfAborted();
             if (mcp && access !== "read-only")
               app = agents.join(
@@ -1414,9 +1463,9 @@ export function startHost(options: HostOptions) {
                 cwd: root,
                 ask: channel.ask,
                 images: body.images,
-                folders,
+                folders: provider === "claude" ? [...(folders ?? []), ...attachments.folder()] : folders,
                 provider,
-                prompt,
+                prompt: prompt + context,
                 access,
                 effort,
                 model: model || undefined,
@@ -1494,6 +1543,11 @@ export function startHost(options: HostOptions) {
   /** Answers one call. The caller has been signed in, here or by the gateway. */
   async function answer(method: string, req: Request, device?: Device) {
     if (device && localOnly.has(method)) throw Error("Only W Code on that computer can do this.");
+    if (method === "attach") {
+      const part = await req.arrayBuffer();
+      requireOpen();
+      return Response.json(await attachments.write(new URL(req.url).searchParams, part));
+    }
     const args = await req.json();
     requireOpen();
     const id = req.headers.get("x-w-code-page");
@@ -1706,6 +1760,7 @@ export function startHost(options: HostOptions) {
       apps.close();
       secrets.close();
       mcp?.close();
+      attachments.close();
       terminals.close();
       limitsStop.abort();
       clis?.close();

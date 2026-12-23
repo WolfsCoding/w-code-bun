@@ -14,3 +14,7 @@ export async function choose(select: Locator, value: string) {
     .locator(`[role="option"][data-value=${JSON.stringify(value)}]`)
     .click();
 }
+
+/** The draft in the message box, as the Markdown the agent would get. */
+export const draftOf = (composer: Locator) =>
+  composer.evaluate((node) => (node as unknown as { value: string }).value);

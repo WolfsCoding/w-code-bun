@@ -5,6 +5,7 @@ import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { startHost } from "../packages/host";
 import { fixture } from "./fixture";
+import { draftOf } from "./ui";
 
 const shots = resolve("artifacts/add-project");
 await mkdir(shots, { recursive: true });
@@ -150,7 +151,7 @@ try {
   await shot("heading-picker");
   await picker.getByRole("option", { name: "picked" }).click();
   await page.getByText("What should we build in picked?").waitFor();
-  assert.equal(await composer.inputValue(), "draw the stars");
+  assert.equal(await draftOf(composer), "draw the stars");
   assert.equal(await page.locator(".threadbar [data-thread]", { hasText: "New thread" }).count(), 1);
   await hero.click();
   await picker.getByRole("option", { name: "Add project" }).click();
@@ -168,7 +169,7 @@ try {
   await input.press("Enter");
   await at("star-map");
   assert(existsSync(join(code, "nova", "star-map", "README.md")));
-  assert.equal(await composer.inputValue(), "draw the stars");
+  assert.equal(await draftOf(composer), "draw the stars");
 
   // A failure stays in the dialog. A clone goes on after its dialog is closed.
   await page.route("**/api/findRepository", (route) =>

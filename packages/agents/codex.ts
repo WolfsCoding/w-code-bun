@@ -5,7 +5,7 @@ import { codexModels } from "./catalog";
 import { codexCli } from "./clis";
 import { allowRules, type ConfigLayer } from "./codexRules";
 import { codexWindows } from "./limits";
-import { checkImages } from "./media";
+import { checkImages, isUrl } from "./media";
 import { prepareServers } from "./mcp";
 import { commandLine, envOf, type Launch } from "./launch";
 import { checkTokens, startCli } from "./process";
@@ -57,6 +57,9 @@ export function permissionsFor({ access, ask }: Pick<RunInput, "access" | "ask">
   // With nobody to answer, Codex declines what it would have asked. Auto has its own reviewer.
   return ask || access === "auto" ? mode : { ...mode, approvalPolicy: "never" };
 }
+
+export const imageItem = (image: string) =>
+  isUrl(image) ? { type: "image", url: image } : { type: "localImage", path: image };
 
 export function buildArgs(input: RunInput): string[] {
   checkTokens(input);
@@ -472,7 +475,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
         input: [
           { type: "text", text, text_elements: [] },
           ...extra,
-          ...(input.images ?? []).map((url) => ({ type: "image", url })),
+          ...(input.images ?? []).map(imageItem),
         ],
         ...permissions,
         ...model,
@@ -543,10 +546,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
   input.steering?.(async (text, images = []) => {
     if (!turn || signal.aborted) return false;
     checkImages(images);
-    const content = [
-      { type: "text", text, text_elements: [] },
-      ...images.map((url) => ({ type: "image", url })),
-    ];
+    const content = [{ type: "text", text, text_elements: [] }, ...images.map(imageItem)];
     // Codex refuses when the turn just ended or is one that takes no messages.
     return call("turn/steer", { threadId: thread, expectedTurnId: turn, input: content }).then(
       () => true,

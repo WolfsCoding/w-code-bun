@@ -5,7 +5,7 @@ import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
-import { tip } from "./ui";
+import { draftOf, tip } from "./ui";
 import { startHost } from "../packages/host";
 
 const shots = resolve(process.argv[2] ?? "artifacts/project-settings");
@@ -450,7 +450,7 @@ try {
   await composer.fill("old");
   await composer.press("Control+a");
   await page.keyboard.type("new");
-  assert.equal(await composer.inputValue(), "new");
+  assert.equal(await draftOf(composer), "new");
   await composer.fill("");
 
   // Deleting asks first.

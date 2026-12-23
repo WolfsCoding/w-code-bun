@@ -1,9 +1,10 @@
 import type { AgentEvent, Message, Thread } from "./index";
 import type { ToolStep } from "../agents";
+import { plainMentions } from "./mentions";
 
 // Match wc-threads launch.ts for both new requests and journal replay.
 export function titleSeed(value: string) {
-  const firstLine = value.trim().split(/\r?\n/, 1)[0];
+  const firstLine = plainMentions(value).trim().split(/\r?\n/, 1)[0];
   return Array.from(firstLine).slice(0, 100).join("").trim() || "New thread";
 }
 

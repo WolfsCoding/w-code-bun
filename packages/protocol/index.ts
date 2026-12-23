@@ -35,18 +35,24 @@ import type {
 } from "../pulls/model";
 export type { Access, RunAccess, Provider, AgentEvent, TokenUsage };
 /**
- * A text file or an image, whose content goes along. For a folder `name` is its full path, and
- * for a secret `secret` is the host's file that holds its value. A SnapShot is an image with `source`.
+ * A short text file, whose `text` goes along, or a `file`: the full path of the host's copy, with
+ * its `size`. If the provider can see it, `image` is a small preview. A SnapShot, which has a
+ * `source`, and drafts saved by older versions hold the whole image there and no `file`. For a
+ * folder `name` is its full path, and for a secret `secret` is the host's file that holds its value.
  */
 export type Attachment = {
   name: string;
   text?: string;
   image?: string;
+  file?: string;
+  size?: number;
   folder?: true;
   secret?: string;
   source?: import("../snapshots").SnapShotSource;
 };
 export type FollowUp = { id: string; text: string; attachments?: Attachment[] };
+/** A draft put aside, for any thread. */
+export type Stashed = FollowUp & { at: number };
 export type ProviderStatus = "running" | "done" | "reasoning";
 export type Message = {
   stoppedByUser?: boolean;
@@ -71,6 +77,8 @@ export type Message = {
   files?: string[];
   /** Set on the message that `/clear` made the first of a new session. */
   fresh?: true;
+  /** The host's copies of those files. A copy stays as long as something saved names it. */
+  copies?: string[];
   usage?: TokenUsage;
   /** How full the model's context window was after this turn. */
   context?: ContextUsage;
@@ -85,8 +93,8 @@ export type UsageRecord = TokenUsage & {
   /** Empty when the thread left the model to the CLI and the CLI did not name it. */
   model: string;
   time: number;
-  /** Set for a call that wrote a title or a commit message. It is no turn, and `turn` its own ID. */
-  kind?: "title" | "commit";
+  /** Set for a call that wrote one of these texts. It is no turn, and `turn` its own ID. */
+  kind?: "title" | "commit" | "suggestion";
 };
 export type { ModelPrice, ProviderLimits, ResetOutcome, UsageWindow };
 export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
@@ -174,6 +182,8 @@ export type State = {
   pullViews?: { name: string; filters: PullFilters }[];
   /** Each project's todos, by project id. They stay when the project is removed, as its threads do. */
   todos?: Record<string, Todo[]>;
+  /** Drafts put aside, the newest first. */
+  stash?: Stashed[];
   local?: import("../extensions").LocalExtension[];
   /** Unsaved editor text, by workspace root and then by path. */
   recovery?: Record<string, Record<string, { text: string; saved: string; version: string }>>;
@@ -382,6 +392,7 @@ export type Job = Pick<
   userText?: string;
   prepareWorkspace?: boolean;
   turnId?: string;
+  /** Data URLs, or paths of the host's copies. */
   images?: string[];
 };
 /** What the user sends into a running turn. Only `text` is recorded in the turn's journal. */
@@ -489,6 +500,16 @@ export type WorkspaceMethods = IssueMethods & {
     account?: string;
     message: string;
     previous?: string;
+  }) => string;
+  /**
+   * Predicts what the user sends after a reply, with a one-shot model call. Empty when nothing
+   * suggests itself or the setting is off.
+   */
+  suggestPrompt: (request: {
+    thread: string;
+    provider: Provider;
+    account?: string;
+    conversation: string;
   }) => string;
   /**
    * Writes a commit message for the staged changes, or for every change when nothing is staged.
