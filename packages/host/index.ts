@@ -15,6 +15,7 @@ import { existingFolder, projectStore } from "./projects";
 import { browseFolders, cloneRepository, createRepository, ensureFolder, fullPath } from "./newProject";
 import { findFavicon, imageUrl } from "./projectImage";
 import { replyImage } from "./replyImage";
+import { framePath, frameStore } from "./frames";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { findRepository, github, publishRepository, sourceControl } from "../github";
 import { createPull, pulls, pull, pullDraft, pullFiles } from "../pulls";
@@ -168,6 +169,7 @@ export function startHost(options: HostOptions) {
   const store = projectStore(db, options.frontend);
   const preferences = preferenceStore(db, store.scope, options.frontend);
   const ledger = usageLedger(db, options.frontend);
+  const frames = frameStore(db);
   const secrets = secretFiles(join(dirname(options.database), "secrets"));
   const limitsStop = new AbortController();
   // Each read starts the CLIs. A minute covers the app start, the dialog and its tabs.
@@ -835,6 +837,10 @@ export function startHost(options: HostOptions) {
       if (jobs.has(id)) throw Error("Stop this thread before deleting it.");
       texts.cancel("title", id);
       forgetTurns(db, store.scope(root), id);
+      frames.forget(
+        id,
+        store.read().threads.filter((thread) => thread.id !== id),
+      );
       tasks.forget(id);
       return true;
     },
@@ -1096,6 +1102,8 @@ export function startHost(options: HostOptions) {
           return;
         return new Response(null, { status: 403 });
       }
+      if (req.method === "GET" && url.pathname.startsWith(framePath))
+        return frames.serve(url.pathname.slice(framePath.length), "http://" + host);
       if (req.method === "GET") {
         const custom = options.customFrontend?.current;
         try {
@@ -1113,8 +1121,9 @@ export function startHost(options: HostOptions) {
                 (options.terminal ? `; connect-src 'self' ws://${host}` : "") +
                 // Replies show images from any address, as T3 Code does.
                 "; img-src 'self' data: blob: http: https:" +
-                // The W Connect account page. Clerk never runs here.
-                (accountOrigin ? `; frame-src ${accountOrigin}` : ""),
+                // Pages of agents, which can go nowhere else, and the W Connect account page.
+                // Clerk never runs here.
+                `; frame-src http://${host}${framePath} ${accountOrigin ?? ""}`,
             },
           });
         } catch {

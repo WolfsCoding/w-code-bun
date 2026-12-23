@@ -17,6 +17,7 @@ import { clock } from "../time";
 import { isPending, shownWork, streamedMessage } from "./display";
 import { Copy } from "./reply/Copy";
 import { Find } from "./reply/FindBar";
+import { Visuals } from "./reply/Frame";
 import { onGrown } from "./reply/grown";
 import { projectPath } from "./reply/paths";
 import { QuoteSelection } from "./reply/QuoteSelection";
@@ -395,6 +396,7 @@ const Row = memo(function Row({
           stop={stopped && notice}
         />
       )}
+      <Visuals steps={message.steps} />
       {!stopped && notice}
       {user ? (
         <div className="chat-bubble">

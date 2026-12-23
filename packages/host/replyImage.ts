@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 const limit = 10 * 1024 * 1024;
 
-const inside = (root: string, path: string) => {
+export const inside = (root: string, path: string) => {
   const rel = relative(root, path);
   return rel !== ".." && !rel.startsWith(".." + sep) && !isAbsolute(rel);
 };
