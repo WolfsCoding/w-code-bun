@@ -27,7 +27,7 @@ import {
   Square,
   X,
 } from "lucide-react";
-import type { Info, Thread, Attachment, WireEvent } from "../../../packages/protocol";
+import type { Info, Thread, Attachment, Stashed, WireEvent } from "../../../packages/protocol";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
 import { call } from "../api";
 import { useWorkspace, type ProjectActions } from "../workspace";
@@ -64,6 +64,8 @@ import {
   useSuggestions,
 } from "./composer";
 import { addAttachments, detectSecret } from "./attachments";
+import { recall, sentPrompts, type Recalled } from "./history";
+import { StashMenu, stashLimit } from "./Stash";
 import { attachFiles, checkAttachments, inlineText, pastedName, pathNote, useCopying } from "./files";
 import { PromptEditor, type PromptHandle } from "./PromptEditor";
 import { tokenBefore } from "./mentions";
@@ -79,6 +81,8 @@ type ChatProps = {
   thread: Thread;
   /** Every thread a message can mention. */
   threads: Thread[];
+  stash: Stashed[];
+  setStash: (entries: Stashed[]) => void;
   status: Record<string, string>;
   /** Whether a model is writing the thread's title. */
   titling?: boolean;
@@ -303,6 +307,59 @@ export function Chat(props: ChatProps) {
     suggest("");
     input.current?.focus();
   }
+  const { stash } = props;
+  /** The entry the keys act on while the stash is open. Typing closes it. */
+  const [stashIndex, openStash] = useState<number>();
+  function toggleStash() {
+    const next = stashIndex === undefined ? 0 : undefined;
+    close();
+    openStash(next);
+  }
+  function removeStashed(entry: Stashed) {
+    const left = stash.filter((item) => item !== entry);
+    props.setStash(left);
+    openStash(left.length ? Math.min(stashIndex ?? 0, left.length - 1) : undefined);
+  }
+  /** Joins what is in the message box, so neither is lost. */
+  function restoreStashed(entry: Stashed) {
+    try {
+      const files = checkAttachments(addAttachments(attachments, entry.attachments ?? []));
+      const text = [t.draft.trimEnd(), entry.text].filter(Boolean).join("\n\n");
+      props.setStash(stash.filter((item) => item !== entry));
+      patch({ draft: text, attachments: files });
+      warn("");
+      openStash(undefined);
+      input.current?.focus();
+    } catch (e) {
+      warn(e instanceof Error ? e.message : String(e));
+    }
+  }
+  function stashDraft() {
+    if (reading) return warn("Wait for the files to finish attaching before stashing this prompt.");
+    if (!t.draft.trim() && !attachments.length) {
+      if (stash.length === 1 && stashIndex === undefined) restoreStashed(stash[0]);
+      else toggleStash();
+      return;
+    }
+    if (stash.length >= stashLimit)
+      return warn(`The stash holds ${stashLimit} prompts. Restore or delete one to make room.`);
+    const entry = { id: crypto.randomUUID(), text: t.draft, attachments, at: Date.now() };
+    props.setStash([entry, ...stash]);
+    patch({ draft: "", attachments: [] });
+    warn("");
+    close();
+    openStash(undefined);
+  }
+  const recalled = useRef<Recalled>(undefined);
+  function stepHistory(by: -1 | 1) {
+    if (attachments.length || !input.current!.atEdge(by < 0 ? "start" : "end")) return false;
+    const next = recall(sentPrompts(t.messages), by, input.current!.text, recalled.current);
+    if (!next) return false;
+    recalled.current = next;
+    input.current!.replace(0, input.current!.text.length, next.text);
+    suggest("");
+    return true;
+  }
   const steerBlocked = steerBlock(t, { attachments: t.attachments, text: t.draft });
   const followUp = (other: boolean) =>
     busy ? followUpAction(preferences.followUpBehavior, other, steerBlocked) : undefined;
@@ -416,11 +473,16 @@ export function Chat(props: ChatProps) {
   useEffect(() => {
     function keys(e: KeyboardEvent) {
       if (pending) return;
-      if (e.key === "Escape" && (picker || token)) {
+      if (e.key === "Escape" && (picker || token || stashIndex !== undefined)) {
         e.preventDefault();
         close();
+        openStash(undefined);
       }
       const command = commandOf(e);
+      if (command === "stash") {
+        e.preventDefault();
+        if (!e.repeat && !picker) stashDraft();
+      }
       if ((command === "model" || command === "permissions") && !queued && !t.settled) {
         e.preventDefault();
         pick(command);
@@ -428,7 +490,7 @@ export function Chat(props: ChatProps) {
     }
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
-  }, [picker, token, queued, t.settled, pending]);
+  });
   return (
     <div
       className={"agent-chat" + (draft ? " draft" : "")}
@@ -503,6 +565,20 @@ export function Chat(props: ChatProps) {
             disabled={!info.providers[t.provider]}
             sendNow={startQueued}
           />
+          {!pending && (
+            <StashMenu
+              entries={stash}
+              open={stashIndex !== undefined}
+              index={stashIndex ?? 0}
+              highlight={openStash}
+              toggle={() => {
+                toggleStash();
+                input.current?.focus();
+              }}
+              restore={restoreStashed}
+              remove={removeStashed}
+            />
+          )}
           {request && <Request key={request.id} request={request} respond={respond} />}
           <div
             className={"composer" + (drag ? " drop" : "")}
@@ -614,16 +690,37 @@ export function Chat(props: ChatProps) {
               onChange={(text, at) => {
                 patch({ draft: text });
                 warn("");
+                openStash(undefined);
                 cursor.current = at;
                 focus(0);
                 suggest(tokenBefore(text, at));
               }}
-              onBlur={() => suggest("")}
+              onBlur={() => {
+                suggest("");
+                openStash(undefined);
+              }}
               onSelect={(at) => {
                 if (at !== cursor.current) suggest("");
               }}
               onKeyDown={(e) => {
                 asText.current = (e.ctrlKey || e.metaKey) && e.shiftKey && e.code === "KeyV";
+                const plain = !(e.ctrlKey || e.metaKey || e.altKey || e.shiftKey);
+                const by = plain && (e.key === "ArrowUp" ? -1 : e.key === "ArrowDown" && 1);
+                const entry = stashIndex === undefined ? undefined : stash[stashIndex];
+                if (entry) {
+                  if (by) {
+                    openStash((stash.indexOf(entry) + by + stash.length) % stash.length);
+                    return true;
+                  }
+                  if (e.key === "Enter" && plain) {
+                    if (!e.repeat) restoreStashed(entry);
+                    return true;
+                  }
+                  if (e.key === "Backspace" && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+                    if (!e.repeat) removeStashed(entry);
+                    return true;
+                  }
+                }
                 if (token && suggestions.length) {
                   if (e.key === "ArrowUp" || e.key === "ArrowDown") {
                     focus(
@@ -636,6 +733,7 @@ export function Chat(props: ChatProps) {
                     return true;
                   }
                 }
+                if (by && !token && !picker && stepHistory(by)) return true;
                 const intent =
                   e.key === "Enter" &&
                   enterIntent(preferences.sendShortcut, t.draft, e.ctrlKey || e.metaKey, e.shiftKey);

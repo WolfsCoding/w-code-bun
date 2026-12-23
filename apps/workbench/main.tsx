@@ -1557,6 +1557,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                   ref={chat}
                   key={chatThread.id}
                   {...{ info, thread: chatThread, threads: state.threads, status }}
+                  stash={state.stash ?? []}
+                  setStash={(stash) => change({ stash })}
                   patch={s ? patch : writeOpener}
                   projects={projectActions}
                   moveTo={(project) => {

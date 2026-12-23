@@ -43,6 +43,8 @@ export type Attachment = {
   secret?: string;
 };
 export type FollowUp = { id: string; text: string; attachments?: Attachment[] };
+/** A draft put aside, for any thread. */
+export type Stashed = FollowUp & { at: number };
 export type ProviderStatus = "running" | "done" | "reasoning";
 export type Message = {
   stoppedByUser?: boolean;
@@ -154,6 +156,8 @@ export type State = {
   pullViews?: { name: string; filters: PullFilters }[];
   /** Each project's todos, by project id. They stay when the project is removed, as its threads do. */
   todos?: Record<string, Todo[]>;
+  /** Drafts put aside, the newest first. */
+  stash?: Stashed[];
   local?: import("../extensions").LocalExtension[];
   /** Unsaved editor text, by workspace root and then by path. */
   recovery?: Record<string, Record<string, { text: string; saved: string; version: string }>>;

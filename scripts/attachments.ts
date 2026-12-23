@@ -261,6 +261,7 @@ try {
   assert.deepEqual(errors, []);
   console.log("Attachment checks passed.");
 } catch (error) {
+  if (errors.length) console.error("Page errors:", errors);
   await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, "failed.png") });
   throw error;
 } finally {

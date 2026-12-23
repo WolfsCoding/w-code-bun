@@ -10,6 +10,8 @@ export type PromptHandle = {
   /** The text on screen, with the line breaks the offsets here count. */
   readonly text: string;
   readonly cursor: number;
+  /** Whether the cursor is on the first or the last line, as they wrap on screen. */
+  atEdge: (edge: "start" | "end") => boolean;
   /** Replaces a part of the text as one undo step and leaves the cursor behind it. */
   replace: (from: number, to: number, text: string) => void;
   /** Replaces the selection. */
@@ -149,6 +151,14 @@ export function PromptEditor(props: Props) {
       },
       get cursor() {
         return view.current!.state.selection.main.head;
+      },
+      atEdge(edge) {
+        const editor = view.current!;
+        const { head } = editor.state.selection.main;
+        const at = editor.coordsAtPos(head);
+        const end = editor.coordsAtPos(edge === "start" ? 0 : editor.state.doc.length);
+        // Lines wrap, so only the position on screen tells the first and the last one.
+        return !!at && !!end && Math.abs(at.top - end.top) < 4;
       },
       replace,
       insert(text) {

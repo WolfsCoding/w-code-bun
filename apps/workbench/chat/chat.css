@@ -666,6 +666,72 @@ a.chat-mention:hover {
   border-radius: 4px;
   object-fit: cover;
 }
+.agent-chat .chat-stash-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  margin: 0 18px -1px auto;
+  padding: 4px 9px;
+  background: var(--menu);
+  border: 1px solid var(--edge);
+  border-bottom: 0;
+  border-radius: 9px 9px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.agent-chat .chat-stash-tab:hover {
+  color: var(--fg);
+}
+.agent-chat .chat-stash {
+  background: var(--menu);
+  border: 1px solid var(--edge);
+  border-radius: 12px 12px 0 0;
+  margin: 0 10px -1px;
+  padding: 4px;
+  font-size: 12px;
+}
+.agent-chat .chat-stash > .row {
+  width: 100%;
+  padding: 4px 6px;
+  color: var(--muted);
+  text-align: start;
+}
+.agent-chat .chat-stash > .scroll {
+  max-height: min(28vh, 240px);
+}
+.agent-chat .chat-stash [role="listitem"] {
+  gap: 6px;
+  padding-inline: 6px 2px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.agent-chat .chat-stash .chosen {
+  background: var(--hover);
+}
+.agent-chat .chat-stash [role="listitem"] > .fill {
+  display: block;
+  padding: 6px 0;
+  color: var(--fg);
+  text-align: start;
+}
+.agent-chat .chat-stash [role="listitem"] > .fill:hover {
+  background: none;
+}
+.agent-chat .chat-stash p {
+  margin: 4px 6px 6px;
+  color: var(--muted);
+}
+.agent-chat .chat-stash img {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+.agent-chat :is(.chat-stash, .chat-stash-tab) svg {
+  width: 13px;
+  height: 13px;
+}
 .agent-chat .chat-file-note {
   margin: 0 8px 6px;
   color: var(--muted);
