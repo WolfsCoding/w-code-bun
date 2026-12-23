@@ -488,3 +488,27 @@
 .pj-action .pj-picker-body {
   overflow-y: auto;
 }
+.pj-allow-list {
+  display: grid;
+  gap: 8px;
+  max-height: 45vh;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.pj-allow-list li {
+  display: grid;
+  gap: 4px;
+  padding: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+}
+.pj-allow-list code {
+  /* The whole command has to be read before it is allowed. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.pj-allow-list small {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

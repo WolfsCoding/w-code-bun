@@ -10,6 +10,7 @@ import { issueMethods } from "../issues";
 import { terminalServer, profiles } from "./terminal";
 import { keepAwake } from "./awake";
 import { previewReady } from "./preview";
+import { projectConfigs } from "./projectConfig";
 import { preferenceStore } from "./preferences";
 import { resolvePreferences } from "../preferences";
 import { existingFolder, projectStore } from "./projects";
@@ -649,6 +650,12 @@ export function startHost(options: HostOptions) {
       activeTurns,
     }));
   }
+  const configs = projectConfigs(db);
+  function projectRoot(id: string) {
+    const project = store.find(id);
+    if (!project || project.archived) throw Error("Unknown project");
+    return project.root;
+  }
   const tasks = scheduledTasks(db, {
     frontend: options.frontend,
     clock: options.clock,
@@ -691,6 +698,12 @@ export function startHost(options: HostOptions) {
       }
       return preferenceSnapshot();
     },
+    projectConfig: async (id) => configs.read(projectRoot(id)),
+    async allowActions(id, actions) {
+      configs.allow(projectRoot(id), actions);
+      return true;
+    },
+    refuseAction: async (id, name) => configs.refuse(projectRoot(id), name),
     previewReady: (address) => previewReady(address, limitsStop.signal),
     removedWorktrees: async () => created?.removed() ?? [],
     cleanWorktrees: async (run) =>

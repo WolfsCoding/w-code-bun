@@ -1,6 +1,6 @@
 import type { SearchOptions, SearchResults } from "./search";
 import type { SourceReply, SourceRequest } from "./sourceFiles";
-import type { Project, ProjectPatch } from "./project";
+import type { Project, ProjectAction, ProjectConfig, ProjectPatch } from "./project";
 import type { CleanupReport, RemovedWorktree, WorktreeLoss, WorktreeRemoval } from "./worktree";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
@@ -534,6 +534,11 @@ export type Methods = {
   /** Forgets the custom frontend and shows the bundled workbench. */
   restoreFrontend: () => boolean;
   /** Waits until the server of a preview on this computer answers. False when it does not in time. */
+  /** What the `w.json` of a project shares, and which of its actions are allowed here. */
+  projectConfig: (project: string) => ProjectConfig;
+  /** Allows shared actions exactly as they were shown. Fails when the file changed since. */
+  allowActions: (project: string, actions: ProjectAction[]) => boolean;
+  refuseAction: (project: string, name: string) => boolean;
   previewReady: (address: string) => boolean;
   /** Worktrees W Code removed. Threads that worked in one keep naming it. */
   removedWorktrees: () => RemovedWorktree[];

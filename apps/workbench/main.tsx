@@ -51,6 +51,8 @@ import { isFixedShortcut, orderProjects } from "./projects/model";
 import { actionGlyphs } from "./projects/ActionButtons";
 import { ProjectIcon } from "./projects/ProjectIcon";
 import { useActionRuns } from "./projects/useActionRuns";
+import { useProjectConfigs } from "./projects/useProjectConfigs";
+import { AllowActions } from "./projects/SharedActions";
 import { Breadcrumbs } from "./Breadcrumbs";
 import {
   initial,
@@ -362,7 +364,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         home,
         draft === undefined ? undefined : { draft, access: "approval-required" },
       );
-      if (next && created) actionRuns.setUp(next, root);
+      if (next && created) void actionRuns.setUp(next, root);
     }
   }
   const [removedWorktree, checkWorktree] = useRemovedWorktree(selected?.worktree, at);
@@ -678,12 +680,12 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     info.activeTurns,
   );
   useAutoSettle(state, set, status, preferences, rootOf);
+  const configs = useProjectConfigs(projects, workspace?.project);
   const actionRuns = useActionRuns({
     terminal,
     threads: state.threads,
     rootOf,
-    actionsOf: (id) =>
-      (terminal.profiles.length && projects.find((project) => project.id === id)?.actions) || [],
+    configs,
     sendQueued,
     notify,
   });
@@ -1253,8 +1255,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const menuActions = menus
     .flatMap((menu) => menu.groups.flat())
     .map(([Glyph, label, run, hint]): Action => [label, run, hint, <Glyph />]);
-  const actions =
-    (terminal.profiles.length && projects.find((item) => item.id === s?.ws.project)?.actions) || [];
+  const actions = s && terminal.profiles.length ? configs.actionsOf(s.ws.project) : [];
+  const runAction = (action: (typeof actions)[number]) => s && void actionRuns.run(action, s.ws.project);
   function goToFile() {
     if (!s) return;
     const recent = [...new Set(groupsOf(s.thread).flatMap((group) => group.tabs))];
@@ -1298,7 +1300,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         ["Issues", () => view("Issues"), undefined, <CircleDot />],
         ...actions.map((item): Action => [
           "Run " + item.name,
-          () => actionRuns.run(item),
+          () => runAction(item),
           item.shortcut,
           createElement(actionGlyphs[item.icon]),
         ]),
@@ -1386,7 +1388,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       if (dialog || document.querySelector(":popover-open:not([role=tooltip])")) return;
       e.preventDefault();
       e.stopPropagation();
-      if (!e.repeat) actionRuns.run(action);
+      if (!e.repeat) runAction(action);
     }
     keyHandler.current = keys;
   });
@@ -1617,7 +1619,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                     s && terminal.profiles.length
                       ? {
                           actions,
-                          run: actionRuns.run,
+                          run: runAction,
                           edit: () => settings.openPage("Projects", s.ws.project),
                         }
                       : undefined
@@ -1795,6 +1797,15 @@ function Workbench({ info: initialInfo }: { info: Info }) {
               compare(undefined);
               void s.refresh();
             }}
+          />
+        )}
+        {actionRuns.request && (
+          <AllowActions
+            key={JSON.stringify(actionRuns.request.actions)}
+            project={actionRuns.request.project}
+            actions={actionRuns.request.actions}
+            close={actionRuns.request.answer}
+            running
           />
         )}
         {s && worktreesOpen && (
