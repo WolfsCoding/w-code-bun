@@ -1,112 +1,28 @@
 // Run after build:web. Scheduled tasks that continue one thread, with an agent this script plays
 // and a clock it moves: a run in a thread the user picked, a run that waits for the user's turn and
 // their queue, a message sent at the moment a run starts, a reload during a run, an archived thread
-// and a deleted one. No CLI is started. Screenshots go to the folder given, or
-// artifacts/automation.
-import { chromium } from "playwright";
-import { mkdir, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+// and a deleted one.
 import assert from "node:assert/strict";
-import { fixture } from "./fixture";
-import { movableClock } from "./movableClock";
-import { startHost } from "../packages/host";
-import type { RunInput } from "../packages/agents";
-
-const shots = resolve(process.argv[2] ?? "artifacts/automation");
-await mkdir(shots, { recursive: true });
-const project = await fixture();
-// Monday, 09:00 in Berlin.
-const minute = 60000;
-const start = Date.parse("2026-03-02T08:00:00Z");
-const world = movableClock(start, "Europe/Berlin");
+import { asked, automation } from "./automationApp";
 
 const digest = "Summarise what changed since the last run";
-const asked = (input: RunInput) => input.prompt.split("Current request:\n").at(-1)!;
-type Turn = { input: RunInput; answer: (text?: string) => void };
-const turns: Turn[] = [];
-const arrivals = new Set<() => void>();
-/** Resolves with the turn number `index` once the host has started it. */
-async function turn(index: number) {
-  while (turns.length <= index) await new Promise<void>((resolve) => arrivals.add(resolve));
-  return turns[index];
-}
-const host = startHost({
-  database: project.database,
-  assets: resolve("dist"),
-  clock: world.clock,
-  async run(input, emit) {
-    const answered = Promise.withResolvers<string>();
-    turns.push({ input, answer: (text = "Answer to: " + asked(input)) => answered.resolve(text) });
-    for (const arrive of arrivals) arrive();
-    arrivals.clear();
-    emit({ type: "session", value: input.sessionId ?? "session-" + turns.length });
-    input.signal.addEventListener("abort", () => answered.reject(Error("Stopped")), { once: true });
-    emit({ type: "text", value: await answered.promise, startsMessage: true });
-  },
-});
-const browser = await chromium.launch();
-const errors: string[] = [];
-try {
-  const page = await browser.newPage({
-    viewport: { width: 1450, height: 900 },
-    locale: "en-US",
-    timezoneId: "Europe/Berlin",
-    colorScheme: "dark",
-  });
-  page.setDefaultTimeout(6000);
-  page.on("pageerror", (error) => errors.push(error.message));
-  await page.route("**/api/init", async (route) => {
-    const response = await route.fetch();
-    const info = { ...(await response.json()), providers: { codex: true, claude: true } };
-    await route.fulfill({ response, json: info });
-  });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.clock.setFixedTime(world.time);
-  await page.goto(host.url);
-
-  async function advance(minutes: number) {
-    await page.clock.setFixedTime(start + minutes * minute);
-    world.advance(start + minutes * minute);
-  }
-  const bar = page.locator(".threadbar");
-  const chat = page.locator(".agent-chat");
+const passed =
+  "Automation passed: a task that continues the user's thread in its session, a run that waits for the user's turn and their follow-up, a message sent as a run starts, a reload during a run, an archived thread and a deleted one.";
+await automation("automation", passed, async (app) => {
+  const { page, turns, turn, advance, bar, chat, settings, button, row, task, status } = app;
+  const { shot, tasksPage, closeSettings } = app;
   const input = page.getByLabel("Message agent");
-  const settings = page.getByRole("dialog", { name: "Settings" });
-  const button = (name: string) => settings.getByRole("button", { name, exact: true });
-  const option = (name: string) => page.getByRole("option", { name, exact: true });
-  const row = (title: string) => bar.locator("[data-thread]").filter({ hasText: title });
-  const task = (name: string) => settings.locator(".pref-row").filter({ hasText: name });
-  const status = (name: string, text: string) =>
-    task(name).locator(".st-status").filter({ hasText: text }).waitFor();
   const asks = () => chat.locator(".chat-user .chat-bubble").allInnerTexts();
   const answer = (text: string) => chat.locator(".answer").filter({ hasText: text }).last().waitFor();
   const idle = () => chat.getByRole("button", { name: "Stop agent" }).waitFor({ state: "detached" });
   const queue = chat.locator(".chat-queue");
-  async function shot(name: string) {
-    await page.mouse.move(2, 2);
-    await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
-  }
-  async function tasksPage() {
-    if (!(await settings.isVisible())) await page.keyboard.press("Control+,");
-    await button("Scheduled tasks").click();
-    await settings.getByText("Pause all scheduled tasks", { exact: true }).first().waitFor();
-  }
-  async function closeSettings() {
-    await button("Close").click();
-    await settings.waitFor({ state: "detached" });
-  }
 
   // The dialog offers the project's threads and shows the mode the chosen one runs with.
   await row("Improve project search").waitFor();
   const threads = await bar.locator("[data-thread]").count();
   await tasksPage();
   await button("Add task").click();
-  const dialog = page.getByRole("dialog", { name: "Add scheduled task" });
-  const choose = async (label: string, name: string) => {
-    await dialog.getByLabel(label, { exact: true }).click();
-    await option(name).click();
-  };
+  const { dialog, choose } = app.dialog("Add scheduled task");
   await dialog.getByLabel("Name", { exact: true }).fill("Search digest");
   await dialog.getByLabel("Prompt", { exact: true }).fill(digest);
   await choose("Destination", "One thread, continuing the conversation");
@@ -260,13 +176,4 @@ try {
     .click();
   await button("Scheduled tasks").click();
   await settings.getByText("No scheduled tasks", { exact: true }).waitFor();
-
-  assert.deepEqual(errors, []);
-  console.log(
-    "Automation passed: a task that continues the user's thread in its session, a run that waits for the user's turn and their follow-up, a message sent as a run starts, a reload during a run, an archived thread and a deleted one.",
-  );
-} finally {
-  await browser.close();
-  await host.close();
-  await rm(project.profile, { recursive: true, force: true }).catch(() => {});
-}
+});

@@ -4,6 +4,7 @@ import { TriangleAlert } from "lucide-react";
 import type { Info, Provider, Thread } from "../../../packages/protocol";
 import { maxTaskName, maxTaskPrompt, type TaskSettings } from "../../../packages/tasks";
 import { nextRun, type TimeOfDay } from "../../../packages/tasks/schedule";
+import { defaultWebhookPrompt } from "../../../packages/tasks/template";
 import { permissionLabels, permissionOptions } from "../chat/permissions";
 import { Modal } from "../dialogs";
 import { models } from "../settings/Controls";
@@ -23,6 +24,7 @@ import {
   type Day,
   type Draft,
 } from "./model";
+import { WebhookAddress, type ReadWebhook } from "./Webhook";
 
 const numbered = (count: number, first: number, label: (value: number) => string = String) =>
   Array.from({ length: count }, (_, i) => [String(first + i), label(first + i)] as const);
@@ -31,6 +33,7 @@ const kinds = [
   ["weekly", "On chosen days"],
   ["interval", "At an interval"],
   ["once", "Once"],
+  ["webhook", "On webhook"],
 ] as const;
 const providerNames = { codex: "Codex", claude: "Claude Code" };
 const destinations = [
@@ -39,30 +42,33 @@ const destinations = [
 ] as const;
 
 type Agent = Pick<TaskSettings, "provider" | "model" | "access">;
+const outside = " The text of a request comes from outside and can try to give the agent orders.";
 /** What a permission mode means for a run that nobody watches. */
-function AccessNote({ provider, access }: Omit<Agent, "model">) {
+function AccessNote({ provider, access, webhook }: Omit<Agent, "model"> & { webhook: boolean }) {
   return access === "full-access" ? (
     <p className="st-warning" role="note">
       <TriangleAlert />
       <span>
         Full access runs commands and changes files without asking. Nobody is watching when a scheduled
         run starts, so only use it for a prompt you would run unattended. The run also gets the MCP
-        servers that are on for this project.
+        servers that are on for this project.{webhook && outside}
       </span>
     </p>
   ) : (
     <p className="st-note">
       {permissionOptions(provider).find((item) => item.mode === access)?.description}
       {provider === "claude" && " A run that has to ask waits in its thread until you answer."}
+      {webhook && outside}
     </p>
   );
 }
 type AgentProps = {
   value: Agent;
   providers: Info["providers"];
+  webhook: boolean;
   change: (patch: Partial<Agent>) => void;
 };
-function AgentFields({ value: { provider, model, access }, providers, change }: AgentProps) {
+function AgentFields({ value: { provider, model, access }, providers, webhook, change }: AgentProps) {
   return (
     <>
       <div className="st-pair">
@@ -99,7 +105,7 @@ function AgentFields({ value: { provider, model, access }, providers, change }: 
           options={permissionOptions(provider).map((item) => [item.mode, item.label] as const)}
           onChange={(access) => change({ access })}
         />
-        <AccessNote {...{ provider, access }} />
+        <AccessNote {...{ provider, access, webhook }} />
       </div>
     </>
   );
@@ -171,6 +177,8 @@ type Props = {
   /** The time zone the host counts daily and weekly runs in. */
   zone: string;
   format: TimeFormat;
+  /** Reads the address of the task's webhook, or replaces it. Absent until it is saved with one. */
+  webhook?: ReadWebhook;
   save: (task: TaskSettings) => Promise<unknown>;
   close: () => void;
 };
@@ -211,11 +219,14 @@ export function TaskDialog(props: Props) {
       ? schedule
       : schedule.kind === "interval"
         ? "The first run comes one interval after you save. Runs missed while W Code is closed are not made up."
-        : next === null
-          ? "This time has passed."
-          : `Next run ${whenLabel(next, zone, format)} (${relativeLabel(next, now)}). Times are in ${zone}.`;
+        : schedule.kind === "webhook"
+          ? "Requests run one after the other. Only programs on this computer reach the address, while W Code is open. Whoever has it can start this task."
+          : next === null
+            ? "This time has passed."
+            : `Next run ${whenLabel(next, zone, format)} (${relativeLabel(next, now)}). Times are in ${zone}.`;
   // A run in a thread that is already there takes the thread's provider, model and mode.
   const bound = draft.thread ? threads.find((item) => item.id === draft.thread) : undefined;
+  const webhook = draft.kind === "webhook";
   const known = projects.some(([id]) => id === draft.project);
   const listed = continuable(threads, draft.project).map((item) => [item.id, item.title] as const);
   const missing = draft.thread && !listed.some(([id]) => id === draft.thread);
@@ -239,16 +250,25 @@ export function TaskDialog(props: Props) {
               onChange={(e) => edit({ name: e.target.value })}
             />
           </label>
-          <label className="st-field">
-            <span className="pj-picker-label">Prompt</span>
-            <textarea
-              placeholder="What the agent should do on every run"
-              rows={4}
-              maxLength={maxTaskPrompt}
-              value={draft.prompt}
-              onChange={(e) => edit({ prompt: e.target.value })}
-            />
-          </label>
+          <div className="st-field">
+            <label className="st-field">
+              <span className="pj-picker-label">Prompt</span>
+              <textarea
+                placeholder="What the agent should do on every run"
+                rows={4}
+                maxLength={maxTaskPrompt}
+                value={draft.prompt}
+                onChange={(e) => edit({ prompt: e.target.value })}
+              />
+            </label>
+            {webhook && (
+              <p className="st-note">
+                {
+                  "{{body}} is the body of the request and {{body.action}} a field in it. {{headers.x-github-event}} and {{query.name}} work too."
+                }
+              </p>
+            )}
+          </div>
           <div className="st-field">
             <span className="pj-picker-label">Project</span>
             <Select
@@ -298,12 +318,13 @@ export function TaskDialog(props: Props) {
                 {permissionLabels[bound.access]}, with {providerNames[bound.provider]}, as set in the
                 thread.
               </p>
-              <AccessNote {...bound} />
+              <AccessNote provider={bound.provider} access={bound.access} webhook={webhook} />
             </div>
           ) : (
             <AgentFields
               value={draft}
               providers={providers}
+              webhook={webhook}
               change={(patch) => {
                 follow(false);
                 edit(patch);
@@ -317,9 +338,27 @@ export function TaskDialog(props: Props) {
                 label="Repeat"
                 value={draft.kind}
                 options={kinds}
-                onChange={(kind) => edit({ kind })}
+                onChange={(kind) =>
+                  edit({
+                    kind,
+                    ...(kind === "webhook" && !draft.prompt.trim() && { prompt: defaultWebhookPrompt }),
+                  })
+                }
               />
-              {draft.kind === "interval" ? (
+              {draft.kind === "webhook" ? (
+                <>
+                  <span>up to</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    aria-label="Runs an hour"
+                    maxLength={2}
+                    value={draft.perHour}
+                    onChange={(e) => edit({ perHour: e.target.value })}
+                  />
+                  <span>runs an hour</span>
+                </>
+              ) : draft.kind === "interval" ? (
                 <>
                   <span>every</span>
                   <input
@@ -375,6 +414,42 @@ export function TaskDialog(props: Props) {
             )}
             <p className="st-note">{preview}</p>
           </div>
+          {webhook && (
+            <>
+              <div className="st-field">
+                <span className="pj-picker-label">Only when (optional)</span>
+                <div className="st-pair">
+                  <input
+                    type="text"
+                    aria-label="Condition field"
+                    placeholder="body.action"
+                    maxLength={200}
+                    value={draft.only}
+                    onChange={(e) => edit({ only: e.target.value })}
+                  />
+                  <input
+                    type="text"
+                    aria-label="Condition values"
+                    placeholder="opened, reopened"
+                    maxLength={2000}
+                    value={draft.values}
+                    onChange={(e) => edit({ values: e.target.value })}
+                  />
+                </div>
+                <p className="st-note">
+                  Requests where this field has none of these values start nothing.
+                </p>
+              </div>
+              <div className="st-field">
+                <span className="pj-picker-label">Webhook URL</span>
+                {props.webhook ? (
+                  <WebhookAddress read={props.webhook} />
+                ) : (
+                  <p className="st-note">The URL appears after you save.</p>
+                )}
+              </div>
+            </>
+          )}
           {problem && <p role="alert">{problem}</p>}
         </div>
         <div className="wc-confirm-actions">

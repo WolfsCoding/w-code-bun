@@ -1183,6 +1183,8 @@ export function startHost(options: HostOptions) {
   return {
     origin,
     url: origin + "/#" + token,
+    /** Answers a request to a task's webhook that reached this computer another way than loopback. */
+    webhook: tasks.webhook,
     close() {
       if (stopping) return stopping;
       connections?.close();

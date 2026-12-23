@@ -25,8 +25,9 @@ export type TaskSettings = {
 };
 export type TaskRun = {
   id: number;
-  /** The time the schedule asked for. Absent when the user ran the task by hand. */
+  /** The time the schedule asked for. Absent when a webhook or the user started the run. */
   slot?: number;
+  webhook?: true;
   started: number;
 } & (
   | { outcome: "skipped" | "waiting"; reason: string }
@@ -50,6 +51,9 @@ export type TaskList = {
   zone: string;
   tasks: ScheduledTask[];
 };
+
+/** The address requests to a task go to, and why it will not last when it will not. */
+export type TaskWebhook = { url: string; note?: string };
 
 /** What the host answers a turn it is asked to start in a thread that already runs one. */
 export const threadBusy = "This thread is already working";

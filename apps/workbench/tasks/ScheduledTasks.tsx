@@ -65,11 +65,13 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
     const [last] = task.runs;
     const next = !task.enabled
       ? "Off"
-      : task.next === null
+      : task.next === null && task.schedule.kind !== "webhook"
         ? "No run left"
         : paused
           ? "Paused"
-          : `Next run ${whenLabel(task.next, zone, format)} (${relativeLabel(task.next, now)})`;
+          : task.next === null
+            ? "Runs when its URL gets a request"
+            : `Next run ${whenLabel(task.next, zone, format)} (${relativeLabel(task.next, now)})`;
     return last ? `${next} · Last run ${relativeLabel(last.started, now)}: ${runLabel(last)}` : next;
   }
   return (
@@ -79,7 +81,7 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
         <Row
           id="tasks-pause"
           title="Pause all scheduled tasks"
-          description="Nothing starts on a schedule while this is on. Run now still works. Tasks only run while W Code is open."
+          description="Nothing starts on a schedule or a webhook while this is on. Run now still works. Tasks only run while W Code is open."
         >
           <Switch
             title="Pause all scheduled tasks"
@@ -108,13 +110,15 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
                 value={task.enabled}
                 update={(enabled) => apply(call("saveTask", { ...settings(task), enabled }, task.id))}
               />
-              <button
-                data-tip="Run now"
-                aria-label={"Run " + task.name + " now"}
-                onClick={() => apply(call("runTask", task.id))}
-              >
-                <Play />
-              </button>
+              {task.schedule.kind !== "webhook" && (
+                <button
+                  data-tip="Run now"
+                  aria-label={"Run " + task.name + " now"}
+                  onClick={() => apply(call("runTask", task.id))}
+                >
+                  <Play />
+                </button>
+              )}
               <button data-tip aria-label={"Edit " + task.name} onClick={() => edit({ task })}>
                 <Pencil />
               </button>
@@ -133,7 +137,7 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
                     <li key={run.id} data-outcome={run.outcome}>
                       <span>{whenLabel(run.started, zone, format)}</span>
                       <span className="st-outcome">
-                        {run.slot === undefined && "Run by hand. "}
+                        {run.slot === undefined && (run.webhook ? "On webhook. " : "Run by hand. ")}
                         {runLabel(run)}
                       </span>
                       {"thread" in run &&
@@ -183,9 +187,17 @@ export function ScheduledTasks({ controller, projects, providers, threads, versi
           }
           zone={zone}
           format={format}
-          save={async (task) =>
-            show(await (editing.task ? call("saveTask", task, editing.task.id) : call("saveTask", task)))
+          webhook={
+            editing.task?.schedule.kind === "webhook"
+              ? (replace) => call("taskWebhook", editing.task!.id, replace)
+              : undefined
           }
+          save={async (task) => {
+            const next = await (editing.task
+              ? call("saveTask", task, editing.task.id)
+              : call("saveTask", task));
+            show(next);
+          }}
           close={() => edit(undefined)}
         />
       )}

@@ -3,7 +3,7 @@ import type { SourceReply, SourceRequest } from "./sourceFiles";
 import type { Project, ProjectPatch } from "./project";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
-import type { TaskList, TaskSettings } from "../tasks";
+import type { TaskList, TaskSettings, TaskWebhook } from "../tasks";
 import type {
   Access,
   RunAccess,
@@ -534,6 +534,8 @@ export type Methods = {
   /** Runs a task once, now, whether or not it is on. Its schedule stays as it is. */
   runTask: (id: string) => TaskList;
   pauseTasks: (paused: boolean) => TaskList;
+  /** The address of a task's webhook, with its secret. `replace` makes a new secret first. */
+  taskWebhook: (id: string, replace?: boolean) => TaskWebhook;
   /**
    * Answers once tasks or their runs changed after version `seen`, with the threads that runs
    * created and no saved state holds yet. `continued` has the turns they started in other threads

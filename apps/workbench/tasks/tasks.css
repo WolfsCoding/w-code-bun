@@ -58,6 +58,12 @@
 .st-dialog[open] {
   width: min(560px, 92vw);
 }
+.st-dialog > form {
+  display: contents;
+}
+.st-dialog .wc-confirm-copy {
+  flex: none;
+}
 .st-field {
   display: grid;
   gap: 6px;
@@ -67,6 +73,15 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
+}
+.st-address {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: 8px;
+}
+.st-note:empty {
+  display: none;
 }
 .st-dialog :is(input[type="text"], textarea) {
   width: 100%;

@@ -74,6 +74,16 @@ A task starts a new thread for each run, or continues one thread. A continuing r
 
 One thread never runs two turns. A run that finds its thread working waits, and starts after that turn and the prompts the user has queued there. Only one run of a task waits: a later slot is skipped until it has started. A waiting run does not survive a restart. A run is skipped when its thread is archived, and a settled or snoozed thread becomes active again. Deleting a thread deletes the tasks that continue it. A thread that was switched to Full access after the task was saved gets no run until the task is saved again, with the warning shown.
 
+### Webhooks
+
+A task can start on a webhook in place of a clock. `packages/host/webhooks.ts` gives each such task a random secret of 32 bytes, and its address is `/hooks/<task>/<secret>` on a listener of its own. That listener is apart from the workbench's server, is bound to `127.0.0.1` and is open only while a task has a webhook. Its port is kept in the profile, so an address outlives a restart. If another program holds the port, the listener uses a different one until the next start and the dialog says so. `taskWebhook(id, replace?)` reads the address or makes a new secret. No other answer carries it.
+
+The listener takes POST requests, up to 60 a minute and 1 MiB per webhook. The secret is checked before the body is read. A wrong one gets 404, a task that is off or paused 409, and a request over a limit 429. A request that does not meet the task's condition gets 200 and starts nothing. Accepted requests get 202 and run one after the other, with at most five waiting and a limit of runs an hour that the user sets. That limit also stops an agent that calls its own webhook. A request that waits does not survive a restart.
+
+The payload is untrusted. The prompt names the parts it wants as `{{body.title}}`, `{{headers.name}}` or `{{query.name}}`. Each value is framed by tags with a random name, characters that a CLI could read as a file, skill or command are defused, and the agent is told that the text is data. This lowers the risk of injected instructions and does not remove it, so the dialog warns about it next to the permission mode.
+
+`startHost` returns `webhook(request)`, which answers a request that reached this computer another way. It runs the same checks as the listener. Whatever carries requests from outside should pass them there, keep the path and leave the listener on loopback. `address` in `webhooks.ts` is the one place that writes the origin of an address.
+
 ## Boundaries for future work
 
 A remote web service would need authenticated users, workspace authorization, durable background jobs, event replay and conflict handling for concurrent clients. The local token is for one trusted browser or webview. Keep the host bound to loopback. A remote extension registry would also need distribution, signing and update policies. Local command manifests currently accept data only.

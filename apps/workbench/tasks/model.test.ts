@@ -58,6 +58,8 @@ test("every schedule survives the dialog", () => {
     { kind: "interval", minutes: 45 },
     { kind: "interval", minutes: 180 },
     { kind: "once", at: at("2026-11-01T15:30:00Z") },
+    { kind: "webhook", perHour: 5 },
+    { kind: "webhook", perHour: 60, only: { path: "body.action", values: ["opened", "reopened"] } },
   ];
   for (const schedule of schedules)
     expect(settingsOf(draftOf(task(schedule), now, "America/New_York"), "America/New_York")).toEqual(
@@ -89,6 +91,13 @@ test("a draft says what is missing before it is saved", () => {
   expect(settingsOf({ ...draft, kind: "interval", every: "15", unit: "minutes" }, "UTC")).toMatchObject({
     schedule: { kind: "interval", minutes: 15 },
   });
+  const webhook = { ...draft, kind: "webhook" as const };
+  for (const perHour of ["", "0", "61", "2.5"])
+    expect(settingsOf({ ...webhook, perHour }, "UTC")).toBe(
+      "Enter how many runs an hour are allowed, 1 to 60.",
+    );
+  for (const half of [{ only: "body.action" }, { values: "opened" }, { only: "action", values: "a" }])
+    expect(settingsOf({ ...webhook, ...half }, "UTC")).toStartWith("Enter a condition");
 });
 
 test("a failed call is made again and loses no run; only a host without tasks ends the listening", async () => {

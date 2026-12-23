@@ -859,7 +859,7 @@ const searchItems: Result[] = [
     page: "Scheduled tasks",
     id: "tasks",
     title: "Scheduled tasks",
-    terms: "schedule timer recurring automation prompt daily weekly interval run now",
+    terms: "schedule timer recurring automation prompt daily weekly interval run now webhook url",
   },
   {
     page: "Scheduled tasks",

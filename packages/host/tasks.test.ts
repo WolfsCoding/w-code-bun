@@ -614,7 +614,7 @@ test("a waiting run ends with the app, a pause or a switched off task", async ()
   expect(s.world.started).toEqual([]);
   expect((await s.only()).runs[0]).toMatchObject({
     outcome: "skipped",
-    reason: "The task was off or paused when its thread was free.",
+    reason: "The task was off or paused when this run could start.",
   });
 });
 
