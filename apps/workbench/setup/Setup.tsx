@@ -4,7 +4,9 @@ import { Check, Copy, FolderPlus, RefreshCw } from "lucide-react";
 import type { AgentStatus, Info, Project } from "../../../packages/protocol";
 import { languages, type Language } from "../../../packages/preferences/languages";
 import { call } from "../api";
+import { allowsProvider } from "../../../packages/policy";
 import { counted, t } from "../i18n";
+import { usePolicy } from "../policy/Managed";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { Select } from "../ui/Select";
 import "./setup.css";
@@ -13,7 +15,7 @@ type Provider = keyof Info["providers"];
 type Statuses = Record<Provider, AgentStatus>;
 const windows = navigator.platform.startsWith("Win");
 // The vendors' own installers and sign-in commands.
-const agents: { id: Provider; name: string; install: string; signIn: string }[] = [
+const known: { id: Provider; name: string; install: string; signIn: string }[] = [
   {
     id: "codex",
     name: "Codex",
@@ -55,7 +57,7 @@ function CommandLine({ command }: { command: string }) {
   );
 }
 
-function Agent({ agent, status }: { agent: (typeof agents)[number]; status?: AgentStatus }) {
+function Agent({ agent, status }: { agent: (typeof known)[number]; status?: AgentStatus }) {
   const { id, name } = agent;
   const state = !status
     ? t("Checking…")
@@ -103,6 +105,8 @@ type Props = {
   report: (error: unknown) => void;
 };
 export function Setup({ language, setLanguage, projects, addProject, detected, close, report }: Props) {
+  const policy = usePolicy();
+  const agents = known.filter(({ id }) => allowsProvider(policy, id));
   const [statuses, setStatuses] = useState<Statuses>();
   const [busy, setBusy] = useState(false);
   const running = useRef(false);

@@ -10,7 +10,9 @@ import {
 } from "lucide-react";
 import { counted, t } from "../i18n";
 import { version } from "../../../package.json";
-import { resolvePreferences } from "../../../packages/preferences";
+import { allowsProvider, isLocked } from "../../../packages/policy";
+import { baseline, resolvePreferences } from "../../../packages/preferences";
+import { Held, ManagedBy, notAllowed } from "../policy/Managed";
 import type { Info, Project, SourceControlStatus, State, Thread } from "../../../packages/protocol";
 import codeOss from "../../../licenses/code-oss.txt" with { type: "text" };
 import codicons from "../../../licenses/codicons.txt" with { type: "text" };
@@ -287,7 +289,12 @@ export function LocalPages(props: Props) {
     const id = provider === "codex" ? "codexModel" : "claudeModel";
     const value = prefs[id];
     const found = info.providers[provider];
-    const changed = scope === "project" ? Object.hasOwn(stored.project, id) : !!value;
+    const { policy } = info;
+    const allowed = allowsProvider(policy, provider);
+    const locked = isLocked(policy, id);
+    const changed =
+      !locked &&
+      (scope === "project" ? Object.hasOwn(stored.project, id) : value !== baseline(policy)[id]);
     return (
       <div key={provider} className="pref-provider">
         <img className="provider" alt="" src={"/" + provider + ".svg"} />
@@ -295,23 +302,32 @@ export function LocalPages(props: Props) {
           id={id}
           title={title}
           description={
-            <span className={found ? "pref-found" : ""}>
-              {found ? t("CLI detected") : t("CLI not found")}
-            </span>
+            <>
+              <span className={found ? "pref-found" : ""}>
+                {policy && !allowed
+                  ? notAllowed(policy)
+                  : found
+                    ? t("CLI detected")
+                    : t("CLI not found")}
+              </span>
+              {policy && locked && page === "Providers" && <ManagedBy policy={policy} />}
+            </>
           }
           reset={
             changed && page === "Providers"
-              ? () => write(scope, { [id]: scope === "project" ? null : "" })
+              ? () => write(scope, { [id]: scope === "project" ? null : baseline(policy)[id] })
               : undefined
           }
         >
           {page === "Providers" && (
-            <ModelInput
-              title={title}
-              value={value}
-              provider={provider}
-              save={(model) => write(scope, { [id]: model })}
-            />
+            <Held when={locked || !allowed}>
+              <ModelInput
+                title={title}
+                value={value}
+                provider={provider}
+                save={(model) => write(scope, { [id]: model })}
+              />
+            </Held>
           )}
         </Row>
       </div>

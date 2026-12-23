@@ -5,7 +5,9 @@ import { t } from "../i18n";
 import type { Info, Provider } from "../../../packages/protocol";
 import { maxTaskName, maxTaskPrompt, type TaskSettings } from "../../../packages/tasks";
 import { nextRun, type TimeOfDay } from "../../../packages/tasks/schedule";
+import { allowsAccess, allowsProvider } from "../../../packages/policy";
 import { permissionOptions } from "../chat/permissions";
+import { usePolicy } from "../policy/Managed";
 import { Modal } from "../dialogs";
 import { models } from "../settings/Controls";
 import { clock, type TimeFormat } from "../time";
@@ -139,7 +141,14 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
               relative: relativeLabel(next, now),
               zone,
             });
-  const modes = permissionOptions(draft.provider);
+  const policy = usePolicy();
+  // What the task has already stays listed, so the dialog never shows another value than it saves.
+  const modes = permissionOptions(draft.provider).filter(
+    ({ mode }) => allowsAccess(policy, mode) || mode === draft.access,
+  );
+  const agents = (["codex", "claude"] as const).filter(
+    (id) => allowsProvider(policy, id) || id === draft.provider,
+  );
   const mode = modes.find((item) => item.mode === draft.access);
   const unattended = draft.access === "full-access";
   const known = projects.some(([id]) => id === draft.project);
@@ -192,7 +201,7 @@ export function TaskDialog({ task, projects, providers, defaults, zone, format, 
               <Select<Provider>
                 label={t("Provider")}
                 value={draft.provider}
-                options={(["codex", "claude"] as const).map((id) => [
+                options={agents.map((id) => [
                   id,
                   providers[id]
                     ? providerNames[id]

@@ -4,9 +4,13 @@ import { join, resolve } from "node:path";
 import { startHost } from "../packages/host";
 import { desktopAccount } from "../packages/connect/desktop";
 import { osSecrets } from "../packages/connect/secrets";
+import { readPolicy } from "../packages/policy/read";
 const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");
 mkdirSync(profile, { recursive: true, mode: 0o700 });
 const database = join(profile, "web.sqlite");
+// This runs from source, so it can also try out a policy that is not installed.
+const file = process.env.WCB_DEV_POLICY;
+const policy = readPolicy(file ? { file } : undefined);
 // A folder argument joins the project list. Without one the saved projects open.
 const host = startHost({
   connect: {
@@ -18,6 +22,7 @@ const host = startHost({
   terminal: true,
   mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
   database,
+  policy,
 });
 console.log("Keep this URL private. Anyone with it can run commands as your user.\n" + host.url);
 process.once("SIGINT", async () => {

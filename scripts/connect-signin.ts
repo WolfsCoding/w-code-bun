@@ -128,7 +128,7 @@ try {
           WCB_FOLDER: project.root,
           WCB_PROFILE: project.profile,
           WEBVIEW2_USER_DATA_FOLDER: join(project.profile, "webview"),
-          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --force-color-profile=srgb`,
+          WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port} --force-color-profile=srgb --lang=en-US`,
         },
         stdout: "inherit",
         stderr: "inherit",

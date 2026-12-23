@@ -92,7 +92,8 @@ import { PreferencesContext } from "./settings/context";
 import { useSettings } from "./settings/preferences";
 import { paletteVars } from "./themes/palette";
 import { threadAlert } from "./settings/notifications";
-import { freshThreadDefaults } from "../../packages/preferences";
+import { freshThreadDefaults, resolvePreferences } from "../../packages/preferences";
+import { PolicyContext } from "./policy/Managed";
 import { chord, type Command as CommandId } from "../../packages/preferences/keymap";
 import { ariaKey, commandOf, installKeymap, setKeymap, shownKey } from "../../packages/preferences/keys";
 
@@ -1835,7 +1836,12 @@ const root = createRoot(document.getElementById("root")!);
 call("init")
   .then(async (info) => {
     // English shows when the chosen language cannot be loaded.
-    await loadLanguage(info.preferences?.device.language ?? "system").catch(console.error);
-    root.render(<Workbench info={info} />);
+    const stored = { device: {}, project: {}, ...info.preferences, policy: info.policy };
+    await loadLanguage(resolvePreferences(stored, "device").language).catch(console.error);
+    root.render(
+      <PolicyContext value={info.policy}>
+        <Workbench info={info} />
+      </PolicyContext>,
+    );
   })
   .catch((e) => root.render(<p>Unable to load workspace. {e.message}</p>));

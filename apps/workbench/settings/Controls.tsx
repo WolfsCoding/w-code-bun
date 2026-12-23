@@ -4,7 +4,7 @@ import {
   type PreferencePatch,
   type Preferences,
   type Scope,
-  defaults,
+  baseline,
   fontPattern,
   modelPattern,
   ranges,
@@ -12,7 +12,10 @@ import {
   sameValue,
   textModels,
 } from "../../../packages/preferences";
+import type { Access } from "../../../packages/agents/access";
+import { allowsAccess, isDecided } from "../../../packages/policy";
 import { t } from "../i18n";
+import { Held, ManagedBy, usePolicy } from "../policy/Managed";
 import { Select, SuggestInput } from "../ui/Select";
 import type { Field } from "./catalog";
 import type { SettingsController } from "./preferences";
@@ -358,62 +361,73 @@ export function ModelInput({
   );
 }
 function NewThreadModel({ prefs, update }: ModelProps) {
+  const policy = usePolicy();
   const provider = prefs.defaultProvider;
   const key = provider === "codex" ? "codexModel" : "claudeModel";
   return (
     <div className="pref-stack">
-      <Choice
-        title={t("Default provider")}
-        options={{ last: t("Last used"), codex: "Codex", claude: "Claude Code" }}
-        value={provider}
-        select={(value) => update({ defaultProvider: value as Preferences["defaultProvider"] })}
-      />
-      {provider !== "last" && (
-        <ModelInput
-          title={provider === "codex" ? "Codex" : "Claude Code"}
-          provider={provider}
-          value={prefs[key]}
-          save={(model) => update({ [key]: model })}
+      <Held when={isDecided(policy, "defaultProvider")}>
+        <Choice
+          title={t("Default provider")}
+          options={{ last: t("Last used"), codex: "Codex", claude: "Claude Code" }}
+          value={provider}
+          select={(value) => update({ defaultProvider: value as Preferences["defaultProvider"] })}
         />
+      </Held>
+      {provider !== "last" && (
+        <Held when={isDecided(policy, key)}>
+          <ModelInput
+            title={provider === "codex" ? "Codex" : "Claude Code"}
+            provider={provider}
+            value={prefs[key]}
+            save={(model) => update({ [key]: model })}
+          />
+        </Held>
       )}
-      <Choice
-        title={t("Reasoning effort")}
-        options={{
-          "": t("Default effort"),
-          low: t("Low"),
-          medium: t("Medium"),
-          high: t("High"),
-        }}
-        value={prefs.effort}
-        select={(value) => update({ effort: value as Preferences["effort"] })}
-      />
+      <Held when={isDecided(policy, "effort")}>
+        <Choice
+          title={t("Reasoning effort")}
+          options={{
+            "": t("Default effort"),
+            low: t("Low"),
+            medium: t("Medium"),
+            high: t("High"),
+          }}
+          value={prefs.effort}
+          select={(value) => update({ effort: value as Preferences["effort"] })}
+        />
+      </Held>
     </div>
   );
 }
 
 function TextModel({ prefs, update }: ModelProps) {
+  const policy = usePolicy();
   const provider = prefs.textProvider;
   const shown = provider === "thread" ? (["codex", "claude"] as const) : [provider];
   return (
     <div className="pref-stack">
-      <Choice
-        title={t("Text generation provider")}
-        options={{ thread: t("The thread’s provider"), codex: "Codex", claude: "Claude Code" }}
-        value={provider}
-        select={(value) => update({ textProvider: value as Preferences["textProvider"] })}
-      />
+      <Held when={isDecided(policy, "textProvider")}>
+        <Choice
+          title={t("Text generation provider")}
+          options={{ thread: t("The thread’s provider"), codex: "Codex", claude: "Claude Code" }}
+          value={provider}
+          select={(value) => update({ textProvider: value as Preferences["textProvider"] })}
+        />
+      </Held>
       {shown.map((id) => {
         const key = id === "codex" ? "codexTextModel" : "claudeTextModel";
         return (
-          <TextInput
-            key={id}
-            label={t("{agent} text model", { agent: id === "codex" ? "Codex" : "Claude Code" })}
-            value={prefs[key]}
-            placeholder={textModels[id]}
-            options={[textModels[id], ...models[id]]}
-            check={checkModel}
-            save={(model) => update({ [key]: model })}
-          />
+          <Held key={id} when={isDecided(policy, key)}>
+            <TextInput
+              label={t("{agent} text model", { agent: id === "codex" ? "Codex" : "Claude Code" })}
+              value={prefs[key]}
+              placeholder={textModels[id]}
+              options={[textModels[id], ...models[id]]}
+              check={checkModel}
+              save={(model) => update({ [key]: model })}
+            />
+          </Held>
         );
       })}
     </div>
@@ -434,9 +448,13 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
   const [warning, warn] = useState("");
   const { stored } = controller;
   const prefs = resolvePreferences(stored, scope);
-  const keys = fieldKeys(field);
+  const { policy } = stored;
+  const base = baseline(policy);
+  const shownKeys = fieldKeys(field);
+  const decided = shownKeys.filter((key) => isDecided(policy, key));
+  const keys = shownKeys.filter((key) => !decided.includes(key));
   const changed = keys.some((key) =>
-    scope === "project" ? Object.hasOwn(stored.project, key) : !sameValue(prefs[key], defaults[key]),
+    scope === "project" ? Object.hasOwn(stored.project, key) : !sameValue(prefs[key], base[key]),
   );
   const update = (patch: PreferencePatch) => {
     warn("");
@@ -444,7 +462,7 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
   };
   const set = (value: Preferences[keyof Preferences]) => update({ [id]: value } as PreferencePatch);
   function reset() {
-    update(Object.fromEntries(keys.map((key) => [key, scope === "project" ? null : defaults[key]])));
+    update(Object.fromEntries(keys.map((key) => [key, scope === "project" ? null : base[key]])));
   }
   async function select(value: string) {
     if (id === "notificationMode") {
@@ -467,7 +485,9 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
           <Choice
             title={title}
             options={Object.fromEntries(
-              Object.entries(field.options).map(([value, label]) => [value, t(label)]),
+              Object.entries(field.options)
+                .filter(([value]) => id !== "defaultAccess" || allowsAccess(policy, value as Access))
+                .map(([value, label]) => [value, t(label)]),
             )}
             value={prefs[field.id]}
             select={select}
@@ -521,24 +541,30 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
         const sizes = Array.from({ length: max - min + 1 }, (_, i) => min + i);
         return (
           <>
-            <TextInput
-              label={title}
-              value={prefs[field.id]}
-              placeholder={t(field.placeholder)}
-              options={field.id === "interfaceFont" || field.id === "promptFont" ? textFonts : codeFonts}
-              check={(text) =>
-                text && (!fontPattern.test(text) || !fontAvailable(text))
-                  ? t("This font is not installed.")
-                  : undefined
-              }
-              save={set}
-            />
-            <Choice
-              title={t("{font} size", { font: title })}
-              options={Object.fromEntries(sizes.map((size) => [size, size + " px"]))}
-              value={String(prefs[field.size])}
-              select={(value) => update({ [field.size]: +value })}
-            />
+            <Held when={isDecided(policy, field.id)}>
+              <TextInput
+                label={title}
+                value={prefs[field.id]}
+                placeholder={t(field.placeholder)}
+                options={
+                  field.id === "interfaceFont" || field.id === "promptFont" ? textFonts : codeFonts
+                }
+                check={(text) =>
+                  text && (!fontPattern.test(text) || !fontAvailable(text))
+                    ? t("This font is not installed.")
+                    : undefined
+                }
+                save={set}
+              />
+            </Held>
+            <Held when={isDecided(policy, field.size)}>
+              <Choice
+                title={t("{font} size", { font: title })}
+                options={Object.fromEntries(sizes.map((size) => [size, size + " px"]))}
+                value={String(prefs[field.size])}
+                select={(value) => update({ [field.size]: +value })}
+              />
+            </Held>
           </>
         );
       }
@@ -553,22 +579,31 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
   return (
     <Row
       {...{ id, title }}
-      description={warning || t(field.description)}
+      description={
+        <>
+          {warning || t(field.description)}
+          {policy && decided.length > 0 && <ManagedBy policy={policy} />}
+        </>
+      }
       reset={changed ? reset : undefined}
       below={
         field.kind === "snooze" ? (
-          <SnoozeEditor presets={prefs.snoozePresets} format={prefs.timeFormat} save={set} />
+          <Held when={!keys.length}>
+            <SnoozeEditor presets={prefs.snoozePresets} format={prefs.timeFormat} save={set} />
+          </Held>
         ) : field.kind === "prose" ? (
-          <ProseInput
-            label={title}
-            value={prefs[field.id]}
-            placeholder={t(field.placeholder)}
-            save={set}
-          />
+          <Held when={!keys.length}>
+            <ProseInput
+              label={title}
+              value={prefs[field.id]}
+              placeholder={t(field.placeholder)}
+              save={set}
+            />
+          </Held>
         ) : undefined
       }
     >
-      {control()}
+      <Held when={shownKeys.length === 1 && !keys.length}>{control()}</Held>
     </Row>
   );
 }

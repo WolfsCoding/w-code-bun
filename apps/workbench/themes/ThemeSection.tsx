@@ -11,7 +11,9 @@ import {
   type Appearance,
   type ThemeEntry,
 } from "../../../packages/themes";
+import { isLocked } from "../../../packages/policy";
 import { t } from "../i18n";
+import { ManagedBy } from "../policy/Managed";
 import { serializeTheme, type ImportedTheme } from "../../../packages/themes/files";
 import { ConfirmDialog } from "../dialogs";
 import type { SettingsController } from "../settings/preferences";
@@ -115,6 +117,11 @@ export function ThemeSection({
   const half = (value: Appearance) => chosen[value][value]!;
   const labels = { system: t("System"), light: t("Light"), dark: t("Dark") };
   const only = { light: t("Use for light mode only"), dark: t("Use for dark mode only") };
+  const { policy } = controller.stored;
+  const managed = policy &&
+    (["mode", "lightTheme", "darkTheme"] as const).some((key) => isLocked(policy, key)) && (
+      <ManagedBy policy={policy} />
+    );
   const create = () => edit({ [appearance]: half(appearance) } as Pick<ThemeEntry, Appearance>, "");
 
   return (
@@ -122,12 +129,14 @@ export function ThemeSection({
       <section id="pref-mode" tabIndex={-1}>
         <div className="pref-heading">
           <h2>{t("Color scheme")}</h2>
+          {managed}
         </div>
         <div className="theme-modes" aria-label={t("Appearance mode")} role="group">
           {(["system", "light", "dark"] as const).map((value) => (
             <button
               key={value}
               aria-pressed={mode === value}
+              disabled={isLocked(policy, "mode")}
               onClick={() => write("device", { mode: value })}
             >
               <Wireframe panes={value === "system" ? appearances.map(half) : [half(value)]} />
@@ -169,6 +178,7 @@ export function ThemeSection({
                         }
                         data-tip={only[value]}
                         aria-pressed={active}
+                        disabled={isLocked(policy, `${value}Theme`)}
                         onClick={() => write("device", assign(theme, [value]))}
                       >
                         <Circle palette={theme[value]!} mode={value} />
@@ -181,6 +191,7 @@ export function ThemeSection({
                   <button
                     className="theme-use"
                     data-tip={modes.length > 1 ? t("Use for both light and dark") : only[modes[0]]}
+                    disabled={modes.every((value) => isLocked(policy, `${value}Theme`))}
                     onClick={() => write("device", assign(theme))}
                   >
                     <span className="clip">{name}</span>

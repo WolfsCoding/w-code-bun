@@ -13,6 +13,7 @@ import { ConnectPanel } from "./connect/ConnectPanel";
 import { Explorer } from "./explorer/Explorer";
 import type { ExplorerActions } from "./explorer/Actions";
 import { FileIcon } from "./explorer/FileIcon";
+import { notAllowed, usePolicy } from "./policy/Managed";
 export { FileIcon };
 
 type GlobalProps = {
@@ -169,14 +170,18 @@ export function Panels(props: Props) {
 /** The panels that need no thread. */
 export function GlobalPanel(props: GlobalProps) {
   const { panel } = props;
-  if (panel === "W Connect") return <ConnectPanel />;
+  const policy = usePolicy();
+  if (panel === "W Connect" && policy?.limits.connect !== false) return <ConnectPanel />;
   return (
     <>
       <div className="panel-title row">
         {panel === "Extensions" ? "Extension Store" : panel}
         <span className="fill" />
       </div>
-      <div className="scroll panel-body">{panel === "Extensions" && <Store {...props} />}</div>
+      <div className="scroll panel-body">
+        {panel === "Extensions" && <Store {...props} />}
+        {panel === "W Connect" && <p className="policy-note policy-banner">{notAllowed(policy!)}</p>}
+      </div>
     </>
   );
 }

@@ -382,5 +382,10 @@ function installed(provider: Provider) {
   return binary ? [binary] : undefined;
 }
 const claude = claudeAccount();
-export const readLimits = (signal?: AbortSignal) => readLimitsWith(installed, signal, claude.resets);
+export const readLimits = (signal?: AbortSignal, allows = (_: Provider) => true) =>
+  readLimitsWith(
+    (provider) => (allows(provider) ? installed(provider) : undefined),
+    signal,
+    claude.resets,
+  );
 export const redeemReset = redeemer(installed, { codex: codexClaim, claude: claude.claim });

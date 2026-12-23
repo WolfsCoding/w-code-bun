@@ -4,6 +4,7 @@ import type { Project, ProjectPatch } from "./project";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
 import type { TaskList, TaskSettings } from "../tasks";
+import type { Policy } from "../policy";
 import type { UpdateState } from "./update";
 import type {
   Access,
@@ -296,6 +297,8 @@ export type Info = {
   providers: Record<Provider, boolean>;
   /** A new profile whose setup page was not finished. */
   setup?: boolean;
+  /** What the administrator of this computer decided. */
+  policy?: Policy;
   /** This copy of the app can install its own updates. */
   updates?: boolean;
   windows: boolean;

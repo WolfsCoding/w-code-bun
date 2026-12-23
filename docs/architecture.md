@@ -12,6 +12,7 @@ The desktop and browser entry points share a web client and a Bun host. All runt
 | packages/agents | Argument validation, CLI processes, JSONL parsing and cancellation |
 | packages/mcp | The MCP server model and its validation, shared by the page and the host |
 | packages/editor | File buffers, text input, syntax, commands, search, undo and group state |
+| packages/policy | What an administrator decided: reading, checking and applying it |
 | packages/themes | Theme library, color derivation, and theme file import and export |
 | packages/extensions | Bundled contributions and validation of local prompt manifests |
 | scripts/web.ts | Local browser entry point without the desktop shell |
@@ -45,6 +46,10 @@ Updates are off until [the release settings](../apps/desktop/release.ts) name a 
 `updateState()`, `checkForUpdate()` and `installUpdate()` are the host's calls. An install is refused while any agent works, and one that starts in the last moment stops the quit. A downloaded update that was not installed goes in at the next start, before a window opens. One failed try is not repeated by itself. `update.json` in the profile remembers both.
 
 To publish, build with `electrobun build --env=stable`, run `bun scripts/release.ts sign artifacts <private key>` and upload `artifacts/`. `bun scripts/release.ts key <file>` makes the key pair. A lost private key means that installed apps can never update again, and a stolen one that someone else can update them.
+
+## Managed policy
+
+[A policy](managed-policy.md) comes from the registry or a file only administrators can write. The shell reads it with `readPolicy()` before it takes the profile and passes it to every host as `policy`. A policy it cannot use ends the start, because an app that ignores it would only look managed. The host refuses turns beyond the limits and writes to locked settings. The workbench gets the policy with `init` and only shows it. Saved settings are never rewritten: `resolvePreferences` puts the policy's values over them each time they are read.
 
 ## Frontend protocol
 

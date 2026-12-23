@@ -33,6 +33,10 @@ The setup page and Settings are shown in the language of your system: English, G
 
 A released copy looks for a new version every hour, downloads it and tells you. It installs when you choose **Restart now** or start the app the next time, and never while an agent works. **Settings → About** shows the state, checks at once and turns the automatic download off. This repository names no update server, so a copy you build yourself does not look for updates.
 
+## Managed computers
+
+An administrator can set defaults, lock settings, choose the agents that run, cap their permission mode and turn off W Connect or updates for every user of a computer. [Managed policy](docs/managed-policy.md) has the format and the places it is read from.
+
 ## Projects and threads
 
 A project is a folder. Add one with **File → Add Project…** (**Ctrl+O**) and take one off the list with **File → Remove Project…**. Removing a project leaves its files on disk and keeps its threads, which return when you add the folder again.

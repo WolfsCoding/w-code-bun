@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Monitor, Undo2, X } from "lucide-react";
 import {
+  baseline,
   defaults,
   resolvePreferences,
   sameValue,
@@ -10,6 +11,7 @@ import {
 import { rich, t } from "../i18n";
 import type { Info, State } from "../../../packages/protocol";
 import type { ProjectActions } from "../workspace";
+import { PolicyBanner } from "../policy/Managed";
 import { Appearance } from "./Appearance";
 import { Advanced, Choice, FieldControl, fieldKeys, Group } from "./Controls";
 import { Hotkeys } from "./Hotkeys";
@@ -74,7 +76,9 @@ export function Settings({
   if (panel !== undefined && ![...projects.list, ...projects.archived].some((item) => item.id === panel))
     openPanel(undefined);
   const device = resolvePreferences(controller.stored, "device");
-  const changed = restorable.filter((key) => !sameValue(device[key], defaults[key]));
+  // A locked setting always equals its baseline.
+  const base = baseline(info.policy);
+  const changed = restorable.filter((key) => !sameValue(device[key], base[key]));
   const changedTitles = [
     ...(changed.some((key) => ["mode", "lightTheme", "darkTheme"].includes(key))
       ? [t("Colors & themes")]
@@ -183,6 +187,7 @@ export function Settings({
           {controller.failure && <p role="alert">{controller.failure}</p>}
           <div className="scroll pref-scroll" ref={content} aria-label={t("Settings content")}>
             <div className="pref-page" key={page + selected + sectionKey}>
+              {(page === "General" || page === "About") && <PolicyBanner />}
               {showScope && (
                 <div className="pref-scope">
                   {rich("Applying settings for {project} on {machine}", {
@@ -291,10 +296,7 @@ export function Settings({
               <button
                 className="wc-primary"
                 onClick={() => {
-                  controller.write(
-                    "device",
-                    Object.fromEntries(changed.map((key) => [key, defaults[key]])),
-                  );
+                  controller.write("device", Object.fromEntries(changed.map((key) => [key, base[key]])));
                   setConfirm(false);
                 }}
               >

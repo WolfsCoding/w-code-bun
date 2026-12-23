@@ -3,6 +3,7 @@ import type { UpdateState } from "../../../packages/protocol/update";
 import { version } from "../../../package.json";
 import { call } from "../api";
 import { counted, t } from "../i18n";
+import { ManagedBy, usePolicy } from "../policy/Managed";
 import { usePreferences } from "../settings/context";
 import { Row } from "../settings/Controls";
 import { dateTime } from "../time";
@@ -100,13 +101,20 @@ function describe(update: UpdateState, checked?: string) {
 
 /** The Updates row on Settings → About. */
 export function UpdateRow({ supported }: { supported: boolean }) {
+  const policy = usePolicy();
   return supported ? (
     <Updates />
   ) : (
     <Row
       id="update"
       title={t("Updates")}
-      description={t("This copy of W Code does not update itself.")}
+      description={
+        policy?.limits.updates === false ? (
+          <ManagedBy policy={policy} />
+        ) : (
+          t("This copy of W Code does not update itself.")
+        )
+      }
     />
   );
 }

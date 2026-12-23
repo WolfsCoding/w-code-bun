@@ -1,6 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronUp, Search, Star } from "lucide-react";
 import type { Info, Provider, Thread } from "../../../packages/protocol";
+import { allowsProvider } from "../../../packages/policy";
+import { notAllowed } from "../policy/Managed";
 import { Logo, Permissions } from "./Controls";
 import {
   effortLabel,
@@ -235,7 +237,11 @@ export function ModelPicker(props: {
                   key={provider}
                   data-tip
                   aria-label={
-                    missing ? names[provider] + ": Not ready. CLI not found." : names[provider]
+                    !allowsProvider(info.policy, provider)
+                      ? names[provider] + ": " + notAllowed(info.policy!)
+                      : missing
+                        ? names[provider] + ": Not ready. CLI not found."
+                        : names[provider]
                   }
                   aria-pressed={tab === provider}
                   // A disabled button shows no tooltip, so this one only ignores the press.

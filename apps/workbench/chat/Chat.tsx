@@ -69,6 +69,8 @@ import {
 import { addAttachments, detectSecret } from "./attachments";
 import { SecretDialog, type SecretDraft } from "./SecretDialog";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
+import { allowsProvider } from "../../../packages/policy";
+import { notAllowed } from "../policy/Managed";
 import { usePreferences } from "../settings/context";
 import type { SendMode } from "./useChatRuns";
 import "./chat.css";
@@ -479,7 +481,9 @@ export function Chat(props: ChatProps) {
           )}
           {!info.providers[t.provider] && (
             <p className="warning">
-              {names[t.provider]} CLI not found. Install it or select another provider.
+              {allowsProvider(info.policy, t.provider)
+                ? names[t.provider] + " CLI not found. Install it or select another provider."
+                : names[t.provider] + ": " + notAllowed(info.policy!)}
             </p>
           )}
           {error && (

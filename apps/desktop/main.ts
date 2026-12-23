@@ -12,6 +12,8 @@ import { desktopAccount } from "../../packages/connect/desktop";
 import { osSecrets } from "../../packages/connect/secrets";
 import { sweepServerFolders } from "../../packages/agents/mcp";
 import { desktopUpdates } from "./updates";
+import { desktopPolicy } from "./policy";
+import { PolicyError } from "../../packages/policy/read";
 
 const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");
 mkdirSync(profile, { recursive: true, mode: 0o700 });
@@ -22,11 +24,13 @@ windows?.setAppIdentity();
 const views = new Map<string, BrowserWindow>();
 const directory = new WindowDirectory();
 const database = join(profile, "state.sqlite");
+let policy: Awaited<ReturnType<typeof desktopPolicy>>;
 let account: ReturnType<typeof desktopAccount>;
 try {
+  policy = await desktopPolicy();
   account = desktopAccount(profile, bundled, database);
 } catch (error) {
-  if (!(error instanceof ProfileInUse)) throw error;
+  if (!(error instanceof ProfileInUse || error instanceof PolicyError)) throw error;
   console.error(error.message);
   if (process.env.WCB_VERIFY !== "1")
     await showMessageBox({ type: "info", title: "W Code Bun", message: error.message });
@@ -34,9 +38,8 @@ try {
 }
 
 const hosts = new Set<ReturnType<typeof startHost>>();
-const updates = await desktopUpdates(profile, () =>
-  [...hosts].reduce((count, host) => count + host.running, 0),
-);
+const running = () => [...hosts].reduce((count, host) => count + host.running, 0);
+const updates = policy?.limits.updates === false ? undefined : await desktopUpdates(profile, running);
 await updates?.installAtStart();
 
 async function chooseFolder(startingFolder = homedir()) {
@@ -128,6 +131,7 @@ function openWindow(folder?: string, assets = bundled) {
     frontend: builtin ? undefined : assets,
     terminal: builtin,
     updates: builtin ? updates : undefined,
+    policy,
     mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
     get windows() {
       return chrome;

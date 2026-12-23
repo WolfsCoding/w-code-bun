@@ -1,4 +1,5 @@
 import type { Thread } from "../protocol";
+import { managedValues, withinLimits, type Policy } from "../policy";
 import {
   defaultTheme,
   mergeThemes,
@@ -204,7 +205,7 @@ export const ranges = {
 } as const;
 export type NumericKey = keyof typeof ranges;
 export type Scope = "device" | "project";
-export type StoredPreferences = Record<Scope, Partial<Preferences>>;
+export type StoredPreferences = Record<Scope, Partial<Preferences>> & { policy?: Policy };
 // Custom themes patch by ID, so a window with an older copy cannot drop another window's theme.
 export type PreferencePatch = {
   [K in Exclude<keyof Preferences, "customThemes">]?: Preferences[K] | null;
@@ -246,10 +247,16 @@ export const fontPattern = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u;
 export const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function resolvePreferences(stored: StoredPreferences, scope: Scope = "project"): Preferences {
-  const device = { ...defaults, ...stored.device };
-  if (scope === "device") return device;
-  return { ...device, ...stored.project, bindings: { ...device.bindings, ...stored.project.bindings } };
+  const { policy } = stored;
+  const locked = managedValues(policy, true);
+  const device = { ...defaults, ...managedValues(policy, false), ...stored.device, ...locked };
+  if (scope === "device") return withinLimits(device, policy);
+  const bindings = { ...device.bindings, ...stored.project.bindings };
+  return withinLimits({ ...device, ...stored.project, bindings, ...locked }, policy);
 }
+/** What the settings are before the user changes any. */
+export const baseline = (policy?: Policy) =>
+  policy ? resolvePreferences({ device: {}, project: {}, policy }) : defaults;
 
 export function applyPatch(stored: StoredPreferences, scope: Scope, patch: PreferencePatch) {
   const next = { ...stored[scope] };

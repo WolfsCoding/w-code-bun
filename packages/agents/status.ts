@@ -61,8 +61,8 @@ export async function readStatusWith(
   const [codex, claude] = await Promise.all([status("codex"), status("claude")]);
   return { codex, claude };
 }
-export const readStatus = () =>
+export const readStatus = (allows = (_: Provider) => true) =>
   readStatusWith((provider) => {
-    const binary = Bun.which(provider);
+    const binary = allows(provider) && Bun.which(provider);
     return binary ? [binary] : undefined;
   });

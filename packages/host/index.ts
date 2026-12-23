@@ -25,6 +25,7 @@ import { generateText, TextError } from "../agents/textGeneration";
 import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from "../agents/textPrompts";
 import { textWriter } from "./texts";
 import { setupMark } from "./setup";
+import { allowsProvider, onlyAllowed, refusal, type Policy } from "../policy";
 import type { Updater } from "../update";
 import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
@@ -33,6 +34,7 @@ import { isRunAccess } from "../agents/access";
 import type {
   ActiveTurn,
   AddedProject,
+  AgentStatus,
   Job,
   Methods,
   Project,
@@ -82,6 +84,8 @@ export type HostOptions = {
   setTitle?: (title: string) => void;
   /** Installs new versions of the app. Without it the app never looks for one. */
   updates?: Updater;
+  /** What the administrator of this computer decided. The shell reads it before it starts a host. */
+  policy?: Policy;
   run?: typeof runAgent;
   /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
   limits?: typeof readLimits;
@@ -173,13 +177,15 @@ export function startHost(options: HostOptions) {
   const db = new Database(options.database, { create: true });
   const setup = options.frontend === undefined ? setupMark(db) : undefined;
   const store = projectStore(db, options.frontend);
-  const preferences = preferenceStore(db, store.scope, options.frontend);
+  const { policy } = options;
+  const allows = (provider: Thread["provider"]) => allowsProvider(policy, provider);
+  const preferences = preferenceStore(db, store.scope, options.frontend, policy);
   const ledger = usageLedger(db, options.frontend);
   const secrets = secretFiles(join(dirname(options.database), "secrets"));
   const limitsStop = new AbortController();
   // Each read starts the CLIs. A minute covers the app start, the dialog and its tabs.
   const limits = cachedLimits(
-    () => (options.limits ?? (options.run ? async () => [] : readLimits))(limitsStop.signal),
+    () => (options.limits ?? (options.run ? async () => [] : readLimits))(limitsStop.signal, allows),
     60000,
   );
   const noReset = async () => {
@@ -371,10 +377,11 @@ export function startHost(options: HostOptions) {
         "INSERT OR IGNORE INTO connect_routes SELECT ?,route,data FROM connect_routes WHERE workspace=?",
         [connectKey, root],
       );
+  const connect = policy?.limits.connect === false ? undefined : options.connect;
   const connections =
-    options.connect &&
+    connect &&
     createConnect(db, connectKey, {
-      ...options.connect,
+      ...connect,
       activity: () => jobs.size,
     });
   const accountOrigin = options.connect?.account?.origin;
@@ -627,6 +634,8 @@ export function startHost(options: HostOptions) {
       return { version, threads: created, activeTurns: turns.filter((turn) => ids.has(turn.thread)) };
     },
     async connect(action) {
+      if (policy?.limits.connect === false)
+        throw Error(policy.organization + " does not allow W Connect.");
       if (!connections) throw Error("W Connect is unavailable in this frontend.");
       return connections.connect(action);
     },
@@ -640,13 +649,16 @@ export function startHost(options: HostOptions) {
       }
       return preferenceSnapshot();
     },
-    checkProviders: availableProviders,
+    checkProviders: async () => onlyAllowed(policy, await availableProviders(), false),
     // A host with its own `run` has no CLI to ask.
-    agentStatus:
-      options.agentStatus ??
-      (options.run
-        ? async () => ({ codex: { installed: true }, claude: { installed: true } })
-        : readStatus),
+    agentStatus: async () =>
+      onlyAllowed<AgentStatus>(
+        policy,
+        options.run && !options.agentStatus
+          ? { codex: { installed: true }, claude: { installed: true } }
+          : await (options.agentStatus ?? readStatus)(allows),
+        { installed: false },
+      ),
     async finishSetup() {
       setup?.finish();
       return !!setup;
@@ -675,7 +687,8 @@ export function startHost(options: HostOptions) {
       return limits(fresh === true);
     },
     async redeemReset(provider, option) {
-      if (provider !== "codex" && provider !== "claude") throw Error("Invalid provider");
+      if ((provider !== "codex" && provider !== "claude") || !allows(provider))
+        throw Error("Invalid provider");
       if (option != null && typeof option !== "string") throw Error("Invalid reset");
       const outcome = await redeem(provider, option ?? undefined, limitsStop.signal);
       // A read that began before the reset would hand its old windows to the next fresh one.
@@ -698,7 +711,7 @@ export function startHost(options: HostOptions) {
       return !!options.setTitle;
     },
     async models(provider) {
-      if (options.run || !["codex", "claude"].includes(provider)) return [];
+      if (options.run || !["codex", "claude"].includes(provider) || !allows(provider)) return [];
       if (!catalog.has(provider))
         catalog.set(
           provider,
@@ -815,7 +828,7 @@ export function startHost(options: HostOptions) {
     async init() {
       const started = startProject;
       startProject = undefined;
-      const providers = await availableProviders();
+      const providers = onlyAllowed(policy, await availableProviders(), false);
       requireOpen();
       if (scratch && store.find(scratch)) ensureFolder(scratch);
       const state = store.read();
@@ -836,6 +849,7 @@ export function startHost(options: HostOptions) {
         providers,
         setup: !!setup?.pending,
         updates: !!options.updates,
+        policy,
         desktop: !!options.chooseFolder,
         newProjectsFolder,
         scratch,
@@ -915,6 +929,8 @@ export function startHost(options: HostOptions) {
       (folders && !(Array.isArray(folders) && folders.every((folder) => isAbsolute(folder))))
     )
       throw Error("Invalid job");
+    const refused = refusal(policy, body);
+    if (refused) throw Error(refused);
     const at = await checkout(body.workspace);
     const { root, workspace } = at;
     if (jobs.has(id)) throw Error("This thread is already working");
