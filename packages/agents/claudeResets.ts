@@ -1,11 +1,13 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { commandLine, envOf, toLaunch, type Launch } from "./launch";
 import type { ResetCredits, ResetOption, ResetOutcome } from "./limits";
 
 const API = "https://api.anthropic.com";
 const PROGRAM = "cedar_ember";
 const GRANT = /^[a-z0-9_-]{1,40}$/;
 
+type How = string[] | Launch;
 type Json = Record<string, unknown>;
 const record = (value: unknown): Json =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Json) : {};
@@ -78,10 +80,12 @@ export function claudeAccount(
     );
     return text(record(claudeAiOauth).accessToken);
   };
-  async function request(executable: string[], path: string, signal?: AbortSignal, body?: Json) {
+  async function request(executable: How, path: string, signal?: AbortSignal, body?: Json) {
     const bearer = await token();
     if (!bearer) throw new SettledError("Sign in to Claude again to use resets.");
-    const child = Bun.spawn([...executable, "--version"], {
+    const launch = toLaunch(executable);
+    const child = Bun.spawn(commandLine(launch, ["--version"]), {
+      env: envOf(launch),
       stdin: "ignore",
       stdout: "pipe",
       stderr: "ignore",
@@ -108,7 +112,7 @@ export function claudeAccount(
   // said is kept for that, until a claim.
   let last: ResetCredits | undefined;
   return {
-    async resets(executable: string[], signal?: AbortSignal) {
+    async resets(executable: How, signal?: AbortSignal) {
       const path = `/api/oauth/usage?${PROGRAM}=1&skip_spend=1`;
       const response = await request(executable, path, signal);
       if (response.status === 429 && last) return last;
@@ -117,7 +121,7 @@ export function claudeAccount(
     },
     /** `key` names the claim: sent again, it cannot use a second reset. */
     async claim(
-      executable: string[],
+      executable: How,
       grant: string | undefined,
       key: string,
       signal?: AbortSignal,

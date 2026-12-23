@@ -174,6 +174,20 @@ if (mode === "mcp" || mode === "mcp-ask") {
   process.exit(0);
 }
 
+// Tells how the account started it, the secret included.
+if (mode === "account" || mode === "account-fail") {
+  const { CLAUDE_CONFIG_DIR, GATEWAY, GATEWAY_KEY } = process.env;
+  if (mode === "account-fail") {
+    process.stderr.write(`The gateway refused ${GATEWAY_KEY}\n`);
+    process.exit(4);
+  }
+  const text = `home ${CLAUDE_CONFIG_DIR}, gateway ${GATEWAY}, key ${GATEWAY_KEY}, ${args.join(" ")}`;
+  out({ type: "system", subtype: "init", session_id: "s-account" });
+  out({ type: "assistant", message: { content: [{ type: "text", text }] } });
+  out({ type: "result", subtype: "success" });
+  process.exit(0);
+}
+
 if (mode === "messages") {
   for (const text of ["First", " second"])
     out({

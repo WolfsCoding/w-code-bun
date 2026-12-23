@@ -186,7 +186,8 @@ export function scheduledTasks(db: Database, deps: Deps) {
     } catch {
       return "The project folder is missing.";
     }
-    if (!(await deps.providers())[task.provider])
+    // A turn of an added account looks for its CLI itself.
+    if (!task.account && !(await deps.providers())[task.provider])
       return providerNames[task.provider] + " is not installed.";
     return project;
   }
@@ -206,6 +207,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
         project: project.id,
         title: task.name,
         provider: task.provider,
+        account: task.account,
         model: task.model,
         access: task.access,
         scheduled: task.name,
@@ -224,6 +226,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
         workspace: project.root,
         turnId: crypto.randomUUID(),
         provider: task.provider,
+        account: task.account,
         model: task.model,
         access: task.access,
         prompt: task.prompt,

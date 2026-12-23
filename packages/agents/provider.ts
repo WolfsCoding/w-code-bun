@@ -1,6 +1,7 @@
 import type { RunAccess } from "./access";
 import type { ToolStep } from "./activity";
 import type { Model } from "./catalog";
+import type { Launch } from "./launch";
 import type { ServersForTurn } from "./mcp";
 import type { Provider } from "./providers";
 import type { AgentReply, AgentRequest } from "./requests";
@@ -82,15 +83,19 @@ export type CommandScope = Pick<RunInput, "cwd" | "access" | "signal">;
  * open to `input.ask`, and emits a `session` to resume the thread by. It resolves after a
  * `status` of "done", and rejects when the turn failed or `input.signal` stopped it. No process
  * it started may outlive it.
+ *
+ * A provider can have several accounts. Each call gets the `launch` of one: its program, and the
+ * arguments and environment that belong to it. Whatever the CLI keeps on disk is read from the
+ * folder that environment names.
  */
 export type AgentProvider = {
   /** The command to find on PATH. Without it the provider is shown as not installed. */
   command: string;
-  run(input: RunInput, emit: Emit, executable: string[]): Promise<void>;
+  run(input: RunInput, emit: Emit, launch: Launch): Promise<void>;
   /** What the model picker offers. Sends no message and opens no session. */
-  models(): Promise<Model[]>;
+  models(launch: Launch): Promise<Model[]>;
   /** The agent's own commands and skills in a folder. Starts no turn, hook or MCP server. */
-  commands?(scope: CommandScope, executable: string[]): Promise<AgentCommand[]>;
+  commands?(scope: CommandScope, launch: Launch): Promise<AgentCommand[]>;
   /** Set when `usage` holds what the whole session used so far, not what the turn used. */
   sessionUsage?: true;
 };

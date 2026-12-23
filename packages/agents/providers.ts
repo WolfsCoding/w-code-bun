@@ -1,8 +1,43 @@
 // Browser-safe: the workbench imports this file directly.
+import { accessModes, type Access, type RunAccess } from "./access";
+
 export const providerIds = ["codex", "claude"] as const;
 export type Provider = (typeof providerIds)[number];
-export const providerNames: Record<Provider, string> = { codex: "Codex", claude: "Claude Code" };
+
+type ProviderInfo = {
+  name: string;
+  /** The modes the provider can really hold its agent to. No other one is offered or run. */
+  modes: readonly RunAccess[];
+  /** Names the folder of the CLI's sign-in and settings. Without it the CLI has one account. */
+  homeVariable?: string;
+  /** Sign-ins a CLI takes from the app's own environment. Only its first account gets them. */
+  credentials?: readonly string[];
+  /** Off until the user turns it on. */
+  optional?: true;
+};
+const everyMode = [...accessModes, "read-only"] as const;
+export const providerInfo: Record<Provider, ProviderInfo> = {
+  codex: {
+    name: "Codex",
+    modes: everyMode,
+    homeVariable: "CODEX_HOME",
+    credentials: ["CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_API_KEY"],
+  },
+  claude: {
+    name: "Claude Code",
+    modes: everyMode,
+    homeVariable: "CLAUDE_CONFIG_DIR",
+    credentials: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"],
+  },
+};
+export const providerNames = Object.fromEntries(
+  providerIds.map((id) => [id, providerInfo[id].name]),
+) as Record<Provider, string>;
 
 export function isProvider(value: unknown): value is Provider {
   return providerIds.includes(value as Provider);
 }
+
+/** The mode a thread keeps with this provider. Supervised stands in for one it cannot hold. */
+export const heldAccess = (provider: Provider, access: Access): Access =>
+  providerInfo[provider].modes.includes(access) ? access : "approval-required";

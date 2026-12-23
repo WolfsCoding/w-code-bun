@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { commandLine, envOf, type Launch } from "./launch";
 import type { Provider } from "./providers";
 
 export type EffortLevel = { id: string; description?: string };
@@ -66,18 +67,16 @@ export function catalogEntries(provider: Provider, entries: unknown): Model[] {
 }
 
 // Discovery reads model metadata only. It never sends a user message or opens a turn.
-export async function codexModels(): Promise<Model[]> {
-  const cache = Bun.file(join(process.env.CODEX_HOME || join(homedir(), ".codex"), "models_cache.json"));
+export async function codexModels(launch: Launch): Promise<Model[]> {
+  const home = envOf(launch).CODEX_HOME || join(homedir(), ".codex");
+  const cache = Bun.file(join(home, "models_cache.json"));
   if (!(await cache.exists()) || cache.size > 16 * 1024 * 1024) return [];
   return catalogEntries("codex", (await cache.json()).models);
 }
 
-export async function claudeModels(): Promise<Model[]> {
-  const cli = Bun.which("claude");
-  if (!cli || /\.(cmd|bat)$/i.test(cli)) return [];
+export async function claudeModels(launch: Launch): Promise<Model[]> {
   const probe = Bun.spawn(
-    [
-      cli,
+    commandLine({ command: launch.command }, [
       "-p",
       "--verbose",
       "--restricted",
@@ -91,8 +90,9 @@ export async function claudeModels(): Promise<Model[]> {
       "stream-json",
       "--input-format",
       "stream-json",
-    ],
+    ]),
     {
+      env: envOf(launch),
       stdin: new TextEncoder().encode(
         JSON.stringify({
           type: "control_request",

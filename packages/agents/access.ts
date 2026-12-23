@@ -17,7 +17,7 @@ export function isRunAccess(value: unknown): value is RunAccess {
  * the mode that grants no more: Claude asked before every edit, and Codex ran in the workspace
  * sandbox that Auto-accept edits still uses.
  */
-export function savedAccess(value: unknown, provider: "codex" | "claude"): Access {
+export function savedAccess(value: unknown, provider: string): Access {
   if (isAccess(value)) return value;
   return value === "workspace-write" && provider === "codex" ? "auto-accept-edits" : "approval-required";
 }

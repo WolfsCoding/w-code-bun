@@ -1,7 +1,16 @@
 import { tmpdir } from "node:os";
+import type { AccountRef } from "./accounts";
 import { claudeAccount, SettledError } from "./claudeResets";
-import { commandFor, stopProcess } from "./process";
-import { providerIds, providerNames as names, type Provider } from "./providers";
+import { commandLine, envOf, toLaunch, type Launch } from "./launch";
+import { stopProcess } from "./process";
+import { providerNames as names, type Provider } from "./providers";
+
+/** The providers whose CLIs say what is left of the account's allowance. */
+export const limitProviders = ["codex", "claude"] as const satisfies readonly Provider[];
+export type LimitProvider = (typeof limitProviders)[number];
+export const isLimitProvider = (value: unknown): value is LimitProvider =>
+  limitProviders.includes(value as LimitProvider);
+type How = string[] | Launch;
 
 export type UsageWindow = {
   label: string;
@@ -26,9 +35,9 @@ export type ResetOutcome = "reset" | "nothingToReset" | "noCredit" | "alreadyRed
  * or a plan. Without `resets` the CLI offers none that can be used from here. "unread" ones
  * may exist, but the provider did not answer.
  */
-export type ProviderLimits = { provider: Provider; checkedAt: number } & (
-  { windows: UsageWindow[]; resets?: ResetCredits | "unread" } | { error: string }
-);
+export type ProviderLimits = AccountRef & { checkedAt: number } & (
+    { windows: UsageWindow[]; resets?: ResetCredits | "unread" } | { error: string }
+  );
 
 const HOUR = 60;
 const WEEK = 7 * 24 * HOUR;
@@ -169,15 +178,17 @@ export function claudeWindows(response: {
 type Frame = Record<string, unknown>;
 // Starts the CLI, writes requests and hands every JSON line to `read` until it returns a value.
 async function ask<T>(
-  executable: string[],
+  how: How,
+  args: string[],
   signal: AbortSignal | undefined,
   first: Frame,
   read: (frame: Frame, send: (frame: Frame) => void) => T | undefined,
 ): Promise<T> {
   signal?.throwIfAborted();
-  const [binary, ...args] = executable;
-  const child = Bun.spawn(commandFor(binary, args), {
+  const launch = toLaunch(how);
+  const child = Bun.spawn(commandLine(launch, args), {
     cwd: tmpdir(),
+    env: envOf(launch),
     stdin: "pipe",
     stdout: "pipe",
     stderr: "ignore",
@@ -219,13 +230,13 @@ async function ask<T>(
 }
 
 // `codex app-server` speaks JSON-RPC. These requests ask the backend and run no model.
-function askCodex(executable: string[], signal: AbortSignal | undefined, request: Frame) {
+function askCodex(executable: How, signal: AbortSignal | undefined, request: Frame) {
   const hello = {
     id: 1,
     method: "initialize",
     params: { clientInfo: { name: "w-code-bun", title: "W Code Bun", version: "0" } },
   };
-  return ask([...executable, "app-server"], signal, hello, (frame, send) => {
+  return ask(executable, ["app-server"], signal, hello, (frame, send) => {
     if (frame.id === 1) {
       send({ method: "initialized" });
       send({ id: 2, ...request });
@@ -236,14 +247,14 @@ function askCodex(executable: string[], signal: AbortSignal | undefined, request
   });
 }
 type Reading = { windows: UsageWindow[]; resets?: ResetCredits };
-async function codexLimits(executable: string[], signal?: AbortSignal): Promise<Reading> {
+async function codexLimits(executable: How, signal?: AbortSignal): Promise<Reading> {
   const result = await askCodex(executable, signal, { method: "account/rateLimits/read" });
   const resets = codexResets(result);
   return { windows: codexWindows(result), ...(resets && { resets }) };
 }
 
 type Claim = (
-  executable: string[],
+  executable: How,
   credit: string | undefined,
   key: string,
   signal?: AbortSignal,
@@ -268,12 +279,16 @@ export const codexClaim: Claim = async (executable, _, key, signal) => {
  * have gone through, so the next one repeats its key and cannot spend a second credit.
  */
 export function redeemer(
-  find: (provider: Provider) => string[] | undefined,
-  claims: Record<Provider, Claim>,
+  find: (provider: LimitProvider) => How | undefined,
+  claims: Record<LimitProvider, Claim>,
 ) {
   const keys = new Map<string, string>();
   let busy = false;
-  return async (provider: Provider, credit?: string, signal?: AbortSignal): Promise<ResetOutcome> => {
+  return async (
+    provider: LimitProvider,
+    credit?: string,
+    signal?: AbortSignal,
+  ): Promise<ResetOutcome> => {
     if (busy) throw Error("A reset is already being used.");
     const executable = find(provider);
     if (!executable) throw Error(names[provider] + " is not installed.");
@@ -302,10 +317,10 @@ export function redeemer(
 
 // The control request the Claude CLI answers for its own /usage. No message is sent, and
 // restricted as in a turn, the CLI runs none of the user's hooks.
-function claudeLimits(executable: string[], signal?: AbortSignal): Promise<Reading> {
+function claudeLimits(executable: How, signal?: AbortSignal): Promise<Reading> {
   return ask(
+    executable,
     [
-      ...executable,
       "-p",
       "--input-format",
       "stream-json",
@@ -328,12 +343,12 @@ function claudeLimits(executable: string[], signal?: AbortSignal): Promise<Readi
 }
 
 export async function readLimitsWith(
-  find: (provider: Provider) => string[] | undefined,
+  find: (provider: LimitProvider) => How | undefined,
   signal?: AbortSignal,
-  claudeResets?: (executable: string[], signal?: AbortSignal) => Promise<ResetCredits | undefined>,
+  claudeResets?: (executable: How, signal?: AbortSignal) => Promise<ResetCredits | undefined>,
 ): Promise<ProviderLimits[]> {
   const readers = { codex: codexLimits, claude: claudeLimits };
-  const found = providerIds.flatMap((provider) => {
+  const found = limitProviders.flatMap((provider) => {
     const executable = find(provider);
     return executable ? [{ provider, executable }] : [];
   });
@@ -377,10 +392,38 @@ export function cachedLimits(read: () => Promise<ProviderLimits[]>, ttl: number,
   };
 }
 
-function installed(provider: Provider) {
-  const binary = Bun.which(provider);
-  return binary ? [binary] : undefined;
+/** One account whose CLI can be asked for its allowance. */
+export type LimitAccount = { provider: LimitProvider; account?: string; launch: Launch };
+/** What stays known of an account between two reads or claims, until its folder changes. */
+type Desk = {
+  launch: Launch;
+  claude: ReturnType<typeof claudeAccount>;
+  redeem: ReturnType<typeof redeemer>;
+};
+const desks = new Map<string, Desk>();
+function deskOf({ provider, account, launch }: LimitAccount) {
+  const folder = envOf(launch).CLAUDE_CONFIG_DIR?.trim() || undefined;
+  const key = JSON.stringify([provider, account, folder]);
+  let desk = desks.get(key);
+  if (!desk) {
+    const claude = claudeAccount(folder);
+    const claims = { codex: codexClaim, claude: claude.claim };
+    desks.set(key, (desk = { launch, claude, redeem: redeemer(() => desks.get(key)?.launch, claims) }));
+  }
+  desk.launch = launch;
+  return desk;
 }
-const claude = claudeAccount();
-export const readLimits = (signal?: AbortSignal) => readLimitsWith(installed, signal, claude.resets);
-export const redeemReset = redeemer(installed, { codex: codexClaim, claude: claude.claim });
+
+export async function readLimits(accounts: LimitAccount[], signal?: AbortSignal) {
+  const read = await Promise.all(
+    accounts.map(async (item) => {
+      const { provider, account, launch } = item;
+      const find = (asked: Provider) => (asked === provider ? launch : undefined);
+      const found = await readLimitsWith(find, signal, deskOf(item).claude.resets);
+      return found.map((report) => (account === undefined ? report : { ...report, account }));
+    }),
+  );
+  return read.flat();
+}
+export const redeemReset = (account: LimitAccount, credit?: string, signal?: AbortSignal) =>
+  deskOf(account).redeem(account.provider, credit, signal);

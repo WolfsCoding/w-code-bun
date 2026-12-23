@@ -1,26 +1,27 @@
-import type { TokenUsage } from "../agents";
+import type { Launch, TokenUsage } from "../agents";
+import type { AccountRef } from "../agents/accounts";
+import { isProvider, providerNames } from "../agents/providers";
 import { TextError, type generateText } from "../agents/textGeneration";
-import { textModels, type Preferences } from "../preferences";
-import type { Provider } from "../protocol";
+import { isTextProvider, textModels, type Preferences, type TextProvider } from "../preferences";
 
 export type TextKind = "title" | "commit";
 type Settings = Pick<Preferences, "textProvider" | "codexTextModel" | "claudeTextModel">;
-type Job<Key extends string> = {
+/** Names the account the thread uses. Settings can name another provider. */
+type Job<Key extends string> = AccountRef & {
   kind: TextKind;
   thread: string;
-  /** The provider the thread uses. Settings can name another one. */
-  provider: Provider;
   settings: Settings;
   /** Reads what is sent. A call can be cancelled while it does. */
   prompt: () => string | Promise<string>;
   keys: readonly Key[];
 };
-type Spent = { kind: TextKind; thread: string; provider: Provider; model: string };
+type Spent = { kind: TextKind; thread: string; provider: TextProvider; model: string };
 
 /** The one-shot model calls of this host. They never touch a thread's session or its turns. */
 export function textWriter(
   generate: typeof generateText,
   spent: (call: Spent, usage: TokenUsage) => void,
+  launch?: (account: AccountRef) => Promise<Launch>,
 ) {
   const running = new Map<string, AbortController>();
   function cancel(kind: TextKind, thread: string) {
@@ -31,9 +32,14 @@ export function textWriter(
   }
   return {
     async write<Key extends string>({ kind, thread, settings, prompt, keys, ...job }: Job<Key>) {
-      if (typeof thread !== "string" || !["codex", "claude"].includes(job.provider))
-        throw new TextError("Unknown thread");
+      if (typeof thread !== "string" || !isProvider(job.provider)) throw new TextError("Unknown thread");
+      const own = settings.textProvider === "thread";
       const provider = settings.textProvider === "thread" ? job.provider : settings.textProvider;
+      // Another provider would get the text without the user having chosen it.
+      if (!isTextProvider(provider))
+        throw new TextError(
+          `${providerNames[provider]} can't write this. Choose Codex or Claude Code under Settings → Threads.`,
+        );
       const model =
         settings[provider === "codex" ? "codexTextModel" : "claudeTextModel"] || textModels[provider];
       // A thread has one title and one message in the making. The latest request wins.
@@ -42,17 +48,21 @@ export function textWriter(
       const key = kind + ":" + thread;
       running.set(key, stop);
       try {
+        const how = await launch?.({ provider, account: own ? job.account : undefined });
         const text = await prompt();
         stop.signal.throwIfAborted();
-        return await generate({
-          provider,
-          model,
-          prompt: text,
-          keys,
-          timeout: kind === "title" ? 45_000 : 180_000,
-          signal: stop.signal,
-          spent: (usage) => spent({ kind, thread, provider, model: usage.model ?? model }, usage),
-        });
+        return await generate(
+          {
+            provider,
+            model,
+            prompt: text,
+            keys,
+            timeout: kind === "title" ? 45_000 : 180_000,
+            signal: stop.signal,
+            spent: (usage) => spent({ kind, thread, provider, model: usage.model ?? model }, usage),
+          },
+          how,
+        );
       } finally {
         if (running.get(key) === stop) running.delete(key);
       }

@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { valuesOf, type McpReport, type ReadyServer } from "../mcp";
+import type { Env } from "./process";
 import type { AgentEvent, RunInput } from "./provider";
 import type { AgentRequest } from "./requests";
 
@@ -11,8 +12,9 @@ export type ServersForTurn = {
   /** Told what the CLI says about each server, without any secret in it. */
   report: (reports: McpReport[]) => void;
 };
+/** What holds the secrets of a turn: its MCP servers, and those of its account. */
+type Hidden = { servers?: ReadyServer[]; secrets?: string[] };
 type Ask = NonNullable<RunInput["ask"]>;
-type Env = Record<string, string | undefined>;
 type Target = Pick<RunInput, "provider" | "access">;
 
 // TOML escapes keep every other character away from cmd.exe, which starts an npm-installed Codex.
@@ -134,25 +136,26 @@ export function serverTool(name: string) {
 }
 
 /** The secrets to look for. Short ones are left out, as they would match ordinary words. */
-const secretsOf = ({ servers }: ServersForTurn) =>
+const secretsOf = ({ servers = [], secrets = [] }: Hidden) =>
   servers
     .flatMap((server) => valuesOf(server.transport))
-    .filter((value) => value.sensitive)
+    .flatMap(({ value, sensitive }) => (sensitive ? [value] : []))
+    .concat(secrets)
     // A server can repeat a token without the scheme in front of it.
-    .flatMap(({ value }) => [value, value.split(" ").at(-1)!])
+    .flatMap((value) => [value, value.split(" ").at(-1)!])
     .filter((value) => value.length >= 8)
     .flatMap((value) => [value, JSON.stringify(value).slice(1, -1)])
     .sort((a, b) => b.length - a.length);
 
-export function redactor(mcp: ServersForTurn) {
-  const secrets = secretsOf(mcp);
+export function redactor(hidden: Hidden) {
+  const secrets = secretsOf(hidden);
   return (text: string) => secrets.reduce((clean, secret) => clean.replaceAll(secret, "••••"), text);
 }
 
 /** Passes events on without secrets. Call `end` after the last one. */
-export function redactEvents(mcp: ServersForTurn, emit: (event: AgentEvent) => void) {
-  const secrets = secretsOf(mcp);
-  const redact = redactor(mcp);
+export function redactEvents(hidden: Hidden, emit: (event: AgentEvent) => void) {
+  const secrets = secretsOf(hidden);
+  const redact = redactor(hidden);
   // Claude sends text in pieces, so what may be the start of a secret waits for the next piece.
   let held: Extract<AgentEvent, { type: "text" }> | undefined;
   const end = () => {
@@ -176,8 +179,8 @@ export function redactEvents(mcp: ServersForTurn, emit: (event: AgentEvent) => v
 }
 
 /** Asks the user without secrets. Answers go back under the questions Claude put. */
-export function redactAsk(mcp: ServersForTurn, ask: Ask): Ask {
-  const redact = redactor(mcp);
+export function redactAsk(hidden: Hidden, ask: Ask): Ask {
+  const redact = redactor(hidden);
   return async (request) => {
     const shown: AgentRequest = { ...JSON.parse(redact(JSON.stringify(request))), id: request.id };
     const { answers, ...reply } = await ask(shown);
@@ -262,8 +265,9 @@ export async function prepareServers(
   input: Target & Pick<RunInput, "signal">,
   args: string[],
   { servers, report }: ServersForTurn,
+  inherited?: Env,
 ) {
-  const redact = redactor({ servers, report });
+  const redact = redactor({ servers });
   // The CLIs also start the servers of their own configuration, which are not listed in Settings.
   const tell = (reports: McpReport[]) =>
     report(
@@ -286,7 +290,7 @@ export async function prepareServers(
     input.signal.throwIfAborted();
     const config = dir ? join(dir, "servers.json") : "";
     if (dir) await writeFile(config, claudeConfig(mcp), { mode: 0o600 });
-    const { refused, ...handed } = withServers(args, input, mcp, config);
+    const { refused, ...handed } = withServers(args, input, mcp, config, inherited);
     tell(refused);
     if (input.provider === "codex")
       tell(

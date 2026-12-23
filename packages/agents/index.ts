@@ -1,10 +1,12 @@
 import { claude } from "./claude";
 import { codex } from "./codex";
+import { toLaunch, type Launch } from "./launch";
 import { redactAsk, redactEvents, redactor } from "./mcp";
 import type { AgentCommand, AgentProvider, CommandScope, Emit, RunInput } from "./provider";
-import { providerIds, type Provider } from "./providers";
+import { providerIds, providerInfo, type Provider } from "./providers";
 export type { Access, RunAccess } from "./access";
 export type { ToolStep } from "./activity";
+export type { Launch } from "./launch";
 export type { AgentReply, AgentRequest } from "./requests";
 export type { TokenUsage } from "./usage";
 export type {
@@ -22,34 +24,54 @@ export type { Provider };
 /** Every agent the host can run. A new one adds its ID to `providerIds` and its adapter here. */
 export const agents: Record<Provider, AgentProvider> = { codex, claude };
 
-export async function runAgentWith(input: RunInput, emit: Emit, executable: string[]): Promise<void> {
-  if (!executable.length) throw new Error(`${input.provider} CLI not found`);
-  const events = input.mcp ? redactEvents(input.mcp, emit) : { send: emit, end() {} };
-  const ask = input.mcp && input.ask ? redactAsk(input.mcp, input.ask) : input.ask;
+/** `how` is the command of the CLI alone, or the launch of an account. */
+export async function runAgentWith(input: RunInput, emit: Emit, how: string[] | Launch): Promise<void> {
+  const launch = toLaunch(how);
+  const { name, modes } = providerInfo[input.provider];
+  if (!launch.command.length) throw new Error(`${name} is not installed.`);
+  if (!modes.includes(input.access))
+    throw Error(`${name} cannot hold its agent to this permission mode. Pick another one.`);
+  const { secrets } = launch;
+  const hidden = { servers: input.mcp?.servers, secrets };
+  const redact = redactor(hidden);
+  const events = input.mcp || secrets?.length ? redactEvents(hidden, emit) : { send: emit, end() {} };
   try {
     input.signal.throwIfAborted();
-    await agents[input.provider].run({ ...input, ask }, events.send, executable);
+    const mcp =
+      input.mcp &&
+      ({
+        ...input.mcp,
+        report: (reports) => input.mcp!.report(JSON.parse(redact(JSON.stringify(reports)))),
+      } satisfies RunInput["mcp"]);
+    const ask = input.ask && redactAsk(hidden, input.ask);
+    await agents[input.provider].run({ ...input, ask, mcp }, events.send, launch);
   } catch (error) {
     if (input.signal.aborted) throw new Error("Aborted");
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(input.mcp ? redactor(input.mcp)(message) : message);
+    throw new Error(redact(error instanceof Error ? error.message : String(error)));
   } finally {
     events.end();
   }
 }
 
-export function runAgent(input: RunInput, emit: Emit): Promise<void> {
-  const binary = Bun.which(agents[input.provider].command);
-  return runAgentWith(input, emit, binary ? [binary] : []);
+/** The CLI on PATH with nothing added, where there is one. */
+function onPath(provider: Provider): Launch {
+  const binary = Bun.which(agents[provider].command);
+  return { command: binary ? [binary] : [] };
 }
+
+export const runAgent = (input: RunInput, emit: Emit, launch = onPath(input.provider)) =>
+  runAgentWith(input, emit, launch);
 
 /** What the composer offers after "/", next to its own commands. */
 export async function agentCommands(
   provider: Provider,
   scope: CommandScope,
-  executable = [Bun.which(agents[provider].command)].filter((path) => path !== null),
+  how: string[] | Launch = onPath(provider),
 ): Promise<AgentCommand[]> {
-  return executable.length ? ((await agents[provider].commands?.(scope, executable)) ?? []) : [];
+  const launch = toLaunch(how);
+  if (!launch.command.length) return [];
+  const listed = (await agents[provider].commands?.(scope, launch)) ?? [];
+  return JSON.parse(redactor(launch)(JSON.stringify(listed)));
 }
 
 export async function availableProviders(): Promise<Record<Provider, boolean>> {

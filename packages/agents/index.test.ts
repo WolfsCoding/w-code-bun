@@ -166,7 +166,7 @@ describe("runAgent", () => {
       access: "read-only",
       signal: new AbortController().signal,
     };
-    await expect(runAgentWith(input, () => {}, [])).rejects.toThrow("not found");
+    await expect(runAgentWith(input, () => {}, [])).rejects.toThrow("not installed");
   });
 });
 

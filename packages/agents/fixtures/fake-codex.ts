@@ -83,6 +83,10 @@ export async function fakeCodex(mode: string, args: string[], lines: Lines) {
       process.stderr.write("boom\n");
       process.exit(3);
     }
+    if (mode === "account") {
+      say(`home ${process.env.CODEX_HOME}, ${args.join(" ")}`);
+      return end();
+    }
     if (mode === "requests" || mode === "command") {
       await act(mode, params);
       say("First second");

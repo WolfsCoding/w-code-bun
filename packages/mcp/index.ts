@@ -89,9 +89,12 @@ export function serverProblem(
     if (url.username || url.password)
       return { field: "url", message: "Put the credentials in a header instead." };
   }
-  const stdio = transport.type === "stdio";
+  return valuesProblem(valuesOf(transport), transport.type === "stdio");
+}
+/** The first thing wrong with environment variables, or with headers. */
+export function valuesProblem(values: McpInputValue[], stdio: boolean) {
   const seen = new Set<string>();
-  for (const [index, value] of valuesOf(transport).entries()) {
+  for (const [index, value] of values.entries()) {
     const problem = (message: string) => ({ field: "value" as const, index, message });
     if (value.name.length > 200 || !(stdio ? variableName : headerName).test(value.name))
       return problem(
@@ -109,7 +112,7 @@ export function serverProblem(
 const isText = (value: unknown) => typeof value === "string";
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
-const isValue = (value: unknown) =>
+export const isValue = (value: unknown) =>
   isRecord(value) &&
   isText(value.name) &&
   ["value", "secret", "set"].filter((key) => isText(value[key])).length === 1;
