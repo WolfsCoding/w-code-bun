@@ -6,6 +6,7 @@ The desktop and browser entry points share a web client and a Bun host. All runt
 | --- | --- |
 | apps/desktop | Windows controls, folder selection, trust prompts and window lifetime |
 | apps/workbench | React layout, thread navigation, per-thread workspaces, editor buffers, chat, panels and settings |
+| apps/mobile | The phone app, with its own packages and lockfile |
 | packages/protocol | Shared wire types and method signatures, with no browser runtime imports from Bun |
 | packages/host | Loopback HTTP, asset containment, SQLite, the project list, one checkout per workspace root and the cancellable job registry |
 | packages/remote | Paired devices, the gateway, the command line, the service, other machines, guests and the relay |
@@ -96,7 +97,7 @@ In this order, before a request body is read:
 
 1. The address the connection comes from. **Tailscale only** listens on the tailnet address and loopback. **Local network** listens on every interface and drops peers that are not on a private, link-local or tailnet address, so a machine with a public address is not open to the internet.
 2. The Host header. Any IPv4 literal, `localhost`, this computer's name and its tailnet name pass. Every other name is refused, which stops DNS rebinding: a rebound page still sends its own name.
-3. The browser's origin. A request with an Origin header must come from the page the gateway served. Native apps send none. `Sec-Fetch-Site` must not name another site.
+3. The browser's origin. A request with an Origin header must come from the page the gateway served. Native apps send none, or on Android the address of the gateway itself. `Sec-Fetch-Site` must not name another site.
 4. The session. It travels in the Authorization header, or for a WebSocket as a subprotocol, never in a URL sent to a server and never in a cookie. A cookie would also be sent to every other port on this computer, and agents start web servers there.
 
 Only the static files, the public descriptor, `POST /pair` and `POST /guest/join` answer without a session. The descriptor holds the computer's name, a random id and the relay key, so an app can tell that it reached the machine it paired with before it sends a session.
@@ -106,6 +107,24 @@ Plain HTTP on a local network is not encrypted. Someone who can record traffic t
 ### Several clients on one host
 
 A page sends its whole state when it saves. The host keeps what each page last had, and merges a save field by field against it: a field the page did not change keeps the value another page saved. Conversations merge by turn. A page is told over a WebSocket that something changed, and `sync` returns it. What belongs to one screen stays there: the selected thread, open tabs, panel widths and drafts. A page the host no longer remembers is refused when it saves, and loads again. A turn started on one page is followed by the others through the journal. A queued message uses its own id as the turn's, so when two pages start it, the second joins the first.
+
+A page can also save only the threads it changed. It marks the save as `partial`, and the threads it leaves out stay as they are. Without the mark they count as deleted.
+
+An answer to `sync` counts as delivered when the host sends it. A client that did not get it has to load again before it saves, or its old copy would count as its own change and undo someone else's. For the same reason it must not save while a `sync` is under way. The phone app keeps to both.
+
+### The phone app
+
+`apps/mobile` is a paired device like any other, with its own packages and lockfile. `src/core` holds everything but the screens and runs without a phone. It shares `packages/protocol` and the workbench's thread logic, so both save the same messages.
+
+- It asks the descriptor for the computer's id before it sends a code or a session, on every connection, and follows no redirect. Behind a relay the key in the pairing link proves the computer.
+- The session is in the phone's secure storage, bound to the device and readable only while it is unlocked. Once the computer refuses it, the app clears the screen and deletes it.
+- Plain HTTP is limited to private and tailnet addresses in `src/core/link.ts`, because Android can only allow it for all addresses or for named ones. iOS allows it for the local network.
+
+### Phone alerts
+
+A paired phone hands the host its push address with `phoneAlerts`, and only for itself. The host sends alerts when a turn ends or an agent asks for something, unless the user stopped the turn. Nothing is sent until the user turns on **Phone alerts** on the computer, which no device can do.
+
+An alert holds a fixed sentence, the host's random id and the thread's id. **With names** adds the thread title and the project name. Prompts, replies, file names, sessions and codes never go in. It has no actions: an approval needs the open app and its session. `remoteAlerts` keeps the push addresses. A database trigger deletes one together with its device, so every way a session ends also ends its alerts. Sending is behind `PushSender` in `packages/remote/alerts.ts`, and tests replace it.
 
 ### The host without a window
 

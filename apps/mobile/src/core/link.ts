@@ -59,4 +59,5 @@ export function readTyped(address: string, code: string): PairingLink {
   return { url: checked(own ? plain : guessed + plain), code: code.trim() };
 }
 /** The address without its scheme, for people. */
-export const shown = ({ url }: Address) => url.replace(/^https?:\/\//, "");
+export const shown = ({ url, relayKey }: Address) =>
+  (relayKey ? "Relay · " : "") + url.replace(/^https?:\/\//, "");

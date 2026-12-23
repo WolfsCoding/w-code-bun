@@ -161,7 +161,7 @@ On Windows, a page that draws no window controls within ten seconds, such as a b
 
 To keep a frontend apart from your threads, choose **Settings → General → Separate frontend window**. It opens on the project of the selected thread and keeps its own project list, threads and settings.
 
-[Remote access](docs/remote-access.md) · [Command line and background service](docs/command-line.md) · [Architecture and protocol](docs/architecture.md) · [Screenshot comparison](docs/verification.md) · [Sources and notices](NOTICE.md)
+[Remote access](docs/remote-access.md) · [Phone app](docs/mobile.md) · [Command line and background service](docs/command-line.md) · [Architecture and protocol](docs/architecture.md) · [Screenshot comparison](docs/verification.md) · [Sources and notices](NOTICE.md)
 
 ## Verify
 

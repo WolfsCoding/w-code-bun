@@ -283,7 +283,12 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
         if (mine === attempt) lost("The connection to " + computer.label + " was lost.");
         return;
       }
-      const { threads, ...rest } = applyChanges({ ...shared, threads: view.threads }, changes);
+      // A thread this phone only has from the computer's journal is added once its page saved it.
+      const saved = new Set(
+        changes.added.flatMap(({ id }) => (dirty.has(id) || turns.has(id) ? [] : [id])),
+      );
+      const known = view.threads.filter(({ id }) => !saved.has(id));
+      const { threads, ...rest } = applyChanges({ ...shared, threads: known }, changes);
       shared = rest;
       show({ threads, projects: changes.projects ?? view.projects });
       for (const turn of changes.activeTurns) follow(turn);
