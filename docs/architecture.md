@@ -15,6 +15,7 @@ The desktop and browser entry points share a web client and a Bun host. All runt
 | packages/themes | Theme library, color derivation, and theme file import and export |
 | packages/extensions | Bundled contributions and validation of local prompt manifests |
 | packages/snapshots | SnapShots: shared types and prompt text, and the Windows helper that takes the pictures |
+| packages/devices | Android emulators and phones through adb, iOS simulators through simctl, and the device tools for agents |
 | scripts/web.ts | Local browser entry point without the desktop shell |
 
 ## Projects, threads and workspaces
@@ -72,6 +73,14 @@ The Usage dialog counts tokens the providers reported, one `turnUsage` row per t
 Electrobun registers the global shortcuts. Everything else about a capture is in `packages/snapshots/windows/snapShot.cs`, which PowerShell compiles and runs while SnapShots are on: Electrobun 2.0.8 cannot tell which window is in front, listen for two modifier keys or draw a window by itself, and its `Screen.captureRegion` crashed the app on this WebView2 setup. The helper answers one JSON line per request and ends when its stdin closes. It captures only on a shortcut, leaves out password fields, and gives a part of the screen the name of an app only when that app's window is all it shows.
 
 A picture stays in memory until the page takes it with `snapShots(seen)`, a long poll that drops everything up to `seen`. From there it is an attachment of the draft, saved with the thread like any other. The words of the captured window reach the agent as one line of JSON that the prompt calls untrusted.
+
+## Devices
+
+`packages/devices` runs the `adb`, `emulator` and `xcrun simctl` it finds, and only after devices are turned on and a panel or an agent asks for them. The page follows the list with `devices(seen)`, a long poll like that of SnapShots. The screen is a series of still pictures from `deviceFrame(id)`, each requested after the last one arrived and only while the view is visible. Positions are thousandths of the screen, so they hold for a picture of any size.
+
+Emulators that W Code starts have no window of their own. They are turned off when devices are turned off or the app closes, and the adb server too if W Code started it. What was running before stays. The app can exit right after its window closed, so these last commands are started at once and detached.
+
+`deviceTools(devices)` returns the tools for agents. No agent gets them until the host passes them to its MCP server. They are offered only with **Agents can use devices** on, and each works only on the device its own thread shows. Acting on an emulator has the effect `app`, and acting on a phone `outside`, because it holds someone's own data and accounts. A phone is never turned off.
 
 ## Boundaries for future work
 

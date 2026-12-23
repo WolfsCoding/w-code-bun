@@ -297,6 +297,7 @@ const panels = [
   ["Explorer", "Thread Files", "folder"],
   ["Search", "Search in Files", "search"],
   ["Source Control", "Git Changes", "source-control"],
+  ["Devices", "Devices", "device"],
   ["Settings", "Settings", "settings-gear"],
 ] as const;
 export function ActivityRail({
@@ -326,7 +327,9 @@ export function ActivityRail({
         aria-label={label}
         aria-expanded={panel === name}
         className={panel === name ? "selected" : ""}
-        disabled={name === "Settings" ? false : name === "Threads" ? !thread : !files}
+        disabled={
+          name === "Settings" ? false : name === "Threads" || name === "Devices" ? !thread : !files
+        }
         onClick={() => toggle(name)}
       >
         <Icon name={icon} />
@@ -335,7 +338,7 @@ export function ActivityRail({
   }
   return (
     <nav className="rail wc-thread-tools" aria-label="Thread Tools">
-      {panels.slice(0, 4).map(control)}
+      {panels.slice(0, -1).map(control)}
       <div className="fill" />
       {tools.terminal && (
         <button
@@ -347,7 +350,7 @@ export function ActivityRail({
           <Icon name="terminal" />
         </button>
       )}
-      {panels.slice(4).map(control)}
+      {panels.slice(-1).map(control)}
       {usage && (
         <button data-tip aria-label={usage.label} aria-haspopup="dialog" onClick={tools.usage}>
           <span

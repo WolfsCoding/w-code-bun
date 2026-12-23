@@ -84,6 +84,8 @@ export type Preferences = {
   snapShotRegionKey: string;
   snapShotSound: "whoosh" | "click" | "off";
   snapShotFlash: boolean;
+  devices: boolean;
+  agentDevices: boolean;
   streaming: "live" | "paragraph" | "turn";
   textProvider: "thread" | Thread["provider"];
   codexTextModel: string;
@@ -180,6 +182,8 @@ export const defaults: Preferences = {
   snapShotRegionKey: "Alt+Shift+S",
   snapShotSound: "whoosh",
   snapShotFlash: true,
+  devices: false,
+  agentDevices: false,
   streaming: "live",
   textProvider: "thread",
   codexTextModel: "",

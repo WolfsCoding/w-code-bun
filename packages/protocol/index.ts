@@ -4,6 +4,7 @@ import type { Project, ProjectPatch } from "./project";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
 import type { TaskList, TaskSettings } from "../tasks";
+import type { DeviceMethods } from "../devices";
 import type {
   Access,
   RunAccess,
@@ -547,6 +548,13 @@ export type Methods = {
   snapShots: (seen: number) => import("../snapshots").SnapShotEvents;
   /** Lets go of the SnapShot shortcuts while the settings record one. */
   pauseSnapShots: (on: boolean) => boolean;
+  devices: DeviceMethods["devices"];
+  refreshDevices: DeviceMethods["refreshDevices"];
+  openDevice: DeviceMethods["openDevice"];
+  closeDevice: DeviceMethods["closeDevice"];
+  stopDevices: DeviceMethods["stopDevices"];
+  deviceAction: DeviceMethods["deviceAction"];
+  deviceDetail: DeviceMethods["deviceDetail"];
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
   /**
    * Sends a message into the turn this thread is running. False when no turn runs, it has

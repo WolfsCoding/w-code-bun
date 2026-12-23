@@ -39,6 +39,7 @@ import {
 import { available, type Extension } from "../../packages/extensions";
 import type {
   AddedProject,
+  Attachment,
   Info,
   Project,
   ProjectPatch,
@@ -68,6 +69,8 @@ import { useChatRuns } from "./chat/useChatRuns";
 import { firstMessage } from "./chat/titles";
 import { checkAttachments } from "./chat/composer";
 import { useSnapShots } from "./chat/useSnapShots";
+import { DeviceCard } from "./devices/DeviceCard";
+import { useDevices } from "./devices/useDevices";
 import { snapShotName, type SnapShot } from "../../packages/snapshots";
 import { useTitles } from "./chat/useTitles";
 import { useAutoSettle } from "./threadbar/useAutoSettle";
@@ -161,6 +164,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   const [conflict, compare] = useState<{ thread: string; conflict: Conflict }>();
   const [worktreesOpen, showWorktrees] = useState<boolean | "new">(false);
   const [usageOpen, showUsage] = useState(false);
+  const [floats, setFloats] = useState<Record<string, boolean>>({});
   const limits = useLimits();
   const [left, sidebar] = useState(() => {
     const startup = info.preferences?.device.startSidebar ?? "auto";
@@ -673,8 +677,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     set((s) => ({ ...s, threads: [...created, ...s.threads] }));
     follow(turns, created);
   });
-  function attachSnapShot({ image, source }: SnapShot) {
-    const file = { name: snapShotName(source), image, source };
+  const attachSnapShot = ({ image, source }: SnapShot) =>
+    attachPicture({ name: snapShotName(source), image, source });
+  function attachPicture(file: Attachment) {
     const thread = latestState.current.threads.find((x) => x.id === at);
     try {
       if (thread && !thread.settled)
@@ -689,6 +694,16 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     }
   }
   const snapShotProblem = useSnapShots(info.snapShots, attachSnapShot, notify);
+  const deviceState = useDevices(preferences.devices);
+  const openDevice = deviceState?.open[at];
+  const device = openDevice && deviceState.devices.find((item) => item.id === openDevice.id);
+  const floatKey = at + "\0" + openDevice?.id;
+  // A device an agent opened shows over the chat until the user puts it elsewhere.
+  const deviceFloats = floats[floatKey] ?? openDevice?.agent;
+  const floatDevice = (on: boolean) => {
+    setFloats((old) => ({ ...old, [floatKey]: on }));
+    if (on) view("Threads");
+  };
   const activity = workspace ? status[selected.id] : undefined;
   const windowTitle = [
     ...(preferences.announceTitle && workspace
@@ -1356,6 +1371,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
         pulls: s && (() => showPulls(null)),
         issues: () => view("Issues"),
         connect: tools.connect,
+        devices: () => view("Devices"),
         settings: () => view("Settings"),
         newThread: () => void newThread(),
         addProject,
@@ -1615,6 +1631,17 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 />
               </WorkspaceContext.Provider>
             )}
+            {device && deviceFloats && sideShown && panel === "Threads" && (
+              <DeviceCard
+                key={device.id}
+                device={device}
+                expand={() => {
+                  floatDevice(false);
+                  view("Devices");
+                }}
+                close={() => floatDevice(false)}
+              />
+            )}
             {mounted.map(({ names, owner }) => (
               <WorkspaceContext.Provider key={owner.thread.id} value={owner.ws}>
                 {names.map((name) => {
@@ -1646,6 +1673,13 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                         activate={owner.activate}
                         explorer={owner.explorer}
                         toggleHiddenFiles={toggleHiddenFiles}
+                        devices={{
+                          state: deviceState,
+                          enable: (agentDevices) =>
+                            void settings.write("device", { devices: true, agentDevices }),
+                          float: () => floatDevice(true),
+                          attach: attachPicture,
+                        }}
                         {...{ info, state, change, visible }}
                         error={report}
                       />

@@ -80,7 +80,15 @@ export function positionLabel(line: number, column: number, selected = 0) {
   return selected ? `Ln ${line}, Col ${column} (${selected} selected)` : `${line}:${column}`;
 }
 export type Panel =
-  "Threads" | "Explorer" | "Search" | "Source Control" | "Extensions" | "Settings" | "W Connect" | Page;
+  | "Threads"
+  | "Explorer"
+  | "Search"
+  | "Source Control"
+  | "Devices"
+  | "Extensions"
+  | "Settings"
+  | "W Connect"
+  | Page;
 /** What the bar on the left opens in place of the editor and the side panel. */
 export type Page = "Pull Requests" | "Issues";
 export const isPage = (panel: Panel | undefined): panel is Page =>

@@ -16,6 +16,7 @@ import {
   Plug,
   Server,
   Settings2,
+  Smartphone,
   Wrench,
 } from "lucide-react";
 import {
@@ -35,6 +36,7 @@ export const sections = {
   "Diffs & pull requests": FileDiff,
   Hotkeys: Keyboard,
   SnapShots: Camera,
+  Devices: Smartphone,
   Providers: Bot,
   Threads: MessagesSquare,
   "MCP servers": Plug,
@@ -54,7 +56,7 @@ export const groups: { label: string; hidden?: true; pages: Page[] }[] = [
   {
     label: "Preferences",
     hidden: true,
-    pages: ["General", "Appearance", "Chat", "Diffs & pull requests", "Hotkeys", "SnapShots"],
+    pages: ["General", "Appearance", "Chat", "Diffs & pull requests", "Hotkeys", "SnapShots", "Devices"],
   },
   { label: "Agents", pages: ["Providers", "Threads", "MCP servers", "Scheduled tasks"] },
   { label: "Code", pages: ["Projects", "Source control & issues", "Worktrees"] },
@@ -114,6 +116,30 @@ const monospace = 'Consolas, "Cascadia Mono"';
 const separate = ({ preferences }: Context) => preferences.separateFonts;
 const captures = ({ snapShots, preferences }: Context) => !!snapShots && preferences.snapShots;
 export const pages: Partial<Record<Page, Section[]>> = {
+  Devices: [
+    {
+      title: "Devices",
+      fields: [
+        {
+          kind: "switch",
+          id: "devices",
+          title: "Use devices",
+          description:
+            "See and control Android emulators and phones beside a thread. Turning this off stops the emulators and helper processes W Code started.",
+          terms: "android ios simulator emulator phone adb",
+        },
+        {
+          kind: "switch",
+          id: "agentDevices",
+          title: "Agents can use devices",
+          description:
+            "Agents can start, see and control devices as far as the thread's permission mode allows. It counts from the next message.",
+          terms: "android ios simulator emulator phone adb",
+          when: ({ preferences }) => preferences.devices,
+        },
+      ],
+    },
+  ],
   SnapShots: [
     {
       title: "SnapShots",

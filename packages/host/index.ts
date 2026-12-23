@@ -27,6 +27,7 @@ import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
 import { isRunAccess } from "../agents/access";
+import { createDevices, type Devices } from "../devices/host";
 import type {
   ActiveTurn,
   AddedProject,
@@ -92,6 +93,8 @@ export type HostOptions = {
   generate?: typeof generateText;
   /** The clock scheduled tasks run by. The system clock unless a test passes its own. */
   clock?: TaskClock;
+  /** The devices of this computer unless a test passes its own. */
+  devices?: Devices;
 };
 
 export function assetPath(dir: string, path: string) {
@@ -357,9 +360,14 @@ export function startHost(options: HostOptions) {
       releaseAwake = undefined;
     }
   }
-  const configureSnapShots = () =>
-    options.snapShots?.configure(resolvePreferences(preferences.read(), "device"));
-  configureSnapShots();
+  const devices =
+    options.devices ?? createDevices({ log: join(dirname(options.database), "emulator.log") });
+  function configureCapture() {
+    const settings = resolvePreferences(preferences.read(), "device");
+    options.snapShots?.configure(settings);
+    if (builtin) devices.configure(settings);
+  }
+  configureCapture();
   // Routes were saved per project folder when each folder had its own host.
   const connectKey = options.frontend ?? "workbench";
   if (store.migrated.length && db.query("SELECT 1 FROM sqlite_master WHERE name='connect_routes'").get())
@@ -609,6 +617,7 @@ export function startHost(options: HostOptions) {
     ) => Promise<ReturnType<Methods[M]>>;
   } = {
     ...tasks.methods,
+    ...devices.methods,
     async taskEvents(seen) {
       const version = await tasks.until(seen);
       requireOpen();
@@ -634,7 +643,7 @@ export function startHost(options: HostOptions) {
         if (id !== undefined && !project) throw Error("Unknown project");
         preferences.update(scope, patch, project?.root);
         syncAwake();
-        configureSnapShots();
+        configureCapture();
       }
       return preferenceSnapshot();
     },
@@ -849,6 +858,7 @@ export function startHost(options: HostOptions) {
       texts.cancel("title", id);
       forgetTurns(db, store.scope(root), id);
       tasks.forget(id);
+      void devices.closeDevice(id);
       return true;
     },
     async respond(id, requestId, reply) {
@@ -1153,6 +1163,10 @@ export function startHost(options: HostOptions) {
         if (method === "follow")
           return streamResponse((await checkout(args.workspace)).journal.follow(args.id, args.turnId));
         if (!Array.isArray(args)) throw Error("Unknown method");
+        if (method === "deviceFrame")
+          return new Response(new Uint8Array(await devices.frame(args[0])), {
+            headers: { "Content-Type": "image/png", "Cache-Control": "no-store" },
+          });
         if (Object.hasOwn(scoped, method)) {
           const [root, ...rest] = args;
           const at = await checkout(root);
@@ -1181,6 +1195,7 @@ export function startHost(options: HostOptions) {
       texts.close();
       tasks.close();
       options.snapShots?.close();
+      void devices.close();
       for (const job of jobs.values()) job.stop.abort();
       for (const at of checkouts.values()) {
         at.search?.abort();

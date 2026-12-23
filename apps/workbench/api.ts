@@ -60,6 +60,8 @@ export async function call<M extends Exclude<keyof Methods, keyof WorkspaceMetho
 ): Promise<ReturnType<Methods[M]>> {
   return (await post(name, args)).json();
 }
+/** The current screen of a running device as a PNG. */
+export const deviceFrame = async (id: string) => (await post("deviceFrame", [id])).blob();
 /** Calls a method in the workspace with this root. Components reach it through `Workspace.call`. */
 export async function callIn<M extends keyof WorkspaceMethods>(
   root: string,
