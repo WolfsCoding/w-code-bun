@@ -77,7 +77,7 @@ import { sideQuestion } from "../threads/sideChats";
 import "./chat.css";
 
 type ChatProps = {
-  info: Info;
+  info: Pick<Info, "providers" | "desktop">;
   thread: Thread;
   status: Record<string, string>;
   /** Whether a model is writing the thread's title. */

@@ -32,7 +32,7 @@ export function ModelPicker(props: {
   t: Thread;
   patch: (change: Partial<Thread>) => void;
   close: () => void;
-  info: Info;
+  info: Pick<Info, "providers">;
   favorites: readonly string[];
   setFavorites: (keys: string[]) => void;
   /** The models a new thread's message goes to when there is more than one. */

@@ -323,6 +323,8 @@ export type Info = {
   windows: boolean;
   /** The host has native dialogs. */
   desktop: boolean;
+  /** The shell can show a thread in a window of its own. */
+  popouts?: boolean;
   /**
    * Present when this window can show a custom frontend. `saved` is its remembered build folder,
    * and it is not `active` when the folder was missing at the start.
@@ -572,7 +574,13 @@ export type Methods = {
    * created and no saved state holds yet.
    */
   taskEvents: (seen: number) => { version: number; threads: Thread[]; activeTurns: ActiveTurn[] };
-  windowTitle: (title: string) => boolean;
+  /** `thread` names the window of that thread. Without it the title is the main window's. */
+  windowTitle: (title: string, thread?: string) => boolean;
+  /** Shows a thread in a window of its own, or raises the one it has. */
+  popOut: (thread: string) => boolean;
+  /** Closes the window of a thread and raises the main window. */
+  popIn: (thread: string) => boolean;
+  showMainWindow: () => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
   /**
    * Sends a message into the turn this thread is running. False when no turn runs, it has

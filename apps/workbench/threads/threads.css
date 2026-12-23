@@ -154,6 +154,36 @@
   height: 16px;
   color: var(--muted);
 }
+.th-popped-out {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+}
+.th-popped-out > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.workbench .th-popped-out button {
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--input-edge);
+  border-radius: 7px;
+}
+.workbench .th-popped-out .wc-primary {
+  border-color: transparent;
+  background: var(--button);
+  color: var(--button-fg, #fff);
+}
+.workbench.th-popout > main {
+  flex: 1;
+  margin: 4px;
+}
 .th-snooze-mode {
   display: flex;
   padding: 2px;

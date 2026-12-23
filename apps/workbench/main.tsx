@@ -12,6 +12,7 @@ import {
   GitPullRequest,
   History,
   MessageSquare,
+  PictureInPicture2,
   Replace,
   RotateCw,
   TextSearch,
@@ -77,6 +78,8 @@ import { placement } from "./threadbar/model";
 import { ImportDialog } from "./threads/ImportDialog";
 import { MoveDialog } from "./threads/MoveDialog";
 import { movedTo, withSideChats } from "./threads/moves";
+import { PoppedOut, Popout } from "./threads/Popout";
+import { usePopouts } from "./threads/usePopouts";
 import { sendToModels, type ModelPick } from "./threads/severalModels";
 import { SideChatHead, SideChatPane, SideChatsButton } from "./threads/SideChat";
 import { useSideChats } from "./threads/useSideChats";
@@ -716,6 +719,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     report,
     (id, message) => {
       const current = activeThread.current;
+      if (popouts.focused(id)) return;
       if (document.hasFocus()) {
         if (current.preferences.notifications && current.id !== id && current.side !== id)
           notify(message);
@@ -1076,6 +1080,64 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     };
   }
   const s = workspace ? session(selected, workspace) : undefined;
+  function sessionOf(id: string) {
+    const thread = latestState.current.threads.find((x) => x.id === id && !x.archivedAt);
+    const ws = thread && workspaceOf(thread, projects);
+    return ws && session(thread, ws);
+  }
+  const popouts = usePopouts(
+    (id) => {
+      const own = sessionOf(id);
+      const project = own && projects.find((item) => item.id === own.ws.project);
+      return (
+        project && {
+          ...{ project, scratch, info: { providers: info.providers, desktop: info.desktop } },
+          ...{ thread: own.thread, status: status[id], requests: requests[id] },
+          titling: !!titles.writing[id],
+          branch: (project.id !== scratch && own.repo.branch) || "",
+          unsaved: Object.keys(own.files).filter(own.dirty),
+          preferences: settings.preferencesOf(project.id),
+          look: settings.look,
+        }
+      );
+    },
+    (id) => {
+      const own = sessionOf(id)!;
+      const { thread } = own;
+      const showHere = () => {
+        if (id !== at) select(id);
+        void call("showMainWindow").catch(report);
+      };
+      return {
+        patch: (change) => patch(change, id),
+        send: (how) => send(thread, how),
+        sendQueued: (item) => sendQueued(thread, item),
+        cancel: () => void call("cancel", id).catch(report),
+        respond: (request, answer) => void respond(id, request, answer),
+        fork(through) {
+          fork(thread, through);
+          void call("showMainWindow").catch(report);
+        },
+        openParent() {
+          select(thread.parent!);
+          void call("showMainWindow").catch(report);
+        },
+        open(path, line) {
+          showHere();
+          own.open(path, line);
+        },
+        review(turn) {
+          showHere();
+          reviewTurn(turn);
+        },
+        restored: own.checkpointChanged,
+        favorites: (favoriteModels) => settings.write("device", { favoriteModels }),
+      };
+    },
+  );
+  const canPopOut = (thread: Thread) => !!info.popouts && !thread.side && !!thread.messages.length;
+  const popOut = (id: string) => void call("popOut", id).catch(report);
+  const popIn = (id: string) => void call("popIn", id).catch(report);
   const hasWorktrees = !!s && info.worktrees && !!s.repo.branch;
   const page = s && isPage(panel) ? panel : undefined;
   const statusPath = s && (s.review ? s.review.path : s.file && s.active);
@@ -1231,6 +1293,11 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             ]
           : []),
         ...(canMove(t) ? [["Move to project…", () => askMove(t)] as Action] : []),
+        ...(popouts.has(t.id)
+          ? [["Return to main window", () => popIn(t.id)] as Action]
+          : canPopOut(t)
+            ? [["Pop out into window", () => popOut(t.id)] as Action]
+            : []),
         ...(!status[t.id]
           ? [["Start fresh provider session", () => patch({ sessionId: undefined }, t.id)] as Action]
           : []),
@@ -1371,6 +1438,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           createElement(actionGlyphs[item.icon]),
         ]),
       );
+      if (popouts.has(at))
+        items.push(["Return to main window", () => popIn(at), undefined, <PictureInPicture2 />]);
+      else if (canPopOut(s.thread))
+        items.push(["Pop out into window", () => popOut(at), undefined, <PictureInPicture2 />]);
       if (canMove(s.thread))
         items.push(["Move to project…", () => askMove(s.thread), undefined, <FolderInput />]);
       if (listed)
@@ -1534,7 +1605,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           <div className="sidebar-host" hidden={!left} style={{ width: widths[0] }}>
             <Sidebar
               {...{ info, status, state, select, preferences, fork, titles, canMove }}
-              askMove={askMove}
+              {...{ askMove, canPopOut, popOut }}
               editSnoozes={() => settings.openPage("Threads")}
               projects={projectActions}
               update={set}
@@ -1647,7 +1718,10 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             className={fullChat ? "pane right full-chat" : "pane right"}
             style={sideShown ? (fullChat ? undefined : { width: panelWidth }) : { display: "none" }}
           >
-            {chatThread && sideShown && panel === "Threads" && (
+            {sideShown && panel === "Threads" && popouts.has(at) && (
+              <PoppedOut show={() => popOut(at)} bringBack={() => popIn(at)} />
+            )}
+            {chatThread && sideShown && panel === "Threads" && !popouts.has(chatThread.id) && (
               <WorkspaceContext.Provider value={workspaceOf(chatThread, projects) ?? null}>
                 <Chat
                   ref={chat}
@@ -1987,6 +2061,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
 }
 installKeymap();
 const root = createRoot(document.getElementById("root")!);
-call("init")
-  .then((info) => root.render(<Workbench info={info} />))
-  .catch((e) => root.render(<p>Unable to load workspace. {e.message}</p>));
+const poppedOut = new URLSearchParams(location.search).get("thread");
+if (poppedOut) root.render(<Popout id={poppedOut} />);
+else
+  call("init")
+    .then((info) => root.render(<Workbench info={info} />))
+    .catch((e) => root.render(<p>Unable to load workspace. {e.message}</p>));

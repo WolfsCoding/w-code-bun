@@ -78,6 +78,13 @@ export type HostOptions = {
     restore: () => void;
   };
   setTitle?: (title: string) => void;
+  /** Windows that each show one thread of the main window. `path` is the page's, on this host. */
+  popouts?: {
+    open: (thread: string, path: string) => void;
+    close: (thread: string) => void;
+    setTitle: (thread: string, title: string) => void;
+    showMain: () => void;
+  };
   run?: typeof runAgent;
   /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
   limits?: typeof readLimits;
@@ -199,6 +206,11 @@ export function startHost(options: HostOptions) {
   // A custom frontend works in the folders it was given and cannot look for others.
   function requireBuiltin() {
     if (!builtin) throw Error("This requires the built-in workbench.");
+  }
+  function windows() {
+    requireBuiltin();
+    if (!options.popouts) throw Error("This requires the desktop app.");
+    return options.popouts;
   }
   const newProjectsFolder = resolve(dirname(options.database), "projects");
   const scratch = builtin
@@ -668,10 +680,25 @@ export function startHost(options: HostOptions) {
     saveMcpServer: async (server) => mcpServers().save(server),
     enableMcpServer: async (id, enabled) => mcpServers().enable(id, enabled),
     removeMcpServer: async (id) => mcpServers().remove(id),
-    async windowTitle(title) {
+    async windowTitle(title, thread) {
       if (typeof title !== "string") throw Error("Invalid title");
-      options.setTitle?.(title.slice(0, 300));
+      if (thread) windows().setTitle(thread, title.slice(0, 300));
+      else options.setTitle?.(title.slice(0, 300));
       return !!options.setTitle;
+    },
+    async popOut(thread) {
+      if (typeof thread !== "string" || !thread) throw Error("Unknown thread");
+      windows().open(thread, "/?thread=" + encodeURIComponent(thread) + "#" + token);
+      return true;
+    },
+    async popIn(thread) {
+      windows().close(thread);
+      windows().showMain();
+      return true;
+    },
+    async showMainWindow() {
+      windows().showMain();
+      return true;
     },
     async savedSessions() {
       requireBuiltin();
@@ -831,6 +858,7 @@ export function startHost(options: HostOptions) {
         startProject: started,
         providers,
         desktop: !!options.chooseFolder,
+        popouts: builtin && !!options.popouts,
         newProjectsFolder,
         scratch,
         worktrees: worktreeSupport,

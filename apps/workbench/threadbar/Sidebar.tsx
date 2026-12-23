@@ -28,6 +28,7 @@ import {
   Mail,
   MailOpen,
   Pencil,
+  PictureInPicture2,
   Pin,
   PinOff,
   Plus,
@@ -84,6 +85,9 @@ type Props = {
   canMove: (thread: Thread) => boolean;
   /** Opens the dialog that moves a thread to another project. */
   askMove: (thread: Thread) => void;
+  canPopOut: (thread: Thread) => boolean;
+  /** Shows a thread in a window of its own, or raises that window. */
+  popOut: (id: string) => void;
   /** Opens the settings of the snooze menu. */
   editSnoozes: () => void;
   titles: Titles;
@@ -108,6 +112,8 @@ export function Sidebar({
   fork,
   canMove,
   askMove,
+  canPopOut,
+  popOut,
   editSnoozes,
   titles,
   openPullRequest,
@@ -402,6 +408,12 @@ export function Sidebar({
               label: "Go to Parent Thread",
               icon: <CornerLeftUp />,
               run: () => select(t.parent!),
+            });
+          if (canPopOut(t))
+            go.push({
+              label: "Pop Out into Window",
+              icon: <PictureInPicture2 />,
+              run: () => popOut(t.id),
             });
           const pr = linkedPull(t);
           if (pr)
