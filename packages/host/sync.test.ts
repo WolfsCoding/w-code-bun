@@ -52,6 +52,8 @@ function setup(running: ActiveTurn[] = []) {
     page,
     thread,
     saved,
+    store,
+    project,
     folder,
     close: () => (sync.close(), rmSync(folder, { recursive: true })),
   };
@@ -200,6 +202,30 @@ test("shared settings merge, and what belongs to a screen is not sent", () => {
   expect(saved()).toMatchObject({ fontSize: 15, wordWrap: true });
   expect(Object.keys(saved().recovery!).sort()).toEqual([folder, "other"].sort());
   expect(desk.pull().shared).toEqual({ wordWrap: true });
+  close();
+});
+
+test("the only page hears of a thread the host changed itself", async () => {
+  const { sync, page, thread, project, store, close } = setup();
+  const desk = page("desk");
+  const a = thread("A", turn("1", "one"));
+  desk.edit((s) => ({ ...s, threads: [a] }));
+  desk.save();
+  const heard = Promise.withResolvers<void>();
+  sync.listen("desk", heard.resolve);
+  const movedTo = { label: "studio", project: "orbit" };
+  const state = store.read();
+  store.write({ ...state, threads: [{ ...state.threads[0], movedTo }] }, [project]);
+  sync.reload(project);
+  await heard.promise;
+  // A save that was on its way does not undo it.
+  desk.patch(a.id, { title: "B" });
+  desk.save();
+  desk.pull();
+  expect(desk.thread(a.id)).toMatchObject({ title: "B", movedTo });
+  desk.patch(a.id, { movedTo: undefined });
+  desk.save();
+  expect(store.read().threads[0].movedTo).toBeUndefined();
   close();
 });
 

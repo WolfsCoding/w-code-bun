@@ -29,6 +29,8 @@ export function createThread(
     ...(parent?.folders ? { folders: parent.folders } : {}),
   };
 }
+/** A thread that takes no messages. */
+export const isClosed = (t: Thread) => t.settled || !!t.movedTo;
 /** A thread nothing was typed into or done with. No list shows it, and New Thread returns to it. */
 export function isBlank(t: Thread) {
   return !(

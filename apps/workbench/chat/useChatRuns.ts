@@ -10,7 +10,7 @@ import type {
 } from "../../../packages/protocol";
 import { appendReplyText, appendSteer } from "../../../packages/protocol/transcript";
 import { call, run } from "../api";
-import { promptFor, titleSeed } from "../state";
+import { isClosed, promptFor, titleSeed } from "../state";
 import { attachedFolders, attachmentLabel, attachmentPrompt } from "./attachments";
 import { completedText } from "./work";
 import { enqueue, nextQueued, removeQueued } from "./queue";
@@ -65,7 +65,7 @@ export function useChatRuns(
     const { id: model, model: listed } = threadModel(thread, liveModels());
     const effort = threadEffort(listed, thread.effort);
     const workspace = resume?.workspace ?? rootOf(thread);
-    if (!workspace || active.current.has(id) || (thread.settled && !resume)) return;
+    if (!workspace || active.current.has(id) || (isClosed(thread) && !resume)) return;
     // Two pages can both send the next queued message. With its id the second joins the first.
     const turnId = resume?.id ?? (queued ? draft.id : crypto.randomUUID());
     const access = resume?.access ?? thread.access;
@@ -271,7 +271,7 @@ export function useChatRuns(
 
   function send(t: Thread, how: SendMode = "send") {
     const draft: FollowUp = { id: crypto.randomUUID(), text: t.draft, attachments: t.attachments };
-    if (!draft.text.trim() || t.settled) return;
+    if (!draft.text.trim() || isClosed(t)) return;
     if (how === "steer" && active.current.has(t.id)) {
       patch({ draft: "", attachments: [] }, t.id);
       void steer(t.id, draft);
@@ -308,7 +308,7 @@ export function useChatRuns(
    */
   function sendQueued(t: Thread, item?: string) {
     const draft = item ? t.queue?.find((queued) => queued.id === item) : t.queue?.[0];
-    if (!draft?.text.trim() || t.settled) return;
+    if (!draft?.text.trim() || isClosed(t)) return;
     if (!active.current.has(t.id)) {
       void launch(t, draft, true);
       return;

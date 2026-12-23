@@ -244,10 +244,27 @@ export function machineStore(db: Database, deps: MachineDeps) {
         ...(url ? { url } : {}),
       };
     },
-    /** The address and session of a machine, to talk to it for the user. */
-    async session(id: string) {
+    label: (id: string) => find(id).label,
+    /** Calls a method of another machine. It opens the way there first. */
+    async ask(id: string, method: string, args: unknown[]): Promise<unknown> {
       const { address } = await connect(find(id));
-      return { address, token: (await deps.secrets(id).get())!, label: find(id).label };
+      const token = await deps.secrets(id).get();
+      const response = await fetch(address + "/api/" + method, {
+        method: "POST",
+        redirect: "error",
+        headers: { authorization: "Bearer " + token },
+        body: JSON.stringify(args),
+        signal: AbortSignal.timeout(300_000),
+      }).catch(() => {
+        throw Error("The connection to that machine ended. Try again.");
+      });
+      if (response.ok) return response.json();
+      const problem = await response.text();
+      throw Error(
+        problem === "Unknown method"
+          ? "Update W Code on that machine first."
+          : problem || "That machine refused.",
+      );
     },
     close() {
       closed = true;

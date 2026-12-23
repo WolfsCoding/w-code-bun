@@ -119,7 +119,7 @@ For SSH and WSL, W Code copies its own host to `~/.w-code-bun/runtime/<version>`
 
 ### Moving a thread
 
-The machine that has the thread sends it over that connection. The conversation goes along without provider sessions, drafts or queued messages. In a Git checkout, unpushed commits, staged and unstaged changes and new files travel as a Git bundle. Ignored files and files that usually hold secrets stay behind. The other machine picks its project by comparing commits, puts the work in a new worktree, and never changes a branch that is checked out there or has commits the thread lacks. The thread here becomes read-only only after the other side has confirmed. Repository hooks are off while the bundle is unpacked.
+The machine that has the thread sends it over that connection. The conversation goes along without provider sessions, drafts or queued messages. In a Git checkout, commits the other side lacks, staged and unstaged changes and new files travel as a Git pack: a commit of the files as they are, on one of the index, on `HEAD`. Making it changes nothing in the checkout. Ignored files and changes to files that usually hold secrets stay behind. The other machine picks its project by comparing commits, puts the work in a new worktree on a new branch, and never changes a branch or checkout it had. The thread's new id comes from its content, so a move that is repeated after a lost answer finds the thread that is there. The thread here becomes read-only only after the other side has confirmed. Repository hooks are off on both sides, and Git checks every object of the pack before any file is written.
 
 ### What crosses a relay
 

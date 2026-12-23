@@ -1,3 +1,5 @@
+import type { Thread } from "../protocol";
+
 /** Tailscale listens on the tailnet address, and lan on every private one. */
 export type NetworkMode = "off" | "tailnet" | "lan";
 /** Someone paired with this host. `machine` is W Code on another computer. */
@@ -76,3 +78,30 @@ export type MachineReply = {
   /** The machine's workbench with its session, when the page has to open it itself. */
   url?: string;
 };
+
+/** Where a thread went on. Kept in the thread that stayed, which is read-only from then on. */
+export type MovedTo = {
+  label: string;
+  project: string;
+  /** Absent when only the conversation moved. */
+  branch?: string;
+  /** Changed files that stayed: likely secrets, and repositories inside this one. */
+  left?: string[];
+};
+/** What the machine with the thread tells the other one first. */
+export type MoveOffer = {
+  /** The checkout's newest commits. Absent for a folder without Git. */
+  commits?: string[];
+  name: string;
+};
+/** The project it would join, and the newest of the commits that project has. */
+export type MovePlace = { project: string; have?: string };
+export type MoveThread = {
+  /** The new thread's id. A second request with it changes nothing. */
+  id: string;
+  project: string;
+  thread: Partial<Thread>;
+  /** A Git pack in base64, as packCheckout describes it. */
+  checkout?: { branch: string; work: string; pack: string };
+};
+export type MoveReceipt = { project: string; branch?: string };

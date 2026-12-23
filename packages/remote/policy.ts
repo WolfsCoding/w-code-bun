@@ -9,6 +9,7 @@ const methods: (keyof Methods)[] = [
   "access",
   "connect",
   "machines",
+  "moveThread",
   // Windows and dialogs that would open on this computer's screen.
   "pickFolder",
   "openBuiltin",

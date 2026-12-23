@@ -61,6 +61,7 @@ import {
   type Page,
   type Panel,
 } from "./state";
+import { moveThread } from "./connect/moveThread";
 import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
 import { isPending } from "./chat/display";
@@ -1065,6 +1066,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       });
     else action();
   }
+  const moveTo = (thread: Thread) =>
+    moveThread({ thread, show, save, addMachine: () => view("W Connect") });
   const menuOpen = !!(dialog && "anchor" in dialog && dialog.anchor);
   function threadMenu(event?: MouseEvent<HTMLButtonElement>) {
     if (!s) return;
@@ -1083,6 +1086,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
           },
         ]),
         ["Fork thread with context", () => fork(t)],
+        ...(info.remote && !info.remote.device && !status[t.id] && !t.movedTo && t.messages.length
+          ? [["Move to another machine…", () => void moveTo(t).catch(report)] as Action]
+          : []),
         ["Link pull request…", () => showPulls(null)],
         ["Turn history", () => reviewTurn("")],
         ...(t.pullRequests ?? []).map(

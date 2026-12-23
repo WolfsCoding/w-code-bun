@@ -86,7 +86,6 @@ export function stateSync(store: Store, running: () => ActiveTurn[]) {
   }
   function changed() {
     revision++;
-    if (pages.size < 2) return;
     for (const page of pages.values())
       page.timer ??= setTimeout(() => {
         page.timer = undefined;
@@ -191,7 +190,9 @@ export function stateSync(store: Store, running: () => ActiveTurn[]) {
         page.shared = mine;
       }
       const alone = next === state;
-      changed();
+      // A page knows what it saved itself.
+      if (page && pages.size === 1) revision++;
+      else changed();
       if (page && alone) page.revision = revision;
       return next;
     },

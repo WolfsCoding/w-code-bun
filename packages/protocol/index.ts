@@ -118,6 +118,8 @@ export type Thread = {
   queueHeld?: boolean;
   /** The name of the scheduled task that started this thread. */
   scheduled?: string;
+  /** Set once another machine has the thread. This one is read-only then. */
+  movedTo?: import("../remote/types").MovedTo;
 };
 /** An entry of the user's own todo list for a project. */
 export type Todo = {
@@ -501,6 +503,13 @@ export type Methods = {
   machines: (
     action: import("../remote/types").MachineAction,
   ) => import("../remote/types").MachineReply;
+  /** Continues a saved thread on another machine. Never answered for a paired device. */
+  moveThread: (id: string, machine: string) => import("../remote/types").MovedTo;
+  /** The two requests a machine sends to move a thread here. */
+  offerThread: (offer: import("../remote/types").MoveOffer) => import("../remote/types").MovePlace;
+  receiveThread: (
+    move: import("../remote/types").MoveThread,
+  ) => import("../remote/types").MoveReceipt;
   models: (provider: Provider) => import("../agents/catalog").Model[];
   /** `projects` lists the projects whose threads this state holds. Others keep theirs. */
   persist: (state: State, projects: string[]) => boolean;

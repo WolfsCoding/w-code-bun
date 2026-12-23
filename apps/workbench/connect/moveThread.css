@@ -1,0 +1,47 @@
+.agent-chat .moved-thread {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  align-items: start;
+  width: var(--lane);
+  margin: 10px auto 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--composer-edge);
+  border-radius: 15px;
+  background: var(--composer);
+  font-size: 13px;
+  line-height: 20px;
+  & > svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    color: var(--muted);
+  }
+  & > div {
+    flex: 1;
+    min-width: 0;
+    user-select: text;
+  }
+  & strong {
+    font-weight: 600;
+  }
+  & p {
+    margin: 2px 0 0;
+    color: var(--muted);
+  }
+  & code {
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  & > button {
+    flex: none;
+    padding: 4px 10px;
+    border: 1px solid color-mix(in srgb, var(--fg) 14%, transparent);
+    border-radius: 8px;
+    white-space: nowrap;
+  }
+  & > button:hover {
+    background: var(--hover);
+  }
+}

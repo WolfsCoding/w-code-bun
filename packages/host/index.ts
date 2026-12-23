@@ -43,6 +43,7 @@ import { forgetTurns, history } from "./history";
 import { changes, snapshot } from "./checkpoints";
 import { liveSockets } from "./live";
 import { stateSync, UnknownPage } from "./sync";
+import { threadMoves } from "../remote/move";
 import { createRemote, type RemoteOptions } from "../remote";
 import { announceHost } from "../remote/control";
 import { protocolHeader, socketToken, type SocketData } from "../remote/gateway";
@@ -622,12 +623,26 @@ export function startHost(options: HostOptions) {
     providers: options.run ? async () => ({ codex: true, claude: true }) : availableProviders,
     start: async (job, claim) => ({ done: lastEvent(await run(job, claim)) }),
   });
+  const moves = threadMoves({
+    store,
+    reload: (project) => sync?.reload(project),
+    running: (thread) => jobs.has(thread),
+    rootOf,
+    scratch: async () => (await methods.openScratch()).project,
+    worktreeOptions: (project) => resolvePreferences(preferences.read(project.root)),
+    async ask(...request) {
+      if (!remote) throw Error("Other machines are unavailable in this window.");
+      return remote.askMachine(...request);
+    },
+    label: (machine) => remote!.machineLabel(machine),
+  });
   const methods: {
     [M in Exclude<keyof Methods, keyof WorkspaceMethods>]: (
       ...args: Parameters<Methods[M]>
     ) => Promise<ReturnType<Methods[M]>>;
   } & ThisType<Caller> = {
     ...tasks.methods,
+    ...moves.methods,
     async sync() {
       if (!sync || !this.page) throw Error("This page cannot follow others.");
       return sync.changes(this.page);
@@ -927,6 +942,7 @@ export function startHost(options: HostOptions) {
     if (body.turnId && at.journal.hasTurn(id, body.turnId))
       return streamResponse(at.journal.follow(id, body.turnId));
     if (jobs.has(id)) throw Error("This thread is already working");
+    if (moves.isGone(id)) throw Error("This thread moved to another machine.");
     const turn = db.transaction(() => {
       claim?.();
       return at.journal.start(body);

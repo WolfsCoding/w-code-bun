@@ -42,6 +42,18 @@ Agents are found through the `PATH` of your login shell on the other side. If `c
 
 If WSL connects but does not open, check that `localhostForwarding` is not turned off in `.wslconfig`.
 
+## Move a thread to another machine
+
+Choose **Move to another machine…** from a thread's menu and pick the machine. It needs the same Git project open there, and the thread must not be running.
+
+The conversation goes along with commits that machine lacks, staged and unstaged changes and new files. They land in a new worktree on a new branch, so nothing that is checked out there changes. If the branch name is taken, the new one ends in `-moved`. Hooks do not run.
+
+These stay here: ignored files, files whose names suggest keys or passwords, unsent drafts and queued messages. W Code lists the changed files it held back. Commits travel whole, with whatever is in them. The agent over there starts a new session and reads the conversation so far. Files in Git LFS arrive as pointers, so push them here and run `git lfs pull` there. A move carries up to 20 MB, so push a larger branch first and pull it there.
+
+A folder without Git sends its conversation only, to **No project**.
+
+The thread here becomes read-only once the other machine has it. **Continue here** opens it again, and the two then go separate ways.
+
 ## Verify
 
-`bun test packages/remote packages/host/sync.test.ts` covers wrong, expired and reused codes, guessing, revoked sessions, foreign origins, DNS rebinding and two pages on one host. After `bun run build:web`, `bun scripts/remote.ts` pairs a second browser and uses one thread from both, and `bun scripts/machines.ts` adds and opens another machine. All stay on loopback and use fakes for Tailscale, SSH and WSL. The SSH and WSL tests run the real scripts in a local shell. Nobody has run them against a real SSH server or WSL yet.
+`bun test packages/remote packages/host/sync.test.ts` covers wrong, expired and reused codes, guessing, revoked sessions, foreign origins, DNS rebinding and two pages on one host. After `bun run build:web`, `bun scripts/remote.ts` pairs a second browser and uses one thread from both, `bun scripts/machines.ts` adds and opens another machine, and `bun scripts/move-thread.ts` moves a thread with changed files between two hosts. `bun test packages/workspace/pack.test.ts` covers what a move sends and refuses. All stay on loopback and use fakes for Tailscale, SSH and WSL. The SSH and WSL tests run the real scripts in a local shell. Nobody has run them against a real SSH server or WSL yet.

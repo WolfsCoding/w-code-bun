@@ -151,6 +151,8 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
       return { port: gateway.ensure(), id: store.id, label: store.label };
     },
     machines: machines.machines,
+    machineLabel: machines.label,
+    askMachine: machines.ask,
     async close() {
       closed = true;
       machines.close();
