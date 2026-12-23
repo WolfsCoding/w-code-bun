@@ -1,9 +1,9 @@
 // Browser-safe: the workbench imports this file directly.
 import { isAccess, type Access } from "../agents/access";
+import { isProvider, type Provider } from "../agents/providers";
 import { modelPattern } from "../preferences";
 import { parseSchedule, type Schedule } from "./schedule";
 
-type Provider = "codex" | "claude";
 /** What the user enters for a scheduled task. */
 export type TaskSettings = {
   name: string;
@@ -62,7 +62,7 @@ export function parseTask(value: unknown): TaskSettings {
   if (!prompt) throw Error("Enter a prompt.");
   if (prompt.length > maxTaskPrompt) throw Error("Enter a shorter prompt.");
   if (typeof project !== "string" || !project) throw Error("Choose a project.");
-  if (provider !== "codex" && provider !== "claude") throw Error("Choose a provider.");
+  if (!isProvider(provider)) throw Error("Choose a provider.");
   if (typeof model !== "string" || (model && !modelPattern.test(model)))
     throw Error("Enter a valid model ID without spaces.");
   if (!isAccess(access)) throw Error("Choose a permission mode.");

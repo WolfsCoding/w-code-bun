@@ -1,0 +1,91 @@
+import { EFFORT } from "./catalog";
+import type { RunInput } from "./provider";
+
+export function commandFor(binary: string, args: string[]): string[] {
+  // Windows cannot exec .cmd/.bat shims directly; args are validated plain tokens.
+  return isShim(binary) ? ["cmd.exe", "/d", "/s", "/c", binary, ...args] : [binary, ...args];
+}
+const SAFE_TOKEN = /^[\w][\w.:@/\[\]-]*$/;
+/** Refuses values that a CLI or cmd.exe would read as something else. */
+export function checkTokens({ model, sessionId, resumeSessionAt, effort }: Partial<RunInput>) {
+  for (const value of [model, sessionId, resumeSessionAt])
+    if (value !== undefined && !SAFE_TOKEN.test(value)) throw new Error(`Unsafe argument: ${value}`);
+  if (effort && !EFFORT.test(effort)) throw Error("Invalid effort");
+}
+export const isShim = (binary: string) => /\.(cmd|bat)$/i.test(binary);
+
+export function stopProcess(child: { pid: number; exitCode: number | null; kill: () => void }) {
+  if (child.exitCode !== null) return;
+  if (process.platform === "win32") {
+    const stop = Bun.spawnSync(["taskkill.exe", "/PID", String(child.pid), "/T", "/F"], {
+      stdout: "ignore",
+      stderr: "ignore",
+      timeout: 2000,
+    });
+    if (!stop.exitCode) return;
+  }
+  child.kill();
+}
+
+/** Starts a CLI that speaks JSON lines, and stops it with the signal. */
+export function startCli(
+  command: string[],
+  { cwd, env, signal }: { cwd: string; env?: Record<string, string>; signal: AbortSignal },
+) {
+  signal.throwIfAborted();
+  const child = Bun.spawn(command, {
+    cwd,
+    env: { ...process.env, ...env },
+    stdin: "pipe",
+    stdout: "pipe",
+    stderr: "pipe",
+  });
+  const stop = () => stopProcess(child);
+  signal.addEventListener("abort", stop, { once: true });
+  const stderr = new Response(child.stderr).text();
+  return {
+    child,
+    stop,
+    stderr,
+    write(line: string) {
+      child.stdin.write(line);
+      return child.stdin.flush();
+    },
+    end: () => child.stdin.end(),
+    /** Hands over every line that is a JSON object, until the process closes its output. */
+    async read(handle: (frame: object) => void) {
+      const line = (text: string) => {
+        if (!text.trim()) return;
+        let frame: unknown;
+        try {
+          frame = JSON.parse(text);
+        } catch {
+          return; // CLIs print occasional non-JSON noise on stdout.
+        }
+        if (frame && typeof frame === "object") handle(frame);
+      };
+      const decoder = new TextDecoder();
+      let buffer = "";
+      for await (const chunk of child.stdout) {
+        buffer += decoder.decode(chunk, { stream: true });
+        let newline: number;
+        while ((newline = buffer.indexOf("\n")) >= 0) {
+          line(buffer.slice(0, newline));
+          buffer = buffer.slice(newline + 1);
+        }
+      }
+      line(buffer + decoder.decode());
+    },
+    /** What the process left behind when it ended in an error. */
+    async failure(name: string) {
+      const code = await child.exited;
+      if (code === 0) return;
+      const detail = (await stderr).trim().split("\n").slice(-5).join("\n");
+      return new Error(`${name} exited with code ${code}${detail ? `: ${detail}` : ""}`);
+    },
+    close() {
+      signal.removeEventListener("abort", stop);
+      if (child.exitCode === null) child.kill();
+    },
+  };
+}

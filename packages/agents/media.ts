@@ -1,9 +1,4 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
-import type { RunInput } from "./index";
-
-function checkImages(images: string[]) {
+export function checkImages(images: string[]) {
   if (
     !Array.isArray(images) ||
     images.length > 4 ||
@@ -30,28 +25,4 @@ export function claudeMessage(prompt: string, images: string[] = [], steer?: str
   content.push({ type: "text", text: prompt });
   const message = { type: "user", message: { role: "user", content } };
   return JSON.stringify(steer ? { ...message, priority: "next", uuid: steer } : message) + "\n";
-}
-
-export async function prepareInput(input: RunInput, binary: string, args: string[]) {
-  const images = input.images ?? [];
-  checkImages(images);
-  if (input.provider === "claude" && (input.ask || images.length)) {
-    args.push("--input-format", "stream-json", ...(input.ask ? ["--replay-user-messages"] : []));
-    return { prompt: claudeMessage(input.prompt, images) };
-  }
-  if (!images.length) return { prompt: input.prompt };
-  if (/\.(cmd|bat)$/i.test(binary)) throw Error("Images require a native Codex executable.");
-  const dir = await mkdtemp(join(tmpdir(), "wcb-images-"));
-  const clean = () => rm(dir, { recursive: true, force: true });
-  try {
-    for (const [index, url] of images.entries()) {
-      const path = join(dir, index + "." + url.slice(11, url.indexOf(";")));
-      await writeFile(path, Buffer.from(url.split(",")[1], "base64"), { mode: 0o600 });
-      args.splice(args.indexOf("--json") + 1, 0, "--image", path);
-    }
-    return { prompt: input.prompt, clean };
-  } catch (error) {
-    await clean();
-    throw error;
-  }
 }

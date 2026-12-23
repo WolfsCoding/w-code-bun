@@ -14,7 +14,7 @@ function frontendOf(scope: string) {
 }
 
 const parts = ["input", "output", "cachedInput", "cacheWrite", "reasoning"] as const;
-// `codex exec resume` reports what the whole session has used so far, not what the turn used.
+// A Codex session reports what the whole session has used so far, not what the turn used.
 // A lower total means that Codex started counting again.
 function since(last: TokenUsage | undefined, total: TokenUsage): TokenUsage {
   if (!last || parts.some((part) => (total[part] ?? 0) < (last[part] ?? 0))) return total;

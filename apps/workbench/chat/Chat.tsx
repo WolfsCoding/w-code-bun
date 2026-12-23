@@ -15,6 +15,7 @@ import {
   ArchiveRestore,
   ArrowUp,
   Ellipsis,
+  Eraser,
   FileCode,
   Folder,
   GitBranch,
@@ -46,6 +47,7 @@ import {
 } from "./rewind";
 import { Timeline } from "./Timeline";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
+import { LimitNotice } from "./LimitNotice";
 import { ModelPicker } from "./ModelPicker";
 import {
   effortGlyph,
@@ -59,13 +61,10 @@ import {
 import { loadModels, useLiveModels } from "./useModels";
 import { permissionModes } from "./permissions";
 import { enterIntent, followUpAction, otherShortcut, sendLabel, steerBlock } from "./queue";
-import {
-  type Suggestion,
-  checkAttachments,
-  readAttachment,
-  shrinkImage,
-  useSuggestions,
-} from "./composer";
+import { checkAttachments, readAttachment, shrinkImage, useSuggestions } from "./composer";
+import { commandBlock, isClear, isCommand, type Suggestion } from "./commands";
+import { useAgentCommands } from "./useAgentCommands";
+import { contextOf } from "./context";
 import { addAttachments, detectSecret } from "./attachments";
 import { SecretDialog, type SecretDraft } from "./SecretDialog";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
@@ -85,6 +84,8 @@ type ChatProps = {
   send: (how?: SendMode) => void;
   /** Starts a queued follow-up now: the first one, or the one with this id. */
   sendQueued: (item?: string) => void;
+  /** Goes on with a turn that a usage limit cut short. */
+  resume: () => void;
   cancel: () => void;
   fork: (through?: number) => void;
   /** Absent while the thread is not on the list. It joins the list with its first change. */
@@ -257,7 +258,11 @@ export function Chat(props: ChatProps) {
     patch({ draft: [thread.draft, content].filter(Boolean).join("\n\n") });
     input.current?.focus();
   }, []);
-  const suggestions = useSuggestions(token, t.tabs, preferences.skillsInSlashMenu);
+  const agentCommands = useAgentCommands(token[0] === "/" || token[0] === "$", t.provider, t.access);
+  const suggestions = useSuggestions(token, t.tabs, agentCommands ?? [], {
+    atStart: !t.draft.slice(0, cursor.current - token.length).trim(),
+    skillsWithCommands: preferences.skillsInSlashMenu,
+  });
   const busy = status[t.id];
   const request = requests[0];
   const pending = !!request;
@@ -282,6 +287,7 @@ export function Chat(props: ChatProps) {
   const valid = !!t.draft.trim() && info.providers[t.provider] && !reading;
   const attachments = t.attachments ?? [];
   const permission = permissionModes[t.access];
+  const context = contextOf(t);
   const live = useLiveModels();
   const installed = info.providers[t.provider];
   useEffect(() => {
@@ -296,7 +302,7 @@ export function Chat(props: ChatProps) {
     suggest("");
     input.current?.focus();
   }
-  const steerBlocked = steerBlock(t, t);
+  const steerBlocked = steerBlock(t, { text: t.draft, attachments });
   const followUp = (other: boolean) =>
     busy ? followUpAction(preferences.followUpBehavior, other, steerBlocked) : undefined;
   const steers = followUp(false) === "steer";
@@ -305,7 +311,18 @@ export function Chat(props: ChatProps) {
     if (pending || !valid) return;
     close();
     warn("");
+    if (isClear(t.draft) && !attachments.length) {
+      patch({ draft: "" });
+      return clear();
+    }
+    const blocked = isCommand(t.draft) && !queued && commandBlock(t);
+    if (blocked) return warn(blocked);
     send(followUp(other) === "steer" ? "steer" : "send");
+  }
+  /** The next message then starts a new session. */
+  function clear() {
+    if (queued) warn("Finish queued turns before starting a fresh session.");
+    else if (t.messages.length) patch({ fresh: true });
   }
   function startQueued(item?: string) {
     if (pending) return;
@@ -361,11 +378,13 @@ export function Chat(props: ChatProps) {
     closeSecret();
   }
   async function complete(item: Suggestion) {
-    // A skill picked from the / list goes in the way $ would add it.
-    const kind = token[0] === "/" && item.path ? "$" : token[0];
     const before = t.draft.slice(0, cursor.current - token.length);
     const after = t.draft.slice(cursor.current);
-    const prefix = before + (kind === "/" ? "" : kind + item.name + (item.directory ? "" : " "));
+    // A project skill picked from the / list goes in the way $ would add it. The agent's own
+    // skill runs as a command where it can.
+    const kind = item.agent && !before.trim() ? "/" : token[0] === "/" && item.path ? "$" : token[0];
+    const typed = kind + item.name + (item.directory ? "" : " ");
+    const prefix = before + (kind === "/" && !item.agent ? "" : typed);
     cursor.current = prefix.length;
     patch({ draft: prefix + after });
     close();
@@ -375,8 +394,12 @@ export function Chat(props: ChatProps) {
       suggest("@" + item.name);
       return;
     }
+    if (item.agent) return;
     if (kind === "/") {
       switch (item.name) {
+        case "clear":
+          clear();
+          break;
         case "model":
         case "permissions":
           if (!queued) pick(item.name);
@@ -490,6 +513,32 @@ export function Chat(props: ChatProps) {
               </button>
             </div>
           )}
+          {t.fresh && (
+            <div role="status" className="row chat-fresh">
+              <Eraser />
+              <span className="fill">
+                Your next message starts a fresh session.{" "}
+                <small>The agent won’t see earlier messages in this thread.</small>
+              </span>
+              <button
+                data-tip
+                aria-label="Keep the current session"
+                onClick={() => {
+                  patch({ fresh: undefined });
+                  input.current?.focus();
+                }}
+              >
+                <X />
+              </button>
+            </div>
+          )}
+          {!busy && info.providers[t.provider] && (
+            <LimitNotice
+              thread={t}
+              schedule={(resumeAtReset) => patch({ resumeAtReset })}
+              resume={props.resume}
+            />
+          )}
           <Queue
             t={t}
             patch={patch}
@@ -518,8 +567,10 @@ export function Chat(props: ChatProps) {
               <div className="chat-suggestions scroll" role="listbox" aria-label="Suggestions">
                 {!suggestions.length && (
                   <p>
-                    No matching{" "}
-                    {token[0] === "$" ? "project skills" : token[0] === "@" ? "files" : "commands"}
+                    {token[0] === "@"
+                      ? "No matching files"
+                      : (agentCommands ? "No matching " : "Loading ") +
+                        (token[0] === "$" ? "skills" : "commands")}
                   </p>
                 )}
                 {suggestions.map((item, i) => (
@@ -611,9 +662,12 @@ export function Chat(props: ChatProps) {
                     );
                     return;
                   }
-                  if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                  const picked = suggestions[index] ?? suggestions[0];
+                  // Nothing is left to complete, so Enter sends it.
+                  const whole = picked.agent && t.draft.trim() === "/" + picked.name;
+                  if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey && !whole)) {
                     e.preventDefault();
-                    void complete(suggestions[index] ?? suggestions[0]);
+                    void complete(picked);
                     return;
                   }
                 }
@@ -768,6 +822,33 @@ export function Chat(props: ChatProps) {
               </span>
             )}
             <span className="fill" />
+            {context && (
+              <span
+                className="row chat-window"
+                role="meter"
+                aria-label="Context window"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={context.percent ?? 0}
+                aria-valuetext={context.tip}
+                data-tip={context.tip}
+                data-level={context.level}
+              >
+                {context.percent !== undefined && (
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <circle cx="8" cy="8" r="6" />
+                    <circle
+                      cx="8"
+                      cy="8"
+                      r="6"
+                      pathLength="100"
+                      strokeDasharray={`${context.percent} 100`}
+                    />
+                  </svg>
+                )}
+                {context.label}
+              </span>
+            )}
             <button
               className="chat-permission"
               data-tip="Permissions"

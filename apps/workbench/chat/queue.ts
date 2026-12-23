@@ -1,6 +1,7 @@
 import type { Preferences } from "../../../packages/preferences";
 import type { FollowUp, Message, Thread } from "../../../packages/protocol";
 import { attachedFolders } from "./attachments";
+import { isCommand } from "./commands";
 import { isUserStop } from "./work";
 
 type Queued = Pick<Thread, "queue" | "queueHeld">;
@@ -29,17 +30,14 @@ export function editQueued(thread: Queued, id: string, text: string): Partial<Th
   return { queue: (thread.queue ?? []).map((item) => (item.id === id ? { ...item, text } : item)) };
 }
 
-/**
- * Why a follow-up cannot join the turn this thread is running. Nothing when it can.
- * `codex exec` reads one prompt and nothing after it. Its app server can steer a turn, but
- * turns do not run on it.
- */
+/** Why a follow-up cannot join the turn this thread is running. Nothing when it can. */
 export function steerBlock(
   thread: Pick<Thread, "provider" | "folders">,
-  followUp: Pick<FollowUp, "attachments">,
+  followUp: Pick<FollowUp, "text" | "attachments">,
 ) {
-  if (thread.provider === "codex") return "Codex reads no messages while it works";
-  // Claude is told which folders it may read when a turn starts.
+  if (isCommand(followUp.text)) return "A command needs a turn of its own";
+  // Claude is told which folders it may read when a turn starts. Codex may read them all.
+  if (thread.provider === "codex") return;
   if (attachedFolders(followUp).some((folder) => !thread.folders?.includes(folder)))
     return "A new folder needs a turn of its own";
 }

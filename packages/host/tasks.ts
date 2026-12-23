@@ -1,3 +1,4 @@
+import { providerNames } from "../agents/providers";
 import type { Database } from "bun:sqlite";
 import { statSync } from "node:fs";
 import type { Job, Project, Thread, WireEvent } from "../protocol";
@@ -186,7 +187,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
       return "The project folder is missing.";
     }
     if (!(await deps.providers())[task.provider])
-      return (task.provider === "codex" ? "Codex" : "Claude Code") + " is not installed.";
+      return providerNames[task.provider] + " is not installed.";
     return project;
   }
   async function fire(task: Task, at?: Slot) {

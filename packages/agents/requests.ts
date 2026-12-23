@@ -1,10 +1,18 @@
 import { lstatSync } from "node:fs";
 import { resolve, relative, isAbsolute, sep, join } from "node:path";
-import type { RunInput } from "./index";
+import type { RunInput } from "./provider";
 import { serverTool } from "./mcp";
 
 export const CLAUDE_EDIT_TOOLS = ["Edit", "MultiEdit", "Write", "NotebookEdit"];
 export const CLAUDE_COMMAND_TOOLS = ["Bash", "PowerShell"];
+// The one argument that says what a call does. Other tools show all of theirs.
+const SUBJECT: Record<string, string | undefined> = {
+  Bash: "command",
+  PowerShell: "command",
+  Read: "file_path",
+  WebFetch: "url",
+  WebSearch: "query",
+};
 
 export type AgentQuestion = {
   header?: string;
@@ -67,14 +75,21 @@ export async function permission(frame: ControlRequest, input: RunInput) {
       return deny;
   }
   // Claude sends only what the thread's mode left open. A read-only turn has nothing to approve.
-  const edit = CLAUDE_EDIT_TOOLS.includes(name) && input.access !== "read-only";
-  const command = CLAUDE_COMMAND_TOOLS.includes(name) && input.access !== "read-only";
-  const mcp = input.access !== "read-only" && serverTool(name, input.mcp);
-  if (!questions && !edit && !command && !mcp) return deny;
+  if (!questions && input.access === "read-only") return deny;
+  // A skill is text for Claude. What it then does is asked about like everything else.
+  if (name === "Skill") return { behavior: "allow", updatedInput: args, toolUseID: request.tool_use_id };
+  const edit = CLAUDE_EDIT_TOOLS.includes(name) && input.access !== "full-access";
+  const command = CLAUDE_COMMAND_TOOLS.includes(name);
+  const mcp = serverTool(name);
   const target = name === "NotebookEdit" ? args.notebook_path : args.file_path;
   if (edit && !inWorkspace(input.cwd, target)) return deny;
   if (command && (typeof args.command !== "string" || !args.command.trim())) return deny;
-  const detail = questions ? "" : command ? String(args.command) : JSON.stringify(args, null, 2);
+  const subject = SUBJECT[name] && args[SUBJECT[name]];
+  const detail = questions
+    ? ""
+    : typeof subject === "string" && subject
+      ? subject
+      : JSON.stringify(args, null, 2);
   if (detail.length > 64000)
     return {
       ...deny,

@@ -55,3 +55,13 @@ export function claudeUsage(raw: Counts, model?: string): TokenUsage | undefined
     model,
   });
 }
+
+/** What a Codex session used so far, as its app server counts it. */
+export const codexTotal = (raw: Record<string, unknown>) =>
+  codexUsage({
+    input_tokens: raw.inputTokens,
+    output_tokens: raw.outputTokens,
+    cached_input_tokens: raw.cachedInputTokens,
+    cache_write_input_tokens: raw.cacheWriteInputTokens,
+    reasoning_output_tokens: raw.reasoningOutputTokens,
+  });

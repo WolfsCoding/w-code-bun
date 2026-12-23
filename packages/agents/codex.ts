@@ -1,0 +1,642 @@
+import type { RunAccess } from "./access";
+import { codexStep, type CodexItem } from "./activity";
+import { connect, type Json } from "./appServer";
+import { codexModels } from "./catalog";
+import { allowRules, type ConfigLayer } from "./codexRules";
+import { codexWindows } from "./limits";
+import { checkImages } from "./media";
+import { prepareServers } from "./mcp";
+import { checkTokens, commandFor, startCli } from "./process";
+import type { AgentCommand, AgentProvider, CommandScope, Emit, RunInput, Subagent } from "./provider";
+import type { AgentQuestion } from "./requests";
+import { codexTotal, type TokenUsage } from "./usage";
+
+const readOnly = { type: "readOnly", networkAccess: false };
+const workspace = {
+  type: "workspaceWrite",
+  writableRoots: [],
+  networkAccess: false,
+  excludeTmpdirEnvVar: false,
+  excludeSlashTmp: false,
+};
+type Permissions = { approvalPolicy: unknown; approvalsReviewer: string; sandboxPolicy: Json };
+// The turn permissions of T3 Code's codexRuntimeModeTurnDefaults.
+const MODES: Record<RunAccess, Permissions> = {
+  "read-only": { approvalPolicy: "never", approvalsReviewer: "user", sandboxPolicy: readOnly },
+  "approval-required": {
+    approvalPolicy: "untrusted",
+    approvalsReviewer: "user",
+    sandboxPolicy: readOnly,
+  },
+  "auto-accept-edits": {
+    approvalPolicy: "on-request",
+    approvalsReviewer: "user",
+    sandboxPolicy: workspace,
+  },
+  auto: { approvalPolicy: "on-request", approvalsReviewer: "auto_review", sandboxPolicy: workspace },
+  "full-access": {
+    // `never` would also refuse the questions of MCP servers before anyone sees them.
+    approvalPolicy: {
+      granular: {
+        mcp_elicitations: true,
+        request_permissions: false,
+        rules: false,
+        sandbox_approval: false,
+        skill_approval: false,
+      },
+    },
+    approvalsReviewer: "user",
+    sandboxPolicy: { type: "dangerFullAccess" },
+  },
+};
+
+export function permissionsFor({ access, ask }: Pick<RunInput, "access" | "ask">): Permissions {
+  const mode = MODES[access];
+  // With nobody to answer, Codex declines what it would have asked. Auto has its own reviewer.
+  return ask || access === "auto" ? mode : { ...mode, approvalPolicy: "never" };
+}
+
+export function buildArgs(input: RunInput): string[] {
+  checkTokens(input);
+  const settings = [
+    // Lets Codex put questions outside its plan mode.
+    "features.default_mode_request_user_input=true",
+    "suppress_unstable_features_warning=true",
+  ];
+  // Hooks and plugins run programs of their own, which no mode below Full access lets through.
+  if (input.access !== "full-access")
+    settings.push("features.hooks=false", "features.plugins=false", "features.apps=false", "notify=[]");
+  return ["app-server", ...settings.flatMap((setting) => ["-c", setting])];
+}
+
+type Server = { tools?: Record<string, unknown> | null; approvals_reviewer?: unknown };
+type Config = {
+  mcp_servers?: Record<string, Server> | null;
+  windows?: { sandbox?: string | null } | null;
+};
+/** What the thread changes in the user's configuration. */
+export function threadConfig(config: Config, access: RunAccess, platform = process.platform) {
+  const changes: Json = { mcp_optional_startup_grace_ms: 10000 };
+  // The user may have let a server's tools run unasked in Codex. The thread's mode decides here.
+  if (access !== "full-access")
+    for (const [name, server] of Object.entries(config.mcp_servers ?? {})) {
+      const key = `mcp_servers.${name}.`;
+      changes[key + "default_tools_approval_mode"] = "prompt";
+      for (const tool of Object.keys(server.tools ?? {}))
+        changes[`${key}tools.${tool}.approval_mode`] = "prompt";
+      if (server.approvals_reviewer != null)
+        changes[key + "approvals_reviewer"] = MODES[access].approvalsReviewer;
+    }
+  // Without a sandbox that can write, Codex on Windows runs a workspace turn read-only.
+  if (platform === "win32" && MODES[access].sandboxPolicy === workspace && !config.windows?.sandbox)
+    changes["windows.sandbox"] = "unelevated";
+  return changes;
+}
+
+type FormField = { enum?: string[]; oneOf?: { const: string }[] };
+/**
+ * What approving fills into the form an MCP server sent: for each required choice the answer that
+ * holds once. Undefined when it asks for more than yes or no, which the approval card cannot give.
+ */
+export function approvalForm(schema: unknown) {
+  const { required, properties } = (schema ?? {}) as {
+    required?: string[] | null;
+    properties?: Record<string, FormField>;
+  };
+  const content: Record<string, string> = {};
+  for (const key of required ?? []) {
+    const field = properties?.[key];
+    const choice = (field?.oneOf?.map((option) => option.const) ?? field?.enum ?? []).find(
+      (value) =>
+        /once|accept|approve|allow|yes/i.test(value) && !/session|always|permanent|persist/i.test(value),
+    );
+    if (!choice) return;
+    content[key] = choice;
+  }
+  return content;
+}
+
+type Item = CodexItem & { phase?: string; receiverThreadIds?: string[]; prompt?: string | null };
+type TurnError = { message: string; codexErrorInfo?: unknown };
+type Goal = { objective: string; status: string };
+type Params = Json & {
+  threadId?: string;
+  itemId?: string;
+  delta?: string;
+  item?: Item;
+  turn?: { id: string; status?: string; error?: TurnError | null };
+  thread?: { id: string; parentThreadId?: string | null; agentNickname?: string; agentRole?: string };
+};
+
+// Rules the user let through since the app started. A changed rule asks again.
+const acceptedRules = new Set<string>();
+const goalText = ({ objective, status }: Goal) =>
+  `Goal ${status.replace(/[A-Z]/g, (letter) => " " + letter.toLowerCase())}: ${objective}`;
+// Codex starts the next turn of a goal milliseconds after the last one. This leaves it time.
+const GRACE = 5000;
+
+async function run(input: RunInput, emit: Emit, [binary, ...prefix]: string[]) {
+  const { ask, access, signal } = input;
+  checkImages(input.images ?? []);
+  const mcp = input.mcp && (await prepareServers(input, buildArgs(input), input.mcp));
+  // Stop is handled here, so that Codex can save the turn and pause its goal first.
+  const kill = new AbortController();
+  const cli = startCli(commandFor(binary, [...prefix, ...(mcp?.args ?? buildArgs(input))]), {
+    cwd: input.cwd,
+    env: mcp?.env,
+    signal: kill.signal,
+  });
+
+  let thread = input.sessionId ?? "";
+  let turn: string | undefined;
+  let goal: Goal | undefined;
+  let error: TurnError | undefined;
+  let usage: TokenUsage | undefined;
+  let said = false;
+  // Whether the user's turn was sent, and whether a goal is about to be switched on after it.
+  let started = false;
+  let starting = false;
+  // Whether a subagent ended while Codex rested. It then reads the report in a turn of its own.
+  let reported = false;
+  let grace: ReturnType<typeof setTimeout> | undefined;
+  // Turns that ended, or that Codex started by itself on load.
+  const past = new Set<string>();
+  const phases = new Map<string, { commentary?: true }>();
+  const spoken = new Set<string>();
+  const thinking = new Set<string>();
+  const edits = new Map<string, Item>();
+  const agents = new Map<string, Subagent>();
+  const over = Promise.withResolvers<void>();
+  over.promise.catch(() => {});
+
+  const say = (text: string, extra: { startsMessage?: true; commentary?: true } = {}) => {
+    emit({ type: "text", value: (extra.startsMessage && said ? "\n\n" : "") + text, ...extra });
+    said = true;
+  };
+  const notice = (text: string) => say(text, { startsMessage: true });
+  const agent = (id: string, changes: Partial<Subagent>) => {
+    const known = agents.get(id);
+    const next: Subagent = { id, status: "running", ...known, ...changes };
+    agents.set(id, next);
+    if (JSON.stringify(known) !== JSON.stringify(next)) emit({ type: "subagent", value: next });
+  };
+  /** Ends the run once Codex rests and will not go on by itself. */
+  const settle = () => {
+    clearTimeout(grace);
+    if (turn || !started || starting) return;
+    if (error) return over.reject(Error(error.message));
+    if ([...agents.values()].some((item) => item.status === "running")) return;
+    if (goal?.status !== "active" && !reported) return over.resolve();
+    grace = setTimeout(over.resolve, GRACE);
+  };
+
+  function step(params: Params, completed: boolean) {
+    const item = params.item!;
+    const child = params.threadId !== thread ? params.threadId : undefined;
+    if (item.type === "reasoning") {
+      // Only that it thinks. Never what.
+      if (!child && item.id && !thinking.has(item.id)) emit({ type: "status", value: "reasoning" });
+      if (item.id) thinking[completed ? "delete" : "add"](item.id);
+      return;
+    }
+    if (item.type === "agentMessage") {
+      if (child) {
+        if (!completed || !item.text) return;
+        emit({ type: "subagentText", agent: child, value: item.text });
+        return agent(child, { report: item.text });
+      }
+      const commentary = item.phase === "commentary" ? ({ commentary: true } as const) : {};
+      if (!completed && item.id) phases.set(item.id, commentary);
+      else if (item.text && !spoken.has(item.id ?? ""))
+        say(item.text, { startsMessage: true, ...commentary });
+      return;
+    }
+    if (item.type === "fileChange" && item.id) edits.set(item.id, item);
+    if (item.tool === "spawnAgent")
+      for (const id of item.receiverThreadIds ?? [])
+        agent(id, {
+          step: item.id,
+          ...(item.prompt ? { task: item.prompt } : {}),
+          ...(child ? { parent: child } : {}),
+        });
+    const value = codexStep(item, completed);
+    if (!value) return;
+    if (!child && !completed) emit({ type: "status", value: item.type! });
+    emit({ type: "tool", value: child ? { ...value, agent: child } : value });
+  }
+
+  const server = connect(cli, {
+    notify(method, raw) {
+      const params = raw as Params;
+      const mine = params.threadId === thread;
+      switch (method) {
+        case "thread/started": {
+          const { id, parentThreadId, agentNickname, agentRole } = params.thread!;
+          if (!parentThreadId) return;
+          const name = agentNickname || agentRole;
+          return agent(id, {
+            ...(name ? { name } : {}),
+            ...(parentThreadId !== thread ? { parent: parentThreadId } : {}),
+          });
+        }
+        case "turn/started": {
+          const { id } = params.turn!;
+          if (!mine) return params.threadId ? agent(params.threadId, { status: "running" }) : undefined;
+          if (past.has(id)) return;
+          clearTimeout(grace);
+          reported = false;
+          turn = id;
+          return emit({ type: "status", value: "running" });
+        }
+        case "turn/completed": {
+          const { id, status, error: failure } = params.turn!;
+          if (!mine) {
+            reported ||= !turn;
+            if (params.threadId)
+              agent(params.threadId, {
+                status: status === "failed" || status === "completed" ? status : "interrupted",
+              });
+            return settle();
+          }
+          if (past.has(id)) return;
+          past.add(id);
+          turn = undefined;
+          if (status === "failed") error = failure ?? { message: "Codex turn failed" };
+          return settle();
+        }
+        case "item/started":
+        case "item/completed":
+          return step(params, method === "item/completed");
+        case "item/agentMessage/delta": {
+          if (!mine || !params.delta || !params.itemId) return;
+          const first = !spoken.has(params.itemId);
+          spoken.add(params.itemId);
+          return say(params.delta, {
+            ...(first ? { startsMessage: true } : {}),
+            ...phases.get(params.itemId),
+          });
+        }
+        case "thread/tokenUsage/updated": {
+          // A resumed session first says what it held before this run.
+          if (!mine || !started) return;
+          const { total, last, modelContextWindow } = params.tokenUsage as {
+            total: Json;
+            last: { totalTokens: number };
+            modelContextWindow?: number | null;
+          };
+          usage = codexTotal(total) ?? usage;
+          const window = modelContextWindow ? { window: modelContextWindow } : {};
+          return emit({ type: "context", value: { used: last.totalTokens, ...window } });
+        }
+        case "thread/goal/updated":
+        case "thread/goal/cleared":
+          if (!mine) return;
+          goal = params.goal as Goal | undefined;
+          return settle();
+        case "mcpServer/startupStatus/updated":
+          if (params.status === "failed") mcp?.failed(String(params.name), params.error);
+          return;
+      }
+    },
+
+    async request(method, raw) {
+      const params = raw as Params;
+      const id = String(params.approvalId ?? params.itemId ?? crypto.randomUUID());
+      const allowed = async (name: string, detail: string) =>
+        !!ask &&
+        !signal.aborted &&
+        detail.length <= 64000 &&
+        (await ask({ id, name, detail })).allow &&
+        !signal.aborted;
+      // "accept" is for this once. Codex offers wider answers, which would outlive the card.
+      const decide = async (name: string, detail: string) => ({
+        decision: detail.trim() && (await allowed(name, detail)) ? "accept" : "decline",
+      });
+      switch (method) {
+        case "item/commandExecution/requestApproval": {
+          const network = params.networkApprovalContext as { host?: string } | null | undefined;
+          return network
+            ? decide("Network access", String(network.host ?? params.reason ?? ""))
+            : decide("Command", String(params.command ?? ""));
+        }
+        case "item/fileChange/requestApproval": {
+          const changes = edits.get(String(params.itemId))?.changes ?? [];
+          const text = changes.map(({ path, diff }) => [path, diff].filter(Boolean).join("\n"));
+          return decide(
+            "Edit",
+            text.length && params.grantRoot
+              ? `Writes in ${params.grantRoot}\n\n${text.join("\n\n")}`
+              : text.join("\n\n"),
+          );
+        }
+        case "item/permissions/requestApproval": {
+          const asked = JSON.stringify(params.permissions, null, 2);
+          const detail = [params.reason, asked].filter(Boolean).join("\n\n");
+          const yes = await allowed("Extra permissions", detail);
+          return { permissions: yes ? params.permissions : {}, scope: "turn" };
+        }
+        case "item/tool/requestUserInput": {
+          const questions = params.questions as (AgentQuestion & { id: string; isSecret?: boolean })[];
+          // The thread keeps every answer, so nobody is asked for a secret.
+          if (!ask || !questions?.length || questions.some((item) => item.isSecret))
+            return { answers: {} };
+          const reply = await ask({
+            id,
+            name: "Question",
+            detail: "",
+            questions: questions.map(({ header, question, options }) => ({
+              header,
+              question,
+              ...(options?.length ? { options } : {}),
+            })),
+          });
+          return {
+            answers: Object.fromEntries(
+              questions.flatMap((item) => {
+                const answer = reply.allow && reply.answers?.[item.question];
+                return answer ? [[item.id, { answers: [answer] }]] : [];
+              }),
+            ),
+          };
+        }
+        case "mcpServer/elicitation/request": {
+          const { tool_name, tool_params } = (params._meta ?? {}) as {
+            tool_name?: string;
+            tool_params?: unknown;
+          };
+          const content = params.mode === "url" ? undefined : approvalForm(params.requestedSchema);
+          if (!content) return { action: "cancel", content: null, _meta: null };
+          const yes = await allowed(
+            tool_name
+              ? `MCP tool ${tool_name} from ${params.serverName}`
+              : `MCP server ${params.serverName}`,
+            [params.message, tool_params && JSON.stringify(tool_params, null, 2)]
+              .filter(Boolean)
+              .join("\n\n"),
+          );
+          return { action: yes ? "accept" : "decline", content: yes ? content : null, _meta: null };
+        }
+      }
+    },
+  });
+  const { call } = server;
+  server.closed
+    .then(async () => {
+      const failure = await cli.failure("codex");
+      over.reject(failure ?? Error("Agent exited without a completion event. Check CLI compatibility."));
+    })
+    .catch(over.reject);
+
+  const stop = async () => {
+    // Codex carries an active goal on by itself. The user stopped it, so the goal waits for them.
+    // An app that is closing leaves the goal active for its next start.
+    if (signal.reason !== "closing")
+      await Promise.race([
+        Promise.all([
+          goal?.status === "active" && call("thread/goal/set", { threadId: thread, status: "paused" }),
+          turn && call("turn/interrupt", { threadId: thread, turnId: turn }),
+        ]).catch(() => {}),
+        Bun.sleep(1000),
+      ]);
+    over.reject(Error("Aborted"));
+    kill.abort();
+  };
+  signal.addEventListener("abort", stop, { once: true });
+
+  /** Asks about the user's allow rules, which the app server applies in every mode. */
+  async function checkRules(layers: ConfigLayer[]) {
+    if (access === "full-access") return;
+    const rules = (await allowRules(layers)).filter((rule) => !acceptedRules.has(rule));
+    if (!rules.length) return;
+    const reply = await ask?.({
+      id: crypto.randomUUID(),
+      name: "Codex rules",
+      detail:
+        "Your saved Codex rules let these commands run without asking, in this mode too:\n\n" +
+        rules.join("\n"),
+    });
+    if (!reply?.allow)
+      throw Error(
+        "Codex did not start. Your saved Codex rules let commands run that this mode asks about. Approve them, or remove them from the rules folder of your Codex home.",
+      );
+    for (const rule of rules) acceptedRules.add(rule);
+  }
+
+  async function work() {
+    await server.open();
+    const { config, layers } = (await call("config/read", { cwd: input.cwd, includeLayers: true })) as {
+      config?: Config;
+      layers?: ConfigLayer[] | null;
+    };
+    await checkRules(layers ?? []);
+    const permissions = permissionsFor(input);
+    const model = input.model ? { model: input.model } : {};
+    // Codex goes on with an active goal as soon as it loads a thread, and trusts a project it is
+    // started in with a sandbox that can write. So it loads read-only, and the turn sets the rest.
+    const load = {
+      cwd: input.cwd,
+      sandbox: "read-only",
+      approvalPolicy: permissions.approvalPolicy,
+      approvalsReviewer: permissions.approvalsReviewer,
+      config: threadConfig(config ?? {}, access),
+      ...model,
+    };
+    const loaded = input.sessionId
+      ? await call("thread/resume", { threadId: input.sessionId, excludeTurns: true, ...load })
+      : await call("thread/start", load);
+    thread = (loaded.thread as { id: string }).id;
+    emit({ type: "session", value: thread });
+
+    const setGoal = async (changes: Json) => {
+      goal = (await call("thread/goal/set", { threadId: thread, ...changes })).goal as Goal;
+    };
+    const begin = async (text: string, extra: Json[] = []) => {
+      started = true;
+      const { turn: begun } = await call("turn/start", {
+        threadId: thread,
+        cwd: input.cwd,
+        input: [
+          { type: "text", text, text_elements: [] },
+          ...extra,
+          ...(input.images ?? []).map((url) => ({ type: "image", url })),
+        ],
+        ...permissions,
+        ...model,
+        ...(input.effort ? { effort: input.effort } : {}),
+      });
+      const { id } = begun as { id: string };
+      if (!past.has(id)) turn = id;
+    };
+    // The goal is paused until the turn runs, so that Codex starts none of its own before it.
+    const pursue = async (text: string, extra?: Json[]) => {
+      starting = true;
+      await begin(text, extra);
+      if (!error && goal?.status === "paused") await setGoal({ status: "active" });
+      starting = false;
+      settle();
+      return over.promise;
+    };
+
+    let resumed = false;
+    if (input.sessionId) {
+      // A Codex without goals refuses the question.
+      const saved = await call("thread/goal/get", { threadId: thread }).catch((): Json => ({}));
+      goal = (saved.goal ?? undefined) as Goal | undefined;
+      if (goal?.status === "active") {
+        resumed = true;
+        await setGoal({ status: "paused" });
+        if (turn) {
+          past.add(turn);
+          await call("turn/interrupt", { threadId: thread, turnId: turn }).catch(() => {});
+          turn = undefined;
+        }
+      }
+    }
+
+    const [, command, words = ""] = /^\/([\w:.-]+)(?:\s+([\s\S]*))?$/.exec(input.prompt.trim()) ?? [];
+    const rest = words.trim();
+    if (command === "compact") {
+      if (!input.sessionId) return notice("There is nothing to compact yet.");
+      started = true;
+      await call("thread/compact/start", { threadId: thread });
+      await over.promise;
+      return notice("Compacted the conversation.");
+    }
+    if (command === "goal") {
+      const word = rest.toLowerCase();
+      if (!goal && ["", "clear", "pause", "resume"].includes(word)) return notice("No goal set");
+      if (goal && !word) return notice(goalText(goal));
+      if (goal && word === "pause") return notice(`Goal paused: ${goal.objective}`);
+      if (goal && word === "clear") {
+        const { objective } = goal;
+        await call("thread/goal/clear", { threadId: thread });
+        return notice(`Goal cleared: ${objective}`);
+      }
+      const again = word === "resume" && goal;
+      const objective = again ? again.objective : rest;
+      await setGoal({ objective, status: "paused", origin: "user" });
+      notice(`Goal ${again ? "resumed" : "set"}: ${objective}`);
+      return pursue(again ? "Continue working towards the goal." : objective);
+    }
+    const skill = command && (await listSkills(call, input.cwd)).find((entry) => entry.name === command);
+    const text = skill ? `$${skill.name} ${rest}`.trim() : input.prompt;
+    const extra = skill ? [{ type: "skill", name: skill.name, path: skill.path }] : [];
+    if (resumed) return pursue(text, extra);
+    await begin(text, extra);
+    return over.promise;
+  }
+
+  input.steering?.(async (text, images = []) => {
+    if (!turn || signal.aborted) return false;
+    checkImages(images);
+    const content = [
+      { type: "text", text, text_elements: [] },
+      ...images.map((url) => ({ type: "image", url })),
+    ];
+    // Codex refuses when the turn just ended or is one that takes no messages.
+    return call("turn/steer", { threadId: thread, expectedTurnId: turn, input: content }).then(
+      () => true,
+      () => false,
+    );
+  });
+  const report = () => {
+    if (usage) emit({ type: "usage", value: usage });
+    usage = undefined;
+  };
+  try {
+    if (signal.aborted) await stop();
+    // `over` fails the run from outside of `work`. Its success is for `work` to act on.
+    await Promise.race([work(), over.promise.then(() => new Promise<never>(() => {}))]);
+    signal.throwIfAborted();
+    report();
+    emit({ type: "status", value: "done" });
+  } catch (failure) {
+    report();
+    // Read through a function, or TypeScript keeps the type from before the callbacks ran.
+    const cause = (() => error)();
+    if (cause?.codexErrorInfo === "usageLimitExceeded" && !signal.aborted) {
+      const limits = await Promise.race([
+        call("account/rateLimits/read", {}).catch((): Json => ({})),
+        Bun.sleep(5000).then((): Json => ({})),
+      ]);
+      const full = codexWindows(limits).find((window) => window.usedPercent >= 100);
+      emit({
+        type: "limit",
+        value: {
+          ...(full ? { window: full.label } : {}),
+          ...(full?.resetsAt ? { resetsAt: full.resetsAt } : {}),
+        },
+      });
+    }
+    throw failure;
+  } finally {
+    clearTimeout(grace);
+    input.steering?.();
+    signal.removeEventListener("abort", stop);
+    // The app server saves the session and leaves when its input ends.
+    void cli.end();
+    await Promise.race([cli.child.exited, Bun.sleep(1500)]);
+    cli.stop();
+    cli.close();
+    await mcp?.clean();
+  }
+}
+
+type Skill = {
+  name: string;
+  description?: string;
+  shortDescription?: string;
+  path: string;
+  enabled?: boolean;
+};
+async function listSkills(call: ReturnType<typeof connect>["call"], cwd: string) {
+  const { data } = (await call("skills/list", { cwds: [cwd] })) as { data?: { skills?: Skill[] }[] };
+  return (data ?? []).flatMap((entry) => entry.skills ?? []).filter((skill) => skill.enabled !== false);
+}
+
+const BUILT_IN: AgentCommand[] = [
+  {
+    name: "compact",
+    description: "Free up context by summarizing the conversation so far",
+  },
+  {
+    name: "goal",
+    description: "Set a goal and keep working until it is met",
+    hint: "[goal | pause | resume | clear]",
+  },
+];
+async function commands(scope: CommandScope, [binary, ...prefix]: string[]) {
+  const args = buildArgs({ provider: "codex", prompt: "", ...scope });
+  const cli = startCli(commandFor(binary, [...prefix, ...args]), scope);
+  const server = connect(cli, { notify() {}, request: async () => undefined });
+  const gone = server.closed.then(() => {
+    throw Error("Codex closed the connection.");
+  });
+  gone.catch(() => {});
+  try {
+    const skills = await Promise.race([
+      gone,
+      server.open().then(() => listSkills(server.call, scope.cwd)),
+    ]);
+    return [
+      ...BUILT_IN,
+      ...skills.map(({ name, shortDescription, description }): AgentCommand => ({
+        name,
+        description: shortDescription || description,
+        skill: true,
+      })),
+    ];
+  } finally {
+    cli.stop();
+    cli.close();
+  }
+}
+
+export const codex: AgentProvider = {
+  command: "codex",
+  run,
+  commands,
+  models: codexModels,
+  // Codex reports the total of its session.
+  sessionUsage: true,
+};

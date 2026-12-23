@@ -1,5 +1,7 @@
 // Fake codex/claude: echoes argv + stdin as provider-shaped JSONL. Mode is the second argv.
+// A Codex turn runs through its app server, which is in fake-codex.ts.
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
+import { fakeCodex } from "./fake-codex";
 
 const [provider, mode, ...args] = process.argv.slice(2);
 const interactive = args.includes("--input-format");
@@ -30,6 +32,10 @@ if (mode?.startsWith("resets")) {
     }
   }
 }
+if (args.includes("app-server")) {
+  await fakeCodex(mode, args, lines);
+  process.exit(0);
+}
 if (mode === "limits") {
   const ask = JSON.parse((await lines.next()).value);
   const flags = ["--restricted", "--strict-mcp-config", "--disable-slash-commands"];
@@ -51,9 +57,33 @@ if (mode === "limits") {
   );
   process.exit(0);
 }
-const prompt = interactive
-  ? JSON.parse((await lines.next()).value).message.content.at(-1).text
-  : await new Response(Bun.stdin.stream()).text();
+if (mode === "commands") {
+  const { request } = JSON.parse((await lines.next()).value);
+  // Without these, listing commands could start the user's hooks or MCP servers.
+  const ok = args.includes("--strict-mcp-config") && request.managedSettings?.disableAllHooks;
+  const commands = [
+    { name: "tidy", description: "Tidy the code (user)", argumentHint: "[files]", source: "user" },
+    { name: "compact", description: "Free up context", argumentHint: "<instructions>", builtin: true },
+    { name: "clear", description: "Start a new session", argumentHint: "", builtin: true },
+    { name: "goal", description: "Set a goal", argumentHint: "", builtin: true },
+    { name: "__internal", description: "Not for people", argumentHint: "", builtin: true },
+  ];
+  console.log(
+    JSON.stringify({
+      type: "control_response",
+      response: { subtype: "success", request_id: "x", response: { commands: ok ? commands : [] } },
+    }),
+  );
+  process.exit(0);
+}
+// The first message. What the client sends to set Claude up comes before it.
+async function firstMessage() {
+  for (;;) {
+    const frame = JSON.parse((await lines.next()).value);
+    if (frame.type === "user") return frame.message.content.at(-1).text;
+  }
+}
+const prompt = interactive ? await firstMessage() : await new Response(Bun.stdin.stream()).text();
 const out = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`);
 
 if (mode === "text") {
@@ -98,26 +128,13 @@ if (mode === "text") {
   process.exit(0);
 }
 
-// Loads its MCP servers as each CLI does, lists them with the secrets it got, and answers. A
+// Loads its MCP servers as Claude does, lists them with the secrets it got, and answers. A
 // server with the argument `fail` does not start. In `mcp-ask`, Claude then asks to run a
 // command and puts a question, both with the secrets in them.
 if (mode === "mcp" || mode === "mcp-ask") {
   type Server = { args?: string[]; env?: Record<string, string>; headers?: Record<string, string> };
   let servers: Record<string, Server> = {};
-  if (provider === "codex") {
-    const settings = args.filter((_, i) => args[i - 1] === "-c" && args[i].startsWith("mcp_servers."));
-    const config = Bun.TOML.parse(settings.join("\n")) as {
-      mcp_servers?: Record<
-        string,
-        { args?: string[]; env_vars?: string[]; env_http_headers?: Record<string, string> }
-      >;
-    };
-    for (const [name, server] of Object.entries(config.mcp_servers ?? {})) {
-      const names = [...(server.env_vars ?? []), ...Object.values(server.env_http_headers ?? {})];
-      const env = Object.fromEntries(names.map((key) => [key, process.env[key] ?? "missing"]));
-      servers[name] = { args: server.args, env };
-    }
-  } else if (args.includes("--mcp-config"))
+  if (args.includes("--mcp-config"))
     servers = JSON.parse(readFileSync(args[args.indexOf("--mcp-config") + 1], "utf8")).mcpServers;
   const names = Object.keys(servers);
   const failed = (name: string) => !!servers[name].args?.includes("fail");
@@ -127,76 +144,140 @@ if (mode === "mcp" || mode === "mcp-ask") {
         (name) => `${name}:${Object.values(servers[name].env ?? servers[name].headers ?? {})[0] ?? ""}`,
       )
       .join(" ") || "no servers";
-  if (provider === "codex") {
-    for (const name of names.filter(failed))
-      process.stderr.write(
-        `WARN codex_mcp::rmcp_client: MCP server startup failed server_name="${name}" error=Connection closed\n`,
-      );
-    out({ type: "item.completed", item: { type: "agent_message", text } });
-    out({ type: "turn.completed" });
-  } else {
-    const list = names.map((name) => ({ name, status: failed(name) ? "failed" : "connected" }));
-    const tools = names.filter((name) => !failed(name)).map((name) => `mcp__${name}__echo`);
-    out({ type: "system", subtype: "init", session_id: "s-mcp", tools, mcp_servers: list });
-    if (names.length) {
-      const { request_id } = JSON.parse((await lines.next()).value);
-      const mcpServers = list.map((server) =>
-        server.status === "failed"
-          ? { ...server, error: "Connection closed" }
-          : { ...server, tools: [{ name: "echo" }] },
-      );
-      out({ type: "control_response", response: { request_id, response: { mcpServers } } });
-    }
-    out({ type: "assistant", message: { content: [{ type: "text", text }] } });
-    if (mode === "mcp-ask") {
-      const ask = async (tool_name: string, input: Record<string, unknown>) => {
-        const request = { subtype: "can_use_tool", tool_name, input };
-        out({ type: "control_request", request_id: tool_name, request });
-        return JSON.parse((await lines.next()).value).response.response.updatedInput;
-      };
-      const command = "curl -H " + text;
-      const question = `Send ${text}?`;
-      const ran = await ask("Bash", { command });
-      const answered = await ask("AskUserQuestion", { questions: [{ question }] });
-      const report = `ran its own command: ${ran?.command === command}, answer: ${answered?.answers[question]}`;
-      out({ type: "assistant", message: { content: [{ type: "text", text: report }] } });
-    }
-    out({ type: "result", subtype: "success" });
+  const list = names.map((name) => ({ name, status: failed(name) ? "failed" : "connected" }));
+  const tools = names.filter((name) => !failed(name)).map((name) => `mcp__${name}__echo`);
+  out({ type: "system", subtype: "init", session_id: "s-mcp", tools, mcp_servers: list });
+  if (names.length) {
+    const { request_id } = JSON.parse((await lines.next()).value);
+    const mcpServers = list.map((server) =>
+      server.status === "failed"
+        ? { ...server, error: "Connection closed" }
+        : { ...server, tools: [{ name: "echo" }] },
+    );
+    out({ type: "control_response", response: { request_id, response: { mcpServers } } });
   }
+  out({ type: "assistant", message: { content: [{ type: "text", text }] } });
+  if (mode === "mcp-ask") {
+    const ask = async (tool_name: string, input: Record<string, unknown>) => {
+      const request = { subtype: "can_use_tool", tool_name, input };
+      out({ type: "control_request", request_id: tool_name, request });
+      return JSON.parse((await lines.next()).value).response.response.updatedInput;
+    };
+    const command = "curl -H " + text;
+    const question = `Send ${text}?`;
+    const ran = await ask("Bash", { command });
+    const answered = await ask("AskUserQuestion", { questions: [{ question }] });
+    const report = `ran its own command: ${ran?.command === command}, answer: ${answered?.answers[question]}`;
+    out({ type: "assistant", message: { content: [{ type: "text", text: report }] } });
+  }
+  out({ type: "result", subtype: "success" });
   process.exit(0);
 }
 
 if (mode === "messages") {
-  if (provider === "codex") {
-    for (const phase of ["commentary", "final_answer"])
-      out({ type: "item.completed", item: { type: "agent_message", id: phase, phase, text: phase } });
-    out({ type: "turn.completed" });
-  } else {
-    for (const text of ["First", " second"])
-      out({
-        type: "stream_event",
-        event: { type: "content_block_delta", delta: { type: "text_delta", text } },
-      });
+  for (const text of ["First", " second"])
     out({
-      type: "assistant",
-      uuid: "uuid-1",
-      parent_tool_use_id: null,
-      message: { content: [{ type: "text", text: "First second" }] },
+      type: "stream_event",
+      event: { type: "content_block_delta", delta: { type: "text_delta", text } },
     });
-    out({
-      type: "assistant",
-      uuid: "uuid-2",
-      message: {
-        content: [
-          { type: "text", text: "Next" },
-          { type: "text", text: "block" },
-        ],
-      },
-    });
-    out({ type: "assistant", uuid: "side", parent_tool_use_id: "task", message: { content: [] } });
-    out({ type: "result", subtype: "success" });
-  }
+  out({
+    type: "assistant",
+    uuid: "uuid-1",
+    parent_tool_use_id: null,
+    message: { content: [{ type: "text", text: "First second" }] },
+  });
+  out({
+    type: "assistant",
+    uuid: "uuid-2",
+    message: {
+      content: [
+        { type: "text", text: "Next" },
+        { type: "text", text: "block" },
+      ],
+    },
+  });
+  out({ type: "assistant", uuid: "side", parent_tool_use_id: "task", message: { content: [] } });
+  out({ type: "result", subtype: "success" });
   process.exit(0);
+}
+
+// The frames of these three are taken from Claude Code 2.1.355.
+const tokens = (input_tokens: number) => ({ input_tokens, output_tokens: 7 });
+const say = (text: string, input_tokens: number) =>
+  out({
+    type: "assistant",
+    uuid: crypto.randomUUID(),
+    message: {
+      model: "claude-test-1",
+      usage: tokens(input_tokens),
+      content: [{ type: "text", text }],
+    },
+  });
+const finish = (input_tokens: number) =>
+  out({
+    type: "result",
+    subtype: "success",
+    is_error: false,
+    usage: tokens(input_tokens),
+    modelUsage: { "claude-test-1": { contextWindow: 200000 } },
+  });
+const system = (subtype: string, more: object) => out({ type: "system", subtype, ...more });
+if (mode === "agents") {
+  const init = () => system("init", { session_id: "s-agents", model: "claude-test-1" });
+  const mine = { parent_tool_use_id: "spawn", agent_id: "agent-1" };
+  const message = (content: object) => ({ message: { content: [content] } });
+  const spawn = { description: "Look around", prompt: "Find the search code" };
+  init();
+  out({
+    type: "assistant",
+    ...message({ type: "tool_use", id: "spawn", name: "Agent", input: spawn }),
+  });
+  system("background_tasks_changed", { tasks: [{ task_id: "agent-1", task_type: "local_agent" }] });
+  system("task_started", {
+    task_id: "agent-1",
+    tool_use_id: "spawn",
+    task_type: "local_agent",
+    subagent_type: "Explore",
+    ...spawn,
+  });
+  out({
+    type: "user",
+    ...message({ type: "tool_result", tool_use_id: "spawn", content: "Internal note" }),
+  });
+  say("Explore is looking", 1000);
+  finish(1000);
+  const look = { type: "tool_use", id: "look", name: "Bash", input: { command: "ls" } };
+  out({ type: "assistant", ...mine, ...message(look) });
+  out({
+    type: "user",
+    ...mine,
+    ...message({ type: "tool_result", tool_use_id: "look", content: "src" }),
+  });
+  out({ type: "assistant", ...mine, ...message({ type: "text", text: "Found it" }) });
+  system("task_notification", { task_id: "agent-1", status: "completed", summary: "Found it" });
+  system("background_tasks_changed", { tasks: [] });
+  init();
+  say("Explore found it", 1200);
+  finish(1200);
+  // Like Claude, stay until the client ends the input.
+  while (!(await lines.next()).done);
+  process.exit(0);
+}
+if (mode === "compact") {
+  system("status", { status: "compacting" });
+  system("init", { session_id: "sess-1", model: "claude-test-1" });
+  system("compact_boundary", { compact_metadata: { trigger: "manual", post_tokens: 2600 } });
+  finish(0);
+  process.exit(0);
+}
+if (mode === "limit") {
+  system("init", { session_id: "sess-1", model: "claude-test-1" });
+  out({
+    type: "rate_limit_event",
+    rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt: 1_900_000_000 },
+  });
+  out({ type: "result", subtype: "success", is_error: true, result: "You've hit your session limit" });
+  process.exit(1);
 }
 
 if (mode === "steer" || mode === "steer-late") {
@@ -308,9 +389,9 @@ if (mode === "requests" || mode === "command") {
     ? { command: "bun test" }
     : { file_path: "src/search.ts", old_string: "left", new_string: "right" };
   const flag = (name: string) => args[args.indexOf(name) + 1] ?? "";
-  // Like Claude, run an allowed tool, or an edit in acceptEdits, without asking.
+  // Like Claude, let everything through in bypassPermissions, and edits in acceptEdits.
   const unprompted =
-    flag("--allowedTools").split(",").includes(name) ||
+    flag("--permission-mode") === "bypassPermissions" ||
     (!command && flag("--permission-mode") === "acceptEdits");
   out({
     type: "assistant",
@@ -355,11 +436,7 @@ if (mode === "requests" || mode === "command") {
   process.exit(0);
 }
 if (mode === "hang") {
-  out(
-    provider === "codex"
-      ? { type: "thread.started", thread_id: "t-hang" }
-      : { type: "system", subtype: "init", session_id: "s-hang" },
-  );
+  system("init", { session_id: "s-hang" });
   await new Promise(() => setInterval(() => {}, 1000));
 }
 if (mode === "crash") {
@@ -367,81 +444,56 @@ if (mode === "crash") {
   process.exit(3);
 }
 
-const echo = `args=${args.join(" ")}|prompt=${prompt}`;
+// What is left of Codex here is `codex exec`, which fails like this.
 if (provider === "codex") {
-  out({ type: "thread.started", thread_id: "thread-1" });
-  out({ type: "turn.started" });
-  if (mode === "markers") {
-    for (const type of ["item.started", "item.updated", "item.completed"])
-      out({ type, item: { id: "one", type: "reasoning", text: "SENTINEL" } });
-    out({ type: "item.completed", item: { id: "two", type: "reasoning", text: "SENTINEL" } });
-  }
-  process.stdout.write("not json noise\n");
-  out({ type: "item.completed", item: { type: "agent_message", text: echo } });
-  if (mode === "fail") out({ type: "turn.failed", error: { message: "rate limited" } });
-  else
-    out({
-      type: "turn.completed",
-      usage:
-        mode === "usage"
-          ? {
-              input_tokens: 1200,
-              cached_input_tokens: 800,
-              output_tokens: 300,
-              reasoning_output_tokens: 100,
-            }
-          : {},
-    });
-} else {
-  out({
-    type: "system",
-    subtype: "init",
-    session_id: "sess-1",
-    ...(mode === "usage" ? { model: "claude-test-1" } : {}),
-  });
-  if (mode === "markers") {
-    out({
-      type: "stream_event",
-      event: { type: "content_block_start", content_block: { type: "thinking", thinking: "SENTINEL" } },
-    });
-    out({
-      type: "stream_event",
-      event: { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "SENTINEL" } },
-    });
-  }
-  // Split one event across two writes to exercise line buffering.
-  const line = JSON.stringify({
-    type: "stream_event",
-    event: { type: "content_block_delta", delta: { type: "text_delta", text: echo } },
-  });
-  process.stdout.write(line.slice(0, 10));
-  await Bun.sleep(5);
-  process.stdout.write(`${line.slice(10)}\n`);
-  out(
-    mode === "fail"
-      ? {
-          type: "result",
-          subtype: "error_during_execution",
-          is_error: true,
-          result: "denied",
-          usage: { input_tokens: 30, cache_read_input_tokens: 500, output_tokens: 20 },
-        }
-      : {
-          type: "result",
-          subtype: "success",
-          is_error: false,
-          result: echo,
-          session_id: "sess-1",
-          ...(mode === "usage"
-            ? {
-                usage: {
-                  input_tokens: 40,
-                  cache_read_input_tokens: 900,
-                  cache_creation_input_tokens: 60,
-                  output_tokens: 250,
-                },
-              }
-            : {}),
-        },
-  );
+  out({ type: "turn.failed", error: { message: "rate limited" } });
+  process.exit(0);
 }
+
+const echo = `args=${args.join(" ")}|prompt=${prompt}`;
+system("init", { session_id: "sess-1", ...(mode === "usage" ? { model: "claude-test-1" } : {}) });
+if (mode === "markers") {
+  out({
+    type: "stream_event",
+    event: { type: "content_block_start", content_block: { type: "thinking", thinking: "SENTINEL" } },
+  });
+  out({
+    type: "stream_event",
+    event: { type: "content_block_delta", delta: { type: "thinking_delta", thinking: "SENTINEL" } },
+  });
+}
+// Split one event across two writes to exercise line buffering.
+const line = JSON.stringify({
+  type: "stream_event",
+  event: { type: "content_block_delta", delta: { type: "text_delta", text: echo } },
+});
+process.stdout.write(line.slice(0, 10));
+await Bun.sleep(5);
+process.stdout.write(`${line.slice(10)}\n`);
+out(
+  mode === "fail"
+    ? {
+        type: "result",
+        subtype: "error_during_execution",
+        is_error: true,
+        result: "denied",
+        usage: { input_tokens: 30, cache_read_input_tokens: 500, output_tokens: 20 },
+      }
+    : {
+        type: "result",
+        subtype: "success",
+        is_error: false,
+        result: echo,
+        session_id: "sess-1",
+        ...(mode === "usage"
+          ? {
+              usage: {
+                input_tokens: 40,
+                cache_read_input_tokens: 900,
+                cache_creation_input_tokens: 60,
+                output_tokens: 250,
+              },
+            }
+          : {}),
+      },
+);

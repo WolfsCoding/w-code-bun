@@ -3,7 +3,7 @@ import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { startHost } from "../packages/host";
-import { buildArgs, runAgentWith, type RunInput } from "../packages/agents";
+import { runAgentWith, type RunInput } from "../packages/agents";
 import type { Model } from "../packages/agents/catalog";
 import { fixture } from "./fixture";
 import { tip } from "./ui";
@@ -41,12 +41,12 @@ const project = await fixture();
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
 const fake = resolve("packages/agents/fixtures/fake-cli.ts");
-const runs: { input: RunInput; args: string[] }[] = [];
+const runs: { input: RunInput }[] = [];
 const host = startHost({
   ...project,
   assets: resolve("dist"),
   run: async (input, emit) => {
-    runs.push({ input, args: buildArgs(input) });
+    runs.push({ input });
     await runAgentWith(input, emit, [process.execPath, fake, input.provider, "ok"]);
   },
 });
@@ -213,10 +213,9 @@ try {
   // The run names the model and the level the composer shows.
   await input.fill("List the files");
   await page.keyboard.press("Enter");
-  await chat.getByText(/model_reasoning_effort/).waitFor();
+  await chat.getByText(/"model":"gpt-6-luna","effort":"medium"/).waitFor();
   assert.equal(runs[0].input.model, "gpt-6-luna");
   assert.equal(runs[0].input.effort, "medium");
-  assert.match(runs[0].args.join(" "), /model_reasoning_effort="medium".*--model gpt-6-luna/);
   await title("Stop agent").waitFor({ state: "detached" });
 
   // A thread with no model of its own shows and runs the first one its CLI reports.
@@ -234,7 +233,7 @@ try {
   await page.keyboard.press("Escape");
   await input.fill("Name the model");
   await page.keyboard.press("Enter");
-  await chat.getByText(/model_reasoning_effort/).waitFor();
+  await chat.getByText(/"model":"gpt-6.3-astra","effort":"medium"/).waitFor();
   assert.equal(runs[1].input.model, "gpt-6.3-astra");
   assert.equal(runs[1].input.effort, "medium");
   assert.deepEqual(errors, []);

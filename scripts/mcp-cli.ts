@@ -63,8 +63,10 @@ const model = Bun.serve({
     }
     if (!pathname.endsWith("/messages")) return Response.json({});
     const { tool, args } = wanted(body.messages);
+    // Claude lists the tools of a server only once they were searched for, and runs them either way.
     const call =
-      body.tools?.some((item: { name: string }) => item.name === tool) &&
+      body.tools?.some(({ name }: { name: string }) => name === tool || name === "ToolSearch") &&
+      tool &&
       !JSON.stringify(body.messages).includes('"tool_result"');
     const message = {
       id: "msg_" + crypto.randomUUID(),
@@ -121,8 +123,18 @@ const provider = {
 const codexModel = Object.entries(provider).flatMap(([key, value]) => ["-c", `${key}=${value}`]);
 
 let count = 0;
-type Case = { provider: Provider; access: RunAccess; call?: [string, object]; servers?: ReadyServer[] };
-async function turn({ provider, access, call, servers = [] }: Case, executable?: string[]) {
+type Case = {
+  provider: Provider;
+  access: RunAccess;
+  call?: [string, object];
+  servers?: ReadyServer[];
+  prompt?: string;
+  sessionId?: string;
+};
+async function turn(
+  { provider, access, call, servers = [], prompt = "Say hello", sessionId }: Case,
+  executable?: string[],
+) {
   const cwd = join(base, "work" + ++count);
   const log = join(base, `calls${count}.log`);
   await mkdir(cwd);
@@ -147,7 +159,8 @@ async function turn({ provider, access, call, servers = [] }: Case, executable?:
       access,
       cwd,
       model: provider === "codex" ? "gpt-test" : "claude-test",
-      prompt: call ? `CALL ${call[0]} ${JSON.stringify(call[1])}END` : "Say hello",
+      prompt: call ? `CALL ${call[0]} ${JSON.stringify(call[1])}END` : prompt,
+      sessionId,
       signal: AbortSignal.timeout(50000),
       ask: async (request) => {
         asked.push(request.name);
@@ -166,6 +179,10 @@ async function turn({ provider, access, call, servers = [] }: Case, executable?:
   const steps = seen.flatMap((event) => (event.type === "tool" ? event.value : []));
   return {
     asked,
+    text: seen.flatMap((event) => (event.type === "text" ? event.value : [])).join(""),
+    steps: steps.map((step) => step.name + " " + step.status),
+    context: seen.flatMap((event) => (event.type === "context" ? event.value : [])).at(-1),
+    session: seen.flatMap((event) => (event.type === "session" ? event.value : []))[0],
     output: steps.at(-1)?.output ?? "",
     ran: existsSync(log) ? (await Bun.file(log).text()).trim() : "",
     reports: Object.fromEntries(reports.map(({ name, ...state }) => [name, state])),
@@ -199,11 +216,13 @@ if (codexPath) {
             access,
             call: ["mcp__probe/" + tool, { text: "hi" }],
           });
-          assert.deepEqual(asked, []);
-          assert.equal(ran, access === "full-access" ? tool : "");
+          const asks = access === "approval-required" || access === "auto-accept-edits";
+          const runs = asks || access === "full-access";
+          assert.deepEqual(asked, asks ? [`MCP tool ${tool} from probe`] : []);
+          assert.equal(ran, runs ? tool : "");
           assert.match(
             output,
-            access === "full-access"
+            runs
               ? /hi with a token/
               : access === "auto"
                 ? /Automatic approval review failed/
@@ -213,6 +232,32 @@ if (codexPath) {
       ]);
   const shell = process.platform === "win32" ? "$env:PROBE_TOKEN" : "$PROBE_TOKEN";
   checks.push(
+    [
+      "codex approval-required asks before a command that writes",
+      async () => {
+        const { asked, steps } = await turn({
+          provider: "codex",
+          access: "approval-required",
+          call: ["exec_command", { cmd: "mkdir made" }],
+        });
+        assert.deepEqual(asked, ["Command"]);
+        assert.equal(steps.at(-1), "Command completed");
+      },
+    ],
+    [
+      "codex resumes a session, compacts it and goes on",
+      async () => {
+        const codex = { provider: "codex", access: "approval-required" } as const;
+        const first = await turn(codex);
+        assert.equal(first.text, "finished");
+        assert.ok(first.context?.used);
+        const compacted = await turn({ ...codex, prompt: "/compact", sessionId: first.session });
+        assert.equal(compacted.session, first.session);
+        assert.equal(compacted.text, "Compacted the conversation.");
+        const after = await turn({ ...codex, sessionId: first.session });
+        assert.equal(after.text, "finished");
+      },
+    ],
     [
       "codex keeps the secret from its shell",
       async () => {

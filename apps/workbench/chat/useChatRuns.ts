@@ -8,11 +8,12 @@ import type {
   ActiveTurn,
   ProviderStatus,
 } from "../../../packages/protocol";
-import { appendReplyText, appendSteer } from "../../../packages/protocol/transcript";
+import { appendReplyText, appendSteer, CONTINUE_PROMPT } from "../../../packages/protocol/transcript";
 import { call, run } from "../api";
 import { promptFor, titleSeed } from "../state";
 import { attachedFolders, attachmentLabel, attachmentPrompt } from "./attachments";
 import { completedText } from "./work";
+import { resumeTime } from "./limitStop";
 import { enqueue, nextQueued, removeQueued } from "./queue";
 import { threadEffort, threadModel } from "./models";
 import { liveModels } from "./useModels";
@@ -44,7 +45,11 @@ export function useChatRuns(
   alert: (id: string, message: string) => void,
   /** Called with a thread that got its first title from the message that started it. */
   started: (thread: Thread, message: string) => void,
+  /** Whether a thread goes on by itself once a usage limit that stopped it resets. */
+  resumesAfterLimit: (thread: Thread) => boolean,
   running: ActiveTurn[] = [],
+  /** The threads whose turn the last close of the app cut short, and which go on now. */
+  cutShort: string[] = [],
 ) {
   const [status, activity] = useState<Record<string, string>>({});
   const [requests, updateRequests] = useState<Record<string, AgentRequest[]>>({});
@@ -55,11 +60,23 @@ export function useChatRuns(
   function follow(turns: ActiveTurn[], threads: Thread[]) {
     for (const turn of turns) {
       const thread = threads.find((t) => t.id === turn.thread);
-      if (thread) void launch(thread, { id: turn.id, text: turn.userText }, false, turn);
+      if (thread) void launch(thread, { id: turn.id, text: turn.userText }, "draft", turn);
     }
   }
-  useEffect(() => follow(running, state.threads), []);
-  async function launch(thread: Thread, draft: FollowUp, queued = false, resume?: ActiveTurn) {
+  /** Goes on with a turn that ended early. The composer and the queue keep what they hold. */
+  function resume(thread: Thread) {
+    void launch(thread, { id: crypto.randomUUID(), text: CONTINUE_PROMPT }, "app");
+  }
+  useEffect(() => {
+    follow(running, state.threads);
+    for (const thread of state.threads) if (cutShort.includes(thread.id)) resume(thread);
+  }, []);
+  async function launch(
+    thread: Thread,
+    draft: FollowUp,
+    from: "draft" | "queue" | "app" = "draft",
+    resume?: ActiveTurn,
+  ) {
     const { id, provider } = thread;
     // The run names what the composer shows, so the CLI's own configuration cannot pick another.
     const { id: model, model: listed } = threadModel(thread, liveModels());
@@ -68,7 +85,7 @@ export function useChatRuns(
     if (!workspace || active.current.has(id) || (thread.settled && !resume)) return;
     const turnId = resume?.id ?? crypto.randomUUID();
     const access = resume?.access ?? thread.access;
-    const sessionId = access === thread.access ? thread.sessionId : undefined;
+    const sessionId = access === thread.access && !thread.fresh ? thread.sessionId : undefined;
     const attached = [...new Set([...(thread.folders ?? []), ...attachedFolders(draft)])];
     const folders = attached.length ? attached : undefined;
     const now = resume?.started ?? Date.now();
@@ -76,6 +93,7 @@ export function useChatRuns(
       role: "user",
       text: draft.text,
       files: draft.attachments?.map(attachmentLabel),
+      ...(thread.fresh ? { fresh: true } : {}),
       turnId,
       createdAt: now,
     };
@@ -102,15 +120,19 @@ export function useChatRuns(
       if (thread.title === "New thread") started({ ...thread, title }, user.text);
       patch(
         (t) => ({
-          ...(queued
+          ...(from === "queue"
             ? { queueHeld: false, queue: t.queue?.filter((item) => item.id !== draft.id) }
-            : { draft: "", attachments: [] }),
+            : from === "draft"
+              ? { draft: "", attachments: [] }
+              : {}),
+          resumeAtReset: undefined,
           title: t.title === "New thread" ? title : t.title,
           updated: now,
           unread: false,
           snoozedUntil: undefined,
           messages: [...t.messages, user, assistant],
           folders,
+          fresh: undefined,
           sessionId,
           // A rewind point belongs to the session it was recorded in.
           resumeSessionAt: sessionId ? t.resumeSessionAt : undefined,
@@ -130,6 +152,7 @@ export function useChatRuns(
     }
     const providerStatuses: ProviderStatus[] = [];
     let failure = "";
+    let limit: Message["limit"];
     let timing:
       | { startedAt?: number; finishedAt?: number; stoppedByUser?: boolean; messageRecorded?: boolean }
       | undefined;
@@ -144,6 +167,7 @@ export function useChatRuns(
           model,
           effort,
           access,
+          fresh: thread.fresh,
           sessionId,
           resumeSessionAt: sessionId ? thread.resumeSessionAt : undefined,
           prompt: composePrompt({ ...thread, sessionId }, draft),
@@ -157,8 +181,18 @@ export function useChatRuns(
             const status = event.value;
             if (status === "running" || status === "done" || status === "reasoning")
               providerStatuses.push(status);
-            if (status !== "done") working(status === "reasoning" ? "Thinking" : "Working…");
+            if (status !== "done")
+              working(
+                status === "reasoning"
+                  ? "Thinking"
+                  : status === "compacting" || status === "contextCompaction"
+                    ? "Compacting context…"
+                    : "Working…",
+              );
           }
+          if (event.type === "context")
+            reply((m) => ({ ...m, context: { ...m.context, ...event.value } }));
+          if (event.type === "limit") limit = event.value;
           if (
             event.type === "session" &&
             access === thread.access &&
@@ -171,7 +205,8 @@ export function useChatRuns(
           }
           if (event.type === "steer") reply((m) => ({ ...m, ...appendSteer(m, event.value) }));
           if (event.type === "usage") reply((m) => ({ ...m, usage: event.value }));
-          if (event.type === "tool") {
+          // A subagent's steps stay in the journal and out of the thread's own work.
+          if (event.type === "tool" && !event.value.agent) {
             working("Working…");
             const step = event.value;
             reply((m) => {
@@ -217,6 +252,7 @@ export function useChatRuns(
           // rewind point once it recorded a message of its own. Until then the cursor
           // is sent again, or a plain resume could load the removed turns.
           ...(timing?.messageRecorded ? { resumeSessionAt: undefined } : {}),
+          ...(failure && limit ? { resumeAtReset: resumesAfterLimit(thread) } : {}),
           messages: t.messages.flatMap<Message>((m) => {
             if (m.turnId !== turnId || m.role !== "assistant") return [m];
             const steps = m.steps?.map((step) =>
@@ -243,6 +279,7 @@ export function useChatRuns(
                 turnId,
                 createdAt: finishedAt,
                 stoppedByUser: !!timing?.stoppedByUser,
+                ...(limit ? { limit } : {}),
               },
             ];
           }),
@@ -264,9 +301,27 @@ export function useChatRuns(
     for (const t of state.threads) {
       if (status[t.id] || !advance.current.delete(t.id)) continue;
       const next = nextQueued(t);
-      if (next) void launch(t, next, true);
+      if (next) void launch(t, next, "queue");
     }
   }, [state.threads, status]);
+  const [checked, check] = useState(0);
+  useEffect(() => {
+    const waiting = state.threads.flatMap((thread) => {
+      const time = status[thread.id] || !rootOf(thread) ? undefined : resumeTime(thread);
+      return time ? [{ thread, time }] : [];
+    });
+    if (!waiting.length) return;
+    const wait = Math.min(...waiting.map((item) => item.time)) - Date.now();
+    // At most a minute, because a timer stands still while the computer sleeps.
+    const timer = setTimeout(
+      () => {
+        for (const { thread, time } of waiting) if (time <= Date.now()) resume(thread);
+        check(Date.now());
+      },
+      Math.min(60_000, Math.max(0, wait)),
+    );
+    return () => clearTimeout(timer);
+  }, [state.threads, status, checked]);
 
   function send(t: Thread, how: SendMode = "send") {
     const draft: FollowUp = { id: crypto.randomUUID(), text: t.draft, attachments: t.attachments };
@@ -309,7 +364,7 @@ export function useChatRuns(
     const draft = item ? t.queue?.find((queued) => queued.id === item) : t.queue?.[0];
     if (!draft?.text.trim() || t.settled) return;
     if (!active.current.has(t.id)) {
-      void launch(t, draft, true);
+      void launch(t, draft, "queue");
       return;
     }
     patch((prev) => removeQueued(prev, draft.id), t.id);
@@ -323,5 +378,5 @@ export function useChatRuns(
       report(error);
     }
   }
-  return { status, requests, send, sendQueued, respond, follow };
+  return { status, requests, send, sendQueued, respond, follow, resume };
 }

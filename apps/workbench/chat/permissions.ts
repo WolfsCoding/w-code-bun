@@ -30,15 +30,19 @@ export const permissionLabels = Object.fromEntries(
   accessModes.map((mode) => [mode, permissionModes[mode].label]),
 );
 
-// `codex exec` has nobody to ask, so Codex declines what these modes would ask about.
 const codexLimits: Partial<Record<Access, string>> = {
-  "approval-required": "Codex can't ask for approval here. It only reads and declines changes.",
-  "auto-accept-edits": "Edits and sandboxed commands run. Codex can't ask and declines the rest.",
+  "approval-required": "Ask before file changes and before commands that change anything.",
+  "auto-accept-edits": "Edits and sandboxed commands run. Commands that need more ask first.",
 };
 // Claude Code runs read-only commands unasked, and its acceptEdits mode covers file commands too.
 const claudeLimits: Partial<Record<Access, string>> = {
   "approval-required": "Ask before file changes and before commands that change anything.",
   "auto-accept-edits": "Edits and file commands such as rm and mv run. Other commands ask first.",
+};
+// These run programs of their own, which no mode but Full access could hold back.
+const off: Record<Provider, string> = {
+  codex: "Hooks, plugins, apps and notify commands of your Codex setup are off in this mode.",
+  claude: "Hooks, /goal and this project's own MCP servers are off in this mode.",
 };
 export function permissionOptions(provider: Provider) {
   const limits = provider === "codex" ? codexLimits : claudeLimits;
@@ -46,5 +50,6 @@ export function permissionOptions(provider: Provider) {
     mode,
     ...permissionModes[mode],
     description: limits[mode] || permissionModes[mode].description,
+    off: mode === "full-access" ? undefined : off[provider],
   }));
 }

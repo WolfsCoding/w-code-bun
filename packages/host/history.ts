@@ -7,11 +7,14 @@ import {
 } from "../protocol/transcript";
 import { savedAccess } from "../agents/access";
 import { changes, snapshot, type Snapshot } from "./checkpoints";
+import type { CutTurn } from "./continuations";
 import type { Database } from "bun:sqlite";
 import type { Job, Message, Thread, TurnEvent, TurnChange, TurnSummary, WireEvent } from "../protocol";
 import type { Workspace } from "../workspace";
 
 type Row = TurnSummary & { thread: string; session: string | null };
+/** The first status of a turn that `/clear` made the first of a new session. */
+export const NEW_SESSION = "New session";
 type RecordRow = { sequence: number; time: number; payload: string };
 
 function createTables(db: Database) {
@@ -227,10 +230,14 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       finish.run(status, coverage, scope, thread, id);
     },
   );
-  const interrupted: WireEvent = {
+  const interrupted = {
     type: "error",
     value: "Interrupted when the workspace closed. Send another message to continue.",
-  };
+  } satisfies WireEvent;
+  const userStop = { type: "error", value: "Stopped", stoppedByUser: true } satisfies WireEvent;
+  const payloads = db.query<{ payload: string }, [string, string, string]>(
+    "SELECT payload FROM turnEvents WHERE scope=? AND thread=? AND id=? ORDER BY sequence",
+  );
   for (const row of db
     .query<Row, [string]>("SELECT * FROM turns WHERE scope=? AND status='running'")
     .all(scope)) {
@@ -384,6 +391,9 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       const steps = new Map<string, NonNullable<Message["steps"]>[number]>();
       const statuses: NonNullable<Message["providerStatuses"]> = [];
       let usage: Message["usage"],
+        context: Message["context"],
+        limit: Message["limit"],
+        fresh: Message["fresh"],
         finishedAt = turn.started;
       let answer: ReplyText = {
         text: "",
@@ -398,8 +408,12 @@ export function history(db: Database, scope: string, workspace: Workspace) {
         const page = turnEvents(turn.thread, turn.id, cursor);
         for (const { event, sequence, time } of page) {
           finishedAt = time;
-          if (event.type === "tool") steps.set(event.value.id, event.value);
+          // A subagent's steps stay in the journal and out of the thread's own work.
+          if (event.type === "tool" && !event.value.agent) steps.set(event.value.id, event.value);
           if (event.type === "usage") usage = event.value;
+          if (event.type === "context") context = { ...context, ...event.value };
+          if (event.type === "limit") limit = event.value;
+          if (event.type === "status" && event.value === NEW_SESSION) fresh = true;
           if (
             event.type === "status" &&
             (event.value === "running" || event.value === "done" || event.value === "reasoning")
@@ -421,7 +435,13 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       thread.updated = Math.max(thread.updated, finishedAt);
       const user = messages.find((m) => m.turnId === turn.id && m.role === "user");
       if (!user) {
-        messages.push({ role: "user", turnId: turn.id, text: turn.userText });
+        messages.push({
+          role: "user",
+          turnId: turn.id,
+          text: turn.userText,
+          ...(fresh ? { fresh } : {}),
+        });
+        delete thread.fresh;
         if (thread.draft === turn.userText) {
           thread.draft = "";
           thread.attachments = [];
@@ -442,6 +462,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
             : step,
         ),
         usage,
+        ...(context ? { context } : {}),
         providerStatuses: activity.length ? activity : undefined,
         createdAt: turn.started,
         finishedAt: turn.status === "running" ? undefined : finishedAt,
@@ -451,7 +472,14 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       else if (response.text || response.workMessages?.length || steps.size || turn.status === "running")
         messages.push(response);
       if (error && !messages.some((m) => m.turnId === turn.id && m.role === "error"))
-        messages.push({ role: "error", turnId: turn.id, text: error, stoppedByUser });
+        messages.push({
+          role: "error",
+          turnId: turn.id,
+          text: error,
+          createdAt: finishedAt,
+          stoppedByUser,
+          ...(limit ? { limit } : {}),
+        });
       if (turn.session && thread.provider === turn.provider && thread.access === turn.access) {
         thread.sessionId = turn.session;
         // A session event only says the provider started. Its session ends at the rewind
@@ -541,10 +569,25 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     acknowledge,
     turnEvents,
     follow,
-    close() {
+    /** The turns that ended with the app, until a saved state holds them. */
+    cutShort(): CutTurn[] {
+      return pending.all(scope).flatMap((turn) => {
+        if (turn.status !== "interrupted") return [];
+        const events = payloads
+          .all(scope, turn.thread, turn.id)
+          .map(({ payload }): WireEvent => JSON.parse(payload));
+        const last = events.at(-1);
+        if (last?.type !== "error" || last.value !== interrupted.value) return [];
+        return [{ ...turn, events, turns: journal.turns(turn.thread) }];
+      });
+    },
+    /** `stopped` names the threads whose turn the user had stopped by then. */
+    close(stopped: ReadonlySet<string> = new Set()) {
       closed = true;
-      for (const [thread, id] of active)
-        end(thread, id, interrupted, "interrupted", "No final checkpoint.", []);
+      for (const [thread, id] of active) {
+        const event = stopped.has(thread) ? userStop : interrupted;
+        end(thread, id, event, "interrupted", "No final checkpoint.", []);
+      }
       active.clear();
       for (const drain of drains) drain();
       return interrupted;

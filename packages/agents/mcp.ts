@@ -3,7 +3,8 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { valuesOf, type McpReport, type ReadyServer } from "../mcp";
-import type { AgentEvent, AgentRequest, RunInput } from "./index";
+import type { AgentEvent, RunInput } from "./provider";
+import type { AgentRequest } from "./requests";
 
 export type ServersForTurn = {
   servers: ReadyServer[];
@@ -80,19 +81,13 @@ function codexServers({ servers }: ServersForTurn, access: RunInput["access"], i
       });
       if (sources.length) settings.push(key + "env_http_headers=" + table(sources));
     }
-    // `codex exec` has nobody to ask. `prompt` makes it refuse a tool while approval_policy is
-    // `never`, also one that calls itself read-only, and sends it to the reviewer in Auto.
+    // `prompt` asks before every tool, also one that calls itself read-only. In Auto the reviewer
+    // answers.
     settings.push(
       key + "default_tools_approval_mode=" + toml(access === "full-access" ? "approve" : "prompt"),
     );
   }
-  if (settings.length) {
-    // Codex starts afresh for every turn and by default leaves out servers that need over a second.
-    settings.push("mcp_optional_startup_grace_ms=10000");
-    if (hidden.size) settings.push("shell_environment_policy.exclude=" + list([...hidden]));
-    // Codex reports a server that fails in its log only.
-    env.RUST_LOG = "error,codex_mcp=warn,codex_mcp_startup=warn";
-  }
+  if (hidden.size) settings.push("shell_environment_policy.exclude=" + list([...hidden]));
   return { settings, env, refused };
 }
 
@@ -123,24 +118,19 @@ export function withServers(
   const next = [...args];
   if (provider === "codex") {
     const { settings, env, refused } = codexServers(mcp, access, inherited);
-    next.splice(next.indexOf("--json") + 1, 0, ...settings.flatMap((setting) => ["-c", setting]));
+    next.splice(next.indexOf("app-server") + 1, 0, ...settings.flatMap((setting) => ["-c", setting]));
     return { args: next, env, refused };
   }
-  next.splice(next.indexOf("--strict-mcp-config") + 1, 0, "--mcp-config", config);
-  // Claude asks about every other mode's MCP tools, or lets its classifier decide in Auto.
-  if (access === "full-access")
-    next[next.indexOf("--allowedTools") + 1] += mcp.servers
-      .map((server) => `,mcp__${server.name}`)
-      .join("");
-  return { args: next, env: {}, refused: [] as McpReport[] };
+  // Up front, because the option takes every plain word after it.
+  next.splice(next.indexOf("-p") + 1, 0, "--mcp-config", config);
+  // Claude would otherwise begin before its servers are up, and without their tools.
+  return { args: next, env: { MCP_CONNECTION_NONBLOCKING: "0" }, refused: [] as McpReport[] };
 }
 
 /** The server and tool a Claude tool name such as mcp__notes__search stands for. */
-export function serverTool(tool: string, mcp: ServersForTurn | undefined) {
-  for (const { name } of mcp?.servers ?? []) {
-    const prefix = `mcp__${name}__`;
-    if (tool.startsWith(prefix)) return { server: name, tool: tool.slice(prefix.length) };
-  }
+export function serverTool(name: string) {
+  const [, server, tool] = /^mcp__(.+?)__(.+)$/s.exec(name) ?? [];
+  if (server && tool) return { server, tool };
 }
 
 /** The secrets to look for. Short ones are left out, as they would match ordinary words. */
@@ -198,26 +188,6 @@ export function redactAsk(mcp: ServersForTurn, ask: Ask): Ask {
       answers: Object.fromEntries(request.questions.map((item, i) => [item.question, answers[keys[i]]])),
     };
   };
-}
-
-/** What Codex logged about servers that did not start. It says nothing about the others. */
-export function codexReports(log: string, { servers }: ServersForTurn): McpReport[] {
-  const failed = new Map<string, string>();
-  for (const [, name, error] of log.matchAll(
-    /MCP server (?:startup failed|unavailable) server_name="([^"]*)" (?:error|reason)=(.*)/g,
-  ))
-    if (!failed.has(name))
-      failed.set(
-        name,
-        error
-          .trim()
-          .replace(/^"(.*)"$/, "$1")
-          .slice(0, 500),
-      );
-  return servers.map(({ name }) => {
-    const error = failed.get(name);
-    return error === undefined ? { name, state: "unreported" } : { name, state: "failed", error };
-  });
 }
 
 type ClaudeServer = { name?: string; status?: string; error?: string; tools?: { name?: string }[] };
@@ -294,9 +264,12 @@ export async function prepareServers(
   { servers, report }: ServersForTurn,
 ) {
   const redact = redactor({ servers, report });
+  // The CLIs also start the servers of their own configuration, which are not listed in Settings.
   const tell = (reports: McpReport[]) =>
     report(
-      reports.map((item) => (item.state === "failed" ? { ...item, error: redact(item.error) } : item)),
+      reports
+        .filter((item) => servers.some((server) => server.name === item.name))
+        .map((item) => (item.state === "failed" ? { ...item, error: redact(item.error) } : item)),
     );
   const mcp = { servers, report: tell };
   const dir = input.provider === "claude" ? await privateFolder() : undefined;
@@ -315,15 +288,26 @@ export async function prepareServers(
     if (dir) await writeFile(config, claudeConfig(mcp), { mode: 0o600 });
     const { refused, ...handed } = withServers(args, input, mcp, config);
     tell(refused);
-    const given = {
-      ...mcp,
-      servers: servers.filter(({ name }) => !refused.some((item) => item.name === name)),
-    };
+    if (input.provider === "codex")
+      tell(
+        servers
+          .filter(({ name }) => !refused.some((item) => item.name === name))
+          .map(({ name }) => ({ name, state: "unreported" })),
+      );
     return {
       ...handed,
       clean,
       redact,
-      log: (text: string) => tell(codexReports(text, given)),
+      /** Codex says when a server did not start. */
+      failed: (name: string, error: unknown) =>
+        tell([
+          {
+            name,
+            state: "failed",
+            error:
+              typeof error === "string" && error ? error.slice(0, 500) : "The server did not start.",
+          },
+        ]),
       /** Reads Claude's frames about servers. True for one that has no other meaning. */
       frame(raw: object, ask?: (line: string) => void) {
         const frame = raw as ClaudeFrame;
@@ -339,7 +323,7 @@ export async function prepareServers(
             claudeReport({
               ...server,
               tools: frame.tools?.flatMap((tool) => {
-                const found = serverTool(tool, mcp);
+                const found = serverTool(tool);
                 return found?.server === server.name ? { name: found?.tool } : [];
               }),
             }),

@@ -169,7 +169,9 @@ export function SaveConflict({
           setNotice("The file changed again. Review the latest version before continuing.");
           return;
         }
-        done(overwrite ? { text: local, ...(await ws.call("save", path, local, disk.version)) } : current);
+        done(
+          overwrite ? { text: local, ...(await ws.call("save", path, local, disk.version)) } : current,
+        );
       },
     });
   }
@@ -210,6 +212,12 @@ function eventLabel({ event }: TurnEvent) {
       return "Session connected";
     case "resolved":
       return "Request resolved";
+    case "context":
+      return "Context · " + event.value.used + " tokens";
+    case "limit":
+      return "Usage limit reached";
+    case "subagent":
+      return "Subagent " + (event.value.name ?? "") + " · " + event.value.status;
     case "end":
       return "Completed";
     default:

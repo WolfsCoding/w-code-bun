@@ -8,8 +8,11 @@ import type {
   Access,
   RunAccess,
   Provider,
+  AgentCommand,
   AgentEvent,
   AgentReply,
+  ContextUsage,
+  LimitHit,
   TokenUsage,
   ToolStep,
 } from "../agents";
@@ -59,7 +62,13 @@ export type Message = {
   /** Work messages preceding the answer when later commentary shares its step index. */
   answerWorkIndex?: number;
   files?: string[];
+  /** Set on the message that `/clear` made the first of a new session. */
+  fresh?: true;
   usage?: TokenUsage;
+  /** How full the model's context window was after this turn. */
+  context?: ContextUsage;
+  /** Set on an error when the turn stopped at a usage limit. */
+  limit?: LimitHit;
 };
 /** The tokens one turn used, as the host recorded them when the provider reported them. */
 export type UsageRecord = TokenUsage & {
@@ -90,6 +99,8 @@ export type Thread = {
   sessionId?: string;
   /** Set by a rewind. The next Claude request resumes the session after this assistant message. */
   resumeSessionAt?: string;
+  /** Set by `/clear`. The next message starts a session that knows nothing of the earlier ones. */
+  fresh?: true;
   parent?: string;
   settled: boolean;
   pinned: boolean;
@@ -116,6 +127,8 @@ export type Thread = {
   folders?: string[];
   queue?: FollowUp[];
   queueHeld?: boolean;
+  /** Set while the thread waits for its usage limit to reset, to go on by itself then. */
+  resumeAtReset?: boolean;
   /** The name of the scheduled task that started this thread. */
   scheduled?: string;
 };
@@ -284,6 +297,8 @@ export type AddedProject = {
 };
 export type Info = {
   activeTurns?: ActiveTurn[];
+  /** The threads whose last turn the last close cut short, and which should now go on. */
+  cutShort?: string[];
   worktrees?: boolean;
   terminalProfiles?: import("./terminal").TerminalProfile[];
   preferences?: PreferenceSnapshot;
@@ -307,7 +322,7 @@ export type Info = {
 };
 export type Job = Pick<
   Thread,
-  "id" | "provider" | "model" | "effort" | "sessionId" | "resumeSessionAt" | "folders"
+  "id" | "provider" | "model" | "effort" | "sessionId" | "resumeSessionAt" | "folders" | "fresh"
 > & {
   /** The root of the thread's workspace. */
   workspace: string;
@@ -399,6 +414,8 @@ export type WorkspaceMethods = IssueMethods & {
   attachFolder: (path?: string) => string | null;
   read: (path: string) => { text: string; version: string };
   save: (path: string, text: string, version: string | null) => { version: string };
+  /** The commands and skills the agent itself would run in this folder. */
+  agentCommands: (provider: Provider, access: Access) => AgentCommand[];
   search: (query: string) => Match[];
   searchContents: (options: SearchOptions) => SearchResults;
   git: () => Repo;

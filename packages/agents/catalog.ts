@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { Provider } from "./index";
+import type { Provider } from "./providers";
 
 export type EffortLevel = { id: string; description?: string };
 export type Model = {
@@ -65,16 +65,14 @@ export function catalogEntries(provider: Provider, entries: unknown): Model[] {
   return [...found.values()];
 }
 
-// Read only model metadata. Discovery never sends a user message or opens a turn.
-export async function discoverModels(provider: Provider): Promise<Model[]> {
-  if (provider === "codex") {
-    const cache = Bun.file(
-      join(process.env.CODEX_HOME || join(homedir(), ".codex"), "models_cache.json"),
-    );
-    if (!(await cache.exists()) || cache.size > 16 * 1024 * 1024) return [];
-    return catalogEntries(provider, (await cache.json()).models);
-  }
-  if (provider !== "claude") return [];
+// Discovery reads model metadata only. It never sends a user message or opens a turn.
+export async function codexModels(): Promise<Model[]> {
+  const cache = Bun.file(join(process.env.CODEX_HOME || join(homedir(), ".codex"), "models_cache.json"));
+  if (!(await cache.exists()) || cache.size > 16 * 1024 * 1024) return [];
+  return catalogEntries("codex", (await cache.json()).models);
+}
+
+export async function claudeModels(): Promise<Model[]> {
   const cli = Bun.which("claude");
   if (!cli || /\.(cmd|bat)$/i.test(cli)) return [];
   const probe = Bun.spawn(
@@ -114,7 +112,7 @@ export async function discoverModels(provider: Provider): Promise<Model[]> {
     if (!line.startsWith("{")) continue;
     const event = JSON.parse(line);
     if (event.type === "control_response" && event.response?.request_id === "models")
-      return catalogEntries(provider, event.response.response?.models);
+      return catalogEntries("claude", event.response.response?.models);
   }
   return [];
 }

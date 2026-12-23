@@ -96,6 +96,35 @@
 .chat-log .earlier {
   margin-block: 0 12px;
 }
+.chat-divider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: 6px 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.chat-divider::before,
+.chat-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--edge);
+}
+.chat-divider svg.lucide,
+.agent-chat :is(.chat-fresh, .chat-limit) svg.lucide {
+  width: 13px;
+  height: 13px;
+}
+.agent-chat :is(.chat-fresh, .chat-limit) {
+  gap: 8px;
+  margin: 0 10px 6px;
+  font-size: 12px;
+}
+:is(.chat-fresh, .chat-limit) small {
+  color: var(--muted);
+  font-size: inherit;
+}
 .chat-log .chat-user {
   display: flex;
   flex-direction: column;
@@ -621,6 +650,35 @@
 .agent-chat .chat-context button svg.lucide {
   width: 12px;
   height: 12px;
+}
+.agent-chat .chat-window {
+  --high: #f2bd6d;
+  flex: none;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+[data-theme="light"] .chat-window {
+  --high: #965700;
+}
+[data-palette][data-theme] .chat-window {
+  --high: var(--t-warningForeground);
+}
+.chat-window svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke-width: 2;
+  stroke: var(--chat-rule);
+  transform: rotate(-90deg);
+}
+.chat-window circle + circle {
+  stroke: currentColor;
+}
+.agent-chat .chat-window[data-level="high"] {
+  color: var(--high);
+}
+.agent-chat .chat-window[data-level="full"] {
+  color: var(--negative);
 }
 .agent-chat .chat-files {
   display: flex;

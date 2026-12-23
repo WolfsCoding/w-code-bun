@@ -1,9 +1,10 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import {
   Check,
   ChevronRight,
   Clipboard,
+  Eraser,
   FileCode,
   GitFork,
   LoaderCircle,
@@ -15,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import type { Message, Thread } from "../../../packages/protocol";
+import { CONTINUE_PROMPT } from "../../../packages/protocol/transcript";
 import type { ToolStep } from "../../../packages/agents";
 import { pullReference } from "../../../packages/pulls/model";
 import { usePreferences } from "../settings/context";
@@ -689,14 +691,28 @@ export function Timeline({
           </button>
         )}
         {visible.map((row) => (
-          <Row
-            key={row.index}
-            {...row}
-            busy={row.index === thread.messages.length - 1 ? busy : undefined}
-            rewindable={sentHere(thread, row.m)}
-            actions={actions}
-            reuse={reuse}
-          />
+          <Fragment key={row.index}>
+            {row.m.fresh && (
+              <div className="chat-divider" role="separator">
+                <Eraser />
+                New session
+              </div>
+            )}
+            {row.m.role === "user" && row.m.text === CONTINUE_PROMPT ? (
+              <div className="chat-divider" role="separator">
+                <Redo2 />
+                Continued where it left off
+              </div>
+            ) : (
+              <Row
+                {...row}
+                busy={row.index === thread.messages.length - 1 ? busy : undefined}
+                rewindable={sentHere(thread, row.m)}
+                actions={actions}
+                reuse={reuse}
+              />
+            )}
+          </Fragment>
         ))}
       </div>
       {away && (

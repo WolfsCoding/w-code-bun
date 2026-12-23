@@ -5,7 +5,7 @@ import { lstatSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { fixture } from "../../scripts/fixture";
 import { Workspace } from "../workspace";
-import { forgetTurns, history } from "./history";
+import { forgetTurns, history, NEW_SESSION } from "./history";
 import { snapshot, changes } from "./checkpoints";
 import type { Thread, Job } from "../protocol";
 
@@ -62,6 +62,21 @@ test("replays interrupted turns after a database restart and preserves a later s
   expect(next.turnEvents("wrong", "turn-1")).toHaveLength(0);
   expect(history(db, "custom", workspace).turns(job.id)).toHaveLength(0);
 });
+test("a message rebuilt from the journal still starts the session that /clear asked for", () => {
+  const log = history(db, project.root, workspace);
+  threads[0].fresh = true;
+  const turn = log.start({ ...job, fresh: true });
+  turn.append({ type: "status", value: NEW_SESSION });
+  turn.append({ type: "session", value: "second" });
+  const thread = log.recover(threads, owner)[0];
+  expect(thread.messages.findLast((message) => message.role === "user")).toMatchObject({
+    text: "Explain",
+    fresh: true,
+  });
+  expect(thread).toMatchObject({ sessionId: "second" });
+  expect(thread.fresh).toBeUndefined();
+});
+
 test("recovers partial client writes exactly once and pages long streams", async () => {
   const log = history(db, project.root, workspace);
   const turn = log.start(job);
@@ -103,6 +118,24 @@ test("closing the journal flushes unread event pages and interruption before the
   expect(events).toHaveLength(1002);
   expect(events.at(-2)).toEqual({ type: "text", value: "1000" });
   expect(events.at(-1).value).toContain("Interrupted when the workspace closed");
+});
+test("a turn the app cut short is known until a saved state holds it, unless the user had stopped it", () => {
+  const log = history(db, project.root, workspace);
+  const stopped = threads[1].id;
+  for (const id of [job.id, stopped])
+    log.start({ ...job, id }).append({ type: "session", value: "session-" + id });
+  log.close(new Set([stopped]));
+  const next = history(db, project.root, workspace);
+  const restored = next.recover(threads, owner);
+  expect(next.cutShort()).toMatchObject([
+    { thread: job.id, id: "turn-1", session: "session-" + job.id, turns: [{ id: "turn-1" }] },
+  ]);
+  expect(restored.find((t) => t.id === stopped)?.messages.at(-1)).toMatchObject({
+    role: "error",
+    stoppedByUser: true,
+  });
+  next.acknowledge(restored);
+  expect(next.cutShort()).toEqual([]);
 });
 test("checkpoints respect ignore rules, retain dirty baselines and reject stale restores", async () => {
   const cwd = project.root;

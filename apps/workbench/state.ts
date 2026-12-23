@@ -57,8 +57,10 @@ export function initial(info: Info): State {
 
 export { titleSeed } from "../../packages/protocol/transcript";
 export function promptFor(thread: Thread, prompt: string) {
-  if (thread.sessionId || !thread.messages.length) return prompt;
+  if (thread.sessionId || thread.fresh || !thread.messages.length) return prompt;
+  const cleared = thread.messages.findLastIndex((m) => m.fresh);
   const prior = thread.messages
+    .slice(Math.max(0, cleared))
     .filter((m) => m.role !== "error")
     .map((m) => m.role + ": " + m.text)
     .join("\n")

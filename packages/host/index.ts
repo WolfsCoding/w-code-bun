@@ -1,4 +1,5 @@
-import { discoverModels } from "../agents/catalog";
+import type { Model } from "../agents/catalog";
+import { isProvider } from "../agents/providers";
 import { createReplies } from "./agentReplies";
 import { Database } from "bun:sqlite";
 import { createConnect, type WindowDirectory } from "../connect";
@@ -17,7 +18,7 @@ import { findFavicon, imageUrl } from "./projectImage";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { findRepository, github, publishRepository, sourceControl } from "../github";
 import { createPull, pulls, pull, pullDraft, pullFiles } from "../pulls";
-import { availableProviders, runAgent } from "../agents";
+import { agentCommands, agents, availableProviders, runAgent } from "../agents";
 import { cachedLimits, readLimits, redeemReset } from "../agents/limits";
 import { modelPrices } from "./prices";
 import { generateText, TextError } from "../agents/textGeneration";
@@ -39,8 +40,9 @@ import type {
   WorkspaceMethods,
 } from "../protocol";
 import { secretFiles } from "./secrets";
-import { forgetTurns, history } from "./history";
+import { forgetTurns, history, NEW_SESSION } from "./history";
 import { changes, snapshot } from "./checkpoints";
+import { canContinue } from "./continuations";
 
 /** What the window shows in place of the bundled workbench. */
 export type CustomFrontend =
@@ -84,6 +86,8 @@ export type HostOptions = {
   };
   setTitle?: (title: string) => void;
   run?: typeof runAgent;
+  /** Lists an agent's own commands. A host with its own `run` lists none unless it passes this. */
+  commands?: typeof agentCommands;
   /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
   limits?: typeof readLimits;
   /** Uses a banked reset. A host with its own `run` uses none unless it passes this. */
@@ -354,7 +358,7 @@ export function startHost(options: HostOptions) {
     stop: AbortController;
     root: string;
     /** Present while the provider reads further messages for this turn. */
-    steer?: (message: SteerMessage) => boolean;
+    steer?: (message: SteerMessage) => Promise<boolean>;
   };
   const jobs = new Map<string, Running>();
   let releaseAwake: (() => void) | undefined;
@@ -382,7 +386,7 @@ export function startHost(options: HostOptions) {
     });
   const accountOrigin = options.connect?.account?.origin;
   const token = crypto.randomUUID();
-  const catalog = new Map<string, ReturnType<typeof discoverModels>>();
+  const catalog = new Map<string, Promise<Model[]>>();
   const terminals = terminalServer((root) => checkouts.has(root), token);
   const preferenceSnapshot = () => ({
     device: preferences.read().device,
@@ -423,6 +427,12 @@ export function startHost(options: HostOptions) {
       requireOpen();
       at.validate();
       return at.journal.rewindThread(...args);
+    },
+    async agentCommands(at, provider, access) {
+      if (!isProvider(provider) || !isRunAccess(access)) throw Error("Invalid agent");
+      const signal = AbortSignal.any([limitsStop.signal, AbortSignal.timeout(20000)]);
+      const read = options.commands ?? (options.run ? async () => [] : agentCommands);
+      return read(provider, { cwd: at.root, access, signal });
     },
     list: (at, path) => at.workspace.list(path),
     explore: (at, path) => at.workspace.explore(path),
@@ -680,11 +690,11 @@ export function startHost(options: HostOptions) {
       return !!options.setTitle;
     },
     async models(provider) {
-      if (options.run || !["codex", "claude"].includes(provider)) return [];
+      if (options.run || !isProvider(provider)) return [];
       if (!catalog.has(provider))
         catalog.set(
           provider,
-          discoverModels(provider).catch(() => []),
+          agents[provider].models().catch(() => []),
         );
       return catalog.get(provider)!;
     },
@@ -803,6 +813,12 @@ export function startHost(options: HostOptions) {
       const state = store.read();
       const projects = store.list();
       const activeTurns = await restore(store.open(), state.threads);
+      const cutShort: string[] = [];
+      if (resolvePreferences(preferences.read()).continueAfterRestart)
+        for (const cut of [...checkouts.values()].flatMap((at) => at.journal.cutShort())) {
+          const thread = state.threads.find((item) => item.id === cut.thread);
+          if (thread && canContinue(cut, thread, Date.now())) cutShort.push(thread.id);
+        }
       // Started on a folder, the app opens on the thread that project last had selected.
       const project = projects.find((item) => item.id === started);
       const current =
@@ -826,6 +842,7 @@ export function startHost(options: HostOptions) {
         },
         state: { ...state, current },
         activeTurns,
+        cutShort,
       };
     },
     async persist(state, loaded) {
@@ -888,7 +905,7 @@ export function startHost(options: HostOptions) {
       !id ||
       typeof prompt !== "string" ||
       !prompt.trim() ||
-      !["codex", "claude"].includes(provider) ||
+      !isProvider(provider) ||
       !isRunAccess(access) ||
       (folders && !(Array.isArray(folders) && folders.every((folder) => isAbsolute(folder))))
     )
@@ -930,8 +947,9 @@ export function startHost(options: HostOptions) {
           let event = reported;
           if (event.type === "session") session = event.value;
           if (event.type === "usage" && !stopping) {
-            const codex = provider === "codex" && session ? { session, total: event.value } : undefined;
-            if (codex) event = { ...event, value: ledger.spent(codex.session, codex.total) };
+            const total =
+              agents[provider].sessionUsage && session ? { session, total: event.value } : undefined;
+            if (total) event = { ...event, value: ledger.spent(total.session, total.total) };
             try {
               ledger.record(
                 {
@@ -942,7 +960,7 @@ export function startHost(options: HostOptions) {
                   time: Date.now(),
                 },
                 event.value,
-                codex,
+                total,
               );
             } catch (error) {
               console.error("Could not record a turn's usage.", error);
@@ -953,6 +971,8 @@ export function startHost(options: HostOptions) {
           if (event.type === "cursor") messageRecorded = true;
           else send(event);
         };
+        // A thread rebuilt from the journal then still hides what came before from the agent.
+        if (body.fresh === true) emit({ type: "status", value: NEW_SESSION });
         const channel = createReplies(job.signal, emit);
         replies.set(id, channel);
         const capture = () => snapshot(root, workspace, job.signal).catch(() => null);
@@ -1028,8 +1048,8 @@ export function startHost(options: HostOptions) {
                 steering(steer) {
                   running.steer =
                     steer &&
-                    (({ text, prompt, images }) => {
-                      if (!steer(prompt, images)) return false;
+                    (async ({ text, prompt, images }) => {
+                      if (!(await steer(prompt, images))) return false;
                       emit({ type: "steer", value: text });
                       return true;
                     });
@@ -1190,13 +1210,16 @@ export function startHost(options: HostOptions) {
       limitsStop.abort();
       texts.close();
       tasks.close();
-      for (const job of jobs.values()) job.stop.abort();
+      const stopped = new Set([...jobs].flatMap(([id, job]) => (job.stop.signal.aborted ? [id] : [])));
+      // First, so the journal still shows a request that waits for the user as open.
       for (const at of checkouts.values()) {
         at.search?.abort();
-        const interruption = at.journal.close();
+        const interruption = at.journal.close(stopped);
         // Every journal reports the same interruption. Streams end once below.
         for (const finish of writers) finish(interruption);
       }
+      // An agent can tell this from the user's Stop, and keep a goal it works towards.
+      for (const job of jobs.values()) job.stop.abort("closing");
       db.close();
       unlock();
       // Let connected clients receive their terminal event before closing sockets.

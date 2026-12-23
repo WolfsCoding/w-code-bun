@@ -7,6 +7,13 @@ export function titleSeed(value: string) {
   return Array.from(firstLine).slice(0, 100).join("").trim() || "New thread";
 }
 
+/**
+ * What W Code sends by itself to go on with a turn that a restart or a usage limit cut short.
+ * The timeline shows a line in place of this message. The wording is T3 Code's.
+ */
+export const CONTINUE_PROMPT =
+  "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
+
 export function isPreparation(step: ToolStep) {
   return step.id.startsWith("workspace-preparation:");
 }

@@ -89,10 +89,12 @@ test("Stop ends a run at once while a message waits for its answer", async () =>
   expect(offers.at(-1)).toBeUndefined();
 });
 
-test("Codex and an unattended Claude turn offer no way to send a message", async () => {
-  const codex = run("codex", "ok");
-  const claude = run("claude", "ok", { ask: undefined });
-  await Promise.all([codex.promise, claude.promise]);
-  expect(codex.offers.filter(Boolean)).toEqual([]);
-  expect(claude.offers.filter(Boolean)).toEqual([]);
+test("a message sent while Codex works joins the turn, and one after it is refused", async () => {
+  const { events, offers, promise, seen } = run("codex", "steer");
+  await seen((event) => event.type === "tool");
+  expect(await offers[0]!("Use tabs")).toBeTrue();
+  await promise;
+  expect(texts(events)).toBe("Steered: Use tabs");
+  expect(offers.at(-1)).toBeUndefined();
+  expect(await offers[0]!("Too late")).toBeFalse();
 });

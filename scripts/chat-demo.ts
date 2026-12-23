@@ -4,7 +4,8 @@ import { mkdir, readFile, realpath, rm } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { Database } from "bun:sqlite";
 import { startHost, type HostOptions } from "../packages/host";
-import { buildArgs, runAgentWith } from "../packages/agents";
+import { runAgentWith } from "../packages/agents";
+import { buildArgs } from "../packages/agents/fixtures/args";
 import { claudeStep, codexStep } from "../packages/agents/activity";
 import { permission, type AgentQuestion } from "../packages/agents/requests";
 import { workDuration } from "../apps/workbench/chat/work";
@@ -180,14 +181,14 @@ const options: HostOptions = {
         await pause();
         return;
       }
-      const command = { type: "command_execution", id: "fixture-test", command: "bun test" };
+      const command = { type: "commandExecution", id: "fixture-test", command: "bun test" };
       emit({ type: "tool", value: codexStep(command, false)! });
       if (prompt.endsWith(stopCommand)) {
         if (commandScenario === "completion") {
           await Bun.sleep(2000);
           emit({
             type: "tool",
-            value: codexStep({ ...command, exit_code: 0, aggregated_output: "Fixture complete" }, true)!,
+            value: codexStep({ ...command, exitCode: 0, aggregatedOutput: "Fixture complete" }, true)!,
           });
           await Bun.sleep(5000);
           emit({ type: "text", value: "All checks passed." });
@@ -202,7 +203,7 @@ const options: HostOptions = {
       }
       emit({
         type: "tool",
-        value: codexStep({ ...command, exit_code: 1, aggregated_output: assertion }, true)!,
+        value: codexStep({ ...command, exitCode: 1, aggregatedOutput: assertion }, true)!,
       });
       if (commandScenario === "partial") emit({ type: "text", value: "The search tests cover tags." });
       throw Error(assertion);
@@ -779,13 +780,13 @@ try {
   await input.press("Enter");
   await txt("Checking the search tests.").waitFor();
   await input.fill("Hold until resumed");
-  await input.press("Enter");
+  await input.press("Control+Enter");
   await title("Edit follow-up").click();
   await page.getByLabel("Edit follow-up").fill("Revised after the run");
   await title("Save follow-up").click();
   await txt("Revised after the run").waitFor();
   await input.fill("Earlier follow-up");
-  await input.press("Enter");
+  await input.press("Control+Enter");
   await title("Move up").click();
   assert.equal(await page.locator(".chat-queue .clip").first().innerText(), "Earlier follow-up");
   await title("Remove follow-up").first().click();

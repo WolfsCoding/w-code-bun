@@ -637,7 +637,7 @@ export function Workbench({ info: initialInfo }: { info: Info }) {
     return () => clearTimeout(timer);
   }, [state, buffers, projects]);
   const titles = useTitles(patch, rootOf, notify);
-  const { status, requests, send, sendQueued, respond, follow } = useChatRuns(
+  const { status, requests, send, sendQueued, respond, follow, resume } = useChatRuns(
     state,
     set,
     patch,
@@ -659,7 +659,9 @@ export function Workbench({ info: initialInfo }: { info: Info }) {
     (thread, message) => {
       if (settings.preferencesOf(thread.project).generateTitles) titles.name(thread, message);
     },
+    (thread) => settings.preferencesOf(thread.project).resumeAfterLimits,
     info.activeTurns,
+    info.cutShort,
   );
   useAutoSettle(state, set, status, preferences, rootOf);
   // The host starts a scheduled run and keeps its thread until a saved state holds it.
@@ -1569,6 +1571,7 @@ export function Workbench({ info: initialInfo }: { info: Info }) {
                   respond={(id, answer) => respond(chatThread.id, id, answer)}
                   send={(how) => send(chatThread, how)}
                   sendQueued={(item) => sendQueued(chatThread, item)}
+                  resume={() => resume(chatThread)}
                   editorText={s?.file?.text}
                   branch={(listed && s?.repo.branch) || ""}
                   menu={s && threadMenu}
