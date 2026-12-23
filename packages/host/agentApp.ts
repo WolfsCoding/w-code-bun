@@ -2,6 +2,8 @@ import type { Database } from "bun:sqlite";
 import type { AgentEvent } from "../agents";
 import type { ServersForTurn } from "../agents/mcp";
 import { subagentTracker } from "../agents/subagents";
+import { sameIssue } from "../issues/types";
+import { samePull } from "../pulls/model";
 import type { AgentLink, Thread } from "../protocol";
 import { agentServer, type AgentTool, type Caller } from "./agentServer";
 import { agentThreads, type Outcome } from "./agentThreads";
@@ -95,7 +97,7 @@ export type AgentApp = ReturnType<typeof agentApp>;
 
 function holds(threads: Thread[], link: AgentLink) {
   const thread = threads.find((item) => item.id === link.thread);
-  const { repository, number } = "pull" in link ? link.pull : link.issue;
-  const linked = "pull" in link ? thread?.pullRequests : thread?.issues;
-  return !!linked?.some((item) => item.repository === repository && item.number === number);
+  return "pull" in link
+    ? !!thread?.pullRequests?.some((item) => samePull(item, link.pull))
+    : !!thread?.issues?.some((item) => sameIssue(item, link.issue));
 }

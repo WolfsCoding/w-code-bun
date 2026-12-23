@@ -1,5 +1,5 @@
 // The rules and texts follow T3 Code's orchestration-v2/pullRequestWatch.ts. See licenses/t3code.txt.
-import type { PullDetail, PullRef } from "./model";
+import { pullRef, type PullDetail, type PullRef } from "./model";
 
 /** What a thread that watches a pull request was told, or saw when it began to watch. */
 export type PullWatch = PullRef & {
@@ -58,8 +58,7 @@ export function startWatch(item: PullDetail): PullWatch {
   const { failed, passed } = checksOf(item);
   return {
     id: crypto.randomUUID(),
-    repository: item.repository,
-    number: item.number,
+    ...pullRef(item),
     sha: item.sha,
     failed: failed.map((run) => run.name),
     passed,

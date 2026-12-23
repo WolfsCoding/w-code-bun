@@ -221,6 +221,7 @@ export async function pulls(
     };
   }>(listing, { q, after });
   return {
+    service: "GitHub",
     repository: client.repository,
     total: page.issueCount,
     rows: page.nodes.flatMap((item) =>
@@ -235,6 +236,7 @@ export async function pulls(
 function validate(client: GitHub, ref: PullRef) {
   if (
     typeof ref?.repository !== "string" ||
+    ref.host !== undefined ||
     ref.repository.toLowerCase() !== client.repository.toLowerCase()
   )
     throw Error("This pull request belongs to a different repository.");

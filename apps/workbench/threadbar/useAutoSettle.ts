@@ -1,7 +1,7 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { Preferences } from "../../../packages/preferences";
 import type { State, Thread } from "../../../packages/protocol";
-import { linkOf, samePull } from "../../../packages/pulls/model";
+import { linkOf, pullRef, samePull } from "../../../packages/pulls/model";
 import { callIn } from "../api";
 import { finishedPulls, settleInactive, type Status } from "./autoSettle";
 import { placement } from "./model";
@@ -57,11 +57,10 @@ export function useAutoSettle(
         ({ link }, i) => links.findIndex((other) => samePull(other.link, link)) === i,
       );
       for (const { link: asked, root } of distinct) {
-        const { repository, number, state } = asked;
         // Offline or signed out. The next round asks again.
-        const found = await callIn(root, "pull", { repository, number }).catch(() => undefined);
+        const found = await callIn(root, "pull", pullRef(asked)).catch(() => undefined);
         if (!active) return;
-        if (!found || found.state === state) continue;
+        if (!found || found.state === asked.state) continue;
         const link = linkOf(found);
         set((s) => ({
           ...s,

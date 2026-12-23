@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, MessageSquare, PanelRight, RefreshCw, X, BookMarked } from "lucide-react";
+import { ArrowLeft, MessageSquare, PanelRight, RefreshCw, X } from "lucide-react";
 import {
   defaultFilters,
+  issueKey,
+  issueName,
+  issueRef,
+  issueScope,
+  sameIssue,
+  sameScope,
   type IssuePage,
   type IssuePreferences,
   type IssueRef,
@@ -15,6 +21,8 @@ import { dateTime } from "../time";
 import { Actor, Failure, Glyph, Label, useRead } from "./common";
 import { IssueControls } from "./IssueFilters";
 import { IssueDetailPanel } from "./IssueDetailPanel";
+import { IssueSources } from "./IssueSources";
+import { NewIssue } from "./NewIssue";
 import "./issues.css";
 
 type Props = {
@@ -26,7 +34,7 @@ type Props = {
   close: () => void;
 };
 function append(page: IssuePage, more: IssuePage) {
-  if (page.repository !== more.repository) throw Error("Repository changed. Refresh issues.");
+  if (!sameScope(page, more)) throw Error("Repository changed. Refresh issues.");
   const seen = new Set(page.rows.map((r) => r.number));
   return { ...more, rows: [...page.rows, ...more.rows.filter((r) => !seen.has(r.number))] };
 }
@@ -42,10 +50,10 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
   const [tabs, setTabs] = useState<IssueRef[]>(issue ? [issue] : []);
   const frame = useRef<HTMLDivElement>(null);
   const filters = { ...prefs.filters, q: query };
-  const list = useRead(JSON.stringify(filters), async () => ({
-    ...(await ws.call("issueList", filters)),
-    pages: 1,
-  }));
+  const source = prefs.sources?.[ws.project];
+  const scope = source && issueScope(source);
+  const read = (cursor: string | null = null) => ws.call("issueList", filters, cursor, scope);
+  const list = useRead(JSON.stringify([filters, scope]), async () => ({ ...(await read()), pages: 1 }));
   const { data, busy, error } = list;
   const open = !!issue && expanded;
   function loadMore() {
@@ -53,25 +61,24 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
     const cursor = data.next;
     void list.run(
       async () => ({
-        ...append(data, await ws.call("issueList", filters, cursor)),
+        ...append(data, await read(cursor)),
         pages: data.pages + 1,
       }),
       "more",
     );
   }
   function choose(ref: IssueRef) {
-    if (!tabs.some((t) => t.number === ref.number && t.repository === ref.repository))
-      setTabs([...tabs, ref]);
+    if (!tabs.some((tab) => sameIssue(tab, ref))) setTabs([...tabs, ref]);
     selectIssue(ref);
     toggle(true);
   }
   function refresh() {
     void list.run(async () => {
-      let fresh = await ws.call("issueList", filters);
+      let fresh = await read();
       // Replay loaded pages on refresh without letting old continuations overwrite them.
       let pages = 1;
       for (; pages < (data?.pages ?? 1) && fresh.next; pages++)
-        fresh = append(fresh, await ws.call("issueList", filters, fresh.next));
+        fresh = append(fresh, await read(fresh.next));
       return { ...fresh, pages };
     });
   }
@@ -113,11 +120,18 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
         <div className="scroll fill">
           <div className="is-content">
             <div className="is-tools row">
-              <IssueControls
-                prefs={prefs}
-                save={save}
-                repository={data?.repository ?? issue?.repository}
-              />
+              <IssueControls prefs={prefs} save={save} scope={data ?? scope ?? issue} />
+              {data?.creates && (
+                <NewIssue
+                  key={issueKey({ ...data, number: 0 })}
+                  scope={data}
+                  service={data.service}
+                  created={(created) => {
+                    choose(issueRef(created));
+                    refresh();
+                  }}
+                />
+              )}
               <button
                 className="is-tool"
                 aria-label="Refresh issues"
@@ -128,14 +142,20 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
                 <RefreshCw className={busy === "read" ? "spin" : ""} />
               </button>
             </div>
+            <IssueSources
+              page={data}
+              source={source}
+              choose={(next) =>
+                save({
+                  filters: { ...prefs.filters, labels: [], assignee: "" },
+                  sources: { ...prefs.sources, [ws.project]: next },
+                })
+              }
+            />
             {error && list.failed !== "more" && <Failure message={error} retry={refresh} />}
             {!data && !error && <p role="status">Loading issues…</p>}
             {data && (
               <>
-                <div className="is-tracker row" data-tip={data.repository}>
-                  <BookMarked />
-                  GitHub · github.com · 1 project
-                </div>
                 {!data.rows.length && (
                   <p>{query ? "Nothing matches that." : "No issues under these filters."}</p>
                 )}
@@ -143,11 +163,8 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
                   <div key={row.number} className="is-line">
                     <button
                       className="is-row"
-                      aria-current={
-                        (open && issue.number === row.number && issue.repository === row.repository) ||
-                        undefined
-                      }
-                      onClick={() => choose({ repository: row.repository, number: row.number })}
+                      aria-current={(open && sameIssue(issue, row)) || undefined}
+                      onClick={() => choose(issueRef(row))}
                     >
                       <Glyph row={row} />
                       <span className="fill">
@@ -155,7 +172,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
                           <span dir="auto" className="is-subject clip" data-tip={row.title}>
                             {row.title}
                           </span>
-                          <code>#{row.number}</code>
+                          <code>{issueName(row)}</code>
                           <span className="is-count row">
                             {row.assignees.slice(0, 3).map((a) => (
                               <Actor key={a} login={a} compact />
@@ -219,16 +236,16 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
               <div className="is-tabs row fill">
                 {tabs.map((ref) => (
                   <div
-                    key={ref.repository + ref.number}
-                    className={"row" + (ref.number === issue.number ? " selected" : "")}
+                    key={issueKey(ref)}
+                    className={"row" + (sameIssue(ref, issue) ? " selected" : "")}
                   >
-                    <button onClick={() => choose(ref)}>#{ref.number}</button>
+                    <button onClick={() => choose(ref)}>{issueName(ref)}</button>
                     <button
-                      aria-label={"Close #" + ref.number}
+                      aria-label={"Close " + issueName(ref)}
                       onClick={() => {
                         const remaining = tabs.filter((t) => t !== ref);
                         setTabs(remaining);
-                        if (ref.number === issue.number) selectIssue(remaining.at(-1));
+                        if (sameIssue(ref, issue)) selectIssue(remaining.at(-1));
                       }}
                     >
                       <X />
@@ -237,10 +254,7 @@ export function IssuesPage({ state, change, select, issue, selectIssue, close }:
                 ))}
               </div>
             </div>
-            <IssueDetailPanel
-              key={issue.repository + issue.number}
-              {...{ issue, state, select, change, refresh }}
-            />
+            <IssueDetailPanel key={issueKey(issue)} {...{ issue, state, select, change, refresh }} />
           </div>
         </div>
       )}

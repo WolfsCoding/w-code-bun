@@ -72,11 +72,37 @@
 .is-detail details > p {
   color: var(--muted);
 }
-.is-tracker {
+.issues-page .is-tracker {
+  color: var(--muted);
   font-size: 12px;
-  margin: 0 12px 6px;
+  max-width: 100%;
+  margin: 0 4px 6px;
+  padding: 3px 8px;
   gap: 6px;
   font-weight: 500;
+}
+.is-new.popup {
+  color: var(--fg);
+  width: min(560px, 94vw);
+  padding: 16px;
+}
+.is-new::backdrop {
+  background: #0005;
+}
+.is-new .is-edit {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.is-new small {
+  color: var(--muted);
+  margin-top: -8px;
+}
+.is-new textarea {
+  resize: vertical;
+}
+.is-new .is-tool {
+  max-width: 220px;
 }
 .is-tracker .lucide,
 .is-prop > .lucide,

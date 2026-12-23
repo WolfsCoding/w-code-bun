@@ -288,7 +288,7 @@ test("reads the viewed files of every page", async () => {
 });
 test("direct navigation accepts a GitHub PR URL or current repository number", () => {
   expect(pullReference("https://github.com/example/orbit/pull/17#discussion")).toEqual(ref);
-  expect(pullReference("#17", repository)).toEqual(ref);
+  expect(pullReference("#17", { repository })).toEqual(ref);
   expect(pullReference("https://elsewhere/example/orbit/pull/17")).toBeNull();
   expect(pullReference("17")).toBeNull();
 });

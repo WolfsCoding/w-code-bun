@@ -1,6 +1,6 @@
 import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { MessageSquarePlus } from "lucide-react";
-import type { PullDetail, PullFile, ViewedFiles } from "../../packages/pulls/model";
+import { pullRef, type PullDetail, type PullFile, type ViewedFiles } from "../../packages/pulls/model";
 import { parsePatch, type Line } from "./changes-patch";
 import type { Act } from "./pullActions";
 import { Changes, Failure } from "./pullControls";
@@ -160,7 +160,7 @@ export function Files({ item, act, target }: { item: PullDetail; act: Act; targe
     let current = true;
     busy(true);
     fail("");
-    ws.call("pullFiles", { repository: item.repository, number: item.number }, page.number)
+    ws.call("pullFiles", pullRef(item), page.number)
       .then((rows) => {
         if (!current) return;
         append((prev) => [...prev, ...rows]);

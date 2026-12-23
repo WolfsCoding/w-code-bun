@@ -9,6 +9,8 @@ import { Workspace } from "../workspace";
 import { fetchRemote, resolveWorktree, worktreePaths, worktrees } from "../workspace/worktrees";
 import { locate, savedSessions, sessionHomes, type SessionHomes } from "./savedSessions";
 import { issueMethods } from "../issues";
+import { githubIssues } from "../issues/github";
+import type { IssueScope } from "../issues/types";
 import { terminalServer, profiles } from "./terminal";
 import { socketRouter } from "./sockets";
 import { browserService } from "../browser";
@@ -23,8 +25,8 @@ import { replyImage } from "./replyImage";
 import { mcpApps } from "./apps";
 import { framePath, frameStore } from "./frames";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
-import { findRepository, originRepository, publishRepository, sourceControl } from "../github";
-import { pullProvider } from "../pulls";
+import { findRepository, github, originRepository, publishRepository, sourceControl } from "../github";
+import { githubPulls } from "../pulls";
 import {
   agentCommands,
   agents as adapters,
@@ -57,6 +59,7 @@ import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
 import type { AgentConfigs } from "./agentConfigs";
 import { findServers } from "./mcpImport";
 import { findSkills } from "./skills";
+import { forges as forgeStore, type ForgeOptions } from "../forges";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
 import { agentApp } from "./agentApp";
 import { agentTool, type AgentTool } from "./agentServer";
@@ -169,6 +172,8 @@ export type HostOptions = {
   agentConfigs?: AgentConfigs;
   /** The command of the 1Password CLI. Tests pass a stand-in. */
   onePassword?: string[];
+  /** Keeps the tokens of the services besides GitHub, and sends their requests. */
+  forges?: ForgeOptions;
   /** Writes titles and commit messages. A host with its own `run` calls no model for them unless it passes this. */
   generate?: typeof generateText;
   /** Looks up the pull requests and issues a message mentions. GitHub unless a test passes its own. */
@@ -360,6 +365,16 @@ export function startHost(options: HostOptions) {
     return clis;
   }
   const apps = mcpApps(frames, async (project) => mcp?.forTurn(project, "claude"));
+  // The token of a service belongs to the user, so a custom frontend cannot use or replace one.
+  const forgeAccess = builtin ? forgeStore(db, options.forges ?? { secrets: noSecrets }) : undefined;
+  function forges() {
+    if (!forgeAccess) throw Error("Services besides GitHub require the built-in workbench.");
+    return forgeAccess;
+  }
+  /** The service that hosts this checkout's origin. */
+  const pullProvider = async (root: string) => (await forgeAccess?.pulls(root)) ?? githubPulls(root);
+  const issueProvider = async (root: string, scope?: IssueScope) =>
+    (await forgeAccess?.issues(root, scope)) ?? githubIssues(await github(root));
   function mcpServers() {
     if (!mcp) throw Error("MCP servers require the built-in workbench.");
     return mcp;
@@ -417,7 +432,10 @@ export function startHost(options: HostOptions) {
       workspace,
       journal,
       recovered: journal.recoverCheckpoints(root),
-      issues: issueMethods(root),
+      issues: issueMethods({
+        provider: (scope) => issueProvider(root, scope),
+        sources: async () => (await forgeAccess?.sources()) ?? [],
+      }),
       search: undefined as AbortController | undefined,
       validate() {
         const current = statSync(root, { bigint: true });
@@ -582,6 +600,8 @@ export function startHost(options: HostOptions) {
     issueComments: (at, ...args) => at.issues.issueComments(...args),
     issueOptions: (at, ...args) => at.issues.issueOptions(...args),
     issueAction: (at, ...args) => at.issues.issueAction(...args),
+    issueSources: (at) => at.issues.issueSources(),
+    createIssue: (at, ...args) => at.issues.createIssue(...args),
     turns: (at, thread) => at.journal.turns(thread),
     turnEvents: (at, thread, turn, after) => at.journal.turnEvents(thread, turn, after),
     turnChanges: (at, thread, turn) => at.journal.turnChanges(thread, turn),
@@ -869,6 +889,8 @@ export function startHost(options: HostOptions) {
       activity: (id) =>
         !jobs.has(id) ? "idle" : replies.get(id)?.waiting() ? "waiting for the user" : "working",
       workspace: async (root) => (await checkout(root)).workspace,
+      pulls: pullProvider,
+      issues: issueProvider,
       async read() {
         const { threads } = store.read();
         await restore(store.open(), threads);
@@ -1030,7 +1052,13 @@ export function startHost(options: HostOptions) {
         throw Error("Invalid models");
       return prices(models, limitsStop.signal);
     },
-    sourceControl,
+    async sourceControl() {
+      const [status, origin] = await Promise.all([sourceControl(), forgeAccess?.originStatus()]);
+      return { ...status, origin };
+    },
+    forgeAccounts: async () => forges().accounts.entries(),
+    signInForge: async (input) => forges().accounts.signIn(input),
+    signOutForge: async (id) => forges().accounts.signOut(id),
     mcpServers: async () => mcpServers().entries(),
     saveMcpServer: async (server) => mcpServers().save(server),
     enableMcpServer: async (id, enabled) => mcpServers().enable(id, enabled),

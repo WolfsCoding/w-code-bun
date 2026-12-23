@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { defaultFilters } from "../../../packages/issues/types";
-import { defaults as pullFilters } from "../../../packages/pulls/model";
-import { mentionLink } from "../../../packages/protocol/mentions";
+import { defaultFilters, issueName, type IssueLink } from "../../../packages/issues/types";
+import { defaults as pullFilters, type PullLink } from "../../../packages/pulls/model";
+import { mentionLink, referenceLink } from "../../../packages/protocol/mentions";
 import type { Info, Project, Thread } from "../../../packages/protocol";
 import { useWorkspace, type Workspace } from "../workspace";
 import { cliProviders } from "../../../packages/agents/providers";
@@ -35,7 +35,7 @@ function listReferences(ws: Workspace, query: string) {
           group: "Pull requests",
           name: `#${pull.number} ${pull.title}`,
           hint: `${pull.draft ? "draft" : pull.state} · ${pull.author}`,
-          mention: mentionLink(pull.title, { kind: "pull", ...pull }),
+          mention: referenceLink("pull", pull),
           number: pull.number,
           updated: Date.parse(pull.updatedAt) || 0,
         });
@@ -45,7 +45,7 @@ function listReferences(ws: Workspace, query: string) {
           group: "Issues",
           name: `#${issue.number} ${issue.title}`,
           hint: `${issue.state.toLowerCase()} · ${issue.author}`,
-          mention: mentionLink(issue.title, { kind: "issue", ...issue }),
+          mention: referenceLink("issue", issue),
           number: issue.number,
           updated: Date.parse(issue.updatedAt) || 0,
         });
@@ -82,11 +82,11 @@ function rankReferences(rows: Reference[], query: string) {
 }
 
 function linkedReferences(thread: Thread): Reference[] {
-  const row = (kind: "pull" | "issue", link: { repository: string; number: number; title: string }) => ({
+  const row = (kind: "pull" | "issue", link: PullLink | IssueLink) => ({
     group: kind === "pull" ? "Pull requests" : "Issues",
-    name: `#${link.number} ${link.title}`,
+    name: `${issueName(link)} ${link.title}`,
     hint: "Linked to this thread",
-    mention: mentionLink(link.title, { kind, repository: link.repository, number: link.number }),
+    mention: referenceLink(kind, link),
     number: link.number,
     updated: 0,
     linked: true,

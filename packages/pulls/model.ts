@@ -1,3 +1,5 @@
+import { pullAddress } from "../forges/links";
+
 export type PullFilters = {
   search: string;
   state: "open" | "closed" | "merged" | "all";
@@ -5,7 +7,12 @@ export type PullFilters = {
   sort: "updated" | "newest" | "oldest" | "comments";
 };
 export const defaults: PullFilters = { search: "", state: "open", involvement: "all", sort: "updated" };
-export type PullRef = { repository: string; number: number };
+export type PullRef = {
+  repository: string;
+  number: number;
+  /** The server that has it, such as `gitlab.com`. Left out for GitHub. */
+  host?: string;
+};
 export type PullLink = PullRef & {
   title: string;
   url: string;
@@ -122,8 +129,9 @@ export type MergeState = {
   blocked?: string;
 };
 export type Stats = { additions: number; deletions: number };
+/** Some services count changed lines only for a single pull request. */
 export type PullRow = PullLink &
-  Stats & {
+  Partial<Stats> & {
     author: string;
     updatedAt: string;
     labels: { name: string; color: string }[];
@@ -132,9 +140,13 @@ export type PullRow = PullLink &
     conflicts: boolean;
   };
 export type PullPage = {
+  /** The name of the service, such as "GitHub". */
+  service: string;
+  host?: string;
   repository: string;
   rows: PullRow[];
-  total: number;
+  /** Null when the service does not count them. */
+  total: number | null;
   next: string | null;
 };
 export type PullDetail = PullRow & {
@@ -168,19 +180,28 @@ export type PullDetail = PullRow & {
 };
 /** `from` is the earlier name of a renamed file. */
 export type PullFile = Stats & { filename: string; patch?: string; from?: string };
-export function linkOf({ repository, number, title, state, draft, url, head }: PullLink): PullLink {
-  return { repository, number, title, state, draft, url, ...(head && { head }) };
+export function pullRef({ repository, number, host }: PullRef): PullRef {
+  return { repository, number, ...(host && { host }) };
+}
+export function linkOf(link: PullLink): PullLink {
+  const { title, state, draft, url, head } = link;
+  return { ...pullRef(link), title, state, draft, url, ...(head && { head }) };
 }
 export function samePull(a: PullRef, b: PullRef) {
-  return a.number === b.number && a.repository.toLowerCase() === b.repository.toLowerCase();
+  return (
+    a.number === b.number &&
+    a.host === b.host &&
+    a.repository.toLowerCase() === b.repository.toLowerCase()
+  );
 }
-export function pullReference(text: string, repository?: string): PullRef | null {
-  const match =
-    /^(?:https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/|#?)([1-9]\d{0,9})\/?(?:[?#].*)?$/i.exec(
-      text.trim(),
-    );
-  const repo = match?.[1] || repository;
-  return match && repo ? { repository: repo, number: Number(match[2]) } : null;
+/** Reads the address of a pull request, or its number in the repository that is shown. */
+export function pullReference(text: string, shown?: Omit<PullRef, "number">): PullRef | null {
+  const number = /^#?([1-9]\d{0,9})$/.exec(text.trim())?.[1];
+  if (number) return shown ? pullRef({ ...shown, number: Number(number) }) : null;
+  const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/([1-9]\d{0,9})\/?(?:[?#].*)?$/i.exec(
+    text.trim(),
+  );
+  return match ? { repository: match[1], number: Number(match[2]) } : pullAddress(text.trim());
 }
 // W Code's list shows one blocker, while detail retains the independent signals.
 export function rowStatus(row: PullRow) {

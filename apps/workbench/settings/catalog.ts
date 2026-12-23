@@ -20,6 +20,7 @@ import {
   Smartphone,
   Wrench,
 } from "lucide-react";
+import { serviceIds, services } from "../../../packages/forges/services";
 import {
   projectKeys,
   type NumericKey,
@@ -1028,6 +1029,18 @@ const searchItems: Result[] = [
     id: "github",
     title: "GitHub",
     terms: "gh CLI account sign in issues pull requests rescan",
+  },
+  ...serviceIds.map((id) => ({
+    page: "Source control & issues" as const,
+    id: "forge-" + id,
+    title: services[id].name,
+    terms: "account sign in token issues " + services[id].offers,
+  })),
+  {
+    page: "Source control & issues",
+    id: "cursor-origin",
+    title: "Cursor Origin",
+    terms: "origin CLI account sign in pull requests rescan",
   },
   { page: "Environments", id: "local", title: "Local environment", terms: "machine providers" },
   { page: "Maintenance", id: "diagnostics", title: "Diagnostics", terms: "status refresh CLI" },

@@ -13,8 +13,8 @@ type Saved = {
 const drafts = new Map<string, Saved>();
 const listeners = new Set<() => void>();
 
-export const draftKey = ({ repository, number }: PullRef) =>
-  "w-code-review:" + repository.toLowerCase() + "#" + number;
+export const draftKey = ({ host, repository, number }: PullRef) =>
+  "w-code-review:" + (host ? host + "/" : "") + repository.toLowerCase() + "#" + number;
 
 function saved(key: string): Saved {
   const known = drafts.get(key);

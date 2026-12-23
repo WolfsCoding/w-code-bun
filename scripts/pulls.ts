@@ -198,6 +198,7 @@ try {
           : rows.slice(0, 10);
     await route.fulfill({
       json: {
+        service: "GitHub",
         repository,
         rows: result,
         total: result.length ? 11 : 0,
@@ -249,7 +250,7 @@ try {
   await shot("list");
   await closePulls();
   await page.keyboard.press("Control+Shift+p");
-  await text("Show GitHub Pull Requests").click();
+  await text("Show Pull Requests").click();
   await first.waitFor();
   await text("Load More").click();
   await text("Retry").click();

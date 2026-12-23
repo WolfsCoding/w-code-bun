@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleCheck, CircleDot, CircleSlash, RotateCw } from "lucide-react";
-import type { IssueLabel, IssueRow, IssueOptions } from "../../../packages/issues/types";
+import {
+  issueScope,
+  type IssueLabel,
+  type IssueRow,
+  type IssueOptions,
+  type IssueScope,
+} from "../../../packages/issues/types";
 import { useWorkspace } from "../workspace";
 
 // Keep successful data on retry and let only the current request publish a result.
@@ -93,12 +99,15 @@ export function Pop({
   trigger,
   children,
   buttonClass = "",
+  start = false,
   disabled = false,
 }: {
   label: string;
   trigger: ReactNode;
   children: (close: () => void) => ReactNode;
   buttonClass?: string;
+  /** Lines up with the left edge of the button. */
+  start?: boolean;
   disabled?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -120,7 +129,7 @@ export function Pop({
           const popup = ref.current!;
           const up = rect.bottom > innerHeight - 280 && rect.top > innerHeight / 2;
           Object.assign(popup.style, {
-            left: Math.max(6, Math.min(innerWidth - 262, rect.right - 256)) + "px",
+            left: Math.max(6, Math.min(innerWidth - 262, start ? rect.left : rect.right - 256)) + "px",
             top: up ? "auto" : rect.bottom + 5 + "px",
             bottom: up ? innerHeight - rect.top + 5 + "px" : "auto",
             maxHeight: Math.max(100, (up ? rect.top : innerHeight - rect.bottom) - 15) + "px",
@@ -156,19 +165,22 @@ export function Pop({
   );
 }
 export function Candidates({
-  repository,
+  scope,
   kind,
   selected,
   onPick,
 }: {
-  repository: string;
+  scope: IssueScope;
   kind: "labels" | "assignees";
   selected: string[];
   onPick: (value: string, options: IssueOptions) => void;
 }) {
   const ws = useWorkspace();
   const [q, setQ] = useState("");
-  const { data, error, refresh } = useRead(repository, () => ws.call("issueOptions", repository));
+  const target = issueScope(scope);
+  const { data, error, refresh } = useRead(JSON.stringify(target), () =>
+    ws.call("issueOptions", target),
+  );
   const labels = kind === "labels";
   const names = data ? (labels ? data.labels.map((l) => l.name) : data.assignees) : [];
   const options = Array.from(new Set([...selected, ...names])).filter((n) =>

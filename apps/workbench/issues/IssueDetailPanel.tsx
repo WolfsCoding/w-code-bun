@@ -18,7 +18,15 @@ import {
 } from "lucide-react";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import type { State, Thread } from "../../../packages/protocol";
-import type { IssueAction, IssueDetail, IssueRef } from "../../../packages/issues/types";
+import {
+  issueKey,
+  issueName,
+  issueRef,
+  sameIssue,
+  type IssueAction,
+  type IssueDetail,
+  type IssueRef,
+} from "../../../packages/issues/types";
 import { useWorkspace } from "../workspace";
 import { age } from "../state";
 import { Actor, Candidates, Failure, Glyph, Label, Pop, useRead } from "./common";
@@ -33,9 +41,7 @@ type Links = {
   select: (id: string) => void;
 };
 function linked(t: Thread, d: IssueRef) {
-  return t.issues?.some(
-    (l) => l.repository.toLowerCase() === d.repository.toLowerCase() && l.number === d.number,
-  );
+  return t.issues?.some((link) => sameIssue(link, d));
 }
 const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 function ThreadLinks({ state, change, select, d }: Links & { d: IssueDetail }) {
@@ -52,12 +58,10 @@ function ThreadLinks({ state, change, select, d }: Links & { d: IssueDetail }) {
     ref.current?.showModal();
   }
   function toggle(t: Thread) {
-    const { repository, number, title, url } = d;
+    const { title, url } = d;
     const issues = linked(t, d)
-      ? t.issues?.filter(
-          (l) => l.number !== number || l.repository.toLowerCase() !== repository.toLowerCase(),
-        )
-      : [...(t.issues ?? []), { repository, number, title, url }];
+      ? t.issues?.filter((link) => !sameIssue(link, d))
+      : [...(t.issues ?? []), { ...issueRef(d), title, url }];
     change({
       threads: state.threads.map((other) => (other.id === t.id ? { ...other, issues } : other)),
     });
@@ -215,7 +219,7 @@ export function IssueDetailPanel({
   ...links
 }: Links & { issue: IssueRef; refresh: () => void }) {
   const ws = useWorkspace();
-  const read = useRead(issue.repository + issue.number, () => ws.call("issueDetail", issue));
+  const read = useRead(issueKey(issue), () => ws.call("issueDetail", issue));
   const { data: d, busy, error } = read;
   const [editing, edit] = useState<"title" | "body" | null>(null);
   const [comment, setComment] = useState("");
@@ -275,15 +279,15 @@ export function IssueDetailPanel({
       <div className="scroll fill">
         <div className="is-block">
           <div className="is-linehead row">
-            <span className="clip">{d.repository}</span>
+            <span className="clip">{d.key ? d.service : d.repository}</span>
             <a
               className="row"
               href={d.url}
-              aria-label={"Open #" + d.number + " on GitHub"}
+              aria-label={"Open " + issueName(d) + " on " + d.service}
               target="_blank"
               rel="noopener noreferrer"
             >
-              #{d.number}
+              {issueName(d)}
               <ExternalLink />
             </a>
             <span className="fill" />
@@ -409,7 +413,7 @@ export function IssueDetailPanel({
                 <Pop label="Change labels" disabled={!!busy} trigger={<Plus />}>
                   {(close) => (
                     <Candidates
-                      repository={d.repository}
+                      scope={d}
                       kind="labels"
                       selected={d.labels.map((l) => l.name)}
                       onPick={(name, o) => {
@@ -435,7 +439,7 @@ export function IssueDetailPanel({
                 <Pop label="Change assignees" disabled={!!busy} trigger={<Plus />}>
                   {(close) => (
                     <Candidates
-                      repository={d.repository}
+                      scope={d}
                       kind="assignees"
                       selected={d.assignees}
                       onPick={(name) => {

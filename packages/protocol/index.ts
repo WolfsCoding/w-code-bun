@@ -23,6 +23,7 @@ import type { Found } from "../agents/providers";
 import type { ProviderLimits, ResetOutcome, UsageWindow } from "../agents/limits";
 import type { ModelPrice } from "../host/prices";
 import type { FoundServer, McpServerEntry, McpServerInput } from "../mcp";
+import type { ForgeAccount, SignIn } from "../forges/services";
 import type {
   NewPull,
   PullAction,
@@ -284,7 +285,13 @@ export type BranchAction =
   /** Without `force`, a branch with unmerged commits stays. */
   | { kind: "delete"; ref: string; force?: boolean };
 /** Installed versions, and the GitHub login. Never a token. */
-export type SourceControlStatus = { git?: string; gh?: string; account?: string };
+export type SourceControlStatus = {
+  git?: string;
+  gh?: string;
+  account?: string;
+  /** The CLI of Cursor Origin, when it is installed. */
+  origin?: { account?: string };
+};
 /** `parent` is the full path of the folder that holds `folders`. */
 export type FolderListing = { parent: string; folders: string[] };
 /** `clone` is the address for the protocol the GitHub CLI is set to use. */
@@ -734,6 +741,11 @@ export type Methods = {
   /** The list prices of these models. A model without a known price is left out. */
   modelPrices: (models: string[]) => Record<string, ModelPrice>;
   sourceControl: () => SourceControlStatus;
+  /** The services besides GitHub the user signed in to. Never a token. */
+  forgeAccounts: () => ForgeAccount[];
+  /** Asks the service who the token belongs to, then saves it. Replaces a sign-in for the same address. */
+  signInForge: (input: SignIn) => ForgeAccount[];
+  signOutForge: (id: string) => ForgeAccount[];
   /** The MCP servers agents get, and what the CLIs last said about them. Never a secret. */
   mcpServers: () => McpServerEntry[];
   /** Adds a server, or replaces the one with the same id. */

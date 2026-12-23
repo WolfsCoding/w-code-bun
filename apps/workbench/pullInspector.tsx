@@ -13,7 +13,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { linkOf, samePull, type PullDetail, type PullRef } from "../../packages/pulls/model";
+import { linkOf, pullRef, samePull, type PullDetail, type PullRef } from "../../packages/pulls/model";
 import type { PullProps } from "./pulls";
 import { PullActions, type Act } from "./pullActions";
 import { Files } from "./pullCode";
@@ -270,7 +270,7 @@ export function PullInspector(props: Props) {
     let current = true;
     busy(true);
     fail("");
-    ws.call("pull", { repository: target.repository, number: target.number })
+    ws.call("pull", pullRef(target))
       .then((data) => {
         if (!current) return;
         show(data);
@@ -294,7 +294,7 @@ export function PullInspector(props: Props) {
   const reload = () => refresh((n) => n + 1);
   const act = useCallback<Act>(
     async (action) => {
-      await ws.call("pullAction", { repository: target.repository, number: target.number }, action);
+      await ws.call("pullAction", pullRef(target), action);
       if (["merge", "mergeStack", "close"].includes(action.kind)) ended.current = true;
       refresh((n) => n + 1);
     },

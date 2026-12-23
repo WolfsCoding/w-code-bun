@@ -25,6 +25,7 @@ export type Branch = Pick<Workspace, "remoteBranches" | "comparison" | "push">;
  * and what the signed-in user may not do.
  */
 export type PullProvider = {
+  scope: Omit<PullRef, "number">;
   list(filters: PullFilters, after: string | null): Promise<PullPage>;
   detail(ref: PullRef): Promise<PullDetail>;
   /** Pages count from 1. A page with fewer than 30 files is the last one. */

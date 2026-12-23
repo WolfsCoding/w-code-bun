@@ -23,6 +23,7 @@ import { dateTime } from "../time";
 import type { ProjectActions } from "../workspace";
 import { checkAccounts } from "../accounts";
 import { Advanced, FieldControl, Group, Row, Switch, type ControlProps } from "./Controls";
+import { Forges } from "./Forges";
 import { Providers } from "./Providers";
 import { applies, background, folderRows, healthCheck, type Page } from "./catalog";
 
@@ -95,6 +96,23 @@ function SourceControl() {
                   : `gh ${status.gh} is not signed in. Run gh auth login in a terminal.`
           }
         />
+        <Forges group="code" />
+        <Row
+          id="cursor-origin"
+          title="Cursor Origin"
+          description={
+            !status
+              ? wait
+              : !status.origin
+                ? "Origin CLI not found. Install origin, then run origin auth login."
+                : status.origin.account
+                  ? found("Signed in as " + status.origin.account)
+                  : "The Origin CLI is not signed in. Run origin auth login in a terminal."
+          }
+        />
+      </Group>
+      <Group title="Issue trackers">
+        <Forges group="issues" />
       </Group>
       {error && <p role="alert">{error}</p>}
     </>

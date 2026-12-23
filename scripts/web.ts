@@ -21,6 +21,7 @@ const host = startHost({
   remote: { profile },
   mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
   agentConfigs: agentConfigs(),
+  forges: { secrets: (key) => osSecrets(profile, "forge-" + key) },
   database,
 });
 console.log("Keep this URL private. Anyone with it can run commands as your user.\n" + host.url);

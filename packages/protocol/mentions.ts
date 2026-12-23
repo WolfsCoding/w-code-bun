@@ -55,8 +55,7 @@ export function replaceMentions(text: string, replace: (found: FoundMention) => 
 /** The text as someone reads it, with labels in place of links. */
 export const plainMentions = (text: string) => replaceMentions(text, ({ label }) => label);
 
-const encode = (part: string) =>
-  encodeURIComponent(part).replaceAll("(", "%28").replaceAll(")", "%29");
+const encode = (part: string) => encodeURIComponent(part).replaceAll("(", "%28").replaceAll(")", "%29");
 export function mentionLink(name: string, mention: Mention) {
   const label = name.replace(/[[\]\\\s]+/g, " ").trim();
   const short = label.length > 80 ? label.slice(0, 79).trimEnd() + "…" : label;
@@ -72,6 +71,24 @@ export function mentionLink(name: string, mention: Mention) {
     default:
       return `[@${short || mention.kind}](wcb:${mention.kind}/${encode(mention.id)})`;
   }
+}
+
+/** A pull request or issue in a prompt. The host looks up only those on GitHub. Others stay links. */
+export function referenceLink(
+  kind: "pull" | "issue",
+  item: {
+    host?: string;
+    repository: string;
+    number: number;
+    key?: string;
+    title: string;
+    url: string;
+  },
+) {
+  const { host, repository, number, key = "#" + number, title, url } = item;
+  if (!host) return mentionLink(title, { kind, repository, number });
+  const label = `${key} ${title}`.replace(/[[\]\\\s]+/g, " ").trim();
+  return `[${label}](${url})`;
 }
 
 /** The folders of the projects a prompt mentions. */

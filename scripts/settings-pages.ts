@@ -14,6 +14,8 @@ const pages = [
   "Chat",
   "Diffs & pull requests",
   "Hotkeys",
+  "SnapShots",
+  "Devices",
   "Providers",
   "Threads",
   "MCP servers",

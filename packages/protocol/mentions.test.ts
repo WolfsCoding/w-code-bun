@@ -1,5 +1,12 @@
 import { expect, test } from "bun:test";
-import { findMentions, mentionedFolders, mentionLink, plainMentions, type Mention } from "./mentions";
+import {
+  findMentions,
+  mentionedFolders,
+  mentionLink,
+  plainMentions,
+  referenceLink,
+  type Mention,
+} from "./mentions";
 import { titleSeed } from "./transcript";
 
 const all: [string, Mention][] = [
@@ -19,6 +26,17 @@ test("a mention is a link that reads back as what it points at", () => {
   );
   expect(mentionedFolders(text)).toEqual(["C:\\code\\orbit (old)"]);
   expect(titleSeed(text)).toStartWith("@Fix the login and @orbit (old)");
+});
+
+test("a pull request or issue of another service keeps its own address and is not looked up", () => {
+  const item = { repository: "north/orbit", number: 12, title: "Trim [the] query", url: "" };
+  expect(findMentions(referenceLink("pull", item))).toHaveLength(1);
+  const url = "https://gitlab.com/north/orbit/-/merge_requests/12";
+  const link = referenceLink("pull", { ...item, host: "gitlab.com", url });
+  expect(link).toBe(`[#12 Trim the query](${url})`);
+  expect(findMentions(link)).toEqual([]);
+  const issue = { ...item, host: "linear.app/acme", key: "ENG-12", url };
+  expect(referenceLink("issue", issue)).toStartWith("[ENG-12 Trim");
 });
 
 test("a link someone wrote is not a mention", () => {

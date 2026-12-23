@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { Thread } from "../../packages/protocol";
-import { linkOf, samePull, type PullLink, type PullRef } from "../../packages/pulls/model";
+import { linkOf, pullRef, samePull, type PullLink, type PullRef } from "../../packages/pulls/model";
 import {
   FAILURE_LIMIT,
   readWatch,
@@ -44,9 +44,8 @@ export function usePullWatches(
     };
     type Result = { watch: PullWatch; link?: PullLink } & ReturnType<typeof readWatch>;
     async function read(watch: PullWatch, root: string): Promise<Result> {
-      const { repository, number } = watch;
       try {
-        const item = await callIn(root, "pull", { repository, number });
+        const item = await callIn(root, "pull", pullRef(watch));
         failed.current.delete(watch.id);
         return { watch, link: linkOf(item), ...readWatch(watch, item) };
       } catch (error) {

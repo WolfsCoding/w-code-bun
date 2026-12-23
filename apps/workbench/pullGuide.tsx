@@ -1,7 +1,7 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, FileText } from "lucide-react";
 import type { GuideStop, ReviewGuide } from "../../packages/pulls/guide";
-import { linkOf, type PullDetail } from "../../packages/pulls/model";
+import { linkOf, pullRef, type PullDetail } from "../../packages/pulls/model";
 import type { Act } from "./pullActions";
 import { Diff } from "./pullCode";
 import { Menu, Time } from "./pullControls";
@@ -57,7 +57,7 @@ export function Guide({ item, act, open, thread, draft }: Props) {
     change(url, { writing: call, error: undefined });
     try {
       const { id, provider, account } = thread;
-      const pull = { repository, number, url };
+      const pull = { ...pullRef(item), url };
       const written = await ws.call("writePullGuide", id, provider, pull, account);
       if (mine()) change(url, { guide: written, writing: undefined, position: 0 });
     } catch (e) {

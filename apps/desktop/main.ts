@@ -220,6 +220,7 @@ function openWindow(folder?: string, assets = bundled) {
               process.env.WCB_VERIFY === "1" ? undefined : (views.get(key)?.ptr ?? undefined),
           })
         : undefined,
+    forges: { secrets: (key) => osSecrets(profile, "forge-" + key) },
     get windows() {
       return chrome;
     },

@@ -131,6 +131,7 @@ try {
   const pullTitle = "Improve keyboard navigation in search";
   const issueTitle = "Preserve focus after switching projects";
   const pulls: PullPage = {
+    service: "GitHub",
     repository,
     total: 1,
     next: null,
@@ -151,6 +152,8 @@ try {
     ],
   };
   const issues: IssuePage = {
+    service: "GitHub",
+    creates: false,
     repository,
     next: null,
     rows: [

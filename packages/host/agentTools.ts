@@ -6,14 +6,14 @@ import { cliProviders, heldAccess, providerNames, type Found } from "../agents/p
 import { accessModes, isAccess, type Access } from "../agents/access";
 import type { Model } from "../agents/catalog";
 import { EFFORT } from "../agents/catalog";
-import { github } from "../github";
 import { issueMethods } from "../issues";
-import { defaultFilters } from "../issues/types";
+import type { IssueProvider } from "../issues/provider";
+import { defaultFilters, type IssueScope } from "../issues/types";
 import { issueWriter } from "../issues/write";
 import type { AgentLink, Project, Thread } from "../protocol";
 import { titleSeed } from "../protocol/transcript";
-import { createPull, pull, pullDraft, pullFiles, pulls } from "../pulls/github";
 import { defaults as pullDefaults, linkOf } from "../pulls/model";
+import type { PullProvider } from "../pulls/provider";
 import type { Workspace } from "../workspace";
 import { agentTool, within, type AgentTool, type Caller } from "./agentServer";
 import { describe, type Delegate, type agentThreads } from "./agentThreads";
@@ -30,6 +30,9 @@ type Deps = {
   models: (provider: Provider) => Promise<Model[]>;
   /** The checked files of a workspace root this host serves. */
   workspace: (root: string) => Promise<Workspace>;
+  /** The service that hosts the origin of a workspace root. */
+  pulls: (root: string) => Promise<PullProvider>;
+  issues: (root: string, scope?: IssueScope) => Promise<IssueProvider>;
   /** Creates a Git worktree on a new branch from the commit checked out in `root`. */
   createWorktree: (root: string, branch: string) => Promise<string>;
   addProject: (path: string) => Project;
@@ -84,6 +87,8 @@ export function agentTools(deps: Deps): AgentTool[] {
   /** Where a call about pull requests or issues looks: the caller's checkout, or another project. */
   const rootFor = (project: string | undefined, caller: Caller) =>
     project === undefined || project === caller.project ? caller.root : projectOf(project, caller).root;
+  const issuesAt = (root: string) =>
+    issueMethods({ provider: (scope) => deps.issues(root, scope), sources: async () => [] });
   async function find(id: string) {
     const thread = (await deps.read()).find((item) => item.id === id);
     if (!thread) throw Error("Unknown thread. Use an id from list_threads.");
@@ -401,7 +406,7 @@ export function agentTools(deps: Deps): AgentTool[] {
     }),
     agentTool({
       name: "list_pull_requests",
-      description: "List GitHub pull requests of the repository you work in, or of another project.",
+      description: "List pull requests of the repository you work in, or of another project.",
       effect: "read",
       fields: {
         project: { type: "string" },
@@ -411,8 +416,8 @@ export function agentTools(deps: Deps): AgentTool[] {
         after: { type: "string", description: "`next` of the previous page." },
       },
       async run({ project, after, ...filters }, caller) {
-        const client = await github(rootFor(project, caller));
-        return pulls(client, { ...pullDefaults, ...filters }, after ?? null);
+        const service = await deps.pulls(rootFor(project, caller));
+        return service.list({ ...pullDefaults, ...filters }, after ?? null);
       },
     }),
     agentTool({
@@ -427,17 +432,17 @@ export function agentTools(deps: Deps): AgentTool[] {
       },
       required: ["number"],
       async run({ number, project, files }, caller) {
-        const client = await github(rootFor(project, caller));
-        const ref = { repository: client.repository, number };
-        if (files === undefined) return pull(client, ref);
-        const changed = await pullFiles(client, ref, files);
+        const service = await deps.pulls(rootFor(project, caller));
+        const ref = { ...service.scope, number };
+        if (files === undefined) return service.detail(ref);
+        const changed = await service.files(ref, files);
         return { files: changed.map((file) => ({ ...file, patch: file.patch && clip(file.patch) })) };
       },
     }),
     agentTool({
       name: "create_pull_request",
       description:
-        "Push your checked out branch and open a pull request on GitHub for its commits. Only when the user asked for it. Commit first.",
+        "Push your checked out branch and open a pull request for its commits. Only when the user asked for it. Commit first.",
       effect: "outside",
       fields: {
         title: { type: "string", maxLength: 256 },
@@ -452,21 +457,24 @@ export function agentTools(deps: Deps): AgentTool[] {
       },
       required: ["title", "body"],
       async run({ title, body, base, branch, draft = false }, caller) {
-        const [client, work] = await Promise.all([github(caller.root), deps.workspace(caller.root)]);
-        const found = await pullDraft(client, work, base);
+        const [service, work] = await Promise.all([
+          deps.pulls(caller.root),
+          deps.workspace(caller.root),
+        ]);
+        const found = await service.draft(work, base);
         const target = branch ?? found.branch;
         if (!target) throw Error("No branch is checked out. Give a name for a new one.");
         if (found.existing && target === found.branch)
           throw Error("This branch already has a pull request: " + found.existing.url);
         const input = { head: found.head, branch: target, base: found.base, title, body, draft };
-        const link = await createPull(client, work, input);
+        const link = await service.create(work, input);
         deps.link({ thread: caller.thread, pull: linkOf(link) });
         return link;
       },
     }),
     agentTool({
       name: "list_issues",
-      description: "List GitHub issues of the repository you work in, or of another project.",
+      description: "List issues of the repository you work in, or of another project.",
       effect: "read",
       fields: {
         project: { type: "string" },
@@ -477,7 +485,7 @@ export function agentTools(deps: Deps): AgentTool[] {
         after: { type: "string", description: "`next` of the previous page." },
       },
       run: async ({ project, search = "", after, ...filters }, caller) =>
-        issueMethods(rootFor(project, caller)).issueList(
+        issuesAt(rootFor(project, caller)).issueList(
           { ...defaultFilters, ...filters, q: search },
           after,
         ),
@@ -490,13 +498,13 @@ export function agentTools(deps: Deps): AgentTool[] {
       required: ["number"],
       async run({ number, project }, caller) {
         const root = rootFor(project, caller);
-        const { repository } = await github(root);
-        return issueMethods(root).issueDetail({ repository, number });
+        const { scope } = await deps.issues(root);
+        return issuesAt(root).issueDetail({ ...scope, number });
       },
     }),
     agentTool({
       name: "create_issue",
-      description: "Open an issue on GitHub. Only when the user asked for it.",
+      description: "Open an issue for the repository. Only when the user asked for it.",
       effect: "outside",
       fields: {
         title: { type: "string", maxLength: 256 },
@@ -505,7 +513,10 @@ export function agentTools(deps: Deps): AgentTool[] {
       },
       required: ["title"],
       async run({ title, body = "", labels = [] }, caller) {
-        const issue = await issueWriter(caller.root).create(title, body, labels);
+        const { scope } = await deps.issues(caller.root);
+        const issue = scope.host
+          ? await issuesAt(caller.root).createIssue(scope, { title, body, labels })
+          : await issueWriter(caller.root).create(title, body, labels);
         deps.link({ thread: caller.thread, issue });
         return issue;
       },
