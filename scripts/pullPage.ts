@@ -1,0 +1,98 @@
+// The Pull Requests page of the real host on a GitHub in memory, for the pull request checks.
+// They run after build:web and take a folder to keep the screenshots in.
+import assert from "node:assert/strict";
+import { mkdir, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { chromium } from "playwright";
+import { startHost } from "../packages/host";
+import { fakeGithub, repository, type FakePull } from "./fakeGithub";
+import { fixture } from "./fixture";
+import { tip } from "./ui";
+
+export async function pullPage(pulls: FakePull[], check: (page: PullPage) => Promise<void>) {
+  const project = await fixture();
+  const git = (...args: string[]) =>
+    assert.equal(Bun.spawnSync(["git", ...args], { cwd: project.root }).exitCode, 0, args.join(" "));
+  git("init", "-q", "-b", "main");
+  git("remote", "add", "origin", `https://github.com/${repository}.git`);
+  const github = await fakeGithub(project.profile, pulls);
+  const host = startHost({
+    ...project,
+    assets: resolve("dist"),
+    run: async () => {
+      throw Error("Unexpected agent run");
+    },
+  });
+  const browser = await chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1550, height: 824 } });
+    page.setDefaultTimeout(6000);
+    const errors: string[] = [];
+    page.on("pageerror", (e) => {
+      if (e.message !== "Canceled") errors.push(e.message);
+    });
+    await page.goto(host.url);
+    await page
+      .getByRole("navigation", { name: "Pages" })
+      .getByRole("button", { name: "Pull Requests", exact: true })
+      .click();
+    await check(tools(page, github));
+    assert.deepEqual(errors, []);
+    if (process.env.WCB_GRAPHQL_LOG)
+      await Bun.write(
+        process.env.WCB_GRAPHQL_LOG,
+        JSON.stringify(Object.fromEntries(github.documents), null, 1),
+      );
+  } finally {
+    await browser.close();
+    await host.close();
+    github.close();
+    await rm(project.profile, { recursive: true, force: true });
+  }
+}
+
+type PullPage = ReturnType<typeof tools>;
+function tools(
+  page: import("playwright").Page,
+  github: Awaited<ReturnType<typeof fakeGithub>>,
+) {
+  const detail = page.locator(".pr-detail");
+  const actions = detail.locator(".pr-actions");
+  const row = (number: number) =>
+    page.locator(".pr-row").filter({ has: page.getByText("#" + number, { exact: true }) });
+  return {
+    page,
+    github,
+    detail,
+    actions,
+    row,
+    button: (name: string) => actions.getByRole("button", { name, exact: true }),
+    last: () => github.writes.at(-1),
+    async open(number: number) {
+      await row(number).click();
+      await detail.getByRole("link", { name: "#" + number }).waitFor();
+    },
+    async tab(name: string) {
+      await detail
+        .getByRole("group", { name: "Pull request tabs" })
+        .getByRole("button", { name, exact: true })
+        .click();
+    },
+    async menu(title: string, item: string) {
+      await tip(actions, title).click();
+      await page.locator(".pr-menu:popover-open").getByText(item, { exact: true }).click();
+    },
+    async refresh() {
+      await tip(detail, "Refresh pull request").click();
+      await page.locator('.pr-detail[aria-busy="false"]').waitFor();
+    },
+    async shot(name: string) {
+      const shots = process.argv[2];
+      if (!shots) return;
+      await mkdir(shots, { recursive: true });
+      await page.evaluate(() => document.fonts.ready);
+      await page.mouse.move(2, 2);
+      await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
+    },
+  };
+}

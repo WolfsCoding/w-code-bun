@@ -138,6 +138,8 @@ To stage single lines, open a modified text file and check the added and removed
 
 Open a pull request in **Pull Requests** to finish it there. The merge button offers the methods the repository allows, joins the merge queue where there is one, and turns on auto-merge when something is still missing. The menu beside it closes the pull request or makes it a draft. Merging and closing ask first. When GitHub refuses, its reason is shown.
 
+Comment under **Timeline**, and reply to or resolve conversations there or next to their lines under **Code**. Point at a line and click the button on its left to comment on it. Line comments wait on this computer until you choose **Review**, add a summary and a verdict, and submit them together. Text you have not sent survives a reload.
+
 Working diffs hide leading and trailing whitespace changes and line ending changes, like W Code. Shown lines can still be staged one by one. A hunk that hides an edit, or that W Code shows with other lines than Git, shows a hint instead of its hunk button, and **Show Raw Changes** stages it whole.
 
 The status bar shows the line and column in a single-file diff when the modified line is available. Click the modified text to change that position. Staging a hunk keeps the current viewport in place for full-context working tree previews. Staged previews omit the working file’s encoding, line endings and indentation because the index can differ from disk. Close the preview to see the source editor’s position again.

@@ -31,8 +31,19 @@ export function fakePull(number: number, title: string, author = viewer) {
       { name: "Build workbench", conclusion: "SUCCESS" },
     ] as FakeCheck[],
     updatedAt: ago(number % 60),
+    comments: [] as FakeRemark[],
+    reviews: [] as (FakeRemark & { state: string })[],
+    threads: [] as FakeThread[],
   };
 }
+export type FakeRemark = { author: string; body: string; minutes: number };
+export type FakeThread = {
+  path: string;
+  line: number | null;
+  side?: "LEFT" | "RIGHT";
+  resolved?: boolean;
+  comments: FakeRemark[];
+};
 export type FakePull = ReturnType<typeof fakePull>;
 type Write = { name: string; input: any };
 type Answer = { json?: unknown; refused?: string; status?: number };
@@ -62,6 +73,17 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
       ),
     };
   }
+  const remark = ({ author, body, minutes }: FakeRemark, id: string) => ({
+    id,
+    author: { login: author },
+    createdAt: ago(minutes),
+    body,
+  });
+  const byThread = (id: string) => {
+    const [, number, index] = id.split("_");
+    return find(Number(number))!.threads[Number(index)];
+  };
+  const mine = (body: string): FakeRemark => ({ author: viewer, body, minutes: 0 });
   function raw(pull: FakePull) {
     const open = pull.state === "OPEN";
     return {
@@ -86,9 +108,24 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
       headRefOid: pull.sha,
       assignees: nodes([]),
       reviewRequests: nodes([]),
-      reviews: nodes([]),
-      comments: nodes([]),
-      reviewThreads: nodes([]),
+      locked: false,
+      viewerDidAuthor: pull.author === viewer,
+      reviews: nodes(pull.reviews.map((item, i) => ({ ...remark(item, "R" + i), state: item.state }))),
+      comments: nodes(pull.comments.map((item, i) => remark(item, "C" + i))),
+      reviewThreads: nodes(
+        pull.threads.map((thread, i) => ({
+          id: `T_${pull.number}_${i}`,
+          path: thread.path,
+          line: thread.line,
+          diffSide: thread.side ?? "RIGHT",
+          isResolved: !!thread.resolved,
+          isOutdated: thread.line === null,
+          viewerCanReply: true,
+          viewerCanResolve: !thread.resolved,
+          viewerCanUnresolve: !!thread.resolved,
+          comments: nodes(thread.comments.map((item, j) => remark(item, `T${i}_${j}`))),
+        })),
+      ),
       commits: { nodes: [{ commit: { statusCheckRollup: rollup(pull) } }] },
       isInMergeQueue: false,
       isMergeQueueEnabled: rules.queue,
@@ -131,6 +168,26 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
     convertPullRequestToDraft({ pullRequestId }) {
       byId(pullRequestId).isDraft = true;
     },
+    addComment({ subjectId, body }) {
+      byId(subjectId).comments.push(mine(body));
+    },
+    addPullRequestReviewThreadReply({ pullRequestReviewThreadId, body }) {
+      byThread(pullRequestReviewThreadId).comments.push(mine(body));
+    },
+    resolveReviewThread({ threadId }) {
+      byThread(threadId).resolved = true;
+    },
+    unresolveReviewThread({ threadId }) {
+      byThread(threadId).resolved = false;
+    },
+    addPullRequestReview({ pullRequestId, event, body = "", threads }) {
+      const pull = byId(pullRequestId);
+      if (event !== "COMMENT" && pull.author === viewer)
+        return "Can not approve your own pull request";
+      const state = { COMMENT: "COMMENTED", APPROVE: "APPROVED", REQUEST_CHANGES: "CHANGES_REQUESTED" };
+      pull.reviews.push({ ...mine(body), state: state[event as keyof typeof state] });
+      for (const { body, ...thread } of threads) pull.threads.push({ ...thread, comments: [mine(body)] });
+    },
   };
   function graphql({ query, variables }: { query: string; variables: any }): Answer {
     const name = /^\s*(?:query|mutation)\s+(\w+)/.exec(query)![1];
@@ -156,6 +213,11 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
           data: { search: { issueCount: listed.length, pageInfo: page, nodes: listed.map(raw) } },
         },
       };
+    }
+    if (name === "WorkspacePullThread") {
+      const number = Number(variables.id.split("_")[1]);
+      const pullRequest = { number, repository: { nameWithOwner: repository } };
+      return { json: { data: { node: byThread(variables.id) ? { pullRequest } : null } } };
     }
     const pull = find(variables.number);
     return {

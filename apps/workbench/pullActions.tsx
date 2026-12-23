@@ -12,6 +12,7 @@ import {
 import type { MergeMethod, PullAction, PullDetail } from "../../packages/pulls/model";
 import { ConfirmDialog, type Confirmation } from "./dialogs";
 import { Menu } from "./pullControls";
+import { Refused, ReviewButton } from "./pullReview";
 
 /** Sends a write and rejects with the reason when the service refuses it. */
 export type Act = (action: PullAction) => Promise<void>;
@@ -141,6 +142,7 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
           )}
         {offers("ready") && button("ready", "Ready for review", GitPullRequest)}
         {offers("reopen") && button("reopen", "Reopen", GitPullRequest)}
+        <ReviewButton item={item} act={act} />
         {(offers("draft") || offers("close")) && (
           <Menu title="More pull request actions" button={<Ellipsis />} iconOnly>
             {offers("draft") && (
@@ -159,11 +161,7 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
         )}
       </div>
       {merge.blocked && offers("merge") && <small className="pr-blocked">{merge.blocked}</small>}
-      {refused && (
-        <p className="pr-refused" role="alert">
-          {refused}
-        </p>
-      )}
+      <Refused>{refused}</Refused>
       {dialog && <ConfirmDialog dialog={dialog} close={() => ask(undefined)} />}
     </>
   );

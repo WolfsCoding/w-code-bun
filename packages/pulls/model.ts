@@ -48,7 +48,30 @@ export type PullAction =
   | { kind: "autoMerge"; method: MergeMethod; sha: string }
   /** Also leaves the merge queue. */
   | { kind: "cancelAutoMerge" }
-  | { kind: "close" | "reopen" | "ready" | "draft" };
+  | { kind: "close" | "reopen" | "ready" | "draft" }
+  | { kind: "comment"; body: string }
+  | { kind: "reply"; thread: string; body: string }
+  | { kind: "resolve"; thread: string; resolved: boolean }
+  | { kind: "review"; sha: string; verdict: ReviewVerdict; body: string; comments: LineComment[] };
+export const verdicts = ["comment", "approve", "request changes"] as const;
+export type ReviewVerdict = (typeof verdicts)[number];
+/** A line of the diff. Removed lines are on the left, added and unchanged ones on the right. */
+export type LineComment = { path: string; line: number; side: "left" | "right"; body: string };
+export type PullComment = { id: string; author: string; date: string; body: string };
+export type PullThread = {
+  id: string;
+  path: string;
+  side: LineComment["side"];
+  /** Unset once the line left the diff. */
+  line?: number;
+  resolved: boolean;
+  outdated: boolean;
+  canReply: boolean;
+  canResolve: boolean;
+  comments: PullComment[];
+  /** Older comments are left out. */
+  partial: boolean;
+};
 export type MergeState = {
   /** The methods the repository and the rules of the base branch allow. */
   methods: MergeMethod[];
@@ -91,14 +114,12 @@ export type PullDetail = PullRow & {
   changedFiles: number;
   requested: string[];
   assignees: string[];
-  events: {
-    author: string;
-    date: string;
-    body: string;
-    state?: string;
-    location?: string;
-    resolved?: boolean;
-  }[];
+  /** What a review by this account can say. */
+  verdicts: ReviewVerdict[];
+  /** Comments and submitted reviews, the newest first. A review has a state. */
+  events: (PullComment & { state?: string })[];
+  /** Conversations on lines, the one with the latest comment first. */
+  threads: PullThread[];
   partial: boolean;
   runs: { name: string; state: string; url?: string }[];
   partialChecks: boolean;

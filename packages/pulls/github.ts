@@ -5,6 +5,7 @@ import type {
   MergeState,
   NewPull,
   PullAction,
+  PullComment,
   PullDetail,
   PullDraft,
   PullFile,
@@ -13,8 +14,9 @@ import type {
   PullPage,
   PullRef,
   PullRow,
+  PullThread,
 } from "./model";
-import { mergeMethods } from "./model";
+import { mergeMethods, verdicts } from "./model";
 
 // W Code desktop github.ts listing fields, plus T3's per-context checks on the head commit.
 const fields = `
@@ -52,10 +54,12 @@ const detail = `query WorkspacePull($owner: String!, $name: String!, $number: In
       reviewRequests(first: 30) { nodes { requestedReviewer {
         ... on User { login } ... on Team { slug }
       } } }
-      reviews(last: 50) { totalCount nodes { author { login } createdAt body state } }
-      comments(last: 50) { totalCount nodes { author { login } createdAt body } }
-      reviewThreads(last: 30) { totalCount nodes {
-        path line isResolved comments(last: 10) { totalCount nodes { author { login } createdAt body } }
+      locked viewerDidAuthor
+      reviews(last: 50) { totalCount nodes { id author { login } createdAt body state } }
+      comments(last: 50) { totalCount nodes { id author { login } createdAt body } }
+      reviewThreads(last: 100) { totalCount nodes {
+        id path line diffSide isResolved isOutdated viewerCanReply viewerCanResolve viewerCanUnresolve
+        comments(last: 50) { totalCount nodes { id author { login } createdAt body } }
       } }
       commits(last: 1) { nodes { commit { statusCheckRollup {
         state contexts(first: 100) {
@@ -91,13 +95,18 @@ type Row<T = Rollup> = {
   labels: Nodes<PullRow["labels"][number]>;
   commits: Nodes<{ commit: { statusCheckRollup: T | null } }>;
 };
-type Activity = {
-  author: Actor | null;
-  createdAt: string;
-  body: string;
-  state?: string;
-  location?: string;
-  resolved?: boolean;
+type Comment = { id: string; author: Actor | null; createdAt: string; body: string };
+type Thread = {
+  id: string;
+  path: string;
+  line: number | null;
+  diffSide: "LEFT" | "RIGHT";
+  isResolved: boolean;
+  isOutdated: boolean;
+  viewerCanReply: boolean;
+  viewerCanResolve: boolean;
+  viewerCanUnresolve: boolean;
+  comments: Page<Comment>;
 };
 type GitHubMethod = "MERGE" | "SQUASH" | "REBASE";
 type Rule = { type: string; parameters: { allowedMergeMethods?: GitHubMethod[] | null } | null };
@@ -131,14 +140,11 @@ type Detail = Standing & Row<Rollup & { contexts: Page<Context> }> & {
   changedFiles: number;
   assignees: Nodes<Actor>;
   reviewRequests: Nodes<{ requestedReviewer: { login?: string; slug?: string } | null }>;
-  reviews: Page<Activity>;
-  comments: Page<Activity>;
-  reviewThreads: Page<{
-    path: string;
-    line: number | null;
-    isResolved: boolean;
-    comments: Page<Activity>;
-  }>;
+  locked: boolean;
+  viewerDidAuthor: boolean;
+  reviews: Page<Comment & { state: string }>;
+  comments: Page<Comment>;
+  reviewThreads: Page<Thread>;
 };
 
 function row(item: Row): PullRow {
@@ -272,6 +278,7 @@ function mergeState(repository: RepositoryRules, item: Standing): MergeState {
 function allowedActions(repository: RepositoryRules, item: Detail, merge: MergeState) {
   const open = item.state === "OPEN";
   const writer = ["ADMIN", "MAINTAIN", "WRITE"].includes(repository.viewerPermission ?? "");
+  const speaker = !item.locked || writer;
   const offers: Record<PullAction["kind"], boolean> = {
     merge: open && writer && !item.isDraft && !merge.waiting && !!merge.methods.length,
     autoMerge: open && item.viewerCanEnableAutoMerge && !merge.waiting && !!merge.methods.length,
@@ -280,9 +287,22 @@ function allowedActions(repository: RepositoryRules, item: Detail, merge: MergeS
     reopen: item.state === "CLOSED" && item.viewerCanReopen,
     ready: open && item.isDraft && item.viewerCanUpdate,
     draft: open && !item.isDraft && item.viewerCanUpdate,
+    comment: speaker,
+    review: speaker,
+    reply: item.reviewThreads.nodes.some((thread) => thread.viewerCanReply),
+    resolve: item.reviewThreads.nodes.some(resolvable),
   };
   return (Object.keys(offers) as PullAction["kind"][]).filter((kind) => offers[kind]);
 }
+const resolvable = (thread: Thread) =>
+  thread.isResolved ? thread.viewerCanUnresolve : thread.viewerCanResolve;
+const remark = ({ id, author, createdAt, body }: Comment): PullComment => ({
+  id,
+  author: author?.login ?? "Deleted user",
+  date: createdAt,
+  body,
+});
+const newest = (a: PullComment, b: PullComment) => b.date.localeCompare(a.date);
 
 export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
   const result = await client.query<{
@@ -299,24 +319,28 @@ export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
   const repository = result.repository!;
   const merge = mergeState(repository, item);
   const contexts = item.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
-  const threads = item.reviewThreads;
-  const inline = threads.nodes.flatMap((thread) =>
-    thread.comments.nodes.map((comment) => ({
-      ...comment,
-      location: thread.path + (thread.line ? ":" + thread.line : ""),
+  const events = [
+    // The account's own review that it has not submitted yet stays on GitHub.
+    ...item.reviews.nodes
+      .filter((review) => review.state !== "PENDING")
+      .map((review) => ({ ...remark(review), state: review.state })),
+    ...item.comments.nodes.map(remark),
+  ].sort(newest);
+  const threads = item.reviewThreads.nodes
+    .map((thread): PullThread => ({
+      id: thread.id,
+      path: thread.path,
+      side: thread.diffSide === "LEFT" ? "left" : "right",
+      ...(thread.line && { line: thread.line }),
       resolved: thread.isResolved,
-    })),
-  );
-  const events = [...item.reviews.nodes, ...item.comments.nodes, ...inline]
-    .map((event: Activity) => ({
-      author: event.author?.login ?? "Deleted user",
-      date: event.createdAt,
-      body: event.body,
-      state: event.state,
-      location: event.location,
-      resolved: event.resolved,
+      outdated: thread.isOutdated,
+      canReply: thread.viewerCanReply,
+      canResolve: resolvable(thread),
+      comments: thread.comments.nodes.map(remark),
+      partial: thread.comments.totalCount > thread.comments.nodes.length,
     }))
-    .sort((a, b) => b.date.localeCompare(a.date));
+    .filter((thread) => thread.comments.length)
+    .sort((a, b) => newest(a.comments.at(-1)!, b.comments.at(-1)!));
   return {
     ...row(item),
     service: "GitHub",
@@ -332,11 +356,14 @@ export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
     requested: item.reviewRequests.nodes.flatMap(
       ({ requestedReviewer: r }) => r?.login || r?.slug || [],
     ),
+    // Nobody can approve or refuse their own pull request, or one that is no longer open.
+    verdicts: item.state === "OPEN" && !item.viewerDidAuthor ? [...verdicts] : ["comment"],
     events,
+    threads,
     partial:
-      item.reviews.totalCount + item.comments.totalCount + inline.length > events.length ||
-      threads.totalCount > threads.nodes.length ||
-      threads.nodes.some((t) => t.comments.totalCount > t.comments.nodes.length),
+      [item.reviews, item.comments, item.reviewThreads].some(
+        (page) => page.totalCount > page.nodes.length,
+      ) || threads.some((thread) => thread.partial),
     partialChecks: !!contexts && contexts.totalCount > contexts.nodes.length,
     runs: (contexts?.nodes ?? []).map((run) => {
       const url = "name" in run ? run.detailsUrl : run.targetUrl;

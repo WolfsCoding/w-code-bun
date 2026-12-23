@@ -12,7 +12,12 @@ function github(target: object | null = {}) {
     get: async () => {
       throw Error("unexpected read");
     },
-    async query<T>(document: string) {
+    async query<T>(document: string, variables: Record<string, unknown>) {
+      if (document.startsWith("query WorkspacePullThread")) {
+        const number = { here: 17, elsewhere: 18 }[variables.id as string];
+        const pullRequest = number && { number, repository: { nameWithOwner: "Example/Orbit" } };
+        return { node: pullRequest ? { pullRequest } : null } as T;
+      }
       expect(document).toStartWith("query WorkspacePullTarget");
       return {
         repository: {
@@ -51,6 +56,64 @@ test("a merge is pinned to the reviewed commit and joins the queue where there i
     ["enqueuePullRequest", { pullRequestId: "PR", expectedHeadOid: sha }],
     ["dequeuePullRequest", { id: "PR" }],
   ]);
+});
+
+test("a review sends its line comments at once, for the commit they were written on", async () => {
+  const { client, writes } = github();
+  const review = {
+    kind: "review" as const,
+    sha,
+    verdict: "approve" as const,
+    body: " ",
+    comments: [],
+  };
+  await act(client, ref, review);
+  await act(client, ref, {
+    ...review,
+    verdict: "request changes",
+    body: "Two things.\n",
+    comments: [{ path: "src/a.ts", line: 4, side: "left", body: "Keep this" }],
+  });
+  const base = { pullRequestId: "PR", commitOID: sha };
+  expect(writes).toEqual([
+    ["addPullRequestReview", { ...base, event: "APPROVE", threads: [] }],
+    [
+      "addPullRequestReview",
+      {
+        ...base,
+        event: "REQUEST_CHANGES",
+        body: "Two things.",
+        threads: [{ path: "src/a.ts", line: 4, side: "LEFT", body: "Keep this" }],
+      },
+    ],
+  ]);
+  const line = { path: "src/a.ts", line: 0, side: "right" as const, body: "No line" };
+  for (const bad of [
+    { verdict: "comment" as const },
+    { comments: [line] },
+    { comments: [{ ...line, line: 1, body: "  " }] },
+    { sha: "HEAD" },
+    { verdict: "toString" as "comment" },
+  ])
+    await expect(act(client, ref, { ...review, ...bad })).rejects.toThrow();
+  expect(writes).toHaveLength(2);
+});
+
+test("a conversation of another pull request is not touched", async () => {
+  const { client, writes } = github();
+  await act(client, ref, { kind: "reply", thread: "here", body: "Done " });
+  await act(client, ref, { kind: "resolve", thread: "here", resolved: true });
+  await act(client, ref, { kind: "resolve", thread: "here", resolved: false });
+  expect(writes).toEqual([
+    ["addPullRequestReviewThreadReply", { pullRequestReviewThreadId: "here", body: "Done" }],
+    ["resolveReviewThread", { threadId: "here" }],
+    ["unresolveReviewThread", { threadId: "here" }],
+  ]);
+  for (const thread of ["elsewhere", "gone"])
+    await expect(act(client, ref, { kind: "resolve", thread, resolved: true })).rejects.toThrow(
+      "no longer on the pull request",
+    );
+  expect(writes).toHaveLength(3);
 });
 
 test("nothing is written for another repository, a missing pull request or a bad request", async () => {

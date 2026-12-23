@@ -1,5 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import Markdown from "react-markdown";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   Check,
@@ -13,41 +12,14 @@ import {
   Users,
   X,
 } from "lucide-react";
-import {
-  linkOf,
-  samePull,
-  type PullDetail,
-  type PullFile,
-  type PullRef,
-} from "../../packages/pulls/model";
+import { linkOf, samePull, type PullDetail, type PullRef } from "../../packages/pulls/model";
 import type { PullProps } from "./pulls";
 import { PullActions, type Act } from "./pullActions";
+import { Files } from "./pullCode";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./pullControls";
+import { Content, Timeline } from "./pullReview";
 import { useWorkspace } from "./workspace";
-import { usePreferences } from "./settings/context";
 
-function Content({ text }: { text: string }) {
-  return (
-    <div className="pr-markdown">
-      <Markdown
-        skipHtml
-        components={{
-          img: ({ alt }) => <span>{alt}</span>,
-          a: ({ href, children }) =>
-            href?.startsWith("https://") ? (
-              <a href={href} target="_blank" rel="noreferrer">
-                {children}
-              </a>
-            ) : (
-              <span>{children}</span>
-            ),
-        }}
-      >
-        {text}
-      </Markdown>
-    </div>
-  );
-}
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <details className="pr-section" open>
@@ -117,111 +89,9 @@ function Summary({ item }: { item: PullDetail }) {
           </div>
         ))}
         {item.partialChecks && (
-          <small>Showing the first 100 checks. Open GitHub to see all checks.</small>
+          <small>Showing the first 100 checks. Open {item.service} to see all checks.</small>
         )}
       </Section>
-    </div>
-  );
-}
-function Timeline({ item }: { item: PullDetail }) {
-  const [newest, order] = useState(true);
-  if (!item.events.length) return <div className="pr-status">No comments or reviews yet.</div>;
-  return (
-    <div className="pr-timeline">
-      <button onClick={() => order(!newest)}>{newest ? "Newest first" : "Oldest first"}</button>
-      {item.partial && <small>Showing recent activity. Open GitHub for the full conversation.</small>}
-      {(newest ? item.events : [...item.events].reverse()).map((event, i) => (
-        <div className="pr-comment" key={i}>
-          <div className="pr-line">
-            <Person name={event.author} />
-            <Time date={event.date} />
-            {event.state && <Signal value={event.state} />}
-          </div>
-          {event.location && (
-            <div className="pr-line">
-              <code>{event.location}</code> · {event.resolved ? "Resolved" : "Unresolved"}
-            </div>
-          )}
-          {event.body && <Content text={event.body} />}
-        </div>
-      ))}
-    </div>
-  );
-}
-function Files({ item }: { item: PullDetail }) {
-  const ws = useWorkspace();
-  const [files, append] = useState<PullFile[]>([]);
-  const [page, load] = useState({ number: 1 });
-  const [loading, busy] = useState(true);
-  const [error, fail] = useState("");
-  const [end, done] = useState(false);
-  const { diffFiles } = usePreferences();
-  useEffect(() => {
-    let current = true;
-    busy(true);
-    fail("");
-    ws.call("pullFiles", { repository: item.repository, number: item.number }, page.number)
-      .then((rows) => {
-        if (!current) return;
-        append((prev) => [...prev, ...rows]);
-        done(rows.length < 30 || page.number === 100);
-      })
-      .catch((e) => {
-        if (current) fail(e.message);
-      })
-      .finally(() => {
-        if (current) busy(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [page, item.repository, item.number]);
-  return (
-    <div className="pr-files">
-      {files.map((file) => (
-        <details open={diffFiles === "expanded"} key={file.filename}>
-          <summary>
-            {file.filename} <Changes item={file} />
-          </summary>
-          {file.patch ? (
-            <pre className="scroll">
-              {file.patch.split("\n").map((line, i) => (
-                <span
-                  key={i}
-                  className={
-                    line.startsWith("@@")
-                      ? "pr-hunk"
-                      : line[0] === "+"
-                        ? "pr-add"
-                        : line[0] === "-"
-                          ? "pr-del"
-                          : ""
-                  }
-                >
-                  {line}
-                  {"\n"}
-                </span>
-              ))}
-            </pre>
-          ) : (
-            <small>Patch unavailable. Open GitHub to view the file.</small>
-          )}
-        </details>
-      ))}
-      {loading ? (
-        <div className="pr-status">Loading files…</div>
-      ) : error ? (
-        <Failure message={error} retry={() => load({ ...page })} />
-      ) : (
-        files.length < item.changedFiles &&
-        (end ? (
-          <small>Only part of this diff is available. Open GitHub for all files.</small>
-        ) : (
-          <button className="pr-more" onClick={() => load({ number: page.number + 1 })}>
-            Load More
-          </button>
-        ))
-      )}
     </div>
   );
 }
@@ -377,10 +247,13 @@ export function PullInspector(props: Props) {
     return () => clearTimeout(timer);
   }, [copy]);
   const reload = () => refresh((n) => n + 1);
-  const act: Act = async (action) => {
-    await ws.call("pullAction", { repository: target.repository, number: target.number }, action);
-    reload();
-  };
+  const act = useCallback<Act>(
+    async (action) => {
+      await ws.call("pullAction", { repository: target.repository, number: target.number }, action);
+      refresh((n) => n + 1);
+    },
+    [ws, target.repository, target.number],
+  );
   return (
     <section className="pr-detail fill" aria-label="Pull request detail" aria-busy={loading}>
       <div className="pr-bar">
@@ -474,9 +347,9 @@ export function PullInspector(props: Props) {
             {tab === "Summary" ? (
               <Summary item={item} />
             ) : tab === "Timeline" ? (
-              <Timeline item={item} />
+              <Timeline item={item} act={act} />
             ) : (
-              <Files key={item.sha} item={item} />
+              <Files key={item.sha} item={item} act={act} />
             )}
           </>
         )}

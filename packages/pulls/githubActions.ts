@@ -1,6 +1,12 @@
 import type { GitHub } from "../github";
 import { target } from "./github";
-import { mergeMethods, type MergeMethod, type PullAction, type PullRef } from "./model";
+import {
+  mergeMethods,
+  type MergeMethod,
+  type PullAction,
+  type PullRef,
+  type ReviewVerdict,
+} from "./model";
 
 // The mutations follow T3 Code's pullRequestMutations.graphql.
 const mutation = (name: string, input: string) =>
@@ -15,18 +21,39 @@ const mutations = {
   reopen: mutation("reopenPullRequest", "ReopenPullRequestInput"),
   ready: mutation("markPullRequestReadyForReview", "MarkPullRequestReadyForReviewInput"),
   draft: mutation("convertPullRequestToDraft", "ConvertPullRequestToDraftInput"),
+  comment: mutation("addComment", "AddCommentInput"),
+  reply: mutation("addPullRequestReviewThreadReply", "AddPullRequestReviewThreadReplyInput"),
+  resolve: mutation("resolveReviewThread", "ResolveReviewThreadInput"),
+  unresolve: mutation("unresolveReviewThread", "UnresolveReviewThreadInput"),
+  review: mutation("addPullRequestReview", "AddPullRequestReviewInput"),
 };
 const targetQuery = `query WorkspacePullTarget($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) { id isInMergeQueue isMergeQueueEnabled }
   }
 }`;
+const threadQuery = `query WorkspacePullThread($id: ID!) {
+  node(id: $id) { ... on PullRequestReviewThread {
+    pullRequest { number repository { nameWithOwner } }
+  } }
+}`;
 type Target = { id: string; isInMergeQueue: boolean; isMergeQueueEnabled: boolean };
+type Conversation = { pullRequest?: { number: number; repository: { nameWithOwner: string } } };
+const events: Record<ReviewVerdict, string> = {
+  comment: "COMMENT",
+  approve: "APPROVE",
+  "request changes": "REQUEST_CHANGES",
+};
+const commit = /^[0-9a-f]{40,64}$/;
 
 function pinned({ method, sha }: { method: MergeMethod; sha: string }) {
-  if (!mergeMethods.includes(method) || !/^[0-9a-f]{40,64}$/.test(sha))
-    throw Error("Invalid merge request.");
+  if (!mergeMethods.includes(method) || !commit.test(sha)) throw Error("Invalid merge request.");
   return { mergeMethod: method.toUpperCase(), expectedHeadOid: sha };
+}
+function written(body: string) {
+  if (typeof body !== "string" || !body.trim()) throw Error("Write a comment first.");
+  if (body.length > 65536) throw Error("The comment is too long.");
+  return body.trim();
 }
 
 export async function act(client: GitHub, ref: PullRef, action: PullAction): Promise<void> {
@@ -40,6 +67,18 @@ export async function act(client: GitHub, ref: PullRef, action: PullAction): Pro
     if (!repository?.pullRequest)
       throw Error("Pull request unavailable. Check the number and repository access.");
     return repository.pullRequest;
+  }
+  /** Conversation IDs do come from the page, so check where one belongs before writing to it. */
+  async function conversation(id: string) {
+    if (typeof id !== "string" || !id) throw Error("Invalid conversation.");
+    const { node } = await client.query<{ node: Conversation | null }>(threadQuery, { id });
+    const pull = node?.pullRequest;
+    if (
+      pull?.number !== ref.number ||
+      pull.repository.nameWithOwner.toLowerCase() !== client.repository.toLowerCase()
+    )
+      throw Error("This conversation is no longer on the pull request.");
+    return id;
   }
   switch (action.kind) {
     case "merge": {
@@ -69,6 +108,42 @@ export async function act(client: GitHub, ref: PullRef, action: PullAction): Pro
     case "draft":
       await client.mutate(mutations[action.kind], { input: { pullRequestId: (await find()).id } });
       return;
+    case "comment": {
+      const body = written(action.body);
+      await client.mutate(mutations.comment, { input: { subjectId: (await find()).id, body } });
+      return;
+    }
+    case "reply": {
+      const body = written(action.body);
+      const pullRequestReviewThreadId = await conversation(action.thread);
+      await client.mutate(mutations.reply, { input: { pullRequestReviewThreadId, body } });
+      return;
+    }
+    case "resolve": {
+      const threadId = await conversation(action.thread);
+      const document = action.resolved ? mutations.resolve : mutations.unresolve;
+      await client.mutate(document, { input: { threadId } });
+      return;
+    }
+    case "review": {
+      const { sha, body, comments } = action;
+      const event = Object.hasOwn(events, action.verdict) && events[action.verdict];
+      if (!event || !commit.test(sha) || typeof body !== "string" || !Array.isArray(comments))
+        throw Error("Invalid review.");
+      const threads = comments.map(({ path, line, side, body }) => {
+        if (typeof path !== "string" || !path || !Number.isSafeInteger(line) || line < 1)
+          throw Error("Invalid line comment.");
+        return { path, line, side: side === "left" ? "LEFT" : "RIGHT", body: written(body) };
+      });
+      const summary = body.trim() && { body: written(body) };
+      if (event !== "APPROVE" && !summary && !threads.length)
+        throw Error("Write a summary or comment on a line first.");
+      const { id } = await find();
+      await client.mutate(mutations.review, {
+        input: { pullRequestId: id, commitOID: sha, event, ...summary, threads },
+      });
+      return;
+    }
     default:
       throw Error("Unknown pull request action.");
   }

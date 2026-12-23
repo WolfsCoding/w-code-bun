@@ -46,24 +46,40 @@ const sample = {
   changedFiles: 1,
   body: "Description",
   reviews: {
-    nodes: [{ author: { login: "Lee" }, createdAt: "2026-04-02", state: "APPROVED", body: "LGTM" }],
-    totalCount: 1,
+    nodes: [
+      { id: "R1", author: { login: "Lee" }, createdAt: "2026-04-02", state: "APPROVED", body: "LGTM" },
+      { id: "R2", author: { login: "kim" }, createdAt: "2026-04-04", state: "PENDING", body: "Draft" },
+    ],
+    totalCount: 2,
   },
+  locked: false,
+  viewerDidAuthor: false,
   reviewThreads: {
     nodes: [
       {
+        id: "T1",
         path: "src/search.ts",
         line: 12,
-        isResolved: false,
+        diffSide: "LEFT",
+        isResolved: true,
+        isOutdated: false,
+        viewerCanReply: true,
+        viewerCanResolve: false,
+        viewerCanUnresolve: true,
         comments: {
           totalCount: 1,
-          nodes: [{ author: { login: "Ali" }, createdAt: "2026-04-01", body: "Trim input" }],
+          nodes: [
+            { id: "C1", author: { login: "Ali" }, createdAt: "2026-04-01", body: "Trim input" },
+          ],
         },
       },
     ],
     totalCount: 1,
   },
-  comments: { nodes: [{ author: null, createdAt: "2026-04-03", body: "Thanks" }], totalCount: 70 },
+  comments: {
+    nodes: [{ id: "C2", author: null, createdAt: "2026-04-03", body: "Thanks" }],
+    totalCount: 70,
+  },
   assignees: { nodes: [] },
   reviewRequests: { nodes: [{ requestedReviewer: { slug: "Team" } }] },
   mergeStateStatus: "DIRTY",
@@ -156,19 +172,46 @@ test("reviews, latest head checks, safe links and truncation markers", async () 
   expect(calls[0][1]).toEqual({ owner: "example", name: "orbit", number: 17 });
   expect(item.runs[0].state).toBe("FAILURE");
   expect(item.runs[1].url).toBeUndefined();
-  expect(item.events.map((e) => e.author)).toEqual(["Deleted user", "Lee", "Ali"]);
-  expect(item.events[2].location).toBe("src/search.ts:12");
-  expect(item.events[2].resolved).toBeFalse();
+  expect(item.events.map((e) => e.author)).toEqual(["Deleted user", "Lee"]);
+  expect(item.threads).toEqual([
+    {
+      id: "T1",
+      path: "src/search.ts",
+      side: "left",
+      line: 12,
+      resolved: true,
+      outdated: false,
+      canReply: true,
+      canResolve: true,
+      comments: [{ id: "C1", author: "Ali", date: "2026-04-01", body: "Trim input" }],
+      partial: false,
+    },
+  ]);
+  expect(item.can).toContain("comment");
+  expect(item.verdicts).toEqual(["comment", "approve", "request changes"]);
   expect(item.requested).toEqual(["Team"]);
   expect(item.partial && item.partialChecks).toBeTrue();
   await expect(pull(fixture({ repository: { pullRequest: null } }).client, ref)).rejects.toThrow(
     "unavailable",
   );
 });
+test("offers a verdict only on someone else's open pull request, and no comments on a locked one", async () => {
+  const read = async (item: object, rules?: object) =>
+    await pull(fixture(found(item, rules)).client, ref);
+  expect((await read({ viewerDidAuthor: true })).verdicts).toEqual(["comment"]);
+  expect((await read({ state: "MERGED" })).verdicts).toEqual(["comment"]);
+  const locked = await read({ locked: true }, { viewerPermission: "READ" });
+  expect(locked.can).not.toContain("comment");
+  expect(locked.can).not.toContain("review");
+  expect((await read({ locked: true })).can).toContain("comment");
+});
 test("offers the merge methods the repository and its branch rules allow, and only what is possible", async () => {
   const open = { isDraft: false, mergeStateStatus: "CLEAN" };
-  const read = async (item: object, rules?: object) =>
-    await pull(fixture(found({ ...open, ...item }, rules)).client, ref);
+  const moves = ["merge", "cancelAutoMerge", "autoMerge", "close", "reopen", "ready", "draft"];
+  const read = async (item: object, rules?: object) => {
+    const detail = await pull(fixture(found({ ...open, ...item }, rules)).client, ref);
+    return { ...detail, can: detail.can.filter((kind) => moves.includes(kind)) };
+  };
   const plain = await read({});
   expect(plain.merge).toEqual({
     methods: ["merge", "squash", "rebase"],
