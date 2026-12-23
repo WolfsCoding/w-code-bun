@@ -63,7 +63,7 @@ export const Mark = ({ provider }: { provider: Provider }) => (
   <img className="provider" alt="" draggable={false} src={"/" + provider + ".svg"} />
 );
 
-function upcoming(time: number, now: number, format?: TimeFormat) {
+export function upcoming(time: number, now: number, format?: TimeFormat) {
   const at = clock(time, format);
   if (new Date(time).toDateString() === new Date(now).toDateString()) return at;
   return new Date(time).toLocaleDateString([], { month: "short", day: "numeric" }) + ", " + at;

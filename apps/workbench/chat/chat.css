@@ -112,16 +112,16 @@
   background: var(--edge);
 }
 .chat-divider svg.lucide,
-.agent-chat .chat-fresh svg.lucide {
+.agent-chat :is(.chat-fresh, .chat-limit) svg.lucide {
   width: 13px;
   height: 13px;
 }
-.agent-chat .chat-fresh {
+.agent-chat :is(.chat-fresh, .chat-limit) {
   gap: 8px;
   margin: 0 10px 6px;
   font-size: 12px;
 }
-.chat-fresh small {
+:is(.chat-fresh, .chat-limit) small {
   color: var(--muted);
   font-size: inherit;
 }

@@ -303,6 +303,39 @@ function events(response: Response) {
   }
   return { seen, until };
 }
+test("a thread cut short by a close goes on, but not one that waits for the user or with the setting off", async () => {
+  await host.close();
+  host = startHost({
+    ...project,
+    assets,
+    run: async (input, emit) => {
+      emit({ type: "session", value: "session-" + input.prompt });
+      emit({ type: "status", value: "running" });
+      if (input.prompt === "ask") await input.ask?.({ id: "r", name: "Bash", detail: "bun test" });
+      emit({ type: "text", value: "Working" });
+      await new Promise<void>((done) =>
+        input.signal.addEventListener("abort", () => done(), { once: true }),
+      );
+    },
+  });
+  const { state }: Info = await (await api("init")).json();
+  const [works, asks] = state.threads;
+  for (const [thread, prompt, type] of [
+    [works, "work", "text"],
+    [asks, "ask", "approval"],
+  ] as const) {
+    const { id, provider, access } = thread;
+    const turn = { workspace: root, id, turnId: "cut", provider, access, prompt, userText: prompt };
+    await events(await api("run", turn)).until((event) => event.type === type);
+  }
+  await host.close();
+  host = startHost({ ...project, assets });
+  const again: Info = await (await api("init")).json();
+  expect(again.cutShort).toEqual([works.id]);
+  await api("preferences", ["device", { continueAfterRestart: false }]);
+  const off: Info = await (await api("init")).json();
+  expect(off.cutShort).toEqual([]);
+});
 test("a steer reaches the running Claude turn, is journaled where it was sent and adds no usage row", async () => {
   await host.close();
   const fake = resolve(import.meta.dir, "../agents/fixtures/fake-cli.ts");

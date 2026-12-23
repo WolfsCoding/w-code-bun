@@ -47,6 +47,7 @@ import {
 } from "./rewind";
 import { Timeline } from "./Timeline";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
+import { LimitNotice } from "./LimitNotice";
 import { ModelPicker } from "./ModelPicker";
 import {
   effortGlyph,
@@ -83,6 +84,8 @@ type ChatProps = {
   send: (how?: SendMode) => void;
   /** Starts a queued follow-up now: the first one, or the one with this id. */
   sendQueued: (item?: string) => void;
+  /** Goes on with a turn that a usage limit cut short. */
+  resume: () => void;
   cancel: () => void;
   fork: (through?: number) => void;
   /** Absent while the thread is not on the list. It joins the list with its first change. */
@@ -528,6 +531,13 @@ export function Chat(props: ChatProps) {
                 <X />
               </button>
             </div>
+          )}
+          {!busy && info.providers[t.provider] && (
+            <LimitNotice
+              thread={t}
+              schedule={(resumeAtReset) => patch({ resumeAtReset })}
+              resume={props.resume}
+            />
           )}
           <Queue
             t={t}

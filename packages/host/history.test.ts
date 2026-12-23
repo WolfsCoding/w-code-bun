@@ -119,6 +119,24 @@ test("closing the journal flushes unread event pages and interruption before the
   expect(events.at(-2)).toEqual({ type: "text", value: "1000" });
   expect(events.at(-1).value).toContain("Interrupted when the workspace closed");
 });
+test("a turn the app cut short is known until a saved state holds it, unless the user had stopped it", () => {
+  const log = history(db, project.root, workspace);
+  const stopped = threads[1].id;
+  for (const id of [job.id, stopped])
+    log.start({ ...job, id }).append({ type: "session", value: "session-" + id });
+  log.close(new Set([stopped]));
+  const next = history(db, project.root, workspace);
+  const restored = next.recover(threads, owner);
+  expect(next.cutShort()).toMatchObject([
+    { thread: job.id, id: "turn-1", session: "session-" + job.id, turns: [{ id: "turn-1" }] },
+  ]);
+  expect(restored.find((t) => t.id === stopped)?.messages.at(-1)).toMatchObject({
+    role: "error",
+    stoppedByUser: true,
+  });
+  next.acknowledge(restored);
+  expect(next.cutShort()).toEqual([]);
+});
 test("checkpoints respect ignore rules, retain dirty baselines and reject stale restores", async () => {
   const cwd = project.root;
   expect(Bun.spawnSync(["git", "init", "-q"], { cwd }).exitCode).toBe(0);

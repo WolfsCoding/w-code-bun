@@ -77,6 +77,8 @@ Claude Code runs in print mode with stream-json in both directions. Codex runs t
 
 A run ends when the agent rests: with no message unread, no subagent at work and no goal to pursue. A subagent's `subagent`, `subagentText` and `tool` events carry its ID. They are in the turn's journal, and the thread's own work leaves them out.
 
+`init` names in `cutShort` the threads whose last turn ended with the app and should go on. `packages/host/continuations.ts` holds the rules: the session is still the thread's own, nothing waited for the user, and the thread did not end this way three times within five minutes. The frontend starts those turns, with `CONTINUE_PROMPT` as the message. It does the same for a thread with `resumeAtReset` once the reset time in the `limit` of its last error has passed.
+
 ## Boundaries for future work
 
 A remote web service would need authenticated users, workspace authorization, durable background jobs, event replay and conflict handling for concurrent clients. The local token is for one trusted browser or webview. Keep the host bound to loopback. A remote extension registry would also need distribution, signing and update policies. Local command manifests currently accept data only.

@@ -42,6 +42,7 @@ import type {
 import { secretFiles } from "./secrets";
 import { forgetTurns, history, NEW_SESSION } from "./history";
 import { changes, snapshot } from "./checkpoints";
+import { canContinue } from "./continuations";
 
 export type HostOptions = {
   connect?: {
@@ -801,6 +802,12 @@ export function startHost(options: HostOptions) {
       const state = store.read();
       const projects = store.list();
       const activeTurns = await restore(store.open(), state.threads);
+      const cutShort: string[] = [];
+      if (resolvePreferences(preferences.read()).continueAfterRestart)
+        for (const cut of [...checkouts.values()].flatMap((at) => at.journal.cutShort())) {
+          const thread = state.threads.find((item) => item.id === cut.thread);
+          if (thread && canContinue(cut, thread, Date.now())) cutShort.push(thread.id);
+        }
       // Started on a folder, the app opens on the thread that project last had selected.
       const project = projects.find((item) => item.id === started);
       const current =
@@ -824,6 +831,7 @@ export function startHost(options: HostOptions) {
         },
         state: { ...state, current },
         activeTurns,
+        cutShort,
       };
     },
     async persist(state, loaded) {
@@ -1177,14 +1185,16 @@ export function startHost(options: HostOptions) {
       limitsStop.abort();
       texts.close();
       tasks.close();
-      // An agent can tell this from the user's Stop, and keep a goal it works towards.
-      for (const job of jobs.values()) job.stop.abort("closing");
+      const stopped = new Set([...jobs].flatMap(([id, job]) => (job.stop.signal.aborted ? [id] : [])));
+      // First, so the journal still shows a request that waits for the user as open.
       for (const at of checkouts.values()) {
         at.search?.abort();
-        const interruption = at.journal.close();
+        const interruption = at.journal.close(stopped);
         // Every journal reports the same interruption. Streams end once below.
         for (const finish of writers) finish(interruption);
       }
+      // An agent can tell this from the user's Stop, and keep a goal it works towards.
+      for (const job of jobs.values()) job.stop.abort("closing");
       db.close();
       unlock();
       // Let connected clients receive their terminal event before closing sockets.

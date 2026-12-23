@@ -90,6 +90,8 @@ export type Preferences = {
   worktreeSubmodules: "none" | "top-level" | "recursive";
   branchPrefix: string;
   keepAwake: boolean;
+  continueAfterRestart: boolean;
+  resumeAfterLimits: boolean;
   gitFetchSeconds: number;
   twoLineFolderRows: boolean;
   bindings: Bindings;
@@ -180,6 +182,8 @@ export const defaults: Preferences = {
   worktreeSubmodules: "none",
   branchPrefix: "",
   keepAwake: true,
+  continueAfterRestart: true,
+  resumeAfterLimits: false,
   gitFetchSeconds: 0,
   twoLineFolderRows: false,
   bindings: {},

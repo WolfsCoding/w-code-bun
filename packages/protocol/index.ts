@@ -127,6 +127,8 @@ export type Thread = {
   folders?: string[];
   queue?: FollowUp[];
   queueHeld?: boolean;
+  /** Set while the thread waits for its usage limit to reset, to go on by itself then. */
+  resumeAtReset?: boolean;
   /** The name of the scheduled task that started this thread. */
   scheduled?: string;
 };
@@ -295,6 +297,8 @@ export type AddedProject = {
 };
 export type Info = {
   activeTurns?: ActiveTurn[];
+  /** The threads whose last turn the last close cut short, and which should now go on. */
+  cutShort?: string[];
   worktrees?: boolean;
   terminalProfiles?: import("./terminal").TerminalProfile[];
   preferences?: PreferenceSnapshot;

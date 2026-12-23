@@ -748,6 +748,22 @@ export const background: Field[] = [
     terms: "sleep power caffeine",
   },
   {
+    kind: "switch",
+    id: "continueAfterRestart",
+    title: "Continue threads after restarts",
+    description:
+      "Automatically resume interrupted threads after an update, crash or restart. A thread that waited for your approval or answer stays stopped.",
+    terms: "resume interrupted crash update",
+  },
+  {
+    kind: "switch",
+    id: "resumeAfterLimits",
+    title: "Resume after usage limits",
+    description:
+      "Automatically resume threads when their usage limits reset, while W Code is open. You can cancel auto-resume in each thread.",
+    terms: "rate limit quota reset",
+  },
+  {
     kind: "number",
     id: "gitFetchSeconds",
     title: "Git fetch interval",

@@ -8,11 +8,12 @@ import type {
   ActiveTurn,
   ProviderStatus,
 } from "../../../packages/protocol";
-import { appendReplyText, appendSteer } from "../../../packages/protocol/transcript";
+import { appendReplyText, appendSteer, CONTINUE_PROMPT } from "../../../packages/protocol/transcript";
 import { call, run } from "../api";
 import { promptFor, titleSeed } from "../state";
 import { attachedFolders, attachmentLabel, attachmentPrompt } from "./attachments";
 import { completedText } from "./work";
+import { resumeTime } from "./limitStop";
 import { enqueue, nextQueued, removeQueued } from "./queue";
 import { threadEffort, threadModel } from "./models";
 import { liveModels } from "./useModels";
@@ -44,7 +45,11 @@ export function useChatRuns(
   alert: (id: string, message: string) => void,
   /** Called with a thread that got its first title from the message that started it. */
   started: (thread: Thread, message: string) => void,
+  /** Whether a thread goes on by itself once a usage limit that stopped it resets. */
+  resumesAfterLimit: (thread: Thread) => boolean,
   running: ActiveTurn[] = [],
+  /** The threads whose turn the last close of the app cut short, and which go on now. */
+  cutShort: string[] = [],
 ) {
   const [status, activity] = useState<Record<string, string>>({});
   const [requests, updateRequests] = useState<Record<string, AgentRequest[]>>({});
@@ -55,11 +60,23 @@ export function useChatRuns(
   function follow(turns: ActiveTurn[], threads: Thread[]) {
     for (const turn of turns) {
       const thread = threads.find((t) => t.id === turn.thread);
-      if (thread) void launch(thread, { id: turn.id, text: turn.userText }, false, turn);
+      if (thread) void launch(thread, { id: turn.id, text: turn.userText }, "draft", turn);
     }
   }
-  useEffect(() => follow(running, state.threads), []);
-  async function launch(thread: Thread, draft: FollowUp, queued = false, resume?: ActiveTurn) {
+  /** Goes on with a turn that ended early. The composer and the queue keep what they hold. */
+  function resume(thread: Thread) {
+    void launch(thread, { id: crypto.randomUUID(), text: CONTINUE_PROMPT }, "app");
+  }
+  useEffect(() => {
+    follow(running, state.threads);
+    for (const thread of state.threads) if (cutShort.includes(thread.id)) resume(thread);
+  }, []);
+  async function launch(
+    thread: Thread,
+    draft: FollowUp,
+    from: "draft" | "queue" | "app" = "draft",
+    resume?: ActiveTurn,
+  ) {
     const { id, provider } = thread;
     // The run names what the composer shows, so the CLI's own configuration cannot pick another.
     const { id: model, model: listed } = threadModel(thread, liveModels());
@@ -103,9 +120,12 @@ export function useChatRuns(
       if (thread.title === "New thread") started({ ...thread, title }, user.text);
       patch(
         (t) => ({
-          ...(queued
+          ...(from === "queue"
             ? { queueHeld: false, queue: t.queue?.filter((item) => item.id !== draft.id) }
-            : { draft: "", attachments: [] }),
+            : from === "draft"
+              ? { draft: "", attachments: [] }
+              : {}),
+          resumeAtReset: undefined,
           title: t.title === "New thread" ? title : t.title,
           updated: now,
           unread: false,
@@ -232,6 +252,7 @@ export function useChatRuns(
           // rewind point once it recorded a message of its own. Until then the cursor
           // is sent again, or a plain resume could load the removed turns.
           ...(timing?.messageRecorded ? { resumeSessionAt: undefined } : {}),
+          ...(failure && limit ? { resumeAtReset: resumesAfterLimit(thread) } : {}),
           messages: t.messages.flatMap<Message>((m) => {
             if (m.turnId !== turnId || m.role !== "assistant") return [m];
             const steps = m.steps?.map((step) =>
@@ -280,9 +301,27 @@ export function useChatRuns(
     for (const t of state.threads) {
       if (status[t.id] || !advance.current.delete(t.id)) continue;
       const next = nextQueued(t);
-      if (next) void launch(t, next, true);
+      if (next) void launch(t, next, "queue");
     }
   }, [state.threads, status]);
+  const [checked, check] = useState(0);
+  useEffect(() => {
+    const waiting = state.threads.flatMap((thread) => {
+      const time = status[thread.id] || !rootOf(thread) ? undefined : resumeTime(thread);
+      return time ? [{ thread, time }] : [];
+    });
+    if (!waiting.length) return;
+    const wait = Math.min(...waiting.map((item) => item.time)) - Date.now();
+    // At most a minute, because a timer stands still while the computer sleeps.
+    const timer = setTimeout(
+      () => {
+        for (const { thread, time } of waiting) if (time <= Date.now()) resume(thread);
+        check(Date.now());
+      },
+      Math.min(60_000, Math.max(0, wait)),
+    );
+    return () => clearTimeout(timer);
+  }, [state.threads, status, checked]);
 
   function send(t: Thread, how: SendMode = "send") {
     const draft: FollowUp = { id: crypto.randomUUID(), text: t.draft, attachments: t.attachments };
@@ -325,7 +364,7 @@ export function useChatRuns(
     const draft = item ? t.queue?.find((queued) => queued.id === item) : t.queue?.[0];
     if (!draft?.text.trim() || t.settled) return;
     if (!active.current.has(t.id)) {
-      void launch(t, draft, true);
+      void launch(t, draft, "queue");
       return;
     }
     patch((prev) => removeQueued(prev, draft.id), t.id);
@@ -339,5 +378,5 @@ export function useChatRuns(
       report(error);
     }
   }
-  return { status, requests, send, sendQueued, respond, follow };
+  return { status, requests, send, sendQueued, respond, follow, resume };
 }

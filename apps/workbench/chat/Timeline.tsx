@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import type { Message, Thread } from "../../../packages/protocol";
+import { CONTINUE_PROMPT } from "../../../packages/protocol/transcript";
 import type { ToolStep } from "../../../packages/agents";
 import { pullReference } from "../../../packages/pulls/model";
 import { usePreferences } from "../settings/context";
@@ -697,13 +698,20 @@ export function Timeline({
                 New session
               </div>
             )}
-            <Row
-              {...row}
-              busy={row.index === thread.messages.length - 1 ? busy : undefined}
-              rewindable={sentHere(thread, row.m)}
-              actions={actions}
-              reuse={reuse}
-            />
+            {row.m.role === "user" && row.m.text === CONTINUE_PROMPT ? (
+              <div className="chat-divider" role="separator">
+                <Redo2 />
+                Continued where it left off
+              </div>
+            ) : (
+              <Row
+                {...row}
+                busy={row.index === thread.messages.length - 1 ? busy : undefined}
+                rewindable={sentHere(thread, row.m)}
+                actions={actions}
+                reuse={reuse}
+              />
+            )}
           </Fragment>
         ))}
       </div>

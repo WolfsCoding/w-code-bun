@@ -7,6 +7,7 @@ import {
 } from "../protocol/transcript";
 import { savedAccess } from "../agents/access";
 import { changes, snapshot, type Snapshot } from "./checkpoints";
+import type { CutTurn } from "./continuations";
 import type { Database } from "bun:sqlite";
 import type { Job, Message, Thread, TurnEvent, TurnChange, TurnSummary, WireEvent } from "../protocol";
 import type { Workspace } from "../workspace";
@@ -229,10 +230,14 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       finish.run(status, coverage, scope, thread, id);
     },
   );
-  const interrupted: WireEvent = {
+  const interrupted = {
     type: "error",
     value: "Interrupted when the workspace closed. Send another message to continue.",
-  };
+  } satisfies WireEvent;
+  const userStop = { type: "error", value: "Stopped", stoppedByUser: true } satisfies WireEvent;
+  const payloads = db.query<{ payload: string }, [string, string, string]>(
+    "SELECT payload FROM turnEvents WHERE scope=? AND thread=? AND id=? ORDER BY sequence",
+  );
   for (const row of db
     .query<Row, [string]>("SELECT * FROM turns WHERE scope=? AND status='running'")
     .all(scope)) {
@@ -471,6 +476,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           role: "error",
           turnId: turn.id,
           text: error,
+          createdAt: finishedAt,
           stoppedByUser,
           ...(limit ? { limit } : {}),
         });
@@ -563,10 +569,25 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     acknowledge,
     turnEvents,
     follow,
-    close() {
+    /** The turns that ended with the app, until a saved state holds them. */
+    cutShort(): CutTurn[] {
+      return pending.all(scope).flatMap((turn) => {
+        if (turn.status !== "interrupted") return [];
+        const events = payloads
+          .all(scope, turn.thread, turn.id)
+          .map(({ payload }): WireEvent => JSON.parse(payload));
+        const last = events.at(-1);
+        if (last?.type !== "error" || last.value !== interrupted.value) return [];
+        return [{ ...turn, events, turns: journal.turns(turn.thread) }];
+      });
+    },
+    /** `stopped` names the threads whose turn the user had stopped by then. */
+    close(stopped: ReadonlySet<string> = new Set()) {
       closed = true;
-      for (const [thread, id] of active)
-        end(thread, id, interrupted, "interrupted", "No final checkpoint.", []);
+      for (const [thread, id] of active) {
+        const event = stopped.has(thread) ? userStop : interrupted;
+        end(thread, id, event, "interrupted", "No final checkpoint.", []);
+      }
       active.clear();
       for (const drain of drains) drain();
       return interrupted;
