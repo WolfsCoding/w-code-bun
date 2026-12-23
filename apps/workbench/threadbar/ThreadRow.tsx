@@ -17,6 +17,7 @@ import {
   ShieldAlert,
   SquarePen,
 } from "lucide-react";
+import { snoozeForever } from "../../../packages/preferences/snooze";
 import type { Project } from "../../../packages/protocol";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { age } from "../state";
@@ -51,7 +52,6 @@ type Props = {
   compact: boolean;
   /** Whether the line with the environment, pull request and agent shows. */
   details: boolean;
-  snoozable: boolean;
   timeFormat?: TimeFormat;
   now: number;
   renaming: boolean;
@@ -82,17 +82,24 @@ function Time({ row, now, timeFormat }: Pick<Props, "row" | "now" | "timeFormat"
     );
   }
   return (
-    <span className="tb-time">
-      {section === "Snoozed"
-        ? clock(time, timeFormat, {
-            weekday:
-              new Date(now).toDateString() === new Date(time).toDateString() ? undefined : "short",
-            hour: "2-digit",
-            minute: "2-digit",
-          })
-        : age(time)}
-    </span>
+    <span className="tb-time">{section === "Snoozed" ? wake(time, now, timeFormat) : age(time)}</span>
   );
+}
+function wake(time: number, now: number, timeFormat?: TimeFormat) {
+  if (time >= snoozeForever) return "Until woken";
+  const at = new Date(time);
+  // A weekday alone is ambiguous from a week on.
+  if (time - now >= 6 * 86400000)
+    return at.toLocaleDateString([], {
+      month: "short",
+      day: "numeric",
+      year: at.getFullYear() === new Date(now).getFullYear() ? undefined : "numeric",
+    });
+  return clock(time, timeFormat, {
+    weekday: new Date(now).toDateString() === at.toDateString() ? undefined : "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 export function ThreadRow(p: Props) {
@@ -232,11 +239,9 @@ export function ThreadRow(p: Props) {
             </button>
           ) : (
             <>
-              {p.snoozable && (
-                <button data-tip aria-label="Snooze Thread" onClick={(e) => p.options(e, true)}>
-                  <Clock />
-                </button>
-              )}
+              <button data-tip aria-label="Snooze Thread" onClick={(e) => p.options(e, true)}>
+                <Clock />
+              </button>
               <button data-tip="Settle Thread" onClick={() => p.action("Settled")}>
                 <Check />
                 <span>Settle</span>

@@ -39,7 +39,7 @@ import {
 } from "lucide-react";
 import { defaults } from "../../../packages/preferences";
 import { commandOf, shownKey } from "../../../packages/preferences/keys";
-import { snoozeOptions } from "../../../packages/preferences/snooze";
+import { snoozeForever, snoozeOptions } from "../../../packages/preferences/snooze";
 import type { Info, Project, State, Thread, ThreadGroup } from "../../../packages/protocol";
 import { ConfirmDialog } from "../dialogs";
 import { clock } from "../time";
@@ -66,6 +66,7 @@ import {
 import { NewThreadButton, ProjectScopeMenu } from "./ProjectMenus";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { AddToGroup, EditGroup, GroupIcon } from "../threads/GroupDialogs";
+import { SnoozeDialog } from "../threads/SnoozeDialog";
 import { blocks, groupLabel, joinable, type Block } from "./groups";
 import { statuses, ThreadRow } from "./ThreadRow";
 import "./sidebar.css";
@@ -83,6 +84,8 @@ type Props = {
   canMove: (thread: Thread) => boolean;
   /** Opens the dialog that moves a thread to another project. */
   askMove: (thread: Thread) => void;
+  /** Opens the settings of the snooze menu. */
+  editSnoozes: () => void;
   titles: Titles;
   /** Shows a pull request linked to `thread`. */
   openPullRequest: (link: NonNullable<ReturnType<typeof linkedPull>>, thread: string) => void;
@@ -105,6 +108,7 @@ export function Sidebar({
   fork,
   canMove,
   askMove,
+  editSnoozes,
   titles,
   openPullRequest,
   remove,
@@ -159,6 +163,7 @@ export function Sidebar({
   const now = Date.now();
   const [joining, joinGroup] = useState<{ ids: string[]; moving: boolean }>();
   const [editing, editGroup] = useState<ThreadGroup>();
+  const [snoozing, askSnooze] = useState<string[]>();
   const [dragging, drag] = useState<string[]>([]);
   // Whether a group's heading is dragged, with all its threads.
   const [carried, carry] = useState(false);
@@ -304,13 +309,17 @@ export function Sidebar({
       y: e.clientY || rect.bottom,
     };
   }
+  const snooze = (ids: string[], until: number) => edit(ids, { snoozedUntil: until }, "Snoozed");
   function snoozeMenu(point: Omit<MenuState, "items">, ids: string[]) {
     show({
       ...point,
-      items: snoozes().map(([label, until]) => ({
-        label,
-        run: () => edit(ids, { snoozedUntil: until }, "Snoozed"),
-      })),
+      items: [
+        ...[...snoozes(), ["Indefinitely", snoozeForever] as const].map(([label, until]) => ({
+          label,
+          run: () => snooze(ids, until),
+        })),
+        { label: "Custom…", divider: true, run: () => askSnooze(ids) },
+      ],
     });
   }
   function options(e: MouseEvent, t?: Thread, snooze = false, project?: Project) {
@@ -346,8 +355,7 @@ export function Sidebar({
         if (!busy) {
           if (!t.settled && (t.snoozedUntil ?? 0) > now)
             place.push({ label: "Wake Thread", icon: <Bell />, run: () => move(ids, "Wake") });
-          else if (!t.settled && snoozes().length)
-            place.push({ label: "Snooze", icon: <Clock />, sub: true, run: presets });
+          else if (!t.settled) place.push({ label: "Snooze", icon: <Clock />, sub: true, run: presets });
           place.push({
             label: t.settled ? "Un-settle" : "Settle",
             icon: t.settled ? <History /> : <Check />,
@@ -518,13 +526,12 @@ export function Sidebar({
     else if (section === "Archived")
       place.push({ label: "Restore Group", icon: <ArchiveRestore />, run: () => move(ids, "Active") });
     else if (!ids.some((id) => status[id])) {
-      if (snoozes().length)
-        place.push({
-          label: "Snooze Group",
-          icon: <Clock />,
-          sub: true,
-          run: () => snoozeMenu(point, ids),
-        });
+      place.push({
+        label: "Snooze Group",
+        icon: <Clock />,
+        sub: true,
+        run: () => snoozeMenu(point, ids),
+      });
       place.push({ label: "Settle Group", icon: <Check />, run: () => move(ids, "Settled") });
     }
     show({
@@ -672,7 +679,6 @@ export function Sidebar({
         selected={selection.includes(t.id)}
         compact={!!grouped(section) && !t.group}
         details={!grouped(section) || !!t.group || !!preferences.twoLineFolderRows}
-        snoozable={snoozes().length > 0}
         timeFormat={timeFormat}
         renaming={renaming === t.id}
         rename={(title) => {
@@ -953,6 +959,13 @@ export function Sidebar({
           moving={joining.moving}
           join={(group) => edit(joining.ids, { group, order: undefined }, "Added to " + group.name)}
           close={() => joinGroup(undefined)}
+        />
+      )}
+      {snoozing && (
+        <SnoozeDialog
+          snooze={(until) => snooze(snoozing, until)}
+          editOptions={editSnoozes}
+          close={() => askSnooze(undefined)}
         />
       )}
       {editing && (

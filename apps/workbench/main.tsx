@@ -1535,6 +1535,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             <Sidebar
               {...{ info, status, state, select, preferences, fork, titles, canMove }}
               askMove={askMove}
+              editSnoozes={() => settings.openPage("Threads")}
               projects={projectActions}
               update={set}
               openPullRequest={showPulls}
