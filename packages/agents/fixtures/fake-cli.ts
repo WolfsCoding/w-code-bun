@@ -2,11 +2,13 @@
 // A Codex turn runs through its app server, which is in fake-codex.ts.
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { fakeCodex } from "./fake-codex";
+import { fakeSetup } from "./fake-setup";
 
 const [provider, mode, ...args] = process.argv.slice(2);
 const interactive = args.includes("--input-format");
 const lines = console[Symbol.asyncIterator]();
 if (mode === "silent") await new Promise(() => setInterval(() => {}, 1000));
+if (mode === "account" && (await fakeSetup(provider, args, lines))) process.exit(0);
 // A Codex account with two banked resets. "resets-lost" takes one without answering.
 if (mode?.startsWith("resets")) {
   for await (const line of lines) {
@@ -205,6 +207,7 @@ if (mode === "account" || mode === "account-fail") {
   }
   const text = `home ${CLAUDE_CONFIG_DIR}, gateway ${GATEWAY}, key ${GATEWAY_KEY}, ${args.join(" ")}`;
   out({ type: "system", subtype: "init", session_id: "s-account" });
+  if (prompt === "Take your time") await new Promise(() => setInterval(() => {}, 1000));
   out({ type: "assistant", message: { content: [{ type: "text", text }] } });
   out({ type: "result", subtype: "success" });
   process.exit(0);

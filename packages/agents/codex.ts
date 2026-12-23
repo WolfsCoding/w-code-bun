@@ -2,6 +2,7 @@ import type { RunAccess } from "./access";
 import { codexStep, type CodexItem } from "./activity";
 import { connect, type Json } from "./appServer";
 import { codexModels } from "./catalog";
+import { codexCli } from "./clis";
 import { allowRules, type ConfigLayer } from "./codexRules";
 import { codexWindows } from "./limits";
 import { checkImages } from "./media";
@@ -638,6 +639,7 @@ async function commands(scope: CommandScope, launch: Launch) {
 
 export const codex: AgentProvider = {
   command: "codex",
+  cli: codexCli,
   run,
   commands,
   models: codexModels,

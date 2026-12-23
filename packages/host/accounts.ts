@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { agents, type Launch } from "../agents";
+import { findCli, type Launch } from "../agents";
 import {
   accountId,
   accountName,
@@ -25,6 +25,7 @@ import {
 } from "../agents/limits";
 import { providerIds, providerInfo, type Provider } from "../agents/providers";
 import type { McpValue } from "../mcp";
+import { requireCli } from "./clis";
 import type { McpSecrets } from "./mcp";
 
 const fromHome = (path: string) => (/^~[\\/]/.test(path) ? join(homedir(), path.slice(2)) : path);
@@ -59,7 +60,7 @@ export function accountStore(
   function program({ provider, binary }: Account, env: Env) {
     const all = withEnv(env);
     const PATH = Object.entries(all).find(([name]) => name.toUpperCase() === "PATH")?.[1];
-    return Bun.which(binary ? fromHome(binary) : agents[provider].command, { PATH });
+    return binary ? Bun.which(fromHome(binary), { PATH }) : findCli(provider, PATH);
   }
   const plainEnv = ({ env }: Account): Env =>
     Object.fromEntries(env.flatMap((value) => ("value" in value ? [[value.name, value.value]] : [])));
@@ -101,6 +102,11 @@ export function accountStore(
   return {
     entries,
     find,
+    byId(id: string) {
+      const account = list().find((item) => item.id === id);
+      if (!account) throw Error("This account no longer exists.");
+      return account;
+    },
     found,
     /** The first accounts a thread can start on: turned on, with a CLI. */
     ready(onPath: Record<Provider, boolean>) {
@@ -168,6 +174,7 @@ export function accountStore(
       }),
     async launch(ref: AccountRef): Promise<Launch> {
       const account = find(ref);
+      requireCli(account.provider);
       const { homeVariable, credentials = [] } = providerInfo[account.provider];
       const env: Env = {};
       // An added account has its own sign-in. A key in the app's environment would win over it.

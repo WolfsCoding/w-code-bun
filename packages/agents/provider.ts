@@ -1,6 +1,7 @@
 import type { RunAccess } from "./access";
 import type { ToolStep } from "./activity";
 import type { Model } from "./catalog";
+import type { CliSetup } from "./clis";
 import type { Launch } from "./launch";
 import type { ServersForTurn } from "./mcp";
 import type { Provider } from "./providers";
@@ -91,6 +92,8 @@ export type CommandScope = Pick<RunInput, "cwd" | "access" | "signal">;
 export type AgentProvider = {
   /** The command to find on PATH. Without it the provider is shown as not installed. */
   command: string;
+  /** How Settings installs, signs in to and updates the CLI. */
+  cli: CliSetup;
   run(input: RunInput, emit: Emit, launch: Launch): Promise<void>;
   /** What the model picker offers. Sends no message and opens no session. */
   models(launch: Launch): Promise<Model[]>;

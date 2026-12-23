@@ -60,5 +60,5 @@ export function accountTrouble(list: readonly ShownAccount[], ref: AccountRef) {
   const name = accountLabel(list, ref);
   if (!account) return "The account of this thread was removed. Select another one.";
   if (!account.enabled) return `${name} is turned off. Turn it on in Settings or select another agent.`;
-  return `${name} CLI not found. Install it or select another provider.`;
+  return `${name} CLI not found. Install it under Settings → Providers or select another provider.`;
 }

@@ -22,6 +22,7 @@ import { agentCommands, agents, availableProviders, runAgent } from "../agents";
 import { accountId, type AccountRef } from "../agents/accounts";
 import { cachedLimits, isLimitProvider, type ProviderLimits } from "../agents/limits";
 import { accountLimits, accountReset, accountStore } from "./accounts";
+import { cliTools, requireCli, useCli } from "./clis";
 import { modelPrices } from "./prices";
 import { generateText, TextError } from "../agents/textGeneration";
 import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from "../agents/textPrompts";
@@ -92,6 +93,8 @@ export type HostOptions = {
   prices?: ReturnType<typeof modelPrices>;
   /** Where the secrets of MCP servers are kept. Without it none can be saved. */
   mcpSecrets?: McpSecrets;
+  /** Redirects the addresses CLIs are installed from and their versions are read from. */
+  cliSource?: (url: string) => string;
   /** Writes titles and commit messages. A host with its own `run` calls no model for them unless it passes this. */
   generate?: typeof generateText;
   /** The clock scheduled tasks run by. The system clock unless a test passes its own. */
@@ -231,6 +234,22 @@ export function startHost(options: HostOptions) {
     const onPath = await availableProviders();
     requireOpen();
     return accounts.ready(onPath);
+  }
+  // These start programs on this computer, so a custom frontend cannot ask for them.
+  const clis =
+    builtin && !options.run
+      ? cliTools({
+          accounts,
+          source: options.cliSource,
+          changed: (provider) => {
+            for (const account of accounts.entries())
+              if (account.provider === provider) catalog.delete(account.id);
+          },
+        })
+      : undefined;
+  function cliRuns() {
+    if (!clis) throw Error("This requires the built-in workbench.");
+    return clis;
   }
   function mcpServers() {
     if (!mcp) throw Error("MCP servers require the built-in workbench.");
@@ -687,6 +706,20 @@ export function startHost(options: HostOptions) {
       catalog.delete(id);
       return shownAccounts();
     },
+    cliInfo: async (account) => cliRuns().info(account),
+    async runCli(account, command) {
+      await cliRuns().start(account, command);
+      return true;
+    },
+    cliRun: async (seen) => cliRuns().watch(seen),
+    async answerCli(line) {
+      cliRuns().answer(line);
+      return true;
+    },
+    async stopCli() {
+      cliRuns().stop();
+      return true;
+    },
     async usage() {
       return ledger.list();
     },
@@ -959,10 +992,12 @@ export function startHost(options: HostOptions) {
     const at = await checkout(body.workspace);
     const { root, workspace } = at;
     if (jobs.has(id)) throw Error("This thread is already working");
+    requireCli(provider);
     const turn = db.transaction(() => {
       claim?.();
       return at.journal.start(body);
     })();
+    const releaseCli = useCli(account);
     const job = new AbortController();
     const running: Running = { stop: job, root, account };
     jobs.set(id, running);
@@ -1143,6 +1178,7 @@ export function startHost(options: HostOptions) {
             channel.close();
             replies.delete(id);
             jobs.delete(id);
+            releaseCli();
             syncAwake();
           });
       },
@@ -1242,6 +1278,7 @@ export function startHost(options: HostOptions) {
       secrets.close();
       terminals.close();
       limitsStop.abort();
+      clis?.close();
       texts.close();
       tasks.close();
       const stopped = new Set([...jobs].flatMap(([id, job]) => (job.stop.signal.aborted ? [id] : [])));

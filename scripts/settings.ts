@@ -1,7 +1,9 @@
 import { strict as assert } from "node:assert";
-import { basename, join, resolve } from "node:path";
+import { basename, delimiter, join, resolve } from "node:path";
 import { rm } from "node:fs/promises";
 import { chromium } from "playwright";
+import { fakeProgram } from "../packages/agents/fixtures/program";
+import { withoutClis } from "../packages/agents/fixtures/source";
 import { startHost } from "../packages/host";
 import { defaults } from "../packages/preferences";
 import { fixture } from "./fixture";
@@ -27,6 +29,11 @@ const host = startHost({
   },
 });
 const browser = await chromium.launch();
+// Settings asks each CLI for its sign-in. The ones of this computer stay out of it.
+withoutClis(project.profile);
+const tools = join(project.profile, "tools");
+for (const name of ["claude", "codex"]) await fakeProgram(tools, name, name, "account");
+process.env.PATH = tools + delimiter + process.env.PATH;
 try {
   const page = await browser.newPage({ viewport: { width: 1550, height: 824 }, colorScheme: "dark" });
   const errors: string[] = [];

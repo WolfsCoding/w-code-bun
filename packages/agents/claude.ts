@@ -2,6 +2,7 @@ import { claudeStep, type ToolStep } from "./activity";
 import type { RunAccess } from "./access";
 import { claudeModels } from "./catalog";
 import { initialize, modeHook, POLICY_FLAGS, projectSetup, type ProjectSetup } from "./claudeSetup";
+import { claudeCli } from "./clis";
 import { claudeMessage } from "./media";
 import { prepareServers } from "./mcp";
 import { commandLine, envOf, type Launch } from "./launch";
@@ -515,4 +516,10 @@ async function commands(scope: CommandScope, launch: Launch) {
   }
 }
 
-export const claude: AgentProvider = { command: "claude", run, commands, models: claudeModels };
+export const claude: AgentProvider = {
+  command: "claude",
+  cli: claudeCli,
+  run,
+  commands,
+  models: claudeModels,
+};

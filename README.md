@@ -48,7 +48,7 @@ Press **Ctrl+J** to open the [integrated terminal](docs/terminal.md). It starts 
 
 ## Work with agents
 
-Install and sign in to the Codex or Claude Code CLI, then launch the app with the executable on PATH. The editor works without either provider. Settings reports executable discovery only. Your provider determines which models and reasoning levels you can use. Sending prompts uses your provider account and may incur costs.
+**Settings → Providers** installs the Codex and Claude Code CLIs, signs in to them and updates them. It shows the exact command and where it comes from, and runs it only when you click it. An update waits until no thread of that provider runs. A CLI you installed and signed in to yourself works as it is. The editor works without either provider. Your provider determines which models and reasoning levels you can use. Sending prompts uses your provider account and may incur costs.
 
 - **Settings → Providers** turns a provider off, names another program for it, and adds launch arguments and environment variables. **Add account…** gives a provider a second sign-in with its own limits and its own entry in the model picker. A thread stays with its account until you pick another one, which starts a new provider session.
 - Pick a provider, model and reasoning level in the composer. Enter sends and Shift+Enter inserts a newline. The paperclip attaches the active editor contents, including unsaved edits, as well as files, folders and secrets.

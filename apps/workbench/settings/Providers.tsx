@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { accountName, type AccountInput } from "../../../packages/agents/accounts";
+import type { CliInfo } from "../../../packages/agents/clis";
 import { providerInfo, type Provider } from "../../../packages/agents/providers";
 import { resolvePreferences } from "../../../packages/preferences";
 import { checkAccounts, useAccounts, type ShownAccount } from "../accounts";
@@ -8,6 +9,7 @@ import { call } from "../api";
 import { forgetModels } from "../chat/useModels";
 import { ConfirmDialog } from "../dialogs";
 import { AccountDialog } from "./AccountDialog";
+import { CliDialog } from "./CliDialog";
 import { ModelInput, Row, Switch, type ControlProps } from "./Controls";
 import "./providers.css";
 
@@ -22,12 +24,57 @@ function changes({ binary, args, env, home }: ShownAccount) {
     list.length ? `${list.length} ${noun}${list.length === 1 ? "" : "s"}` : "";
   return [binary, home, count(args, "argument"), count(env, "variable")].filter(Boolean).join(" · ");
 }
-function Status({ account }: { account: ShownAccount }) {
+function Status({ account, info }: { account: ShownAccount; info?: CliInfo }) {
   const { enabled, installed } = account;
   if (!enabled) return <span>Off. No thread can use it.</span>;
+  const { version, latest, signedIn, user } = info ?? {};
+  const facts = [
+    version,
+    signedIn === true
+      ? user
+        ? "Signed in as " + user
+        : "Signed in"
+      : signedIn === false && "Not signed in",
+    latest && latest + " is available",
+  ].filter(Boolean);
   return (
-    <span className={installed ? "pref-found" : ""}>{installed ? "CLI detected" : "CLI not found"}</span>
+    <>
+      <span className={installed ? "pref-found" : ""}>
+        {installed ? "CLI detected" : "CLI not found"}
+      </span>
+      {facts.length > 0 && " · " + facts.join(" · ")}
+    </>
   );
+}
+/** Asks the CLI of every account that is on for its version and sign-in, while `wanted`. */
+function useCliInfo(accounts: ShownAccount[], wanted: boolean) {
+  const [infos, setInfos] = useState<Record<string, CliInfo>>({});
+  const live = useRef(true);
+  const load = (id: string) =>
+    call("cliInfo", id).then(
+      (info) => live.current && setInfos((all) => ({ ...all, [id]: info })),
+      () => {}, // The row still says whether the CLI was found.
+    );
+  const asked = JSON.stringify(
+    wanted
+      ? accounts
+          .filter(({ enabled }) => enabled)
+          .map(({ id, installed, binary, home }) => [id, installed, binary, home])
+      : [],
+  );
+  useEffect(() => {
+    live.current = true;
+    for (const [id] of JSON.parse(asked) as [string][]) void load(id);
+    return () => {
+      live.current = false;
+    };
+  }, [asked]);
+  return { infos, load };
+}
+function cliLabel({ signedIn, latest, actions }: CliInfo) {
+  if (actions.some(({ kind }) => kind === "install")) return "Install…";
+  if (signedIn === false) return "Sign in…";
+  return latest ? "Update…" : "CLI…";
 }
 
 type Props = ControlProps & {
@@ -43,10 +90,21 @@ export function Providers({ controller, scope, brief }: Props) {
   const prefs = resolvePreferences(stored, scope);
   // Accounts belong to this computer. A project only chooses its default models.
   const manage = !brief && scope === "device";
+  const { infos, load } = useCliInfo(accounts, manage);
+  const [opened, openCli] = useState<ShownAccount>();
   async function save(input: AccountInput) {
     await call("saveAccount", input);
     if (input.id !== undefined) forgetModels(input.id);
     await checkAccounts();
+  }
+  // One program serves all accounts of a provider, and a sign-in decides the models.
+  function cliEnded({ provider }: ShownAccount) {
+    for (const account of accounts)
+      if (account.provider === provider) {
+        forgetModels(account.id);
+        if (account.enabled) void load(account.id);
+      }
+    checkAccounts().catch((error: Error) => setFailure(error.message));
   }
   function toggle({ installed: _, ready: __, ...account }: ShownAccount, enabled: boolean) {
     setFailure("");
@@ -71,7 +129,7 @@ export function Providers({ controller, scope, brief }: Props) {
               description={
                 <>
                   {name !== providerInfo[provider].name && providerInfo[provider].name + " · "}
-                  <Status account={account} />
+                  <Status account={account} info={infos[id]} />
                   {details && <span className="pref-changes">{details}</span>}
                 </>
               }
@@ -91,6 +149,15 @@ export function Providers({ controller, scope, brief }: Props) {
               )}
               {manage && (
                 <span className="pref-account">
+                  {enabled && infos[id] && (
+                    <button
+                      className="pref-action"
+                      aria-label={`${cliLabel(infos[id])} ${name}`}
+                      onClick={() => openCli(account)}
+                    >
+                      {cliLabel(infos[id])}
+                    </button>
+                  )}
                   <button data-tip aria-label={"Edit " + name} onClick={() => edit({ account })}>
                     <Pencil />
                   </button>
@@ -128,6 +195,14 @@ export function Providers({ controller, scope, brief }: Props) {
           others={accounts.filter(({ id }) => id !== editing.account?.id)}
           save={save}
           close={() => edit(undefined)}
+        />
+      )}
+      {opened && infos[opened.id] && (
+        <CliDialog
+          account={opened}
+          info={infos[opened.id]}
+          ended={() => cliEnded(opened)}
+          close={() => openCli(undefined)}
         />
       )}
       {removing && (

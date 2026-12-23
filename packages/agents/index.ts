@@ -1,3 +1,4 @@
+import { delimiter } from "node:path";
 import { claude } from "./claude";
 import { codex } from "./codex";
 import { toLaunch, type Launch } from "./launch";
@@ -53,9 +54,14 @@ export async function runAgentWith(input: RunInput, emit: Emit, how: string[] | 
   }
 }
 
-/** The CLI on PATH with nothing added, where there is one. */
+/** The provider's CLI on the PATH, or else where its installer puts it. */
+export function findCli(provider: Provider, PATH = process.env.PATH) {
+  const { command, cli } = agents[provider];
+  return Bun.which(command, { PATH }) ?? Bun.which(command, { PATH: cli.folders().join(delimiter) });
+}
+/** The installed CLI with nothing added, where there is one. */
 function onPath(provider: Provider): Launch {
-  const binary = Bun.which(agents[provider].command);
+  const binary = findCli(provider);
   return { command: binary ? [binary] : [] };
 }
 
@@ -75,7 +81,8 @@ export async function agentCommands(
 }
 
 export async function availableProviders(): Promise<Record<Provider, boolean>> {
-  return Object.fromEntries(
-    providerIds.map((id) => [id, Bun.which(agents[id].command) !== null]),
-  ) as Record<Provider, boolean>;
+  return Object.fromEntries(providerIds.map((id) => [id, findCli(id) !== null])) as Record<
+    Provider,
+    boolean
+  >;
 }

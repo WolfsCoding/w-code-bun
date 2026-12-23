@@ -152,9 +152,16 @@ export function redactor(hidden: Hidden) {
   return (text: string) => secrets.reduce((clean, secret) => clean.replaceAll(secret, "••••"), text);
 }
 
+/** Where in redacted text a secret may begin whose rest has not arrived yet. The end if nowhere. */
+export function startOfSecret(text: string, hidden: Hidden) {
+  const secrets = secretsOf(hidden);
+  let cut = Math.max(0, text.length - (secrets[0]?.length ?? 0));
+  while (cut < text.length && !secrets.some((secret) => secret.startsWith(text.slice(cut)))) cut++;
+  return cut;
+}
+
 /** Passes events on without secrets. Call `end` after the last one. */
 export function redactEvents(hidden: Hidden, emit: (event: AgentEvent) => void) {
-  const secrets = secretsOf(hidden);
   const redact = redactor(hidden);
   // Claude sends text in pieces, so what may be the start of a secret waits for the next piece.
   let held: Extract<AgentEvent, { type: "text" }> | undefined;
@@ -168,8 +175,7 @@ export function redactEvents(hidden: Hidden, emit: (event: AgentEvent) => void) 
     const next = { ...event, ...held, value: redact((held?.value ?? "") + event.value) };
     held = undefined;
     const { value } = next;
-    let cut = Math.max(0, value.length - (secrets[0]?.length ?? 0));
-    while (cut < value.length && !secrets.some((secret) => secret.startsWith(value.slice(cut)))) cut++;
+    const cut = startOfSecret(value, hidden);
     if (cut === value.length) return emit(next);
     if (cut === 0) return void (held = next);
     emit({ ...next, value: value.slice(0, cut) });

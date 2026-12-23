@@ -17,6 +17,7 @@ import type {
   ToolStep,
 } from "../agents";
 import type { AccountEntry, AccountInput } from "../agents/accounts";
+import type { CliInfo, CliRun } from "../agents/clis";
 import type { ProviderLimits, ResetOutcome, UsageWindow } from "../agents/limits";
 import type { ModelPrice } from "../host/prices";
 import type { McpServerEntry, McpServerInput } from "../mcp";
@@ -536,6 +537,15 @@ export type Methods = {
   saveAccount: (account: AccountInput) => AccountEntry[];
   /** Removes an added account with its saved sign-in. */
   removeAccount: (id: string) => AccountEntry[];
+  /** Asks the account's CLI for its version and sign-in, and lists what can be run for it. */
+  cliInfo: (account: string) => CliInfo;
+  /** Starts a command that `cliInfo` listed. It must be the exact text the user saw. */
+  runCli: (account: string, command: string) => boolean;
+  /** The last command started, once it changed after version `seen`. */
+  cliRun: (seen: number) => CliRun | null;
+  /** Hands the running command a line of input. */
+  answerCli: (line: string) => boolean;
+  stopCli: () => boolean;
   /** `projects` lists the projects whose threads this state holds. Others keep theirs. */
   persist: (state: State, projects: string[]) => boolean;
   /**
