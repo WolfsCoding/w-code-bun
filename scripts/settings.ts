@@ -20,6 +20,11 @@ const host = startHost({
     opened.push(basename(root));
     return true;
   },
+  customFrontend: {
+    saved: "C:/fork/dist",
+    choose: async () => opened.push("use") > 0,
+    restore: () => void opened.push("restore"),
+  },
 });
 const browser = await chromium.launch();
 try {
@@ -94,9 +99,19 @@ try {
   assert.equal(await button("Navigation entries").innerText(), "2 of 3 on");
   await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/api/openFrontend")),
-    button("Open custom frontend…").click(),
+    button("Open in new window…").click(),
   ]);
-  assert.deepEqual(opened, ["orbit"]);
+  await dialog.getByText("Not available at the last start: C:/fork/dist").waitFor();
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/api/useFrontend")),
+    button("Use custom frontend…").click(),
+  ]);
+  await Promise.all([
+    page.waitForResponse((r) => r.url().endsWith("/api/restoreFrontend")),
+    button("Reset Custom frontend").click(),
+  ]);
+  assert.deepEqual(opened, ["orbit", "use", "restore"]);
+  await shot("frontend");
   await button("Appearance").click();
   await checkSizes(defaults.fontSize, defaults.chatFontSize);
   await button("Light").click();

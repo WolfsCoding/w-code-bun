@@ -223,6 +223,11 @@ export type Info = {
   windows: boolean;
   /** The host has native dialogs. Without them, Add Project takes a typed path. */
   desktop: boolean;
+  /**
+   * Present when this window can show a custom frontend. `saved` is its remembered build folder,
+   * and it is not `active` when the folder was missing at the start.
+   */
+  frontend?: { saved?: string; active: boolean };
   state: State;
 };
 export type Job = Pick<
@@ -386,6 +391,13 @@ export type Methods = {
   forgetThread: (workspace: string, id: string) => boolean;
   /** Shows the built-in workbench window. */
   openBuiltin: () => boolean;
+  /**
+   * Asks for a build folder and for trust, then shows it in this window in place of the bundled
+   * workbench. It is remembered. False when the user cancels.
+   */
+  useFrontend: () => boolean;
+  /** Forgets the custom frontend and shows the bundled workbench. */
+  restoreFrontend: () => boolean;
   checkProviders: () => Info["providers"];
   /** Every turn's recorded usage, including turns of threads that are no longer listed. */
   usage: () => UsageRecord[];

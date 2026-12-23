@@ -17,6 +17,7 @@ import {
   MessagesSquare,
   PanelLeft,
   PanelRight,
+  PanelTop,
   Redo2,
   Replace,
   Save,
@@ -42,6 +43,8 @@ export type NavigationTools = {
   terminal?: { run: () => void; active: boolean };
   connect?: () => void;
   usage?: () => void;
+  /** Only where the window can show a custom frontend. Without one there is nothing to restore. */
+  frontend?: { use: () => void; restore?: () => void };
 };
 export type Menu = { label: string; groups: Action[][] };
 
@@ -163,6 +166,10 @@ export function navigationMenus(o: Options): Menu[] {
   if (tools.usage) panels.push([ChartNoAxesColumn, "Usage", tools.usage, shownKey("usage")]);
   const find: Action[] = [[Command, "Command Palette…", o.commands, shownKey("palette")]];
   if (thread) find.push([FileSearch, "Go to File…", thread.goToFile, shownKey("quickOpen")]);
+  const frontend: Action[] = [];
+  if (tools.frontend) frontend.push([PanelTop, "Use Custom Frontend…", tools.frontend.use]);
+  if (tools.frontend?.restore)
+    frontend.push([Undo2, "Restore Bundled Frontend", tools.frontend.restore]);
   menus.push({
     label: "View",
     groups: [
@@ -172,6 +179,7 @@ export function navigationMenus(o: Options): Menu[] {
         [PanelRight, "Toggle Side Panel", o.toggleRight, shownKey("panel")],
       ],
       panels,
+      ...(frontend.length ? [frontend] : []),
     ],
   });
   const go: Action[] = [];

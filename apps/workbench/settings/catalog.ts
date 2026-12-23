@@ -871,8 +871,15 @@ const searchItems: Result[] = [
   {
     page: "General",
     id: "frontend",
-    title: "Open custom frontend…",
-    terms: "desktop index.html",
+    title: "Custom frontend",
+    terms: "desktop index.html build folder fork replace restore bundled",
+    when: ({ desktop }) => desktop,
+  },
+  {
+    page: "General",
+    id: "frontend-window",
+    title: "Separate frontend window",
+    terms: "desktop index.html custom",
     when: ({ desktop }) => desktop,
   },
 ];

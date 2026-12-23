@@ -1013,6 +1013,12 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       s && terminal.profiles.length ? { run: terminal.toggle, active: terminal.drawer.open } : undefined,
     connect: () => view("W Connect"),
     usage: () => showUsage(!usageOpen),
+    frontend: info.frontend && {
+      use: () => void call("useFrontend").catch((error) => notify(String(error))),
+      restore: info.frontend.saved
+        ? () => void call("restoreFrontend").catch((error) => notify(String(error)))
+        : undefined,
+    },
   };
   const toggleLeft = () => sidebar(!left);
   const toggleRight = () => rightPane(!right);

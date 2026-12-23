@@ -123,7 +123,20 @@ Right-click a tab to pin it or use More Editor Actions to join split groups. Eac
 
 Choose **View → Extensions** from the application menu or press **Ctrl+Shift+X** to install, run and uninstall the four bundled extensions. To add your own agent command, use **Import JSON** and choose [the example manifest](examples/explain.json). Imported commands put a prompt into the composer. Inspect it before sending. The store is local, with no executable third-party plugins or remote marketplace.
 
-Under **Settings**, choose **Open custom frontend** and select [examples/frontend](examples/frontend). The desktop host checks the built folder, asks for trust and opens it in a separate window on the project of the selected thread. Custom frontends have workspace and agent access. Each keeps its own project list, threads and settings. Only grant access to trusted builds.
+### Custom frontends
+
+Run your own build of the workbench in your everyday window, or watch an agent's UI edits live. A custom frontend works on your projects and threads with your permissions, and so does every later rebuild of it. Only use builds you trust.
+
+1. In the checkout you are editing, run `bun install`, then `bun run dev:web`. It builds the workbench into `dist` and rebuilds it on every edit. A failed build keeps the last good one.
+2. In the desktop app, choose **View → Use Custom Frontend…**, pick that `dist` folder and choose **Trust and open**.
+
+The window reloads after each rebuild. Agents keep running and the choice is remembered, but a reload ends open terminals. Use a checkout that matches your app, because an incompatible frontend works on the same saved threads.
+
+Any folder with an `index.html` works, such as [examples/frontend](examples/frontend). Its scripts must be files of that folder, since the host blocks inline and remote ones.
+
+A custom frontend gets the system's title bar and a native menu, so **View → Restore Bundled Frontend** works even when the page is blank. If the folder is missing when the app starts, the bundled workbench opens. Deleting `custom-frontend.json` in `~/.w-code-bun` also forgets the choice.
+
+To keep a frontend apart from your threads, choose **Settings → General → Separate frontend window**. It opens on the project of the selected thread and keeps its own project list, threads and settings.
 
 [Architecture and protocol](docs/architecture.md) · [Screenshot comparison](docs/verification.md) · [Sources and notices](NOTICE.md)
 

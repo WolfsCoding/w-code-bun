@@ -62,6 +62,16 @@ export type HostOptions = {
   chooseFolder?: (startIn: string) => Promise<string | undefined>;
   openFrontend?: (root: string) => Promise<boolean>;
   openBuiltin?: () => boolean;
+  /**
+   * A build folder the shell can show in place of `assets`, on the same projects, threads and
+   * agents. The shell asks for trust before `current` changes and then loads the window again.
+   */
+  customFrontend?: {
+    readonly saved?: string;
+    readonly current?: string;
+    choose: () => Promise<boolean>;
+    restore: () => void;
+  };
   setTitle?: (title: string) => void;
   run?: typeof runAgent;
   /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
@@ -84,6 +94,36 @@ export function assetPath(dir: string, path: string) {
   if (rel === ".." || rel.startsWith(".." + sep) || isAbsolute(rel) || !statSync(resolved).isFile())
     throw Error("Invalid asset");
   return resolved;
+}
+
+// Adapted from unavailableHtml in T3 Code. The window's own menu restores the bundled workbench.
+function unavailableFrontend(directory: string) {
+  return new Response(
+    `<!doctype html><html lang="en"><meta charset="utf-8"><title>Custom frontend unavailable</title>
+<style>
+  :root { color-scheme: light dark; font: 14px/1.5 "Segoe UI", system-ui, sans-serif }
+  body { min-height: 100vh; margin: 0; display: grid; place-items: center }
+  main { max-width: 480px; padding: 24px }
+  h1 { margin: 0; font-size: 18px; font-weight: 600 }
+  code { overflow-wrap: anywhere }
+</style>
+<main>
+  <h1>Custom frontend unavailable</h1>
+  <p>There is no index.html in this folder. The window reloads when a build puts one there.</p>
+  <p><code>${Bun.escapeHTML(directory)}</code></p>
+  <p>To go back, choose <b>View → Restore Bundled Frontend</b>.</p>
+  <a href="/">Try again</a>
+</main></html>`,
+    {
+      status: 503,
+      headers: {
+        "Content-Type": "text/html; charset=utf-8",
+        "Cache-Control": "no-store",
+        "Content-Security-Policy":
+          "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+      },
+    },
+  );
 }
 
 export class ProfileInUse extends Error {
@@ -681,7 +721,12 @@ export function startHost(options: HostOptions) {
         desktop: !!options.chooseFolder,
         worktrees: worktreeSupport,
         terminalProfiles: options.terminal ? profiles : [],
-        windows: !!options.windows,
+        // A custom frontend gets the system's title bar, so its window can always be closed.
+        windows: !!options.windows && !options.customFrontend?.current,
+        frontend: options.customFrontend && {
+          saved: options.customFrontend.saved,
+          active: !!options.customFrontend.current,
+        },
         state: { ...state, current },
         activeTurns,
       };
@@ -725,6 +770,13 @@ export function startHost(options: HostOptions) {
     },
     async openBuiltin() {
       return options.openBuiltin?.() ?? false;
+    },
+    async useFrontend() {
+      return (await options.customFrontend?.choose()) ?? false;
+    },
+    async restoreFrontend() {
+      options.customFrontend?.restore();
+      return !!options.customFrontend;
     },
   };
   function streamResponse(stream: ReadableStream<Uint8Array>) {
@@ -955,9 +1007,10 @@ export function startHost(options: HostOptions) {
         return new Response(null, { status: 403 });
       }
       if (req.method === "GET") {
+        const custom = options.customFrontend?.current;
         try {
           const path = assetPath(
-            assets,
+            custom ?? assets,
             url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname.slice(1)),
           );
           return new Response(Bun.file(path), {
@@ -975,7 +1028,9 @@ export function startHost(options: HostOptions) {
             },
           });
         } catch {
-          return new Response(null, { status: 404 });
+          return custom && url.pathname === "/"
+            ? unavailableFrontend(custom)
+            : new Response(null, { status: 404 });
         }
       }
       // WebView2 can omit Origin on a same-origin POST. Require its Fetch Metadata then.
