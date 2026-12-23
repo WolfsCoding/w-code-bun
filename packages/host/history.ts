@@ -445,6 +445,14 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       thread.updated = Math.max(thread.updated, finishedAt);
       const user = messages.find((m) => m.turnId === turn.id && m.role === "user");
       if (!user) {
+        // The thread was last saved before this turn, so the turn ran on what the user picked last.
+        if (thread.provider !== turn.provider || (thread.account ?? null) !== turn.account) {
+          thread.provider = turn.provider;
+          thread.account = turn.account ?? undefined;
+          thread.model = "";
+          thread.effort = thread.sessionId = thread.resumeSessionAt = undefined;
+          thread.access = "approval-required";
+        } else if (thread.access !== turn.access) thread.access = "approval-required";
         messages.push({
           role: "user",
           turnId: turn.id,
