@@ -22,7 +22,7 @@ function useStale(item: PullDetail) {
   return !!lines.length && sha !== item.sha;
 }
 
-const Diff = memo(function Diff({
+export const Diff = memo(function Diff({
   path,
   patch,
   item,
@@ -143,8 +143,12 @@ function useViewed(item: PullDetail) {
   return { viewed, mark, refused };
 }
 
-export function Files({ item, act }: { item: PullDetail; act: Act }) {
+const reveal = (file: HTMLElement | null) => file?.scrollIntoView();
+
+/** With a `target`, loads up to that file and scrolls to it. */
+export function Files({ item, act, target }: { item: PullDetail; act: Act; target?: string }) {
   const ws = useWorkspace();
+  const wanted = useRef(target);
   const stale = useStale(item);
   const [files, append] = useState<PullFile[]>([]);
   const [page, load] = useState({ number: 1 });
@@ -160,7 +164,10 @@ export function Files({ item, act }: { item: PullDetail; act: Act }) {
       .then((rows) => {
         if (!current) return;
         append((prev) => [...prev, ...rows]);
-        done(rows.length < 30 || page.number === 100);
+        const last = rows.length < 30 || page.number === 100;
+        done(last);
+        if (rows.some((file) => file.filename === wanted.current)) wanted.current = undefined;
+        if (wanted.current && !last) load({ number: page.number + 1 });
       })
       .catch((e) => {
         if (current) fail(e.message);
@@ -190,8 +197,12 @@ export function Files({ item, act }: { item: PullDetail; act: Act }) {
       )}
       {files.map((file) => (
         <details
-          open={diffFiles === "expanded" && viewed?.[file.filename] !== "viewed"}
+          open={
+            file.filename === target ||
+            (diffFiles === "expanded" && viewed?.[file.filename] !== "viewed")
+          }
           key={file.filename}
+          ref={file.filename === target ? reveal : undefined}
         >
           <summary>
             {file.filename} <Changes item={file} />

@@ -14,6 +14,9 @@ type Job<Key extends string> = {
   /** Reads what is sent. A call can be cancelled while it does. */
   prompt: () => string | Promise<string>;
   keys: readonly Key[];
+  schemas?: Partial<Record<Key, object>>;
+  /** What the text is about, where a thread can have several of its kind in the making. */
+  about?: string;
 };
 type Spent = { kind: TextKind; thread: string; provider: Provider; model: string };
 
@@ -23,23 +26,24 @@ export function textWriter(
   spent: (call: Spent, usage: TokenUsage) => void,
 ) {
   const running = new Map<string, AbortController>();
-  function cancel(kind: TextKind, thread: string) {
-    const key = kind + ":" + thread;
+  function cancel(kind: TextKind, about: string) {
+    const key = kind + ":" + about;
     const call = running.get(key);
     call?.abort();
     return running.delete(key);
   }
   return {
-    async write<Key extends string>({ kind, thread, settings, prompt, keys, ...job }: Job<Key>) {
+    async write<Key extends string>(request: Job<Key>) {
+      const { kind, thread, about = thread, settings, prompt, keys, schemas, ...job } = request;
       if (typeof thread !== "string" || !["codex", "claude"].includes(job.provider))
         throw new TextError("Unknown thread");
       const provider = settings.textProvider === "thread" ? job.provider : settings.textProvider;
       const model =
         settings[provider === "codex" ? "codexTextModel" : "claudeTextModel"] || textModels[provider];
-      // A thread has one text of a kind in the making. The latest request wins.
-      cancel(kind, thread);
+      // One text of a kind is in the making. The latest request wins.
+      cancel(kind, about);
       const stop = new AbortController();
-      const key = kind + ":" + thread;
+      const key = kind + ":" + about;
       running.set(key, stop);
       try {
         const text = await prompt();
@@ -49,7 +53,8 @@ export function textWriter(
           model,
           prompt: text,
           keys,
-          timeout: kind === "title" ? 45_000 : 180_000,
+          schemas,
+          timeout: { title: 45_000, commit: 180_000, pull: 180_000, guide: 600_000 }[kind],
           signal: stop.signal,
           spent: (usage) => spent({ kind, thread, provider, model: usage.model ?? model }, usage),
         });

@@ -142,6 +142,8 @@ Comment under **Timeline**, and reply to or resolve conversations there or next 
 
 The pencil beside the title edits the title and the description. It does not overwrite a text that someone changed on GitHub in the meantime. The **+** buttons under **Summary** ask for a review and set labels and assignees. Each click on an entry sets or removes it at once.
 
+**Guide** leads you through a pull request in steps: what each one changes, the lines that matter, and what needs your judgment. **Write guide** sends the description and the diff to the provider that writes titles and commit messages, without files whose names suggest secrets, and uses your account. The model sees only that text, not the rest of the repository. A guide is kept on this computer. After new commits it still shows the code it was written for until you rewrite it.
+
 **Watch** continues the selected thread when checks fail or pass, someone else comments or reviews, the branch gets a conflict, or the pull request is merged or closed. While the app is open it looks every two minutes and sends the agent one message with everything that is new, on your provider account. The agent works with the thread's own permissions. Watching ends when you stop it above the composer, stop the agent, or settle or archive the thread, and after ten messages in a row that brought only comments.
 
 Working diffs hide leading and trailing whitespace changes and line ending changes, like W Code. Shown lines can still be staged one by one. A hunk that hides an edit, or that W Code shows with other lines than Git, shows a hint instead of its hunk button, and **Show Raw Changes** stages it whole.

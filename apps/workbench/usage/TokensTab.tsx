@@ -18,7 +18,12 @@ import {
 
 type Breakdown = "model" | "time" | "thread";
 type Row = { total: number; cost: number };
-const textNames = { title: "Thread titles", commit: "Commit messages", pull: "Pull requests" };
+const textNames = {
+  title: "Thread titles",
+  commit: "Commit messages",
+  pull: "Pull requests",
+  guide: "Review guides",
+};
 const exact = (tokens: number) => tokens.toLocaleString() + " tokens";
 const money = ({ total, cost }: Row) => (total > 0 && !cost ? "Unpriced" : formatUsd(cost));
 

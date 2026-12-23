@@ -31,6 +31,7 @@ import {
   titlePrompt,
 } from "../agents/textPrompts";
 import { textWriter } from "./texts";
+import { pullGuides } from "./guides";
 import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
@@ -198,6 +199,7 @@ export function startHost(options: HostOptions) {
       console.error("Could not record a text's usage.", error);
     }
   });
+  const guides = pullGuides(db, texts);
   const builtin = options.frontend === undefined;
   // A custom frontend works in the folders it was given and cannot look for others.
   function requireBuiltin() {
@@ -569,6 +571,10 @@ export function startHost(options: HostOptions) {
       await (await pullProvider(at.root)).act(ref, action);
       return true;
     },
+    pullGuide: async (_, url) => guides.read(url),
+    writePullGuide: async (at, thread, provider, pull) =>
+      guides.write(await pullProvider(at.root), pull, { thread, provider, settings: settingsAt(at) }),
+    cancelPullGuide: async (_, url) => guides.cancel(url),
     branches: (at) => at.workspace.branches(),
     async branchAction(at, action) {
       const wait = () => {

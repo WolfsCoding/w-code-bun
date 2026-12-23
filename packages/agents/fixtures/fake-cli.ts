@@ -75,10 +75,37 @@ if (mode === "text") {
   const schema = JSON.parse(
     provider === "codex" ? readFileSync(after("--output-schema"), "utf8") : after("--json-schema"),
   );
-  const answers: Record<string, string> = {
+  const answers: Record<string, unknown> = {
     title: prompt.includes("The previous title was") ? '"Search casing."' : '"Case-insensitive search."',
     subject: "Ignore case in project search.",
     body: "- Trim the query first",
+    // A tour of the pull request in scripts/fakeGithub.ts. One file and some lines do not exist.
+    stops: [
+      {
+        title: "Search compares without case",
+        summary: "`matches` used to compare the name as typed. It now ignores case and **reads tags**.",
+        attention: { kind: "product", note: "A tag counts as much as the name." },
+        excerpts: [
+          { path: "src/search.ts", side: "new", start: 10, end: 90, caption: "The new comparison" },
+          { path: "src/gone.ts", side: "new", start: 1, end: 5, caption: "" },
+        ],
+        files: [{ path: "src/gone.ts", note: "" }],
+        notes: [
+          { path: "src/search.ts", line: 11, title: "Any tag is enough", body: "The first match wins." },
+          { path: "src/search.ts", line: 900, title: "Nowhere", body: "" },
+        ],
+        questions: ["Why are tags not indexed?"],
+      },
+      {
+        title: "A test holds the new behavior",
+        summary: "It searches for a tag in capitals.",
+        attention: null,
+        excerpts: [],
+        files: [{ path: "src/search.test.ts", note: "One new test" }],
+        notes: [],
+        questions: [],
+      },
+    ],
   };
   const answer = Object.fromEntries(schema.required.map((key: string) => [key, answers[key]]));
   if (provider === "codex") {

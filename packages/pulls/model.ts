@@ -141,7 +141,8 @@ export type PullDetail = PullRow & {
   runs: { name: string; state: string; url?: string; required?: boolean }[];
   partialChecks: boolean;
 };
-export type PullFile = Stats & { filename: string; patch?: string };
+/** `from` is the earlier name of a renamed file. */
+export type PullFile = Stats & { filename: string; patch?: string; from?: string };
 export function linkOf({ repository, number, title, state, draft, url, head }: PullLink): PullLink {
   return { repository, number, title, state, draft, url, ...(head && { head }) };
 }

@@ -390,15 +390,16 @@ export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
 export async function pullFiles(client: GitHub, ref: PullRef, page: number): Promise<PullFile[]> {
   validate(client, ref);
   if (!Number.isInteger(page) || page < 1 || page > 100) throw Error("Invalid file page.");
-  const files = await client.get<PullFile[]>("pulls/" + ref.number + "/files", {
-    per_page: "30",
-    page: String(page),
-  });
-  return files.map(({ filename, additions, deletions, patch }) => ({
+  const files = await client.get<(PullFile & { previous_filename?: string })[]>(
+    "pulls/" + ref.number + "/files",
+    { per_page: "30", page: String(page) },
+  );
+  return files.map(({ filename, additions, deletions, patch, previous_filename: from }) => ({
     filename,
     additions,
     deletions,
     patch,
+    from,
   }));
 }
 

@@ -1,0 +1,65 @@
+import type { Database } from "bun:sqlite";
+import { TextError } from "../agents/textGeneration";
+import type { Preferences } from "../preferences";
+import type { Provider } from "../protocol";
+import { guidePrompt, hiddenFiles, readStops, stopsSchema, type ReviewGuide } from "../pulls/guide";
+import type { PullFile, PullRef } from "../pulls/model";
+import type { PullProvider } from "../pulls/provider";
+import type { textWriter } from "./texts";
+
+const PAGES = 10;
+
+/** Review guides, the latest one per pull request. Its address names it, whatever service it is on. */
+export function pullGuides(db: Database, texts: ReturnType<typeof textWriter>) {
+  db.run("CREATE TABLE IF NOT EXISTS pullGuides(url TEXT PRIMARY KEY, guide TEXT NOT NULL)");
+  return {
+    read(url: string): ReviewGuide | null {
+      const saved = db
+        .query<{ guide: string }, [string]>("SELECT guide FROM pullGuides WHERE url=?")
+        .get(url);
+      return saved && JSON.parse(saved.guide);
+    },
+    /**
+     * The model gets the diff as text and no checkout. A checkout of someone else's branch could
+     * bring agent settings and hooks of its own.
+     */
+    async write(
+      service: PullProvider,
+      { url, ...ref }: PullRef & { url: string },
+      job: { thread: string; provider: Provider; settings: Preferences },
+    ) {
+      let sha = "";
+      let partial = false;
+      const files: PullFile[] = [];
+      const { stops: answer } = await texts.write({
+        ...job,
+        kind: "guide",
+        about: url,
+        keys: ["stops"],
+        schemas: { stops: stopsSchema },
+        async prompt() {
+          const detail = await service.detail(ref);
+          for (let page = 1; page <= PAGES; page++) {
+            const rows = await service.files(ref, page);
+            files.push(...rows);
+            if (rows.length < 30) break;
+          }
+          if (!files.length) throw Error("This pull request changes no files.");
+          sha = detail.sha;
+          partial = files.length < detail.changedFiles;
+          // The files are those of the newest commit, which can be another one by now.
+          if ((await service.detail(ref)).sha !== sha)
+            throw Error("New commits arrived while the pull request was read. Try again.");
+          return guidePrompt(detail, files);
+        },
+      });
+      const stops = readStops(answer, files);
+      if (!stops) throw new TextError("The model gave no usable guide.");
+      const date = new Date().toISOString();
+      const guide: ReviewGuide = { sha, date, stops, hidden: hiddenFiles(files), partial };
+      db.query("INSERT OR REPLACE INTO pullGuides VALUES(?,?)").run(url, JSON.stringify(guide));
+      return guide;
+    },
+    cancel: (url: string) => texts.cancel("guide", url),
+  };
+}

@@ -29,6 +29,7 @@ import type {
   PullRef,
   ViewedFiles,
 } from "../pulls/model";
+import type { ReviewGuide } from "../pulls/guide";
 export type { Access, RunAccess, Provider, AgentEvent, TokenUsage };
 /**
  * A text file or an image, whose content goes along. For a folder `name` is its full path, and
@@ -73,7 +74,7 @@ export type UsageRecord = TokenUsage & {
   model: string;
   time: number;
   /** Set for a call that wrote a text, such as a title. It is no turn, and `turn` its own ID. */
-  kind?: "title" | "commit" | "pull";
+  kind?: "title" | "commit" | "pull" | "guide";
 };
 export type { ModelPrice, ProviderLimits, ResetOutcome, UsageWindow };
 export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
@@ -444,6 +445,11 @@ export type WorkspaceMethods = IssueMethods & {
   pullViewed: (ref: PullRef) => ViewedFiles;
   /** Writes to a pull request. When the service refuses, the error is its own reason. */
   pullAction: (ref: PullRef, action: PullAction) => boolean;
+  /** The guide last written for the pull request at this address. */
+  pullGuide: (url: string) => ReviewGuide | null;
+  /** Writes a guide with a one-shot model call and keeps it on this computer. */
+  writePullGuide: (thread: string, provider: Provider, pull: PullRef & { url: string }) => ReviewGuide;
+  cancelPullGuide: (url: string) => boolean;
   /** Labels and people a pull request can get. */
   pullOptions: (search: string) => PullOptions;
   branches: () => Branches;

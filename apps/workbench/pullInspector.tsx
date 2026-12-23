@@ -19,6 +19,7 @@ import { PullActions, type Act } from "./pullActions";
 import { Files } from "./pullCode";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./pullControls";
 import { Heading, Picker } from "./pullEdit";
+import { Guide } from "./pullGuide";
 import { Content, Timeline } from "./pullReview";
 import { startWatch } from "../../packages/pulls/watch";
 import { withoutWatch } from "./usePullWatches";
@@ -237,6 +238,8 @@ export function PullInspector(props: Props) {
   const [loading, busy] = useState(true);
   const [retry, refresh] = useState(0);
   const [tab, go] = useState("Summary");
+  /** The file the guide sent the reader to. */
+  const [file, aim] = useState<string>();
   const [copy, setCopy] = useState("");
   const close = useRef<HTMLButtonElement>(null);
   // Set once the user merged or closed it here. A watching thread need not tell them.
@@ -373,12 +376,15 @@ export function PullInspector(props: Props) {
             <PullActions item={item} act={act} />
             <div className="pr-tabs">
               <div role="group" aria-label="Pull request tabs">
-                {["Summary", "Timeline", "Code"].map((name) => (
+                {["Summary", "Timeline", "Code", "Guide"].map((name) => (
                   <button
                     key={name}
                     aria-pressed={name === tab}
-                    disabled={name === "Code" && !item.changedFiles}
-                    onClick={() => go(name)}
+                    disabled={["Code", "Guide"].includes(name) && !item.changedFiles}
+                    onClick={() => {
+                      aim(undefined);
+                      go(name);
+                    }}
                   >
                     {name}
                   </button>
@@ -391,8 +397,19 @@ export function PullInspector(props: Props) {
               <Summary item={item} act={act} />
             ) : tab === "Timeline" ? (
               <Timeline item={item} act={act} />
+            ) : tab === "Guide" ? (
+              <Guide
+                item={item}
+                act={act}
+                thread={props.thread}
+                draft={props.draft}
+                open={(path) => {
+                  aim(path);
+                  go("Code");
+                }}
+              />
             ) : (
-              <Files key={item.sha} item={item} act={act} />
+              <Files key={item.sha} item={item} act={act} target={file} />
             )}
           </>
         )}
