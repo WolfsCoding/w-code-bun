@@ -267,7 +267,7 @@ export async function recentSubjects(root: string) {
   return text.split("\n").filter(Boolean);
 }
 
-const pending = [
+export const pending = [
   "MERGE_HEAD",
   "CHERRY_PICK_HEAD",
   "REVERT_HEAD",

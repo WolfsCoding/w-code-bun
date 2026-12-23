@@ -13,6 +13,21 @@ const empty: Drawer = { panes: [], active: "", open: false, stacked: false };
 export const label = (tab: Tab) =>
   tab.action?.name ?? (tab.number === 1 ? "Local" : "Local (" + tab.number + ")");
 
+/** `drawer` without the tabs `gone` picks. Its active pane stays active while it has a tab left. */
+function without(drawer: Drawer, gone: (tab: Tab) => boolean): Drawer {
+  const owner = drawer.panes.find((p) => p.selected === drawer.active);
+  const panes = drawer.panes
+    .map((p) => {
+      const rest = p.tabs.filter((tab) => !gone(tab));
+      if (rest.some((tab) => tab.id === p.selected)) return { ...p, tabs: rest };
+      const index = p.tabs.findIndex((tab) => tab.id === p.selected);
+      return { ...p, tabs: rest, selected: rest[Math.min(index, rest.length - 1)]?.id };
+    })
+    .filter((p) => p.tabs.length);
+  const active = panes.find((p) => p.id === owner?.id) ?? panes.at(-1);
+  return { ...drawer, panes, active: active?.selected ?? "", open: drawer.open && !!active };
+}
+
 // A drawer of shells per thread. New shells start in `cwd`, the selected thread's workspace
 // root. Without a selected thread there is no drawer, while other threads' shells keep running.
 export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?: string) {
@@ -98,22 +113,45 @@ export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?
   }
   function close(tab: Tab) {
     setClosing(null);
-    const owner = drawer.panes.find((p) => p.tabs.includes(tab));
-    const panes = drawer.panes
-      .map((p) => {
-        if (!p.tabs.includes(tab)) return p;
-        const rest = p.tabs.filter((t) => t !== tab);
-        const next = rest[Math.min(p.tabs.indexOf(tab), rest.length - 1)];
-        return { ...p, tabs: rest, selected: p.selected === tab.id ? next?.id : p.selected };
-      })
-      .filter((p) => p.tabs.length);
-    const active =
-      panes.find((p) => p.selected === drawer.active) ??
-      panes.find((p) => p.id === owner?.id) ??
-      panes.at(-1);
-    update({ panes, active: active?.selected ?? "", open: !!active });
-    if (active) requestFocus((n) => n + 1);
+    const next = without(drawer, (item) => item === tab);
+    update(next);
+    if (next.open) requestFocus((n) => n + 1);
     else previous.current?.focus({ preventScroll: true });
+  }
+  // Windows PowerShell rejects `a && b`. Command Prompt cannot start in a network folder.
+  const actionProfile = (folder?: string) =>
+    (!folder?.startsWith("\\\\") && profiles.find((p) => p === "Command Prompt")) || profiles[0];
+  /** Runs an action by itself for any thread, in a tab that ends with the command. */
+  function start(id: string, folder: string, action: ProjectAction, finished: Tab["finished"]) {
+    const profile = actionProfile(folder);
+    if (!profile) return;
+    const tab: Tab = {
+      id: crypto.randomUUID(),
+      number: 0,
+      profile,
+      cwd: folder,
+      action,
+      finished,
+      terminal: createRef(),
+    };
+    set((old) => {
+      const { panes, active, ...rest } = old.get(id) ?? empty;
+      const target = panes.find((p) => p.selected === active);
+      const next = target
+        ? panes.map((p) => (p === target ? { ...p, selected: tab.id, tabs: [...p.tabs, tab] } : p))
+        : [...panes, { id: tab.id, selected: tab.id, tabs: [tab], weight: 1 }];
+      return new Map(old).set(id, { ...rest, panes: next, active: tab.id, open: true });
+    });
+    return tab;
+  }
+  /** Closes the tabs of any thread that `gone` picks, without asking. */
+  function end(id: string, gone: (tab: Tab) => boolean) {
+    set((old) => {
+      const drawer = old.get(id);
+      return drawer?.panes.some((p) => p.tabs.some(gone))
+        ? new Map(old).set(id, without(drawer, gone))
+        : old;
+    });
   }
   function keys(e: KeyboardEvent) {
     if (!profiles.length || cwd === undefined || closing) return false;
@@ -165,11 +203,9 @@ export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?
     toggle,
     add,
     /** Runs a project action in a new shell of the selected thread. */
-    run(action: ProjectAction) {
-      // Windows PowerShell rejects `a && b`. Command Prompt cannot start in a network folder.
-      const cmd = cwd?.startsWith("\\\\") ? undefined : profiles.find((p) => p === "Command Prompt");
-      add(undefined, cmd, undefined, action);
-    },
+    run: (action: ProjectAction) => add(undefined, actionProfile(cwd), undefined, action),
+    start,
+    end,
     hide,
     keys,
     select,

@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
 import type { FollowUp } from "../../../packages/protocol";
+import { createThread } from "../state";
 import {
   editQueued,
   enqueue,
   enterIntent,
   followUpAction,
+  holdDraft,
   moveQueued,
   nextQueued,
   otherShortcut,
@@ -125,4 +127,16 @@ test("a waiting queue says whether the last turn was stopped or failed", () => {
     "Waiting: the last turn was stopped",
   );
   expect(queueNotice([{ role: "error", text: "rate limited" }])).toBe("Waiting: the last turn failed");
+});
+
+test("a held message waits behind the queue with its files, and an empty one stays a draft", () => {
+  const thread = {
+    ...createThread("codex", { project: "orbit" }),
+    draft: "Fix it",
+    attachments: [{ name: "a.md", text: "a" }],
+  };
+  const held = holdDraft({ ...thread, queue: [item("a")] });
+  expect(held).toMatchObject({ draft: "", attachments: [] });
+  expect(held.queue?.[1]).toMatchObject({ text: "Fix it", attachments: thread.attachments });
+  expect(holdDraft({ ...thread, draft: " " })).toEqual({});
 });

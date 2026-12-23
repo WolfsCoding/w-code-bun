@@ -1,3 +1,5 @@
+import { previewAddress } from "./preview";
+
 export const projectColors = [
   "gray",
   "red",
@@ -40,6 +42,20 @@ export type ProjectAction = {
   icon: ActionIcon;
   /** A chord such as Ctrl+Alt+T. */
   shortcut?: string;
+  /** Runs by itself in each worktree W Code makes. */
+  runOnWorktreeCreate?: true;
+  /** With `runOnWorktreeCreate`, holds messages to the agent until the command has succeeded. */
+  async?: false;
+  /** Runs by itself in a worktree once the last thread in it settles. */
+  runOnSettle?: true;
+  /** Ends the action's terminals when their thread settles. */
+  stopOnSettle?: true;
+  /** What the command serves: an HTTPS address, or one on this computer. */
+  previewUrl?: string;
+  /** Opens the preview once its server answers. */
+  autoOpenPreview?: true;
+  /** Only on an action from the project's `w.json`: whether the user allowed it as it is now. */
+  allowed?: boolean;
 };
 
 /** A folder the user added. Its id is opaque to the workbench. */
@@ -124,10 +140,33 @@ export function parseProjectActions(value: unknown): ProjectAction[] | undefined
     if (!line(id, 64) || !line(name, 100) || !line(command, 4096)) return;
     if (!actionIcons.includes(icon as ActionIcon) || actions.some((other) => other.id === id)) return;
     if (shortcut !== undefined && !(line(shortcut, 40) && shortcut.startsWith("Ctrl+"))) return;
+    const options = parseActionOptions(item);
+    if (!options) return;
     const action = { id, name: name.trim(), command: command.trim(), icon: icon as ActionIcon };
-    actions.push(shortcut === undefined ? action : { ...action, shortcut });
+    actions.push({ ...action, ...(shortcut !== undefined && { shortcut }), ...options });
   }
   return actions;
+}
+
+type ActionOptions = Omit<ProjectAction, "id" | "name" | "command" | "icon" | "shortcut" | "allowed">;
+/** When an action runs by itself and what it previews. Only what differs from the default is kept. */
+function parseActionOptions(item: object): ActionOptions | undefined {
+  const { runOnWorktreeCreate, runOnSettle, stopOnSettle, previewUrl, autoOpenPreview } = item as Record<
+    string,
+    unknown
+  >;
+  const wait = "async" in item ? item.async : undefined;
+  const switches = [runOnWorktreeCreate, runOnSettle, stopOnSettle, autoOpenPreview, wait];
+  if (switches.some((value) => value !== undefined && typeof value !== "boolean")) return;
+  const preview = typeof previewUrl === "string" ? previewUrl.trim() : previewUrl;
+  if (preview !== undefined && preview !== "")
+    if (typeof preview !== "string" || preview.length > 2048 || !previewAddress(preview)) return;
+  return {
+    ...(runOnWorktreeCreate === true && { runOnWorktreeCreate, ...(wait === false && { async: wait }) }),
+    ...(runOnSettle === true && { runOnSettle }),
+    ...(stopOnSettle === true && { stopOnSettle }),
+    ...(preview && { previewUrl: preview, ...(autoOpenPreview === true && { autoOpenPreview }) }),
+  };
 }
 
 const isColor = (value: unknown): value is ProjectColor => projectColors.includes(value as ProjectColor);
@@ -154,4 +193,53 @@ export function parseProjectIcon(value: unknown): ProjectIcon | undefined {
     if (typeof path !== "string" || !path || path.length > 1024 || !imageType(path)) return;
     return { kind: "file", path };
   }
+}
+
+/** The file in a project's folder that shares its actions with everyone who opens the project. */
+export const configFile = "w.json";
+export type ProjectConfig = {
+  actions: ProjectAction[];
+  /** Folders whose repositories are left out, relative to the project. */
+  ignored: string[];
+  /** Why the file could not be used. */
+  problem?: string;
+};
+
+/** Reads the text of `w.json`. The first mistake in it is thrown and nothing of it is used. */
+export function parseProjectConfig(text: string): ProjectConfig {
+  let config: unknown;
+  try {
+    config = JSON.parse(text.replace(/^\uFEFF/, ""));
+  } catch {
+    throw Error("is not valid JSON.");
+  }
+  if (!config || typeof config !== "object" || Array.isArray(config)) throw Error("holds no settings.");
+  const { scripts = [], ignoreRepositories = [] } = config as Record<string, unknown>;
+  if (!Array.isArray(scripts) || scripts.length > 50) throw Error("needs a list of up to 50 scripts.");
+  const names = new Set<string>();
+  const actions = scripts.map((script: unknown, index) => {
+    const item = { icon: "play", ...(script as Record<string, unknown> | null) };
+    const name = "name" in item && typeof item.name === "string" ? item.name.trim() : "";
+    const where = `has a mistake in script ${index + 1}${name && ` (${name.slice(0, 50)})`}`;
+    if (name.length > 50) throw Error(where + ". Its name is longer than 50 characters.");
+    // Characters nobody sees could make a command read as another one when it is allowed.
+    if (/\p{Cf}/u.test(Object.values(item).join("\n")))
+      throw Error(where + ". It holds invisible characters.");
+    const [action] =
+      parseProjectActions([{ ...item, id: configFile + "/" + name, shortcut: undefined }]) ?? [];
+    if (!action) throw Error(where + ".");
+    if (names.has(name)) throw Error(where + ". Another script has the same name.");
+    names.add(name);
+    return action;
+  });
+  if (
+    !Array.isArray(ignoreRepositories) ||
+    ignoreRepositories.length > 200 ||
+    !ignoreRepositories.every((path) => typeof path === "string")
+  )
+    throw Error("needs a list of folders in ignoreRepositories.");
+  const ignored = ignoreRepositories.map((path) =>
+    path.replaceAll("\\", "/").replace(/^\.\//, "").replace(/\/+$/, ""),
+  );
+  return { actions, ignored };
 }

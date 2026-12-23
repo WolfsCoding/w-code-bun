@@ -7,7 +7,7 @@ import { SearchView } from "./search";
 import type { ApplySearchEdits } from "./searchReplace";
 import type { SearchBuffers } from "../../packages/workspace/searchText";
 import type { Panel } from "./state";
-import { Changes } from "./changes";
+import { RepositoryChanges, type StateAt } from "./changes-repositories";
 import type { Review } from "./changes-diff";
 import { PairedDevice } from "./connect/Access";
 import { ConnectPanel } from "./connect/ConnectPanel";
@@ -34,6 +34,7 @@ type Props = GlobalProps & {
   toggleHiddenFiles: () => void;
   repo: Repo;
   refresh: () => Promise<void>;
+  stateAt: StateAt;
   visible: boolean;
   dirty: (path: string) => boolean;
   buffers: SearchBuffers;
@@ -167,7 +168,7 @@ export function Panels(props: Props) {
       />
     );
   if (panel === "Search") return <SearchView {...props} icon={FileIcon} />;
-  if (panel === "Source Control") return <Changes {...props} FileIcon={FileIcon} />;
+  if (panel === "Source Control") return <RepositoryChanges {...props} FileIcon={FileIcon} />;
   if (panel === "Devices")
     return <DevicesPanel thread={props.thread.id} visible={props.visible} controls={props.devices} />;
   return <GlobalPanel {...props} />;

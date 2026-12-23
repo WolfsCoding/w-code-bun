@@ -1,4 +1,5 @@
 import {
+  Fragment,
   memo,
   useCallback,
   useEffect,
@@ -20,6 +21,7 @@ import {
   EyeOff,
   FileDiff,
   FileSymlink,
+  MessageSquarePlus,
   Minus,
   Pilcrow,
   Plus,
@@ -28,7 +30,14 @@ import {
   X,
 } from "lucide-react";
 import type { PreferencePatch, Preferences } from "../../packages/preferences";
-import type { GitEntry, GitScope, Repo } from "../../packages/protocol";
+import type {
+  Attachment,
+  GitEntry,
+  GitRange,
+  GitScope,
+  Repo,
+  Repository,
+} from "../../packages/protocol";
 import { detectEol, detectIndentation } from "../../packages/editor/model";
 import { hunkId, textHunks } from "../../packages/workspace/git-hunks";
 import { useWorkspace } from "./workspace";
@@ -55,12 +64,18 @@ import {
   type Line,
 } from "./changes-patch";
 import { wrapLine } from "./changes-wrap";
+import { anchorOf, commentAttachment, commentRange, rowOf, type LineComment } from "./changes-comments";
+import { CommentBox } from "./CommentBox";
 import { useDiffNavigation, type Caret } from "./changes-navigation";
-import type { GoToDiff } from "./changes-keys";
+import { selectionRange, type GoToDiff } from "./changes-keys";
 
 export type DiffMetadata = { indentation: string; eol?: "LF" | "CRLF" };
 export type Review = {
   scope: GitScope;
+  /** Compares these files of two commits instead, or of a commit and the disk. Nothing can be staged. */
+  range?: GitRange & { title: string; files: GitEntry[] };
+  /** The repository inside the workspace the files belong to, when it is not the workspace's own. */
+  repository?: Repository;
   path?: string;
   buffer?: object;
   refresh: () => Promise<void>;
@@ -100,6 +115,8 @@ type Props = {
   open: (path: string, line?: number) => void;
   dirty: (path: string) => boolean;
   close: () => void;
+  /** Adds a comment on lines of the diff to the next message. */
+  comment?: (comment: Attachment) => void;
   onPositionChange?: (position: DiffPosition | null) => void;
   onMetadataChange?: (metadata: DiffMetadata | null) => void;
   goToRef?: RefObject<GoToDiff | null>;
@@ -254,7 +271,12 @@ const Cell = memo(function Cell({
 
 function FilePatch({
   entry,
+  title,
+  draft,
+  write,
+  comment,
   scope,
+  range: { base, head } = {},
   split,
   wrapOriginal,
   wrapModified,
@@ -276,7 +298,13 @@ function FilePatch({
     collapsed: boolean;
     collapse: (collapsed: boolean) => void;
     entry: GitEntry;
+    title: string;
+    /** The comment being written, on any file. It outlives the refreshes that remount this. */
+    draft?: LineComment;
+    write?: (comment?: LineComment) => void;
+    comment?: Props["comment"];
     scope: GitScope;
+    range?: Partial<GitRange>;
     split: boolean;
     wrapOriginal: boolean;
     wrapModified: boolean;
@@ -299,7 +327,9 @@ function FilePatch({
   const code = useRef<HTMLPreElement>(null);
   const { path, from, unavailable, deleted } = entry;
   const single = !!toolbar;
-  const showContext = single && scope === "unstaged" && entry.status === "M" && !deleted && !from;
+  // A commit can hold another text than the file on disk.
+  const showContext =
+    single && !head && scope === "unstaged" && entry.status === "M" && !deleted && !from;
   useEffect(() => {
     if (unavailable) return;
     let active = true;
@@ -307,11 +337,12 @@ function FilePatch({
       ([event]) => {
         if (!event.isIntersecting || !active) return;
         observer.disconnect();
-        ws.call("diff", path, scope, from)
+        (base ? ws.call("rangeDiff", { base, head }, path, from) : ws.call("diff", path, scope, from))
           .then(async (data) => {
             if (active && single && !deleted && data.includes("\n@@ ") && scope === "staged") {
               // The index can differ from both disk and the open editor buffer.
-              void ws.call("indexIndentation", path)
+              void ws
+                .call("indexIndentation", path)
                 .then((indentation) => {
                   if (active && indentation) {
                     setTabSize(indentation.tabSize);
@@ -320,7 +351,14 @@ function FilePatch({
                 })
                 .catch(() => {}); // Missing metadata must not hide an otherwise valid patch.
             }
-            if (active && single && !deleted && scope === "unstaged" && data.includes("\n@@ ")) {
+            if (
+              active &&
+              single &&
+              !head &&
+              !deleted &&
+              scope === "unstaged" &&
+              data.includes("\n@@ ")
+            ) {
               const file = await ws.call("read", path).catch(() => undefined);
               if (active && file) {
                 const indentation = detectIndentation(file.text, path);
@@ -355,7 +393,7 @@ function FilePatch({
       observer.disconnect();
       onMetadataChange?.(null);
     };
-  }, [path, scope, from, unavailable, showContext, single, deleted, onMetadataChange]);
+  }, [path, scope, base, head, from, unavailable, showContext, single, deleted, onMetadataChange]);
   const parts = useMemo(() => textHunks(entry, patch), [entry, patch]);
   const show = !!whitespace?.show;
   const { rows, added, removed, metadata, expanded, trimmed, raw } = useMemo(() => {
@@ -556,6 +594,35 @@ function FilePatch({
     columns: split ? (wrapModified ? columns[1] : 0) : columns[0],
     move: setCaret && move,
   });
+  const own = draft?.path === path ? draft : undefined;
+  const drafted = own && commentRange(rows, own.start, own.end, split);
+  const ends = drafted && [rowOf(rows, drafted.start), rowOf(rows, drafted.end)];
+  /** Starts the comment on these lines. What was already written moves along. */
+  function commentOn(start: LineComment["start"], end = start) {
+    const range = commentRange(rows, start, end, split);
+    if (range) write?.({ path, ...range, text: draft?.text ?? "" });
+  }
+  function commentAt(event: ReactMouseEvent) {
+    const target = event.target as HTMLElement;
+    if (!comment || !target.matches(".patch-line [data-number]:not(.patch-sign)")) return;
+    const row = target.closest<HTMLElement>(".patch-row")!;
+    const column = split ? (row.firstElementChild!.contains(target) ? "left" : "right") : undefined;
+    const line = rows[Number(row.dataset.row)][column ?? "left"];
+    const anchor = line && anchorOf(line, column);
+    if (!anchor) return;
+    commentOn(event.shiftKey && own ? own.start : anchor, anchor);
+  }
+  const commentBox = own && comment && write && (
+    <CommentBox
+      comment={own}
+      change={(text) => write({ ...own, text })}
+      add={() => {
+        comment(commentAttachment(own, title));
+        write(undefined);
+      }}
+      cancel={() => write(undefined)}
+    />
+  );
   // Wait for the wrapping pass before measuring. A layout switch or a
   // selection rerender must not navigate away from the user's scroll position.
   const measured = split
@@ -608,7 +675,7 @@ function FilePatch({
           <span className="clip" data-tip={path}>
             {from && from + " → "}
             {path}
-            {single && (staged ? " (Index)" : " (Working Tree)")}
+            {single && ` (${title})`}
           </span>
           {rows.length > 0 && (
             <>
@@ -624,6 +691,21 @@ function FilePatch({
             onClick={() => open(path, first?.right?.next ?? first?.left?.next)}
           >
             <FileSymlink />
+          </button>
+        )}
+        {single && comment && current !== undefined && rows.length > 0 && !collapsed && (
+          <button
+            data-tip="Comment on Line, or click a line number"
+            aria-label="Comment on Line"
+            onClick={() => {
+              const range = caret && selectionRange(caret);
+              commentOn(
+                { side: "new", line: range?.start.line ?? current },
+                { side: "new", line: range?.end.line ?? current },
+              );
+            }}
+          >
+            <MessageSquarePlus />
           </button>
         )}
         {apply && parts && selection && !collapsed && (
@@ -688,7 +770,7 @@ function FilePatch({
       </div>
       {!collapsed && (
         <>
-          {dirty(path) && <p className="muted">Unsaved editor changes are excluded.</p>}
+          {dirty(path) && !head && <p className="muted">Unsaved editor changes are excluded.</p>}
           {!rows.length ? (
             <p className="muted">{metadata.join(" · ") || message}</p>
           ) : (
@@ -710,8 +792,11 @@ function FilePatch({
               aria-label={single ? "Modified text" : undefined}
               className={split ? "patch-code split" : "patch-code"}
               data-expanded={expanded || undefined}
+              data-comments={!!comment || undefined}
+              onClick={commentAt}
             >
               <span className="patch-unit" aria-hidden />
+              {!drafted && commentBox}
               {visible.map(({ left, right, hunk, hunkIndex }, i) =>
                 hunk ? (
                   <div className="patch-hunk row" key={i}>
@@ -719,42 +804,46 @@ function FilePatch({
                     {hunkButton(hunkIndex)}
                   </div>
                 ) : (
-                  <div
-                    className="patch-row"
-                    key={i}
-                    data-modified-line={(split ? right : left)?.next}
-                    tabIndex={split ? undefined : -1}
-                    data-first-edit={range?.active === i || undefined}
-                    data-current-edit={
-                      (caret ? (split ? right : left)?.next === caret.line : range?.active === i) ||
-                      undefined
-                    }
-                  >
-                    <Cell
-                      line={left}
-                      tabSize={tabSize}
-                      control={control}
-                      side={split ? "left" : undefined}
-                      move={split ? undefined : navigate}
-                      columns={!split || wrapOriginal ? columns[0] : undefined}
-                      code={left && codeByLine.get(left)}
-                      action={split ? undefined : hunkButton(hunkIndex)}
-                      {...(split ? undefined : guide(left))}
-                    />
-                    {split && <span className="patch-gutter">{hunkButton(hunkIndex)}</span>}
-                    {split && (
+                  <Fragment key={i}>
+                    <div
+                      className="patch-row"
+                      data-row={i}
+                      data-commented={(ends && i >= ends[0] && i <= ends[1]) || undefined}
+                      data-modified-line={(split ? right : left)?.next}
+                      tabIndex={split ? undefined : -1}
+                      data-first-edit={range?.active === i || undefined}
+                      data-current-edit={
+                        (caret ? (split ? right : left)?.next === caret.line : range?.active === i) ||
+                        undefined
+                      }
+                    >
                       <Cell
-                        line={right}
+                        line={left}
                         tabSize={tabSize}
                         control={control}
-                        side="right"
-                        move={navigate}
-                        columns={wrapModified ? columns[1] : undefined}
-                        code={right && codeByLine.get(right)}
-                        {...guide(right)}
+                        side={split ? "left" : undefined}
+                        move={split ? undefined : navigate}
+                        columns={!split || wrapOriginal ? columns[0] : undefined}
+                        code={left && codeByLine.get(left)}
+                        action={split ? undefined : hunkButton(hunkIndex)}
+                        {...(split ? undefined : guide(left))}
                       />
-                    )}
-                  </div>
+                      {split && <span className="patch-gutter">{hunkButton(hunkIndex)}</span>}
+                      {split && (
+                        <Cell
+                          line={right}
+                          tabSize={tabSize}
+                          control={control}
+                          side="right"
+                          move={navigate}
+                          columns={wrapModified ? columns[1] : undefined}
+                          code={right && codeByLine.get(right)}
+                          {...guide(right)}
+                        />
+                      )}
+                    </div>
+                    {ends?.[1] === i && commentBox}
+                  </Fragment>
                 ),
               )}
               {rows.length > limit && (
@@ -770,11 +859,12 @@ function FilePatch({
 
 export function ChangesDiff(props: Props) {
   const [pending, setPending] = useState(false);
+  const { range } = props.review;
   // Only a different comparison gets fresh resize history and navigation.
   // Keep any pending index action across switches.
   return (
     <Comparison
-      key={JSON.stringify([props.review.scope, props.review.path])}
+      key={JSON.stringify([props.review.scope, props.review.path, range?.base, range?.head])}
       {...props}
       {...{ pending, setPending }}
     />
@@ -788,6 +878,7 @@ function Comparison({
   open,
   dirty,
   close,
+  comment,
   onPositionChange,
   onMetadataChange,
   goToRef,
@@ -828,7 +919,8 @@ function Comparison({
   }
   // FilePatch remounts on every refresh, so its fold lives here.
   const [folds, setFolds] = useState<Record<string, boolean>>({});
-  const { scope, path } = review;
+  const [draft, write] = useState<LineComment>();
+  const { scope, path, range } = review;
   // FilePatch remounts after every stage. Stay on the raw patch meanwhile.
   const [raw, setRaw] = useState(false);
   const whitespace: Whitespace = {
@@ -891,7 +983,7 @@ function Comparison({
       setPending(false);
     }
   };
-  const files = repo.checkout?.[scope].filter((f) => !path || f.path === path) ?? [];
+  const files = (range?.files ?? repo.checkout?.[scope])?.filter((f) => !path || f.path === path) ?? [];
   // FilePatch remounts on every refresh. Only the comparison owns the
   // footer override, so refreshing must not expose the source cursor.
   const line = files.length ? caret?.line : undefined;
@@ -902,7 +994,7 @@ function Comparison({
     else if (column) onPositionChange?.(null);
   }, [line, column, selected, onPositionChange]);
   useLayoutEffect(() => () => onPositionChange?.(null), [onPositionChange]);
-  const title = scope === "staged" ? "Staged Changes" : "Working Tree";
+  const title = range?.title ?? (scope === "staged" ? "Staged Changes" : "Working Tree");
   const toolbar = (
     <>
       <button
@@ -969,9 +1061,10 @@ function Comparison({
         {files.map((entry) => (
           <FilePatch
             key={JSON.stringify([revision, repo.checkout?.revision, entry.path])}
-            {...{ entry, scope, split, wrapOriginal, wrapModified, open, dirty, pending }}
+            {...{ entry, scope, range, split, wrapOriginal, wrapModified, open, dirty, pending }}
             collapsed={folds[entry.path] ?? (!path && diffFiles === "collapsed")}
             collapse={(value) => setFolds((old) => ({ ...old, [entry.path]: value }))}
+            {...{ draft, write, comment }}
             position={path ? position : undefined}
             caret={caret}
             setCaret={path ? setCaret : undefined}
@@ -979,7 +1072,8 @@ function Comparison({
             onMetadataChange={path ? onMetadataChange : undefined}
             toolbar={path ? toolbar : undefined}
             whitespace={path ? whitespace : undefined}
-            apply={checkout?.readOnly ? undefined : apply}
+            title={range?.title ?? (scope === "staged" ? "Index" : "Working Tree")}
+            apply={range || checkout?.readOnly ? undefined : apply}
           />
         ))}
       </div>

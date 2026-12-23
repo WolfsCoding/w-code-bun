@@ -3,6 +3,7 @@ import { createElement, useState } from "react";
 import {
   Bug,
   ChevronDown,
+  ExternalLink,
   FlaskConical,
   Hammer,
   ListChecks,
@@ -13,6 +14,7 @@ import {
 import type { ProjectAction } from "../../../packages/protocol";
 import type { ActionIcon } from "../../../packages/protocol/project";
 import { ActionMenu } from "../dialogs";
+import { openPreview } from "./useActionRuns";
 
 export const actionGlyphs = {
   play: Play,
@@ -73,6 +75,16 @@ export function ActionButtons({
               hint: action.shortcut,
               action: () => run(action),
             })),
+            ...actions.flatMap(({ name, previewUrl }, index) =>
+              previewUrl
+                ? {
+                    label: `Open preview of ${name}`,
+                    icon: <ExternalLink />,
+                    separatorBefore: index === actions.findIndex((action) => action.previewUrl),
+                    action: () => void openPreview(previewUrl),
+                  }
+                : [],
+            ),
             { label: "Edit actions…", icon: <Settings />, separatorBefore: true, action: edit },
           ]}
         />

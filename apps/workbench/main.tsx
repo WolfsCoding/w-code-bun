@@ -59,6 +59,9 @@ import { AddProject } from "./projects/AddProject";
 import { isFixedShortcut, orderProjects } from "./projects/model";
 import { actionGlyphs } from "./projects/ActionButtons";
 import { ProjectIcon } from "./projects/ProjectIcon";
+import { useActionRuns } from "./projects/useActionRuns";
+import { useProjectConfigs } from "./projects/useProjectConfigs";
+import { AllowActions } from "./projects/SharedActions";
 import { Breadcrumbs } from "./Breadcrumbs";
 import {
   initial,
@@ -80,6 +83,7 @@ import { addAttachments } from "./chat/attachments";
 import { checkAttachments } from "./chat/files";
 import { isPending } from "./chat/display";
 import { useChatRuns } from "./chat/useChatRuns";
+import { holdDraft } from "./chat/queue";
 import { firstMessage } from "./chat/titles";
 import { useSnapShots } from "./chat/useSnapShots";
 import { DeviceCard } from "./devices/DeviceCard";
@@ -106,7 +110,8 @@ import { SideChatHead, SideChatPane, SideChatsButton } from "./threads/SideChat"
 import { useSideChats } from "./threads/useSideChats";
 import { GlobalPanel, Panels } from "./panels";
 import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
-import { ChangesDiff, type DiffMetadata, type Review } from "./changes-diff";
+import type { DiffMetadata, Review } from "./changes-diff";
+import { RepositoryDiff, reviewPath, type StateAt } from "./changes-repositories";
 import type { GoToDiff } from "./changes-keys";
 import type { DiffPosition } from "./changes-layout";
 import { explorerActions } from "./explorer/explorerActions";
@@ -140,6 +145,8 @@ import { Tooltip } from "./ui/Tooltip";
 import { PullRequests } from "./pulls";
 import { samePull, type PullLink, type PullRef } from "../../packages/pulls/model";
 import { WorkspaceContext, workspaceOf, type ProjectActions, type Workspace } from "./workspace";
+import type { RemovedWorktree } from "../../packages/protocol/worktree";
+import { RestoreWorktree, useRemovedWorktree } from "./WorktreeRemoval";
 
 type BufferState = { text: string; saved: string; version: string };
 type OpenFiles = Record<string, BufferState>;
@@ -458,7 +465,7 @@ export function Workbench({ info }: { info: Info }) {
     start(next);
   }
   // Opens a worktree of `thread`'s project as a workspace: the thread already there, or a new one.
-  function openWorktree(thread: Thread, root: string, draft?: string) {
+  function openWorktree(thread: Thread, root: string, draft: string | undefined, created: boolean) {
     const project = projects.find((item) => item.id === thread.project);
     if (!project) return;
     const home = { project: project.id, worktree: root === project.root ? undefined : root };
@@ -466,7 +473,19 @@ export function Workbench({ info }: { info: Info }) {
       .filter((x) => x.project === project.id && rootOf(x) === root && !x.archivedAt && !x.side)
       .sort((a, b) => b.updated - a.updated)[0];
     if (existing && draft === undefined) select(existing.id);
-    else newThread(home, draft === undefined ? undefined : { draft, access: "approval-required" });
+    else {
+      const next = newThread(
+        home,
+        draft === undefined ? undefined : { draft, access: "approval-required" },
+      );
+      if (next && created) void actionRuns.setUp(next, root);
+    }
+  }
+  const [removedWorktree, checkWorktree] = useRemovedWorktree(selected?.worktree, at);
+  function worktreeRemoved({ root }: RemovedWorktree) {
+    setBuffers(({ [root]: _, ...rest }) => rest);
+    setRepos(({ [root]: _, ...rest }) => rest);
+    checkWorktree();
   }
   function load({ project, threads, preferences: overrides, recovery, activeTurns }: AddedProject) {
     if (overrides) settings.adopt(project.id, overrides);
@@ -818,6 +837,15 @@ export function Workbench({ info }: { info: Info }) {
   );
   usePullWatches(state.threads, status, rootOf, patch, wake);
   useAutoSettle(state, set, status, preferences, rootOf);
+  const configs = useProjectConfigs(projects, workspace?.project);
+  const actionRuns = useActionRuns({
+    terminal,
+    threads: state.threads,
+    rootOf,
+    configs,
+    sendQueued,
+    notify,
+  });
   // The host starts a scheduled run and keeps its thread until a saved state holds it.
   const taskVersion = useTaskEvents((threads, turns) => {
     const known = new Set(latestState.current.threads.map((x) => x.id));
@@ -919,6 +947,11 @@ export function Workbench({ info }: { info: Info }) {
     });
   }, []);
 
+  const stateAt: StateAt = (root) => ({
+    repo: repos[root] ?? noRepo,
+    revision: revisions[root] ?? 0,
+    refresh: () => refresh(root),
+  });
   // What one thread does in its workspace. The selected thread gets one, and so does every
   // thread whose panels stay mounted while another thread is selected.
   function session(thread: Thread, ws: Workspace) {
@@ -1180,9 +1213,8 @@ export function Workbench({ info }: { info: Info }) {
       active,
       review,
       setReview,
-      repo: repos[root] ?? noRepo,
-      revision: revisions[root] ?? 0,
-      refresh: () => refresh(root),
+      ...stateAt(root),
+      stateAt,
       dirty,
       pathKey,
       update,
@@ -1270,7 +1302,7 @@ export function Workbench({ info }: { info: Info }) {
   const popIn = (id: string) => void call("popIn", id).catch(report);
   const hasWorktrees = !!s && info.worktrees && !!s.repo.branch;
   const page = s && isPage(panel) ? panel : undefined;
-  const statusPath = s && (s.review ? s.review.path : s.file && s.active);
+  const statusPath = s && (s.review ? reviewPath(s.review) : s.file && s.active);
   const metadata = s
     ? s.review
       ? reviewMetadata
@@ -1532,8 +1564,8 @@ export function Workbench({ info }: { info: Info }) {
   const menuActions = menus
     .flatMap((menu) => menu.groups.flat())
     .map(([Glyph, label, run, hint]): Action => [label, run, hint, <Glyph />]);
-  const actions =
-    (terminal.profiles.length && projects.find((item) => item.id === s?.ws.project)?.actions) || [];
+  const actions = s && terminal.profiles.length ? configs.actionsOf(s.ws.project) : [];
+  const runAction = (action: (typeof actions)[number]) => s && void actionRuns.run(action, s.ws.project);
   function goToFile() {
     if (!s) return;
     const recent = [...new Set(groupsOf(s.thread).flatMap((group) => group.tabs))];
@@ -1580,7 +1612,7 @@ export function Workbench({ info }: { info: Info }) {
           : []),
         ...actions.map((item): Action => [
           "Run " + item.name,
-          () => terminal.run(item),
+          () => runAction(item),
           item.shortcut,
           createElement(actionGlyphs[item.icon]),
         ]),
@@ -1684,7 +1716,7 @@ export function Workbench({ info }: { info: Info }) {
       if (dialog || document.querySelector(":popover-open:not([role=tooltip])")) return;
       e.preventDefault();
       e.stopPropagation();
-      if (!e.repeat) terminal.run(action);
+      if (!e.repeat) runAction(action);
     }
     keyHandler.current = keys;
   });
@@ -1808,10 +1840,9 @@ export function Workbench({ info }: { info: Info }) {
                   }
                   review={
                     s.review && (
-                      <ChangesDiff
+                      <RepositoryDiff
                         review={s.review}
-                        repo={s.repo}
-                        revision={s.revision}
+                        stateAt={s.stateAt}
                         open={s.open}
                         dirty={s.dirty}
                         preferences={preferences}
@@ -1820,6 +1851,17 @@ export function Workbench({ info }: { info: Info }) {
                         onMetadataChange={setReviewMetadata}
                         goToRef={goToDiff}
                         close={() => s.setReview(null)}
+                        comment={
+                          s.thread.settled
+                            ? undefined
+                            : (added) => {
+                                patch(
+                                  ({ attachments = [] }) => ({ attachments: [...attachments, added] }),
+                                  s.thread.id,
+                                );
+                                notify("Comment added to your next message.");
+                              }
+                        }
                       />
                     )
                   }
@@ -1913,8 +1955,12 @@ export function Workbench({ info }: { info: Info }) {
                     ...{ requests, respond, open: select },
                     cancel: (id) => void call("cancel", id).catch(report),
                   }}
-                  send={(how) => send(chatThread, how)}
                   sendToModels={(picks) => sendToSeveral(chatThread, picks)}
+                  send={(how) =>
+                    actionRuns.waiting(chatThread.id)
+                      ? patch(holdDraft, chatThread.id)
+                      : send(chatThread, how)
+                  }
                   sendQueued={(item) => sendQueued(chatThread, item)}
                   resume={() => resume(chatThread)}
                   editorText={s?.file?.text}
@@ -1925,7 +1971,7 @@ export function Workbench({ info }: { info: Info }) {
                     s && terminal.profiles.length
                       ? {
                           actions,
-                          run: terminal.run,
+                          run: runAction,
                           edit: () => settings.openPage("Projects", s.ws.project),
                         }
                       : undefined
@@ -1951,6 +1997,23 @@ export function Workbench({ info }: { info: Info }) {
                         status={status}
                         open={(id) => (id ? select(id) : askAside(chatThread))}
                       />
+                    )
+                  }
+                  notice={
+                    removedWorktree ? (
+                      <RestoreWorktree
+                        worktree={removedWorktree}
+                        restored={() => {
+                          checkWorktree();
+                          void refresh(removedWorktree.root);
+                        }}
+                      />
+                    ) : (
+                      actionRuns.waiting(chatThread.id) && (
+                        <div className="row wt-removed" role="status">
+                          This worktree is being set up. Messages wait in the queue until it is ready.
+                        </div>
+                      )
                     )
                   }
                 />
@@ -1994,6 +2057,7 @@ export function Workbench({ info }: { info: Info }) {
                         open={owner.open}
                         repo={owner.repo}
                         refresh={owner.refresh}
+                        stateAt={owner.stateAt}
                         revision={owner.revision}
                         activate={owner.activate}
                         explorer={owner.explorer}
@@ -2165,13 +2229,23 @@ export function Workbench({ info }: { info: Info }) {
             }}
           />
         )}
+        {actionRuns.request && (
+          <AllowActions
+            key={JSON.stringify(actionRuns.request.actions)}
+            project={actionRuns.request.project}
+            actions={actionRuns.request.actions}
+            close={actionRuns.request.answer}
+            running
+          />
+        )}
         {s && worktreesOpen && (
           <Worktrees
             key={s.thread.id}
             thread={s.thread.id}
-            open={(root, draft) => openWorktree(s.thread, root, draft)}
+            open={(root, draft, created) => openWorktree(s.thread, root, draft, created)}
             preferences={preferences}
             startCreating={worktreesOpen === "new"}
+            removal={{ project: s.ws.project, flush: save, removed: worktreeRemoved }}
             close={() => showWorktrees(false)}
           />
         )}

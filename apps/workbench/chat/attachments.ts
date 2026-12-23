@@ -3,8 +3,10 @@ import { mentionedFolders } from "../../../packages/protocol/mentions";
 import { snapShotPrompt } from "../../../packages/snapshots";
 
 /** What the provider reads for an attachment. An image travels beside the prompt as well. */
-export function attachmentPrompt({ name, text, folder, secret, file, image, source }: Attachment) {
+export function attachmentPrompt(attachment: Attachment) {
+  const { name, text, folder, secret, file, image, source, comment } = attachment;
   if (source) return snapShotPrompt(source);
+  if (comment !== undefined) return ["Comment on " + name, text, comment].join("\n");
   // The wording of T3 Code's attachmentPrompt.ts.
   if (file) return `[Attached ${image ? "image" : "file"} ${JSON.stringify(name)} is saved at: ${file}]`;
   if (folder) return "Attached folder: `" + name + "`";
@@ -14,8 +16,16 @@ export function attachmentPrompt({ name, text, folder, secret, file, image, sour
 }
 
 /** What the sent message lists. */
-export const attachmentLabel = ({ name, folder, secret, source }: Attachment) =>
-  folder ? name + " (folder)" : secret ? name + " (secret)" : source ? "SnapShot · " + name : name;
+export const attachmentLabel = ({ name, folder, secret, source, comment }: Attachment) =>
+  comment !== undefined
+    ? name + ": " + comment
+    : folder
+      ? name + " (folder)"
+      : secret
+        ? name + " (secret)"
+        : source
+          ? "SnapShot · " + name
+          : name;
 
 /** The folders a message hands to the agent: attached ones and those of mentioned projects. */
 export const attachedFolders = ({ attachments, text }: Partial<FollowUp>) => [

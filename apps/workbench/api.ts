@@ -65,6 +65,8 @@ export function connectTerminal(
   profile: TerminalProfile,
   cwd: string,
   size: () => { cols: number; rows: number },
+  /** Runs this and ends, in place of an interactive shell. */
+  run?: string,
 ) {
   const socket = new WebSocket("/api/terminal", protocols);
   socket.binaryType = "arraybuffer";
@@ -82,7 +84,7 @@ export function connectTerminal(
     }
   }
   socket.onopen = () => {
-    send({ type: "open", token: token ?? "", profile, cwd, ...size() });
+    send({ type: "open", token: token ?? "", profile, cwd, run, ...size() });
     if (pending) input(pending);
     pending = "";
   };

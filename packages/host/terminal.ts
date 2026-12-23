@@ -16,6 +16,15 @@ function command(profile: TerminalProfile) {
     ? [join(system, "WindowsPowerShell", "v1.0", "powershell.exe"), "-NoLogo", "-NoProfile"]
     : [join(system, "cmd.exe"), "/d"];
 }
+/** The shell for one command. It ends with the command's exit code. */
+function runner(profile: TerminalProfile, line: string) {
+  const shell = command(profile);
+  if (profile === "Shell") return [shell[0], "-ic", line];
+  return profile === "PowerShell"
+    ? [...shell, "-EncodedCommand", Buffer.from(line, "utf16le").toString("base64")]
+    : // With /s only the outer quotes go, so the command keeps its own.
+      [...shell, "/s", "/c", `"${line}"`];
+}
 
 /** `device` is set for a paired device, which the gateway signed in before it opened the socket. */
 type Session = { timer?: Timer; process?: Bun.Subprocess; cwd?: string; device?: string };
@@ -32,8 +41,14 @@ function validSize(cols: number, rows: number) {
   );
 }
 
-/** One socket owns exactly one PTY. It starts in a workspace root the host has open. */
-export function terminalServer(open: (root: string) => boolean, token: string) {
+/**
+ * One socket owns exactly one PTY. It starts in a workspace root the host has open, for which
+ * `open` returns the variables its shells get.
+ */
+export function terminalServer(
+  open: (root: string) => Record<string, string> | undefined,
+  token: string,
+) {
   const clients = new Set<Socket>();
   function dispose(ws: Socket) {
     if (!clients.delete(ws)) return;
@@ -69,15 +84,18 @@ export function terminalServer(open: (root: string) => boolean, token: string) {
         // Authenticate before spawning. Keep the token out of socket URLs and shell arguments.
         const signedIn = ws.data.device !== undefined || (msg.type === "open" && msg.token === token);
         if (msg.type !== "open" || !signedIn || !validSize(msg.cols, msg.rows)) throw Error();
-        const argv = command(msg.profile);
+        const { run } = msg;
+        if (run !== undefined && (typeof run !== "string" || !run.trim())) throw Error();
+        const argv = run === undefined ? command(msg.profile) : runner(msg.profile, run);
         const root = msg.cwd;
-        if (typeof root !== "string" || !open(root) || realpathSync(root) !== root)
-          throw Error("Workspace root changed");
+        const env = typeof root === "string" && open(root);
+        if (!env || realpathSync(root) !== root) throw Error("Workspace root changed");
         ws.data.cwd = root;
         clearTimeout(ws.data.timer);
         const child = Bun.spawn(argv, {
           cwd: root,
-          env: { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor" },
+          env: { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor", ...env },
+          windowsVerbatimArguments: run !== undefined && msg.profile === "Command Prompt",
           terminal: {
             cols: msg.cols,
             rows: msg.rows,
@@ -101,6 +119,8 @@ export function terminalServer(open: (root: string) => boolean, token: string) {
   };
   return {
     websocket,
+    /** The workspace roots with an open shell. */
+    folders: () => [...clients].flatMap((ws) => ws.data.cwd ?? []),
     /** Ends every shell, or only the shells started in the given workspace roots. */
     close(roots?: string[]) {
       for (const ws of clients) {

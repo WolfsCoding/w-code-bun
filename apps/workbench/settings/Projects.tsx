@@ -18,6 +18,8 @@ import { actionGlyphs } from "../projects/ActionButtons";
 import { ActionEditor } from "../projects/ActionEditor";
 import { IconPicker } from "../projects/IconPicker";
 import { imageDialog } from "../projects/imageDialog";
+import { Repositories } from "../projects/Repositories";
+import { SharedActions } from "../projects/SharedActions";
 import { folderName, iconSummary, keepOrder, saveAction } from "../projects/model";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { shortcutText } from "../ui/shortcut";
@@ -146,6 +148,8 @@ function ProjectPanel({ project, projects, back, toggleArchive, override }: Pane
           </button>
         </Row>
       </Group>
+      {!project.archived && <SharedActions project={project.id} own={actions} />}
+      {!project.archived && <Repositories root={project.root} />}
       {!project.archived && (
         <Group title="Settings">
           <Row

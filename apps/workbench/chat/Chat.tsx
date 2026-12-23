@@ -22,6 +22,7 @@ import {
   GitBranch,
   GitFork,
   KeyRound,
+  MessageSquare,
   ListPlus,
   Monitor,
   Paperclip,
@@ -117,6 +118,8 @@ type ChatProps = {
   /** Absent where there is no terminal to run them in. */
   projectActions?: ComponentProps<typeof ActionButtons>;
   openParent: () => void;
+  /** Shown above the message box. */
+  notice?: React.ReactNode;
   editorText?: string;
   branch: string;
   open: (path: string, line?: number) => void;
@@ -609,6 +612,7 @@ export function Chat(props: ChatProps) {
           }
         />
       )}
+      {props.notice}
       {t.settled ? (
         <button className="restore" onClick={() => patch({ settled: false })}>
           <ArchiveRestore />
@@ -755,7 +759,11 @@ export function Chat(props: ChatProps) {
                     );
                   return (
                     <button
-                      data-tip={"Remove attachment · " + file.name}
+                      data-tip={
+                        file.comment === undefined
+                          ? "Remove attachment · " + file.name
+                          : "Remove comment · " + file.comment
+                      }
                       key={i}
                       disabled={reading}
                       onClick={remove}
@@ -764,6 +772,8 @@ export function Chat(props: ChatProps) {
                         <img src={file.image} alt="" />
                       ) : file.folder ? (
                         <Folder />
+                      ) : file.comment !== undefined ? (
+                        <MessageSquare />
                       ) : file.secret ? (
                         <KeyRound />
                       ) : (

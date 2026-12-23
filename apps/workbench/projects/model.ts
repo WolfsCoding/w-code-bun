@@ -7,6 +7,7 @@ import {
   type ProjectColor,
   type ProjectIcon,
 } from "../../../packages/protocol/project";
+import { previewAddress } from "../../../packages/protocol/preview";
 import { shortcutText } from "../ui/shortcut";
 
 /** The name a project has until it is given one. */
@@ -97,6 +98,8 @@ export function actionProblem(
 ) {
   if (!action.name.trim()) return "Enter a name.";
   if (!action.command.trim()) return "Enter a command.";
+  if (action.previewUrl && !previewAddress(action.previewUrl))
+    return "Enter an HTTPS address, or one on this computer such as http://localhost:3000.";
   if (!action.shortcut) return;
   const shown = shortcutText(action.shortcut);
   if (isFixedShortcut(action.shortcut)) return shown + " is built in and cannot be assigned.";

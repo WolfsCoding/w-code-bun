@@ -202,3 +202,28 @@ test.if(windows)(
   },
   20000,
 );
+test.if(windows)(
+  "a shell for one command ends with its exit code and knows its project and worktree",
+  async () => {
+    const run = async (profile: string, command: string) => {
+      const client = connect();
+      expect(await client.opened).toBeTrue();
+      client.open({ profile, run: command });
+      const ended = new Promise<string>((resolve) =>
+        client.ws.addEventListener("close", (e) => resolve(e.reason)),
+      );
+      return { code: await ended, output: client.output() };
+    };
+    const cmd = await run("Command Prompt", 'echo "root=%WCODE_PROJECT_ROOT%" && exit /b 3');
+    expect(cmd.output).toContain(`"root=${root}"`);
+    expect(cmd.code).toBe("3");
+    const powershell = await run("PowerShell", "Write-Output 'a \"b\" c'");
+    expect(powershell.output).toContain('a "b" c');
+    expect(powershell.code).toBe("0");
+    const blank = connect();
+    expect(await blank.opened).toBeTrue();
+    blank.open({ run: " " });
+    expect(await blank.closed).toBe(1008);
+  },
+  20000,
+);

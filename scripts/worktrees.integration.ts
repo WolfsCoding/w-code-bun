@@ -92,7 +92,9 @@ try {
   await composer.fill("");
   await saved;
   await page.reload();
-  await branch("w/tag-filter").waitFor();
+  // An empty thread shows its folder and no branch.
+  const folder = page.locator(".chat-context");
+  await folder.getByText(/^[0-9a-f-]{12}$/).waitFor();
   assert.equal(await draftOf(composer), "");
   assert.equal(project.git("branch", "--show-current"), "main");
   // The thread it came from still works in the main checkout.
@@ -104,7 +106,7 @@ try {
   await search.fill("activity");
   await page.getByText("feature/activity-feed", { exact: true }).waitFor();
   await search.press("Enter");
-  await branch("feature/activity-feed").waitFor();
+  await folder.getByText("Activity feed", { exact: true }).waitFor();
   assert.equal(context.pages().length, 1);
   assert.deepEqual(errors, []);
   console.log(

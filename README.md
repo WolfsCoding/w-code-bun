@@ -46,7 +46,7 @@ The **Projects** button beside the sidebar search opens the same list and sets t
 
 **File → Import Conversations…** lists what you started in Claude Code or Codex outside W Code, by folder. An imported conversation becomes a thread of that folder's project, which is added when it is not listed yet. Your first message copies the saved session with its full history and continues in the copy, so the original stays as it was. The import only reads `~/.claude` and `~/.codex`. Command output is left out, and a very long conversation shows its first message and the latest ones.
 
-Press **Ctrl+J** to open the [integrated terminal](docs/terminal.md). It starts in the folder of the selected thread. The agent's permission mode does not restrict your terminal commands.
+Press **Ctrl+J** to open the [integrated terminal](docs/terminal.md). It starts in the folder of the selected thread. The agent's permission mode does not restrict your terminal commands. Actions can be shared with everyone who opens the project in a [w.json](docs/project-config.md).
 
 Press **Ctrl+Shift+J** to open web pages in the [built-in browser](docs/browser.md). You can hand an element to the agent, and the agent can use the page under the thread's permission mode.
 
@@ -156,6 +156,12 @@ For files with unsaved edits, Replace updates the editor buffer. Use Undo in eac
 Select text in the editor, open Find or Replace and press **Alt+L** to limit matches to that selection. Press **Alt+P** in Replace to preserve case, or **Alt+R** to toggle regular expressions. Regex replacements accept numbered and named captures and the case directives `\u`, `\l`, `\U` and `\L`. The status bar shows the indentation detected when you opened the file. It stays fixed as you edit.
 
 **Source Control** lists **Changes** and **Unversioned Files**. Check the files that go into the next commit, or a group's box for all of its files. The boxes stage files in Git's index. A dash means that only a part is staged, and checking it stages the rest. Click a file to see its changes, or double-click to open it.
+
+**Changes** in the same panel shows everything the checkout adds to another branch since the two parted, with uncommitted and new files. It starts with the default branch of the remote, or a local main, and **Against** picks another one. **Commits** lists the latest 100 commits. Select one to see its diff and files. A merge is compared with its first parent. Neither view can stage anything.
+
+Click a line number in any of these diffs to comment on that line, and Shift+click another to cover more. **Comment on Line** does it for the line of the caret. **Add to Message** puts the comment in the composer as an attachment, so several can go out together. The agent gets the file, the lines, the code they hold and what you wrote. The review of a turn does not take comments yet.
+
+A project folder can hold several Git repositories and does not have to be one itself. Source Control then shows one at a time, and the list above it picks which. W Code finds repositories one folder down, and one more inside folders that are not repositories, such as `packages`. Submodules count, linked worktrees do not, and links are not followed. **Settings → Projects** lists what it found, and `ignoreRepositories` in [w.json](docs/project-config.md) leaves some out. The status bar, Explorer colors, worktrees, Pull Requests and Issues still follow the project's own folder. A pull request created from another repository opens on GitHub and is not linked to the thread.
 
 The title bar shows the current branch and how far it is behind or ahead of its remote. Click it for the branch menu, which searches branches and actions and lists recent, local and remote branches and tags in folders. Click a branch to check it out, start a new branch from it, merge it, rename it or delete it. Point at a branch and click the star to keep it at the top. **Update Project** fetches and merges the tracked branch. A merge with conflicts is undone, so finish that one in a terminal.
 

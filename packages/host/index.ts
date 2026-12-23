@@ -8,6 +8,7 @@ import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "nod
 import { Workspace } from "../workspace";
 import { fetchRemote, resolveWorktree, worktreePaths, worktrees } from "../workspace/worktrees";
 import { locate, savedSessions, sessionHomes, type SessionHomes } from "./savedSessions";
+import { findRepositories, repositories, requireRepository } from "../workspace/repositories";
 import { issueMethods } from "../issues";
 import { githubIssues } from "../issues/github";
 import type { IssueScope } from "../issues/types";
@@ -16,6 +17,8 @@ import { socketRouter } from "./sockets";
 import { browserService } from "../browser";
 import { webAddress } from "../browser/types";
 import { keepAwake } from "./awake";
+import { previewReady } from "./preview";
+import { projectConfigs } from "./projectConfig";
 import { preferenceStore } from "./preferences";
 import { resolvePreferences } from "../preferences";
 import { existingFolder, projectStore } from "./projects";
@@ -66,6 +69,7 @@ import { agentTool, type AgentTool } from "./agentServer";
 import { browserAgentTools } from "./browserAgentTools";
 import { htmlRender } from "./htmlRender";
 import type { Outcome } from "./agentThreads";
+import { within, worktreeCleanup } from "./worktreeCleanup";
 import { isRunAccess } from "../agents/access";
 import { createDevices, type Devices } from "../devices/host";
 import { deviceTools } from "../devices/tools";
@@ -453,8 +457,27 @@ export function startHost(options: HostOptions) {
   const checkouts = new Map<string, Checkout>();
   // Worktree roots this host has verified, with the project each belongs to.
   const worktreeOwners = new Map<string, string>();
-  const owner = (root: string) =>
-    store.open().some((project) => project.id === root) ? root : worktreeOwners.get(root);
+  // Repositories inside one of those folders, with the folder each was found in.
+  const repositoryHolders = new Map<string, string>();
+  const owner = (root: string): string | undefined => {
+    if (store.open().some((project) => project.id === root)) return root;
+    const holder = repositoryHolders.get(root);
+    return worktreeOwners.get(root) ?? (holder && owner(holder));
+  };
+  async function holdsRepository(root: string) {
+    for (const holder of [...store.open().map((project) => project.id), ...worktreeOwners.keys()]) {
+      const project = owner(holder);
+      if (!project || !within(holder)(root)) continue;
+      const found = findRepositories(holder, configs.read(project).ignored);
+      if (!found.some((path) => join(holder, path) === root)) continue;
+      await requireRepository(root);
+      requireOpen();
+      created?.requireKept(root);
+      repositoryHolders.set(root, holder);
+      return true;
+    }
+    return false;
+  }
   function mount(root: string) {
     let checkout = checkouts.get(root);
     if (!checkout) checkouts.set(root, (checkout = openCheckout(root)));
@@ -462,7 +485,8 @@ export function startHost(options: HostOptions) {
   }
   async function checkout(root: unknown) {
     if (typeof root !== "string" || !isAbsolute(root)) throw Error("Unknown workspace");
-    if (!owner(root)) {
+    created?.requireKept(root);
+    if (!owner(root) && !(await holdsRepository(root))) {
       // A thread saved in an earlier session names its worktree. Ask Git before trusting it.
       const verified = await Promise.all(
         (worktreeSupport ? store.open() : []).map((project) =>
@@ -474,7 +498,13 @@ export function startHost(options: HostOptions) {
       );
       const project = verified.find(Boolean);
       requireOpen();
-      if (!project) throw Error("Unknown workspace");
+      created?.requireKept(root);
+      if (!project)
+        throw Error(
+          created?.removed().some((item) => item.root === root)
+            ? "This worktree was removed."
+            : "Unknown workspace",
+        );
       worktreeOwners.set(root, project);
     }
     return mount(root);
@@ -518,6 +548,7 @@ export function startHost(options: HostOptions) {
     stop: AbortController;
     root: string;
     account: AccountRef;
+    folders?: string[];
     /** Present while the provider reads further messages for this turn. */
     steer?: (message: SteerMessage) => Promise<boolean>;
   };
@@ -556,7 +587,13 @@ export function startHost(options: HostOptions) {
   const accountOrigin = options.connect?.account?.origin;
   const token = crypto.randomUUID();
   const catalog = new Map<string, Promise<Model[]>>();
-  const terminals = terminalServer((root) => checkouts.has(root), token);
+  const terminals = terminalServer((root) => {
+    created?.requireKept(root);
+    if (!checkouts.has(root)) return;
+    const project = store.find(owner(root) ?? "")?.root ?? root;
+    // A setup command can copy what Git leaves out, such as .env, from the project's own folder.
+    return { WCODE_PROJECT_ROOT: project, WCODE_WORKTREE_PATH: project === root ? "" : root };
+  }, token);
   const browser = options.browser
     ? browserService({
         db,
@@ -589,6 +626,33 @@ export function startHost(options: HostOptions) {
   });
   const settingsAt = (at: Checkout) =>
     resolvePreferences(preferences.read(store.find(owner(at.root) ?? "")?.root));
+  // Worktrees live in the built-in workbench, so only its host may remove them.
+  const created = worktreeSupport
+    ? worktreeCleanup(db, {
+        clock: options.clock,
+        find: store.find,
+        open: store.open,
+        state: store.read,
+        preferences: preferences.read,
+        busy(folder) {
+          if ([...jobs.values()].some((job) => [job.root, ...(job.folders ?? [])].some(within(folder))))
+            return "An agent is working in it. Stop it or wait until it is done.";
+          if (terminals.folders().some(within(folder)))
+            return "A terminal is open in it. Close the terminal first.";
+        },
+        release(folder) {
+          for (const root of [...checkouts.keys(), ...worktreeOwners.keys()].filter(within(folder))) {
+            checkouts.get(root)?.search?.abort();
+            checkouts.delete(root);
+            worktreeOwners.delete(root);
+          }
+        },
+      })
+    : undefined;
+  function createdWorktrees() {
+    if (!created) throw Error("Worktrees require the built-in workbench.");
+    return created;
+  }
   const scoped: {
     [M in keyof WorkspaceMethods]: (
       at: Checkout,
@@ -665,6 +729,7 @@ export function startHost(options: HostOptions) {
       for (const tree of catalog.trees) {
         if (tree.path === source) tree.link = "Source checkout";
         else if (linked.has(tree.path)) tree.link = "From this thread";
+        if (created?.made(tree.path)) tree.created = true;
       }
       return { ...catalog, context: worktreeContext(thread) };
     },
@@ -679,8 +744,13 @@ export function startHost(options: HostOptions) {
         at.root,
         request,
         resolvePreferences(preferences.read(store.find(project)?.root)),
+        (root, commit) => {
+          requireOpen();
+          if (request.kind === "create") created?.record(root, project, request.branch, commit);
+        },
       );
       requireOpen();
+      created?.requireKept(root);
       if (!store.find(project)) throw Error("Unknown workspace");
       if (reviewed)
         db.run("INSERT OR IGNORE INTO worktreeLinks(root,source,thread) VALUES(?,?,?)", [
@@ -693,6 +763,12 @@ export function startHost(options: HostOptions) {
       mount(root);
       return { root, draft: reviewed?.text };
     },
+    worktreeLoss: (at, path) => createdWorktrees().inspect(owner(at.root), path),
+    worktreeLosses: (at) => createdWorktrees().losses(owner(at.root)),
+    removeWorktree: (at, path, removal) => createdWorktrees().remove(owner(at.root), path, removal),
+    restoreWorktree: async (at, path) => ({
+      root: await createdWorktrees().restore(owner(at.root), path),
+    }),
     diff: (at, p, scope, from) => at.workspace.diff(p, scope, from),
     indexIndentation: (at, p) => at.workspace.indexIndentation(p),
     sourceFiles: (at, request) => at.workspace.sourceFiles(request),
@@ -806,9 +882,15 @@ export function startHost(options: HostOptions) {
       }),
     cancelPullGuide: async (_, url) => guides.cancel(url),
     branches: (at) => at.workspace.branches(),
+    repositories: (at) => repositories(at.root, configs.read(owner(at.root) ?? at.root).ignored),
+    compareBranch: (at, ref) => at.workspace.compareBranch(ref),
+    commits: (at) => at.workspace.commits(),
+    commitFiles: (at, id) => at.workspace.commitFiles(id),
+    rangeDiff: (at, range, path, from) => at.workspace.rangeDiff(range, path, from),
     async branchAction(at, action) {
       const wait = () => {
-        if ([...jobs.values()].some((job) => job.root === at.root))
+        const folders = [at.root, repositoryHolders.get(at.root)];
+        if ([...jobs.values()].some((job) => folders.includes(job.root)))
           throw Error("An agent is working in this folder. Try again when it is done.");
       };
       wait();
@@ -866,6 +948,12 @@ export function startHost(options: HostOptions) {
   // A host with its own `run` has no CLI to look for.
   const found = async () =>
     options.run ? { codex: true, claude: true } : accounts.found(await availableProviders());
+  const configs = projectConfigs(db);
+  function projectRoot(id: string) {
+    const project = store.find(id);
+    if (!project || project.archived) throw Error("Unknown project");
+    return project.root;
+  }
   const tasks = scheduledTasks(db, {
     frontend: options.frontend,
     clock: options.clock,
@@ -1022,6 +1110,16 @@ export function startHost(options: HostOptions) {
       cliRuns().stop();
       return true;
     },
+    projectConfig: async (id) => configs.read(projectRoot(id)),
+    async allowActions(id, actions) {
+      configs.allow(projectRoot(id), actions);
+      return true;
+    },
+    refuseAction: async (id, name) => configs.refuse(projectRoot(id), name),
+    previewReady: (address) => previewReady(address, limitsStop.signal),
+    removedWorktrees: async () => created?.removed() ?? [],
+    cleanWorktrees: async (run) =>
+      (run === true ? await createdWorktrees().run() : created?.last()) ?? null,
     async usage() {
       return ledger.list();
     },
@@ -1427,7 +1525,7 @@ export function startHost(options: HostOptions) {
     })();
     const releaseCli = useCli(account);
     const job = new AbortController();
-    const running: Running = { stop: job, root, account };
+    const running: Running = { stop: job, root, folders, account };
     jobs.set(id, running);
     syncAwake();
     let closed = false;
@@ -1904,6 +2002,7 @@ export function startHost(options: HostOptions) {
       clis?.close();
       texts.close();
       tasks.close();
+      created?.close();
       agents.close();
       options.snapShots?.close();
       void devices.close();

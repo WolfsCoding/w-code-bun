@@ -12,7 +12,7 @@ export type TaskClock = {
   /** Calls `run` once after `ms`. Returns what cancels it. */
   after: (ms: number, run: () => void) => () => void;
 };
-const systemClock: TaskClock = {
+export const systemClock: TaskClock = {
   now: Date.now,
   zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
   after(ms, run) {
