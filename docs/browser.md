@@ -25,7 +25,7 @@ An agent can open, read, click, type, wait and take pictures in its thread's tab
 | Supervised, Auto-accept edits | Asks. **Always on this site** lasts until the app closes |
 | Read-only                     | Refused                                                  |
 
-`packages/browser/tools.ts` holds the tools as plain descriptions with a `call`, for the MCP server to register. Everything a page says reaches the agent marked as data.
+`packages/browser/tools.ts` holds the tools as plain descriptions with a `call`, and `packages/host/browserAgentTools.ts` gives them to the MCP server of each run. Everything a page says reaches the agent marked as data.
 
 ## Sign-ins
 

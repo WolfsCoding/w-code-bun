@@ -53,6 +53,7 @@ export const commands = {
   issues: app("Issues"),
   browser: app("Toggle browser", "Ctrl+Shift+J"),
   connect: app("W Connect"),
+  devices: app("Devices"),
   copyIssueLink: app("Copy issue link", "Ctrl+Shift+C"),
 
   newThread: thread("New thread", "Ctrl+N", "Ctrl+Shift+O"),

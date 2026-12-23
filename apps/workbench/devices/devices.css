@@ -1,0 +1,228 @@
+.devices-setup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  max-width: 380px;
+  margin: auto;
+  padding: 24px;
+  text-align: center;
+
+  & h2 {
+    margin: 0;
+    font-size: 15px;
+  }
+  & p {
+    margin: 0;
+    color: var(--muted);
+  }
+  & label {
+    gap: 8px;
+  }
+  & .primary {
+    margin-top: 6px;
+  }
+}
+.workbench .devices-setup > svg {
+  width: 26px;
+  height: 26px;
+  color: var(--muted);
+}
+.devices-list {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 14px;
+
+  & h3 {
+    margin: 0 0 6px;
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--muted);
+  }
+  & p {
+    margin: 0;
+    color: var(--muted);
+  }
+  & > .row {
+    gap: 8px;
+  }
+}
+.devices-item {
+  gap: 10px;
+  padding: 9px 10px;
+  border: 1px solid var(--edge);
+
+  &:first-of-type {
+    border-radius: 8px 8px 0 0;
+  }
+  &:last-child {
+    border-radius: 0 0 8px 8px;
+  }
+  &:first-of-type:last-child {
+    border-radius: 8px;
+  }
+  & + & {
+    border-top: none;
+  }
+  & small {
+    display: block;
+  }
+}
+.workbench .devices-open {
+  padding-inline: 12px;
+  border: 1px solid var(--input-edge);
+}
+.workbench .devices-problem {
+  flex: none;
+  margin: 0;
+  padding: 6px 12px;
+  color: var(--negative);
+  overflow-wrap: anywhere;
+}
+.device-screen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+  margin: 0;
+  padding: 10px;
+  color: var(--muted);
+  text-align: center;
+  outline: none;
+
+  & img {
+    min-height: 0;
+    max-width: 100%;
+    max-height: 100%;
+    border-radius: 10px;
+    box-shadow: 0 0 0 1px var(--input-edge);
+    touch-action: none;
+  }
+  &:focus-visible img,
+  &:focus img {
+    box-shadow: 0 0 0 2px var(--blue);
+  }
+  & p {
+    flex: none;
+    margin: 0;
+  }
+  & p[role="alert"] {
+    color: var(--negative);
+  }
+}
+.workbench .devices-spin {
+  animation: devices-spin 1s linear infinite;
+}
+@keyframes devices-spin {
+  to {
+    rotate: 1turn;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workbench .devices-spin {
+    animation: none;
+  }
+}
+.device-bar {
+  flex: none;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--edge);
+
+  & button {
+    width: 32px;
+    height: 30px;
+  }
+  & button[aria-expanded="true"] {
+    background: var(--active);
+  }
+}
+.device-tools {
+  flex: 0 1 46%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border-top: 1px solid var(--edge);
+
+  & p {
+    margin: 0;
+    padding: 6px 12px;
+    color: var(--muted);
+  }
+  & p[role="alert"] {
+    color: var(--negative);
+  }
+  & section {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--edge);
+  }
+  & h3 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 550;
+    color: var(--muted);
+  }
+  & .row {
+    gap: 8px;
+    min-height: 28px;
+  }
+  & input:not([type]) {
+    height: 28px;
+    padding: 0 8px;
+    border: 1px solid var(--input-edge);
+    border-radius: 5px;
+  }
+  & input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    accent-color: var(--button);
+  }
+  & section button {
+    flex: none;
+    border: 1px solid var(--input-edge);
+  }
+  & button[aria-pressed="true"] {
+    background: var(--active);
+  }
+  & code {
+    text-align: right;
+  }
+}
+.workbench .device-tools-head {
+  flex: none;
+  padding: 2px 6px 2px 12px;
+}
+.pane:has(> .device-card) {
+  position: relative;
+}
+.device-card {
+  position: absolute;
+  z-index: 5;
+  top: calc(var(--pane-header) + 10px);
+  right: 14px;
+  display: flex;
+  flex-direction: column;
+  width: 210px;
+  height: min(430px, 60%);
+  background: var(--raised);
+  border: 1px solid var(--input-edge);
+  border-radius: 10px;
+  box-shadow: 0 8px 28px var(--shadow);
+
+  & > .row {
+    flex: none;
+    gap: 2px;
+    padding: 4px 4px 4px 10px;
+  }
+  & .device-screen {
+    padding: 0 8px 8px;
+  }
+}

@@ -13,6 +13,8 @@ import { ConnectPanel } from "./connect/ConnectPanel";
 import { Explorer } from "./explorer/Explorer";
 import type { ExplorerActions } from "./explorer/Actions";
 import { FileIcon } from "./explorer/FileIcon";
+import { DevicesPanel } from "./devices/DevicesPanel";
+import type { DeviceControls } from "./devices/useDevices";
 export { FileIcon };
 
 type GlobalProps = {
@@ -40,6 +42,7 @@ type Props = GlobalProps & {
   linkPull: (pull: PullLink) => void;
   openPull: (pull: PullLink) => void;
   revision: number;
+  devices: DeviceControls;
 };
 function Store({ state, change, activate, error }: GlobalProps) {
   async function importManifest(file: File) {
@@ -164,6 +167,8 @@ export function Panels(props: Props) {
     );
   if (panel === "Search") return <SearchView {...props} icon={FileIcon} />;
   if (panel === "Source Control") return <Changes {...props} FileIcon={FileIcon} />;
+  if (panel === "Devices")
+    return <DevicesPanel thread={props.thread.id} visible={props.visible} controls={props.devices} />;
   return <GlobalPanel {...props} />;
 }
 /** The panels that need no thread. */

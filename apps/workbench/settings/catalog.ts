@@ -2,6 +2,7 @@ import {
   Archive,
   Bot,
   CalendarClock,
+  Camera,
   FileDiff,
   FlaskConical,
   FolderTree,
@@ -16,6 +17,7 @@ import {
   Server,
   Settings2,
   Sparkles,
+  Smartphone,
   Wrench,
 } from "lucide-react";
 import {
@@ -25,6 +27,7 @@ import {
   type Scope,
 } from "../../../packages/preferences";
 import { commandIds, commands } from "../../../packages/preferences/keymap";
+import { snapShotSounds } from "../../../packages/snapshots";
 import { permissionLabels } from "../chat/permissions";
 
 export const sections = {
@@ -33,6 +36,8 @@ export const sections = {
   Chat: MessageSquareText,
   "Diffs & pull requests": FileDiff,
   Hotkeys: Keyboard,
+  SnapShots: Camera,
+  Devices: Smartphone,
   Providers: Bot,
   Threads: MessagesSquare,
   "MCP servers": Plug,
@@ -53,7 +58,7 @@ export const groups: { label: string; hidden?: true; pages: Page[] }[] = [
   {
     label: "Preferences",
     hidden: true,
-    pages: ["General", "Appearance", "Chat", "Diffs & pull requests", "Hotkeys"],
+    pages: ["General", "Appearance", "Chat", "Diffs & pull requests", "Hotkeys", "SnapShots", "Devices"],
   },
   { label: "Agents", pages: ["Providers", "Threads", "MCP servers", "Skills", "Scheduled tasks"] },
   { label: "Code", pages: ["Projects", "Source control & issues", "Worktrees"] },
@@ -70,7 +75,13 @@ export const scoped = new Set<Page>([
 ]);
 
 /** What decides whether a row applies: the app it runs in and the settings being edited. */
-export type Context = { desktop: boolean; mac: boolean; scope: Scope; preferences: Preferences };
+export type Context = {
+  desktop: boolean;
+  mac: boolean;
+  snapShots?: boolean;
+  scope: Scope;
+  preferences: Preferences;
+};
 type Base = {
   title: string;
   description: string;
@@ -94,6 +105,7 @@ export type Field = Base &
     | { kind: "model"; id: "defaultProvider" }
     | { kind: "textModel"; id: "textProvider" }
     | { kind: "prose"; id: ProseKey; placeholder: string }
+    | { kind: "globalKey"; id: "snapShotKey" | "snapShotRegionKey" }
   );
 export type Section = {
   title: string;
@@ -105,7 +117,88 @@ export type Section = {
 
 const monospace = 'Consolas, "Cascadia Mono"';
 const separate = ({ preferences }: Context) => preferences.separateFonts;
+const captures = ({ snapShots, preferences }: Context) => !!snapShots && preferences.snapShots;
 export const pages: Partial<Record<Page, Section[]>> = {
+  Devices: [
+    {
+      title: "Devices",
+      fields: [
+        {
+          kind: "switch",
+          id: "devices",
+          title: "Use devices",
+          description:
+            "See and control Android emulators and phones beside a thread. Turning this off stops the emulators and helper processes W Code started.",
+          terms: "android ios simulator emulator phone adb",
+        },
+        {
+          kind: "switch",
+          id: "agentDevices",
+          title: "Agents can use devices",
+          description:
+            "Agents can start, see and control devices as far as the thread's permission mode allows. It counts from the next message.",
+          terms: "android ios simulator emulator phone adb",
+          when: ({ preferences }) => preferences.devices,
+        },
+      ],
+    },
+  ],
+  SnapShots: [
+    {
+      title: "SnapShots",
+      fields: [
+        {
+          kind: "switch",
+          id: "snapShots",
+          title: "Enable SnapShots",
+          description:
+            "Capture a window or a part of the screen with a shortcut from any app. The picture goes into your draft and leaves this computer only when you send the message.",
+          terms: "screenshot capture screen window",
+          when: ({ snapShots }) => !!snapShots,
+        },
+        {
+          kind: "globalKey",
+          id: "snapShotKey",
+          title: "Capture window",
+          description: "Capture the window you're using without switching apps.",
+          terms: "screenshot shortcut hotkey",
+          when: captures,
+        },
+        {
+          kind: "globalKey",
+          id: "snapShotRegionKey",
+          title: "Capture part of the screen",
+          description: "Drag a rectangle on the screen. Escape cancels.",
+          terms: "screenshot region area shortcut hotkey",
+          when: captures,
+        },
+        {
+          kind: "switch",
+          id: "snapShotText",
+          title: "Include app text",
+          description:
+            "Include text and controls when the app makes them available. Password fields are left out. A part of the screen is only a picture.",
+          terms: "accessibility",
+          when: captures,
+        },
+        {
+          kind: "choice",
+          id: "snapShotSound",
+          title: "Sound",
+          description: "Choose the sound played when capture starts.",
+          options: snapShotSounds,
+          when: captures,
+        },
+        {
+          kind: "switch",
+          id: "snapShotFlash",
+          title: "Flash",
+          description: "Show a gentle cue on the captured window.",
+          when: captures,
+        },
+      ],
+    },
+  ],
   General: [
     {
       title: "Notifications",

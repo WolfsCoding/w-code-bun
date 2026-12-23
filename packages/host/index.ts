@@ -52,6 +52,8 @@ import { browserAgentTools } from "./browserAgentTools";
 import { htmlRender } from "./htmlRender";
 import type { Outcome } from "./agentThreads";
 import { isRunAccess } from "../agents/access";
+import { createDevices, type Devices } from "../devices/host";
+import { deviceTools } from "../devices/tools";
 import type {
   ActiveTurn,
   AddedProject,
@@ -114,6 +116,8 @@ export type HostOptions = {
     restore: () => void;
   };
   setTitle?: (title: string) => void;
+  /** Present when the shell can capture windows and the screen. */
+  snapShots?: import("../snapshots").SnapShotHost;
   run?: typeof runAgent;
   /** Lists an agent's own commands. A host with its own `run` lists none unless it passes this. */
   commands?: typeof agentCommands;
@@ -137,6 +141,8 @@ export type HostOptions = {
   clock?: TaskClock;
   /** Further tools for the MCP server every run of the built-in workbench gets. */
   agentTools?: AgentTool[];
+  /** The devices of this computer unless a test passes its own. */
+  devices?: Devices;
 };
 
 export function assetPath(dir: string, path: string) {
@@ -456,6 +462,14 @@ export function startHost(options: HostOptions) {
       releaseAwake = undefined;
     }
   }
+  const devices =
+    options.devices ?? createDevices({ log: join(dirname(options.database), "emulator.log") });
+  function configureCapture() {
+    const settings = resolvePreferences(preferences.read(), "device");
+    options.snapShots?.configure(settings);
+    if (builtin) devices.configure(settings);
+  }
+  configureCapture();
   // Routes were saved per project folder when each folder had its own host.
   const connectKey = options.frontend ?? "workbench";
   if (store.migrated.length && db.query("SELECT 1 FROM sqlite_master WHERE name='connect_routes'").get())
@@ -754,6 +768,7 @@ export function startHost(options: HostOptions) {
     [
       agentTool(htmlRender(frames)),
       ...(browser ? browserAgentTools(browser) : []),
+      ...deviceTools(devices),
       ...(options.agentTools ?? []),
     ],
   );
@@ -763,6 +778,7 @@ export function startHost(options: HostOptions) {
     ) => Promise<ReturnType<Methods[M]>>;
   } = {
     ...tasks.methods,
+    ...devices.methods,
     async taskEvents(seen) {
       const version = await tasks.until(seen);
       requireOpen();
@@ -800,6 +816,7 @@ export function startHost(options: HostOptions) {
         if (id !== undefined && !project) throw Error("Unknown project");
         preferences.update(scope, patch, project?.root);
         syncAwake();
+        configureCapture();
       }
       return preferenceSnapshot();
     },
@@ -903,6 +920,14 @@ export function startHost(options: HostOptions) {
         catalog.set(id, models);
       }
       return models;
+    },
+    async snapShots(seen) {
+      if (!options.snapShots) throw Error("SnapShots are unavailable here.");
+      return options.snapShots.next(Number(seen));
+    },
+    async pauseSnapShots(on) {
+      options.snapShots?.pause(on === true);
+      return !!options.snapShots;
     },
     async projects() {
       return store.list();
@@ -1043,6 +1068,7 @@ export function startHost(options: HostOptions) {
         terminalProfiles: options.terminal ? profiles : [],
         browser: !!browser,
         windows: !!options.windows,
+        snapShots: !!options.snapShots,
         frontend: options.customFrontend && {
           saved: options.customFrontend.saved,
           active: !!options.customFrontend.current,
@@ -1076,6 +1102,7 @@ export function startHost(options: HostOptions) {
       tasks.forget(id);
       agents.forget(id);
       browser?.forget(id);
+      void devices.closeDevice(id);
       return true;
     },
     async openLink(url) {
@@ -1470,6 +1497,10 @@ export function startHost(options: HostOptions) {
         if (method === "follow")
           return streamResponse((await checkout(args.workspace)).journal.follow(args.id, args.turnId));
         if (!Array.isArray(args)) throw Error("Unknown method");
+        if (method === "deviceFrame")
+          return new Response(new Uint8Array(await devices.frame(args[0])), {
+            headers: { "Content-Type": "image/png", "Cache-Control": "no-store" },
+          });
         if (Object.hasOwn(scoped, method)) {
           const [root, ...rest] = args;
           const at = await checkout(root);
@@ -1502,6 +1533,8 @@ export function startHost(options: HostOptions) {
       texts.close();
       tasks.close();
       agents.close();
+      options.snapShots?.close();
+      void devices.close();
       const stopped = new Set([...jobs].flatMap(([id, job]) => (job.stop.signal.aborted ? [id] : [])));
       // First, so the journal still shows a request that waits for the user as open.
       for (const at of checkouts.values()) {

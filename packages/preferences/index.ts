@@ -84,6 +84,15 @@ export type Preferences = {
   autoSettleInactive: boolean;
   autoSettleDays: number;
   autoSettleKeepPulls: boolean;
+  snapShots: boolean;
+  snapShotText: boolean;
+  /** Global shortcuts, or a pair such as "Shift+Shift" for both keys. Empty is none. */
+  snapShotKey: string;
+  snapShotRegionKey: string;
+  snapShotSound: "whoosh" | "click" | "off";
+  snapShotFlash: boolean;
+  devices: boolean;
+  agentDevices: boolean;
   streaming: "live" | "paragraph" | "turn";
   textProvider: "thread" | TextProvider;
   codexTextModel: string;
@@ -179,6 +188,14 @@ export const defaults: Preferences = {
   autoSettleInactive: false,
   autoSettleDays: 7,
   autoSettleKeepPulls: false,
+  snapShots: false,
+  snapShotText: true,
+  snapShotKey: "Shift+Shift",
+  snapShotRegionKey: "Alt+Shift+S",
+  snapShotSound: "whoosh",
+  snapShotFlash: true,
+  devices: false,
+  agentDevices: false,
   streaming: "live",
   textProvider: "thread",
   codexTextModel: "",

@@ -1,6 +1,7 @@
 import { on as onMenu, setApplicationMenu } from "electrobun/main/app-menu";
 import { BrowserWindow } from "electrobun/main/browser-window";
 import { openExternal, openFileDialog, showMessageBox, showItemInFolder } from "electrobun/main/utils";
+import { GlobalShortcut } from "electrobun/main/native";
 import { join, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
@@ -14,6 +15,7 @@ import { WindowDirectory } from "../../packages/connect";
 import { desktopAccount } from "../../packages/connect/desktop";
 import { osSecrets } from "../../packages/connect/secrets";
 import { sweepServerFolders } from "../../packages/agents/mcp";
+import { windowsSnapShots } from "../../packages/snapshots/windows";
 
 const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");
 mkdirSync(profile, { recursive: true, mode: 0o700 });
@@ -187,6 +189,15 @@ function openWindow(folder?: string, assets = bundled) {
     openExternal,
     mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
     agentConfigs: agentConfigs(),
+    snapShots:
+      windows && builtin
+        ? windowsSnapShots({
+            folder: join(bundled, "../snapshots"),
+            shortcuts: GlobalShortcut,
+            window: () =>
+              process.env.WCB_VERIFY === "1" ? undefined : (views.get(key)?.ptr ?? undefined),
+          })
+        : undefined,
     get windows() {
       return chrome;
     },

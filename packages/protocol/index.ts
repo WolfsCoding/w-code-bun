@@ -4,6 +4,7 @@ import type { Project, ProjectPatch } from "./project";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
 import type { TaskList, TaskSettings } from "../tasks";
+import type { DeviceMethods } from "../devices";
 import type {
   Access,
   RunAccess,
@@ -35,7 +36,7 @@ import type {
 export type { Access, RunAccess, Provider, AgentEvent, TokenUsage };
 /**
  * A text file or an image, whose content goes along. For a folder `name` is its full path, and
- * for a secret `secret` is the host's file that holds its value.
+ * for a secret `secret` is the host's file that holds its value. A SnapShot is an image with `source`.
  */
 export type Attachment = {
   name: string;
@@ -43,6 +44,7 @@ export type Attachment = {
   image?: string;
   folder?: true;
   secret?: string;
+  source?: import("../snapshots").SnapShotSource;
 };
 export type FollowUp = { id: string; text: string; attachments?: Attachment[] };
 export type ProviderStatus = "running" | "done" | "reasoning";
@@ -340,6 +342,8 @@ export type Info = {
   /** Every account, the first one of each provider included. */
   accounts?: AccountEntry[];
   windows: boolean;
+  /** This window can take SnapShots. */
+  snapShots?: boolean;
   /** The host has native dialogs. */
   desktop: boolean;
   /**
@@ -653,6 +657,17 @@ export type Methods = {
   /** Answers once agents did something in the app after version `seen`. */
   agentEvents: (seen: number) => AgentEvents;
   windowTitle: (title: string) => boolean;
+  /** Answers once there is something new after version `seen`. Nothing up to it is kept. */
+  snapShots: (seen: number) => import("../snapshots").SnapShotEvents;
+  /** Lets go of the SnapShot shortcuts while the settings record one. */
+  pauseSnapShots: (on: boolean) => boolean;
+  devices: DeviceMethods["devices"];
+  refreshDevices: DeviceMethods["refreshDevices"];
+  openDevice: DeviceMethods["openDevice"];
+  closeDevice: DeviceMethods["closeDevice"];
+  stopDevices: DeviceMethods["stopDevices"];
+  deviceAction: DeviceMethods["deviceAction"];
+  deviceDetail: DeviceMethods["deviceDetail"];
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
   /** Answers a request for secrets by name. The agent gets a private file for each. */
   respondSecret: (id: string, requestId: string, values: Record<string, string>) => boolean;

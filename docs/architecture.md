@@ -1,6 +1,6 @@
 # Architecture
 
-The desktop and browser entry points share a web client and a Bun host. All runtime code is TypeScript. The only required native shell is Electrobun. No Code - OSS checkout or separate Node server is required.
+The desktop and browser entry points share a web client and a Bun host. All runtime code is TypeScript, apart from the Windows helper of SnapShots. The only required native shell is Electrobun. No Code - OSS checkout or separate Node server is required.
 
 | Component | Responsibility |
 | --- | --- |
@@ -15,6 +15,8 @@ The desktop and browser entry points share a web client and a Bun host. All runt
 | packages/editor | File buffers, text input, syntax, commands, search, undo and group state |
 | packages/themes | Theme library, color derivation, and theme file import and export |
 | packages/extensions | Bundled contributions and validation of local prompt manifests |
+| packages/snapshots | SnapShots: shared types and prompt text, and the Windows helper that takes the pictures |
+| packages/devices | Android emulators and phones through adb, iOS simulators through simctl, and the device tools for agents |
 | scripts/web.ts | Local browser entry point without the desktop shell |
 
 ## Projects, threads and workspaces
@@ -99,6 +101,7 @@ Antigravity, Kiro, fx and the agents a user adds share one client for the Agent 
 A run ends when the agent rests: with no message unread, no subagent at work and no goal to pursue. A subagent's `subagent`, `subagentText` and `tool` events carry its ID. They are in the turn's journal, and the thread's own work leaves them out.
 
 `init` names in `cutShort` the threads whose last turn ended with the app and should go on. `packages/host/continuations.ts` holds the rules: the session is still the thread's own, nothing waited for the user, and the thread did not end this way three times within five minutes. The frontend starts those turns, with `CONTINUE_PROMPT` as the message. It does the same for a thread with `resumeAtReset` once the reset time in the `limit` of its last error has passed.
+
 A reply is untrusted text. The workbench reads it as Markdown, drops its HTML and opens links only on a click. A remote image loads straight from its address when it scrolls near, as in T3 Code, so its server learns the user's IP address and that the reply was read. It gets no referrer. A local image goes through `replyImage`, which refuses network paths, files over 10 MB and files whose bytes are not an image. A custom frontend can read images only in its workspaces. Mermaid blocks and math are drawn in the page, by renderers that load with the first reply that needs them. Links, images and styles are taken out of the drawings, and a block that cannot be drawn stays code.
 
 An agent can show an HTML page above its reply. `packages/host/htmlRender.ts` is the tool, for the MCP server the host gives to agents. It puts local images into the page, stores it in the `frames` table and returns its random id, which stays in the transcript as the tool's output. Without Full access it reads only files in the project. `/frame/<id>` serves the page to anyone who knows the id, and to nobody with rights: its policy has a `sandbox` directive, so its origin is opaque even outside a frame, and it can load from `https:` and data only, never from the host. The workbench may frame nothing but `/frame/`, so a page cannot leave for another address.
@@ -106,6 +109,20 @@ An agent can show an HTML page above its reply. `packages/host/htmlRender.ts` is
 The workbench reads a few messages from a frame: its height, a link the reader clicked, and Escape. A page that grows with its frame is held still. Once the reader has used a page, Chromium lets it take the focus back at any time, and it would get what they type next. `frameFocus.ts` returns the focus and stops a page that keeps trying. A single key can still get through before that. A page can send what it knows to any `https:` server, as with remote images.
 
 A tool of an MCP server can have an app, a page of the server that shows the result. The CLIs report the call but not the page, so `packages/host/apps.ts` connects to the server itself, in a second process for a stdio server, and closes it after five idle minutes. Claude Code says which tools have an app. For Codex the first call to a server finds out. The page is kept in `frames` with the arguments and the result, secrets removed, and is served like an agent's page, except that it may load only from the domains its server names and never from the host. The workbench answers its messages in `appHost.ts`, as MCP Apps defines them. An app can call the tools and read the resources of its own server, for as long as that is set up as it was. A tool that does not call itself read-only runs only after the user allowed it, and text for the agent goes to the draft after a question. Both, and links and full screen, need a click in the app first, so an app cannot ask again and again. Saving files, adding to the model's context and the camera, microphone, location and clipboard are not offered.
+
+## SnapShots
+
+Electrobun registers the global shortcuts. Everything else about a capture is in `packages/snapshots/windows/snapShot.cs`, which PowerShell compiles and runs while SnapShots are on: Electrobun 2.0.8 cannot tell which window is in front, listen for two modifier keys or draw a window by itself, and its `Screen.captureRegion` crashed the app on this WebView2 setup. The helper answers one JSON line per request and ends when its stdin closes. It captures only on a shortcut, leaves out password fields, and gives a part of the screen the name of an app only when that app's window is all it shows.
+
+A picture stays in memory until the page takes it with `snapShots(seen)`, a long poll that drops everything up to `seen`. From there it is an attachment of the draft, saved with the thread like any other. The words of the captured window reach the agent as one line of JSON that the prompt calls untrusted.
+
+## Devices
+
+`packages/devices` runs the `adb`, `emulator` and `xcrun simctl` it finds, and only after devices are turned on and a panel or an agent asks for them. The page follows the list with `devices(seen)`, a long poll like that of SnapShots. The screen is a series of still pictures from `deviceFrame(id)`, each requested after the last one arrived and only while the view is visible. Positions are thousandths of the screen, so they hold for a picture of any size.
+
+Emulators that W Code starts have no window of their own. They are turned off when devices are turned off or the app closes, and the adb server too if W Code started it. What was running before stays. The app can exit right after its window closed, so these last commands are started at once and detached.
+
+`deviceTools(devices)` returns the tools for agents. They are offered only with **Agents can use devices** on, and each works only on the device its own thread shows. Acting on an emulator has the effect `app`, and acting on a phone `outside`, because it holds someone's own data and accounts. A phone is never turned off.
 
 ## Boundaries for future work
 

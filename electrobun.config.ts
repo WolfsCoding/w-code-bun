@@ -8,6 +8,6 @@ export default {
     buildFolder: process.env.WCB_VERIFY_BUILD === "1" ? "build/verify" : "build",
     mainProcess: "bun",
     bun: { entrypoint: "apps/desktop/main.ts" },
-    copy: { dist: "web" },
+    copy: { dist: "web", "packages/snapshots/windows": "snapshots" },
   },
 } satisfies ElectrobunConfig;
