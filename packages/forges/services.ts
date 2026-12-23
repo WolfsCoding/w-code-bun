@@ -114,6 +114,9 @@ export const serviceIds = Object.keys(services) as ServiceId[];
 /** These have issues but no code, so a Git remote never names them. */
 export const trackers: ServiceId[] = ["linear", "jira"];
 
+/** The Git host of Cursor Origin, which signs in through its own CLI. Its pages are on cursor.com. */
+export const originHost = "origin.cursor.com";
+
 /** What the page may know about a sign-in. The token itself stays on the host. */
 export type ForgeAccount = {
   id: string;

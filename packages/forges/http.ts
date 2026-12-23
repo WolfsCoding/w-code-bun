@@ -102,7 +102,8 @@ export function createApi(
           body: body === undefined ? undefined : JSON.stringify(body),
         });
         text = await response.text();
-      } catch {
+      } catch (error) {
+        if (error instanceof ServiceError) throw error;
         throw Error(`Could not reach ${name} at ${root.host}. Check your connection and the address.`);
       }
       const location = response.headers.get("location");

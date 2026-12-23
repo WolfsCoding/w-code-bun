@@ -214,7 +214,13 @@ export type BranchAction =
   /** Without `force`, a branch with unmerged commits stays. */
   | { kind: "delete"; ref: string; force?: boolean };
 /** Installed versions, and the GitHub login. Never a token. */
-export type SourceControlStatus = { git?: string; gh?: string; account?: string };
+export type SourceControlStatus = {
+  git?: string;
+  gh?: string;
+  account?: string;
+  /** The CLI of Cursor Origin, when it is installed. */
+  origin?: { account?: string };
+};
 /** `parent` is the full path of the folder that holds `folders`. */
 export type FolderListing = { parent: string; folders: string[] };
 /** `clone` is the address for the protocol the GitHub CLI is set to use. */

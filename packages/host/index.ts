@@ -677,7 +677,10 @@ export function startHost(options: HostOptions) {
         throw Error("Invalid models");
       return prices(models, limitsStop.signal);
     },
-    sourceControl,
+    async sourceControl() {
+      const [status, origin] = await Promise.all([sourceControl(), forgeAccess?.originStatus()]);
+      return { ...status, origin };
+    },
     forgeAccounts: async () => forges().accounts.entries(),
     signInForge: async (input) => forges().accounts.signIn(input),
     signOutForge: async (id) => forges().accounts.signOut(id),

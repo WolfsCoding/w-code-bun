@@ -17,9 +17,10 @@ import type { Api, Fetch } from "./http";
 import { issuesOf, type IssueService } from "./issues";
 import { jiraIssues } from "./jira";
 import { linearIssues } from "./linear";
+import { openOrigin, originStatus, type OriginCli } from "./origin";
 import { pullsOf, type PullService } from "./pulls";
 import { accountFor, parseRemote, serviceAt } from "./remote";
-import { hostOf, services, trackers, type ServiceId } from "./services";
+import { hostOf, originHost, services, trackers, type ServiceId } from "./services";
 import { sourcesOf } from "./sources";
 import { tanstackIssues, tanstackPulls } from "./tanstack";
 
@@ -28,6 +29,8 @@ export type ForgeOptions = {
   secrets: (key: string) => SecretStore;
   /** Sends the requests. A test answers them itself. */
   request?: Fetch;
+  /** Runs the CLI of Cursor Origin. A test answers it itself. */
+  origin?: OriginCli;
 };
 /** One repository on one server, as a service's adapter gets it. */
 export type ServiceContext = {
@@ -68,6 +71,7 @@ export function resolveRemote(url: string, accounts: SavedAccount[]) {
   if (!remote) throw Error("The origin of this repository is not an address of a hosting service.");
   const found = accountFor(remote, accounts);
   if (found) return found;
+  if (remote.host === originHost) throw Error("Cursor Origin has no issues here.");
   const service = serviceAt(remote.host);
   throw Error(
     service
@@ -76,7 +80,7 @@ export function resolveRemote(url: string, accounts: SavedAccount[]) {
   );
 }
 
-export function forges(db: Database, { secrets, request }: ForgeOptions) {
+export function forges(db: Database, { secrets, request, origin: cli }: ForgeOptions) {
   const accounts = forgeAccounts(db, secrets, request);
   async function contextOf(account: SavedAccount, repository: string): Promise<ServiceContext> {
     const { site, login, user } = account;
@@ -89,7 +93,11 @@ export function forges(db: Database, { secrets, request }: ForgeOptions) {
   }
   return {
     accounts,
+    originStatus: () => originStatus(cli),
     async pulls(root: string): Promise<PullProvider | undefined> {
+      // The CLI has its own sign-in, and only ever talks to Cursor.
+      const remote = parseRemote(await originUrl(root));
+      if (remote?.host === originHost) return pullsOf(await openOrigin(remote.path, cli));
       const found = await origin(root);
       if (!found) return;
       const service = pullServices[found.account.service];

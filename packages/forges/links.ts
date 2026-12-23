@@ -1,5 +1,6 @@
 import type { PullRef } from "../pulls/model";
 import { serviceAt } from "./remote";
+import { originHost } from "./services";
 
 /** The pull request a web address of a service names. GitHub's own are not read here. */
 export function pullAddress(text: string): PullRef | null {
@@ -22,6 +23,8 @@ export function pullAddress(text: string): PullRef | null {
   // Only GitLab puts `/-/` in front, so its own servers need no known name.
   const gitlab = read(/^\/(.+?)\/-\/merge_requests\/([1-9]\d*)(?:\/|$)/);
   if (gitlab) return gitlab;
+  if (host === "cursor.com")
+    return read(/^\/codebase\/([^/]+)\/([^/]+)\/pull\/([1-9]\d*)(?:\/|$)/, originHost);
   switch (serviceAt(host)) {
     case "bitbucket":
       return read(/^\/([^/]+)\/([^/]+)\/pull-requests\/([1-9]\d*)(?:\/|$)/);

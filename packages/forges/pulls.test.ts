@@ -1,12 +1,13 @@
 import { afterAll, expect, test } from "bun:test";
 import { defaults, pullReference } from "../pulls/model";
-import { branch, connected, removeCheckouts } from "./fixtures/checkout";
+import { branch, checkout, connected, removeCheckouts } from "./fixtures/checkout";
 import { basic } from "./fixtures";
 import { fakeAzure } from "./fixtures/azure";
 import { fakeBitbucket } from "./fixtures/bitbucket";
 import { fakeForgejo } from "./fixtures/forgejo";
 import { fakeGitcafe } from "./fixtures/gitcafe";
 import { fakeGitlab } from "./fixtures/gitlab";
+import { fakeOrigin } from "./fixtures/origin";
 import { fakeTanstack } from "./fixtures/tanstack";
 import { count, splitPatch } from "./patch";
 
@@ -168,6 +169,7 @@ test("reads the pull request addresses of every service", () => {
   expect(read("https://codeberg.org/a/b/pulls/7")).toBe("codeberg.org a/b 7");
   expect(read("https://git.cafe/a/b/pulls/7")).toBe("git.cafe a/b 7");
   expect(read("https://source.tanstack.com/@a/b/pull/7")).toBe("source.tanstack.com a/b 7");
+  expect(read("https://cursor.com/codebase/a/b/pull/7")).toBe("origin.cursor.com a/b 7");
   for (const other of [
     "https://example.com/a/b/pulls/7",
     "http://git.acme.com/a/-/merge_requests/7",
@@ -554,4 +556,93 @@ test("lists, reads and opens GitCafe pull requests", async () => {
   const input = { head: "abc", branch: "trim", base: "main", title: "Trim", body: "", draft: true };
   expect(await provider.create(branch("trim"), input)).toMatchObject({ number: 42 });
   expect((await provider.list(defaults, null)).rows[0]).toMatchObject({ title: "Trim", draft: true });
+});
+
+const cursorOrigin = async (remote: string, email?: string | null) => {
+  const { cli, calls } = fakeOrigin("team/orbit", email);
+  return { ...(await checkout(remote, { origin: cli })), calls };
+};
+
+test("lists, reads and opens Cursor Origin pull requests through its CLI", async () => {
+  const host = "origin.cursor.com";
+  const repository = "team/orbit";
+  const { root, store, sent, calls } = await cursorOrigin("https://origin.cursor.com/team/orbit.git");
+  const provider = (await store.pulls(root))!;
+  const first = await provider.list(defaults, null);
+  expect(first).toMatchObject({ service: "Cursor Origin", host, repository, next: "2" });
+  expect(first.rows).toMatchObject([
+    { number: 41, additions: 34, url: "https://cursor.com/codebase/team/orbit/pull/41" },
+    { number: 40, author: "sam", draft: true },
+  ]);
+  expect(await provider.list(defaults, "2")).toMatchObject({
+    rows: [{ number: 38, author: "Tidy", conflicts: true }],
+    next: null,
+  });
+  const numbers = async (filters: object) =>
+    (await provider.list({ ...defaults, ...filters }, null)).rows.map((row) => row.number);
+  expect(await numbers({ state: "merged" })).toEqual([35, 34]);
+  // The first page of "closed" has only merged ones.
+  expect(await numbers({ state: "closed" })).toEqual([33]);
+  expect(await numbers({ sort: "oldest" })).toEqual([38, 40]);
+  expect(await numbers({ involvement: "authored" })).toEqual([40]);
+  expect(await numbers({ involvement: "reviewing" })).toEqual([38]);
+  expect(await numbers({ search: "#40" })).toEqual([40]);
+  expect(await numbers({ search: "#999" })).toEqual([]);
+  expect(await numbers({ search: "label:bug label:docs" })).toEqual([38]);
+  expect(await numbers({ search: 'activity label:"docs"' })).toEqual([38]);
+  // What was typed never becomes a filter for another repository.
+  await numbers({ search: "repo:other/secret" });
+  expect(new URL(calls.at(-1)!.at(-1)!, "https://x").searchParams.get("q")).toBe(
+    "repo other/secret is:open",
+  );
+
+  const ref = { host, repository, number: 41 };
+  const item = await provider.detail(ref);
+  expect(item).toMatchObject({
+    viewer: "sam@acme.com",
+    review: "REVIEW_REQUIRED",
+    requested: ["A team"],
+    checks: "FAILURE",
+    changedFiles: 2,
+    runs: [
+      { name: "typecheck", state: "SUCCESS" },
+      { name: "unit tests", state: "FAILURE", url: "https://ci.acme.com/2" },
+    ],
+  });
+  expect(item.events).toMatchObject([
+    { author: "kai", state: "APPROVED", body: "Good now." },
+    { author: "kai", location: "src/search.ts:8", resolved: true },
+    { author: "kai", state: "DISMISSED" },
+    { author: "maya", body: "Ready for another look." },
+  ]);
+  expect(await provider.files(ref, 1)).toMatchObject([
+    { filename: "src/search.ts", additions: 2, deletions: 1 },
+  ]);
+  expect(await provider.files(ref, 2)).toMatchObject([{ filename: "old/index.bin" }]);
+  expect(await provider.files(ref, 3)).toEqual([]);
+  await expect(provider.detail({ ...ref, number: 999 })).rejects.toThrow("unavailable");
+
+  expect((await provider.draft(branch("search-tags"))).existing).toMatchObject({ number: 41 });
+  const input = { head: "abc", branch: "trim", base: "main", title: "Trim", body: "", draft: true };
+  expect(await provider.create(branch("trim"), input)).toMatchObject({ number: 42 });
+  expect((await provider.list(defaults, null)).rows[0]).toMatchObject({ title: "Trim", draft: true });
+  expect(sent).toEqual([]);
+});
+
+test("runs the CLI of Cursor Origin for its own address only", async () => {
+  for (const remote of [
+    "https://origin.cursor.com.evil.example/team/orbit.git",
+    "https://origin.cursor.com@evil.example/team/orbit.git",
+    "https://cursor.com/team/orbit.git",
+  ]) {
+    const { root, store, calls } = await cursorOrigin(remote);
+    await expect(store.pulls(root)).rejects.toThrow("not a service W Code Bun knows");
+    expect(calls).toEqual([]);
+  }
+  const remote = "https://origin.cursor.com/team/orbit.git";
+  const { root, store } = await cursorOrigin(remote, null);
+  await expect(store.pulls(root)).rejects.toThrow("not signed in");
+  await expect(store.issues(root)).rejects.toThrow("no issues");
+  const missing = await checkout(remote, { origin: async () => undefined });
+  await expect(missing.store.pulls(missing.root)).rejects.toThrow("Install the Origin CLI");
 });

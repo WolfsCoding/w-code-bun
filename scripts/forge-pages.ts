@@ -10,6 +10,7 @@ import { fakeGitcafe } from "../packages/forges/fixtures/gitcafe";
 import { fakeGitlab } from "../packages/forges/fixtures/gitlab";
 import { fakeJira } from "../packages/forges/fixtures/jira";
 import { fakeLinear } from "../packages/forges/fixtures/linear";
+import { fakeOrigin } from "../packages/forges/fixtures/origin";
 import { fakeTanstack } from "../packages/forges/fixtures/tanstack";
 import type { SignIn } from "../packages/forges/services";
 import { startHost } from "../packages/host";
@@ -21,8 +22,10 @@ import { tip } from "./ui";
 // local bare repository, and nothing leaves this computer.
 type Service = {
   name: string;
-  signIn: SignIn;
-  server: [address: string, authorization: string, answer: Fake];
+  /** Left out for Cursor Origin, whose CLI has the sign-in. */
+  signIn?: SignIn;
+  server?: [address: string, authorization: string, answer: Fake];
+  cli?: ReturnType<typeof fakeOrigin>;
   origin: string;
   pull?: { open: string; comment: string };
   issue?: {
@@ -114,6 +117,12 @@ const services: Service[] = [
     },
   },
   {
+    name: "Cursor Origin",
+    cli: fakeOrigin("team/orbit", null),
+    origin: "https://origin.cursor.com/team/orbit.git",
+    pull: { open: "Match tags in project search", comment: "Can we also cover empty input?" },
+  },
+  {
     name: "Linear",
     signIn: { service: "linear", token: "lin-1" },
     server: ["https://api.linear.app", "lin-1", fakeLinear()],
@@ -148,7 +157,7 @@ if (shots) await mkdir(shots, { recursive: true });
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
 const browser = await chromium.launch();
 
-async function prove({ name, signIn, server, origin, pull, issue }: Service) {
+async function prove({ name, signIn, server, cli, origin, pull, issue }: Service) {
   const project = await fixture();
   const { root, profile } = project;
   const gitIn = (cwd: string, ...args: string[]) => {
@@ -178,10 +187,14 @@ async function prove({ name, signIn, server, origin, pull, issue }: Service) {
   git("add", ".");
   git("commit", "--quiet", "-m", "Trim the query");
 
-  const [address, authorization, answer] = server;
-  const { request, sent } = fakeNetwork({ [address]: { authorization, answer } });
+  const servers = server ? { [server[0]]: { authorization: server[1], answer: server[2] } } : {};
+  const { request, sent } = fakeNetwork(servers);
   const { secrets } = memoryStore();
-  const host = startHost({ ...project, assets: resolve("dist"), forges: { secrets, request } });
+  const host = startHost({
+    ...project,
+    assets: resolve("dist"),
+    forges: { secrets, request, origin: cli?.cli ?? (async () => undefined) },
+  });
   const page = await browser.newPage({ viewport: { width: 1500, height: 900 } });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   const capture = async (step: string) => {
@@ -209,17 +222,30 @@ async function prove({ name, signIn, server, origin, pull, issue }: Service) {
     // Before signing in, the page says where to do it and sends nothing.
     await open();
     await nav(pull ? "Pull Requests" : "Issues");
-    await page.getByText("in Settings, Source control & issues", { exact: false }).first().waitFor();
+    const where = cli ? "origin auth login" : "in Settings, Source control & issues";
+    await page.getByText(where, { exact: false }).first().waitFor();
     await capture("signed-out");
     assert.equal(sent.length, 0);
-    await page.evaluate(async (input) => {
-      const answer = await fetch("/api/signInForge", {
-        method: "POST",
-        headers: { authorization: "Bearer " + sessionStorage.getItem("session") },
-        body: JSON.stringify([input]),
-      });
-      if (!answer.ok) throw Error(await answer.text());
-    }, signIn);
+    if (cli) {
+      await page.keyboard.press("Control+,");
+      await button("Source control & issues").click();
+      const row = page.locator("#pref-cursor-origin");
+      await row.getByText("The Origin CLI is not signed in").waitFor();
+      cli.account.email = "sam@acme.com";
+      await button("Rescan Git and hosting integrations").click();
+      await row.getByText("Signed in as sam@acme.com").waitFor();
+      await row.scrollIntoViewIfNeeded();
+      await capture("settings");
+    }
+    if (signIn)
+      await page.evaluate(async (input) => {
+        const answer = await fetch("/api/signInForge", {
+          method: "POST",
+          headers: { authorization: "Bearer " + sessionStorage.getItem("session") },
+          body: JSON.stringify([input]),
+        });
+        if (!answer.ok) throw Error(await answer.text());
+      }, signIn);
     await open();
 
     if (pull) {
@@ -302,7 +328,7 @@ async function prove({ name, signIn, server, origin, pull, issue }: Service) {
       await row.waitFor();
     }
     assert.deepEqual(errors, []);
-    assert.deepEqual([...new Set(sent.map((item) => item.origin))], [address]);
+    assert.deepEqual([...new Set(sent.map((item) => item.origin))], Object.keys(servers));
     console.log(name + " verified.");
   } catch (error) {
     await capture("failed");

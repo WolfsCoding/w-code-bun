@@ -95,6 +95,19 @@ function SourceControl() {
           }
         />
         <Forges group="code" />
+        <Row
+          id="cursor-origin"
+          title="Cursor Origin"
+          description={
+            !status
+              ? wait
+              : !status.origin
+                ? "Origin CLI not found. Install origin, then run origin auth login."
+                : status.origin.account
+                  ? found("Signed in as " + status.origin.account)
+                  : "The Origin CLI is not signed in. Run origin auth login in a terminal."
+          }
+        />
       </Group>
       <Group title="Issue trackers">
         <Forges group="issues" />

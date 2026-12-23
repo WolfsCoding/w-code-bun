@@ -3,29 +3,37 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Branch } from "../../pulls/provider";
-import { forges } from "../index";
+import { forges, type ForgeOptions } from "../index";
 import type { SignIn } from "../services";
-import { fakeNetwork, memoryStore, type Fake } from "./index";
+import { fakeNetwork, memoryStore } from "./index";
 
 const roots: string[] = [];
 export const removeCheckouts = () =>
   Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 
-/** A checkout with this origin, signed in to the service that `servers` stands in for. */
-export async function connected(
+type Servers = Parameters<typeof fakeNetwork>[0];
+
+/** A checkout with this origin, and the services signed in to nothing. */
+export async function checkout(
   origin: string,
-  signIn: SignIn,
-  servers: Record<string, { authorization: string; answer: Fake }>,
+  options: Partial<ForgeOptions> = {},
+  servers: Servers = {},
 ) {
   const root = await mkdtemp(join(tmpdir(), "wcb-forge-"));
   roots.push(root);
   Bun.spawnSync(["git", "init", "-q"], { cwd: root });
   Bun.spawnSync(["git", "remote", "add", "origin", origin], { cwd: root });
   const { request, sent } = fakeNetwork(servers);
-  const store = forges(new Database(":memory:"), { secrets: memoryStore().secrets, request });
-  await store.accounts.signIn(signIn);
-  sent.length = 0;
-  return { root, store, sent };
+  const { secrets } = memoryStore();
+  return { root, store: forges(new Database(":memory:"), { secrets, request, ...options }), sent };
+}
+
+/** A checkout with this origin, signed in to the service that `servers` stands in for. */
+export async function connected(origin: string, signIn: SignIn, servers: Servers) {
+  const made = await checkout(origin, {}, servers);
+  await made.store.accounts.signIn(signIn);
+  made.sent.length = 0;
+  return made;
 }
 
 /** A branch with one commit. `pushed` collects what is pushed. */
