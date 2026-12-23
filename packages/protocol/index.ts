@@ -4,6 +4,7 @@ import type { Project, ProjectPatch } from "./project";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
 import type { TaskList, TaskSettings } from "../tasks";
+import type { UpdateState } from "./update";
 import type {
   Access,
   RunAccess,
@@ -295,6 +296,8 @@ export type Info = {
   providers: Record<Provider, boolean>;
   /** A new profile whose setup page was not finished. */
   setup?: boolean;
+  /** This copy of the app can install its own updates. */
+  updates?: boolean;
   windows: boolean;
   /** The host has native dialogs. */
   desktop: boolean;
@@ -515,6 +518,12 @@ export type Methods = {
   agentStatus: () => Record<Provider, AgentStatus>;
   /** Never shows the setup page by itself again. */
   finishSetup: () => boolean;
+  /** Null when this copy of the app cannot update itself. */
+  updateState: () => UpdateState | null;
+  /** Looks for a release and downloads it. Nothing is installed. */
+  checkForUpdate: () => UpdateState | null;
+  /** Restarts the app into the downloaded release. Refused while an agent works. */
+  installUpdate: () => boolean;
   /** Every turn's recorded usage, including turns of threads that are no longer listed. */
   usage: () => UsageRecord[];
   /** The saved threads of archived projects, which no other call loads. */

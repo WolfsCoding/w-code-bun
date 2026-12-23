@@ -85,6 +85,7 @@ import type { IssueRef } from "../../packages/issues/types";
 import { Settings as SettingsDialog } from "./settings/Settings";
 import { appearance } from "./settings/look";
 import { Setup } from "./setup/Setup";
+import { UpdateNotice } from "./update/Update";
 import { loadLanguage, useLanguage } from "./i18n";
 import { PreferencesContext } from "./settings/context";
 import { useSettings } from "./settings/preferences";
@@ -1814,6 +1815,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             openThread={select}
           />
         )}
+        {info.updates && <UpdateNotice />}
         {notice && (
           <button className="popup notice" onClick={() => notify("")}>
             {notice}

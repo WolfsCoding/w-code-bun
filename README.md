@@ -23,6 +23,10 @@ For browser development, `bun run web` starts the same workbench with a loopback
 
 A new profile opens on a setup page. It shows whether Codex and Claude Code are installed and signed in, with the command for the step that is missing, and adds your first project. One agent is enough, and you can start without any. The page checks again when you come back from a terminal. A profile you already used never opens on it. Find it again under **Settings → About → Welcome page**.
 
+## Updates
+
+A released copy looks for a new version every hour, downloads it and tells you. It installs when you choose **Restart now** or start the app the next time, and never while an agent works. **Settings → About** shows the state, checks at once and turns the automatic download off. This repository names no update server, so a copy you build yourself does not look for updates.
+
 ## Projects and threads
 
 A project is a folder. Add one with **File → Add Project…** (**Ctrl+O**) and take one off the list with **File → Remove Project…**. Removing a project leaves its files on disk and keeps its threads, which return when you add the folder again.

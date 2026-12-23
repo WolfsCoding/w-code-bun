@@ -38,6 +38,14 @@ The `setup` table holds one mark. A database without a single table is a new pro
 
 The English text of the interface is its own key. `t("Check again")` looks it up in `dist/i18n/<language>.json` and shows the English when there is no translation, so a new text needs no key file. `counted` picks a plural form and `rich` puts elements into a sentence. All three read the language of the moment and must be called while rendering. `bun scripts/i18n.ts` reads the source and lists what each translation lacks.
 
+## Updates
+
+Updates are off until [the release settings](../apps/desktop/release.ts) name a feed and a public key. The app then looks for `<channel>-<platform>-<arch>-release.json` in the feed. This file is W Code's own: an Ed25519 signature over the version, the build and the digest of its archive. Electrobun compares downloads only with a checksum from the same server, so it does the download and the swap but does not decide what is trusted. A release that is unsigned, older, or for another app is dropped before the download. After it, the digest of what Electrobun unpacked must be the signed one, and it is compared again right before the install.
+
+`updateState()`, `checkForUpdate()` and `installUpdate()` are the host's calls. An install is refused while any agent works, and one that starts in the last moment stops the quit. A downloaded update that was not installed goes in at the next start, before a window opens. One failed try is not repeated by itself. `update.json` in the profile remembers both.
+
+To publish, build with `electrobun build --env=stable`, run `bun scripts/release.ts sign artifacts <private key>` and upload `artifacts/`. `bun scripts/release.ts key <file>` makes the key pair. A lost private key means that installed apps can never update again, and a stolen one that someone else can update them.
+
 ## Frontend protocol
 
 A window gets a fresh loopback origin and a bearer capability in the URL fragment. [The example](../examples/frontend/app.js) removes the fragment and keeps the token in session storage. Requests must come from the same origin. The host checks the Host header, the bearer token and the browser origin or same-origin Fetch Metadata when WebView2 omits Origin.

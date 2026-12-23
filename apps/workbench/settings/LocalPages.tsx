@@ -22,7 +22,8 @@ import { ConfirmDialog } from "../dialogs";
 import { dateTime } from "../time";
 import type { ProjectActions } from "../workspace";
 import { Advanced, FieldControl, Group, ModelInput, Row, Switch, type ControlProps } from "./Controls";
-import { applies, background, folderRows, healthCheck, type Page } from "./catalog";
+import { UpdateRow } from "../update/Update";
+import { applies, autoUpdate, background, folderRows, healthCheck, type Page } from "./catalog";
 
 const licenses = {
   "Code - OSS": codeOss,
@@ -420,6 +421,8 @@ export function LocalPages(props: Props) {
             >
               <img src="/mark.svg" className="brand" alt="W Code" />
             </Row>
+            <UpdateRow supported={!!info.updates} />
+            {info.updates && <FieldControl field={autoUpdate} controller={controller} scope="device" />}
             <Row
               id="setup"
               title="Welcome page"

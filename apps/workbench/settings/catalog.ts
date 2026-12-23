@@ -765,6 +765,14 @@ export const background: Field[] = [
     unit: "seconds",
   },
 ];
+export const autoUpdate: Field = {
+  kind: "switch",
+  id: "autoUpdate",
+  title: "Download updates automatically",
+  description:
+    "Look for a new version every hour and download it in the background. It is installed when you restart W Code, never while an agent works.",
+  terms: "upgrade release version",
+};
 export const folderRows: Field = {
   kind: "switch",
   id: "twoLineFolderRows",
@@ -778,6 +786,7 @@ export const allFields: Field[] = [
   ),
   healthCheck,
   ...background,
+  autoUpdate,
   folderRows,
 ];
 
@@ -862,6 +871,7 @@ const searchItems: Result[] = [
     terms: "group threads into project folders",
   },
   { page: "About", id: "about", title: "Version", terms: "about W Code" },
+  { page: "About", id: "update", title: "Updates", terms: "upgrade new version release restart" },
   { page: "About", id: "setup", title: "Welcome page", terms: "setup first run agents sign in" },
   { page: "About", id: "licenses", title: "Open source licenses", terms: "legal notices" },
   { page: "Archive", id: "archive", title: "Archived threads", terms: "restore delete" },

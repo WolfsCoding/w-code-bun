@@ -25,6 +25,7 @@ import { generateText, TextError } from "../agents/textGeneration";
 import { cleanCommit, cleanTitle, commitPrompt, PATCH_LIMIT, titlePrompt } from "../agents/textPrompts";
 import { textWriter } from "./texts";
 import { setupMark } from "./setup";
+import type { Updater } from "../update";
 import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
@@ -79,6 +80,8 @@ export type HostOptions = {
     restore: () => void;
   };
   setTitle?: (title: string) => void;
+  /** Installs new versions of the app. Without it the app never looks for one. */
+  updates?: Updater;
   run?: typeof runAgent;
   /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
   limits?: typeof readLimits;
@@ -648,6 +651,17 @@ export function startHost(options: HostOptions) {
       setup?.finish();
       return !!setup;
     },
+    async updateState() {
+      return options.updates?.state() ?? null;
+    },
+    async checkForUpdate() {
+      await options.updates?.check();
+      return options.updates?.state() ?? null;
+    },
+    async installUpdate() {
+      await options.updates?.install();
+      return !!options.updates;
+    },
     async usage() {
       return ledger.list();
     },
@@ -821,6 +835,7 @@ export function startHost(options: HostOptions) {
         startProject: started,
         providers,
         setup: !!setup?.pending,
+        updates: !!options.updates,
         desktop: !!options.chooseFolder,
         newProjectsFolder,
         scratch,
@@ -1171,13 +1186,19 @@ export function startHost(options: HostOptions) {
       }
     },
   });
+  const stopUpdates = options.updates?.start(() => resolvePreferences(preferences.read()).autoUpdate);
   const origin = "http://127.0.0.1:" + server.port;
   return {
+    /** How many agents are working. */
+    get running() {
+      return jobs.size;
+    },
     origin,
     url: origin + "/#" + token,
     close() {
       if (stopping) return stopping;
       connections?.close();
+      stopUpdates?.();
       secrets.close();
       terminals.close();
       limitsStop.abort();

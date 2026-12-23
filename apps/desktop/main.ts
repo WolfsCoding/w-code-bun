@@ -11,6 +11,7 @@ import { WindowDirectory } from "../../packages/connect";
 import { desktopAccount } from "../../packages/connect/desktop";
 import { osSecrets } from "../../packages/connect/secrets";
 import { sweepServerFolders } from "../../packages/agents/mcp";
+import { desktopUpdates } from "./updates";
 
 const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");
 mkdirSync(profile, { recursive: true, mode: 0o700 });
@@ -31,6 +32,12 @@ try {
     await showMessageBox({ type: "info", title: "W Code Bun", message: error.message });
   process.exit(1);
 }
+
+const hosts = new Set<ReturnType<typeof startHost>>();
+const updates = await desktopUpdates(profile, () =>
+  [...hosts].reduce((count, host) => count + host.running, 0),
+);
+await updates?.installAtStart();
 
 async function chooseFolder(startingFolder = homedir()) {
   const [path] = await openFileDialog({
@@ -120,6 +127,7 @@ function openWindow(folder?: string, assets = bundled) {
     assets,
     frontend: builtin ? undefined : assets,
     terminal: builtin,
+    updates: builtin ? updates : undefined,
     mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
     get windows() {
       return chrome;
@@ -158,6 +166,7 @@ function openWindow(folder?: string, assets = bundled) {
       return true;
     },
   });
+  hosts.add(host);
   function show(framed = false) {
     const custom = builtin ? frontend.current : assets;
     chrome = !!windows && builtin && !framed;
@@ -219,6 +228,7 @@ function openWindow(folder?: string, assets = bundled) {
       if (views.get(key) !== win) return;
       views.delete(key);
       if (builtin) reopenMain = () => {};
+      hosts.delete(host);
       host.close();
     });
     previous?.close();
