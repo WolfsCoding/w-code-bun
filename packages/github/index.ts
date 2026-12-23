@@ -6,8 +6,16 @@ export type GitHub = {
   repository: string;
   get<T>(path: string, query?: Record<string, string>): Promise<T>;
   query<T>(document: string, variables: Record<string, string | number | null>): Promise<T>;
-  /** Opens a pull request. The only call that writes to GitHub. */
-  createPull<T>(data: Record<string, string | boolean>): Promise<T>;
+  /**
+   * Writes below `repos/<repository>`. Each part of `path` is one segment and is escaped here.
+   * This and `mutate` are the only writes, and a refusal throws GitHub's own reason.
+   */
+  write<T>(
+    method: "POST" | "PUT" | "PATCH" | "DELETE",
+    path: (string | number)[],
+    data: object,
+  ): Promise<T>;
+  mutate<T>(document: string, variables: object): Promise<T>;
 };
 
 export function githubRepository(remote: string) {
@@ -34,12 +42,33 @@ function failure(message: string) {
   return Error("GitHub request failed. Check your connection and try again.");
 }
 
+/** GitHub's own words for a refused write. `gh` prints its answer on a failure too. */
+export function refusal(output: string, problem: string) {
+  const general = failure(problem);
+  if (/^(?:Sign in|GitHub rate limit)/.test(general.message)) return general;
+  let answer: { message?: string; errors?: (string | { message?: string })[] } = {};
+  try {
+    answer = JSON.parse(output);
+  } catch {
+    // No answer came back, so the line `gh` printed is all there is.
+  }
+  const details = (Array.isArray(answer?.errors) ? answer.errors : []).flatMap((error) =>
+    typeof error === "string" ? error : (error?.message ?? []),
+  );
+  const reason =
+    [...new Set(details)].join(" ") ||
+    answer?.message ||
+    /^gh: (.+?)(?: \(HTTP \d+\))?$/m.exec(problem)?.[1];
+  return reason && !/^(?:validation failed|not found)$/i.test(reason) ? Error(reason) : general;
+}
+
 async function execute(
   command: "git" | "gh",
   args: string[],
   cwd?: string,
   input?: string,
   timeout = 20000,
+  refused = (_output: string, problem: string) => failure(problem),
 ) {
   const env = { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", LC_ALL: "C" };
   for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"])
@@ -66,13 +95,22 @@ async function execute(
   if (proc.signalCode) throw Error("The request timed out or was interrupted. Try again.");
   if (code !== 0) {
     if (command === "git") throw Error("No Git origin found. Open a repository with a GitHub origin.");
-    throw failure(error);
+    throw refused(out, error);
   }
   return out;
 }
 
-async function api<T>(args: string[], input?: string): Promise<T> {
-  const raw = await execute("gh", ["api", "--hostname", "github.com", ...args], undefined, input);
+async function api<T>(args: string[], input?: string, refused?: typeof refusal): Promise<T> {
+  const raw = await execute(
+    "gh",
+    ["api", "--hostname", "github.com", ...args],
+    undefined,
+    input,
+    undefined,
+    refused,
+  );
+  // A write without anything to report, such as a removed label, has no body.
+  if (refused && !raw.trim()) return undefined as T;
   try {
     return JSON.parse(raw);
   } catch {
@@ -190,11 +228,25 @@ export async function github(root: string): Promise<GitHub> {
       if (!result.data || result.errors?.length) throw failure(JSON.stringify(result.errors ?? []));
       return result.data;
     },
-    createPull<T>(data: Record<string, string | boolean>) {
+    async write<T>(method: string, path: (string | number)[], data: object) {
+      const parts = path.map((part) => encodeURIComponent(part));
+      if (parts.some((part) => /^\.{0,2}$/.test(part))) throw Error("Invalid GitHub repository path.");
       return api<T>(
-        ["--method", "POST", "repos/" + repository + "/pulls", "--input", "-"],
+        ["--method", method, ["repos", repository, ...parts].join("/"), "--input", "-"],
         JSON.stringify(data),
+        refusal,
       );
+    },
+    async mutate<T>(document: string, variables: object) {
+      if (!/^\s*mutation\b/.test(document)) throw Error("Only GitHub mutations are supported.");
+      const body = JSON.stringify({ query: document, variables });
+      const result = await api<{ data: T; errors?: unknown[] }>(
+        ["graphql", "--input", "-"],
+        body,
+        refusal,
+      );
+      if (!result.data || result.errors?.length) throw refusal(JSON.stringify(result), "");
+      return result.data;
     },
   };
 }

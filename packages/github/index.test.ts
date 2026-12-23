@@ -2,7 +2,28 @@ import { test, expect } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { githubRepository, github } from "./index";
+import { githubRepository, github, refusal } from "./index";
+
+test("a refused write shows GitHub's own reason, and a failed connection or sign-in ours", () => {
+  const reason = (answer: unknown, problem = "gh: Validation Failed (HTTP 422)") =>
+    refusal(typeof answer === "string" ? answer : JSON.stringify(answer), problem).message;
+  expect(reason({ data: null, errors: [{ message: "Pull request is in clean status" }] })).toBe(
+    "Pull request is in clean status",
+  );
+  const twice = { message: "A pull request already exists for kim:search." };
+  expect(reason({ message: "Validation Failed", errors: [twice, twice] })).toBe(twice.message);
+  expect(
+    reason({ message: "Unprocessable Entity", errors: ["Can not approve your own pull request"] }),
+  ).toBe("Can not approve your own pull request");
+  expect(reason("", "gh: Pull Request is not mergeable (HTTP 405)")).toBe(
+    "Pull Request is not mergeable",
+  );
+  expect(reason({ message: "Validation Failed" })).toContain("GitHub rejected the request");
+  expect(reason({ message: "Bad credentials" }, "gh: Bad credentials (HTTP 401)")).toContain(
+    "gh auth login",
+  );
+  expect(reason("", "error connecting to api.github.com")).toContain("Check your connection");
+});
 
 test("extracts only github.com owner/repo from common Git origins", () => {
   for (const prefix of [
@@ -34,6 +55,11 @@ test("rejects unsafe paths, mutations and missing origins before any network cal
     await expect(client.query("query A {viewer {login}} mutation B {}", {})).rejects.toThrow(
       "read-only",
     );
+    await expect(client.mutate("query A {viewer {login}}", {})).rejects.toThrow("Only GitHub mutations");
+    for (const part of ["", ".", ".."])
+      await expect(client.write("DELETE", ["issues", 1, "labels", part], {})).rejects.toThrow(
+        "Invalid GitHub",
+      );
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

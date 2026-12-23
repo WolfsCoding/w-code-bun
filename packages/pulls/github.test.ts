@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import type { GitHub } from "../github";
-import { createPull, pulls, pull, pullDraft, pullFiles } from "./index";
+import { createPull, pulls, pull, pullDraft, pullFiles, viewedFiles } from "./github";
 import { defaults, rowStatus, linkOf, samePull, pullReference } from "./model";
 
 const repository = "example/orbit";
@@ -46,26 +46,50 @@ const sample = {
   changedFiles: 1,
   body: "Description",
   reviews: {
-    nodes: [{ author: { login: "Lee" }, createdAt: "2026-04-02", state: "APPROVED", body: "LGTM" }],
-    totalCount: 1,
+    nodes: [
+      { id: "R1", author: { login: "Lee" }, createdAt: "2026-04-02", state: "APPROVED", body: "LGTM" },
+      { id: "R2", author: { login: "kim" }, createdAt: "2026-04-04", state: "PENDING", body: "Draft" },
+    ],
+    totalCount: 2,
   },
+  locked: false,
+  viewerDidAuthor: false,
   reviewThreads: {
     nodes: [
       {
+        id: "T1",
         path: "src/search.ts",
         line: 12,
-        isResolved: false,
+        diffSide: "LEFT",
+        isResolved: true,
+        isOutdated: false,
+        viewerCanReply: true,
+        viewerCanResolve: false,
+        viewerCanUnresolve: true,
         comments: {
           totalCount: 1,
-          nodes: [{ author: { login: "Ali" }, createdAt: "2026-04-01", body: "Trim input" }],
+          nodes: [{ id: "C1", author: { login: "Ali" }, createdAt: "2026-04-01", body: "Trim input" }],
         },
       },
     ],
     totalCount: 1,
   },
-  comments: { nodes: [{ author: null, createdAt: "2026-04-03", body: "Thanks" }], totalCount: 70 },
+  comments: {
+    nodes: [{ id: "C2", author: null, createdAt: "2026-04-03", body: "Thanks" }],
+    totalCount: 70,
+  },
   assignees: { nodes: [] },
-  reviewRequests: { nodes: [{ requestedReviewer: { slug: "Team" } }] },
+  reviewRequests: { nodes: [{ requestedReviewer: { combinedSlug: "example/Team" } }] },
+  mergeStateStatus: "DIRTY",
+  isInMergeQueue: false,
+  isMergeQueueEnabled: false,
+  autoMergeRequest: null,
+  viewerCanUpdate: true,
+  viewerCanClose: true,
+  viewerCanReopen: false,
+  viewerCanEnableAutoMerge: false,
+  viewerCanDisableAutoMerge: false,
+  baseRef: null,
 };
 function fixture(data: unknown) {
   const calls: unknown[][] = [];
@@ -81,12 +105,27 @@ function fixture(data: unknown) {
       calls.push([path, query]);
       return data as T;
     },
-    createPull: async () => {
+    write: async () => {
+      throw Error("unexpected write");
+    },
+    mutate: async () => {
       throw Error("unexpected write");
     },
   };
   return { calls, client };
 }
+const found = (item: object = {}, rules: object = {}) => ({
+  viewer: { login: "kim" },
+  repository: {
+    mergeCommitAllowed: true,
+    squashMergeAllowed: true,
+    rebaseMergeAllowed: true,
+    viewerDefaultMergeMethod: "MERGE",
+    viewerPermission: "WRITE",
+    ...rules,
+    pullRequest: { ...sample, ...item },
+  },
+});
 test("scoped search uses cursor, involvement and closed excludes merged", async () => {
   const { client, calls } = fixture({
     search: {
@@ -126,19 +165,126 @@ test("rejects foreign repositories, invalid paths, pages and filters before any 
   expect(calls).toHaveLength(0);
 });
 test("reviews, latest head checks, safe links and truncation markers", async () => {
-  const { client, calls } = fixture({ repository: { pullRequest: sample } });
+  const { client, calls } = fixture(found());
   const item = await pull(client, ref);
   expect(calls[0][1]).toEqual({ owner: "example", name: "orbit", number: 17 });
   expect(item.runs[0].state).toBe("FAILURE");
   expect(item.runs[1].url).toBeUndefined();
-  expect(item.events.map((e) => e.author)).toEqual(["Deleted user", "Lee", "Ali"]);
-  expect(item.events[2].location).toBe("src/search.ts:12");
-  expect(item.events[2].resolved).toBeFalse();
-  expect(item.requested).toEqual(["Team"]);
+  expect(item.events.map((e) => e.author)).toEqual(["Deleted user", "Lee"]);
+  expect(item.threads).toEqual([
+    {
+      id: "T1",
+      path: "src/search.ts",
+      side: "left",
+      line: 12,
+      resolved: true,
+      outdated: false,
+      canReply: true,
+      canResolve: true,
+      comments: [{ id: "C1", author: "Ali", date: "2026-04-01", body: "Trim input" }],
+      partial: false,
+    },
+  ]);
+  expect(item.can).toContain("comment");
+  expect(item.verdicts).toEqual(["comment", "approve", "request changes"]);
+  expect(item.requested).toEqual(["example/Team"]);
   expect(item.partial && item.partialChecks).toBeTrue();
   await expect(pull(fixture({ repository: { pullRequest: null } }).client, ref)).rejects.toThrow(
     "unavailable",
   );
+});
+test("offers a verdict only on someone else's open pull request, and no comments on a locked one", async () => {
+  const read = async (item: object, rules?: object) =>
+    await pull(fixture(found(item, rules)).client, ref);
+  expect((await read({ viewerDidAuthor: true })).verdicts).toEqual(["comment"]);
+  expect((await read({ state: "MERGED" })).verdicts).toEqual(["comment"]);
+  const locked = await read({ locked: true }, { viewerPermission: "READ" });
+  expect(locked.can).not.toContain("comment");
+  expect(locked.can).not.toContain("review");
+  expect((await read({ locked: true })).can).toContain("comment");
+});
+test("a pull request in a stack merges with those below it, and only when all of them can", async () => {
+  const layer = (number: number, patch = {}) => ({
+    number,
+    state: "open",
+    head: { ref: "part-" + number, sha: "abc" },
+    ...patch,
+  });
+  const read = async (stacks: unknown, item = {}) => {
+    const detail = found({ isDraft: false, ...item }, { defaultBranchRef: { name: "main" } });
+    const { client } = fixture(detail);
+    client.get = async <T>() => stacks as T;
+    const { can, stack } = await pull(client, ref);
+    const kinds = ["merge", "mergeStack", "rebaseStack", "stack"];
+    return { can: can.filter((kind) => kinds.includes(kind)), stack };
+  };
+  const stack = (...pull_requests: object[]) => [{ number: 1, url: "", base: "main", pull_requests }];
+  expect((await read(stack(layer(16), layer(17), layer(18)))).can).toEqual([
+    "mergeStack",
+    "rebaseStack",
+  ]);
+  expect((await read(stack(layer(16, { draft: true }), layer(17)))).can).toEqual(["rebaseStack"]);
+  expect((await read(stack(layer(16, { state: "closed" }), layer(17)))).can).toEqual([]);
+  expect((await read([], { baseRefName: "part-16" })).can).toEqual(["merge", "stack"]);
+  expect((await read([], { baseRefName: "main" })).can).toEqual(["merge"]);
+  // Without an answer the page says so, and the pull request can still be merged on its own.
+  expect(await read("unreadable")).toEqual({ can: ["merge"], stack: null });
+});
+test("offers the merge methods the repository and its branch rules allow, and only what is possible", async () => {
+  const open = { isDraft: false, mergeStateStatus: "CLEAN" };
+  const moves = ["merge", "cancelAutoMerge", "autoMerge", "close", "reopen", "ready", "draft"];
+  const read = async (item: object, rules?: object) => {
+    const detail = await pull(fixture(found({ ...open, ...item }, rules)).client, ref);
+    return { ...detail, can: detail.can.filter((kind) => moves.includes(kind)) };
+  };
+  const plain = await read({});
+  expect(plain.merge).toEqual({
+    methods: ["merge", "squash", "rebase"],
+    preferred: "merge",
+    queue: false,
+  });
+  expect(plain.can).toEqual(["merge", "close", "draft"]);
+  const rules = (list: object[]) => ({
+    baseRef: { refUpdateRule: null, rules: { nodes: [null, ...list] } },
+  });
+  const linear = rules([{ type: "REQUIRED_LINEAR_HISTORY", parameters: null }]);
+  expect((await read(linear)).merge).toMatchObject({
+    methods: ["squash", "rebase"],
+    preferred: "squash",
+  });
+  const listed = rules([
+    { type: "PULL_REQUEST", parameters: { allowedMergeMethods: ["MERGE", "REBASE"] } },
+  ]);
+  expect((await read(listed, { rebaseMergeAllowed: false })).merge.methods).toEqual(["merge"]);
+  expect((await read({ mergeStateStatus: "BLOCKED" })).merge.blocked).toContain("checks are missing");
+
+  const waiting = await read({
+    autoMergeRequest: { mergeMethod: "SQUASH" },
+    viewerCanDisableAutoMerge: true,
+  });
+  expect(waiting.merge.waiting).toBe("squash");
+  expect(waiting.can).toEqual(["cancelAutoMerge", "close", "draft"]);
+  expect((await read({}, { viewerPermission: "READ" })).can).not.toContain("merge");
+  expect((await read({ isDraft: true })).can).toEqual(["close", "ready"]);
+  expect((await read({ state: "CLOSED", viewerCanReopen: true })).can).toEqual(["reopen"]);
+  expect((await read({ state: "MERGED" })).can).toEqual([]);
+});
+test("reads the viewed files of every page", async () => {
+  const { client } = fixture(undefined);
+  const seen: unknown[] = [];
+  client.query = async <T>(_: string, { after }: Record<string, unknown>) => {
+    seen.push(after);
+    const nodes = after
+      ? [{ path: "c.ts", viewerViewedState: "VIEWED" }]
+      : [
+          { path: "a.ts", viewerViewedState: "UNVIEWED" },
+          { path: "b.ts", viewerViewedState: "DISMISSED" },
+        ];
+    const pageInfo = { endCursor: after ? null : "next", hasNextPage: !after };
+    return { repository: { pullRequest: { files: { nodes, pageInfo } } } } as T;
+  };
+  expect(await viewedFiles(client, ref)).toEqual({ "b.ts": "changed", "c.ts": "viewed" });
+  expect(seen).toEqual([null, "next"]);
 });
 test("direct navigation accepts a GitHub PR URL or current repository number", () => {
   expect(pullReference("https://github.com/example/orbit/pull/17#discussion")).toEqual(ref);
@@ -166,9 +312,13 @@ function publishing(existing: unknown[] = []) {
       calls.push([path, query]);
       return existing as T;
     },
-    async createPull<T>(data: Record<string, string | boolean>) {
+    async write<T>(method: string, path: (string | number)[], data: object) {
+      expect([method, ...path]).toEqual(["POST", "pulls"]);
       calls.push(data);
-      return { number: 18, title: data.title, draft: data.draft } as T;
+      return { number: 18, ...data } as T;
+    },
+    mutate: async () => {
+      throw Error("unexpected mutation");
     },
   };
   const work = {

@@ -38,6 +38,89 @@ export type NewPull = {
   body: string;
   draft: boolean;
 };
+export const mergeMethods = ["merge", "squash", "rebase"] as const;
+export type MergeMethod = (typeof mergeMethods)[number];
+/** A write to an existing pull request. `sha` is the head the user reviewed. */
+export type PullAction =
+  /** Joins the merge queue where the base branch has one. */
+  | { kind: "merge"; method: MergeMethod; sha: string }
+  /** Merges once every requirement is met. */
+  | { kind: "autoMerge"; method: MergeMethod; sha: string }
+  /** Also leaves the merge queue. */
+  | { kind: "cancelAutoMerge" }
+  | { kind: "close" | "reopen" | "ready" | "draft" }
+  | { kind: "comment"; body: string }
+  | { kind: "reply"; thread: string; body: string }
+  | { kind: "resolve"; thread: string; resolved: boolean }
+  | { kind: "review"; sha: string; verdict: ReviewVerdict; body: string; comments: LineComment[] }
+  /** `from` is the text the edit started from. It is refused when that is no longer the text. */
+  | { kind: "edit"; title: string; body: string; from: { title: string; body: string } }
+  /** A team is written as owner/team, which no person's name can be. */
+  | { kind: "labels" | "assignees" | "reviewers"; add: string[]; remove: string[] }
+  /** `sha` is the head whose diff was on screen, since the service marks its newest version. */
+  | { kind: "viewed"; path: string; viewed: boolean; sha: string }
+  /** Merges it with every open pull request below it. `heads` names all of them. */
+  | { kind: "mergeStack"; method: MergeMethod; stack: number; heads: StackHead[] }
+  /** Rebases every branch of the stack that is not merged. `heads` names all of them. */
+  | { kind: "rebaseStack"; stack: number; heads: StackHead[] }
+  /** Stacks it on the open pull request whose branch it is based on. */
+  | { kind: "stack" };
+export type StackHead = { number: number; sha: string };
+export type StackLayer = Pick<PullLink, "number" | "title" | "state" | "draft"> & {
+  head: string;
+  sha?: string;
+};
+export type PullStack = {
+  number: number;
+  /** The branch the lowest layer merges into. */
+  base: string;
+  /** From the bottom up. */
+  layers: StackLayer[];
+};
+/** What a merge of one layer lands: that layer and those below it that are not merged yet. */
+export function stackThrough({ layers }: PullStack, number: number) {
+  const end = layers.findIndex((layer) => layer.number === number) + 1;
+  return layers.slice(0, end).filter((layer) => layer.state !== "merged");
+}
+/** The files this account marked, with those that changed since it did. */
+export type ViewedFiles = Record<string, "viewed" | "changed">;
+/** What can be picked for a pull request of this repository. */
+export type PullOptions = {
+  labels: { name: string; color: string }[];
+  people: string[];
+  /** Whether there are more than these. A search finds the others. */
+  more: { labels: boolean; people: boolean };
+};
+export const verdicts = ["comment", "approve", "request changes"] as const;
+export type ReviewVerdict = (typeof verdicts)[number];
+/** A line of the diff. Removed lines are on the left, added and unchanged ones on the right. */
+export type LineComment = { path: string; line: number; side: "left" | "right"; body: string };
+export type PullComment = { id: string; author: string; date: string; body: string };
+export type PullThread = {
+  id: string;
+  path: string;
+  side: LineComment["side"];
+  /** Unset once the line left the diff. */
+  line?: number;
+  resolved: boolean;
+  outdated: boolean;
+  canReply: boolean;
+  canResolve: boolean;
+  comments: PullComment[];
+  /** Older comments are left out. */
+  partial: boolean;
+};
+export type MergeState = {
+  /** The methods the repository and the rules of the base branch allow. */
+  methods: MergeMethod[];
+  preferred?: MergeMethod;
+  /** Merging goes through a queue, which picks the method. */
+  queue: boolean;
+  /** Set once it merges by itself: the method, or "queue" while it is in the merge queue. */
+  waiting?: MergeMethod | "queue";
+  /** What the service said is in the way. It decides again when asked to merge. */
+  blocked?: string;
+};
 export type Stats = { additions: number; deletions: number };
 export type PullRow = PullLink &
   Stats & {
@@ -55,26 +138,36 @@ export type PullPage = {
   next: string | null;
 };
 export type PullDetail = PullRow & {
+  /** The name of the service, such as "GitHub". */
+  service: string;
+  /** The account that is signed in. */
+  viewer: string;
+  /** The writes this account can ask for as the pull request stands now. */
+  can: PullAction["kind"][];
+  merge: MergeState;
   body: string;
   base: string;
   head: string;
   sha: string;
   changedFiles: number;
+  /** People and teams whose review is awaited. A team is written as owner/team. */
   requested: string[];
   assignees: string[];
-  events: {
-    author: string;
-    date: string;
-    body: string;
-    state?: string;
-    location?: string;
-    resolved?: boolean;
-  }[];
+  /** What a review by this account can say. */
+  verdicts: ReviewVerdict[];
+  /** Comments and submitted reviews, the newest first. A review has a state. */
+  events: (PullComment & { state?: string })[];
+  /** Conversations on lines, the one with the latest comment first. */
+  threads: PullThread[];
   partial: boolean;
-  runs: { name: string; state: string; url?: string }[];
+  /** A required one has to pass before the merge. */
+  runs: { name: string; state: string; url?: string; required?: boolean }[];
   partialChecks: boolean;
+  /** The stack it belongs to, or null when that could not be read. */
+  stack?: PullStack | null;
 };
-export type PullFile = Stats & { filename: string; patch?: string };
+/** `from` is the earlier name of a renamed file. */
+export type PullFile = Stats & { filename: string; patch?: string; from?: string };
 export function linkOf({ repository, number, title, state, draft, url, head }: PullLink): PullLink {
   return { repository, number, title, state, draft, url, ...(head && { head }) };
 }

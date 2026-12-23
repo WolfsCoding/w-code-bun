@@ -89,6 +89,10 @@ const rows: PullRow[] = examples.map(
 function detail(row: PullRow): PullDetail {
   return {
     ...row,
+    service: "GitHub",
+    viewer: "maya",
+    can: ["merge", "close", "draft"],
+    merge: { methods: ["merge", "squash"], preferred: "squash", queue: false },
     body: "Search now trims extra spaces and matches **project names and tags** without regard to case. Empty searches still return the ten most recent projects.\n\n### Verification\n- Added coverage for mixed case and empty input.\n- Verified that tag matches respect the result limit.",
     changedFiles: 2,
     head: "feat/project-search",
@@ -100,20 +104,41 @@ function detail(row: PullRow): PullDetail {
     partialChecks: false,
     events: [
       {
+        id: "review",
         author: "kai",
         state: "APPROVED",
         body: "The new tag tests cover the edge cases I was looking for.",
         date: ago(4),
       },
-      { author: "maya", body: "Added a regression test for whitespace-only queries.", date: ago(36) },
       {
-        author: "kai",
-        location: "src/search.ts:12",
-        resolved: true,
-        body: "Can we also cover empty input after trimming?",
-        date: ago(57),
+        id: "comment",
+        author: "maya",
+        body: "Added a regression test for whitespace-only queries.",
+        date: ago(36),
       },
     ],
+    threads: [
+      {
+        id: "thread",
+        path: "src/search.ts",
+        line: 12,
+        side: "right",
+        resolved: true,
+        outdated: false,
+        canReply: false,
+        canResolve: false,
+        partial: false,
+        comments: [
+          {
+            id: "remark",
+            author: "kai",
+            body: "Can we also cover empty input after trimming?",
+            date: ago(57),
+          },
+        ],
+      },
+    ],
+    verdicts: ["comment"],
     runs: ["TypeScript", "Unit tests", "Build workbench"].map((name) => ({ name, state: "SUCCESS" })),
   };
 }

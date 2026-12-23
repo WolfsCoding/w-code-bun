@@ -87,6 +87,7 @@ import { useDevices } from "./devices/useDevices";
 import { snapShotName, type SnapShot } from "../../packages/snapshots";
 import { useTitles } from "./chat/useTitles";
 import { useNextPrompt } from "./chat/useNextPrompt";
+import { usePullWatches } from "./usePullWatches";
 import { useAutoSettle } from "./threadbar/useAutoSettle";
 import { useTaskEvents } from "./tasks/useTaskEvents";
 import { useAgentEvents } from "./useAgentEvents";
@@ -781,7 +782,7 @@ export function Workbench({ info }: { info: Info }) {
   }, [state, buffers, projects]);
   const titles = useTitles(patch, rootOf, notify);
   const nextPrompt = useNextPrompt(rootOf);
-  const { status, requests, send, sendQueued, respond, follow, resume } = useChatRuns(
+  const { status, requests, send, sendQueued, wake, respond, follow, resume } = useChatRuns(
     state,
     set,
     patch,
@@ -815,6 +816,7 @@ export function Workbench({ info }: { info: Info }) {
         nextPrompt.predict(thread).catch(() => {});
     },
   );
+  usePullWatches(state.threads, status, rootOf, patch, wake);
   useAutoSettle(state, set, status, preferences, rootOf);
   // The host starts a scheduled run and keeps its thread until a saved state holds it.
   const taskVersion = useTaskEvents((threads, turns) => {

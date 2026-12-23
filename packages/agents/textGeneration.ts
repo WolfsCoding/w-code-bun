@@ -18,6 +18,8 @@ export type TextRequest<Key extends string = string> = {
   prompt: string;
   /** The text fields of the answer. */
   keys: readonly Key[];
+  /** JSON schemas for fields that are no plain text. Their value comes back as JSON. */
+  schemas?: Partial<Record<Key, object>>;
   timeout: number;
   signal: AbortSignal;
   /** Called with what the provider counted, also when its answer is unusable. */
@@ -26,10 +28,13 @@ export type TextRequest<Key extends string = string> = {
 /** A failure whose message is written for the user. */
 export class TextError extends Error {}
 
-const schemaOf = (keys: readonly string[]) =>
+const schemaOf = <Key extends string>(
+  keys: readonly Key[],
+  schemas: Partial<Record<Key, object>> = {},
+) =>
   JSON.stringify({
     type: "object",
-    properties: Object.fromEntries(keys.map((key) => [key, { type: "string" }])),
+    properties: Object.fromEntries(keys.map((key) => [key, schemas[key] ?? { type: "string" }])),
     required: keys,
     additionalProperties: false,
   });
@@ -58,7 +63,12 @@ const CODEX_CONFIG = [
 
 /** `files` holds what Codex reads from disk. It is never the folder the CLI runs in. */
 export function textArgs(
-  { provider, model = textModels[provider], keys }: Pick<TextRequest, "provider" | "model" | "keys">,
+  {
+    provider,
+    model = textModels[provider],
+    keys,
+    schemas,
+  }: Pick<TextRequest, "provider" | "model" | "keys" | "schemas">,
   files: { instructions: string; schema: string },
 ) {
   if (!modelPattern.test(model)) throw new TextError("Unsafe model ID: " + model);
@@ -86,7 +96,7 @@ export function textArgs(
     "--output-format",
     "json",
     "--json-schema",
-    schemaOf(keys),
+    schemaOf(keys, schemas),
     "--system-prompt",
     ROLE,
     "--restricted",
@@ -148,7 +158,11 @@ export function readAnswer(provider: Provider, output: string): Answer {
   return answer;
 }
 
-export function readFields<Key extends string>(value: unknown, keys: readonly Key[]) {
+export function readFields<Key extends string>(
+  value: unknown,
+  keys: readonly Key[],
+  schemas: Partial<Record<Key, object>> = {},
+) {
   let fields = value;
   if (typeof value === "string")
     try {
@@ -157,7 +171,8 @@ export function readFields<Key extends string>(value: unknown, keys: readonly Ke
       return;
     }
   if (!fields || typeof fields !== "object") return;
-  const found = fields as Record<Key, unknown>;
+  const found = { ...(fields as Record<Key, unknown>) };
+  for (const key of keys) if (schemas[key]) found[key] = JSON.stringify(found[key]);
   if (keys.every((key) => typeof found[key] === "string")) return found as Record<Key, string>;
 }
 
@@ -186,7 +201,7 @@ export async function generateTextWith<Key extends string>(
   request: TextRequest<Key>,
   how: string[] | Launch,
 ): Promise<Record<Key, string>> {
-  const { provider, keys, signal } = request;
+  const { provider, keys, schemas, signal } = request;
   const { args: _, ...launch } = toLaunch(how);
   if (!launch.command.length) throw new TextError(`${names[provider]} is not installed.`);
   const redact = redactor(launch);
@@ -198,7 +213,7 @@ export async function generateTextWith<Key extends string>(
     await Promise.all([
       mkdir(cwd),
       writeFile(files.instructions, ROLE),
-      writeFile(files.schema, schemaOf(keys)),
+      writeFile(files.schema, schemaOf(keys, schemas)),
     ]);
     const args = textArgs(request, files);
     signal.throwIfAborted();
@@ -229,7 +244,7 @@ export async function generateTextWith<Key extends string>(
       if (late) throw new TextError(`${names[provider]} took too long to answer.`);
       if (answer.error || exitCode !== 0)
         throw new TextError(failure(provider, redact(answer.error ?? problems)));
-      const fields = readFields(answer.value, keys);
+      const fields = readFields(answer.value, keys, schemas);
       if (!fields) throw new TextError(`${names[provider]} gave no usable answer.`);
       return fields;
     } finally {

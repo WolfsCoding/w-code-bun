@@ -110,6 +110,7 @@ function valid(key: keyof Preferences, value: unknown) {
     case "branchPrefix":
       return text(value, 100) && !/^-|\s/.test(value);
     case "commitInstructions":
+    case "pullInstructions":
     case "titleInstructions":
       return typeof value === "string" && value.length <= 4000 && !/[^\P{Cc}\n\t]/u.test(value);
     case "snapShotKey":

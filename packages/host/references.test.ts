@@ -19,7 +19,14 @@ const pull = {
   deletions: 3,
   checks: "SUCCESS",
   review: "CHANGES_REQUESTED",
-  events: [{ author: "kai", date: "", body: "Add a test", location: "src/search.ts:4" }],
+  events: [{ author: "lin", date: "2026-10-01T08:00:00Z", body: "Looks good" }],
+  threads: [
+    {
+      path: "src/search.ts",
+      line: 4,
+      comments: [{ author: "kai", date: "2026-10-02T08:00:00Z", body: "Add a test" }],
+    },
+  ],
 } as unknown as PullDetail;
 const issue = {
   number: 3,
@@ -51,7 +58,7 @@ test("the agent gets what a pull request and an issue say, each once", async () 
   expect(text).toContain("open, by maya, branch `trim` into `main`, 2 files changed, +8 -3");
   expect(text).toContain("review changes requested");
   expect(text).toContain("Trims before matching.");
-  expect(text).toContain("kai on src/search.ts:4: Add a test");
+  expect(text).toContain("kai on src/search.ts:4: Add a test\n\nlin: Looks good");
   expect(text.indexOf("newer")).toBeLessThan(text.indexOf("older"));
   expect(text.length).toBeLessThan(10000);
   expect(steps.toSorted()).toEqual([

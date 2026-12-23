@@ -22,6 +22,8 @@ const textNames = {
   title: "Thread titles",
   commit: "Commit messages",
   suggestion: "Suggested prompts",
+  pull: "Pull requests",
+  guide: "Review guides",
 };
 const exact = (tokens: number) => tokens.toLocaleString() + " tokens";
 const money = ({ total, cost }: Row) => (total > 0 && !cost ? "Unpriced" : formatUsd(cost));

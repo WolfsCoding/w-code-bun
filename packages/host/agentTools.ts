@@ -12,7 +12,7 @@ import { defaultFilters } from "../issues/types";
 import { issueWriter } from "../issues/write";
 import type { AgentLink, Project, Thread } from "../protocol";
 import { titleSeed } from "../protocol/transcript";
-import { createPull, pull, pullDraft, pullFiles, pulls } from "../pulls";
+import { createPull, pull, pullDraft, pullFiles, pulls } from "../pulls/github";
 import { defaults as pullDefaults, linkOf } from "../pulls/model";
 import type { Workspace } from "../workspace";
 import { agentTool, within, type AgentTool, type Caller } from "./agentServer";

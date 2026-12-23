@@ -21,7 +21,10 @@ function stub(data: unknown) {
     get: async () => {
       throw Error("unexpected REST call");
     },
-    createPull: async () => {
+    write: async () => {
+      throw Error("unexpected write");
+    },
+    mutate: async () => {
       throw Error("unexpected write");
     },
     async query<T>(document: string, variables: Record<string, string | number | null>) {

@@ -23,8 +23,8 @@ import { replyImage } from "./replyImage";
 import { mcpApps } from "./apps";
 import { framePath, frameStore } from "./frames";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
-import { findRepository, github, originRepository, publishRepository, sourceControl } from "../github";
-import { createPull, pulls, pull, pullDraft, pullFiles } from "../pulls";
+import { findRepository, originRepository, publishRepository, sourceControl } from "../github";
+import { pullProvider } from "../pulls";
 import {
   agentCommands,
   agents as adapters,
@@ -41,14 +41,17 @@ import { modelPrices } from "./prices";
 import { generateText, TextError } from "../agents/textGeneration";
 import {
   cleanCommit,
+  cleanPull,
   cleanSuggestion,
   cleanTitle,
   commitPrompt,
   PATCH_LIMIT,
+  pullPrompt,
   suggestionPrompt,
   titlePrompt,
 } from "../agents/textPrompts";
 import { textWriter } from "./texts";
+import { pullGuides } from "./guides";
 import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
 import type { AgentConfigs } from "./agentConfigs";
@@ -310,6 +313,7 @@ export function startHost(options: HostOptions) {
   );
   const homes = options.sessions ?? (options.run ? undefined : sessionHomes());
   const sessions = homes && savedSessions(homes);
+  const guides = pullGuides(db, texts);
   const builtin = options.frontend === undefined;
   // A custom frontend works in the folders it was given and cannot look for others.
   function requireBuiltin() {
@@ -743,9 +747,44 @@ export function startHost(options: HostOptions) {
       return { message, skipped };
     },
     cancelCommitMessage: (_, thread) => texts.cancel("commit", thread),
-    pulls: async (at, filters, after) => pulls(await github(at.root), filters, after),
-    pull: async (at, ref) => pull(await github(at.root), ref),
-    pullFiles: async (at, ref, page) => pullFiles(await github(at.root), ref, page),
+    async generatePullText(at, thread, provider, base, account) {
+      const settings = settingsAt(at);
+      let skipped: string[] = [];
+      const answer = await texts.write({
+        kind: "pull",
+        thread,
+        provider,
+        account,
+        settings,
+        async prompt() {
+          const changes = await at.workspace.branchChanges(base, PATCH_LIMIT);
+          skipped = changes.skipped;
+          if (!changes.commits.length) throw Error("There are no commits to describe.");
+          return pullPrompt({ ...changes, base, instructions: settings.pullInstructions });
+        },
+        keys: ["title", "body"],
+      });
+      const written = cleanPull(answer);
+      if (!written) throw new TextError("The model gave no usable title.");
+      return { ...written, skipped };
+    },
+    cancelPullText: (_, thread) => texts.cancel("pull", thread),
+    pulls: async (at, filters, after) => (await pullProvider(at.root)).list(filters, after),
+    pull: async (at, ref) => (await pullProvider(at.root)).detail(ref),
+    pullFiles: async (at, ref, page) => (await pullProvider(at.root)).files(ref, page),
+    pullViewed: async (at, ref) => (await pullProvider(at.root)).viewed(ref),
+    pullOptions: async (at, search) => (await pullProvider(at.root)).options(search),
+    async pullAction(at, ref, action) {
+      await (await pullProvider(at.root)).act(ref, action);
+      return true;
+    },
+    pullGuide: async (_, url) => guides.read(url),
+    writePullGuide: async (at, thread, provider, pull, account) =>
+      guides.write(await pullProvider(at.root), pull, {
+        ...{ thread, provider, account },
+        settings: settingsAt(at),
+      }),
+    cancelPullGuide: async (_, url) => guides.cancel(url),
     branches: (at) => at.workspace.branches(),
     async branchAction(at, action) {
       const wait = () => {
@@ -763,8 +802,8 @@ export function startHost(options: HostOptions) {
       await at.workspace.push(head);
       return true;
     },
-    pullDraft: async (at, base) => pullDraft(await github(at.root), at.workspace, base),
-    createPull: async (at, input) => createPull(await github(at.root), at.workspace, input),
+    pullDraft: async (at, base) => (await pullProvider(at.root)).draft(at.workspace, base),
+    createPull: async (at, input) => (await pullProvider(at.root)).create(at.workspace, input),
     async fetchRemote(at) {
       await fetchRemote(at.root);
       return at.workspace.git();
@@ -1322,7 +1361,7 @@ export function startHost(options: HostOptions) {
   };
   const readerAt = (root: string): ReadReference =>
     options.references ?? {
-      pull: async (ref) => pull(await github(root), ref),
+      pull: async (ref) => (await pullProvider(root)).detail(ref),
       issue: (ref) => mount(root).issues.issueDetail(ref),
     };
   function streamResponse(stream: ReadableStream<Uint8Array>) {

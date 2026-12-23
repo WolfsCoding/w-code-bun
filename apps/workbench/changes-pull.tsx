@@ -1,5 +1,6 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { GitPullRequest } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { GitPullRequest, LoaderCircle, Sparkles } from "lucide-react";
+import type { Thread } from "../../packages/protocol";
 import type { PullDraft, PullLink } from "../../packages/pulls/model";
 import { Modal } from "./dialogs";
 import { Select } from "./ui/Select";
@@ -9,6 +10,7 @@ const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ?
 const text = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 type Props = {
+  thread: Thread;
   /** Changed files that are in no commit yet. */
   uncommitted: number;
   /** Remembers the pull request in the thread. */
@@ -17,13 +19,17 @@ type Props = {
   refresh: () => Promise<void>;
   close: () => void;
 };
-export function PullDialog({ uncommitted, link, open, refresh, close }: Props) {
+export function PullDialog({ thread, uncommitted, link, open, refresh, close }: Props) {
   const ws = useWorkspace();
   const [base, setBase] = useState<string>();
   const [found, setFound] = useState<PullDraft>();
   const [pull, setPull] = useState<PullLink>();
-  // Text the user has not touched follows the commits.
+  // Text the user has not touched follows the commits, or what was generated for this base.
   const [edited, edit] = useState<{ title?: string; body?: string; branch?: string }>({});
+  const [generated, setGenerated] = useState<{ base: string; title: string; body: string }>();
+  const [writing, setWriting] = useState(false);
+  const [note, tell] = useState("");
+  const call = useRef(0);
   const [draft, setDraft] = useState(false);
   const [problem, setProblem] = useState("");
   const [saving, setSaving] = useState(false);
@@ -51,14 +57,54 @@ export function PullDialog({ uncommitted, link, open, refresh, close }: Props) {
   // A pull request needs a branch of its own, so work on the base branch gets a new one.
   const onBase = !!found && (!found.branch || found.branch === found.base);
   const branch = found ? (onBase ? (edited.branch ?? "") : found.branch) : "";
-  const title = edited.title ?? found?.title ?? "";
-  const body = edited.body ?? found?.body ?? "";
+  const start = generated && generated.base === found?.base ? generated : found;
+  const title = edited.title ?? start?.title ?? "";
+  const body = edited.body ?? start?.body ?? "";
   const loading = !found || (!!base && found.base !== base);
   const ready = !loading && !saving && !!found.commits && !!title.trim() && !!branch.trim();
+  const typed = !!edited.title?.trim() && !!edited.body?.trim();
+
+  async function generate(base: string) {
+    const id = ++call.current;
+    setWriting(true);
+    tell("");
+    try {
+      const { skipped, ...written } = await ws.call(
+        "generatePullText",
+        thread.id,
+        thread.provider,
+        base,
+        thread.account,
+      );
+      if (id !== call.current) return;
+      setGenerated({ base, ...written });
+      // Whatever was typed stays.
+      edit((now) => ({
+        ...now,
+        title: now.title?.trim() ? now.title : undefined,
+        body: now.body?.trim() ? now.body : undefined,
+      }));
+      if (skipped.length) tell("Not sent, because the name suggests secrets: " + skipped.join(", "));
+    } catch (error) {
+      if (id === call.current) tell(text(error));
+    } finally {
+      if (id === call.current) setWriting(false);
+    }
+  }
+  function stop() {
+    call.current++;
+    setWriting(false);
+    void ws.call("cancelPullText", thread.id).catch(() => {});
+  }
+  function leave() {
+    if (writing) stop();
+    close();
+  }
 
   async function submit(e: FormEvent) {
     e.preventDefault();
     if (!ready) return;
+    if (writing) stop();
     setSaving(true);
     setProblem("");
     try {
@@ -108,7 +154,7 @@ export function PullDialog({ uncommitted, link, open, refresh, close }: Props) {
       label="Create pull request"
       className="wc-confirm pj-action st-dialog changes-pull-dialog"
       dismissable={false}
-      close={close}
+      close={leave}
     >
       <form onSubmit={submit}>
         <div className="wc-confirm-copy">
@@ -150,7 +196,10 @@ export function PullDialog({ uncommitted, link, open, refresh, close }: Props) {
                     label="Base branch"
                     value={base ?? found.base}
                     options={found.bases.map((name) => [name, name] as const)}
-                    onChange={setBase}
+                    onChange={(name) => {
+                      if (writing) stop();
+                      setBase(name);
+                    }}
                   />
                 </div>
               </div>
@@ -189,10 +238,25 @@ export function PullDialog({ uncommitted, link, open, refresh, close }: Props) {
               )}
             </>
           )}
+          {note && (
+            <p className="st-note" role="status">
+              {note}
+            </p>
+          )}
           {problem && <p role="alert">{problem}</p>}
         </div>
         <div className="wc-confirm-actions" aria-busy={saving || loading}>
-          <button type="button" onClick={close}>
+          <button
+            type="button"
+            className="changes-generate"
+            data-tip={typed ? "Clear the title or the description first." : undefined}
+            disabled={!writing && (loading || saving || !found.commits || typed)}
+            onClick={writing ? stop : () => void generate(found!.base)}
+          >
+            {writing ? <LoaderCircle className="spin" /> : <Sparkles />}
+            {writing ? "Stop generating" : "Generate text"}
+          </button>
+          <button type="button" onClick={leave}>
             Cancel
           </button>
           <button className="wc-primary" disabled={!ready}>

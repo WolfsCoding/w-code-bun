@@ -1,4 +1,5 @@
-import { git } from "./git";
+import type { GitEntry } from "../protocol";
+import { describeEntries, git, patchArgs } from "./git";
 
 const remoteHead = "refs/remotes/origin/";
 
@@ -52,6 +53,35 @@ export async function comparison(root: string, base: string) {
     files: count(/(\d+) files? changed/),
     additions: count(/(\d+) insertion/),
     deletions: count(/(\d+) deletion/),
+  };
+}
+
+const templates = /^(\.github\/|docs\/)?pull_request_template(\.(md|txt))?$/i;
+/** What a description of the pull request is written from: the committed changes against a base. */
+export async function branchChanges(root: string, base: string, limit: number) {
+  const { branch, head, commits } = await comparison(root, base);
+  const top = (await git(root, ["rev-parse", "--show-toplevel"])).trimEnd();
+  const range = remoteHead + base + "..." + head;
+  const [names, tree] = await Promise.all([
+    git(top, ["diff", "--no-ext-diff", "--name-status", "-z", "-M", range, "--"]),
+    git(top, ["ls-tree", "-z", "--name-only", head, "./", ".github/", "docs/"]),
+  ]);
+  const fields = names.split("\0");
+  const entries: GitEntry[] = [];
+  for (let i = 0; i + 1 < fields.length;) {
+    const status = fields[i++][0];
+    const from = status === "R" || status === "C" ? fields[i++] : undefined;
+    entries.push({ status, from, path: fields[i++] });
+  }
+  const described = await describeEntries(entries, limit, ({ path, from }) =>
+    git(top, [...patchArgs, "-M", range, "--", ...(from ? [from] : []), path]),
+  );
+  const template = tree.split("\0").find((path) => templates.test(path));
+  return {
+    branch,
+    commits,
+    ...described,
+    template: template && (await git(top, ["show", head + ":" + template])),
   };
 }
 

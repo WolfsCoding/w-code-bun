@@ -7,10 +7,10 @@ import { looksSecret } from "./secrets";
 async function gitBytes(root: string, args: string[], input?: string, allowDifferences = false) {
   // A host launched by Git must never inherit a different index or working tree.
   const push = args[0] === "push";
-  const clone = args[0] === "clone";
+  const download = args[0] === "clone" || args[0] === "fetch";
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
-      ([key]) => !/^GIT_/i.test(key) || ((push || clone) && /^GIT_SSH/i.test(key)),
+      ([key]) => !/^GIT_/i.test(key) || ((push || download) && /^GIT_SSH/i.test(key)),
     ),
   );
   const proc = Bun.spawn(
@@ -36,9 +36,9 @@ async function gitBytes(root: string, args: string[], input?: string, allowDiffe
       stdout: "pipe",
       stderr: "pipe",
       // Stopping a switch or merge halfway would leave files of both branches.
-      timeout: clone
+      timeout: download
         ? 1_800_000
-        : push || args[0] === "switch" || args[0] === "merge"
+        : push || ["switch", "merge", "checkout", "rebase"].includes(args[0])
           ? 120_000
           : args[0] === "commit"
             ? 60_000
@@ -93,7 +93,7 @@ const statusArgs = [
 const fieldsBeforePath: Record<string, number> = { "?": 1, "1": 8, "2": 9, u: 10 };
 const diffArgs = ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative"];
 // Keep previews applicable even if the user's Git defaults omit path prefixes or context.
-const patchArgs = [...diffArgs, "--src-prefix=a/", "--dst-prefix=b/", "--unified=3"];
+export const patchArgs = [...diffArgs, "--src-prefix=a/", "--dst-prefix=b/", "--unified=3"];
 type Validate = (path: string) => string;
 
 export async function gitStatus(root: string, validate: Validate): Promise<Repo> {
@@ -215,6 +215,21 @@ export async function commitChanges(
   if (!checkout) throw Error("This folder is not a Git repository.");
   const staged = checkout.staged.length > 0;
   const entries = staged ? checkout.staged : checkout.unstaged;
+  const described = await describeEntries(entries, limit, async ({ path, from, status }) => {
+    if (staged) return gitDiff(root, path, "staged", from);
+    return status === "?"
+      ? git(root, [...diffArgs, "--no-index", "--", "/dev/null", path], undefined, true)
+      : git(root, [...patchArgs, "--", path]);
+  });
+  return { branch, ...described };
+}
+
+/** Reads the patch of each file on its own, and never of one that may hold secrets. */
+export async function describeEntries(
+  entries: GitEntry[],
+  limit: number,
+  read: (entry: GitEntry) => Promise<string>,
+) {
   // A secrets file moved by hand shows as a deleted file and a new one, so with such a file
   // gone, any new file may hold what it held.
   const moved = entries.some((entry) => entry.status === "D" && looksSecret(entry.path));
@@ -223,16 +238,7 @@ export async function commitChanges(
     looksSecret(entry.from ?? "") ||
     (moved && (entry.status === "?" || entry.status === "A"));
   const shown = entries.filter((entry) => !secret(entry) && !entry.unavailable);
-  async function diff({ path, from, status }: GitEntry) {
-    try {
-      if (staged) return await gitDiff(root, path, "staged", from);
-      return status === "?"
-        ? await git(root, [...diffArgs, "--no-index", "--", "/dev/null", path], undefined, true)
-        : await git(root, [...patchArgs, "--", path]);
-    } catch {
-      return;
-    }
-  }
+  const diff = (entry: GitEntry) => read(entry).catch(() => undefined);
   const files: string[] = [];
   let patch = "";
   for (let i = 0; i < shown.length; i += 8) {
@@ -251,7 +257,7 @@ export async function commitChanges(
       );
     }
   }
-  return { branch, files, patch, skipped: entries.filter(secret).map((entry) => entry.path) };
+  return { files, patch, skipped: entries.filter(secret).map((entry) => entry.path) };
 }
 
 /** The subjects of the latest commits, as examples of how this repository writes them. */

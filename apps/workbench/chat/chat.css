@@ -1033,6 +1033,13 @@ a.chat-mention:hover {
   padding: 6px;
   margin-block: 4px;
 }
+.agent-chat .chat-watching {
+  gap: 8px;
+  color: var(--muted);
+}
+.chat-watching button {
+  flex: none;
+}
 .chat-queue .chat-queue-note {
   margin-inline: 8px;
   color: var(--muted);

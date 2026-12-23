@@ -25,6 +25,7 @@ export function settleInactive(
       status[t.id] ||
       !t.messages.length ||
       unsent(t) ||
+      t.watching ||
       (keepPulls && hasOpenPull(t)) ||
       now - t.updated < days * 86_400_000
     )
@@ -39,7 +40,7 @@ export function settleInactive(
 export function finishedPulls(threads: Thread[], status: Status, open: Set<string>) {
   return threads.flatMap((t) => {
     if (hasOpenPull(t)) open.add(t.id);
-    else if (open.has(t.id) && !status[t.id]) {
+    else if (open.has(t.id) && !status[t.id] && !t.watching) {
       open.delete(t.id);
       if (t.pullRequests?.length && !t.settled && !unsent(t)) return [t.id];
     }

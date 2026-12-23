@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowDownUp,
   Bookmark,
@@ -22,16 +22,19 @@ import {
   pullReference,
   rowStatus,
   samePull,
+  type PullDetail,
   type PullFilters,
   type PullLink,
   type PullPage,
   type PullRef,
+  type PullRow,
 } from "../../packages/pulls/model";
 import type { State, Thread } from "../../packages/protocol";
 import { useWorkspace } from "./workspace";
 import { Select } from "./ui/Select";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./pullControls";
 import { PullInspector } from "./pullInspector";
+import { withoutWatch } from "./usePullWatches";
 import "./pulls.css";
 
 export type PullProps = {
@@ -88,6 +91,18 @@ export function PullRequests(props: PullProps) {
     choose(null);
     requestAnimationFrame(() => (selected.current ?? search.current)?.focus());
   }
+  // The detail is read after each change, so its row does not wait for the next list. A stack also
+  // merges the rows of its other layers.
+  const loaded = useCallback((item: PullDetail) => {
+    function current(row: PullRow): PullRow {
+      if (samePull(row, item)) return item;
+      const layer = item.stack?.layers.find(({ number }) =>
+        samePull(row, { repository: item.repository, number }),
+      );
+      return layer ? { ...row, state: layer.state, draft: layer.draft } : row;
+    }
+    setPage((prev) => prev && { ...prev, rows: prev.rows.map(current) });
+  }, []);
   useEffect(() => {
     let current = true;
     busy(true);
@@ -160,6 +175,7 @@ export function PullRequests(props: PullProps) {
                   aria-label={"Unlink #" + link.number}
                   onClick={() =>
                     props.patch((t) => ({
+                      ...withoutWatch(t, link),
                       pullRequests: t.pullRequests?.filter((other) => !samePull(link, other)),
                     }))
                   }
@@ -414,6 +430,7 @@ export function PullRequests(props: PullProps) {
             {...props}
             target={target}
             revision={revision}
+            loaded={loaded}
             back={back}
           />
         </>

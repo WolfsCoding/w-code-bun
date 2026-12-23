@@ -38,6 +38,7 @@ const pull = {
   head: "trim-query",
   changedFiles: 2,
   events: [],
+  threads: [],
 } as unknown as PullDetail;
 const issue = {
   repository,
@@ -124,7 +125,10 @@ try {
 
   // @ finds threads, projects and models next to files.
   await page.keyboard.type("like @keyboard");
-  await menu.getByRole("option").filter({ hasText: "Add keyboard shortcuts" }).waitFor({ state: "detached" });
+  await menu
+    .getByRole("option")
+    .filter({ hasText: "Add keyboard shortcuts" })
+    .waitFor({ state: "detached" });
   await page.keyboard.press("Control+Backspace");
   await page.keyboard.type("s");
   await menu.getByRole("option", { name: "@src/", exact: true }).click();
@@ -205,7 +209,11 @@ try {
   const input = await context.newCDPSession(page);
   await page.keyboard.type("say ");
   for (const text of ["k", "か", "かん"])
-    await input.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+    await input.send("Input.imeSetComposition", {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
   await input.send("Input.insertText", { text: "漢" });
   await page.keyboard.type(" ok");
   assert.equal(await draftOf(composer), "say 漢 ok");
@@ -227,7 +235,10 @@ try {
   assert.deepEqual(errors, []);
   console.log("Composer checks passed. Searches: " + JSON.stringify(searches));
 } catch (error) {
-  await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, "failure.png") });
+  await browser
+    .contexts()[0]
+    ?.pages()[0]
+    ?.screenshot({ path: join(shots, "failure.png") });
   console.error(errors);
   throw error;
 } finally {

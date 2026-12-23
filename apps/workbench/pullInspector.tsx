@@ -1,10 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import Markdown from "react-markdown";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeft,
   Check,
   ChevronRight,
   ExternalLink,
+  Eye,
   FileDiff,
   Link,
   MessagesSquare,
@@ -13,40 +13,19 @@ import {
   Users,
   X,
 } from "lucide-react";
-import {
-  linkOf,
-  samePull,
-  type PullDetail,
-  type PullFile,
-  type PullRef,
-} from "../../packages/pulls/model";
+import { linkOf, samePull, type PullDetail, type PullRef } from "../../packages/pulls/model";
 import type { PullProps } from "./pulls";
+import { PullActions, type Act } from "./pullActions";
+import { Files } from "./pullCode";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./pullControls";
+import { Heading, Picker } from "./pullEdit";
+import { Guide } from "./pullGuide";
+import { Content, Timeline } from "./pullReview";
+import { StackMenu } from "./pullStack";
+import { startWatch } from "../../packages/pulls/watch";
+import { withoutWatch } from "./usePullWatches";
 import { useWorkspace } from "./workspace";
-import { usePreferences } from "./settings/context";
 
-function Content({ text }: { text: string }) {
-  return (
-    <div className="pr-markdown">
-      <Markdown
-        skipHtml
-        components={{
-          img: ({ alt }) => <span>{alt}</span>,
-          a: ({ href, children }) =>
-            href?.startsWith("https://") ? (
-              <a href={href} target="_blank" rel="noreferrer">
-                {children}
-              </a>
-            ) : (
-              <span>{children}</span>
-            ),
-        }}
-      >
-        {text}
-      </Markdown>
-    </div>
-  );
-}
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <details className="pr-section" open>
@@ -58,10 +37,10 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     </details>
   );
 }
-function Summary({ item }: { item: PullDetail }) {
-  const reviewers = [
-    ...new Set([...item.requested, ...item.events.filter((e) => e.state).map((e) => e.author)]),
-  ];
+function Summary({ item, act }: { item: PullDetail; act: Act }) {
+  // Someone who answers a review on their own pull request does not review it.
+  const reviews = item.events.filter((event) => event.state && event.author !== item.author);
+  const reviewers = [...new Set([...item.requested, ...reviews.map((event) => event.author)])];
   return (
     <div className="pr-summary">
       <div className="pr-property">
@@ -74,6 +53,7 @@ function Summary({ item }: { item: PullDetail }) {
             <Person key={name} name={name} />
           ))}
           {item.review ? <Signal value={item.review} /> : !reviewers.length && "None"}
+          <Picker kind="reviewers" item={item} act={act} />
         </span>
       </div>
       <div className="pr-property">
@@ -81,18 +61,22 @@ function Summary({ item }: { item: PullDetail }) {
           <Tag />
           Labels
         </span>
-        <span>{item.labels.length ? <Labels labels={item.labels} /> : "None"}</span>
+        <span>
+          {item.labels.length ? <Labels labels={item.labels} /> : "None"}
+          <Picker kind="labels" item={item} act={act} />
+        </span>
       </div>
-      {!!item.assignees.length && (
+      {(!!item.assignees.length || item.can.includes("assignees")) && (
         <div className="pr-property">
           <span>
             <Users />
             Assignees
           </span>
           <span>
-            {item.assignees.map((name) => (
-              <Person key={name} name={name} />
-            ))}
+            {item.assignees.length
+              ? item.assignees.map((name) => <Person key={name} name={name} />)
+              : "None"}
+            <Picker kind="assignees" item={item} act={act} />
           </span>
         </div>
       )}
@@ -116,111 +100,9 @@ function Summary({ item }: { item: PullDetail }) {
           </div>
         ))}
         {item.partialChecks && (
-          <small>Showing the first 100 checks. Open GitHub to see all checks.</small>
+          <small>Showing the first 100 checks. Open {item.service} to see all checks.</small>
         )}
       </Section>
-    </div>
-  );
-}
-function Timeline({ item }: { item: PullDetail }) {
-  const [newest, order] = useState(true);
-  if (!item.events.length) return <div className="pr-status">No comments or reviews yet.</div>;
-  return (
-    <div className="pr-timeline">
-      <button onClick={() => order(!newest)}>{newest ? "Newest first" : "Oldest first"}</button>
-      {item.partial && <small>Showing recent activity. Open GitHub for the full conversation.</small>}
-      {(newest ? item.events : [...item.events].reverse()).map((event, i) => (
-        <div className="pr-comment" key={i}>
-          <div className="pr-line">
-            <Person name={event.author} />
-            <Time date={event.date} />
-            {event.state && <Signal value={event.state} />}
-          </div>
-          {event.location && (
-            <div className="pr-line">
-              <code>{event.location}</code> · {event.resolved ? "Resolved" : "Unresolved"}
-            </div>
-          )}
-          {event.body && <Content text={event.body} />}
-        </div>
-      ))}
-    </div>
-  );
-}
-function Files({ item }: { item: PullDetail }) {
-  const ws = useWorkspace();
-  const [files, append] = useState<PullFile[]>([]);
-  const [page, load] = useState({ number: 1 });
-  const [loading, busy] = useState(true);
-  const [error, fail] = useState("");
-  const [end, done] = useState(false);
-  const { diffFiles } = usePreferences();
-  useEffect(() => {
-    let current = true;
-    busy(true);
-    fail("");
-    ws.call("pullFiles", { repository: item.repository, number: item.number }, page.number)
-      .then((rows) => {
-        if (!current) return;
-        append((prev) => [...prev, ...rows]);
-        done(rows.length < 30 || page.number === 100);
-      })
-      .catch((e) => {
-        if (current) fail(e.message);
-      })
-      .finally(() => {
-        if (current) busy(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [page, item.repository, item.number]);
-  return (
-    <div className="pr-files">
-      {files.map((file) => (
-        <details open={diffFiles === "expanded"} key={file.filename}>
-          <summary>
-            {file.filename} <Changes item={file} />
-          </summary>
-          {file.patch ? (
-            <pre className="scroll">
-              {file.patch.split("\n").map((line, i) => (
-                <span
-                  key={i}
-                  className={
-                    line.startsWith("@@")
-                      ? "pr-hunk"
-                      : line[0] === "+"
-                        ? "pr-add"
-                        : line[0] === "-"
-                          ? "pr-del"
-                          : ""
-                  }
-                >
-                  {line}
-                  {"\n"}
-                </span>
-              ))}
-            </pre>
-          ) : (
-            <small>Patch unavailable. Open GitHub to view the file.</small>
-          )}
-        </details>
-      ))}
-      {loading ? (
-        <div className="pr-status">Loading files…</div>
-      ) : error ? (
-        <Failure message={error} retry={() => load({ ...page })} />
-      ) : (
-        files.length < item.changedFiles &&
-        (end ? (
-          <small>Only part of this diff is available. Open GitHub for all files.</small>
-        ) : (
-          <button className="pr-more" onClick={() => load({ number: page.number + 1 })}>
-            Load More
-          </button>
-        ))
-      )}
     </div>
   );
 }
@@ -235,11 +117,9 @@ function ThreadActions({ item, props }: { item: PullDetail; props: PullProps }) 
   function toggle(id: string) {
     patch((t) => {
       const links = t.pullRequests ?? [];
-      return {
-        pullRequests: links.some((link) => samePull(link, item))
-          ? links.filter((link) => !samePull(link, item))
-          : [...links, linkOf(item)],
-      };
+      return links.some((link) => samePull(link, item))
+        ? { ...withoutWatch(t, item), pullRequests: links.filter((link) => !samePull(link, item)) }
+        : { pullRequests: [...links, linkOf(item)] };
     }, id);
   }
   const actions = [
@@ -315,21 +195,62 @@ function ThreadActions({ item, props }: { item: PullDetail; props: PullProps }) 
   );
 }
 
-type Props = PullProps & { target: PullRef; revision: number; back: () => void };
+function Watch({ item, thread, patch }: { item: PullDetail } & Pick<PullProps, "thread" | "patch">) {
+  const watched = thread.watching?.some((watch) => samePull(watch, item));
+  if (!watched && item.state !== "open") return null;
+  return (
+    <button
+      aria-label={watched ? "Stop watching" : "Watch"}
+      aria-pressed={!!watched}
+      data-tip={
+        watched
+          ? `“${thread.title}” continues when checks finish, someone comments or it is merged. Click to stop.`
+          : `Continue “${thread.title}” when checks finish, someone comments or it is merged`
+      }
+      onClick={() =>
+        patch((t) => {
+          const { watching } = withoutWatch(t, item);
+          if (watched) return { watching };
+          const links = t.pullRequests ?? [];
+          return {
+            watching: [...(watching ?? []), startWatch(item)],
+            pullRequests: links.some((link) => samePull(link, item)) ? links : [...links, linkOf(item)],
+          };
+        })
+      }
+    >
+      <Eye />
+      <span>{watched ? "Watching" : "Watch"}</span>
+    </button>
+  );
+}
+
+type Props = PullProps & {
+  target: PullRef;
+  revision: number;
+  loaded: (item: PullDetail) => void;
+  back: () => void;
+};
 export function PullInspector(props: Props) {
   const ws = useWorkspace();
-  const { target, revision, back } = props;
+  const { target, revision, loaded, back } = props;
   const [item, show] = useState<PullDetail>();
   const [error, fail] = useState("");
   const [loading, busy] = useState(true);
   const [retry, refresh] = useState(0);
   const [tab, go] = useState("Summary");
+  /** The file the guide sent the reader to. */
+  const [file, aim] = useState<string>();
   const [copy, setCopy] = useState("");
   const close = useRef<HTMLButtonElement>(null);
+  // Set once the user merged or closed it here. A watching thread need not tell them.
+  const ended = useRef(false);
   useEffect(() => close.current?.focus(), []);
   useEffect(() => {
     if (!item) return;
     for (const t of props.state.threads) {
+      if (ended.current && item.state !== "open" && t.watching?.some((watch) => samePull(watch, item)))
+        props.patch((thread) => withoutWatch(thread, item), t.id);
       const current = t.pullRequests?.find((link) => samePull(link, item));
       if (
         current &&
@@ -351,7 +272,9 @@ export function PullInspector(props: Props) {
     fail("");
     ws.call("pull", { repository: target.repository, number: target.number })
       .then((data) => {
-        if (current) show(data);
+        if (!current) return;
+        show(data);
+        loaded(data);
       })
       .catch((e) => {
         if (current) fail(e.message);
@@ -369,6 +292,14 @@ export function PullInspector(props: Props) {
     return () => clearTimeout(timer);
   }, [copy]);
   const reload = () => refresh((n) => n + 1);
+  const act = useCallback<Act>(
+    async (action) => {
+      await ws.call("pullAction", { repository: target.repository, number: target.number }, action);
+      if (["merge", "mergeStack", "close"].includes(action.kind)) ended.current = true;
+      refresh((n) => n + 1);
+    },
+    [ws, target.repository, target.number],
+  );
   return (
     <section className="pr-detail fill" aria-label="Pull request detail" aria-busy={loading}>
       <div className="pr-bar">
@@ -377,7 +308,7 @@ export function PullInspector(props: Props) {
         </button>
         <span className="clip">{target.repository}</span>
         {item && (
-          <a href={item.url} data-tip="Open on GitHub" target="_blank" rel="noreferrer">
+          <a href={item.url} data-tip={"Open on " + item.service} target="_blank" rel="noreferrer">
             <Glyph item={item} />#{item.number}
             <ExternalLink />
           </a>
@@ -402,6 +333,7 @@ export function PullInspector(props: Props) {
             >
               {copy || <Link />}
             </button>
+            <Watch item={item} thread={props.thread} patch={props.patch} />
             <ThreadActions item={item} props={props} />
           </>
         )}
@@ -424,7 +356,7 @@ export function PullInspector(props: Props) {
         {loading && !item && <div className="pr-status">Loading pull request…</div>}
         {item && (
           <>
-            <h2 dir="auto">{item.title}</h2>
+            <Heading item={item} act={act} />
             <div className="pr-line">
               <Person name={item.author} /> · updated <Time date={item.updatedAt} /> ·{" "}
               {item.draft ? "Draft" : item.state}
@@ -442,14 +374,19 @@ export function PullInspector(props: Props) {
               {item.changedFiles}
               <Changes item={item} />
             </div>
+            <StackMenu item={item} act={act} choose={props.choose} />
+            <PullActions item={item} act={act} />
             <div className="pr-tabs">
               <div role="group" aria-label="Pull request tabs">
-                {["Summary", "Timeline", "Code"].map((name) => (
+                {["Summary", "Timeline", "Code", "Guide"].map((name) => (
                   <button
                     key={name}
                     aria-pressed={name === tab}
-                    disabled={name === "Code" && !item.changedFiles}
-                    onClick={() => go(name)}
+                    disabled={["Code", "Guide"].includes(name) && !item.changedFiles}
+                    onClick={() => {
+                      aim(undefined);
+                      go(name);
+                    }}
                   >
                     {name}
                   </button>
@@ -459,11 +396,22 @@ export function PullInspector(props: Props) {
               {item.checks && <Signal value={item.checks} />}
             </div>
             {tab === "Summary" ? (
-              <Summary item={item} />
+              <Summary item={item} act={act} />
             ) : tab === "Timeline" ? (
-              <Timeline item={item} />
+              <Timeline item={item} act={act} />
+            ) : tab === "Guide" ? (
+              <Guide
+                item={item}
+                act={act}
+                thread={props.thread}
+                draft={props.draft}
+                open={(path) => {
+                  aim(path);
+                  go("Code");
+                }}
+              />
             ) : (
-              <Files key={item.sha} item={item} />
+              <Files key={item.sha} item={item} act={act} target={file} />
             )}
           </>
         )}

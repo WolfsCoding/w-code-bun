@@ -16,11 +16,18 @@ const talk = (entries: { author: string; body: string; location?: string }[]) =>
   entries
     .filter((entry) => entry.body.trim())
     .slice(0, 8)
-    .map(({ author, body, location }) => `${author}${location ? ` on ${location}` : ""}: ${cut(body, 800)}`)
+    .map(
+      ({ author, body, location }) => `${author}${location ? ` on ${location}` : ""}: ${cut(body, 800)}`,
+    )
     .join("\n\n");
 
 function pullText(pull: PullDetail) {
-  const comments = talk(pull.events);
+  const onLines = pull.threads.flatMap(({ path, line, comments }) =>
+    comments.map((comment) => ({ ...comment, location: line ? `${path}:${line}` : path })),
+  );
+  const comments = talk(
+    [...pull.events, ...onLines].sort((a, b) => Date.parse(b.date) - Date.parse(a.date)),
+  );
   return [
     `Pull request #${pull.number} ${JSON.stringify(pull.title)} (${pull.url})`,
     `${pull.draft ? "draft" : pull.state}, by ${pull.author}, branch \`${pull.head}\` into \`${pull.base}\`, ` +
@@ -80,7 +87,9 @@ export async function readReferences(
       report(label, "running");
       try {
         const result = await Promise.race([
-          mention.kind === "pull" ? read.pull(mention).then(pullText) : read.issue(mention).then(issueText),
+          mention.kind === "pull"
+            ? read.pull(mention).then(pullText)
+            : read.issue(mention).then(issueText),
           stopped,
         ]);
         report(label, "completed");

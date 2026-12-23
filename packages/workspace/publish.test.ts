@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Workspace } from "./index";
@@ -92,6 +92,38 @@ test("a push never overwrites commits of origin", async () => {
   commit("ours", "Ours");
   await expect(ws.push(head())).rejects.toThrow("Pull them, then push again");
   expect(gitIn(origin, "rev-parse", "main")).toBe(theirs);
+});
+
+test("the changes of a branch come with the template and without what may be secret", async () => {
+  git("remote", "add", "origin", origin);
+  mkdirSync(join(root, ".github"));
+  writeFileSync(join(root, ".github/PULL_REQUEST_TEMPLATE.md"), "## Why\n");
+  commit("old", "Old");
+  commit(".env", "Secrets");
+  await ws.push(head());
+  git("switch", "-c", "feature");
+  git("mv", "old", "new");
+  git("mv", ".env", "settings");
+  commit("id_rsa", "Move things");
+  writeFileSync(join(root, "loose"), "uncommitted\n");
+  const changes = await ws.branchChanges("main", 10_000);
+  expect(changes).toMatchObject({
+    branch: "feature",
+    commits: [{ subject: "Move things", body: "" }],
+    files: ["R old -> new"],
+    skipped: ["id_rsa", "settings"],
+    template: "## Why\n",
+  });
+  expect(changes.patch).toContain("rename from old");
+  expect(changes.patch).not.toMatch(/id_rsa|\.env|loose/);
+  // Paths are relative to the repository, also when a folder inside it is open.
+  rmSync(join(root, "loose"));
+  mkdirSync(join(root, "docs"));
+  commit("docs/a", "Document it");
+  const inner = await new Workspace(join(root, "docs")).branchChanges("main", 10_000);
+  expect(inner.files).toEqual(["A docs/a", "R old -> new"]);
+  expect(inner.patch).toContain("+docs/a");
+  expect(inner.template).toBe("## Why\n");
 });
 
 test("a comparison lists the commits the base lacks, oldest first", async () => {

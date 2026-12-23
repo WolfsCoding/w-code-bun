@@ -54,6 +54,7 @@ import { Timeline } from "./Timeline";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
 import { LimitNotice } from "./LimitNotice";
 import { Subagents, type DelegateActions } from "./Subagents";
+import { Watching } from "./Watching";
 import { ModelPicker } from "./ModelPicker";
 import { effortGlyph, effortLabel, effortsOf, modelName, threadEffort, threadModel } from "./models";
 import { SnapShotChip } from "./SnapShotChip";
@@ -666,6 +667,7 @@ export function Chat(props: ChatProps) {
             />
           )}
           <Subagents thread={t} status={status} delegates={props.delegates} />
+          <Watching t={t} stop={() => patch({ watching: undefined })} />
           <Queue t={t} patch={patch} busy={!!busy} disabled={!!trouble} sendNow={startQueued} />
           {!pending && (
             <StashMenu

@@ -91,7 +91,7 @@ type Base = {
 type Of<T> = { [K in keyof Preferences]: Preferences[K] extends T ? K : never }[keyof Preferences];
 export type FontKey = "interfaceFont" | "promptFont" | "codeFont" | "terminalFont";
 export type TextKey = "addProjectFolder" | "worktreeFolder" | "branchPrefix" | "onePasswordAccount";
-export type ProseKey = "titleInstructions" | "commitInstructions";
+export type ProseKey = "titleInstructions" | "commitInstructions" | "pullInstructions";
 export type Field = Base &
   (
     | { kind: "switch"; id: Of<boolean> }
@@ -762,7 +762,7 @@ export const pages: Partial<Record<Page, Section[]>> = {
           id: "textProvider",
           title: "Text generation model",
           description:
-            "Writes thread titles, commit messages and suggested prompts, in one short call on your own account each time. Codex also sends your global AGENTS.md and keeps a few inert tools.",
+            "Writes thread titles, commit messages, pull request texts and suggested prompts, in one short call on your own account each time. Codex also sends your global AGENTS.md and keeps a few inert tools.",
           terms: "provider codex claude small fast title commit message",
         },
         {
@@ -818,6 +818,20 @@ export const pages: Partial<Record<Page, Section[]>> = {
           terms: "prompt custom",
           placeholder: "Start with the area that changed. Explain why in the body.",
           when: ({ preferences }) => preferences.commitStyle === "custom",
+        },
+      ],
+    },
+    {
+      title: "Pull requests",
+      fields: [
+        {
+          kind: "prose",
+          id: "pullInstructions",
+          title: "Pull request instructions",
+          description:
+            "Added to the prompt for generated pull request titles and descriptions. A template of the repository is used on its own.",
+          terms: "prompt custom generate text title description template",
+          placeholder: "Start with the problem. Keep the description under ten lines.",
         },
       ],
     },

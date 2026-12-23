@@ -243,6 +243,9 @@
   width: 14px;
   height: 14px;
 }
+.changes-generate {
+  margin-right: auto;
+}
 .changes-pull-dialog input[readonly] {
   color: var(--muted);
   background: transparent;

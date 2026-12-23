@@ -284,6 +284,8 @@ export function useChatRuns(
       patch(
         (t) => ({
           updated: finishedAt,
+          // Someone who stops the agent does not want the next change to start it again.
+          ...(timing?.stoppedByUser ? { watching: undefined } : {}),
           // A session event only says the provider started. Its session ends at the
           // rewind point once it recorded a message of its own. Until then the cursor
           // is sent again, or a plain resume could load the removed turns.
@@ -420,6 +422,11 @@ export function useChatRuns(
     patch((prev) => removeQueued(prev, draft.id), t.id);
     void steer(t.id, draft);
   }
+  /** Starts a turn that the user did not type. It leaves their draft alone. */
+  function wake(id: string, text: string, change: (t: Thread) => Partial<Thread>) {
+    advance.current.add(id);
+    patch((t) => ({ ...change(t), ...enqueue(t, { id: crypto.randomUUID(), text }) }), id);
+  }
   async function respond(id: string, requestId: string, answer: RequestAnswer) {
     try {
       const taken =
@@ -433,5 +440,5 @@ export function useChatRuns(
       report(error);
     }
   }
-  return { status, requests, send, sendQueued, respond, follow, resume };
+  return { status, requests, send, sendQueued, wake, respond, follow, resume };
 }

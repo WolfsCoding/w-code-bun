@@ -25,14 +25,18 @@ import type { ModelPrice } from "../host/prices";
 import type { FoundServer, McpServerEntry, McpServerInput } from "../mcp";
 import type {
   NewPull,
+  PullAction,
   PullDetail,
   PullDraft,
   PullFile,
   PullFilters,
   PullLink,
+  PullOptions,
   PullPage,
   PullRef,
+  ViewedFiles,
 } from "../pulls/model";
+import type { ReviewGuide } from "../pulls/guide";
 export type { Access, RunAccess, Provider, AgentEvent, TokenUsage };
 /**
  * A short text file, whose `text` goes along, or a `file`: the full path of the host's copy, with
@@ -93,8 +97,8 @@ export type UsageRecord = TokenUsage & {
   /** Empty when the thread left the model to the CLI and the CLI did not name it. */
   model: string;
   time: number;
-  /** Set for a call that wrote one of these texts. It is no turn, and `turn` its own ID. */
-  kind?: "title" | "commit" | "suggestion";
+  /** Set for a call that wrote a text, such as a title. It is no turn, and `turn` its own ID. */
+  kind?: "title" | "commit" | "suggestion" | "pull" | "guide";
 };
 export type { ModelPrice, ProviderLimits, ResetOutcome, UsageWindow };
 export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
@@ -155,6 +159,8 @@ export type Thread = {
   queueHeld?: boolean;
   /** Set while the thread waits for its usage limit to reset, to go on by itself then. */
   resumeAtReset?: boolean;
+  /** Pull requests whose news continue this thread. */
+  watching?: import("../pulls/watch").PullWatch[];
   /** The name of the scheduled task that started this thread. */
   scheduled?: string;
   /** Set when an agent started this thread. A delegate works on a task of its `parent`. */
@@ -553,9 +559,32 @@ export type WorkspaceMethods = IssueMethods & {
     account?: string,
   ) => { message: string; skipped: string[] };
   cancelCommitMessage: (thread: string) => boolean;
+  /** Writes a title and description for the commits `base` lacks. It creates nothing. */
+  generatePullText: (
+    thread: string,
+    provider: Provider,
+    base: string,
+    account?: string,
+  ) => { title: string; body: string; skipped: string[] };
+  cancelPullText: (thread: string) => boolean;
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;
   pullFiles: (ref: PullRef, page: number) => PullFile[];
+  pullViewed: (ref: PullRef) => ViewedFiles;
+  /** Writes to a pull request. When the service refuses, the error is its own reason. */
+  pullAction: (ref: PullRef, action: PullAction) => boolean;
+  /** The guide last written for the pull request at this address. */
+  pullGuide: (url: string) => ReviewGuide | null;
+  /** Writes a guide with a one-shot model call and keeps it on this computer. */
+  writePullGuide: (
+    thread: string,
+    provider: Provider,
+    pull: PullRef & { url: string },
+    account?: string,
+  ) => ReviewGuide;
+  cancelPullGuide: (url: string) => boolean;
+  /** Labels and people a pull request can get. */
+  pullOptions: (search: string) => PullOptions;
   branches: () => Branches;
   /** Returns the files this removed from the checkout. Refused while an agent works in it. */
   branchAction: (action: BranchAction) => string[];
