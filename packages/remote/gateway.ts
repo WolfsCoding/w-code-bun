@@ -1,5 +1,6 @@
 import type { ServerWebSocket } from "bun";
 import { addresses, isOwnHost, mayConnect, ownNames } from "./network";
+import { UnknownPage } from "../host/sync";
 import { Refused, type RemoteStore } from "./store";
 import type { Device, Endpoint, HostDescriptor, NetworkMode, PairReply } from "./types";
 
@@ -37,7 +38,9 @@ export function socketToken(request: Request) {
 export const refusal = (error: unknown) =>
   error instanceof Refused
     ? new Response(error.message, { status: error.status })
-    : new Response(error instanceof Error ? error.message : "Bad request", { status: 400 });
+    : new Response(error instanceof Error ? error.message : "Bad request", {
+        status: error instanceof UnknownPage ? 409 : 400,
+      });
 
 /** Reads a body no one has signed in for. */
 export async function smallJson(request: Request, limit = SMALL_BODY): Promise<Record<string, unknown>> {

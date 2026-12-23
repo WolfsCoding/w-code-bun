@@ -6,6 +6,7 @@ import type {
   AccessAction,
   AccessReply,
   AccessSnapshot,
+  AlertMode,
   Device,
   NetworkMode,
   PairingCode,
@@ -25,6 +26,18 @@ const modeDetail: Record<NetworkMode, string> = {
   off: "Only this computer can reach W Code.",
   tailnet: "Paired devices on your tailnet can reach W Code. Tailscale encrypts the connection.",
   lan: "Paired devices on your home or office network, and on your tailnet, can reach W Code. The local network connection is not encrypted, so others on that network could read it. Use it only on a network you trust.",
+};
+const alertModes: [AlertMode, string][] = [
+  ["off", "Off"],
+  ["private", "On"],
+  ["named", "With names"],
+];
+const alertDetail: Record<AlertMode, string> = {
+  off: "No alert leaves this computer. Turn them on to hear from it in the W Code app when an agent finishes, fails or needs an answer.",
+  private:
+    "Phones that turned alerts on hear that an agent finished, failed or needs an answer, and not which one. Alerts pass through Expo and Apple or Google.",
+  named:
+    "Alerts also show the thread's title and the project's name, on the lock screen too. Expo and Apple or Google can read them. They never hold messages, commands or file contents.",
 };
 const tailscaleDetail = {
   missing: "Tailscale is not installed on this computer.",
@@ -314,6 +327,23 @@ export function RemoteAccess({ tick }: { tick: ConnectSnapshot }) {
           />
         </Row>
         <Relay relay={data.relay} act={act} />
+        <div className="wc-row wc-stack">
+          <div>
+            <strong>Phone alerts</strong>
+            <p>{alertDetail[data.alerts]}</p>
+          </div>
+          <span className="wc-segments" role="group" aria-label="Phone alerts">
+            {alertModes.map(([mode, label]) => (
+              <button
+                key={mode}
+                aria-pressed={data.alerts === mode}
+                onClick={() => act({ type: "alerts", mode })}
+              >
+                {label}
+              </button>
+            ))}
+          </span>
+        </div>
         {devices.map((device) => {
           const Icon = icons[device.kind];
           return (

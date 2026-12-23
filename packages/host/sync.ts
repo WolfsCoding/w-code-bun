@@ -92,7 +92,7 @@ export function stateSync(store: Store, running: () => ActiveTurn[]) {
         page.wake?.();
       }, 150);
   }
-  function merge(page: Page, mine: Thread[], theirs: Thread[]) {
+  function merge(page: Page, mine: Thread[], theirs: Thread[], partial: boolean) {
     const rest = new Map(theirs.map((thread) => [thread.id, thread]));
     const merged: Thread[] = [];
     for (const thread of mine) {
@@ -103,7 +103,7 @@ export function stateSync(store: Store, running: () => ActiveTurn[]) {
       // Known before and gone now: another page deleted it.
       else if (!base) merged.push(thread);
     }
-    const added = [...rest.values()].filter((thread) => !page.threads.has(thread.id));
+    const added = [...rest.values()].filter((thread) => partial || !page.threads.has(thread.id));
     return [...added, ...merged];
   }
   return {
@@ -138,12 +138,16 @@ export function stateSync(store: Store, running: () => ActiveTurn[]) {
       if (id) pages.get(id)?.turns.add(turn);
     },
     changed,
-    /** Saves a page's state and returns it as saved. A caller without an id replaces what is there. */
-    write(id: string | undefined, state: State, loaded: string[]): State {
+    /**
+     * Saves a page's state and returns it as saved. A caller without an id replaces what is there.
+     * With `partial`, a thread the state leaves out stays as it is.
+     */
+    write(id: string | undefined, state: State, loaded: string[], partial = false): State {
       const { threads, ...mine } = state;
       const page = id === undefined ? undefined : find(id);
       let next = state;
-      if (page && page.revision !== revision) {
+      if (partial && !page) throw new UnknownPage();
+      if (page && (partial || page.revision !== revision)) {
         const theirs = sharedOf();
         const merged: Record<string, unknown> = { ...theirs };
         const before = page.shared as Record<string, unknown>;
@@ -171,6 +175,7 @@ export function stateSync(store: Store, running: () => ActiveTurn[]) {
                 page,
                 threads.filter((thread) => thread.project === project.id),
                 threadsOf(project),
+                partial,
               ),
             ),
         };
@@ -185,7 +190,7 @@ export function stateSync(store: Store, running: () => ActiveTurn[]) {
         );
       if (page) {
         for (const [thread, known] of page.threads)
-          if (loaded.includes(known.project)) page.threads.delete(thread);
+          if (!partial && loaded.includes(known.project)) page.threads.delete(thread);
         for (const thread of threads) page.threads.set(thread.id, thread);
         page.shared = mine;
       }

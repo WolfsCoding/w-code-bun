@@ -45,6 +45,7 @@ import { liveSockets } from "./live";
 import { stateSync, UnknownPage } from "./sync";
 import { threadMoves } from "../remote/move";
 import { createRemote, type RemoteOptions } from "../remote";
+import type { AlertEvent } from "../remote/alerts";
 import { announceHost } from "../remote/control";
 import { protocolHeader, socketToken, type SocketData } from "../remote/gateway";
 import { localOnly } from "../remote/policy";
@@ -651,6 +652,10 @@ export function startHost(options: HostOptions) {
       if (!remote) throw Error("Remote access is unavailable in this window.");
       return remote.access(action);
     },
+    async phoneAlerts(action) {
+      if (!remote || !this.device) throw Error("Only a paired phone can do this.");
+      return remote.alerts.act(this.device, action);
+    },
     async guests(action) {
       if (!remote) throw Error("Guest links are unavailable in this window.");
       return remote.guests(action);
@@ -875,11 +880,13 @@ export function startHost(options: HostOptions) {
         activeTurns,
       };
     },
-    async persist(state, loaded) {
+    async persist(state, loaded, partial) {
       if (!state || !Array.isArray(state.threads) || !Array.isArray(loaded))
         throw Error("Invalid state");
       db.transaction(() => {
-        const { threads } = sync ? sync.write(this.page, state, loaded) : (store.write(state, loaded), state);
+        const { threads } = sync
+          ? sync.write(this.page, state, loaded, partial === true)
+          : (store.write(state, loaded), state);
         tasks.delivered(threads);
         for (const at of checkouts.values()) at.journal.acknowledge(threads);
       })();
@@ -977,6 +984,11 @@ export function startHost(options: HostOptions) {
         writers.add(finish);
         let messageRecorded = false;
         let session = sessionId;
+        const alertPhones = (event: AlertEvent) =>
+          void remote?.alerts.notify(event, id, {
+            title: sync?.thread(id)?.title,
+            project: store.find(body.project ?? owner(root) ?? "")?.name,
+          });
         const emit = (reported: WireEvent) => {
           let event = reported;
           if (event.type === "session") session = event.value;
@@ -1003,6 +1015,7 @@ export function startHost(options: HostOptions) {
           // Recorded for rewinds only, so a live stream still equals its replay.
           if (event.type === "cursor") messageRecorded = true;
           else send(event);
+          if (event.type === "approval" || event.type === "input") alertPhones("asks");
         };
         const channel = createReplies(job.signal, emit);
         replies.set(id, channel);
@@ -1119,6 +1132,7 @@ export function startHost(options: HostOptions) {
             review.files,
           );
           finish(result);
+          if (!job.signal.aborted) alertPhones(result.type === "end" ? "finished" : "failed");
         }
         void execute()
           .catch((e) => finish({ type: "error", value: String(e) }))

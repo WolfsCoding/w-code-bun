@@ -29,6 +29,8 @@ export type PairingCode = {
   /** Where the code can be used, best address first. */
   links: { url: string; kind: Endpoint["kind"] | "relay"; qr: string }[];
 };
+/** What alerts on phones say: nothing, that something happened, or in which thread too. */
+export type AlertMode = "off" | "private" | "named";
 export type RelayState = { url: string; state: "connecting" | "online" | "failed"; error?: string };
 export type AccessSnapshot = {
   label: string;
@@ -38,6 +40,7 @@ export type AccessSnapshot = {
   tailscale: TailscaleStatus;
   tailscaleServe: boolean;
   relay?: RelayState;
+  alerts: AlertMode;
   devices: (Device & { online: boolean })[];
   /** Why the gateway is not reachable the way it was asked to be. */
   problem?: string;
@@ -49,6 +52,7 @@ export type AccessAction =
   | { type: "tailscaleServe"; on: boolean }
   | { type: "relay"; url: string; key: string }
   | { type: "relayOff" }
+  | { type: "alerts"; mode: AlertMode }
   | { type: "code" }
   | { type: "revoke"; id: string }
   | { type: "revokeAll" };

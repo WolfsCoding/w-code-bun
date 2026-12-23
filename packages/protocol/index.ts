@@ -499,6 +499,10 @@ export type Methods = {
   access: (
     action: import("../remote/types").AccessAction,
   ) => import("../remote/types").AccessReply;
+  /** Turns alerts for the phone that asks on or off. Answered for a paired device only. */
+  phoneAlerts: (action: import("../remote/alerts").PhoneAlertAction) => {
+    mode: import("../remote/types").AlertMode;
+  };
   /** Links that show one thread to a guest. Never answered for a paired device. */
   guests: (
     action: import("../remote/types").GuestAction,
@@ -515,8 +519,11 @@ export type Methods = {
     move: import("../remote/types").MoveThread,
   ) => import("../remote/types").MoveReceipt;
   models: (provider: Provider) => import("../agents/catalog").Model[];
-  /** `projects` lists the projects whose threads this state holds. Others keep theirs. */
-  persist: (state: State, projects: string[]) => boolean;
+  /**
+   * `projects` lists the projects whose threads this state holds. Others keep theirs. With
+   * `partial` the state holds only the threads that changed, and the rest stay as they are.
+   */
+  persist: (state: State, projects: string[], partial?: boolean) => boolean;
   /**
    * Drops the saved turns and checkpoints of a deleted thread. `workspace` is the root the
    * thread worked in. Its folder can be gone.

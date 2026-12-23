@@ -237,3 +237,31 @@ test("a page the host does not know has to load again", () => {
   expect(() => desk.save()).toThrow(UnknownPage);
   close();
 });
+
+test("a page that sends only what it changed leaves every other thread alone", () => {
+  const { sync, page, thread, saved, project, close } = setup();
+  const desk = page("desk");
+  const [a, b, c] = [thread("A", turn("1", "one")), thread("B", turn("2", "two")), thread("C")];
+  desk.edit((s) => ({ ...s, threads: [a, b, c] }));
+  desk.save();
+  const phone = page("phone");
+  // Meanwhile the desk renames the thread the phone writes in, and deletes another.
+  desk.edit((s) => ({ ...s, threads: [{ ...a, title: "A2" }, b] }));
+  desk.save();
+  const added = thread("D", turn("4", "four"));
+  const mine = { ...phone.thread(a.id), messages: [...a.messages, ...turn("3", "three")] };
+  sync.write("phone", { ...phone.state, threads: [added, mine] }, [project], true);
+  const threads = new Map(saved().threads.map((item) => [item.id, item]));
+  expect([...threads.keys()].sort()).toEqual([a.id, b.id, added.id].sort());
+  expect(threads.get(a.id)).toMatchObject({ title: "A2" });
+  expect(threads.get(a.id)!.messages).toHaveLength(4);
+  expect(threads.get(b.id)).toEqual(b);
+  desk.pull();
+  expect(desk.thread(a.id).messages).toHaveLength(4);
+  expect(desk.thread(added.id).title).toBe("D");
+  // Without a page the host cannot tell what was left out from what was deleted.
+  expect(() => sync.write(undefined, { ...phone.state, threads: [] }, [project], true)).toThrow(
+    UnknownPage,
+  );
+  close();
+});

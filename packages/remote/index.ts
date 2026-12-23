@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { renderSVG } from "uqr";
 import { osSecrets, type SecretStore } from "../connect/secrets";
+import { expoPush, phoneAlerts, type PushSender } from "./alerts";
 import { createGateway, type GatewayDeps } from "./gateway";
 import type { HostKind } from "./control";
 import { guestLinks } from "./guests";
@@ -35,6 +36,8 @@ export type RemoteOptions = {
   /** Ends the process, for a host that is one. */
   stop?: () => void;
   bind?: GatewayDeps["bind"];
+  /** Sends alerts to phones. Expo's service unless told. */
+  push?: PushSender;
 };
 type Deps = Pick<GatewayDeps, "asset" | "call" | "upgrade" | "websocket"> & {
   assets: string;
@@ -54,6 +57,12 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
   let tailscale: TailscaleStatus = { state: "missing" };
   let checked = 0;
   let closed = false;
+  const alerts = phoneAlerts(db, {
+    host: store.id,
+    mode: () => store.settings().alerts ?? "off",
+    devices: store.devices,
+    send: options.push ?? expoPush(),
+  });
   const guests = guestLinks(db, { ...deps.guests, now: options.now });
   const gateway = createGateway({
     ...deps,
@@ -102,6 +111,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
       tailscale,
       tailscaleServe,
       ...(relayed && { relay: relayed.state }),
+      alerts: store.settings().alerts ?? "off",
       devices: store.devices().map((device) => ({ ...device, online: gateway.online(device.id) })),
       problem: gateway.problem,
     };
@@ -164,6 +174,10 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
         store.save({ relay: undefined });
         if (store.settings().network === "off") await gateway.set("off", needed());
         break;
+      case "alerts":
+        if (!["off", "private", "named"].includes(action.mode)) throw Error("Unknown alerts");
+        store.save({ alerts: action.mode });
+        break;
       case "code":
         await checkTailscale();
         if (!gateway.running) gateway.ensure();
@@ -200,6 +214,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
         }),
       };
     },
+    alerts,
     label: () => store.label,
     /** The gateway's loopback port. It starts the gateway when none runs. */
     async gatewayPort(wanted?: number) {
