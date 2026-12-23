@@ -21,7 +21,14 @@ function github(target: object | null = {}) {
       expect(document).toStartWith("query WorkspacePullTarget");
       return {
         repository: {
-          pullRequest: target && { id: "PR", isInMergeQueue: false, isMergeQueueEnabled: false, ...target },
+          pullRequest: target && {
+            id: "PR",
+            title: "Old title",
+            body: "Old text",
+            isInMergeQueue: false,
+            isMergeQueueEnabled: false,
+            ...target,
+          },
         },
       } as T;
     },
@@ -114,6 +121,38 @@ test("a conversation of another pull request is not touched", async () => {
       "no longer on the pull request",
     );
   expect(writes).toHaveLength(3);
+});
+
+test("an edit sends only what changed and never overwrites a newer text", async () => {
+  const { client, writes } = github();
+  const from = { title: "Old title", body: "Old text" };
+  await act(client, ref, { kind: "edit", ...from, title: " New title ", from });
+  await act(client, ref, { kind: "edit", ...from, body: "", from });
+  await act(client, ref, { kind: "edit", ...from, from });
+  expect(writes).toEqual([
+    ["updatePullRequest", { pullRequestId: "PR", title: "New title" }],
+    ["updatePullRequest", { pullRequestId: "PR", body: "" }],
+  ]);
+  const newer = github({ body: "Newer text" });
+  const edit = { kind: "edit" as const, ...from, title: "New title", from };
+  await expect(act(newer.client, ref, edit)).rejects.toThrow("changed on GitHub");
+  await expect(act(client, ref, { ...edit, title: " " })).rejects.toThrow("Enter a title");
+  expect(newer.writes).toEqual([]);
+});
+
+test("labels, assignees and reviewers are set and removed by name, teams apart from people", async () => {
+  const { client, writes } = github();
+  await act(client, ref, { kind: "labels", add: ["bug", "good first issue"], remove: ["a/b"] });
+  await act(client, ref, { kind: "assignees", add: ["kim"], remove: ["lee"] });
+  await act(client, ref, { kind: "reviewers", add: ["kim", "example/core"], remove: [] });
+  expect(writes).toEqual([
+    ["POST", "issues/17/labels", { labels: ["bug", "good first issue"] }],
+    ["DELETE", "issues/17/labels/a/b", {}],
+    ["POST", "issues/17/assignees", { assignees: ["kim"] }],
+    ["DELETE", "issues/17/assignees", { assignees: ["lee"] }],
+    ["POST", "pulls/17/requested_reviewers", { reviewers: ["kim"], team_reviewers: ["core"] }],
+  ]);
+  await expect(act(client, ref, { kind: "labels", add: [" "], remove: [] })).rejects.toThrow();
 });
 
 test("nothing is written for another repository, a missing pull request or a bad request", async () => {

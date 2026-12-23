@@ -7,6 +7,7 @@ import type {
   PullFile,
   PullFilters,
   PullLink,
+  PullOptions,
   PullPage,
   PullRef,
 } from "./model";
@@ -32,6 +33,8 @@ export type PullProvider = {
    * the service refuses it throws the service's own reason, which the page shows.
    */
   act(ref: PullRef, action: PullAction): Promise<void>;
+  /** The labels and people that match a search, or the first ones without one. */
+  options(search: string): Promise<PullOptions>;
   /** What a pull request from the checked out branch would hold. Changes nothing. */
   draft(work: Branch, base?: string): Promise<PullDraft>;
   /** Pushes the branch and opens a pull request. */

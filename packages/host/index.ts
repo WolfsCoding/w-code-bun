@@ -534,6 +534,7 @@ export function startHost(options: HostOptions) {
     pulls: async (at, filters, after) => (await pullProvider(at.root)).list(filters, after),
     pull: async (at, ref) => (await pullProvider(at.root)).detail(ref),
     pullFiles: async (at, ref, page) => (await pullProvider(at.root)).files(ref, page),
+    pullOptions: async (at, search) => (await pullProvider(at.root)).options(search),
     async pullAction(at, ref, action) {
       await (await pullProvider(at.root)).act(ref, action);
       return true;

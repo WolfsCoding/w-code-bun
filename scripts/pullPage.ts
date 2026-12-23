@@ -83,7 +83,9 @@ function tools(
       await page.locator(".pr-menu:popover-open").getByText(item, { exact: true }).click();
     },
     async refresh() {
+      const read = page.waitForResponse((response) => response.url().endsWith("/api/pull"));
       await tip(detail, "Refresh pull request").click();
+      await (await read).finished();
       await page.locator('.pr-detail[aria-busy="false"]').waitFor();
     },
     async shot(name: string) {

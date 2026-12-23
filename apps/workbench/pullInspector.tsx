@@ -17,6 +17,7 @@ import type { PullProps } from "./pulls";
 import { PullActions, type Act } from "./pullActions";
 import { Files } from "./pullCode";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./pullControls";
+import { Heading, Picker } from "./pullEdit";
 import { Content, Timeline } from "./pullReview";
 import { useWorkspace } from "./workspace";
 
@@ -31,10 +32,10 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     </details>
   );
 }
-function Summary({ item }: { item: PullDetail }) {
-  const reviewers = [
-    ...new Set([...item.requested, ...item.events.filter((e) => e.state).map((e) => e.author)]),
-  ];
+function Summary({ item, act }: { item: PullDetail; act: Act }) {
+  // Someone who answers a review on their own pull request does not review it.
+  const reviews = item.events.filter((event) => event.state && event.author !== item.author);
+  const reviewers = [...new Set([...item.requested, ...reviews.map((event) => event.author)])];
   return (
     <div className="pr-summary">
       <div className="pr-property">
@@ -47,6 +48,7 @@ function Summary({ item }: { item: PullDetail }) {
             <Person key={name} name={name} />
           ))}
           {item.review ? <Signal value={item.review} /> : !reviewers.length && "None"}
+          <Picker kind="reviewers" item={item} act={act} />
         </span>
       </div>
       <div className="pr-property">
@@ -54,18 +56,22 @@ function Summary({ item }: { item: PullDetail }) {
           <Tag />
           Labels
         </span>
-        <span>{item.labels.length ? <Labels labels={item.labels} /> : "None"}</span>
+        <span>
+          {item.labels.length ? <Labels labels={item.labels} /> : "None"}
+          <Picker kind="labels" item={item} act={act} />
+        </span>
       </div>
-      {!!item.assignees.length && (
+      {(!!item.assignees.length || item.can.includes("assignees")) && (
         <div className="pr-property">
           <span>
             <Users />
             Assignees
           </span>
           <span>
-            {item.assignees.map((name) => (
-              <Person key={name} name={name} />
-            ))}
+            {item.assignees.length
+              ? item.assignees.map((name) => <Person key={name} name={name} />)
+              : "None"}
+            <Picker kind="assignees" item={item} act={act} />
           </span>
         </div>
       )}
@@ -309,7 +315,7 @@ export function PullInspector(props: Props) {
         {loading && !item && <div className="pr-status">Loading pull request…</div>}
         {item && (
           <>
-            <h2 dir="auto">{item.title}</h2>
+            <Heading item={item} act={act} />
             <div className="pr-line">
               <Person name={item.author} /> · updated <Time date={item.updatedAt} /> ·{" "}
               {item.draft ? "Draft" : item.state}
@@ -345,7 +351,7 @@ export function PullInspector(props: Props) {
               {item.checks && <Signal value={item.checks} />}
             </div>
             {tab === "Summary" ? (
-              <Summary item={item} />
+              <Summary item={item} act={act} />
             ) : tab === "Timeline" ? (
               <Timeline item={item} act={act} />
             ) : (

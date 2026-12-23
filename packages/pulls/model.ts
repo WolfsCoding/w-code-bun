@@ -52,7 +52,18 @@ export type PullAction =
   | { kind: "comment"; body: string }
   | { kind: "reply"; thread: string; body: string }
   | { kind: "resolve"; thread: string; resolved: boolean }
-  | { kind: "review"; sha: string; verdict: ReviewVerdict; body: string; comments: LineComment[] };
+  | { kind: "review"; sha: string; verdict: ReviewVerdict; body: string; comments: LineComment[] }
+  /** `from` is the text the edit started from. It is refused when that is no longer the text. */
+  | { kind: "edit"; title: string; body: string; from: { title: string; body: string } }
+  /** A team is written as owner/team, which no person's name can be. */
+  | { kind: "labels" | "assignees" | "reviewers"; add: string[]; remove: string[] };
+/** What can be picked for a pull request of this repository. */
+export type PullOptions = {
+  labels: { name: string; color: string }[];
+  people: string[];
+  /** Whether there are more than these. A search finds the others. */
+  more: { labels: boolean; people: boolean };
+};
 export const verdicts = ["comment", "approve", "request changes"] as const;
 export type ReviewVerdict = (typeof verdicts)[number];
 /** A line of the diff. Removed lines are on the left, added and unchanged ones on the right. */
@@ -112,6 +123,7 @@ export type PullDetail = PullRow & {
   head: string;
   sha: string;
   changedFiles: number;
+  /** People and teams whose review is awaited. A team is written as owner/team. */
   requested: string[];
   assignees: string[];
   /** What a review by this account can say. */

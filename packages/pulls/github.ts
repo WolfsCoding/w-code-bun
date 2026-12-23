@@ -11,6 +11,7 @@ import type {
   PullFile,
   PullFilters,
   PullLink,
+  PullOptions,
   PullPage,
   PullRef,
   PullRow,
@@ -22,7 +23,7 @@ import { mergeMethods, verdicts } from "./model";
 const fields = `
   repository { nameWithOwner }
   number title state isDraft updatedAt author { login }
-  additions deletions mergeable reviewDecision labels(first: 20) { nodes { name color } }
+  additions deletions mergeable reviewDecision labels(first: 100) { nodes { name color } }
 `;
 const listing = `query WorkspacePulls($q: String!, $after: String) {
   search(query: $q, type: ISSUE, first: 30, after: $after) {
@@ -51,8 +52,8 @@ const detail = `query WorkspacePull($owner: String!, $name: String!, $number: In
       }
       body headRefName baseRefName headRefOid changedFiles
       assignees(first: 20) { nodes { login } }
-      reviewRequests(first: 30) { nodes { requestedReviewer {
-        ... on User { login } ... on Team { slug }
+      reviewRequests(first: 100) { nodes { requestedReviewer {
+        ... on User { login } ... on Bot { login } ... on Team { combinedSlug }
       } } }
       locked viewerDidAuthor
       reviews(last: 50) { totalCount nodes { id author { login } createdAt body state } }
@@ -139,7 +140,7 @@ type Detail = Standing & Row<Rollup & { contexts: Page<Context> }> & {
   headRefOid: string;
   changedFiles: number;
   assignees: Nodes<Actor>;
-  reviewRequests: Nodes<{ requestedReviewer: { login?: string; slug?: string } | null }>;
+  reviewRequests: Nodes<{ requestedReviewer: { login?: string; combinedSlug?: string } | null }>;
   locked: boolean;
   viewerDidAuthor: boolean;
   reviews: Page<Comment & { state: string }>;
@@ -278,6 +279,7 @@ function mergeState(repository: RepositoryRules, item: Standing): MergeState {
 function allowedActions(repository: RepositoryRules, item: Detail, merge: MergeState) {
   const open = item.state === "OPEN";
   const writer = ["ADMIN", "MAINTAIN", "WRITE"].includes(repository.viewerPermission ?? "");
+  const triager = writer || repository.viewerPermission === "TRIAGE";
   const speaker = !item.locked || writer;
   const offers: Record<PullAction["kind"], boolean> = {
     merge: open && writer && !item.isDraft && !merge.waiting && !!merge.methods.length,
@@ -291,6 +293,10 @@ function allowedActions(repository: RepositoryRules, item: Detail, merge: MergeS
     review: speaker,
     reply: item.reviewThreads.nodes.some((thread) => thread.viewerCanReply),
     resolve: item.reviewThreads.nodes.some(resolvable),
+    edit: item.viewerCanUpdate,
+    labels: triager,
+    assignees: triager,
+    reviewers: triager && open,
   };
   return (Object.keys(offers) as PullAction["kind"][]).filter((kind) => offers[kind]);
 }
@@ -354,7 +360,7 @@ export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
     changedFiles: item.changedFiles,
     assignees: item.assignees.nodes.map((person) => person.login),
     requested: item.reviewRequests.nodes.flatMap(
-      ({ requestedReviewer: r }) => r?.login || r?.slug || [],
+      ({ requestedReviewer: r }) => r?.login || r?.combinedSlug || [],
     ),
     // Nobody can approve or refuse their own pull request, or one that is no longer open.
     verdicts: item.state === "OPEN" && !item.viewerDidAuthor ? [...verdicts] : ["comment"],
@@ -389,6 +395,32 @@ export async function pullFiles(client: GitHub, ref: PullRef, page: number): Pro
     deletions,
     patch,
   }));
+}
+
+// Everyone with access, as in GitHub's own picker for reviewers.
+const optionsQuery = `query WorkspacePullOptions($owner: String!, $name: String!, $search: String) {
+  repository(owner: $owner, name: $name) {
+    labels(first: 100, query: $search) { nodes { name color } pageInfo { hasNextPage } }
+    assignableUsers(first: 100, query: $search) { nodes { login } pageInfo { hasNextPage } }
+  }
+}`;
+type Options<T> = Nodes<T> & { pageInfo: { hasNextPage: boolean } };
+export async function pullOptions(client: GitHub, search: string): Promise<PullOptions> {
+  if (typeof search !== "string" || search.length > 256) throw Error("Invalid search.");
+  const [owner, name] = client.repository.split("/");
+  const { repository } = await client.query<{
+    repository: {
+      labels: Options<PullOptions["labels"][number]>;
+      assignableUsers: Options<Actor>;
+    } | null;
+  }>(optionsQuery, { owner, name, search: search.trim() || null });
+  if (!repository) throw Error("GitHub could not find this repository.");
+  const { labels, assignableUsers } = repository;
+  return {
+    labels: labels.nodes,
+    people: assignableUsers.nodes.map(({ login }) => login),
+    more: { labels: labels.pageInfo.hasNextPage, people: assignableUsers.pageInfo.hasNextPage },
+  };
 }
 
 type RestPull = { number: number; title: string; draft?: boolean };

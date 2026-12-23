@@ -1,4 +1,4 @@
-import { useId, useRef, type ReactNode, type CSSProperties } from "react";
+import { useId, useRef, useState, type ReactNode, type CSSProperties } from "react";
 import {
   Check,
   CircleCheck,
@@ -27,10 +27,12 @@ export function Menu({
   button: ReactNode;
   iconOnly?: boolean;
   className?: string;
-  children: ReactNode;
+  /** A function is told whether the menu is open, for contents that load. */
+  children: ReactNode | ((open: boolean) => ReactNode);
 }) {
   const id = useId();
   const anchor = useRef<HTMLButtonElement>(null);
+  const [open, show] = useState(false);
   return (
     <>
       <button
@@ -47,7 +49,9 @@ export function Menu({
         popover="auto"
         className="pr-menu popup scroll"
         onToggle={(e) => {
-          if (!e.currentTarget.matches(":popover-open")) return;
+          const shown = e.currentTarget.matches(":popover-open");
+          show(shown);
+          if (!shown) return;
           const rect = anchor.current!.getBoundingClientRect();
           const menu = e.currentTarget;
           menu.style.left = Math.max(8, rect.right - menu.offsetWidth) + "px";
@@ -55,11 +59,11 @@ export function Menu({
             Math.max(8, Math.min(innerHeight - menu.offsetHeight - 8, rect.bottom + 4)) + "px";
         }}
         onClick={(e) => {
-          if ((e.target as Element).closest("button:not([type=submit],[role=combobox])"))
+          if ((e.target as Element).closest("button:not([type=submit],[role=combobox],[role=checkbox])"))
             e.currentTarget.hidePopover();
         }}
       >
-        {children}
+        {typeof children === "function" ? children(open) : children}
       </div>
     </>
   );

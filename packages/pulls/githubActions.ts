@@ -26,10 +26,11 @@ const mutations = {
   resolve: mutation("resolveReviewThread", "ResolveReviewThreadInput"),
   unresolve: mutation("unresolveReviewThread", "UnresolveReviewThreadInput"),
   review: mutation("addPullRequestReview", "AddPullRequestReviewInput"),
+  edit: mutation("updatePullRequest", "UpdatePullRequestInput"),
 };
 const targetQuery = `query WorkspacePullTarget($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
-    pullRequest(number: $number) { id isInMergeQueue isMergeQueueEnabled }
+    pullRequest(number: $number) { id title body isInMergeQueue isMergeQueueEnabled }
   }
 }`;
 const threadQuery = `query WorkspacePullThread($id: ID!) {
@@ -37,7 +38,13 @@ const threadQuery = `query WorkspacePullThread($id: ID!) {
     pullRequest { number repository { nameWithOwner } }
   } }
 }`;
-type Target = { id: string; isInMergeQueue: boolean; isMergeQueueEnabled: boolean };
+type Target = {
+  id: string;
+  title: string;
+  body: string;
+  isInMergeQueue: boolean;
+  isMergeQueueEnabled: boolean;
+};
 type Conversation = { pullRequest?: { number: number; repository: { nameWithOwner: string } } };
 const events: Record<ReviewVerdict, string> = {
   comment: "COMMENT",
@@ -49,6 +56,15 @@ const commit = /^[0-9a-f]{40,64}$/;
 function pinned({ method, sha }: { method: MergeMethod; sha: string }) {
   if (!mergeMethods.includes(method) || !commit.test(sha)) throw Error("Invalid merge request.");
   return { mergeMethod: method.toUpperCase(), expectedHeadOid: sha };
+}
+function names(picked: string[]) {
+  if (
+    !Array.isArray(picked) ||
+    picked.length > 100 ||
+    !picked.every((name) => typeof name === "string" && name.trim() && name.length <= 256)
+  )
+    throw Error("Invalid selection.");
+  return picked;
 }
 function written(body: string) {
   if (typeof body !== "string" || !body.trim()) throw Error("Write a comment first.");
@@ -142,6 +158,52 @@ export async function act(client: GitHub, ref: PullRef, action: PullAction): Pro
       await client.mutate(mutations.review, {
         input: { pullRequestId: id, commitOID: sha, event, ...summary, threads },
       });
+      return;
+    }
+    case "edit": {
+      const { title, body, from } = action;
+      if (typeof title !== "string" || !title.trim()) throw Error("Enter a title.");
+      if (typeof body !== "string" || title.length > 256 || body.length > 65536)
+        throw Error("The title or the description is too long.");
+      const current = await find();
+      if (current.title !== from?.title || current.body !== from.body)
+        throw Error(
+          "The title or description changed on GitHub since you opened it. Copy your text, refresh and edit again.",
+        );
+      const changes = {
+        ...(title.trim() !== current.title && { title: title.trim() }),
+        ...(body !== current.body && { body }),
+      };
+      if (Object.keys(changes).length)
+        await client.mutate(mutations.edit, { input: { pullRequestId: current.id, ...changes } });
+      return;
+    }
+    case "labels":
+    case "assignees":
+    case "reviewers": {
+      const { kind } = action;
+      const add = names(action.add);
+      const remove = names(action.remove);
+      // The REST API takes names. GraphQL would need the ID of each label, person and team.
+      if (kind === "labels") {
+        const path = ["issues", ref.number, "labels"];
+        if (add.length) await client.write("POST", path, { labels: add });
+        for (const name of remove) await client.write("DELETE", [...path, name], {});
+      } else {
+        const path =
+          kind === "assignees"
+            ? ["issues", ref.number, "assignees"]
+            : ["pulls", ref.number, "requested_reviewers"];
+        const data = (picked: string[]) =>
+          kind === "assignees"
+            ? { assignees: picked }
+            : {
+                reviewers: picked.filter((name) => !name.includes("/")),
+                team_reviewers: picked.flatMap((name) => name.split("/")[1] ?? []),
+              };
+        if (add.length) await client.write("POST", path, data(add));
+        if (remove.length) await client.write("DELETE", path, data(remove));
+      }
       return;
     }
     default:

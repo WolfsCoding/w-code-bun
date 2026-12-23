@@ -24,6 +24,7 @@ import type {
   PullFile,
   PullFilters,
   PullLink,
+  PullOptions,
   PullPage,
   PullRef,
 } from "../pulls/model";
@@ -432,6 +433,8 @@ export type WorkspaceMethods = IssueMethods & {
   pullFiles: (ref: PullRef, page: number) => PullFile[];
   /** Writes to a pull request. When the service refuses, the error is its own reason. */
   pullAction: (ref: PullRef, action: PullAction) => boolean;
+  /** Labels and people a pull request can get. */
+  pullOptions: (search: string) => PullOptions;
   branches: () => Branches;
   /** Returns the files this removed from the checkout. Refused while an agent works in it. */
   branchAction: (action: BranchAction) => string[];

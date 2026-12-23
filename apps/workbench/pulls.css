@@ -299,6 +299,11 @@
   line-height: 1.375;
   font-weight: 600;
 }
+.workbench .pr-detail h2 button {
+  display: inline-flex;
+  vertical-align: middle;
+  margin: -2px 0;
+}
 .pr-line {
   font-size: 12px;
   min-height: 20px;
@@ -584,7 +589,32 @@
   border: 1px solid var(--input-edge);
   border-radius: 8px;
 }
-.pr-composer textarea:focus {
+.pr-edit {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 16px;
+}
+.pr-edit > input {
+  height: 32px;
+  padding: 0 10px;
+  font-size: 13px;
+  border: 1px solid var(--input-edge);
+  border-radius: 8px;
+}
+.pr-composer.pr-edit > textarea {
+  max-height: 50vh;
+}
+.pr-options {
+  max-height: 240px;
+}
+.pr-options .item {
+  width: 100%;
+  text-align: left;
+}
+.pr-menu > .pr-refused {
+  margin: 4px 8px 8px;
+}
+.pr-composer :is(input, textarea):focus {
   border-color: var(--blue);
 }
 .pr-buttons {

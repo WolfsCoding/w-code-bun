@@ -34,8 +34,13 @@ export function fakePull(number: number, title: string, author = viewer) {
     comments: [] as FakeRemark[],
     reviews: [] as (FakeRemark & { state: string })[],
     threads: [] as FakeThread[],
+    labels: [] as string[],
+    assignees: [] as string[],
+    /** A team has a slash in its name. */
+    requested: [] as string[],
   };
 }
+const colors: Record<string, string> = { bug: "d73a4a", search: "0e8a16", "needs tests": "fbca04" };
 export type FakeRemark = { author: string; body: string; minutes: number };
 export type FakeThread = {
   path: string;
@@ -83,6 +88,7 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
     const [, number, index] = id.split("_");
     return find(Number(number))!.threads[Number(index)];
   };
+  const label = (name: string) => ({ name, color: colors[name] });
   const mine = (body: string): FakeRemark => ({ author: viewer, body, minutes: 0 });
   function raw(pull: FakePull) {
     const open = pull.state === "OPEN";
@@ -102,12 +108,16 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
       mergeable: pull.status === "DIRTY" ? "CONFLICTING" : "MERGEABLE",
       mergeStateStatus: pull.isDraft ? "DRAFT" : pull.status,
       reviewDecision: null,
-      labels: nodes([]),
+      labels: nodes(pull.labels.map(label)),
       headRefName: pull.head,
       baseRefName: pull.base,
       headRefOid: pull.sha,
-      assignees: nodes([]),
-      reviewRequests: nodes([]),
+      assignees: nodes(pull.assignees.map((login) => ({ login }))),
+      reviewRequests: nodes(
+        pull.requested.map((name) => ({
+          requestedReviewer: name.includes("/") ? { combinedSlug: name } : { login: name },
+        })),
+      ),
       locked: false,
       viewerDidAuthor: pull.author === viewer,
       reviews: nodes(pull.reviews.map((item, i) => ({ ...remark(item, "R" + i), state: item.state }))),
@@ -168,6 +178,9 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
     convertPullRequestToDraft({ pullRequestId }) {
       byId(pullRequestId).isDraft = true;
     },
+    updatePullRequest({ pullRequestId, ...changes }) {
+      Object.assign(byId(pullRequestId), changes);
+    },
     addComment({ subjectId, body }) {
       byId(subjectId).comments.push(mine(body));
     },
@@ -214,6 +227,19 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
         },
       };
     }
+    if (name === "WorkspacePullOptions") {
+      const matching = (names: string[]) => names.filter((n) => n.includes(variables.search ?? ""));
+      const people = matching(["maya", "kai", "lena", "tomas"]);
+      const repository = {
+        labels: { ...nodes(matching(Object.keys(colors)).map(label)), pageInfo: page },
+        // A long list answers only a search in full.
+        assignableUsers: {
+          ...nodes((variables.search ? people : people.slice(0, 3)).map((login) => ({ login }))),
+          pageInfo: { ...page, hasNextPage: !variables.search },
+        },
+      };
+      return { json: { data: { repository } } };
+    }
     if (name === "WorkspacePullThread") {
       const number = Number(variables.id.split("_")[1]);
       const pullRequest = { number, repository: { nameWithOwner: repository } };
@@ -239,8 +265,25 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
   function rest(method: string, path: string, body: any): Answer {
     if (method === "GET" && path.startsWith(`repos/${repository}/pulls/`) && path.includes("/files"))
       return { json: files };
-    writes.push({ name: method + " " + path.replace(`repos/${repository}/`, ""), input: body });
-    return { refused: "Not Found", status: 404 };
+    const name = method + " " + path.replace(`repos/${repository}/`, "");
+    const [, number, list, entry] =
+      /^(?:POST|DELETE) (?:issues|pulls)\/(\d+)\/(labels|assignees|requested_reviewers)(?:\/(.+))?$/.exec(
+        name,
+      ) ?? [];
+    const refused = refusals.get(method + " " + list);
+    if (refused) return { refused, status: 422 };
+    writes.push({ name, input: body });
+    const pull = list && find(Number(number));
+    if (!pull) return { refused: "Not Found", status: 404 };
+    const names: string[] = entry
+      ? [decodeURIComponent(entry)]
+      : list === "requested_reviewers"
+        ? [...body.reviewers, ...body.team_reviewers.map((slug: string) => "northstar/" + slug)]
+        : body[list];
+    const key = list === "requested_reviewers" ? "requested" : (list as "labels" | "assignees");
+    pull[key] = pull[key].filter((one) => !names.includes(one));
+    if (method === "POST") pull[key].push(...names);
+    return {};
   }
 
   const server = Bun.serve({

@@ -81,7 +81,7 @@ const sample = {
     totalCount: 70,
   },
   assignees: { nodes: [] },
-  reviewRequests: { nodes: [{ requestedReviewer: { slug: "Team" } }] },
+  reviewRequests: { nodes: [{ requestedReviewer: { combinedSlug: "example/Team" } }] },
   mergeStateStatus: "DIRTY",
   isInMergeQueue: false,
   isMergeQueueEnabled: false,
@@ -189,7 +189,7 @@ test("reviews, latest head checks, safe links and truncation markers", async () 
   ]);
   expect(item.can).toContain("comment");
   expect(item.verdicts).toEqual(["comment", "approve", "request changes"]);
-  expect(item.requested).toEqual(["Team"]);
+  expect(item.requested).toEqual(["example/Team"]);
   expect(item.partial && item.partialChecks).toBeTrue();
   await expect(pull(fixture({ repository: { pullRequest: null } }).client, ref)).rejects.toThrow(
     "unavailable",
