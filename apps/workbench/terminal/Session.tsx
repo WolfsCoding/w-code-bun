@@ -1,49 +1,57 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import "@xterm/xterm/css/xterm.css";
 import { commandOf } from "../../../packages/preferences/keys";
-import type { ProjectAction } from "../../../packages/protocol";
-import type { TerminalProfile } from "../../../packages/protocol/terminal";
+import { terminalTaken, type TerminalScreen } from "../../../packages/protocol/terminal";
 import type { Look } from "../../../packages/themes";
-import { connectTerminal } from "../api";
+import { call, connectTerminal } from "../api";
 import { terminalFont } from "../settings/look";
 import { usePreferences } from "../settings/context";
 import { terminalTheme } from "../themes/palette";
+import type { Tab } from "./layout";
+import { addLinks, type OpenFile } from "./linkProvider";
 
-export type Tab = {
-  id: string;
-  number: number;
-  profile: TerminalProfile;
-  /** The workspace root of the thread that opened the shell. */
-  cwd: string;
-  /** The project action the shell runs when it starts, which also names the tab. */
-  action?: Pick<ProjectAction, "id" | "name" | "command">;
-  /**
-   * Present when the action started by itself. The terminal then ends with the command, and
-   * this gets its exit code each time, or nothing when it was cut off.
-   */
-  finished?: (code?: number) => void;
-  terminal: RefObject<Terminal | null>;
-};
+/** The socket broke or another page took the shell, which the host may still run. */
+const mayRun = (code: number) => code === terminalTaken || code === 1006;
 
 export function Session({
   tab,
+  thread,
   look,
+  windows,
   selected,
+  shown,
   activate,
+  open,
 }: {
   tab: Tab;
+  thread: string;
   look: Look;
+  /** Whether the host runs the shell in ConPTY. */
+  windows: boolean;
+  /** The tab its pane shows. It is `shown` when the panel shows that pane too. */
   selected: boolean;
+  shown: boolean;
   activate: () => void;
+  open: OpenFile;
 }) {
   const { fontFamily, fontSize } = terminalFont(usePreferences());
   const view = useRef<HTMLDivElement>(null);
   const refit = useRef(() => {});
-  const [exit, setExit] = useState("");
-  const [generation, restart] = useState(0);
+  const openFile = useRef(open);
+  openFile.current = open;
+  // xterm loses its scroll position when it is filled before it was ever laid out, so a shell
+  // from before the reload is attached once its tab shows.
+  const seen = useRef(!tab.running);
+  seen.current ||= shown;
+  const end = useRef<() => void>(() => void call("endTerminal", tab.id).catch(() => {}));
+  const [closed, setClosed] = useState<{ text: string; running: boolean } | null>(null);
+  const [start, restart] = useState({ attach: !!tab.running, again: false });
+  // A page that unloads runs no cleanup, so only a tab that goes away ends its shell.
+  useLayoutEffect(() => () => end.current(), []);
   useLayoutEffect(() => {
+    if (!seen.current) return;
     const element = view.current!;
     const term = new Terminal({
       fontFamily,
@@ -53,16 +61,15 @@ export function Session({
       theme: terminalTheme(look),
       cursorBlink: true,
       allowProposedApi: false,
-      windowsPty: tab.profile === "Shell" ? undefined : { backend: "conpty" },
+      windowsPty: windows ? { backend: "conpty" } : undefined,
     });
     tab.terminal.current = term;
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(element);
+    addLinks(term, tab.cwd, (...place) => openFile.current(...place));
     // Let the browser dispatch paste to xterm, instead of sending ^V to ConPTY.
-    term.attachCustomKeyEventHandler(
-      (e) => !(tab.profile !== "Shell" && e.ctrlKey && commandOf(e) === "pasteTerminal"),
-    );
+    term.attachCustomKeyEventHandler((e) => !(windows && e.ctrlKey && commandOf(e) === "pasteTerminal"));
     const resize = () => {
       if (element.clientWidth && element.clientHeight) fit.fit();
     };
@@ -70,32 +77,42 @@ export function Session({
     refit.current = resize;
     const observer = new ResizeObserver(resize);
     observer.observe(element);
+    const { id, profile, cwd } = tab;
+    const run = tab.finished && tab.action?.command;
     const connection = connectTerminal(
-      tab.profile,
-      tab.cwd,
+      start.attach ? { type: "attach", id } : { type: "open", id, thread, profile, cwd, run },
       () => ({ cols: term.cols, rows: term.rows }),
-      tab.finished && tab.action?.command,
     );
     let ended = false;
-    if (tab.action && !tab.finished) connection.input(tab.action.command + "\r");
+    if (tab.action && !run && !start.attach) connection.input(tab.action.command + "\r");
+    end.current = connection.end;
+    tab.clear.current = () => {
+      term.clear();
+      connection.clear();
+    };
     const { socket } = connection;
     term.onResize(connection.resize);
     term.onData((data) => {
       if (document.activeElement === term.textarea && element.getClientRects().length)
         connection.input(data);
     });
-    socket.onmessage = (event) => term.write(new Uint8Array(event.data));
-    socket.onclose = (event) => {
-      term.options.disableStdin = true;
-      setExit(
-        event.code === 1000
-          ? "Process exited with code " + event.reason
-          : event.reason || "Terminal disconnected",
-      );
-      ended = true;
-      tab.finished?.(event.code === 1000 ? Number(event.reason) : undefined);
+    socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {
+      if (typeof data !== "string") return term.write(new Uint8Array(data));
+      // The screen was drawn at this size. The shell takes this page's size after it.
+      const { screen, cols, rows }: TerminalScreen = JSON.parse(data);
+      term.resize(cols, rows);
+      term.write(screen, resize);
     };
-    if (generation) term.focus();
+    socket.onclose = ({ code, reason }) => {
+      term.options.disableStdin = true;
+      setClosed({
+        text: code === 1000 ? "Process exited with code " + reason : reason || "Terminal disconnected",
+        running: mayRun(code),
+      });
+      ended = true;
+      tab.finished?.(code === 1000 ? Number(reason) : undefined);
+    };
+    if (start.again) term.focus();
     return () => {
       observer.disconnect();
       socket.onmessage = socket.onclose = socket.onopen = null;
@@ -104,7 +121,7 @@ export function Session({
       term.dispose();
       if (!ended) tab.finished?.();
     };
-  }, [tab.id, generation]);
+  }, [tab.id, start, seen.current]);
   useLayoutEffect(() => {
     if (tab.terminal.current) tab.terminal.current.options.theme = terminalTheme(look);
   }, [look]);
@@ -118,16 +135,16 @@ export function Session({
   return (
     <div className="term-session" hidden={!selected} onFocus={activate}>
       <div className="term-screen" ref={view} />
-      {exit && (
+      {closed && (
         <div role="status" className="term-exit row">
-          {exit}
+          {closed.text}
           <button
             onClick={() => {
-              setExit("");
-              restart((n) => n + 1);
+              setClosed(null);
+              restart({ attach: closed.running, again: true });
             }}
           >
-            Relaunch
+            {closed.running ? "Reconnect" : "Relaunch"}
           </button>
         </div>
       )}

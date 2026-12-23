@@ -16,6 +16,8 @@ export type GatewayDeps = {
   call: (method: string, request: Request, device: Device) => Promise<Response>;
   /** Opens a terminal or change socket. False when the path is not one. */
   upgrade: (request: Request, path: string, device: Device, accept: Upgrade) => boolean;
+  /** Hears that a device lost its access or signed out. */
+  left: (device: string) => void;
   /** Answers a guest's request, or nothing when the path is none of its routes. */
   guest?: (request: Request, path: string, who: string) => Promise<Response> | undefined;
   websocket: Bun.WebSocketHandler<SocketData>;
@@ -167,6 +169,7 @@ export function createGateway(deps: GatewayDeps) {
   function disconnect(device: string) {
     for (const end of [...(streams.get(device) ?? [])]) end();
     for (const socket of [...(sockets.get(device) ?? [])]) socket.close(4001, "Access revoked");
+    deps.left(device);
   }
   function listen(hostname: string, port: number) {
     const { websocket } = deps;

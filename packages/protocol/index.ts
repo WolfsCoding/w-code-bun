@@ -396,7 +396,10 @@ export type Info = {
   /** The threads whose last turn the last close cut short, and which should now go on. */
   cutShort?: string[];
   worktrees?: boolean;
-  terminalProfiles?: import("./terminal").TerminalProfile[];
+  /** The names of the shells the host found, its default first. Settings can add more. */
+  terminalProfiles?: string[];
+  /** The shells that run already, for a page that loads again. */
+  terminals?: import("./terminal").TerminalState;
   /** The built-in browser is on. */
   browser?: boolean;
   preferences?: PreferenceSnapshot;
@@ -489,6 +492,7 @@ export type TurnChange = {
   after: string | null;
   version: string | null;
 };
+export type PreviewFile = { url: string; size: number };
 /** Calls that act in one workspace. On the wire each takes the workspace root as its first argument. */
 export type WorkspaceMethods = IssueMethods & {
   turns: (thread: string) => TurnSummary[];
@@ -532,6 +536,13 @@ export type WorkspaceMethods = IssueMethods & {
   attachFolder: (path?: string) => string | null;
   /** An image file a reply names, as a data URL. The path can be outside the project. */
   replyImage: (path: string) => string;
+  /**
+   * The files that text from a terminal names, null for text that names none. A relative path is
+   * read from `folders` and then from the root.
+   */
+  locateFiles: (texts: string[], folders?: string[]) => (string | null)[];
+  /** Where a preview loads a file of any size from. The URL changes when the file does. */
+  previewFile: (path: string) => PreviewFile;
   read: (path: string) => { text: string; version: string };
   save: (path: string, text: string, version: string | null) => { version: string };
   /** The commands and skills the agent itself would run in this folder. */
@@ -699,6 +710,10 @@ export type Methods = {
   /** Saves a secret for a message to a private file and returns its path. It lasts 24 hours. */
   saveSecret: (value: string) => string;
   init: () => Info;
+  /** Keeps how a thread's terminals are arranged, for the next load of the page. */
+  arrangeTerminals: (thread: string, layout: import("./terminal").TerminalLayout | null) => boolean;
+  /** Ends a shell and drops what it printed. False when the host has none with this id. */
+  endTerminal: (id: string) => boolean;
   models: (provider: Provider, account?: string) => import("../agents/catalog").Model[];
   /** Every account, with whether its CLI was found. A secret variable is named, never shown. */
   accounts: () => AccountEntry[];

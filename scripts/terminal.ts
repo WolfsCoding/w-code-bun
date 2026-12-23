@@ -157,6 +157,8 @@ export async function verifyTerminal(page: Page, shots?: string) {
   await page.keyboard.type("Start-Sleep -Seconds 15");
   await press("Enter");
   await output("Start-Sleep");
+  // The line is on screen before it runs, and only a running command is interrupted.
+  await page.waitForTimeout(700);
   await press("Control+c");
   await page.waitForFunction(() =>
     Array.from(document.querySelectorAll(".term-session .xterm-rows")).some(
@@ -221,7 +223,9 @@ if (import.meta.main) {
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
-    host.close();
+    await host.close();
+    // The shells work in this folder until they are gone.
+    await Bun.sleep(700);
     await rm(project.profile, { recursive: true, force: true, maxRetries: 4, retryDelay: 300 });
   }
 }

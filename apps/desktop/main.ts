@@ -70,7 +70,7 @@ async function chooseBuild(project: string) {
     message: "Trust this frontend with your project?",
     detail:
       directory +
-      "\nThis build and future rebuilds can read and write files and run local coding agents. The window reloads when index.html changes, which ends its terminals. Only open a build you trust.",
+      "\nThis build and future rebuilds can read and write files and run local coding agents. The window reloads when index.html changes. Only open a build you trust.",
     buttons: ["Cancel", "Trust and open"],
     defaultId: 0,
     cancelId: 0,
@@ -80,7 +80,7 @@ async function chooseBuild(project: string) {
 
 let reloadMain = () => {};
 const frontend = customFrontend(profile, () => reloadMain());
-/** Opens the main window again on the same host. Agents keep running. Terminals end, as on any reload. */
+/** Opens the main window again on the same host. Agents and terminals keep running. */
 let reopenMain = () => {};
 async function acceptChange(server: string) {
   const { response } = await showMessageBox({

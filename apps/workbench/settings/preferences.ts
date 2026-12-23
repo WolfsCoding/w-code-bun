@@ -144,6 +144,8 @@ export function useSettings(
     /** What the settings dialog shows: the device values and the edited project's overrides. */
     stored,
     preferences,
+    /** The shells the host found, its default first. */
+    foundShells: info.terminalProfiles ?? [],
     /** Takes the saved overrides of a project that was added after the app started. */
     adopt(id: string, overrides: StoredPreferences["project"]) {
       saved.current = {

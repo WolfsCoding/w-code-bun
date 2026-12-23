@@ -29,6 +29,7 @@ import {
 import { EditorGroups } from "./editorGroups";
 import { BrowserPane } from "./browser/BrowserPane";
 import { useBrowser } from "./browser/useBrowser";
+import { hasSource, showsPreview } from "./previews/kinds";
 import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/groups";
 import { editDirtyBuffers, type BufferEdit } from "../../packages/editor/bufferEdits";
 import { editFiles } from "./fileEdits";
@@ -233,12 +234,7 @@ export function Workbench({ info }: { info: Info }) {
   const change = (patch: Partial<State>) => set((s) => ({ ...s, ...patch }));
   const settings = useSettings(info, state, change, report, workspace?.project);
   const { preferences } = settings;
-  const terminal = useTerminal(
-    info,
-    preferences.confirmTerminalClose,
-    workspace && selected.id,
-    workspace?.root,
-  );
+  const terminal = useTerminal(info, preferences, workspace && selected.id, workspace?.root);
   const browser = useBrowser({
     enabled: !!info.browser,
     desktop: info.desktop,
@@ -959,6 +955,8 @@ export function Workbench({ info }: { info: Info }) {
     const { id, active } = thread;
     const files = buffers[root] ?? noFiles;
     const file = Object.hasOwn(files, active) ? files[active] : undefined;
+    const group = groupsOf(thread).find((g) => g.id === thread.activeGroup) ?? groupsOf(thread)[0];
+    const rendered = showsPreview(active, group);
     const review = reviews[id] ?? null;
     const peers = state.threads.filter((x) => rootOf(x) === root);
     const dirty = (path: string) => files[path]?.text !== files[path]?.saved;
@@ -989,9 +987,11 @@ export function Workbench({ info }: { info: Info }) {
     }
     function open(path: string, line?: number, column?: number, length?: number) {
       reveal();
-      if (line && path === active && file && id === at) revealLine(line, column, length);
+      if (line && path === active && file && !rendered && id === at) revealLine(line, column, length);
       else requestedLine.current = line ? { thread: id, path, line, column, length } : null;
       dispatch({ type: "open", path });
+      // Only the source has lines.
+      if (line) dispatch({ type: "render", path, on: false });
     }
     // W Code opens to the side in the group right of the active one, or in a new group.
     function openToSide(path: string, line?: number, column?: number) {
@@ -1210,6 +1210,7 @@ export function Workbench({ info }: { info: Info }) {
       ws,
       files,
       file,
+      rendered,
       active,
       review,
       setReview,
@@ -1302,14 +1303,16 @@ export function Workbench({ info }: { info: Info }) {
   const popIn = (id: string) => void call("popIn", id).catch(report);
   const hasWorktrees = !!s && info.worktrees && !!s.repo.branch;
   const page = s && isPage(panel) ? panel : undefined;
-  const statusPath = s && (s.review ? reviewPath(s.review) : s.file && s.active);
+  const statusPath = s && (s.review ? reviewPath(s.review) : (s.file || s.rendered) && s.active);
   const metadata = s
     ? s.review
       ? reviewMetadata
-      : s.file && {
-          eol: getEditorEol(s.active, s.file.text, s.ws.root) === "\r\n" ? "CRLF" : "LF",
-          indentation: getEditorIndentation(s.active, s.file.text, s.ws.root).label,
-        }
+      : s.file && !s.rendered
+        ? {
+            eol: getEditorEol(s.active, s.file.text, s.ws.root) === "\r\n" ? "CRLF" : "LF",
+            indentation: getEditorIndentation(s.active, s.file.text, s.ws.root).label,
+          }
+        : null
     : null;
   const visibleFiles = JSON.stringify(
     s
@@ -1328,7 +1331,7 @@ export function Workbench({ info }: { info: Info }) {
     const { root } = s.ws;
     let alive = true;
     for (const path of JSON.parse(visibleFiles) as string[]) {
-      if (s.dirty(path)) continue;
+      if (s.dirty(path) || !hasSource(path)) continue;
       s.ws
         .call("read", path)
         .then((data) => {
@@ -1354,11 +1357,11 @@ export function Workbench({ info }: { info: Info }) {
   }, [visibleFiles, s?.revision, at]);
   useEffect(() => {
     const target = requestedLine.current;
-    if (target && s?.file && target.thread === at && target.path === s.active) {
+    if (target && s?.file && !s.rendered && target.thread === at && target.path === s.active) {
       requestedLine.current = null;
       requestAnimationFrame(() => revealLine(target.line, target.column, target.length));
     }
-  }, [s?.active, s?.thread.activeGroup, !!s?.file, at]);
+  }, [s?.active, s?.thread.activeGroup, !!s?.file, s?.rendered, at]);
   function confirmAction(ask: boolean, title: string, action: () => void) {
     if (ask)
       show({
@@ -1867,6 +1870,7 @@ export function Workbench({ info }: { info: Info }) {
                   }
                   thread={s.thread}
                   workspace={s.ws.root}
+                  revision={s.revision}
                   buffers={s.files}
                   repo={s.repo}
                   dispatch={s.dispatch}
@@ -2136,7 +2140,14 @@ export function Workbench({ info }: { info: Info }) {
               />
             </SideChatPane>
           )}
-          <TerminalPanel terminal={terminal} look={settings.look} />
+          <TerminalPanel
+            terminal={terminal}
+            look={settings.look}
+            open={(...place) => {
+              if (page) view("Threads");
+              s?.open(...place);
+            }}
+          />
           <ActivityRail
             panel={right ? panel : null}
             tools={tools}
@@ -2179,7 +2190,8 @@ export function Workbench({ info }: { info: Info }) {
                   {positionLabel(reviewPosition.line, reviewPosition.column, reviewPosition.selected)}
                 </button>
               )
-            : s?.file && (
+            : s?.file &&
+              !s.rendered && (
                 <button onClick={() => runEditorAction("editor.action.gotoLine")}>{position}</button>
               )}
           {metadata?.eol && (

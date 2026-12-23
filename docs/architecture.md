@@ -256,4 +256,20 @@ The editor uses an accessible textarea over a syntax layer. It keeps UTF-16 offs
 
 The host can call `revealLine(line, column = 1, length = 0)` with one-based coordinates. The length selects a match in UTF-16 units. The find, replace and go-to-line commands target the active editor. TypeScript, JavaScript, HTML, CSS and JSON are colored from Lezer parse trees, and other languages by local lexical rules. [Language services](../packages/editor/language/README.md) run in two lazy workers. One checks TypeScript and JavaScript against the project on disk, with its configuration and installed types, which it reads through the host's `sourceFiles` method. The other serves HTML, CSS and JSON. They provide diagnostics, suggestions with automatic imports, hover, parameter help, go to definition, rename, quick fixes and formatting. Another language is added with `registerLanguage` and `registerService`, which is the seam for plugins. Files above 400,000 UTF-16 units use plain text, and word wrap lays out all rows.
 
+### Previews
+
+A tab shows images, PDFs, audio, video and fonts as what they are. Markdown, CSV, TSV, HTML, SVG and Jupyter notebooks open as source and switch to a preview, and `rendered` in the group state lists the files that show one. Markdown, tables and notebooks follow the shared text buffer, unsaved edits included. The other kinds show the saved file. Files over the editor's size limit can still be previewed.
+
+Files in a workspace are untrusted, so they never share the origin that holds the session token. The host opens a second loopback port that only serves files, read-only. `previewFile(root, path)` returns an address there with a random key for the workspace, and the session token is never sent to that port. The server takes the same paths as the editor, without links that lead outside, and stops serving a workspace when it is removed. Only the workbench may frame these files or read them in a script.
+
+- **HTML** runs its scripts in a sandboxed frame with an origin of its own and no storage. It loads files of its workspace and `https:` addresses. It cannot read the workspace's files as data, reach the host or any other `http:` service, submit forms, open windows or navigate the workbench. A page can contact web servers, so its preview starts only when the user asks for it.
+- **SVG** is drawn as an image, which runs no scripts and loads nothing.
+- **PDF** uses the browser's viewer, which does not start in a sandbox. Its response is typed as a PDF and cannot be taken for a page.
+- **Markdown** leaves out raw HTML. Images from the web become links, so opening a file contacts no server.
+- **Notebooks** show the saved outputs as text or images. Code never runs, and an output that exists only as HTML is named but not shown.
+
+After `bun run build:web`, `bun scripts/previews.ts` checks this in Chromium, including a page that tries to reach the workbench and one stuck in a loop.
+
+### Checks
+
 After `bun run build:web`, run `bun scripts/editor-groups.ts` to test an isolated Orbit session with multiple groups, pinning, thread switching and reload. Set `WCB_EDITOR_SHOTS` to an output directory to capture the workbench, split view and tab actions.

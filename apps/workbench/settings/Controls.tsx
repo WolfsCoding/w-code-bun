@@ -19,6 +19,7 @@ import type { Field, TextKey } from "./catalog";
 import type { SettingsController } from "./preferences";
 import { enableAlerts } from "./notifications";
 import { SnapShotKey } from "./SnapShotKey";
+import { DefaultShell, ShellEditor } from "./Shells";
 import { SnoozeEditor } from "./Snooze";
 
 export function Group({
@@ -532,6 +533,8 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
           </>
         );
       }
+      case "shell":
+        return <DefaultShell found={controller.foundShells} prefs={prefs} update={update} />;
       case "entries":
         return <Entries hidden={prefs[field.id]} update={set} />;
       case "model":
@@ -558,6 +561,8 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
       below={
         field.kind === "snooze" ? (
           <SnoozeEditor presets={prefs.snoozePresets} format={prefs.timeFormat} save={set} />
+        ) : field.kind === "shells" ? (
+          <ShellEditor found={controller.foundShells} prefs={prefs} update={update} />
         ) : field.kind === "prose" ? (
           <ProseInput label={title} value={prefs[field.id]} placeholder={field.placeholder} save={set} />
         ) : undefined

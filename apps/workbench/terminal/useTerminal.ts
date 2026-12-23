@@ -1,15 +1,15 @@
-import { createRef, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { Preferences } from "../../../packages/preferences";
 import type { Command } from "../../../packages/preferences/keymap";
 import { commandOf } from "../../../packages/preferences/keys";
 import type { Info, ProjectAction } from "../../../packages/protocol";
-import type { Tab } from "./Session";
+import { call } from "../api";
+import { empty, freeNumber, layoutOf, restoreDrawers, viewOf, type Drawer, type Tab } from "./layout";
+import { actionShell, defaultShell, shellNames } from "./profiles";
 
 const isPasteKey = (e: KeyboardEvent) =>
   (e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === "v";
 
-export type Pane = { id: string; selected: string; tabs: Tab[]; weight: number };
-type Drawer = { panes: Pane[]; active: string; open: boolean; stacked: boolean };
-const empty: Drawer = { panes: [], active: "", open: false, stacked: false };
 export const label = (tab: Tab) =>
   tab.action?.name ?? (tab.number === 1 ? "Local" : "Local (" + tab.number + ")");
 
@@ -30,9 +30,33 @@ function without(drawer: Drawer, gone: (tab: Tab) => boolean): Drawer {
 
 // A drawer of shells per thread. New shells start in `cwd`, the selected thread's workspace
 // root. Without a selected thread there is no drawer, while other threads' shells keep running.
-export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?: string) {
-  const profiles = info.terminalProfiles ?? [];
-  const [drawers, set] = useState(new Map<string, Drawer>());
+export function useTerminal(info: Info, preferences: Preferences, thread?: string, cwd?: string) {
+  const found = info.terminalProfiles ?? [];
+  const profiles = shellNames(found, preferences);
+  const [drawers, set] = useState(() => {
+    const threads = new Set(info.state.threads.map((item) => item.id));
+    return info.terminals ? restoreDrawers(info.terminals, threads) : new Map<string, Drawer>();
+  });
+  useEffect(() => {
+    // The thread of a shell can be gone, such as one that was never saved. Another window that
+    // shows the shell still has it.
+    for (const { id, thread, viewed } of info.terminals?.sessions ?? [])
+      if (!viewed && !drawers.has(thread)) void call("endTerminal", id).catch(() => {});
+  }, []);
+  // The host keeps the arrangement, since a window that opens again has no storage of the last.
+  const arranged = useRef(new Map<string, Drawer>());
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      const before = arranged.current;
+      arranged.current = drawers;
+      for (const id of new Set([...before.keys(), ...drawers.keys()])) {
+        const next = drawers.get(id);
+        if (next !== before.get(id))
+          void call("arrangeTerminals", id, next ? layoutOf(next) : null).catch(() => {});
+      }
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [drawers]);
   const drawer = (thread !== undefined && drawers.get(thread)) || empty;
   const tabs = drawer.panes.flatMap((pane) => pane.tabs);
   const current = tabs.find((tab) => tab.id === drawer.active);
@@ -40,7 +64,7 @@ export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?
   const [focus, requestFocus] = useState(0);
   const [closing, setClosing] = useState<Tab | null>(null);
   function confirmClose(tab: Tab) {
-    if (confirms) setClosing(tab);
+    if (preferences.confirmTerminalClose) setClosing(tab);
     else close(tab);
   }
   function cancelClose() {
@@ -76,15 +100,13 @@ export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?
   }
   function add(
     paneId?: string,
-    profile = profiles[0],
+    profile = defaultShell(found, preferences),
     split?: "right" | "below",
     action?: Tab["action"],
   ) {
     if (!profile || cwd === undefined) return;
     if (!drawer.open) rememberFocus();
-    let number = 1;
-    while (tabs.some((t) => !t.action && t.number === number)) number++;
-    const tab: Tab = { id: crypto.randomUUID(), number, profile, cwd, action, terminal: createRef() };
+    const tab = viewOf({ id: crypto.randomUUID(), number: freeNumber(tabs), profile, cwd, action });
     const target = drawer.panes.find((p) => (paneId ? p.id === paneId : p.selected === drawer.active));
     const panes = [...drawer.panes];
     if (split || !target) {
@@ -118,22 +140,12 @@ export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?
     if (next.open) requestFocus((n) => n + 1);
     else previous.current?.focus({ preventScroll: true });
   }
-  // Windows PowerShell rejects `a && b`. Command Prompt cannot start in a network folder.
-  const actionProfile = (folder?: string) =>
-    (!folder?.startsWith("\\\\") && profiles.find((p) => p === "Command Prompt")) || profiles[0];
   /** Runs an action by itself for any thread, in a tab that ends with the command. */
   function start(id: string, folder: string, action: ProjectAction, finished: Tab["finished"]) {
-    const profile = actionProfile(folder);
+    const profile = actionShell(found, folder);
     if (!profile) return;
-    const tab: Tab = {
-      id: crypto.randomUUID(),
-      number: 0,
-      profile,
-      cwd: folder,
-      action,
-      finished,
-      terminal: createRef(),
-    };
+    const place = { id: crypto.randomUUID(), number: 0, profile, cwd: folder, action };
+    const tab: Tab = { ...viewOf(place), finished };
     set((old) => {
       const { panes, active, ...rest } = old.get(id) ?? empty;
       const target = panes.find((p) => p.selected === active);
@@ -194,6 +206,8 @@ export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?
   }
   return {
     profiles,
+    /** Whether the host runs its shells in ConPTY. */
+    windows: found.includes("Command Prompt"),
     thread,
     drawer,
     drawers,
@@ -203,7 +217,7 @@ export function useTerminal(info: Info, confirms: boolean, thread?: string, cwd?
     toggle,
     add,
     /** Runs a project action in a new shell of the selected thread. */
-    run: (action: ProjectAction) => add(undefined, actionProfile(cwd), undefined, action),
+    run: (action: ProjectAction) => add(undefined, actionShell(found, cwd), undefined, action),
     start,
     end,
     hide,

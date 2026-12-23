@@ -349,6 +349,18 @@
 .pref-snooze .pref-control {
   flex-wrap: wrap;
 }
+.pref-shells,
+.pref-shells .pref-control {
+  width: 100%;
+}
+.pref-shells .pref-control {
+  display: grid;
+  grid-template-columns: 1fr 2fr 1fr auto;
+  align-items: start;
+}
+.pref-modal .pref-shells .pref-control input {
+  width: 100%;
+}
 .pref-snooze .pref-choice .wc-select {
   min-width: 124px;
 }

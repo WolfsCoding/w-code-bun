@@ -12,7 +12,8 @@ import { findRepositories, repositories, requireRepository } from "../workspace/
 import { issueMethods } from "../issues";
 import { githubIssues } from "../issues/github";
 import type { IssueScope } from "../issues/types";
-import { terminalServer, profiles } from "./terminal";
+import { terminalServer } from "./terminal";
+import { previewServer } from "./previews";
 import { socketRouter } from "./sockets";
 import { browserService } from "../browser";
 import { webAddress } from "../browser/types";
@@ -587,13 +588,25 @@ export function startHost(options: HostOptions) {
   const accountOrigin = options.connect?.account?.origin;
   const token = crypto.randomUUID();
   const catalog = new Map<string, Promise<Model[]>>();
-  const terminals = terminalServer((root) => {
-    created?.requireKept(root);
-    if (!checkouts.has(root)) return;
-    const project = store.find(owner(root) ?? "")?.root ?? root;
-    // A setup command can copy what Git leaves out, such as .env, from the project's own folder.
-    return { WCODE_PROJECT_ROOT: project, WCODE_WORKTREE_PATH: project === root ? "" : root };
-  }, token);
+  const terminals = terminalServer(
+    (root) => {
+      created?.requireKept(root);
+      if (!checkouts.has(root)) return;
+      const project = store.find(owner(root) ?? "")?.root ?? root;
+      // A setup command can copy what Git leaves out, such as .env, from the project's own folder.
+      return { WCODE_PROJECT_ROOT: project, WCODE_WORKTREE_PATH: project === root ? "" : root };
+    },
+    token,
+    () => resolvePreferences(preferences.read(), "device").terminalShells,
+  );
+  const previews = previewServer(
+    () => "http://127.0.0.1:" + server.port,
+    (root, path) => {
+      const open = checkouts.get(root);
+      if (!open) throw Error("This project is closed.");
+      return open.workspace.existingFile(path);
+    },
+  );
   const browser = options.browser
     ? browserService({
         db,
@@ -711,6 +724,12 @@ export function startHost(options: HostOptions) {
       return folder === undefined ? null : existingFolder(folder);
     },
     replyImage: (at, path) => replyImage(at.root, path, builtin),
+    locateFiles: (at, ...args) => at.workspace.locateFiles(...args),
+    previewFile(at, path) {
+      // They come from an address of their own, which only this computer reaches.
+      if (this.device) throw Error("Previews open only in W Code on the computer itself.");
+      return previews.file(at.root, path);
+    },
     read: (at, path) => at.workspace.read(path),
     save: (at, path, text, version) => at.workspace.save(path, text, version),
     search: (at, q) => at.workspace.search(q),
@@ -1397,7 +1416,8 @@ export function startHost(options: HostOptions) {
         newProjectsFolder,
         scratch,
         worktrees: worktreeSupport,
-        terminalProfiles: options.terminal ? profiles : [],
+        terminalProfiles: options.terminal ? terminals.profiles() : [],
+        terminals: options.terminal ? terminals.state() : undefined,
         browser: !!browser && !this.device,
         snapShots: !!options.snapShots && !this.device,
         windows: !!options.windows && !this.device,
@@ -1409,6 +1429,12 @@ export function startHost(options: HostOptions) {
         activeTurns,
         cutShort,
       };
+    },
+    async arrangeTerminals(thread, layout) {
+      return !!options.terminal && terminals.arrange(thread, layout);
+    },
+    async endTerminal(id) {
+      return terminals.end(id);
     },
     async persist(state, loaded, partial) {
       if (!state || !Array.isArray(state.threads) || !Array.isArray(loaded))
@@ -1836,6 +1862,7 @@ export function startHost(options: HostOptions) {
             changed: () => sync?.changed(),
           },
           call: answer,
+          left: terminals.closeDevice,
           // The bundled workbench, never a custom frontend: that one was trusted for this window.
           asset(path, host) {
             if (path.startsWith(framePath))
@@ -1912,12 +1939,14 @@ export function startHost(options: HostOptions) {
         const headers = pageHeaders(
           // A dev server sends hot updates over its own socket, and they run as blob scripts.
           (server ? "; script-src 'self' 'unsafe-inline' blob:" : "") +
+            `; connect-src 'self' ${previews.origin}` +
             (options.terminal || browser || server || sync
-              ? `; connect-src 'self' ws://${host} ${server?.replace("http:", "ws:") ?? ""}`
+              ? ` ws://${host} ${server?.replace("http:", "ws:") ?? ""}`
               : "") +
-            // Pages of agents, which can go nowhere else, and the W Connect account page.
-            // Clerk never runs here.
-            `; frame-src http://${host}${framePath} ${accountOrigin ?? ""}`,
+            `; media-src ${previews.origin}` +
+            // Pages of agents, which can go nowhere else, previews of files, and the W Connect
+            // account page. Clerk never runs here.
+            `; frame-src http://${host}${framePath} ${previews.origin} ${accountOrigin ?? ""}`,
         );
         try {
           if (custom && "server" in custom) {
@@ -1998,6 +2027,7 @@ export function startHost(options: HostOptions) {
       mcp?.close();
       attachments.close();
       terminals.close();
+      void previews.close();
       limitsStop.abort();
       clis?.close();
       texts.close();

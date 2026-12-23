@@ -22,6 +22,7 @@ import { detectIndentation } from "../editor/model";
 import type { BranchAction, GitAction, GitRange, GitScope, TurnChange } from "../protocol";
 import { changeEntry, explorerEntries, findPaths, listFiles } from "./explorer";
 import type { ExplorerOperation } from "../protocol";
+import { locateFiles } from "./locate";
 import type { SourceRequest } from "../protocol/sourceFiles";
 import { sourceFiles } from "./sourceFiles";
 
@@ -117,6 +118,23 @@ export class Workspace {
     const stat = lstatSync(entry);
     if (!stat.isFile() && !stat.isDirectory()) throw Error("Expected file or directory");
     return entry;
+  }
+
+  /** The full path of a file of any size, reached without a link. */
+  existingFile(path: string) {
+    const entry = this.existingEntry(path);
+    if (!lstatSync(entry).isFile()) throw Error("Expected regular file");
+    return entry;
+  }
+
+  /** The files of this workspace that terminal output names. See `locate.ts`. */
+  locateFiles(texts: string[], folders: string[] = []) {
+    const valid = (list: unknown, limit: number) =>
+      Array.isArray(list) &&
+      list.length <= limit &&
+      list.every((text) => typeof text === "string" && text.length <= 2000 && !text.includes("\0"));
+    if (!valid(texts, 100) || !valid(folders, 5)) throw Error("Invalid file names");
+    return locateFiles(this.root, (path) => !!this.existingFile(path), texts, folders);
   }
 
   async read(path: string) {

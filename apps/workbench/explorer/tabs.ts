@@ -44,6 +44,7 @@ export function reconcileThread(t: Thread, op: PathChange, windows: boolean): Th
         tabs,
         active: change(g.active) || tabs.at(-1) || "",
         pinned: g.pinned.map(change).filter(Boolean),
+        rendered: g.rendered?.map(change).filter(Boolean),
         views: Object.fromEntries(
           Object.entries(g.views).flatMap(([p, v]) => (change(p) ? [[change(p), v]] : [])),
         ),

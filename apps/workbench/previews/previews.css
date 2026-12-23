@@ -1,0 +1,260 @@
+/* Lists of tags use `:where`. The build turns `:is` into a prefixed form that outweighs a tag. */
+.preview,
+.preview-image,
+.preview-table {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.preview > iframe {
+  flex: 1;
+  border: 0;
+  background: #fff;
+  color-scheme: light;
+}
+.workbench .preview-bar {
+  flex: none;
+  min-height: 28px;
+  padding: 3px 12px;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+}
+.preview > .preview-bar {
+  border-top: 0;
+  border-bottom: 1px solid var(--border);
+}
+.preview-bar button[aria-pressed="true"] {
+  background: var(--active);
+}
+.preview-image > div {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  padding: 16px;
+}
+.preview-image img {
+  margin: auto;
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  /* Shows which parts are transparent, on light and dark themes. */
+  background: repeating-conic-gradient(#80808026 0 25%, transparent 0 50%) 0 0 / 16px 16px;
+}
+.preview-image[data-actual="true"] img {
+  max-width: none;
+  max-height: none;
+}
+
+.preview-table > div {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.preview-table table {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.preview-table :where(th, td) {
+  height: 26px;
+  padding: 0 10px;
+  overflow: hidden;
+  white-space: pre;
+  text-overflow: ellipsis;
+  text-align: left;
+  font-weight: normal;
+  border: solid var(--border);
+  border-width: 0 1px 1px 0;
+}
+.preview-table [aria-hidden] td {
+  height: auto;
+  padding: 0;
+  border: 0;
+}
+.preview-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  font-weight: 600;
+  background: var(--raised);
+}
+.preview-table tbody th {
+  color: var(--muted);
+  text-align: right;
+}
+
+.preview-scroll {
+  height: 100%;
+  overflow: auto;
+}
+.preview-markdown {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 24px 32px 64px;
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: break-word;
+}
+.preview-markdown > :first-child {
+  margin-top: 0;
+}
+.preview-markdown :where(p, ul, ol, blockquote, table, .preview-code) {
+  margin: 12px 0;
+}
+.preview-markdown :where(ul, ol) {
+  padding-left: 26px;
+}
+.preview-markdown li :where(ul, ol, p) {
+  margin: 4px 0;
+}
+.preview-markdown .task-list-item {
+  list-style: none;
+}
+.preview-markdown .task-list-item > input:first-child {
+  margin: 0 6px 0 -20px;
+}
+.preview-markdown :where(h1, h2, h3, h4, h5, h6) {
+  margin: 28px 0 12px;
+  font-size: 1em;
+  line-height: 1.3;
+  font-weight: 600;
+}
+.preview-markdown h1 {
+  font-size: 1.9em;
+}
+.preview-markdown h2 {
+  font-size: 1.45em;
+}
+.preview-markdown h3 {
+  font-size: 1.2em;
+}
+.preview-markdown :where(h1, h2) {
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+}
+.preview-markdown a {
+  color: var(--blue);
+  text-decoration: none;
+}
+.preview-markdown a:hover {
+  text-decoration: underline;
+}
+.preview-markdown img {
+  max-width: 100%;
+}
+.preview-markdown blockquote {
+  padding-left: 14px;
+  color: var(--muted);
+  border-left: 3px solid var(--edge);
+}
+.preview-markdown hr {
+  margin: 24px 0;
+  border: 0;
+  border-top: 1px solid var(--border);
+}
+.preview-markdown table {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow: auto;
+  border-collapse: collapse;
+}
+.preview-markdown :where(th, td) {
+  padding: 5px 12px;
+  border: 1px solid var(--border);
+}
+.preview-markdown th {
+  font-weight: 600;
+  background: var(--raised);
+}
+.preview-markdown p code,
+.preview-markdown :where(li, td, th, h1, h2, h3, h4) > code {
+  padding: 0.15em 0.4em;
+  font-size: 0.88em;
+  border-radius: 5px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+div.preview-code {
+  margin: 12px 0;
+  padding: 10px 14px;
+  overflow: auto;
+  font:
+    12.5px/1.55 var(--font-mono, "Cascadia Mono"),
+    Consolas,
+    monospace;
+  white-space: pre;
+  border-radius: 8px;
+  background: var(--raised);
+}
+.preview-markdown code {
+  font-family: var(--font-mono, "Cascadia Mono"), Consolas, monospace;
+}
+.preview-code .we-snippet {
+  padding: 0;
+  white-space: pre;
+  width: max-content;
+}
+
+.preview-notebook section {
+  margin-bottom: 20px;
+}
+.preview-notebook section > :first-child {
+  margin-top: 0;
+}
+.preview-notebook pre {
+  max-height: 480px;
+  margin: 8px 0 0;
+  padding: 0 14px;
+  overflow: auto;
+  font:
+    12.5px/1.55 var(--font-mono, "Cascadia Mono"),
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+}
+.preview-notebook pre[data-kind="error"] {
+  color: var(--negative);
+}
+.preview-notebook pre[data-kind="note"] {
+  color: var(--muted);
+}
+.preview-notebook section > img {
+  display: block;
+  max-height: 480px;
+  margin: 8px 14px 0;
+  background: #fff;
+}
+
+.preview-media {
+  height: 100%;
+  padding: 24px;
+  display: grid;
+  place-items: center;
+}
+.preview-media audio {
+  width: 100%;
+  max-width: 560px;
+}
+.preview-media video {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+}
+.preview-font {
+  padding: 24px 32px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.preview-font p {
+  margin: 0 0 20px;
+}
+.preview-font small {
+  display: block;
+  color: var(--muted);
+  font:
+    12px var(--font-ui, Inter),
+    sans-serif;
+}

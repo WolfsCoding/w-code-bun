@@ -209,6 +209,28 @@ test("revoking a device cuts its running stream and its sockets", async () => {
   expect(await (await local("cancel", ["t"])).json()).toBeTrue();
 });
 
+test("a shell outlives the page of its device, and ends when the device is revoked", async () => {
+  const gateway = await open();
+  const { token, device } = await paired(gateway);
+  const init = async (): Promise<Info> => (await remote(gateway, token, "init")).json();
+  const { terminalProfiles } = await init();
+  const { ws, opened, closed } = socket(gateway.replace("http", "ws") + "/api/terminal", [
+    "w-code",
+    token,
+  ]);
+  expect(await opened).toBeTrue();
+  const printed = new Promise((done) => (ws.onmessage = done));
+  const place = { id: "shell", thread: "t", profile: terminalProfiles![0], cwd: root };
+  ws.send(JSON.stringify({ type: "open", token: "", ...place, cols: 80, rows: 20 }));
+  await printed;
+  ws.close();
+  await closed;
+  expect((await init()).terminals!.sessions).toMatchObject([{ id: "shell" }]);
+  await access({ type: "revoke", id: device.id });
+  const own: Info = await (await local("init")).json();
+  expect(own.terminals!.sessions).toEqual([]);
+});
+
 test("the window's token does not work on the gateway, and a session does not work on the window", async () => {
   const gateway = await open();
   const { token } = await paired(gateway);

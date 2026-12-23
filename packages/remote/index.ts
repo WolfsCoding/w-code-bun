@@ -39,7 +39,7 @@ export type RemoteOptions = {
   /** Sends alerts to phones. Expo's service unless told. */
   push?: PushSender;
 };
-type Deps = Pick<GatewayDeps, "asset" | "call" | "upgrade" | "websocket"> & {
+type Deps = Pick<GatewayDeps, "asset" | "call" | "left" | "upgrade" | "websocket"> & {
   assets: string;
   guests: Pick<Parameters<typeof guestLinks>[1], "thread" | "title" | "changed">;
 };

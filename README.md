@@ -109,7 +109,9 @@ Choose **Restore file** or **Restore all files** to review which files will be r
 
 If a restore was interrupted, select a marked file in **Turn history**. Choose **Resume restore** to finish it. If the file already matches, **Update history** includes it in Undo without writing to disk. If you reverted it yourself, choose **Forget attempt** to keep it out of Undo. Files that already matched before the restore began are skipped automatically.
 
-History, checkpoints, settings, extensions and unsaved recovery buffers are stored in SQLite under `~/.w-code-bun`. These files contain plaintext project data. The desktop app runs once per profile. A second start says so and exits. The same goes for `bun run web`, which keeps its own database. If a save conflicts, compare the editor text with the current disk version before choosing which to keep. Search Commands for **Open unsaved file** to find buffers across threads. Recovery is debounced, so save important edits before quitting. Files must be UTF-8 text up to 1 MiB.
+History, checkpoints, settings, extensions and unsaved recovery buffers are stored in SQLite under `~/.w-code-bun`. These files contain plaintext project data. The desktop app runs once per profile. A second start says so and exits. The same goes for `bun run web`, which keeps its own database. If a save conflicts, compare the editor text with the current disk version before choosing which to keep. Search Commands for **Open unsaved file** to find buffers across threads. Recovery is debounced, so save important edits before quitting. The editor opens UTF-8 text up to 1 MiB.
+
+Images, PDFs, audio, video and fonts open as previews. For Markdown, CSV, HTML and SVG files and Jupyter notebooks, **Show Preview** in the tab bar switches between the source and the preview, and **Open Preview to the Side** in More Editor Actions shows both. The preview of an HTML file runs the scripts in it, [closed off from the workbench](docs/architecture.md#previews).
 
 Editor Find remembers Match case, Match whole word, Use Regular Expression and Preserve Case across projects. Each split keeps its own options until you switch files. When you return from Issues or Pull Requests, both splits keep their queries. The active split reloads the saved options and clears Find in Selection. The other split keeps its scope if the file is unchanged. Find and Replace text clears on reload.
 
@@ -202,11 +204,11 @@ Run your own version of the workbench in your everyday window, or watch an agent
 1. In the checkout you are editing, run `bun install`, then `bun run dev:web`. It serves the workbench with hot reload and prints its address, such as `http://127.0.0.1:5873`.
 2. In the desktop app, choose **View → Use Custom Frontend…**. Pick a running server or enter its address, then choose **Trust and Use**.
 
-React and CSS edits appear without a page reload, so drafts and terminals stay. An edit outside a component can reload the page, which ends open terminals. A stylesheet you edited applies after all others until the next reload. If the server stops, the window keeps its page and loads it again once the same checkout's server is back. If another checkout takes over the address, the app asks again.
+React and CSS edits appear without a page reload, so drafts stay. An edit outside a component can reload the page. A stylesheet you edited applies after all others until the next reload. If the server stops, the window keeps its page and loads it again once the same checkout's server is back. If another checkout takes over the address, the app asks again.
 
 You can also enter the full path of a build folder with an `index.html`, such as the `dist` folder of `bun run build:web --watch` or [examples/frontend](examples/frontend). The window reloads after each build. The scripts must be files of that folder, since the host blocks inline and remote ones.
 
-Agents keep running through all of this and the choice is remembered. Use a checkout that matches your app, because an incompatible frontend works on the same saved threads.
+Agents and terminals keep running through all of this and the choice is remembered. Use a checkout that matches your app, because an incompatible frontend works on the same saved threads.
 
 On Windows, a page that draws no window controls within ten seconds, such as a blank one, gets the system's title bar and a native menu, so **View → Restore Bundled Frontend** still works. If the server or folder is missing when the app starts, the bundled workbench opens. Deleting `custom-frontend.json` in `~/.w-code-bun` also forgets the choice.
 

@@ -174,6 +174,8 @@ test("a worktree with an open terminal or a project of its own stays", async () 
     JSON.stringify({
       type: "open",
       token: token(),
+      id: "shell",
+      thread: "thread",
       profile: terminalProfiles![0],
       cwd: path,
       cols: 80,
@@ -186,6 +188,9 @@ test("a worktree with an open terminal or a project of its own stays", async () 
   const closed = new Promise((resolve) => (socket.onclose = resolve));
   socket.close();
   await closed;
+  // The shell outlives its page.
+  await expect(remove(path)).rejects.toThrow("A terminal is open in it");
+  await call("endTerminal", "shell");
 
   await call("addProject", path);
   expect((await loss(path)).blocked).toContain("project of its own");

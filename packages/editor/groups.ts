@@ -6,11 +6,14 @@ export type EditorGroup = {
   active: string;
   pinned: string[];
   views: Record<string, ViewState>;
+  /** The files with a source that show their preview instead. */
+  rendered?: string[];
   size?: number;
 };
 type HostTabs = { tabs: string[]; active: string; editorGroups?: EditorGroup[]; activeGroup?: string };
 export type GroupAction =
   | { type: "open" | "close" | "pin"; path: string; id?: string }
+  | { type: "render"; path: string; id?: string; on: boolean }
   | { type: "view"; id: string; path: string; view: ViewState }
   | { type: "resize"; id: string; left: number; right: number }
   | { type: "focus" | "join"; id: string }
@@ -45,6 +48,11 @@ export function updateGroups(thread: HostTabs, action: GroupAction): HostTabs {
       if (!next.tabs.includes(action.path)) return thread;
       next.views = { ...next.views, [action.path]: action.view };
       break;
+    case "render": {
+      const rest = (next.rendered ?? []).filter((p) => p !== action.path);
+      next.rendered = action.on ? [...rest, action.path] : rest;
+      break;
+    }
     case "split":
       if (!next.active) return thread;
       groups.splice(index + 1, 0, {
@@ -53,6 +61,7 @@ export function updateGroups(thread: HostTabs, action: GroupAction): HostTabs {
         active: next.active,
         pinned: next.pinned.filter((p) => p === next.active),
         views: Object.hasOwn(next.views, next.active) ? { [next.active]: next.views[next.active] } : {},
+        rendered: next.rendered?.filter((p) => p === next.active),
       });
       activeGroup = action.newId;
       break;
@@ -71,6 +80,9 @@ export function updateGroups(thread: HostTabs, action: GroupAction): HostTabs {
     }
     case "join": {
       const tabs = [...new Set(groups.flatMap((g) => g.tabs))];
+      next.rendered = groups.flatMap((g) =>
+        (g.rendered ?? []).filter((p) => g === next || !current.tabs.includes(p)),
+      );
       next.pinned = [...new Set(groups.flatMap((g) => g.pinned))];
       next.tabs = [...next.pinned, ...tabs.filter((p) => !next.pinned.includes(p))];
       next.views = { ...Object.assign({}, ...groups.map((g) => g.views)), ...next.views };
@@ -83,6 +95,7 @@ export function updateGroups(thread: HostTabs, action: GroupAction): HostTabs {
       const place = next.tabs.indexOf(action.path);
       next.tabs = next.tabs.filter((p) => p !== action.path);
       next.pinned = next.pinned.filter((p) => p !== action.path);
+      next.rendered = next.rendered?.filter((p) => p !== action.path);
       next.views = { ...next.views };
       delete next.views[action.path];
       if (next.active === action.path) next.active = next.tabs[place] ?? next.tabs.at(-1) ?? "";

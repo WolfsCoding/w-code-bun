@@ -15,6 +15,7 @@ import {
   type StoredPreferences,
 } from "../preferences";
 import { validBindings } from "../preferences/keymap";
+import { validShellName, validShells } from "../preferences/shells";
 import { validSnoozePresets } from "../preferences/snooze";
 import { accelerator, isGlobalKey } from "../snapshots";
 import { isCustomTheme, isThemeId, maxCustomThemes } from "../themes";
@@ -117,6 +118,10 @@ function valid(key: keyof Preferences, value: unknown) {
       return isGlobalKey(value);
     case "snapShotRegionKey":
       return value === "" || (typeof value === "string" && !!accelerator(value));
+    case "terminalShell":
+      return value === "" || validShellName(value);
+    case "terminalShells":
+      return validShells(value);
     case "snoozePresets":
       return validSnoozePresets(value);
     case "bindings":
