@@ -47,6 +47,8 @@ type Props = {
   setFolders: (folders: boolean) => void;
   /** Changes whenever scheduled tasks or their runs changed. */
   taskVersion: number;
+  /** Why the SnapShot shortcuts do not work. */
+  snapShotProblem: string;
   openThread: (id: string) => void;
 };
 export function Settings({
@@ -55,6 +57,7 @@ export function Settings({
   projects,
   state,
   taskVersion,
+  snapShotProblem,
   openThread,
   ...actions
 }: Props) {
@@ -123,6 +126,7 @@ export function Settings({
   const selected = showScope && project ? scope : "device";
   const context: Context = {
     desktop: info.desktop,
+    snapShots: !!info.snapShots,
     mac,
     scope: selected,
     preferences: resolvePreferences(controller.stored, selected),
@@ -207,6 +211,10 @@ export function Settings({
                   <h2 className="pref-hidden">Colors & themes</h2>
                   <Appearance controller={controller} desktop={info.desktop} />
                 </section>
+              )}
+              {page === "SnapShots" && snapShotProblem && <p role="alert">{snapShotProblem}</p>}
+              {page === "SnapShots" && !info.snapShots && (
+                <p>SnapShots are available in the W Code desktop app on Windows.</p>
               )}
               {pages[page]?.map(({ title, hideTitle, fields, advanced = [] }) => {
                 const shown = fields.filter((field) => applies(field, context));

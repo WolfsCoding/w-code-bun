@@ -16,6 +16,7 @@ import { Select, SuggestInput } from "../ui/Select";
 import type { Field } from "./catalog";
 import type { SettingsController } from "./preferences";
 import { enableAlerts } from "./notifications";
+import { SnapShotKey } from "./SnapShotKey";
 import { SnoozeEditor } from "./Snooze";
 
 export function Group({
@@ -528,6 +529,16 @@ export function FieldControl({ field, controller, scope }: ControlProps & { fiel
         return <NewThreadModel {...{ prefs, update }} />;
       case "textModel":
         return <TextModel {...{ prefs, update }} />;
+      case "globalKey":
+        return (
+          <SnapShotKey
+            {...{ title }}
+            value={prefs[field.id]}
+            pairs={field.id === "snapShotKey"}
+            bindings={prefs.bindings}
+            save={set}
+          />
+        );
     }
   }
   return (

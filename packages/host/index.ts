@@ -77,6 +77,8 @@ export type HostOptions = {
     restore: () => void;
   };
   setTitle?: (title: string) => void;
+  /** Present when the shell can capture windows and the screen. */
+  snapShots?: import("../snapshots").SnapShotHost;
   run?: typeof runAgent;
   /** Reads provider limits. A host with its own `run` reads none unless it passes this. */
   limits?: typeof readLimits;
@@ -355,6 +357,9 @@ export function startHost(options: HostOptions) {
       releaseAwake = undefined;
     }
   }
+  const configureSnapShots = () =>
+    options.snapShots?.configure(resolvePreferences(preferences.read(), "device"));
+  configureSnapShots();
   // Routes were saved per project folder when each folder had its own host.
   const connectKey = options.frontend ?? "workbench";
   if (store.migrated.length && db.query("SELECT 1 FROM sqlite_master WHERE name='connect_routes'").get())
@@ -629,6 +634,7 @@ export function startHost(options: HostOptions) {
         if (id !== undefined && !project) throw Error("Unknown project");
         preferences.update(scope, patch, project?.root);
         syncAwake();
+        configureSnapShots();
       }
       return preferenceSnapshot();
     },
@@ -667,6 +673,14 @@ export function startHost(options: HostOptions) {
       if (typeof title !== "string") throw Error("Invalid title");
       options.setTitle?.(title.slice(0, 300));
       return !!options.setTitle;
+    },
+    async snapShots(seen) {
+      if (!options.snapShots) throw Error("SnapShots are unavailable here.");
+      return options.snapShots.next(Number(seen));
+    },
+    async pauseSnapShots(on) {
+      options.snapShots?.pause(on === true);
+      return !!options.snapShots;
     },
     async models(provider) {
       if (options.run || !["codex", "claude"].includes(provider)) return [];
@@ -809,6 +823,7 @@ export function startHost(options: HostOptions) {
         worktrees: worktreeSupport,
         terminalProfiles: options.terminal ? profiles : [],
         windows: !!options.windows,
+        snapShots: !!options.snapShots,
         frontend: options.customFrontend && {
           saved: options.customFrontend.saved,
           active: !!options.customFrontend.current,
@@ -1165,6 +1180,7 @@ export function startHost(options: HostOptions) {
       limitsStop.abort();
       texts.close();
       tasks.close();
+      options.snapShots?.close();
       for (const job of jobs.values()) job.stop.abort();
       for (const at of checkouts.values()) {
         at.search?.abort();

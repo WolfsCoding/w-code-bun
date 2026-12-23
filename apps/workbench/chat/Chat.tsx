@@ -47,6 +47,7 @@ import {
 import { Timeline } from "./Timeline";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
 import { ModelPicker } from "./ModelPicker";
+import { SnapShotChip } from "./SnapShotChip";
 import {
   effortGlyph,
   effortLabel,
@@ -545,26 +546,38 @@ export function Chat(props: ChatProps) {
             )}
             {(attachments.length > 0 || reading) && (
               <div className="chat-files scroll">
-                {attachments.map((file, i) => (
-                  <button
-                    data-tip={"Remove attachment · " + file.name}
-                    key={i}
-                    disabled={reading}
-                    onClick={() => patch({ attachments: attachments.filter((_, idx) => idx !== i) })}
-                  >
-                    {file.image ? (
-                      <img src={file.image} alt="" />
-                    ) : file.folder ? (
-                      <Folder />
-                    ) : file.secret ? (
-                      <KeyRound />
-                    ) : (
-                      <FileCode />
-                    )}
-                    <span className="clip">{file.name}</span>
-                    <X />
-                  </button>
-                ))}
+                {attachments.map((file, i) => {
+                  const remove = () => patch({ attachments: attachments.filter((_, idx) => idx !== i) });
+                  if (file.source)
+                    return (
+                      <SnapShotChip
+                        key={i}
+                        {...{ file, remove }}
+                        source={file.source}
+                        disabled={reading}
+                      />
+                    );
+                  return (
+                    <button
+                      data-tip={"Remove attachment · " + file.name}
+                      key={i}
+                      disabled={reading}
+                      onClick={remove}
+                    >
+                      {file.image ? (
+                        <img src={file.image} alt="" />
+                      ) : file.folder ? (
+                        <Folder />
+                      ) : file.secret ? (
+                        <KeyRound />
+                      ) : (
+                        <FileCode />
+                      )}
+                      <span className="clip">{file.name}</span>
+                      <X />
+                    </button>
+                  );
+                })}
                 {reading && <small>Attaching…</small>}
               </div>
             )}

@@ -66,6 +66,9 @@ import { Announcer } from "./chat/Announcer";
 import { isPending } from "./chat/display";
 import { useChatRuns } from "./chat/useChatRuns";
 import { firstMessage } from "./chat/titles";
+import { checkAttachments } from "./chat/composer";
+import { useSnapShots } from "./chat/useSnapShots";
+import { snapShotName, type SnapShot } from "../../packages/snapshots";
 import { useTitles } from "./chat/useTitles";
 import { useAutoSettle } from "./threadbar/useAutoSettle";
 import { useTaskEvents } from "./tasks/useTaskEvents";
@@ -670,6 +673,22 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     set((s) => ({ ...s, threads: [...created, ...s.threads] }));
     follow(turns, created);
   });
+  function attachSnapShot({ image, source }: SnapShot) {
+    const file = { name: snapShotName(source), image, source };
+    const thread = latestState.current.threads.find((x) => x.id === at);
+    try {
+      if (thread && !thread.settled)
+        patch({ attachments: checkAttachments([...(thread.attachments ?? []), file]) });
+      else if (thread)
+        newThread({ project: thread.project, worktree: thread.worktree }, { attachments: [file] });
+      else writeOpener({ attachments: [file] });
+      showUsage(false);
+      view("Threads");
+    } catch (error) {
+      report(error);
+    }
+  }
+  const snapShotProblem = useSnapShots(info.snapShots, attachSnapShot, notify);
   const activity = workspace ? status[selected.id] : undefined;
   const windowTitle = [
     ...(preferences.announceTitle && workspace
@@ -1791,6 +1810,7 @@ function Workbench({ info: initialInfo }: { info: Info }) {
             remove={removeThread}
             setFolders={(folders) => change({ threadbar: { ...state.threadbar, folders } })}
             taskVersion={taskVersion}
+            snapShotProblem={snapShotProblem}
             openThread={select}
           />
         )}

@@ -29,7 +29,7 @@ import type {
 export type { Access, RunAccess, Provider, AgentEvent, TokenUsage };
 /**
  * A text file or an image, whose content goes along. For a folder `name` is its full path, and
- * for a secret `secret` is the host's file that holds its value.
+ * for a secret `secret` is the host's file that holds its value. A SnapShot is an image with `source`.
  */
 export type Attachment = {
   name: string;
@@ -37,6 +37,7 @@ export type Attachment = {
   image?: string;
   folder?: true;
   secret?: string;
+  source?: import("../snapshots").SnapShotSource;
 };
 export type FollowUp = { id: string; text: string; attachments?: Attachment[] };
 export type ProviderStatus = "running" | "done" | "reasoning";
@@ -292,6 +293,8 @@ export type Info = {
   startProject?: string;
   providers: Record<Provider, boolean>;
   windows: boolean;
+  /** This window can take SnapShots. */
+  snapShots?: boolean;
   /** The host has native dialogs. */
   desktop: boolean;
   /**
@@ -540,6 +543,10 @@ export type Methods = {
    */
   taskEvents: (seen: number) => { version: number; threads: Thread[]; activeTurns: ActiveTurn[] };
   windowTitle: (title: string) => boolean;
+  /** Answers once there is something new after version `seen`. Nothing up to it is kept. */
+  snapShots: (seen: number) => import("../snapshots").SnapShotEvents;
+  /** Lets go of the SnapShot shortcuts while the settings record one. */
+  pauseSnapShots: (on: boolean) => boolean;
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
   /**
    * Sends a message into the turn this thread is running. False when no turn runs, it has

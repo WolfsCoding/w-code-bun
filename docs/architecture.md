@@ -1,6 +1,6 @@
 # Architecture
 
-The desktop and browser entry points share a web client and a Bun host. All runtime code is TypeScript. The only required native shell is Electrobun. No Code - OSS checkout or separate Node server is required.
+The desktop and browser entry points share a web client and a Bun host. All runtime code is TypeScript, apart from the Windows helper of SnapShots. The only required native shell is Electrobun. No Code - OSS checkout or separate Node server is required.
 
 | Component | Responsibility |
 | --- | --- |
@@ -14,6 +14,7 @@ The desktop and browser entry points share a web client and a Bun host. All runt
 | packages/editor | File buffers, text input, syntax, commands, search, undo and group state |
 | packages/themes | Theme library, color derivation, and theme file import and export |
 | packages/extensions | Bundled contributions and validation of local prompt manifests |
+| packages/snapshots | SnapShots: shared types and prompt text, and the Windows helper that takes the pictures |
 | scripts/web.ts | Local browser entry point without the desktop shell |
 
 ## Projects, threads and workspaces
@@ -65,6 +66,12 @@ Search matches unsaved files locally. A replacement preview captures the exact t
 The Usage dialog counts tokens the providers reported, one `turnUsage` row per turn with its thread, provider, model and time. Rows stay when a turn is rewound or its thread is deleted, and the first start on an older profile fills the table from the turn journal. A resumed Codex session reports its running total, so `codexSessions` keeps the last total of each session and a turn gets the difference. `usage()` returns the rows of every project, and `archivedThreads()` the threads of archived projects, which the workbench does not hold. The dialog adds usage that exists only on saved messages, which has no date when the message has none and then counts in All time only. Costs are an estimate: `modelPrices()` takes list prices from LiteLLM's public table, which the host downloads at most once a day without naming a model, and the dialog multiplies them with each turn's tokens. Higher rates for long contexts are not applied, and a model without a price is shown as unpriced.
 
 `usageLimits()` asks the installed CLIs for the account's windows, `codex app-server` with `account/rateLimits/read` and Claude Code with a `get_usage` control request. Neither sends a prompt, and a CLI that does not answer gets a message in place of numbers. Next to the account's own windows, a window of a single model is listed with the model's name when the CLI gives one: Claude's `model_scoped` entries and `weekly_scoped` limits, and the entries of Codex's `rateLimitsByLimitId` that carry a `limitName`. Any other shape is left out. Only labels, percentages, window lengths, reset times and the number of banked resets with their next expiry leave the reader. `redeemReset(provider, option)` spends one banked reset after a confirmation in the dialog. A try without an answer keeps its idempotency key for the next one, so it cannot spend two. Codex takes it through `account/rateLimitResetCredit/consume`. Claude Code offers resets only on its interactive `/usage` screen, and Anthropic's API only to that client. So `packages/agents/claudeResets.ts` reads the CLI's access token and organization from its config folder and makes the same requests under the CLI's user agent, as T3 Code does. These endpoints are undocumented and rate limited. On a 429 the resets last read stay listed, and when none were read the dialog says so. On macOS the token is in the keychain, which is not read, so there are none. The host keeps an answer for a minute, so the workbench can ask at its start, every five minutes while its window is visible, and when the dialog opens, and only the dialog's Refresh starts the CLIs again within that minute. The ring at the bottom of the thread rail shows the highest used share among those windows and stays empty while none is known.
+
+## SnapShots
+
+Electrobun registers the global shortcuts. Everything else about a capture is in `packages/snapshots/windows/snapShot.cs`, which PowerShell compiles and runs while SnapShots are on: Electrobun 2.0.8 cannot tell which window is in front, listen for two modifier keys or draw a window by itself, and its `Screen.captureRegion` crashed the app on this WebView2 setup. The helper answers one JSON line per request and ends when its stdin closes. It captures only on a shortcut, leaves out password fields, and gives a part of the screen the name of an app only when that app's window is all it shows.
+
+A picture stays in memory until the page takes it with `snapShots(seen)`, a long poll that drops everything up to `seen`. From there it is an attachment of the draft, saved with the thread like any other. The words of the captured window reach the agent as one line of JSON that the prompt calls untrusted.
 
 ## Boundaries for future work
 

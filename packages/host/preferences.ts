@@ -14,10 +14,12 @@ import {
 } from "../preferences";
 import { validBindings } from "../preferences/keymap";
 import { validSnoozePresets } from "../preferences/snooze";
+import { accelerator, isGlobalKey } from "../snapshots";
 import { isCustomTheme, isThemeId, maxCustomThemes } from "../themes";
 
 const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
   mode: ["dark", "light", "system"],
+  snapShotSound: ["whoosh", "click", "off"],
   chatWidth: ["comfortable", "wide", "full"],
   effortDisplay: ["word", "bars"],
   notificationMode: ["off", "notifications", "sound", "notifications-and-sound"],
@@ -98,6 +100,10 @@ function valid(key: keyof Preferences, value: unknown) {
     case "commitInstructions":
     case "titleInstructions":
       return typeof value === "string" && value.length <= 4000 && !/[^\P{Cc}\n\t]/u.test(value);
+    case "snapShotKey":
+      return isGlobalKey(value);
+    case "snapShotRegionKey":
+      return value === "" || (typeof value === "string" && !!accelerator(value));
     case "snoozePresets":
       return validSnoozePresets(value);
     case "bindings":
