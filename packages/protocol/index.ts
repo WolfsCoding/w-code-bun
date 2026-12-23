@@ -1,6 +1,6 @@
 import type { SearchOptions, SearchResults } from "./search";
 import type { SourceReply, SourceRequest } from "./sourceFiles";
-import type { Project, ProjectPatch } from "./project";
+import type { Project, ProjectIcon, ProjectPatch } from "./project";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
 import type { TaskList, TaskSettings } from "../tasks";
@@ -74,6 +74,7 @@ export type UsageRecord = TokenUsage & {
 };
 export type { ModelPrice, ProviderLimits, ResetOutcome, UsageWindow };
 export type { Project, ProjectAction, ProjectColor, ProjectIcon, ProjectPatch } from "./project";
+export type ThreadGroup = { id: string; name: string; icon?: ProjectIcon };
 export type Thread = {
   issues?: IssueLink[];
   pullRequests?: PullLink[];
@@ -95,6 +96,8 @@ export type Thread = {
   parent?: string;
   /** A side chat of its parent. It shows beside the parent and on no list of threads. */
   side?: true;
+  /** Threads that share a goal, also from several projects. Each one holds the name and icon. */
+  group?: ThreadGroup;
   settled: boolean;
   pinned: boolean;
   createdAt?: number;

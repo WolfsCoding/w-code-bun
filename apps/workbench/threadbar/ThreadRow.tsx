@@ -31,7 +31,7 @@ const InputIcon = createLucideIcon("ThreadInput", [
   ],
 ]);
 
-const statuses = {
+export const statuses = {
   "Setting up": LoaderCircle,
   Working: LoaderCircle,
   Waiting: Clock,

@@ -505,6 +505,7 @@ export function Chat(props: ChatProps) {
               ) : (
                 <DraftHeading projects={props.projects} current={t.project} moveTo={props.moveTo} />
               )}
+              {t.group && <p className="th-side-note">In group {t.group.name}</p>}
             </div>
           )}
           {!info.providers[t.provider] && (

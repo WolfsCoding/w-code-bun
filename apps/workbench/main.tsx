@@ -71,6 +71,7 @@ import { useTitles } from "./chat/useTitles";
 import { useAutoSettle } from "./threadbar/useAutoSettle";
 import { useTaskEvents } from "./tasks/useTaskEvents";
 import { Sidebar } from "./threadbar/Sidebar";
+import { createGroup } from "./threadbar/groups";
 import { placement } from "./threadbar/model";
 import { ImportDialog } from "./threads/ImportDialog";
 import { SideChatHead, SideChatPane, SideChatsButton } from "./threads/SideChat";
@@ -319,7 +320,12 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     if (!target) return addProject();
     const next = freshThread(target);
     const blank = state.threads.find(
-      (x) => !x.side && isBlank(x) && x.project === next.project && x.worktree === next.worktree,
+      (x) =>
+        !x.side &&
+        isBlank(x) &&
+        x.project === next.project &&
+        x.worktree === next.worktree &&
+        x.group?.id === extra?.group?.id,
     );
     if (blank) next.id = blank.id;
     start(Object.assign(next, extra));
@@ -341,9 +347,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
   }
   // A thread belongs to one project, so an unsent message moves to a new thread there.
   function moveDraft(project: string, source: Thread) {
-    const { draft, attachments } = source;
+    const { draft, attachments, group } = source;
     const unsent = draft.trim() || attachments?.length ? { draft, attachments } : undefined;
-    const next = newThread({ project }, unsent);
+    const next = newThread({ project }, { ...unsent, ...(group && { group }) });
     if (unsent) patch({ draft: "", attachments: [] }, source.id);
     if (state.projectScope?.length && !state.projectScope.includes(project))
       change({ projectScope: [project] });
@@ -371,6 +377,9 @@ function Workbench({ info: initialInfo }: { info: Info }) {
       const known = parent?.messages.filter((m) => (m.createdAt ?? 0) < (source.createdAt ?? 0));
       next.messages = [...(known ?? []), ...next.messages];
       next.parent = parent?.id;
+    } else {
+      next.group = source.group ?? createGroup(source.title);
+      if (!source.group) patch({ group: next.group }, source.id);
     }
     next.editorGroups = source.editorGroups;
     next.activeGroup = source.activeGroup;
@@ -515,7 +524,8 @@ function Workbench({ info: initialInfo }: { info: Info }) {
     restore: restoreProject,
     update: (id, patch) => void updateProject(id, patch),
     settings: (id) => settings.openPage("Projects", id),
-    newThread: (project) => void newThread(project === undefined ? undefined : { project }),
+    newThread: (project, group) =>
+      void newThread(project === undefined ? undefined : { project }, group && { group }),
   };
   function pickProject(title: string, run: (project: Project) => void) {
     show({

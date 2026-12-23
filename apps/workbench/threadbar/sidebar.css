@@ -309,7 +309,7 @@
   margin-left: -3px;
   stroke-width: 2;
 }
-.tb-toggle[aria-expanded="true"] svg,
+.tb-toggle[aria-expanded="true"] > .lucide-chevron-right,
 .tb-more svg {
   transform: rotate(90deg);
 }

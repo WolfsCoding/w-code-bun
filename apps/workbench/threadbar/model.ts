@@ -3,6 +3,7 @@ import type { Project, State, Thread } from "../../../packages/protocol";
 import type { SnoozePreset } from "../../../packages/preferences/snooze";
 import { isUserStop } from "../chat/work";
 import type { TimeFormat } from "../time";
+import { joinPinned } from "./groups";
 
 export const sections = ["Pinned", "Active", "Working", "Snoozed", "Settled", "Archived"] as const;
 export type Section = (typeof sections)[number];
@@ -27,7 +28,15 @@ type RowPreferences = {
 export type Edit = Partial<
   Pick<
     Thread,
-    "pinned" | "settled" | "settledAt" | "snoozedUntil" | "archivedAt" | "unread" | "order" | "title"
+    | "pinned"
+    | "settled"
+    | "settledAt"
+    | "snoozedUntil"
+    | "archivedAt"
+    | "unread"
+    | "order"
+    | "title"
+    | "group"
   >
 >;
 export type Row = ReturnType<typeof describe>;
@@ -69,7 +78,7 @@ function describe(thread: Thread, status: string, separateWorking: boolean, now:
   else if (sleeping) section = "Snoozed";
   else if (settled) section = "Settled";
   else if (pinned) section = "Pinned";
-  else if (status && separateWorking && !attention) section = "Working";
+  else if (status && separateWorking && !attention && !thread.group) section = "Working";
   const label = sleeping || archivedAt ? "" : activity;
   const time = archivedAt ?? snoozedUntil ?? (settled ? thread.settledAt : undefined) ?? updated;
   return { thread, section, label, time } as const;
@@ -162,6 +171,8 @@ export function projectRows(
       continue;
     buckets.get(row.section)!.push(row);
   }
+  const { pinned, active } = joinPinned(buckets.get("Pinned")!, buckets.get("Active")!);
+  buckets.set("Pinned", pinned).set("Active", active);
   for (const [section, rows] of buckets) {
     rows.sort((a, b) => {
       if (section === "Pinned" || section === "Active") {

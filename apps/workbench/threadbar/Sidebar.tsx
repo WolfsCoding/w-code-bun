@@ -1,4 +1,5 @@
 import {
+  createElement,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -22,6 +23,7 @@ import {
   GitFork,
   GitPullRequest,
   History,
+  ListTree,
   Mail,
   MailOpen,
   Pencil,
@@ -32,11 +34,12 @@ import {
   Search,
   SquarePen,
   Trash2,
+  Ungroup,
 } from "lucide-react";
 import { defaults } from "../../../packages/preferences";
 import { commandOf, shownKey } from "../../../packages/preferences/keys";
 import { snoozeOptions } from "../../../packages/preferences/snooze";
-import type { Info, Project, State, Thread } from "../../../packages/protocol";
+import type { Info, Project, State, Thread, ThreadGroup } from "../../../packages/protocol";
 import { ConfirmDialog } from "../dialogs";
 import { clock } from "../time";
 import type { ProjectActions } from "../workspace";
@@ -61,7 +64,9 @@ import {
 } from "./model";
 import { NewThreadButton, ProjectScopeMenu } from "./ProjectMenus";
 import { ProjectIcon } from "../projects/ProjectIcon";
-import { ThreadRow } from "./ThreadRow";
+import { AddToGroup, EditGroup, GroupIcon } from "../threads/GroupDialogs";
+import { blocks, groupLabel, joinable, type Block } from "./groups";
+import { statuses, ThreadRow } from "./ThreadRow";
 import "./sidebar.css";
 
 type Props = {
@@ -145,7 +150,11 @@ export function Sidebar({
   const [notice, announce] = useState<{ label: string; previous: Map<string, Edit> }>();
   const [, tick] = useState(0);
   const now = Date.now();
+  const [joining, joinGroup] = useState<{ ids: string[]; moving: boolean }>();
+  const [editing, editGroup] = useState<ThreadGroup>();
   const [dragging, drag] = useState<string[]>([]);
+  // Whether a group's heading is dragged, with all its threads.
+  const [carried, carry] = useState(false);
   const [marker, highlight] = useState<{ id: string; side: string }>();
   const searching = !!query.trim();
   const empty = !threads.length;
@@ -153,25 +162,37 @@ export function Sidebar({
   const byId = new Map(threads.map((t) => [t.id, t]));
   const targets = (id: string) => (selection.includes(id) ? selection : [id]);
   const expanded = searching ? searchOpen : (prefs.expanded ?? {});
-  // Sections are keyed by their name and project folders by the project's id.
+  // Sections are keyed by their name, project folders by the project's id and thread groups by
+  // groupKey. What is set aside starts closed.
   const isOpen = (key: string) =>
-    expanded[key] ?? (searching || (key !== "Snoozed" && key !== "Settled" && key !== "Archived"));
+    expanded[key] ?? (searching || !/^(Snoozed|Settled|Archived)(:|$)/.test(key));
   const grouped = (section: Section) => section === "Active" && !!prefs.folders;
   const collapsible = (section: Section) => section !== "Pinned" && section !== "Active";
+  const groupKey = (section: Section, group: ThreadGroup) =>
+    collapsible(section) ? section + ":" + group.id : group.id;
   const rows = (section: Section) => buckets.get(section)!;
   const members = (project: Project) =>
-    rows("Active").filter(({ thread }) => thread.project === project.id);
-  const shown = (section: Section) =>
-    grouped(section)
-      ? listed.flatMap((project) =>
-          members(project).filter(({ thread }) => thread.id === current || isOpen(project.id)),
-        )
-      : rows(section).filter(
-          ({ thread }, i) =>
-            thread.id === current ||
-            !collapsible(section) ||
-            (isOpen(section) && (section !== "Settled" || i < limit)),
-        );
+    rows("Active").filter(({ thread }) => thread.project === project.id && !thread.group);
+  const paged = (section: Section) =>
+    rows(section).filter(
+      ({ thread }, i) =>
+        thread.id === current ||
+        !collapsible(section) ||
+        (isOpen(section) && (section !== "Settled" || i < limit)),
+    );
+  // Project folders hold the threads without a group.
+  const layout = (section: Section) =>
+    blocks(section, paged(section)).filter((block) => block.group || !grouped(section));
+  const opened = (section: Section, { group, rows }: Block) =>
+    !group || isOpen(groupKey(section, group))
+      ? rows
+      : rows.filter(({ thread }) => thread.id === current);
+  const shown = (section: Section) => [
+    ...layout(section).flatMap((block) => opened(section, block)),
+    ...(grouped(section) ? listed : []).flatMap((project) =>
+      members(project).filter(({ thread }) => thread.id === current || isOpen(project.id)),
+    ),
+  ];
   const visible = sections.flatMap(shown).map((r) => r.thread.id);
   const buttons = () => Array.from(list.current?.querySelectorAll<HTMLButtonElement>(".tb-open") ?? []);
   const configure = (patch: Preferences) =>
@@ -186,9 +207,9 @@ export function Sidebar({
         "Sorted",
       );
   }
-  function startThread(project?: string) {
+  function startThread(project?: string, group?: ThreadGroup) {
     search("");
-    projects.newThread(project);
+    projects.newThread(project, group);
     if (empty)
       requestAnimationFrame(() =>
         document.querySelector<HTMLTextAreaElement>(".right textarea")?.focus(),
@@ -212,7 +233,7 @@ export function Sidebar({
       ...s,
       threads: s.threads.map((t) => (edits.has(t.id) ? { ...t, ...edits.get(t.id) } : t)),
     }));
-    announce(label ? { label, previous: inverse(threads, edits) } : undefined);
+    announce(label ? { label, previous: inverse(state.threads, edits) } : undefined);
     mark([]);
   }
   function apply(edits: Map<string, Edit>, label: string) {
@@ -267,28 +288,33 @@ export function Sidebar({
       select(t.id);
     }
   }
-  function options(e: MouseEvent, t?: Thread, snooze = false, project?: Project) {
-    e.preventDefault();
-    e.stopPropagation();
+  function pointOf(e: MouseEvent): Omit<MenuState, "items"> {
     const node = e.currentTarget as HTMLElement;
     const rect = node.getBoundingClientRect();
-    const point = {
+    return {
       anchor: node.querySelector<HTMLElement>(".tb-open") ?? node,
       x: e.clientX || rect.left + 12,
       y: e.clientY || rect.bottom,
     };
+  }
+  function snoozeMenu(point: Omit<MenuState, "items">, ids: string[]) {
+    show({
+      ...point,
+      items: snoozes().map(([label, until]) => ({
+        label,
+        run: () => edit(ids, { snoozedUntil: until }, "Snoozed"),
+      })),
+    });
+  }
+  function options(e: MouseEvent, t?: Thread, snooze = false, project?: Project) {
+    e.preventDefault();
+    e.stopPropagation();
+    const point = pointOf(e);
     if (t) {
       const ids = targets(t.id);
       const single = ids.length === 1;
       const busy = ids.some((id) => status[id]);
-      const presets = () =>
-        show({
-          ...point,
-          items: snoozes().map(([label, until]) => ({
-            label,
-            run: () => edit(ids, { snoozedUntil: until }, "Snoozed"),
-          })),
-        });
+      const presets = () => snoozeMenu(point, ids);
       if (snooze) {
         if (!busy) presets();
         return;
@@ -364,6 +390,18 @@ export function Sidebar({
               run: () => openPullRequest(pr, t.id),
             });
         }
+        const inGroup = ids.some((id) => byId.get(id)?.group);
+        change.push({
+          label: inGroup ? "Move to Group…" : "Add to Group…",
+          icon: <ListTree />,
+          run: () => joinGroup({ ids, moving: inGroup }),
+        });
+        if (inGroup)
+          change.push({
+            label: "Remove from Group",
+            icon: <Ungroup />,
+            run: () => edit(ids, { group: undefined }, "Removed from group"),
+          });
       }
       leave.push({
         label: single ? "Delete Thread" : "Delete " + ids.length + " Threads",
@@ -417,6 +455,83 @@ export function Sidebar({
       items.push({ label: "Use Project Order", run: () => configure({ sort: undefined }) });
     }
     show({ ...point, items });
+  }
+  function groupOptions(e: MouseEvent, section: Section, group: ThreadGroup) {
+    e.preventDefault();
+    e.stopPropagation();
+    const point = pointOf(e);
+    const held = rows(section).flatMap(({ thread }) => (thread.group?.id === group.id ? thread : []));
+    const ids = held.map((t) => t.id);
+    const everyone = state.threads.filter((t) => t.group?.id === group.id);
+    const homes = projects.list.filter((project) => held.some((t) => t.project === project.id));
+    const items: MenuItem[] = [];
+    if (homes.length)
+      items.push({
+        label: "New Thread in Group",
+        icon: <SquarePen />,
+        sub: homes.length > 1,
+        run: () =>
+          homes.length === 1
+            ? startThread(homes[0].id, group)
+            : show({
+                ...point,
+                items: homes.map((project) => ({
+                  label: "New Thread in " + project.name,
+                  icon: <ProjectIcon project={project} />,
+                  run: () => startThread(project.id, group),
+                })),
+              }),
+      });
+    items.push({ label: "Edit Group…", icon: <Pencil />, run: () => editGroup(group) });
+    const place: MenuItem[] = [];
+    if (section === "Active")
+      place.push({ label: "Pin Group", icon: <Pin />, run: () => move(ids, "Pinned") });
+    if (section === "Pinned")
+      place.push({
+        label: "Unpin Group",
+        icon: <PinOff />,
+        // Any member left pinned, listed or not, would keep the group here.
+        run: () =>
+          edit(
+            everyone.filter((t) => t.pinned).map((t) => t.id),
+            { pinned: false, order: undefined },
+            "Unpinned",
+          ),
+      });
+    if (section === "Snoozed")
+      place.push({ label: "Wake Group", icon: <Bell />, run: () => move(ids, "Wake") });
+    else if (section === "Settled")
+      place.push({ label: "Reopen Group", icon: <History />, run: () => move(ids, "Active") });
+    else if (section === "Archived")
+      place.push({ label: "Restore Group", icon: <ArchiveRestore />, run: () => move(ids, "Active") });
+    else if (!ids.some((id) => status[id])) {
+      if (snoozes().length)
+        place.push({
+          label: "Snooze Group",
+          icon: <Clock />,
+          sub: true,
+          run: () => snoozeMenu(point, ids),
+        });
+      place.push({ label: "Settle Group", icon: <Check />, run: () => move(ids, "Settled") });
+    }
+    show({
+      ...point,
+      items: [
+        ...items,
+        ...place.map((item, i) => ({ ...item, divider: !i })),
+        {
+          label: "Ungroup Threads",
+          icon: <Ungroup />,
+          divider: true,
+          run: () =>
+            edit(
+              everyone.map((t) => t.id),
+              { group: undefined },
+              "Ungrouped",
+            ),
+        },
+      ],
+    });
   }
 
   // Only live runs need a per-second clock. Wake sleeping threads even under a search filter.
@@ -486,6 +601,7 @@ export function Sidebar({
 
   function endDrag() {
     drag([]);
+    carry(false);
     highlight(undefined);
   }
   function over(e: DragEvent, section: Section, id?: string) {
@@ -502,17 +618,30 @@ export function Sidebar({
       side: id && e.clientY > rect.top + rect.height / 2 ? "after" : "before",
     });
   }
-  function drop(e: DragEvent, section: Section, id?: string) {
+  /** `id` is the row under the pointer, or the heading of `heading`. */
+  function drop(e: DragEvent, section: Section, id?: string, heading?: ThreadGroup) {
     if (!dragging.length || marker?.id !== (id ?? section)) return;
     e.preventDefault();
     if (section === "Settled") move(dragging, section);
     else if (section === "Active" || section === "Pinned") {
-      const all = projectRows(threads, names, status, prefs, "", now).get(section)!;
+      const all = blocks(
+        section,
+        projectRows(threads, names, status, prefs, "", now).get(section)!,
+      ).flatMap((block) => block.rows);
       const remaining = all.filter((r) => !dragging.includes(r.thread.id));
-      const index = id
-        ? remaining.findIndex((r) => r.thread.id === id) + Number(marker.side === "after")
-        : 0;
-      apply(reorder(all, dragging, section, remaining[index]?.thread.id), "Moved");
+      const isMember = (r: Row) => r.thread.group?.id === heading?.id;
+      const index = heading
+        ? carried
+          ? remaining.findIndex(isMember)
+          : remaining.findLastIndex(isMember) + 1
+        : id
+          ? remaining.findIndex((r) => r.thread.id === id) + Number(marker.side === "after")
+          : 0;
+      const edits: Map<string, Edit> = reorder(all, dragging, section, remaining[index]?.thread.id);
+      // A thread belongs to the group it is dropped into. A dragged group stays one.
+      const group = heading ?? (id === undefined ? undefined : byId.get(id)?.group);
+      if (!carried) for (const moved of dragging) edits.set(moved, { ...edits.get(moved), group });
+      apply(edits, "Moved");
     }
     endDrag();
   }
@@ -528,8 +657,8 @@ export function Sidebar({
         busy={!!status[t.id]}
         titling={titles.writing[t.id]}
         selected={selection.includes(t.id)}
-        compact={!!grouped(section)}
-        details={!grouped(section) || !!preferences.twoLineFolderRows}
+        compact={!!grouped(section) && !t.group}
+        details={!grouped(section) || !!t.group || !!preferences.twoLineFolderRows}
         snoozable={snoozes().length > 0}
         timeFormat={timeFormat}
         renaming={renaming === t.id}
@@ -587,13 +716,62 @@ export function Sidebar({
       </div>
     );
   }
+  function renderGroup(section: Section, group: ThreadGroup, held: Row[]) {
+    const key = groupKey(section, group);
+    const count = rows(section).filter(({ thread }) => thread.group?.id === group.id).length;
+    const label = isOpen(key) ? "" : groupLabel(held);
+    return (
+      <div key={key} className="tb-section tb-group">
+        <div className="row" onContextMenu={(e) => groupOptions(e, section, group)}>
+          <button
+            className="tb-toggle"
+            aria-expanded={isOpen(key)}
+            onClick={() => toggle(key)}
+            draggable={!collapsible(section)}
+            onDragStart={(e) => {
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", group.name);
+              drag(held.map(({ thread }) => thread.id));
+              carry(true);
+            }}
+            data-over={marker?.id === key}
+            onDragOver={(e) => {
+              if (!carried || !dragging.includes(held[0].thread.id)) over(e, section, key);
+            }}
+            onDrop={(e) => drop(e, section, key, group)}
+          >
+            <ChevronRight />
+            <GroupIcon group={group} />
+            <span className="clip">{group.name}</span>
+            {label ? (
+              <span className="tb-time" data-status={label}>
+                {createElement(statuses[label], {
+                  className: /Working|Setting up/.test(label) ? "tb-spin" : undefined,
+                })}
+                {label}
+              </span>
+            ) : (
+              <span className="tb-total">{held.length + (count > held.length ? "+" : "")}</span>
+            )}
+          </button>
+          <button
+            data-tip
+            aria-label={"Options for " + group.name}
+            onClick={(e) => groupOptions(e, section, group)}
+          >
+            <Ellipsis />
+          </button>
+        </div>
+        <div className="tb-members">{opened(section, { group, rows: held }).map(renderRow)}</div>
+      </div>
+    );
+  }
   function renderSection(section: Section) {
     const count = rows(section).length;
     const zone = dragging.length > 0 && (section === "Pinned" || section === "Active");
     const folders = grouped(section) && listed.length > 0;
     if (!count && !zone && !folders && !(section === "Settled" && !searching && !empty)) return null;
-    const display = shown(section);
-    const more = Math.min(25, count - display.length);
+    const more = Math.min(25, count - paged(section).length);
     return (
       <div key={section} className={folders ? undefined : "tb-section"}>
         {zone && (
@@ -622,9 +800,13 @@ export function Sidebar({
             </button>
           </div>
         )}
+        <div>
+          {layout(section).map((block) =>
+            block.group ? renderGroup(section, block.group, block.rows) : block.rows.map(renderRow),
+          )}
+        </div>
         {folders && listed.map(renderFolder)}
         <div>
-          {!folders && display.map(renderRow)}
           {isOpen(section) &&
             section === "Settled" &&
             (!count ? (
@@ -641,7 +823,7 @@ export function Sidebar({
       </div>
     );
   }
-  const bar = (
+  const pane = (
     <aside
       className="sidebar pane threadbar"
       aria-label="Threads"
@@ -748,6 +930,32 @@ export function Sidebar({
       </div>
       {menu && <Menu menu={menu} close={() => show(null)} />}
     </aside>
+  );
+  const bar = (
+    <>
+      {pane}
+      {joining && (
+        <AddToGroup
+          groups={joinable(state.threads, joining.ids)}
+          moving={joining.moving}
+          join={(group) => edit(joining.ids, { group, order: undefined }, "Added to " + group.name)}
+          close={() => joinGroup(undefined)}
+        />
+      )}
+      {editing && (
+        <EditGroup
+          group={editing}
+          save={(group) =>
+            edit(
+              state.threads.filter((t) => t.group?.id === group.id).map((t) => t.id),
+              { group },
+              "Group changed",
+            )
+          }
+          close={() => editGroup(undefined)}
+        />
+      )}
+    </>
   );
   if (deleting) {
     const count = deleting.ids.length;
