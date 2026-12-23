@@ -32,14 +32,17 @@ test("a new task starts with its project's permission mode and model", () => {
     defaultAccess: "auto-accept-edits",
     claudeModel: "claude-test-1",
   } as const;
-  expect(taskDefaults("/orbit", preferences, "claude")).toEqual({
+  const last = { provider: "claude", account: "w1" } as const;
+  expect(taskDefaults("/orbit", preferences, last)).toEqual({
+    account: "w1",
     project: "/orbit",
     provider: "claude",
     model: "claude-test-1",
     access: "auto-accept-edits",
   });
-  expect(taskDefaults("/orbit", { ...preferences, defaultProvider: "codex" }, "claude")).toMatchObject({
+  expect(taskDefaults("/orbit", { ...preferences, defaultProvider: "codex" }, last)).toMatchObject({
     provider: "codex",
+    account: undefined,
     model: "",
   });
   // The first suggestion is tomorrow at nine, on weekdays once the kind is weekly.

@@ -1,5 +1,6 @@
 import { Lock, PenLine, ShieldCheck, ShieldOff, type LucideIcon } from "lucide-react";
 import { accessModes, type Access } from "../../../packages/agents/access";
+import { providerInfo } from "../../../packages/agents/providers";
 import type { Provider } from "../../../packages/protocol";
 
 // Labels, descriptions and icons of T3 Code's runtimeModeConfig.ts.
@@ -46,7 +47,8 @@ const off: Record<Provider, string> = {
 };
 export function permissionOptions(provider: Provider) {
   const limits = provider === "codex" ? codexLimits : claudeLimits;
-  return accessModes.map((mode) => ({
+  const held = accessModes.filter((mode) => providerInfo[provider].modes.includes(mode));
+  return held.map((mode) => ({
     mode,
     ...permissionModes[mode],
     description: limits[mode] || permissionModes[mode].description,

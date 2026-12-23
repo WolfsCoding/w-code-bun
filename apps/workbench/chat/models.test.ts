@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import {
   effortGlyph,
   effortLabel,
+  modelKey,
   modelName,
   pickerRows,
   searchModels,
@@ -83,7 +84,7 @@ test("a provider lists its favorites first and folds its older models", () => {
       expanded: new Set(expanded ? ["claude" as const] : []),
     });
   expect(ids(rows(false).models)).toEqual(["claude-sonnet-5-5", "claude-opus-5-6", "claude-fable-5-2"]);
-  expect(rows(false).older).toEqual({ provider: "claude", expanded: false });
+  expect(rows(false).older).toEqual({ account: "claude", expanded: false });
   expect(ids(rows(true).models)).toEqual([
     "claude-sonnet-5-5",
     "claude-opus-5-6",
@@ -94,6 +95,19 @@ test("a provider lists its favorites first and folds its older models", () => {
   expect(codex.older).toBeUndefined();
   const starred = pickerRows({ all, tab: "favorites", query: "", favorites, expanded: new Set() });
   expect(ids(starred.models)).toEqual(["claude-sonnet-5-5"]);
+});
+
+test("each account of a provider lists and stars its own models", () => {
+  const work = { provider: "claude", account: "w1" } as const;
+  const own = { id: "claude-opus-5-6", name: "Opus 5.6" };
+  const both = [...all, { ...own, ...work, source: "Work" }];
+  const favorites = new Set([modelKey(work, own.id)]);
+  const rows = (tab: string) => pickerRows({ all: both, tab, query: "", favorites, expanded: none });
+  expect(rows("w1").models.map((model) => model.account)).toEqual(["w1"]);
+  expect(rows("claude").models.map((model) => model.account)).toEqual([undefined, undefined]);
+  expect(rows("favorites").models.map((model) => model.account)).toEqual(["w1"]);
+  expect(searchModels(both, "opus work", none).map((model) => model.account)).toEqual(["w1"]);
+  expect(modelName({ ...work, model: "" }, { ...live, w1: [{ id: "x", name: "X" }] })).toBe("X");
 });
 
 test("search spans every provider and ranks names before providers", () => {

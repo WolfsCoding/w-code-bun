@@ -11,12 +11,13 @@ export function useTitles(
   // In memory only. After a reload the thread keeps the title it had.
   const [writing, setWriting] = useState<Record<string, boolean>>({});
   async function write(thread: Thread, message: string, previous?: string) {
-    const { id, provider, title } = thread;
+    const { id, provider, account, title } = thread;
     const root = rootOf(thread);
     if (!root || writing[id]) return;
     setWriting((old) => ({ ...old, [id]: true }));
     try {
-      const next = await callIn(root, "generateTitle", { thread: id, provider, message, previous });
+      const request = { thread: id, provider, account, message, previous };
+      const next = await callIn(root, "generateTitle", request);
       if (previous === next) notify("The current title already fits this thread.");
       else patch(titled(next, title), id);
     } finally {

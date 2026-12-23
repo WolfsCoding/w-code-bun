@@ -1,0 +1,36 @@
+.pref-provider .pref-changes {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.pref-account {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.pref-account [role="switch"] {
+  margin-left: 8px;
+}
+.workbench .account-note {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+.workbench .account-warning {
+  display: flex;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--negative) 12%, transparent);
+  font-size: 12px;
+  line-height: 18px;
+}
+.account-warning svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  color: var(--negative);
+}

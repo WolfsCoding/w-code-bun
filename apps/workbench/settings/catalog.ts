@@ -831,6 +831,12 @@ const searchItems: Result[] = [
   { page: "Providers", id: "codexModel", title: "Codex", terms: "openai model CLI default" },
   { page: "Providers", id: "claudeModel", title: "Claude Code", terms: "anthropic model CLI default" },
   {
+    page: "Providers",
+    id: "account-add",
+    title: "Accounts",
+    terms: "add second account sign in binary path program environment variables launch arguments",
+  },
+  {
     page: "MCP servers",
     id: "mcp-add",
     title: "MCP servers",

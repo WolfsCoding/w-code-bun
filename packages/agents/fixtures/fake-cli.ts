@@ -81,7 +81,29 @@ async function firstMessage() {
   for (;;) {
     const frame = JSON.parse((await lines.next()).value);
     if (frame.type === "user") return frame.message.content.at(-1).text;
+    if (mode === "account") aboutAccount(frame);
   }
+}
+/** What a sign-in decides: its models and how much of its allowance is used. */
+function aboutAccount({ request_id, request }: { request_id: string; request: { subtype: string } }) {
+  const added = !!process.env.GATEWAY_KEY;
+  const model = added ? "Work Model" : "Home Model";
+  const answers: Record<string, unknown> = {
+    models: { models: [{ value: model.toLowerCase().replace(" ", "-"), displayName: model }] },
+    usage: {
+      rate_limits_available: true,
+      rate_limits: { five_hour: { utilization: added ? 80 : 10, resets_at: null } },
+    },
+  };
+  const response = answers[request_id];
+  if (!response) return;
+  console.log(
+    JSON.stringify({
+      type: "control_response",
+      response: { subtype: "success", request_id, response },
+    }),
+  );
+  process.exit(0);
 }
 const prompt = interactive ? await firstMessage() : await new Response(Bun.stdin.stream()).text();
 const out = (value: unknown) => process.stdout.write(`${JSON.stringify(value)}\n`);

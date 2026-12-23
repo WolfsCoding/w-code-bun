@@ -184,19 +184,23 @@ export function draftOf(server?: McpServer): McpDraft {
     args: stdio?.args.join("\n") ?? "",
     savedArgs: stdio?.args ?? [],
     url: transport?.type === "http" ? transport.url : "",
-    values: (transport ? valuesOf<McpValue>(transport) : []).map((value) => ({
-      ...newValue(),
-      name: value.name,
-      ...("secret" in value ? { saved: value.secret } : { value: value.value, sensitive: false }),
-    })),
+    values: draftValues(transport ? valuesOf<McpValue>(transport) : []),
   };
 }
-export function inputOf(draft: McpDraft): McpServerInput {
-  const values = draft.values.map(({ name, value, sensitive, saved }): McpInputValue => {
+export const draftValues = (values: readonly McpValue[]) =>
+  values.map((value): McpValueDraft => ({
+    ...newValue(),
+    name: value.name,
+    ...("secret" in value ? { saved: value.secret } : { value: value.value, sensitive: false }),
+  }));
+export const inputValues = (drafts: readonly McpValueDraft[]) =>
+  drafts.map(({ name, value, sensitive, saved }): McpInputValue => {
     const named = { name: name.trim() };
     if (saved !== undefined && !value) return { ...named, secret: saved };
     return sensitive ? { ...named, set: value } : { ...named, value };
   });
+export function inputOf(draft: McpDraft): McpServerInput {
+  const values = inputValues(draft.values);
   const { id, project } = draft;
   return {
     ...(id === undefined ? {} : { id }),

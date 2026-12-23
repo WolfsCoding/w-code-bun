@@ -18,6 +18,7 @@ import {
   SquarePen,
 } from "lucide-react";
 import type { Project } from "../../../packages/protocol";
+import { accountLabel, useAccounts } from "../accounts";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { age } from "../state";
 import { clock, dateTime, type TimeFormat } from "../time";
@@ -101,7 +102,7 @@ export function ThreadRow(p: Props) {
   const { thread: t, section } = row;
   const [title, edit] = useState("");
   const draft = !!t.draft.trim() && !current;
-  const provider = t.provider === "codex" ? "Codex" : "Claude Code";
+  const provider = accountLabel(useAccounts(), t);
   const pr = linkedPull(t);
   const subject = (
     <span className={"subject tb-title clip" + (p.titling ? " titling" : "")}>{t.title}</span>

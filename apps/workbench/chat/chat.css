@@ -1198,3 +1198,26 @@
     justify-content: flex-end;
   }
 }
+/* The first letter of an added account, on its provider's logo. */
+.chat-model-rail button {
+  position: relative;
+}
+.chat-model-initial {
+  position: absolute;
+  right: 4px;
+  bottom: 3px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--button);
+  color: #fff;
+  font-size: 9px;
+  font-style: normal;
+  font-weight: 600;
+  line-height: 14px;
+}
+.chat-model-name small,
+.chat-account {
+  color: var(--muted);
+}

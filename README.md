@@ -50,6 +50,7 @@ Press **Ctrl+J** to open the [integrated terminal](docs/terminal.md). It starts 
 
 Install and sign in to the Codex or Claude Code CLI, then launch the app with the executable on PATH. The editor works without either provider. Settings reports executable discovery only. Your provider determines which models and reasoning levels you can use. Sending prompts uses your provider account and may incur costs.
 
+- **Settings → Providers** turns a provider off, names another program for it, and adds launch arguments and environment variables. **Add account…** gives a provider a second sign-in with its own limits and its own entry in the model picker. A thread stays with its account until you pick another one, which starts a new provider session.
 - Pick a provider, model and reasoning level in the composer. Enter sends and Shift+Enter inserts a newline. The paperclip attaches the active editor contents, including unsaved edits, as well as files, folders and secrets.
 - **Attach folder…** gives the agent the folder's path. Claude may then use the folder for the rest of the thread, with the thread's permissions. Turn history does not record changes there, so they cannot be restored.
 - **Attach secret…** saves a value to a private file under `~/.w-code-bun/secrets` for 24 hours. The message and the saved thread hold only its name and the file's path. Pasting a single known API key offers the same. The agent is told not to print the value, but its output is not checked for it.

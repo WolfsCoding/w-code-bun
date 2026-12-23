@@ -142,7 +142,8 @@ export function CommitComposer(props: Props) {
     write(true);
     tell("");
     try {
-      const { message, skipped } = await ws.call("generateCommitMessage", thread.id, thread.provider);
+      const { id, provider, account } = thread;
+      const { message, skipped } = await ws.call("generateCommitMessage", id, provider, account);
       // Whatever was typed meanwhile stays.
       if (stopped.current || drafts.get(key)?.message.trim()) return;
       save(key, { message });

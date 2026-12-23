@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
+import { accountId } from "../../../packages/agents/accounts";
 import type {
   Thread,
   State,
@@ -77,7 +78,7 @@ export function useChatRuns(
     from: "draft" | "queue" | "app" = "draft",
     resume?: ActiveTurn,
   ) {
-    const { id, provider } = thread;
+    const { id, provider, account } = thread;
     // The run names what the composer shows, so the CLI's own configuration cannot pick another.
     const { id: model, model: listed } = threadModel(thread, liveModels());
     const effort = threadEffort(listed, thread.effort);
@@ -164,6 +165,7 @@ export function useChatRuns(
           project: thread.project,
           turnId,
           provider,
+          account,
           model,
           effort,
           access,
@@ -196,7 +198,7 @@ export function useChatRuns(
           if (
             event.type === "session" &&
             access === thread.access &&
-            (!resume || resume.provider === thread.provider)
+            (!resume || accountId(resume) === accountId(thread))
           )
             patch({ sessionId: event.value }, id);
           if (event.type === "text" && event.value) {

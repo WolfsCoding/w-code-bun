@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import type { Info, Thread, Attachment, WireEvent } from "../../../packages/protocol";
 import type { AgentRequest, AgentReply } from "../../../packages/agents";
+import { accountLabel, accountTrouble, useAccounts } from "../accounts";
 import { call } from "../api";
 import { useWorkspace, type ProjectActions } from "../workspace";
 import { DraftHeading } from "../threadbar/ProjectMenus";
@@ -49,15 +50,7 @@ import { Timeline } from "./Timeline";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
 import { LimitNotice } from "./LimitNotice";
 import { ModelPicker } from "./ModelPicker";
-import {
-  effortGlyph,
-  effortLabel,
-  effortsOf,
-  modelName,
-  names,
-  threadEffort,
-  threadModel,
-} from "./models";
+import { effortGlyph, effortLabel, effortsOf, modelName, threadEffort, threadModel } from "./models";
 import { loadModels, useLiveModels } from "./useModels";
 import { permissionModes } from "./permissions";
 import { enterIntent, followUpAction, otherShortcut, sendLabel, steerBlock } from "./queue";
@@ -258,7 +251,7 @@ export function Chat(props: ChatProps) {
     patch({ draft: [thread.draft, content].filter(Boolean).join("\n\n") });
     input.current?.focus();
   }, []);
-  const agentCommands = useAgentCommands(token[0] === "/" || token[0] === "$", t.provider, t.access);
+  const agentCommands = useAgentCommands(token[0] === "/" || token[0] === "$", t);
   const suggestions = useSuggestions(token, t.tabs, agentCommands ?? [], {
     atStart: !t.draft.slice(0, cursor.current - token.length).trim(),
     skillsWithCommands: preferences.skillsInSlashMenu,
@@ -284,15 +277,16 @@ export function Chat(props: ChatProps) {
   const draft = t.messages.length === 0 && !t.settled;
   const showContext = t.project !== props.projects.scratch && (draft || preferences.composerContext);
   const queued = !!busy || !!t.queue?.length;
-  const valid = !!t.draft.trim() && info.providers[t.provider] && !reading;
+  const accounts = useAccounts();
+  const trouble = accountTrouble(accounts, t);
+  const valid = !!t.draft.trim() && !trouble && !reading;
   const attachments = t.attachments ?? [];
   const permission = permissionModes[t.access];
   const context = contextOf(t);
   const live = useLiveModels();
-  const installed = info.providers[t.provider];
   useEffect(() => {
-    if (installed) loadModels(t.provider);
-  }, [t.provider, installed]);
+    if (!trouble) loadModels(t);
+  }, [t.provider, t.account, trouble]);
   const model = threadModel(t, live).model;
   const effort = threadEffort(model, t.effort);
   const effortBars =
@@ -500,11 +494,7 @@ export function Chat(props: ChatProps) {
               <DraftHeading projects={props.projects} current={t.project} moveTo={props.moveTo} />
             </div>
           )}
-          {!info.providers[t.provider] && (
-            <p className="warning">
-              {names[t.provider]} CLI not found. Install it or select another provider.
-            </p>
-          )}
+          {trouble && <p className="warning">{trouble}</p>}
           {error && (
             <div role="alert" className="row warning">
               <span className="fill">{error}</span>
@@ -532,20 +522,14 @@ export function Chat(props: ChatProps) {
               </button>
             </div>
           )}
-          {!busy && info.providers[t.provider] && (
+          {!busy && !trouble && (
             <LimitNotice
               thread={t}
               schedule={(resumeAtReset) => patch({ resumeAtReset })}
               resume={props.resume}
             />
           )}
-          <Queue
-            t={t}
-            patch={patch}
-            busy={!!busy}
-            disabled={!info.providers[t.provider]}
-            sendNow={startQueued}
-          />
+          <Queue t={t} patch={patch} busy={!!busy} disabled={!!trouble} sendNow={startQueued} />
           {request && <Request key={request.id} request={request} respond={respond} />}
           <div
             className={"composer" + (drag ? " drop" : "")}
@@ -704,6 +688,9 @@ export function Chat(props: ChatProps) {
                 onClick={() => pick("model")}
               >
                 <Logo id={t.provider} />
+                {t.account !== undefined && (
+                  <span className="clip chat-account">{accountLabel(accounts, t)}</span>
+                )}
                 <span className="clip">{modelName(t, live)}</span>
                 {effort &&
                   (effortBars ? (
@@ -740,7 +727,6 @@ export function Chat(props: ChatProps) {
                     t={t}
                     patch={patch}
                     close={close}
-                    info={info}
                     favorites={preferences.favoriteModels}
                     setFavorites={props.setFavoriteModels}
                   />

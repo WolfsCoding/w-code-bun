@@ -1,16 +1,18 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronUp, Search, Star } from "lucide-react";
-import type { Info, Provider, Thread } from "../../../packages/protocol";
+import { accountId, accountName, refOf } from "../../../packages/agents/accounts";
+import { heldAccess } from "../../../packages/agents/providers";
+import type { Thread } from "../../../packages/protocol";
+import { useAccounts } from "../accounts";
 import { Logo, Permissions } from "./Controls";
 import {
   effortLabel,
   effortsOf,
+  FAVORITES,
   modelKey,
   modelName,
   modelsOf,
-  names,
   pickerRows,
-  providers,
   threadEffort,
   threadModel,
   type Choice,
@@ -31,33 +33,40 @@ export function ModelPicker(props: {
   t: Thread;
   patch: (change: Partial<Thread>) => void;
   close: () => void;
-  info: Info;
   favorites: readonly string[];
   setFavorites: (keys: string[]) => void;
 }) {
-  const { t, patch, info } = props;
+  const { t, patch } = props;
+  // An account that is off is only listed while a thread still uses it.
+  const accounts = useAccounts().filter((account) => account.enabled || account.id === accountId(t));
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const permissionTrigger = useRef<HTMLButtonElement>(null);
   const live = useLiveModels();
   useEffect(() => {
-    for (const provider of providers) if (info.providers[provider]) loadModels(provider);
+    for (const account of accounts) if (account.ready) loadModels(refOf(account));
   }, []);
   const favorites = new Set(props.favorites);
-  const all = providers.flatMap((provider): Choice[] =>
-    info.providers[provider] ? modelsOf(live, provider).map((model) => ({ ...model, provider })) : [],
-  );
-  const keyOf = (choice: Choice) => modelKey(choice.provider, choice.id);
+  const all = accounts.flatMap((account): Choice[] => {
+    if (!account.ready) return [];
+    const ref = refOf(account);
+    const several = accounts.some(
+      ({ id, provider }) => provider === account.provider && id !== account.id,
+    );
+    const source = several ? { source: accountName(account) } : {};
+    return modelsOf(live, ref).map((model) => ({ ...model, ...ref, ...source }));
+  });
+  const keyOf = (choice: Choice) => modelKey(choice, choice.id);
   const active = threadModel(t, live);
-  const activeKey = active.id ? modelKey(t.provider, active.id) : undefined;
+  const activeKey = active.id ? modelKey(t, active.id) : undefined;
   const [tab, setTab] = useState<Tab>(() =>
-    all.some((choice) => favorites.has(keyOf(choice))) ? "favorites" : t.provider,
+    all.some((choice) => favorites.has(keyOf(choice))) ? FAVORITES : accountId(t),
   );
   const [query, setQuery] = useState("");
   // The thread's own older model shows without a click.
-  const [expanded, setExpanded] = useState<ReadonlySet<Provider>>(
-    () => new Set(active.model?.legacy && !favorites.has(activeKey!) ? [t.provider] : []),
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(
+    () => new Set(active.model?.legacy && !favorites.has(activeKey!) ? [accountId(t)] : []),
   );
   const [highlighted, highlight] = useState<string>();
   const [permissions, showPermissions] = useState(false);
@@ -92,11 +101,14 @@ export function ModelPicker(props: {
     )?.focus({ preventScroll: true });
   }
   function choose(choice: Choice) {
+    const access = heldAccess(choice.provider, t.access);
     patch({
       provider: choice.provider,
+      account: choice.account,
       model: choice.id,
-      // A provider session belongs to the provider that started it.
-      ...(choice.provider !== t.provider && { sessionId: undefined }),
+      access,
+      // A session belongs to the account that started it, with the permissions it started with.
+      ...((accountId(choice) !== accountId(t) || access !== t.access) && { sessionId: undefined }),
       ...(t.effort &&
         !effortsOf(choice).some((level) => level.id === t.effort) && { effort: undefined }),
     });
@@ -106,7 +118,7 @@ export function ModelPicker(props: {
   function activate(key: string | undefined) {
     if (key === OLDER && older) {
       const next = new Set(expanded);
-      if (!next.delete(older.provider)) next.add(older.provider);
+      if (!next.delete(older.account)) next.add(older.account);
       setExpanded(next);
     }
     const choice = models.find((item) => keyOf(item) === key);
@@ -216,34 +228,44 @@ export function ModelPicker(props: {
           >
             <i
               className="chat-model-indicator"
-              style={{ top: tab === "favorites" ? 12 : 57 + 40 * providers.indexOf(tab) }}
+              style={{
+                top: tab === FAVORITES ? 12 : 57 + 40 * accounts.findIndex(({ id }) => id === tab),
+              }}
             />
             <button
               data-tip
               aria-label="Favorites"
-              aria-pressed={tab === "favorites"}
-              tabIndex={tab === "favorites" ? 0 : -1}
-              onClick={() => selectTab("favorites")}
+              aria-pressed={tab === FAVORITES}
+              tabIndex={tab === FAVORITES ? 0 : -1}
+              onClick={() => selectTab(FAVORITES)}
             >
               <Star fill="currentColor" aria-hidden="true" />
             </button>
             <hr />
-            {providers.map((provider) => {
-              const missing = !info.providers[provider];
+            {accounts.map((account) => {
+              const { id, provider, enabled, ready } = account;
+              const name = accountName(account);
               return (
                 <button
-                  key={provider}
+                  key={id}
                   data-tip
                   aria-label={
-                    missing ? names[provider] + ": Not ready. CLI not found." : names[provider]
+                    ready
+                      ? name
+                      : name + (enabled ? ": Not ready. CLI not found." : ": Turned off in Settings.")
                   }
-                  aria-pressed={tab === provider}
+                  aria-pressed={tab === id}
                   // A disabled button shows no tooltip, so this one only ignores the press.
-                  aria-disabled={missing || undefined}
-                  tabIndex={tab === provider ? 0 : -1}
-                  onClick={() => !missing && selectTab(provider)}
+                  aria-disabled={!ready || undefined}
+                  tabIndex={tab === id ? 0 : -1}
+                  onClick={() => ready && selectTab(id)}
                 >
                   <Logo id={provider} />
+                  {id !== provider && (
+                    <i className="chat-model-initial" aria-hidden="true">
+                      {[...name][0].toUpperCase()}
+                    </i>
+                  )}
                 </button>
               );
             })}
@@ -287,13 +309,16 @@ export function ModelPicker(props: {
                   <Logo id={choice.provider} />
                   <span className="chat-model-name">
                     <span className="clip">{choice.name}</span>
+                    {choice.source && (searching || tab === FAVORITES) && (
+                      <small className="clip">{choice.source}</small>
+                    )}
                     {key === activeKey && <Check aria-hidden="true" />}
                   </span>
                   <button
                     data-tip
                     // In Favorites every row is starred, so the star shows only on hover.
                     className={
-                      "chat-model-star" + (favorite && (searching || tab !== "favorites") ? " on" : "")
+                      "chat-model-star" + (favorite && (searching || tab !== FAVORITES) ? " on" : "")
                     }
                     aria-label={favorite ? "Remove from favorites" : "Add to favorites"}
                     onClick={(e) => {
@@ -324,7 +349,7 @@ export function ModelPicker(props: {
           </div>
           {!keys.length && (
             <p className="chat-model-empty">
-              {tab === "favorites" && !searching ? "No favorites yet" : "No models found"}
+              {tab === FAVORITES && !searching ? "No favorites yet" : "No models found"}
             </p>
           )}
         </div>
