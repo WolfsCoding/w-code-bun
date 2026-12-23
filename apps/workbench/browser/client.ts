@@ -16,8 +16,8 @@ function browserClient() {
     state = next;
     watchers.forEach((watch) => watch());
   }
-  function send(message: BrowserRequest) {
-    if (state.ready) socket!.send(JSON.stringify(message));
+  function send(message: BrowserRequest | Blob) {
+    if (state.ready) socket!.send(message instanceof Blob ? message : JSON.stringify(message));
   }
   function connect() {
     socket = connectBrowser();

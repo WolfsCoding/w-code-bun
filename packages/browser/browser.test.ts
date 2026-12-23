@@ -243,6 +243,25 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     await client.until(() => client.active("sizes")?.title === "800 light");
   });
 
+  test("a recording is written as it arrives and kept when the window goes", async () => {
+    const window = await connect();
+    await window.until(() => window.events.some((event) => event.type === "ready"));
+    const { id: tab, url } = await open("video", "/second");
+    window.send({ type: "record", tab, format: "webm" });
+    window.ws.send(Buffer.from("first "));
+    window.ws.send(Buffer.from("second"));
+    window.send({ type: "console", tab });
+    await window.until(() => window.events.some((event) => event.type === "console"));
+    window.ws.close();
+    const saved = await client.until(() => client.threads.video.recording);
+    expect(saved.url).toBe(url);
+    expect(saved.file).toMatch(/Recording [\d -]+\.webm$/);
+    expect(await Bun.file(saved.file).text()).toBe("first second");
+    client.send({ type: "dismissRecording", thread: "video" });
+    await client.until(() => !client.threads.video.recording);
+    expect(await Bun.file(saved.file).exists()).toBeTrue();
+  });
+
   test("a window opens as a tab and a download is refused", async () => {
     await open("popup", "/form");
     const at = context("popup");

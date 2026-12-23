@@ -86,5 +86,5 @@ export function useBrowser({
       }),
     [],
   );
-  return { enabled, shown: enabled && !!thread && !!shown[thread], show, open };
+  return { enabled, shown: enabled && !!thread && !!shown[thread], show, open, attach: picked };
 }

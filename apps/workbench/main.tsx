@@ -1508,7 +1508,12 @@ function Workbench({ info: initialInfo }: { info: Info }) {
                 />
               )}
               {browser.shown && !page && (
-                <BrowserPane thread={at} desktop={info.desktop} close={() => browser.show(false)} />
+                <BrowserPane
+                  thread={at}
+                  desktop={info.desktop}
+                  attach={browser.attach}
+                  close={() => browser.show(false)}
+                />
               )}
               {!fullChat && (
                 <EditorGroups

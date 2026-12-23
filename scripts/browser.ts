@@ -1,7 +1,7 @@
 import { chromium, type Browser, type Page } from "playwright";
 import { createServer } from "node:net";
-import { mkdir, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { copyFile, mkdir, readdir, rm } from "node:fs/promises";
+import { extname, join, resolve } from "node:path";
 import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
@@ -34,11 +34,17 @@ const pages: Record<string, string> = {
     <p id="out">Nothing yet</p><a id="next" href="/atlas">Open Atlas</a></main>
     <script>console.log('Loaded', {projects: 3}); console.warn('Tags took 2 s'); console.error('Could not load tags')</script>`,
   "/atlas": `<title>Atlas</title>${style}<header>Orbit</header><main><h1>Atlas</h1><p>Maps for everyone.</p></main>`,
+  "/day": `<title>Day</title>${style}<style>@media all{body{background:#fff}}</style><header>Orbit</header>`,
+  "/player": `<video src="/video" muted></video>`,
 };
+let video = "";
 const site = Bun.serve({
   port: 0,
-  fetch: (req) =>
-    new Response(pages[new URL(req.url).pathname] ?? "", { headers: { "content-type": "text/html" } }),
+  fetch(req) {
+    const { pathname } = new URL(req.url);
+    if (pathname === "/video") return new Response(Bun.file(video));
+    return new Response(pages[pathname] ?? "", { headers: { "content-type": "text/html" } });
+  },
 });
 {
   const db = new Database(database);
@@ -115,6 +121,7 @@ try {
   const checks = async () => {
     await tabsCheck(page);
     await viewCheck(page);
+    await recordCheck(page);
     if (host) await agentCheck(page);
   };
   await checks().catch(async (error) => {
@@ -317,6 +324,69 @@ async function agentCheck(page: Page) {
   await pane.getByRole("button", { name: "Let it continue" }).click();
   await pane.getByText("You stopped the agent").waitFor({ state: "detached" });
   assert.ok((await use("browser_read")).text.includes("Removed"));
+}
+
+/** Records the page while it changes, and plays the file in a browser. */
+async function recordCheck(page: Page) {
+  const pane = page.getByRole("region", { name: "Browser", exact: true });
+  const canvas = pane.locator("canvas");
+  const record = pane.getByRole("button", { name: "Record", exact: true });
+  // The console was just closed, and a video keeps the size it starts with.
+  await page.waitForFunction(() => {
+    const node = document.querySelector(".wb-page canvas")!;
+    return Math.abs(node.clientHeight - document.querySelector(".wb-space")!.clientHeight) < 2;
+  });
+  await record.click();
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: join(shots, "recording.png") });
+  await pane.getByRole("textbox", { name: "Address" }).click();
+  await page.keyboard.type(site.url.host + "/day");
+  await page.keyboard.press("Enter");
+  await pane.getByRole("tab", { name: "Day", exact: true }).waitFor();
+  await page.waitForTimeout(1500);
+  await record.click();
+  const saved = pane.getByRole("status").filter({ hasText: "Recording saved" });
+  await saved.waitFor();
+  await page.screenshot({ path: join(shots, "recorded.png") });
+  const folder = join(profile, "browser-recordings");
+  const [name, ...others] = await readdir(folder);
+  assert.equal(others.length, 0);
+  await copyFile(join(folder, name), join(shots, "video" + extname(name)));
+  video = join(folder, name);
+  const player = await chromium.launch({ channel: "msedge" });
+  const watch = await player.newPage();
+  await watch.goto(site.url.origin + "/player");
+  const seen = await watch.evaluate(async () => {
+    const node = document.querySelector("video")!;
+    const pixels: number[] = [];
+    const board = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!;
+    const { promise, resolve, reject } = Promise.withResolvers<void>();
+    node.onended = () => resolve();
+    node.onerror = () => reject(Error(node.error?.message));
+    node.requestVideoFrameCallback(function look() {
+      board.drawImage(node, 5, node.videoHeight - 5, 1, 1, 0, 0, 1, 1);
+      pixels.push(board.getImageData(0, 0, 1, 1).data[0]);
+      node.requestVideoFrameCallback(look);
+    });
+    await node.play();
+    await promise;
+    return { width: node.videoWidth, height: node.videoHeight, seconds: node.currentTime, pixels };
+  });
+  await player.close();
+  assert.ok(seen.seconds > 2.4 && seen.seconds < 8, "It lasts " + seen.seconds);
+  assert.ok(seen.pixels[0] < 40 && seen.pixels.at(-1)! > 180, "Colors " + seen.pixels.join());
+  console.log(`Recorded ${name}, ${seen.width} × ${seen.height}, ${seen.seconds.toFixed(1)} s`);
+  await saved.getByRole("button", { name: "Add to message" }).click();
+  await page.locator(".chat-files").getByRole("button", { name }).waitFor();
+  await saved.waitFor({ state: "detached" });
+
+  // Another tab ends a recording too.
+  await record.click();
+  await page.waitForTimeout(600);
+  await pane.getByRole("tab").first().click();
+  await saved.waitFor();
+  assert.equal(await record.getAttribute("aria-pressed"), "false");
+  await saved.getByRole("button", { name: "Dismiss" }).click();
 }
 
 async function viewCheck(page: Page) {

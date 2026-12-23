@@ -28,6 +28,7 @@ export type BrowserTab = {
   errors: number;
 };
 export type Ask = { id: string; tab?: string; action: string; site: string };
+export type Recording = { file: string; url: string; seconds: number };
 export type ThreadBrowser = {
   tabs: BrowserTab[];
   active: string | null;
@@ -37,6 +38,8 @@ export type ThreadBrowser = {
   stopped: boolean;
   /** A page action that waits for the user, because of the thread's permission mode. */
   ask?: Ask;
+  /** The last video, until it is dismissed. */
+  recording?: Recording;
 };
 export type LogEntry = {
   level: "log" | "info" | "warning" | "error";
@@ -101,6 +104,10 @@ export type BrowserRequest =
   | { type: "scheme"; tab: string; scheme: Scheme }
   | { type: "console"; tab: string | null }
   | { type: "servers" }
+  /** The binary messages that follow, up to "recorded", are the video. */
+  | { type: "record"; tab: string; format: "mp4" | "webm" }
+  | { type: "recorded" }
+  | { type: "revealRecording" | "dismissRecording"; thread: string }
   | { type: "answer"; thread: string; id: string; allow: boolean; always?: boolean }
   | { type: "agent"; thread: string; stopped: boolean };
 export type BrowserEvent =
@@ -170,6 +177,10 @@ export function pageActionRule(access: RunAccess, url: string): "allow" | "ask" 
   const site = webAddress(url);
   return access === "auto" && site && isLoopback(new URL(site).hostname) ? "allow" : "ask";
 }
+
+/** What the agent reads for a recording. It is named by its path, since agents take no video. */
+export const recordingPrompt = ({ file, url }: Recording) =>
+  `Screen recording of ${url} in the built-in browser, saved as a video file: ${file}`;
 
 const quote = (text: string) => text.replace(/`/g, "'");
 /** What the agent reads for a picked element. */

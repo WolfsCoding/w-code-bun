@@ -381,7 +381,13 @@ export function startHost(options: HostOptions) {
   const catalog = new Map<string, ReturnType<typeof discoverModels>>();
   const terminals = terminalServer((root) => checkouts.has(root), token);
   const browser = options.browser
-    ? browserService({ db, folder: options.browser, token, ports: (): number[] => [server.port!] })
+    ? browserService({
+        db,
+        folder: options.browser,
+        token,
+        ports: (): number[] => [server.port!],
+        reveal: options.revealEntry,
+      })
     : undefined;
   const preferenceSnapshot = () => ({
     device: preferences.read().device,

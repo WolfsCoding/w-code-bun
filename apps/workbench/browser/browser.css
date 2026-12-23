@@ -316,3 +316,22 @@
   display: flex;
   flex-direction: column;
 }
+.workbench .wb-recording {
+  color: var(--negative);
+  animation: wb-record 1.4s ease-in-out infinite;
+}
+@keyframes wb-record {
+  50% {
+    opacity: 0.45;
+  }
+}
+.wb-saved {
+  gap: 6px;
+  padding-left: 12px;
+}
+.wb-saved > svg {
+  flex: none;
+}
+.wb-saved > button {
+  flex: none;
+}

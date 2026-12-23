@@ -9,6 +9,7 @@ import {
 import type { BrowserTab, PageInput, SelectMenu, Size } from "../../../packages/browser/types";
 import { ActionMenu } from "../popover";
 import { browser } from "./client";
+import { record } from "./recording";
 
 const held = (e: { altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean }) =>
   (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
@@ -19,11 +20,16 @@ export function Surface({
   tab,
   agent: acting,
   focusRequest,
+  recording,
+  recorded,
 }: {
   tab: BrowserTab;
   /** An agent uses the browser, so its pointer shows. */
   agent: boolean;
   focusRequest: number;
+  recording: boolean;
+  /** A recording ends with its page: when it is stopped, and when another tab is shown. */
+  recorded: () => void;
 }) {
   const { id } = tab;
   const space = useRef<HTMLDivElement>(null);
@@ -92,6 +98,16 @@ export function Surface({
       }
     });
   }, [id]);
+  const drawing = !!frame;
+  const ended = useEffectEvent(recorded);
+  useEffect(() => {
+    if (!recording || !drawing) return;
+    const stop = record(canvas.current!, id);
+    return () => {
+      stop();
+      ended();
+    };
+  }, [recording, drawing, id]);
   useEffect(() => {
     if (focusRequest) keys.current?.focus({ preventScroll: true });
   }, [focusRequest]);

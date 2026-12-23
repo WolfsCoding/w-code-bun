@@ -8,12 +8,16 @@ import {
   RefreshCw,
   RotateCw,
   SquareMousePointer,
+  Video,
   X,
 } from "lucide-react";
+import type { Attachment } from "../../../packages/protocol";
 import { addressOf, type BrowserTab, type LocalServer } from "../../../packages/browser/types";
 import { call } from "../api";
 import { browser, useBrowserState } from "./client";
 import { AgentBar } from "./AgentBar";
+import { canRecord } from "./recording";
+import { SavedRecording } from "./SavedRecording";
 import { ConsoleDrawer, PageTools, SizeBar } from "./PageTools";
 import { Surface } from "./Surface";
 import "./browser.css";
@@ -24,10 +28,12 @@ const nameOf = (tab: BrowserTab) => tab.title || siteName(tab.url) || "New tab";
 export function BrowserPane({
   thread,
   desktop,
+  attach,
   close,
 }: {
   thread: string;
   desktop: boolean;
+  attach: (thread: string, attachment: Attachment) => void;
   close: () => void;
 }) {
   const { ready, available, threads } = useBrowserState(true);
@@ -37,6 +43,7 @@ export function BrowserPane({
   const address = useRef<HTMLInputElement>(null);
   const [focusRequest, focusPage] = useState(0);
   const [logs, showLogs] = useState(false);
+  const [recording, record] = useState(false);
   const newTab = () => {
     browser.send({ type: "new", thread });
     address.current?.focus();
@@ -132,6 +139,18 @@ export function BrowserPane({
         >
           <SquareMousePointer />
         </button>
+        {canRecord && (
+          <button
+            data-tip={recording ? "Stop recording" : "Record a video of the page"}
+            aria-label="Record"
+            aria-pressed={recording}
+            className={recording ? "wb-recording" : ""}
+            disabled={!tab?.url || (!!tab.error && !recording)}
+            onClick={() => record(!recording)}
+          >
+            <Video />
+          </button>
+        )}
         <PageTools tab={tab} console={logs} toggleConsole={() => showLogs(!logs)} />
         {tab?.url && (
           <button
@@ -146,6 +165,9 @@ export function BrowserPane({
         )}
       </div>
       {tab?.url && tab.viewport && <SizeBar key={tab.id + "-size"} tab={tab} size={tab.viewport} />}
+      {state?.recording && (
+        <SavedRecording thread={thread} recording={state.recording} desktop={desktop} attach={attach} />
+      )}
       <div className="wb-body fill">
         {!available ? (
           <div className="welcome fill">
@@ -156,7 +178,14 @@ export function BrowserPane({
           </div>
         ) : tab?.url ? (
           <div className="wb-stage fill">
-            <Surface key={tab.id} tab={tab} agent={!!state.agent} focusRequest={focusRequest} />
+            <Surface
+              key={tab.id}
+              tab={tab}
+              agent={!!state.agent}
+              focusRequest={focusRequest}
+              recording={recording}
+              recorded={() => record(false)}
+            />
             {tab.error && (
               <div className="welcome wb-error" role="alert">
                 <strong>This page did not open</strong>

@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import type { ServerWebSocket, WebSocketHandler } from "bun";
 import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { findChromium, launchChromium, type CdpEvent, type Chromium } from "./chromium";
 import { createPage, defaultSize, type Page } from "./page";
 import { localServers } from "./servers";
@@ -14,6 +15,7 @@ import {
   type BrowserRequest,
   type BrowserTab,
   type LogEntry,
+  type Recording,
   type Size,
   type ThreadBrowser,
 } from "./types";
@@ -36,6 +38,7 @@ type Thread = {
   resting?: Timer;
   stopped: boolean;
   ask?: ThreadBrowser["ask"];
+  recording?: Recording;
   answer?: (allow: boolean, always: boolean) => void;
   /** Sites the user always allows here. Kept for this session only. */
   allowed: Set<string>;
@@ -49,6 +52,7 @@ type Session = {
   timer?: Timer;
   view?: { tab: string; size: Size };
   console?: string;
+  recording?: { thread: string; url: string; file: string; since: number; sink: Bun.FileSink };
 };
 export type BrowserSocket = ServerWebSocket<Session>;
 export type AgentContext = { thread: string; access: RunAccess; signal?: AbortSignal };
@@ -58,13 +62,14 @@ const maxLogs = 200;
 export type BrowserService = ReturnType<typeof browserService>;
 /**
  * The pages of every thread, in a Chromium of our own that starts with the first page. `folder`
- * holds its cookies and storage. `ports` are the app's own, which are not offered as dev servers.
+ * holds its cookies and storage, and videos go to a folder next to it. `ports` are the app's own, which are not offered as dev servers.
  */
 export function browserService(options: {
   db: Database;
   folder: string;
   token: string;
   ports: () => number[];
+  reveal?: (file: string) => void;
 }) {
   const { db, folder, token } = options;
   db.run("CREATE TABLE IF NOT EXISTS browserTabs(thread TEXT PRIMARY KEY, data TEXT NOT NULL)");
@@ -138,12 +143,13 @@ export function browserService(options: {
   };
   const broadcast = (event: BrowserEvent) => sockets.forEach((ws) => send(ws, event));
   const viewers = (tab: Tab) => [...sockets].filter((ws) => ws.data.view?.tab === tab.state.id);
-  const stateOf = ({ tabs, active, agent, stopped, ask }: Thread): ThreadBrowser => ({
+  const stateOf = ({ tabs, active, agent, stopped, ask, recording }: Thread): ThreadBrowser => ({
     tabs: tabs.map((tab) => tab.state),
     active,
     agent,
     stopped,
     ask,
+    recording,
   });
   const unsaved = new Set<string>();
   let saving: Timer | undefined;
@@ -510,6 +516,28 @@ export function browserService(options: {
       }
       case "servers":
         return send(ws, { type: "servers", servers: await localServers(options.ports()) });
+      case "record": {
+        const { thread, state } = find(message.tab);
+        const before = finishRecording(ws);
+        const videos = folder + "-recordings";
+        mkdirSync(videos, { recursive: true, mode: 0o700 });
+        // Swedish writes a local time the way files sort.
+        const time = new Date().toLocaleString("sv").replaceAll(":", "-");
+        const file = join(videos, `Recording ${time}.${message.format === "mp4" ? "mp4" : "webm"}`);
+        const sink = Bun.file(file).writer();
+        ws.data.recording = { thread, url: state.url, file, since: Date.now(), sink };
+        return before;
+      }
+      case "recorded":
+        return finishRecording(ws);
+      case "revealRecording": {
+        const { recording } = threadOf(message.thread);
+        if (recording) options.reveal?.(recording.file);
+        return;
+      }
+      case "dismissRecording":
+        threadOf(message.thread).recording = undefined;
+        return changed(message.thread);
       case "answer": {
         const thread = threadOf(message.thread);
         if (thread.ask?.id === message.id) thread.answer?.(message.allow, !!message.always);
@@ -525,6 +553,16 @@ export function browserService(options: {
         return changed(message.thread);
       }
     }
+  }
+  async function finishRecording(ws: BrowserSocket) {
+    const { recording } = ws.data;
+    if (!recording) return;
+    ws.data.recording = undefined;
+    const { thread, url, file, since, sink } = recording;
+    await sink.end();
+    if (closed || !threads.has(thread)) return;
+    threadOf(thread).recording = { file, url, seconds: Math.round((Date.now() - since) / 1000) };
+    changed(thread);
   }
   /** Fits a tab to its fixed size, or to the panel that shows it. */
   async function resized(tab: Tab) {
@@ -544,9 +582,13 @@ export function browserService(options: {
       ws.data.timer = setTimeout(() => ws.close(1008, "Sign in timed out"), 5000);
     },
     message(ws, raw) {
+      if (typeof raw !== "string") {
+        if (sockets.has(ws)) ws.data.recording?.sink.write(raw);
+        return;
+      }
       let message: BrowserRequest;
       try {
-        message = JSON.parse(String(raw));
+        message = JSON.parse(raw);
       } catch {
         return ws.close(1008, "Browser request failed");
       }
@@ -568,7 +610,9 @@ export function browserService(options: {
     },
     close(ws) {
       clearTimeout(ws.data.timer);
-      if (sockets.delete(ws)) void look(ws, undefined).catch(() => {});
+      if (!sockets.delete(ws)) return;
+      void look(ws, undefined).catch(() => {});
+      void finishRecording(ws).catch(() => {});
     },
   };
 
