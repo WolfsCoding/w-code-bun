@@ -205,7 +205,7 @@ test("an attached folder is one that exists, and a turn gets the folders of its 
     const job = { workspace: root, provider: "claude", access: "read-only", id: "a", prompt: "hi" };
 
     await (await api("run", { ...job, folders: [folder] }, desktop)).text();
-    expect(got).toEqual([[folder]]);
+    expect(got).toEqual([[folder, resolve(project.profile, "attachments")]]);
     for (const folders of [["lib"], folder, [1]])
       expect((await api("run", { ...job, folders }, desktop)).status).toBe(400);
   } finally {
