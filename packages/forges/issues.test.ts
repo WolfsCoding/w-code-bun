@@ -1,8 +1,12 @@
 import { afterAll, expect, test } from "bun:test";
 import { issueMethods } from "../issues";
 import { defaultFilters } from "../issues/types";
+import { adfToMarkdown, markdownToAdf } from "./adf";
 import { connected, removeCheckouts } from "./fixtures/checkout";
+import { basic } from "./fixtures";
 import { fakeGitlab } from "./fixtures/gitlab";
+import { fakeJira } from "./fixtures/jira";
+import { fakeLinear } from "./fixtures/linear";
 
 afterAll(removeCheckouts);
 
@@ -64,7 +68,11 @@ test("lists, reads and creates GitLab issues", async () => {
   expect((await issues.issueOptions(scope)).assignees).toEqual(["kai", "maya", "sam"]);
 
   expect(
-    await issues.createIssue(scope, { title: " Add a shortcut ", body: "For search.", labels: ["docs"] }),
+    await issues.createIssue(scope, {
+      title: " Add a shortcut ",
+      body: "For search.",
+      labels: ["docs"],
+    }),
   ).toEqual({
     ...scope,
     number: 13,
@@ -99,4 +107,162 @@ test("issues of another server or repository send nothing", async () => {
   await expect(issues.issueList(defaultFilters)).rejects.toThrow("evil.example");
   await expect(issues.issueDetail({ ...scope, number: 12 })).rejects.toThrow("Sign in to git.acme.com");
   expect(site.sent).toEqual([]);
+});
+
+const trackers = async () => {
+  const site = await connected(
+    "https://github.com/acme/orbit.git",
+    { service: "linear", token: "lin-1" },
+    {
+      "https://api.linear.app": { authorization: "lin-1", answer: fakeLinear() },
+      "https://shop.atlassian.net": { authorization: basic("sam@acme.com", "j-1"), answer: fakeJira() },
+    },
+  );
+  await site.store.accounts.signIn({
+    service: "jira",
+    address: "shop",
+    email: "sam@acme.com",
+    token: "j-1",
+  });
+  site.sent.length = 0;
+  return site;
+};
+
+test("offers the teams and projects of every tracker that answers", async () => {
+  const { store } = await trackers();
+  expect(await store.sources()).toEqual([
+    { service: "Linear", host: "linear.app/acme", repository: "ENG", name: "Engineering" },
+    { service: "Linear", host: "linear.app/acme", repository: "DES", name: "Design" },
+    { service: "Jira", host: "shop.atlassian.net", repository: "SHOP", name: "Web shop" },
+  ]);
+});
+
+test("lists, reads and creates Linear issues", async () => {
+  const site = await trackers();
+  const issues = page(site);
+  const eng = { host: "linear.app/acme", repository: "ENG" };
+  const list = async (filters: object) =>
+    (await issues.issueList({ ...defaultFilters, ...filters }, null, eng)).rows;
+  expect((await list({}))[0]).toMatchObject({
+    ...eng,
+    number: 24,
+    key: "ENG-24",
+    url: "https://linear.app/acme/issue/ENG-24",
+    labels: [{ name: "Bug", color: "EB5757" }],
+  });
+  const numbers = async (filters: object) => (await list(filters)).map((row) => row.number);
+  expect(await numbers({})).toEqual([24, 21]);
+  expect(await numbers({ status: "closed" })).toEqual([17]);
+  expect(await numbers({ who: "assigned", labels: ["Bug"] })).toEqual([24]);
+  expect(await numbers({ q: "eng-21" })).toEqual([21]);
+  expect(await numbers({ q: "OPS-21" })).toEqual([]);
+
+  const detail = await issues.issueDetail({ ...eng, number: 24 });
+  expect(detail).toMatchObject({
+    key: "ENG-24",
+    older: "older",
+    pulls: [{ repository: "acme/orbit", number: 7, title: "Trim the query" }],
+    reactions: [
+      { content: "THUMBS_UP", count: 2 },
+      { content: "HOORAY", count: 1 },
+    ],
+  });
+  expect(detail.events.map(({ text }) => text)).toEqual(["moved to In Progress", "added Bug"]);
+  expect(detail.comments.map(({ id }) => id)).toEqual(["c1", "c2"]);
+  const older = await issues.issueComments({ ...eng, number: 24 }, "older");
+  expect(older).toMatchObject({ older: null, comments: [{ id: "c0" }] });
+  await expect(issues.issueDetail({ ...eng, number: 99 })).rejects.toThrow("not found");
+
+  expect(
+    await issues.createIssue(eng, { title: "Add a shortcut", body: "", labels: ["Feature"] }),
+  ).toMatchObject({ ...eng, number: 25, key: "ENG-25" });
+  expect((await list({}))[0]).toMatchObject({ number: 25, labels: [{ name: "Feature" }] });
+  await expect(issues.createIssue(eng, { title: "x", body: "", labels: ["Unknown"] })).rejects.toThrow(
+    "no label",
+  );
+  expect(new Set(site.sent.map((item) => item.origin))).toEqual(new Set(["https://api.linear.app"]));
+});
+
+test("lists, reads and creates Jira issues", async () => {
+  const site = await trackers();
+  const issues = page(site);
+  const shop = { host: "shop.atlassian.net", repository: "SHOP" };
+  const list = async (filters: object) =>
+    (await issues.issueList({ ...defaultFilters, ...filters }, null, shop)).rows;
+  const numbers = async (filters: object) => (await list(filters)).map((row) => row.number);
+  expect((await list({}))[0]).toMatchObject({
+    ...shop,
+    key: "SHOP-31",
+    url: "https://shop.atlassian.net/browse/SHOP-31",
+    author: "Kai Lindt",
+  });
+  expect(await numbers({ status: "closed" })).toEqual([22]);
+  expect(await numbers({ who: "assigned", labels: ["checkout"] })).toEqual([31]);
+  expect(await numbers({ assignee: "Kai Lindt" })).toEqual([]);
+  expect(await numbers({ q: "28" })).toEqual([28]);
+  // Jira refuses a search for an issue that does not exist, so it is repeated as text.
+  expect(await numbers({ q: "SHOP-404" })).toEqual([]);
+
+  const detail = await issues.issueDetail({ ...shop, number: 31 });
+  expect(detail).toMatchObject({
+    body: "The total is **wrong** with two coupons.\n\n- Add both coupons",
+    commentCount: 3,
+    older: "2",
+    comments: [{ body: "Seen on mobile too." }, { body: "The tax line is right." }],
+  });
+  expect(detail.events.map(({ text }) => text)).toEqual(["moved to To Do", "added checkout"]);
+  expect(await issues.issueComments({ ...shop, number: 31 }, "2")).toMatchObject({
+    older: null,
+    comments: [{ body: "Reported by a customer." }],
+  });
+  await expect(issues.issueDetail({ ...shop, number: 99 })).rejects.toThrow("not found");
+  expect(
+    await issues.createIssue(shop, { title: "Round up", body: "Use **cents**.", labels: ["mobile"] }),
+  ).toMatchObject({ ...shop, number: 32, key: "SHOP-32" });
+  expect((await issues.issueDetail({ ...shop, number: 32 })).body).toBe("Use **cents**.");
+  await expect(
+    issues.issueList(defaultFilters, null, { ...shop, repository: "A OR 1" }),
+  ).rejects.toThrow("Invalid");
+  expect(new Set(site.sent.map((item) => item.origin))).toEqual(new Set(["https://shop.atlassian.net"]));
+});
+
+test("turns Markdown into a Jira document and back", () => {
+  const markdown = [
+    "# Crash on launch",
+    "Opens **then** *dies* with `EPIPE`, see [the log](<https://logs.test/1>).",
+    "- first\n- second\n\n  1. nested",
+    "```ts\nconst a = 1;\n```",
+    "> quoted",
+    "---",
+    String.raw`Typed \*stars\*, \_under\_ but snake_case, \[box\] and \\`,
+    "\\# heading\n\\- list",
+    "Run ``a ` b`` once.",
+  ].join("\n\n");
+  expect(adfToMarkdown(markdownToAdf(markdown))).toBe(markdown);
+  expect(adfToMarkdown(null)).toBe("");
+  // Jira refuses a document with a rule in a quote or a link to nowhere.
+  const nested = JSON.stringify(markdownToAdf("> # a\n> ---\n> [b](javascript:alert) <i>c</i>"));
+  expect(nested).not.toContain("rule");
+  expect(nested).not.toContain("heading");
+  expect(nested).not.toContain("javascript");
+  expect(
+    adfToMarkdown({
+      type: "doc",
+      content: [
+        {
+          type: "table",
+          content: [
+            {
+              type: "tableRow",
+              content: ["a", "b|c"].map((text) => ({
+                type: "tableHeader",
+                content: [{ type: "paragraph", content: [{ type: "text", text }] }],
+              })),
+            },
+          ],
+        },
+        { type: "mediaSingle", content: [] },
+      ],
+    }),
+  ).toBe("| a | b\\|c |\n| --- | --- |\n\n_(attachment, open in Jira to view)_");
 });

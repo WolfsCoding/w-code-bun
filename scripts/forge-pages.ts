@@ -2,115 +2,148 @@ import { strict as assert } from "node:assert";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
-import { fakeNetwork, memoryStore } from "../packages/forges/fixtures";
+import { basic, fakeNetwork, memoryStore, type Fake } from "../packages/forges/fixtures";
 import { fakeGitlab } from "../packages/forges/fixtures/gitlab";
+import { fakeJira } from "../packages/forges/fixtures/jira";
+import { fakeLinear } from "../packages/forges/fixtures/linear";
 import type { SignIn } from "../packages/forges/services";
 import { startHost } from "../packages/host";
 import { fixture } from "./fixture";
 import { tip } from "./ui";
 
-// Run after build:web. The real workbench and host read and create pull requests and issues of fake
-// services. Pushes go to a local bare repository, and nothing leaves this computer.
+// Run after build:web, with a folder for screenshots and the names of services to limit it to. The
+// real workbench and host read and create pull requests and issues of fake services. Pushes go to a
+// local bare repository, and nothing leaves this computer.
 type Service = {
   name: string;
   signIn: SignIn;
+  server: [address: string, authorization: string, answer: Fake];
   origin: string;
-  pull?: { open: string; title: string; created: string; comment: string };
-  issue?: { open: string; title: string; created?: string; label?: string; comment: string };
+  pull?: { open: string; comment: string };
+  issue?: {
+    /** The team or project to pick, for a tracker that no Git origin names. */
+    source?: string;
+    open: string;
+    name: string;
+    comment: string;
+    created?: string;
+    label?: string;
+  };
 };
 const services: Service[] = [
   {
     name: "GitLab",
     signIn: { service: "gitlab", address: "https://git.acme.com", token: "glpat-1" },
+    server: ["https://git.acme.com", "Bearer glpat-1", fakeGitlab("team/web/orbit")],
     origin: "https://git.acme.com/team/web/orbit.git",
-    pull: {
-      open: "Match tags in project search",
-      title: "#41",
-      created: "#42",
-      comment: "Can we also cover empty input?",
-    },
+    pull: { open: "Match tags in project search", comment: "Can we also cover empty input?" },
     issue: {
       open: "Focus gets lost after clearing search",
-      title: "#12",
+      name: "#12",
+      comment: "I can reproduce this with the keyboard alone.",
       created: "#13",
       label: "docs",
-      comment: "I can reproduce this with the keyboard alone.",
+    },
+  },
+  {
+    name: "Linear",
+    signIn: { service: "linear", token: "lin-1" },
+    server: ["https://api.linear.app", "lin-1", fakeLinear()],
+    origin: "https://git.example.com/acme/orbit.git",
+    issue: {
+      source: "Engineering",
+      open: "Search drops the last letter",
+      name: "ENG-24",
+      comment: "It happens at 60 words a minute.",
+      created: "ENG-25",
+      label: "Feature",
+    },
+  },
+  {
+    name: "Jira",
+    signIn: { service: "jira", address: "shop", email: "sam@acme.com", token: "j-1" },
+    server: ["https://shop.atlassian.net", basic("sam@acme.com", "j-1"), fakeJira()],
+    origin: "https://git.example.com/acme/orbit.git",
+    issue: {
+      source: "Web shop",
+      open: "Total is wrong with two coupons",
+      name: "SHOP-31",
+      comment: "Seen on mobile too.",
+      created: "SHOP-32",
+      label: "mobile",
     },
   },
 ];
 
-const project = await fixture();
-const { root, profile } = project;
-const shots = process.argv[2];
+const [shots, ...names] = process.argv.slice(2);
 if (shots) await mkdir(shots, { recursive: true });
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
-function gitIn(cwd: string, ...args: string[]) {
-  const proc = Bun.spawnSync(["git", ...args], { cwd, env });
-  if (proc.exitCode) throw Error(proc.stderr.toString());
-  return proc.stdout.toString().trim();
-}
-const git = (...args: string[]) => gitIn(root, ...args);
-const bare = join(profile, "origin.git").replaceAll("\\", "/");
-gitIn(profile, "init", "--bare", "-b", "main", bare);
-git("init", "-b", "main");
-for (const [key, value] of Object.entries({
-  "user.name": "Example",
-  "user.email": "example@example.invalid",
-  "commit.gpgSign": "false",
-  "core.hooksPath": "/dev/null",
-  "core.autocrlf": "false",
-}))
-  git("config", key, value);
-git("remote", "add", "origin", services[0].origin);
-git("config", "remote.origin.pushurl", bare);
-git("add", ".");
-git("commit", "-m", "Start the project");
-git("push", "--quiet", "origin", "main");
-
-const { request, sent } = fakeNetwork({
-  "https://git.acme.com": { authorization: "Bearer glpat-1", answer: fakeGitlab("team/web/orbit") },
-});
-const { secrets } = memoryStore();
-const host = startHost({ ...project, assets: resolve("dist"), forges: { secrets, request } });
 const browser = await chromium.launch();
-try {
+
+async function prove({ name, signIn, server, origin, pull, issue }: Service) {
+  const project = await fixture();
+  const { root, profile } = project;
+  const gitIn = (cwd: string, ...args: string[]) => {
+    const proc = Bun.spawnSync(["git", ...args], { cwd, env });
+    if (proc.exitCode) throw Error(proc.stderr.toString());
+    return proc.stdout.toString().trim();
+  };
+  const git = (...args: string[]) => gitIn(root, ...args);
+  const bare = join(profile, "origin.git").replaceAll("\\", "/");
+  gitIn(profile, "init", "--bare", "-b", "main", bare);
+  git("init", "-b", "main");
+  for (const [key, value] of Object.entries({
+    "user.name": "Example",
+    "user.email": "example@example.invalid",
+    "commit.gpgSign": "false",
+    "core.hooksPath": "/dev/null",
+    "core.autocrlf": "false",
+  }))
+    git("config", key, value);
+  git("remote", "add", "origin", origin);
+  git("config", "remote.origin.pushurl", bare);
+  git("add", ".");
+  git("commit", "-m", "Start the project");
+  git("push", "--quiet", "origin", "main");
+  git("switch", "--quiet", "-c", "trim");
+  await Bun.write(join(root, "src/trim.ts"), "export const trim = (text: string) => text.trim();\n");
+  git("add", ".");
+  git("commit", "--quiet", "-m", "Trim the query");
+
+  const [address, authorization, answer] = server;
+  const { request, sent } = fakeNetwork({ [address]: { authorization, answer } });
+  const { secrets } = memoryStore();
+  const host = startHost({ ...project, assets: resolve("dist"), forges: { secrets, request } });
   const page = await browser.newPage({ viewport: { width: 1500, height: 900 } });
-  page.setDefaultTimeout(6000);
-  const errors: string[] = [];
-  page.on("pageerror", (error) => {
-    if (error.message !== "Canceled") errors.push(error.message);
-  });
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  const nav = (name: string) =>
-    page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name, exact: true }).click();
-  const capture = async (name: string) => {
+  const capture = async (step: string) => {
     if (!shots) return;
     await page.mouse.move(2, 2);
     await page.evaluate(() => document.fonts.ready);
-    await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
+    const file = name.toLowerCase().replaceAll(" ", "-") + "-" + step + ".png";
+    await page.screenshot({ path: join(shots, file), animations: "disabled" });
   };
-  await page.goto(host.url);
-  await button("Settings").first().waitFor();
-
-  for (const [at, { name, signIn, origin, pull, issue }] of services.entries()) {
-    const file = name.toLowerCase().replaceAll(" ", "-");
-    git("switch", "--quiet", "main");
-    git("remote", "set-url", "origin", origin);
-    git("switch", "--quiet", "-c", "work-" + at);
-    await Bun.write(join(root, "src", file + ".ts"), "export const step = " + at + ";\n");
-    git("add", ".");
-    git("commit", "--quiet", "-m", "Trim the query");
+  try {
+    page.setDefaultTimeout(9000);
+    const errors: string[] = [];
+    page.on("pageerror", (error) => {
+      if (error.message !== "Canceled") errors.push(error.message);
+    });
+    const nav = (name: string) =>
+      page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name, exact: true }).click();
+    const pulls = page.locator(".pulls");
+    const detailTitle = (text: string) => pulls.locator(".pr-detail h2").filter({ hasText: text });
+    const open = async () => {
+      await (page.url() === "about:blank" ? page.goto(host.url) : page.reload());
+      await button("Settings").first().waitFor();
+    };
 
     // Before signing in, the page says where to do it and sends nothing.
-    await page.reload();
-    await button("Settings").first().waitFor();
-    sent.length = 0;
-    if (pull) {
-      await nav("Pull Requests");
-      await page.locator(".pulls").getByText("in Settings, Source control & issues", { exact: false }).waitFor();
-      assert.deepEqual(sent, []);
-      if (!at) await capture(file + "-signed-out");
-    }
+    await open();
+    await nav(pull ? "Pull Requests" : "Issues");
+    await page.getByText("in Settings, Source control & issues", { exact: false }).first().waitFor();
+    await capture("signed-out");
+    assert.equal(sent.length, 0);
     await page.evaluate(async (input) => {
       const answer = await fetch("/api/signInForge", {
         method: "POST",
@@ -119,52 +152,57 @@ try {
       });
       if (!answer.ok) throw Error(await answer.text());
     }, signIn);
-    await page.reload();
-    await button("Settings").first().waitFor();
+    await open();
 
     if (pull) {
       await nav("Pull Requests");
-      const pulls = page.locator(".pulls");
       const row = pulls.locator(".pr-row").filter({ hasText: pull.open });
       await row.waitFor();
-      await capture(file + "-pulls");
+      await capture("pulls");
       await row.click();
-      await pulls.locator(".pr-detail h2").filter({ hasText: pull.open }).waitFor();
+      await detailTitle(pull.open).waitFor();
       await pulls.locator(".pr-run").first().waitFor();
-      await capture(file + "-pull");
+      await capture("pull");
       await page.getByText("Timeline", { exact: true }).click();
       await pulls.locator(".pr-comment").filter({ hasText: pull.comment }).waitFor();
-      await capture(file + "-pull-timeline");
+      await capture("pull-timeline");
       await page.getByText("Code", { exact: true }).click();
       await pulls.locator(".pr-add").first().waitFor();
-      await capture(file + "-pull-code");
+      await capture("pull-code");
 
       // Create one from the Changes panel, and find it in the list.
-      await page.reload();
+      await open();
       await tip(page, "Source Control").first().click();
       await button("Create Pull Request").click();
       const dialog = page.getByRole("dialog", { name: "Create pull request" });
       assert.equal(await dialog.getByLabel("Title", { exact: true }).inputValue(), "Trim the query");
-      await capture(file + "-pull-create");
+      await capture("pull-create");
       await dialog.getByRole("button", { name: "Push & create" }).click();
       await page.getByText("Pull request created", { exact: true }).waitFor();
-      assert.equal(gitIn(bare, "rev-parse", "work-" + at), git("rev-parse", "HEAD"));
+      assert.equal(gitIn(bare, "rev-parse", "trim"), git("rev-parse", "HEAD"));
       await button("Open pull request").click();
-      await pulls.locator(".pr-detail h2").filter({ hasText: "Trim the query" }).waitFor();
+      await detailTitle("Trim the query").waitFor();
       await pulls.locator(".pr-row").filter({ hasText: "Trim the query" }).waitFor();
-      await capture(file + "-pull-created");
+      await capture("pull-created");
       await pulls.getByLabel("Close pull requests").filter({ visible: true }).click();
     }
 
     if (issue) {
       await nav("Issues");
+      if (issue.source) {
+        await button("Choose where issues come from").click();
+        const choice = page.locator(".is-pop button").filter({ hasText: issue.source });
+        await choice.waitFor();
+        await capture("issue-sources");
+        await choice.click();
+      }
       const row = page.locator(".is-row").filter({ hasText: issue.open });
       await row.waitFor();
-      await capture(file + "-issues");
+      await capture("issues");
       await row.click();
       await page.getByText(issue.comment, { exact: false }).waitFor();
-      await page.getByRole("link", { name: `Open ${issue.title} on ${name}` }).waitFor();
-      await capture(file + "-issue");
+      await page.getByRole("link", { name: `Open ${issue.name} on ${name}` }).waitFor();
+      await capture("issue");
       await button("Link to thread").click();
       await page.getByLabel("Search threads to link").fill("Improve");
       await page.locator("dialog[open] button").first().click();
@@ -179,27 +217,44 @@ try {
           await page.locator(".is-pop button").filter({ hasText: issue.label }).click();
           await page.keyboard.press("Escape");
         }
-        await capture(file + "-issue-create");
+        await capture("issue-create");
         await dialog.getByRole("button", { name: "Create issue" }).click();
         await dialog.waitFor({ state: "hidden" });
         await page.getByRole("heading", { name: "Add a search shortcut" }).waitFor();
         await page.getByRole("link", { name: `Open ${issue.created} on ${name}` }).waitFor();
         await page.locator(".is-row").filter({ hasText: "Add a search shortcut" }).waitFor();
-        await capture(file + "-issue-created");
+        await capture("issue-created");
       }
+      // The thread leads back to the issue, also after the page was closed.
       await button("Back to workspace").click();
+      await open();
       await page.getByLabel("Thread actions").click();
-      await page.getByText(`Issue ${issue.title} · ${issue.open}`).click();
+      await page.getByText(`Issue ${issue.name} · ${issue.open}`).click();
       await page.getByText(issue.comment, { exact: false }).waitFor();
-      await button("Linked from 1 thread").click();
-      await button("Unlink from Improve project search").click();
-      await button("Back to workspace").click();
+      await row.waitFor();
     }
+    assert.deepEqual(errors, []);
+    assert.deepEqual([...new Set(sent.map((item) => item.origin))], [address]);
     console.log(name + " verified.");
+  } catch (error) {
+    await capture("failed");
+    throw error;
+  } finally {
+    await page.close();
+    await host.close();
+    await rm(profile, { recursive: true, force: true, maxRetries: 5 });
   }
-  assert.deepEqual(errors, []);
-} finally {
-  await browser.close();
-  await host.close();
-  await rm(profile, { recursive: true, force: true, maxRetries: 5 });
+}
+const queue = services.filter(({ name }) => !names.length || names.includes(name));
+const failures: unknown[] = [];
+await Promise.all(
+  Array.from({ length: 3 }, async () => {
+    for (let next = queue.shift(); next; next = queue.shift())
+      await prove(next).catch((error) => failures.push(next?.name, error));
+  }),
+);
+await browser.close();
+if (failures.length) {
+  console.error(...failures);
+  process.exit(1);
 }

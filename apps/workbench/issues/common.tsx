@@ -99,12 +99,15 @@ export function Pop({
   trigger,
   children,
   buttonClass = "",
+  start = false,
   disabled = false,
 }: {
   label: string;
   trigger: ReactNode;
   children: (close: () => void) => ReactNode;
   buttonClass?: string;
+  /** Lines up with the left edge of the button. */
+  start?: boolean;
   disabled?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -126,7 +129,7 @@ export function Pop({
           const popup = ref.current!;
           const up = rect.bottom > innerHeight - 280 && rect.top > innerHeight / 2;
           Object.assign(popup.style, {
-            left: Math.max(6, Math.min(innerWidth - 262, rect.right - 256)) + "px",
+            left: Math.max(6, Math.min(innerWidth - 262, start ? rect.left : rect.right - 256)) + "px",
             top: up ? "auto" : rect.bottom + 5 + "px",
             bottom: up ? innerHeight - rect.top + 5 + "px" : "auto",
             maxHeight: Math.max(100, (up ? rect.top : innerHeight - rect.bottom) - 15) + "px",

@@ -46,6 +46,7 @@ export function IssueSources({
     <Pop
       label="Choose where issues come from"
       buttonClass="is-tracker row"
+      start
       trigger={
         <>
           <BookMarked />

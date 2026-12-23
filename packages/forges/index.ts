@@ -10,6 +10,8 @@ import { gitlabPulls } from "./gitlab";
 import { gitlabIssues } from "./gitlabIssues";
 import type { Api, Fetch } from "./http";
 import { issuesOf, type IssueService } from "./issues";
+import { jiraIssues } from "./jira";
+import { linearIssues } from "./linear";
 import { pullsOf, type PullService } from "./pulls";
 import { accountFor, parseRemote, serviceAt } from "./remote";
 import { hostOf, services, trackers, type ServiceId } from "./services";
@@ -36,6 +38,8 @@ const pullServices: Partial<Record<ServiceId, (context: ServiceContext) => PullS
 };
 const issueServices: Partial<Record<ServiceId, (context: ServiceContext) => IssueService>> = {
   gitlab: gitlabIssues,
+  linear: linearIssues,
+  jira: jiraIssues,
 };
 
 const originUrl = (root: string) =>

@@ -277,7 +277,7 @@ export function IssueDetailPanel({
       <div className="scroll fill">
         <div className="is-block">
           <div className="is-linehead row">
-            <span className="clip">{d.repository}</span>
+            <span className="clip">{d.key ? d.service : d.repository}</span>
             <a
               className="row"
               href={d.url}

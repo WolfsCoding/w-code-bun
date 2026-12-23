@@ -77,3 +77,10 @@ export function pageOf(cursor: string | null) {
   if (!Number.isSafeInteger(page) || page < 1) throw Error("Invalid page.");
   return page;
 }
+
+/** The key of a Linear team or Jira project, as it goes into searches and issue names. */
+export function keyOf(repository: string) {
+  const key = repository.toUpperCase();
+  if (!/^[A-Z][A-Z0-9_]{0,60}$/.test(key)) throw Error("Invalid team or project key.");
+  return key;
+}
