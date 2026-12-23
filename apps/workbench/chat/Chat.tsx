@@ -250,7 +250,7 @@ export function Chat(props: ChatProps) {
   const reuse = useCallback((text: string, before?: number) => {
     const { thread, patch } = latest.current;
     const content = text || thread.messages.slice(0, before).findLast((m) => m.role === "user")?.text;
-    patch({ draft: [thread.draft, content].filter(Boolean).join("\n\n") });
+    patch({ draft: [thread.draft.trimEnd(), content].filter(Boolean).join("\n\n") });
     input.current?.focus();
   }, []);
   const agentCommands = useAgentCommands(token[0] === "/" || token[0] === "$", t);

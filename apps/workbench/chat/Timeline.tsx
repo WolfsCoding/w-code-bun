@@ -1,10 +1,7 @@
 import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import Markdown from "react-markdown";
 import {
   Bot,
-  Check,
   ChevronRight,
-  Clipboard,
   Eraser,
   FileCode,
   GitFork,
@@ -14,15 +11,20 @@ import {
   Redo2,
   Rewind,
   RotateCcw,
-  X,
 } from "lucide-react";
 import type { Message, Thread } from "../../../packages/protocol";
 import { CONTINUE_PROMPT } from "../../../packages/protocol/transcript";
 import type { ToolStep } from "../../../packages/agents";
-import { pullReference } from "../../../packages/pulls/model";
 import { usePreferences } from "../settings/context";
 import { clock } from "../time";
 import { isPending, shownWork, streamedMessage } from "./display";
+import { Copy } from "./reply/Copy";
+import { Find } from "./reply/FindBar";
+import { Visuals } from "./reply/Frame";
+import { onGrown } from "./reply/grown";
+import { projectPath } from "./reply/paths";
+import { QuoteSelection } from "./reply/QuoteSelection";
+import { ReplyMarkdown } from "./reply/ReplyMarkdown";
 import { sentHere } from "./rewind";
 import { SubagentWork } from "./Subagents";
 import {
@@ -48,70 +50,6 @@ import {
   workDuration,
 } from "./work";
 
-function Copy({ text, title = "Copy message" }: { text: string; title?: string }) {
-  const [state, set] = useState("");
-  useEffect(() => {
-    if (!state) return;
-    const timer = setTimeout(() => set(""), 1600);
-    return () => clearTimeout(timer);
-  }, [state]);
-  return (
-    <button
-      data-tip
-      aria-label={state || title}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(text);
-          set("Copied");
-        } catch {
-          set("Unable to copy");
-        }
-      }}
-    >
-      {state === "Copied" ? <Check /> : state ? <X /> : <Clipboard />}
-    </button>
-  );
-}
-function CodeBlock({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLPreElement>(null);
-  const { wordWrap } = usePreferences();
-  const [wrap = wordWrap, toggle] = useState<boolean>();
-  const [text, set] = useState("");
-  useLayoutEffect(() => set(ref.current?.textContent ?? ""), [children]);
-  return (
-    <div className="chat-code">
-      <div className="row">
-        <small className="fill">
-          {ref.current?.firstElementChild?.className.replace("language-", "")}
-        </small>
-        <button onClick={() => toggle(!wrap)}>{wrap ? "Disable line wrap" : "Wrap lines"}</button>
-        <Copy text={text} title="Copy code" />
-      </div>
-      <pre ref={ref} style={{ whiteSpace: wrap ? "pre-wrap" : "pre" }}>
-        {children}
-      </pre>
-    </div>
-  );
-}
-
-export function projectPath(path: string, root: string) {
-  let name = path.replaceAll("\\", "/");
-  const prefix = root.replaceAll("\\", "/").replace(/\/$/, "") + "/";
-  if (
-    name.startsWith(prefix) ||
-    (/^[a-z]:/i.test(prefix) && name.toLowerCase().startsWith(prefix.toLowerCase()))
-  )
-    name = name.slice(prefix.length);
-  if (
-    !name ||
-    name.startsWith("/") ||
-    name.startsWith("#") ||
-    name.includes(":") ||
-    name.split("/").includes("..")
-  )
-    return;
-  return name.replace(/^\.\//, "");
-}
 type Actions = {
   open: (path: string, line?: number) => void;
   fork: (through?: number) => void;
@@ -320,58 +258,7 @@ function ToolGroup({
 }
 
 function MessageBody({ text, actions, work }: { text: string; actions: Actions; work?: boolean }) {
-  const { root, open } = actions;
-  const { openPullsInApp } = usePreferences();
-  return (
-    <div className={work ? "chat-markdown" : "answer chat-markdown"}>
-      <Markdown
-        skipHtml
-        components={{
-          pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-          img: ({ alt }) => <span>{alt}</span>,
-          a: ({ children, href }) => {
-            if (href && /^https?:\/\//i.test(href)) {
-              const pull = openPullsInApp && pullReference(href);
-              return (
-                <a
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  href={href}
-                  onClick={(e) => {
-                    if (!pull || e.ctrlKey || e.metaKey || e.shiftKey) return;
-                    e.preventDefault();
-                    window.dispatchEvent(new CustomEvent("wcb:open-pulls", { detail: pull }));
-                  }}
-                >
-                  {children}
-                </a>
-              );
-            }
-            let raw = href ?? "";
-            try {
-              raw = decodeURIComponent(raw);
-            } catch {
-              return <span>{children}</span>;
-            }
-            const suffix = raw.match(/:(\d+)(?::\d+)?$/);
-            const path = projectPath(suffix ? raw.slice(0, -suffix[0].length) : raw, root);
-            return path ? (
-              <button
-                className="chat-link"
-                onClick={() => open(path, suffix ? Number(suffix[1]) : undefined)}
-              >
-                {children}
-              </button>
-            ) : (
-              <span>{children}</span>
-            );
-          },
-        }}
-      >
-        {text}
-      </Markdown>
-    </div>
-  );
+  return <ReplyMarkdown className={work ? "" : "answer"} text={text} actions={actions} />;
 }
 
 function Work({
@@ -530,6 +417,7 @@ const Row = memo(function Row({
           stop={stopped && notice}
         />
       )}
+      <Visuals steps={message.steps} addToDraft={reuse} />
       {!stopped && notice}
       {user ? (
         <div className="chat-bubble">
@@ -685,7 +573,9 @@ export function Timeline({
     observer.observe(el);
     const toggled = () => updatePosition(el);
     el.addEventListener("toggle", toggled, true);
+    const ignore = onGrown(el, () => pinned.current && bottom());
     return () => {
+      ignore();
       observer.disconnect();
       el.removeEventListener("toggle", toggled, true);
     };
@@ -740,6 +630,14 @@ export function Timeline({
           </Fragment>
         ))}
       </div>
+      <Find
+        log={log}
+        messages={thread.messages}
+        busy={busy}
+        start={start}
+        load={(from) => show(thread.messages.length - from)}
+      />
+      {!thread.settled && <QuoteSelection log={log} quote={reuse} />}
       {away && (
         <button className="chat-bottom" data-tip aria-label="Scroll to bottom" onClick={bottom}>
           <WorkIcon name="bottom" />

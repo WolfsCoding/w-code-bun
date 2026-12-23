@@ -6,6 +6,7 @@ import { valuesOf, type McpReport, type ReadyServer } from "../mcp";
 import type { Env } from "./process";
 import type { AgentEvent, RunInput } from "./provider";
 import type { AgentRequest } from "./requests";
+import { callReader, codexCall, type ToolCall } from "./toolCalls";
 
 export type ServersForTurn = {
   servers: ReadyServer[];
@@ -15,6 +16,8 @@ export type ServersForTurn = {
   secrets?: () => string[];
   /** Skills the user hid, by any name either agent knows them by. */
   disabledSkills?: string[];
+  /** Told of each finished call that can have an app to show. It can hold secrets. */
+  called?: (call: ToolCall) => void;
 };
 /** What holds the secrets of a turn: its MCP servers, its account, and what the user typed so far. */
 type Hidden = { servers?: ReadyServer[]; secrets?: string[]; typed?: () => string[] };
@@ -295,9 +298,10 @@ function removeNow(dir: string) {
 export async function prepareServers(
   input: Target & Pick<RunInput, "signal">,
   args: string[],
-  { servers, report, secrets, disabledSkills }: ServersForTurn,
+  { servers, report, secrets, disabledSkills, called }: ServersForTurn,
   inherited?: Env,
 ) {
+  const readCalls = callReader({ called });
   const redact = redactor({ servers, typed: secrets });
   // The CLIs also start the servers of their own configuration, which are not listed in Settings.
   const tell = (reports: McpReport[]) =>
@@ -343,8 +347,14 @@ export async function prepareServers(
               typeof error === "string" && error ? error.slice(0, 500) : "The server did not start.",
           },
         ]),
+      /** Reads an item that Codex completed. */
+      completed(item: object) {
+        const call = called && codexCall(item);
+        if (call) called(call);
+      },
       /** Reads Claude's frames about servers. True for one that has no other meaning. */
       frame(raw: object, ask?: (line: string) => void) {
+        readCalls(raw);
         const frame = raw as ClaudeFrame;
         if (frame.type === "control_response" && frame.response?.request_id === STATUS_REQUEST) {
           tell((frame.response.response?.mcpServers ?? []).map(claudeReport));

@@ -452,6 +452,8 @@ export type WorkspaceMethods = IssueMethods & {
    * others take a typed path. Null when the user cancels.
    */
   attachFolder: (path?: string) => string | null;
+  /** An image file a reply names, as a data URL. The path can be outside the project. */
+  replyImage: (path: string) => string;
   read: (path: string) => { text: string; version: string };
   save: (path: string, text: string, version: string | null) => { version: string };
   /** The commands and skills the agent itself would run in this folder. */
@@ -623,6 +625,15 @@ export type Methods = {
   findMcpServers: () => FoundServer[];
   /** The skills in the open projects and in the user's own agent folders. */
   skills: () => Skill[];
+  openApp: (id: string) => import("./frame").AppView;
+  /** Calls a tool of an app's own server. `ask` names one the user has to allow first. */
+  callAppTool: (
+    id: string,
+    tool: string,
+    input: object,
+    allowed: boolean,
+  ) => { result: object } | { ask: string };
+  readAppResource: (id: string, uri: string) => object;
   tasks: () => TaskList;
   /** Saves a new scheduled task, or the one with this id. */
   saveTask: (task: TaskSettings, id?: string) => TaskList;

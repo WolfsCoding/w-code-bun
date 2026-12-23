@@ -1,3 +1,5 @@
+import type { AppLink } from "../protocol/frame";
+
 export type Change = { path: string; kind: string };
 export type ToolStep = {
   id: string;
@@ -11,6 +13,8 @@ export type ToolStep = {
   agent?: string;
   /** The agent this call started. The step has its status. */
   subagent?: SubagentWork;
+  /** The page of its server that shows the result. The host adds it after the call. */
+  app?: AppLink;
 };
 /** What the timeline shows of an agent that Claude Code or Codex started by itself. */
 export type SubagentWork = {

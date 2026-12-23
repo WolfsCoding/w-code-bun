@@ -15,10 +15,20 @@ import { resolvePreferences } from "../preferences";
 import { existingFolder, projectStore } from "./projects";
 import { browseFolders, cloneRepository, createRepository, ensureFolder, fullPath } from "./newProject";
 import { findFavicon, imageUrl } from "./projectImage";
+import { replyImage } from "./replyImage";
+import { mcpApps } from "./apps";
+import { framePath, frameStore } from "./frames";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { findRepository, github, publishRepository, sourceControl } from "../github";
 import { createPull, pulls, pull, pullDraft, pullFiles } from "../pulls";
-import { agentCommands, agents as adapters, availableProviders, runAgent } from "../agents";
+import {
+  agentCommands,
+  agents as adapters,
+  availableProviders,
+  runAgent,
+  type ToolStep,
+} from "../agents";
+import type { ToolCall } from "../agents/toolCalls";
 import { accountId, type AccountRef } from "../agents/accounts";
 import { cachedLimits, isLimitProvider, type ProviderLimits } from "../agents/limits";
 import { accountLimits, accountReset, accountStore } from "./accounts";
@@ -34,7 +44,8 @@ import { findServers } from "./mcpImport";
 import { findSkills } from "./skills";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
 import { agentApp } from "./agentApp";
-import type { AgentTool } from "./agentServer";
+import { agentTool, type AgentTool } from "./agentServer";
+import { htmlRender } from "./htmlRender";
 import type { Outcome } from "./agentThreads";
 import { isRunAccess } from "../agents/access";
 import type {
@@ -200,6 +211,7 @@ export function startHost(options: HostOptions) {
   const store = projectStore(db, options.frontend);
   const preferences = preferenceStore(db, store.scope, options.frontend);
   const ledger = usageLedger(db, options.frontend);
+  const frames = frameStore(db);
   const secrets = secretFiles(join(dirname(options.database), "secrets"));
   const vault = onePassword(
     () => resolvePreferences(preferences.read(), "device").onePasswordAccount,
@@ -282,6 +294,7 @@ export function startHost(options: HostOptions) {
     if (!clis) throw Error("This requires the built-in workbench.");
     return clis;
   }
+  const apps = mcpApps(frames, async (project) => mcp?.forTurn(project, "claude"));
   function mcpServers() {
     if (!mcp) throw Error("MCP servers require the built-in workbench.");
     return mcp;
@@ -516,6 +529,7 @@ export function startHost(options: HostOptions) {
       const folder = await options.chooseFolder(at.root);
       return folder === undefined ? null : existingFolder(folder);
     },
+    replyImage: (at, path) => replyImage(at.root, path, builtin),
     read: (at, path) => at.workspace.read(path),
     save: (at, path, text, version) => at.workspace.save(path, text, version),
     search: (at, q) => at.workspace.search(q),
@@ -720,7 +734,7 @@ export function startHost(options: HostOptions) {
         return (await scoped.openWorktree(await checkout(root), request)).root;
       },
     },
-    options.agentTools,
+    [agentTool(htmlRender(frames)), ...(options.agentTools ?? [])],
   );
   const methods: {
     [M in Exclude<keyof Methods, keyof WorkspaceMethods>]: (
@@ -847,6 +861,9 @@ export function startHost(options: HostOptions) {
         options.agentConfigs,
         store.open().map((item) => item.id),
       ),
+    openApp: apps.openApp,
+    callAppTool: apps.callAppTool,
+    readAppResource: apps.readAppResource,
     async windowTitle(title) {
       if (typeof title !== "string") throw Error("Invalid title");
       options.setTitle?.(title.slice(0, 300));
@@ -1030,6 +1047,10 @@ export function startHost(options: HostOptions) {
       if (jobs.has(id)) throw Error("Stop this thread before deleting it.");
       texts.cancel("title", id);
       forgetTurns(db, store.scope(root), id);
+      frames.forget(
+        id,
+        store.read().threads.filter((thread) => thread.id !== id),
+      );
       tasks.forget(id);
       agents.forget(id);
       return true;
@@ -1124,8 +1145,11 @@ export function startHost(options: HostOptions) {
         writers.add(finish);
         let messageRecorded = false;
         let session = sessionId;
+        const steps = new Map<string, ToolStep>();
+        const lookups: Promise<void>[] = [];
         const emit = (reported: WireEvent) => {
           let event = reported;
+          if (event.type === "tool") steps.set(event.value.id, event.value);
           if (event.type === "session") session = event.value;
           if (event.type === "usage" && !stopping) {
             const total =
@@ -1229,9 +1253,27 @@ export function startHost(options: HostOptions) {
             const { disabledSkills } = resolvePreferences(
               preferences.read(store.find(project ?? "")?.root),
             );
+            const called = (call: ToolCall) =>
+              void lookups.push(
+                apps
+                  .find(
+                    call,
+                    { ...others!, secrets: secrets.values },
+                    { thread: id, project, root },
+                    job.signal,
+                  )
+                  .then(
+                    (app) => {
+                      const step = steps.get(call.step);
+                      if (app && step) emit({ type: "tool", value: { ...step, app } });
+                    },
+                    // The step stays as it is.
+                    () => {},
+                  ),
+              );
             await (options.run ?? runAgent)(
               {
-                ...(servers ? { mcp: { ...servers, disabledSkills } } : {}),
+                ...(servers ? { mcp: { ...servers, disabledSkills, called: others && called } } : {}),
                 cwd: root,
                 ask: channel.ask,
                 images: body.images,
@@ -1261,6 +1303,7 @@ export function startHost(options: HostOptions) {
             result = { type: "error", value: e instanceof Error ? e.message : String(e) };
           }
           app?.end();
+          await Promise.all(lookups);
           channel.close();
           const after = before
             ? await snapshot(root, workspace, AbortSignal.timeout(4500)).catch(() => null)
@@ -1333,6 +1376,8 @@ export function startHost(options: HostOptions) {
         server.timeout(req, 0);
         return agents.fetch(req);
       }
+      if (req.method === "GET" && url.pathname.startsWith(framePath))
+        return frames.serve(url.pathname.slice(framePath.length), "http://" + host);
       if (req.method === "GET") {
         const custom = options.customFrontend?.current;
         const server = custom && "server" in custom ? custom.server : undefined;
@@ -1348,10 +1393,11 @@ export function startHost(options: HostOptions) {
             (options.terminal || server
               ? `; connect-src 'self' ws://${host} ${server?.replace("http:", "ws:") ?? ""}`
               : "") +
-            // The W Connect account page and the signed-in avatar. Clerk never runs here.
-            (accountOrigin
-              ? `; img-src 'self' data: blob: https://img.clerk.com; frame-src ${accountOrigin}`
-              : "; img-src 'self' data: blob:"),
+            // Replies show images from any address, as T3 Code does.
+            "; img-src 'self' data: blob: http: https:" +
+            // Pages of agents, which can go nowhere else, and the W Connect account page.
+            // Clerk never runs here.
+            `; frame-src http://${host}${framePath} ${accountOrigin ?? ""}`,
         };
         try {
           if (custom && "server" in custom) {
@@ -1413,6 +1459,7 @@ export function startHost(options: HostOptions) {
     close() {
       if (stopping) return stopping;
       connections?.close();
+      apps.close();
       secrets.close();
       mcp?.close();
       terminals.close();

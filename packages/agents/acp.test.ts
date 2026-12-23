@@ -76,14 +76,14 @@ test("each agent is told the thread's mode before its first prompt", async () =>
 
 test("an agent that cannot be held to the mode gets no prompt", async () => {
   const refused = "cannot be held to this permission mode";
-  for (const { promise, events } of [
+  const runs = [
     run("kiro", "hi", {}, "stubborn"),
     run("fx", "hi", { access: "auto" }, "no-mode"),
     run("fx", "hi", { access: "full-access" }, "no-mode"),
-  ]) {
-    expect(await failureOf(promise)).toContain(refused);
-    expect(events).toEqual([]);
-  }
+  ];
+  for (const failure of await Promise.all(runs.map(({ promise }) => failureOf(promise))))
+    expect(failure).toContain(refused);
+  for (const { events } of runs) expect(events).toEqual([]);
   // Modes a provider does not list never reach it.
   expect(await failureOf(run("kiro", "hi", { access: "auto" }).promise)).toContain("cannot hold");
   expect(await failureOf(run("acp", "hi", { access: "read-only" }).promise)).toContain("cannot hold");

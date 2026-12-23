@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import {
   runAgentWith,
   type AgentEvent,
@@ -10,6 +10,7 @@ import {
   type Provider,
   type RunAccess,
 } from "../packages/agents";
+import type { ToolCall } from "../packages/agents/toolCalls";
 import { agentServer, agentTool } from "../packages/host/agentServer";
 import type { McpReport, ReadyServer } from "../packages/mcp";
 
@@ -187,6 +188,7 @@ async function turn(
   const seen: AgentEvent[] = [];
   const reports: McpReport[] = [];
   const asked: string[] = [];
+  const calls: ToolCall[] = [];
   const server: ReadyServer = {
     name: "probe",
     transport: {
@@ -222,6 +224,7 @@ async function turn(
         servers: [server, ...servers],
         report: (items) => reports.push(...items),
         disabledSkills: options.disabledSkills,
+        called: (item) => calls.push(item),
       },
     },
     (event) => seen.push(event),
@@ -239,6 +242,8 @@ async function turn(
     steps: steps.map((step) => step.name + " " + step.status),
     context: seen.flatMap((event) => (event.type === "context" ? event.value : [])).at(-1),
     session: seen.flatMap((event) => (event.type === "session" ? event.value : []))[0],
+    calls,
+    log: basename(log),
     output: steps.at(-1)?.output ?? "",
     ran: existsSync(log) ? (await Bun.file(log).text()).trim() : "",
     reports: Object.fromEntries(reports.map(({ name, ...state }) => [name, state])),
@@ -251,6 +256,18 @@ const server = (name: string, command: string, args: string[]): ReadyServer => (
 });
 const broken = server("broken", process.execPath, [probe, "fail"]);
 const gone = server("gone", "no-such-command-wcb", []);
+const withApps = server("apps", process.execPath, [resolve("packages/mcp/fixtures/app-server.ts")]);
+/** Both CLIs pass on what an app needs of a call. */
+async function checkApp(provider: Provider, tool: string) {
+  const { calls } = await turn({
+    ...{ provider, access: "full-access", servers: [withApps] },
+    call: [tool, { text: "hi" }],
+  });
+  assert.equal(calls.length, 1);
+  const { server, tool: name, input, result } = calls[0];
+  assert.deepEqual([server, name, input], ["apps", "chart", { text: "hi" }]);
+  assert.deepEqual(result.structuredContent, { calls: 1 });
+}
 const temporary = async () => (await readdir(tmpdir())).filter((name) => name.startsWith("wcb-mcp-"));
 const checks: [string, () => Promise<void>][] = [];
 const modes: RunAccess[] = [
@@ -305,6 +322,7 @@ if (codexPath) {
       ]);
   const shell = process.platform === "win32" ? "$env:PROBE_TOKEN" : "$PROBE_TOKEN";
   checks.push(
+    ["codex tells what an app needs", () => checkApp("codex", "mcp__apps/chart")],
     [
       "codex approval-required asks before a command that writes",
       async () => {
@@ -417,16 +435,27 @@ if (claudePath) {
         },
       ]);
   checks.push(
+    ["claude tells what an app needs", () => checkApp("claude", "mcp__apps__chart")],
+    [
+      "claude tells which tools have no app",
+      async () => {
+        const call: Case["call"] = ["mcp__probe__look", { text: "hi" }];
+        const { ran, calls } = await turn({ provider: "claude", access: "full-access", call });
+        assert.equal(ran, "look");
+        assert.deepEqual(calls, []);
+      },
+    ],
     [
       "claude has no secret in its shell, and its file is gone",
       async () => {
-        const { output } = await turn({
+        const { output, log } = await turn({
           provider: "claude",
           access: "full-access",
           call: ["Bash", { command: `echo "left=[$PROBE_TOKEN]"; cat "$TMP"/wcb-mcp-*/servers.json` }],
         });
         assert.match(output, /left=\[\]/);
-        assert.doesNotMatch(output, /mcpServers|••••/);
+        // The files of turns that start at the same time can still be there.
+        assert.ok(!output.includes(log));
       },
     ],
     [

@@ -277,8 +277,10 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
           return settle();
         }
         case "item/started":
+          return step(params, false);
         case "item/completed":
-          return step(params, method === "item/completed");
+          step(params, true);
+          return mcp?.completed(params.item!);
         case "item/agentMessage/delta": {
           if (!mine || !params.delta || !params.itemId) return;
           const first = !spoken.has(params.itemId);

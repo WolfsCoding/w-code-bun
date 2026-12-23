@@ -1,0 +1,372 @@
+.chat-agent .chat-markdown .chat-table {
+  position: relative;
+  margin: 12px 0;
+}
+.chat-table > .scroll {
+  overflow-x: auto;
+}
+.chat-table table {
+  border-collapse: collapse;
+  min-width: 50%;
+  font-variant-numeric: tabular-nums;
+}
+.chat-table :is(th, td) {
+  padding: 6px 12px 6px 0;
+  border-bottom: 1px solid var(--chat-rule);
+  text-align: start;
+  vertical-align: top;
+  /* Long words may break, but a column never shrinks to single letters. */
+  min-width: 5em;
+  max-width: 32em;
+}
+.chat-table th {
+  font-weight: 600;
+  color: var(--fg);
+}
+.chat-table :is(th, td)[style*="right"],
+.chat-table :is(th, td)[style*="center"] {
+  padding-inline: 6px 16px;
+}
+.chat-table > button {
+  position: absolute;
+  inset: auto 0 100% auto;
+  width: 24px;
+  padding: 0;
+  background: var(--surface);
+}
+.chat-table > button svg.lucide {
+  width: 12px;
+  height: 12px;
+}
+.chat-agent .chat-markdown li > :is(ul, ol) {
+  margin: 2px 0;
+}
+.chat-markdown :is(.contains-task-list, .task-list-item) {
+  list-style: none;
+}
+.chat-agent .chat-markdown .contains-task-list {
+  padding-left: 4px;
+}
+.chat-agent .chat-markdown .task-list-item .contains-task-list {
+  padding-left: 22px;
+}
+.task-list-item input {
+  margin: 0 8px 0 0;
+  vertical-align: -2px;
+  accent-color: var(--button);
+}
+.chat-markdown del {
+  color: var(--muted);
+}
+.chat-markdown section[data-footnotes] {
+  margin-top: 16px;
+  padding-top: 4px;
+  border-top: 1px solid var(--chat-rule);
+  font-size: 0.9em;
+  color: var(--muted);
+}
+.chat-markdown section[data-footnotes] > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+@media (hover: hover) and (pointer: fine) {
+  .chat-table:not(:hover, :has(:focus-visible)) > button[aria-expanded="false"] {
+    opacity: 0;
+  }
+}
+/* Roots, braces and sums grow only in a font made for math. */
+.chat-markdown math {
+  font-family: "Cambria Math", "STIX Two Math", "Latin Modern Math", math;
+  font-size: 1.15em;
+}
+.chat-agent .chat-markdown .chat-math {
+  display: block;
+  overflow: auto hidden;
+  margin: 12px 0;
+  padding: 2px 0;
+}
+.workbench .chat-diagram {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 12px;
+  border-radius: 0;
+  background: var(--surface);
+  cursor: zoom-in;
+}
+.workbench .chat-diagram:not(:disabled):hover {
+  background: var(--surface);
+}
+.chat-diagram > span {
+  display: flex;
+  justify-content: center;
+  --pele-bg: var(--surface);
+  --pele-fg: var(--fg);
+  --pele-muted: var(--muted);
+  --pele-line: var(--muted);
+  --pele-surface: var(--raised);
+  --pele-surface-alt: var(--hover);
+  --pele-border: color-mix(in srgb, var(--fg) 28%, transparent);
+  --pele-accent: var(--blue);
+  --pele-critical: var(--negative);
+}
+/* It needs its width to be drawn, and no place before it is. */
+.chat-diagram-pending {
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.chat-markdown > [role="alert"] {
+  color: var(--negative);
+}
+.workbench .chat-image {
+  display: inline-block;
+  height: auto;
+  min-height: 0;
+  max-width: 100%;
+  padding: 0;
+  vertical-align: middle;
+  cursor: zoom-in;
+}
+.chat-markdown img {
+  display: block;
+  max-width: 100%;
+  max-height: 420px;
+  border-radius: 6px;
+}
+.chat-markdown :is(a, td, th) img {
+  display: inline-block;
+  max-height: 160px;
+}
+.chat-image-loading {
+  display: inline-block;
+  width: min(240px, 100%);
+  height: 120px;
+  border-radius: 6px;
+  background: var(--chat-widget);
+}
+.workbench .chat-image-missing {
+  height: auto;
+  min-height: 28px;
+  padding: 2px 8px;
+  gap: 6px;
+  color: var(--muted);
+  background: var(--chat-widget);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.chat-visual {
+  position: relative;
+  margin-block: 8px;
+}
+.chat-frame {
+  display: block;
+  width: 100%;
+  border: 0;
+}
+.workbench .chat-visual > button {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--muted);
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  opacity: 0;
+}
+.workbench .chat-visual[data-over="true"] > button,
+.workbench .chat-visual > button:focus-visible {
+  opacity: 1;
+}
+.chat-visual-stopped {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block: 8px;
+  color: var(--muted);
+}
+.chat-visual-stopped svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+.chat-frame-page {
+  overflow: auto;
+  padding: 16px;
+  background: var(--surface);
+}
+.chat-frame-page > .chat-frame {
+  max-width: 1144px;
+  margin-inline: auto;
+}
+.chat-app {
+  margin-block: 8px;
+}
+.chat-app-box {
+  position: static;
+  display: block;
+  width: auto;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  color: inherit;
+  background: none;
+  border: 0;
+  border-radius: 10px;
+}
+/* A border would take height from the page, which then scrolls. */
+.chat-app-box.bordered:not(:popover-open) {
+  outline: 1px solid var(--edge);
+  outline-offset: -1px;
+}
+.chat-app-box:popover-open {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  width: 100vw;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  background: var(--surface);
+  border: 0;
+  border-radius: 0;
+}
+.chat-app-box > header {
+  padding: 8px;
+  padding-inline-start: 16px;
+  border-bottom: 1px solid var(--edge);
+}
+.chat-app-page {
+  flex: 1;
+  height: 100%;
+  min-height: 0;
+}
+.chat-app-page > .chat-frame {
+  height: 100%;
+}
+/* Its buttons are not part of what a selection copies or quotes. */
+.chat-code > .row,
+.chat-table > button {
+  user-select: none;
+}
+.workbench .chat-quote {
+  position: fixed;
+  z-index: 2;
+  translate: -50%;
+  height: 30px;
+  padding: 0 10px;
+  gap: 6px;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px var(--shadow);
+}
+.workbench .chat-find {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 2;
+  width: min(320px, 100% - 24px);
+  padding: 4px;
+  gap: 2px;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px var(--shadow);
+}
+.workbench .chat-find input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  background: none;
+  border: 0;
+  outline: none;
+}
+.chat-find small {
+  min-width: 40px;
+  padding-inline: 4px;
+  text-align: center;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.chat-find small[data-empty="true"] {
+  color: var(--negative);
+}
+.workbench .chat-find button {
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  padding: 0;
+}
+::highlight(chat-find) {
+  background-color: color-mix(in srgb, var(--blue) 35%, transparent);
+}
+::highlight(chat-find-active) {
+  background-color: #ffc53d;
+  color: #1a1a1a;
+}
+.chat-viewer-keys {
+  display: contents;
+}
+.chat-viewer[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  width: calc(100vw - 32px);
+  height: calc(100dvh - 32px);
+  overflow: hidden;
+}
+.chat-viewer > header {
+  padding: 8px;
+  padding-inline-start: 16px;
+  gap: 4px;
+  border-bottom: 1px solid var(--edge);
+}
+.chat-viewer > header :is(button, a) {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--muted);
+}
+.chat-viewer > header small {
+  margin-inline-end: 4px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.workbench .chat-viewer > .scroll {
+  display: grid;
+  place-content: normal;
+  place-items: normal;
+  height: 100%;
+  min-height: 0;
+  padding: 16px;
+  background: none;
+  border-radius: 0;
+  cursor: zoom-in;
+}
+.workbench .chat-viewer > .scroll.full {
+  overflow: auto;
+  cursor: zoom-out;
+}
+/* Unlike centering, automatic margins leave the start of a larger image in reach. */
+.chat-viewer .scroll > * {
+  margin: auto;
+}
+.chat-viewer .scroll:not(.full) {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.chat-viewer .scroll:not(.full) > * {
+  max-width: 100%;
+  max-height: 100%;
+}
