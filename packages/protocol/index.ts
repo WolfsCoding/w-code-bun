@@ -142,6 +142,8 @@ export type Thread = {
   scheduled?: string;
   /** Set when an agent started this thread. A delegate works on a task of its `parent`. */
   agent?: "thread" | "delegate";
+  /** Set once another machine has the thread. This one is read-only then. */
+  movedTo?: import("../remote/types").MovedTo;
 };
 /** An entry of the user's own todo list for a project. */
 export type Todo = {
@@ -351,6 +353,8 @@ export type Info = {
    * build folder, and it is not `active` when that was unavailable at the start.
    */
   frontend?: { saved?: string; active: boolean };
+  /** The name of the host's computer, and of this device when it is a paired one. */
+  remote?: { host: string; device?: string };
   /** The folder that holds the projects made with New project. */
   newProjectsFolder: string;
   /** The id of the project that holds the threads started without one. Only the built-in workbench has it. */
@@ -584,6 +588,19 @@ export type Methods = {
   /** Hands the running command a line of input. */
   answerCli: (line: string) => boolean;
   stopCli: () => boolean;
+  /** What other pages of this host changed since this one last asked. */
+  sync: () => import("./sync").SyncChanges;
+  /** Who may reach this host from other devices. Never answered for one of those. */
+  access: (action: import("../remote/types").AccessAction) => import("../remote/types").AccessReply;
+  /** Links that show one thread to a guest. Never answered for a paired device. */
+  guests: (action: import("../remote/types").GuestAction) => import("../remote/types").GuestReply;
+  /** This computer's connections to W Code on other ones. Never answered for a paired device. */
+  machines: (action: import("../remote/types").MachineAction) => import("../remote/types").MachineReply;
+  /** Continues a saved thread on another machine. Never answered for a paired device. */
+  moveThread: (id: string, machine: string) => import("../remote/types").MovedTo;
+  /** The two requests a machine sends to move a thread here. */
+  offerThread: (offer: import("../remote/types").MoveOffer) => import("../remote/types").MovePlace;
+  receiveThread: (move: import("../remote/types").MoveThread) => import("../remote/types").MoveReceipt;
   /** `projects` lists the projects whose threads this state holds. Others keep theirs. */
   persist: (state: State, projects: string[]) => boolean;
   /**

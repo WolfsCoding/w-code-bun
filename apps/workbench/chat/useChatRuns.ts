@@ -11,7 +11,7 @@ import type {
 } from "../../../packages/protocol";
 import { appendReplyText, appendSteer, CONTINUE_PROMPT } from "../../../packages/protocol/transcript";
 import { call, run } from "../api";
-import { promptFor, titleSeed } from "../state";
+import { isClosed, promptFor, titleSeed } from "../state";
 import { attachedFolders, attachmentLabel, attachmentPrompt } from "./attachments";
 import { completedText } from "./work";
 import { resumeTime } from "./limitStop";
@@ -85,8 +85,9 @@ export function useChatRuns(
     const { id: model, model: listed } = threadModel(thread, liveModels());
     const effort = threadEffort(listed, thread.effort);
     const workspace = resume?.workspace ?? rootOf(thread);
-    if (!workspace || active.current.has(id) || (thread.settled && !resume)) return;
-    const turnId = resume?.id ?? crypto.randomUUID();
+    if (!workspace || active.current.has(id) || (isClosed(thread) && !resume)) return;
+    // Two pages can both send the next queued message. With its id the second joins the first.
+    const turnId = resume?.id ?? (from === "queue" ? draft.id : crypto.randomUUID());
     const access = resume?.access ?? thread.access;
     const sessionId = access === thread.access && !thread.fresh ? thread.sessionId : undefined;
     const attached = [...new Set([...(thread.folders ?? []), ...attachedFolders(draft)])];
@@ -133,7 +134,7 @@ export function useChatRuns(
           updated: now,
           unread: false,
           snoozedUntil: undefined,
-          messages: [...t.messages, user, assistant],
+          messages: [...t.messages.filter((m) => m.turnId !== turnId), user, assistant],
           folders,
           fresh: undefined,
           sessionId,
@@ -329,7 +330,7 @@ export function useChatRuns(
 
   function send(t: Thread, how: SendMode = "send") {
     const draft: FollowUp = { id: crypto.randomUUID(), text: t.draft, attachments: t.attachments };
-    if (!draft.text.trim() || t.settled) return;
+    if (!draft.text.trim() || isClosed(t)) return;
     if (how === "steer" && active.current.has(t.id)) {
       patch({ draft: "", attachments: [] }, t.id);
       void steer(t.id, draft);
@@ -366,7 +367,7 @@ export function useChatRuns(
    */
   function sendQueued(t: Thread, item?: string) {
     const draft = item ? t.queue?.find((queued) => queued.id === item) : t.queue?.[0];
-    if (!draft?.text.trim() || t.settled) return;
+    if (!draft?.text.trim() || isClosed(t)) return;
     if (!active.current.has(t.id)) {
       void launch(t, draft, "queue");
       return;

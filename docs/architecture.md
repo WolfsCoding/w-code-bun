@@ -8,6 +8,7 @@ The desktop and browser entry points share a web client and a Bun host. All runt
 | apps/workbench | React layout, thread navigation, per-thread workspaces, editor buffers, chat, panels and settings |
 | packages/protocol | Shared wire types and method signatures, with no browser runtime imports from Bun |
 | packages/host | Loopback HTTP, asset containment, SQLite, the project list, one checkout per workspace root and the cancellable job registry |
+| packages/remote | Paired devices, the gateway, the command line, the service, other machines, guests and the relay |
 | packages/workspace | File access, content version checks, search, Git status, diffs, staging, commits and pushes |
 | packages/agents | Argument validation, CLI processes, JSONL parsing and cancellation |
 | packages/browser | The pages of the [built-in browser](browser.md), their picture and input, and the tools agents use on them |
@@ -123,10 +124,94 @@ A picture stays in memory until the page takes it with `snapShots(seen)`, a long
 Emulators that W Code starts have no window of their own. They are turned off when devices are turned off or the app closes, and the adb server too if W Code started it. What was running before stays. The app can exit right after its window closed, so these last commands are started at once and detached.
 
 `deviceTools(devices)` returns the tools for agents. They are offered only with **Agents can use devices** on, and each works only on the device its own thread shows. Acting on an emulator has the effect `app`, and acting on a phone `outside`, because it holds someone's own data and accounts. A phone is never turned off.
+## Remote access
+
+The host the desktop app starts listens on loopback, with a token only its own window gets. Remote access adds a second listener, the gateway. It is off until the user turns it on or connects over SSH, WSL or a relay, and it never accepts the window's token. Whoever holds a device session can run commands as the user, because a device has the terminal and the agents. The rules below exist to decide who gets one.
+
+### Who can connect
+
+| Who | How it signs in | What it may do |
+| --- | --- | --- |
+| The app's own window | A token made at start, in the URL fragment. Loopback listener only | Everything |
+| The `w-code` command | A token in `host.json` in the profile, readable by the user only, gone when the host stops. Loopback listener only, and never from a web page | Status, codes, devices, network, opening a project, stopping the host. `window` returns the window's address, so this token is worth as much as the window's |
+| A paired device: a browser, the mobile app, or W Code on another machine | A device session from a one-time code | Everything the workbench does, terminals included. It cannot create codes, list or revoke other devices, change network access, share threads, or use this computer's connections to other machines. Methods in `localOnly` in `packages/remote/policy.ts` are refused, and native dialogs never open for it |
+| A guest | A guest session from a link for one thread | Read that thread. With **Allow messages**, propose a message, which runs only when the owner sends it. A guest session is not a device session: it is checked by other code, and no `/api/` route accepts it |
+
+A new protocol method is open to devices unless it is added to `localOnly`. That is safe because a device already has a shell. It is never open to guests, whose routes are written out by hand.
+
+### Pairing and removal
+
+A code has 12 characters from an alphabet without look-alikes (60 bits), lasts five minutes and works once. The host keeps codes in memory as hashes, so a restart ends them. Creating one needs the window or the `w-code` command. The link form is `http://<address>:<port>/pair#<code>`, and a fragment is not sent to servers or logs.
+
+The device posts the code with a name and gets a session: 32 random bytes, of which the host stores only the SHA-256 hash. A session ends when it is revoked, when the device signs out, or after 30 days without use. Revoking it closes its open streams, sockets and terminals at once. A turn the device started keeps running, as it does when a window closes.
+
+Wrong codes are counted per address (10 a minute) and in total (60 a minute). Beyond that every try is refused, right or wrong.
+
+### What the gateway checks
+
+In this order, before a request body is read:
+
+1. The address the connection comes from. **Tailscale only** listens on the tailnet address and loopback. **Local network** listens on every interface and drops peers that are not on a private, link-local or tailnet address, so a machine with a public address is not open to the internet.
+2. The Host header. Any IPv4 literal, `localhost`, this computer's name and its tailnet name pass. Every other name is refused, which stops DNS rebinding: a rebound page still sends its own name.
+3. The browser's origin. A request with an Origin header must come from the page the gateway served. Native apps send none. `Sec-Fetch-Site` must not name another site.
+4. The session. It travels in the Authorization header, or for a WebSocket as a subprotocol, never in a URL sent to a server and never in a cookie. A cookie would also be sent to every other port on this computer, and agents start web servers there.
+
+Only the static files, the public descriptor, `POST /pair`, `POST /guest/join` and the pages agents show in a reply answer without a session. A frame cannot send one, and the random name of such a page is only in its thread. The descriptor holds the computer's name, a random id and the relay key, so an app can tell that it reached the machine it paired with before it sends a session.
+
+Plain HTTP on a local network is not encrypted. Someone who can record traffic there can read it and take the session. The app says so next to the switch. Tailscale and the relay encrypt, and SSH and WSL do not leave the tunnel or the computer.
+
+### Several clients on one host
+
+A page sends its whole state when it saves. The host keeps what each page last had, and merges a save field by field against it: a field the page did not change keeps the value another page saved. Conversations merge by turn. A page is told over a WebSocket that something changed, and `sync` returns it. What belongs to one screen stays there: the selected thread, open tabs, panel widths and drafts. A page the host no longer remembers is refused when it saves, and loads again. A turn started on one page is followed by the others through the journal. A queued message uses its own id as the turn's, so when two pages start it, the second joins the first.
+
+### The host without a window
+
+`w-code serve` runs the host by itself on the same profile as the app. One process holds a profile at a time. When the app finds the host running it opens its window on it, and when the background service finds the app running it waits and takes over once the app closes. The service is a scheduled task on Windows, a systemd user unit on Linux and a launch agent on macOS. Only `w-code service install` creates it.
+
+### Other machines
+
+W Code reaches another machine as a paired device of its host. Each kind of connection ends in an address of that host's gateway: the machine's own address, a port that `ssh -L` forwards, the localhost port WSL shares with Windows, or a loopback port in front of the relay. The session is kept in the system's credential store. The machine opens in a window of its own, which shows the workbench its host serves on its own origin. That page cannot reach this computer's host.
+
+For SSH and WSL, W Code copies its own host to `~/.w-code-bun/runtime/<version>` on the other side, starts it and has it make a code. Sign-in to SSH is left to the user's `ssh`: W Code passes no keys and no passwords, runs in batch mode, and an unknown host key is refused. The other side needs Bun.
+
+### Moving a thread
+
+The machine that has the thread sends it over that connection. The conversation goes along without provider sessions, drafts or queued messages. In a Git checkout, commits the other side lacks, staged and unstaged changes and new files travel as a Git pack: a commit of the files as they are, on one of the index, on `HEAD`. Making it changes nothing in the checkout. Ignored files and changes to files that usually hold secrets stay behind. The other machine picks its project by comparing commits, puts the work in a new worktree on a new branch, and never changes a branch or checkout it had. The thread's new id comes from its content, so a move that is repeated after a lost answer finds the thread that is there. The thread here becomes read-only only after the other side has confirmed. Repository hooks are off on both sides, and Git checks every object of the pack before any file is written.
+
+### Guests
+
+A link carries 32 random bytes in its fragment. The first browser swaps them for a session of its own, and the host keeps a hash of whichever is current. `POST /guest/join`, `/guest/thread` and `/guest/message` are all there is, in `packages/remote/guests.ts`. The page asks for the thread every second and a half, so a link that ended shows nothing from the next request on.
+
+What a guest gets is built field by field in `view`, so a new field on a thread or message stays private until someone adds it there. Tools are only counted, and an error is only named as one, because both can hold paths, accounts and secrets. A proposed message is stored with the link, not in the thread. Characters that hide text are removed from it, since the owner decides by what they see.
+
+### What crosses a relay
+
+A relay lets two machines meet when neither can reach the other. The host keeps a connection to it, and the app asks it for one. `w-code relay` runs one. W Code does not come with a public relay, and the W Connect account is not involved.
+
+The two ends set up their own encryption through it: X25519 with a fresh key on each side plus the host's fixed key, HKDF-SHA256 and AES-256-GCM, with a counter as nonce and an authenticated end of stream. The host's key is in the pairing link, `<relay>/pair#<code>.<host key>`, so the relay cannot pose as the host. Inside is the same gateway with the same checks.
+
+| The relay sees | The relay does not see |
+| --- | --- |
+| The addresses of both ends, the host's key, when they connect and how much they send | Codes, sessions, threads, files, commands |
+
+It can refuse, delay or cut connections. It cannot read, change or replay them, and a connection it cuts is reset, so it does not pass for a finished one. A host proves that it owns its key, so nobody can take its place, and it needs the relay's access key to register. Neither is sent: both answer a challenge. Whoever knows a host's key can open a connection to it, and then needs a code or a session like everyone else. A browser cannot use a relay: the page would have to come from the relay, which could then change it.
+
+A client opens one WebSocket to `<relay>/connect/<host key>` for each TCP connection it would make to the gateway, and waits for the text `open`. From then on every message is binary:
+
+1. The client sends `0x01` and its one-time public key (32 bytes).
+2. The host sends its own one-time public key (32 bytes) and a sealed frame of type 0.
+3. Both send sealed frames: type 1 holds up to 32 KB of the connection's bytes, type 2 a 32-bit big-endian count of bytes the sender may send again, and type 3 ends that direction.
+
+The keys are 64 bytes of HKDF-SHA256, the first half for client to host and the second for host to client. The input is X25519(client one-time, host key) followed by X25519(client one-time, host one-time). The salt is SHA-256 of `w-code relay 1` and the raw host key, client one-time key and host one-time key. The info is `frames`. A sealed frame is AES-256-GCM over the type byte and content, with the 16-byte tag at the end. Its nonce is the number of frames that direction has sent before, as 12 bytes big-endian. A side may have 512 KB on the way before it waits for a type 2 frame. Anything unexpected ends the connection.
+
+### Limits
+
+- A process that runs as the user can read `host.json`, the database and the credential store. Remote access does not defend against it, and nothing else in W Code does.
+- Revoking a device does not undo what it did. A device with a shell can leave other ways in.
 
 ## Boundaries for future work
 
-A remote web service would need authenticated users, workspace authorization, durable background jobs, event replay and conflict handling for concurrent clients. The local token is for one trusted browser or webview. Keep the host bound to loopback. A remote extension registry would also need distribution, signing and update policies. Local command manifests currently accept data only.
+The loopback token is for one trusted browser or webview, and every other client is a paired device. Separate user accounts on one host would need authorization per user and per workspace. A remote extension registry would also need distribution, signing and update policies. Local command manifests currently accept data only.
 
 ## Editor
 

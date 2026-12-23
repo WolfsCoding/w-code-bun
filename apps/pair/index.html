@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pair with W Code</title>
+    <link rel="icon" href="/mark.svg" />
+    <link rel="stylesheet" href="/pair/pair.css" />
+  </head>
+  <body>
+    <main>
+      <img src="/mark.svg" alt="" width="40" height="40" />
+      <h1>Pair this device</h1>
+      <p id="host">
+        In W Code on that computer, open <b>W Connect → Sharing &amp; access</b> and choose
+        <b>Pair a device</b>, or run <code>w-code pair</code>.
+      </p>
+      <form>
+        <label for="code">Code</label>
+        <input
+          id="code"
+          placeholder="XXXX-XXXX-XXXX"
+          autocomplete="off"
+          autocapitalize="characters"
+          spellcheck="false"
+          maxlength="20"
+          required
+        />
+        <label for="name">Name of this device</label>
+        <input id="name" autocomplete="off" maxlength="80" required />
+        <p id="error" role="alert" hidden></p>
+        <button>Pair</button>
+      </form>
+      <p class="note">
+        A paired device can read your files, run commands and use your agents on that computer. You can
+        revoke it there at any time.
+      </p>
+    </main>
+    <script type="module" src="/pair/pair.js"></script>
+  </body>
+</html>

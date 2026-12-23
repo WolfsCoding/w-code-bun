@@ -9,6 +9,7 @@ import type { SearchBuffers } from "../../packages/workspace/searchText";
 import type { Panel } from "./state";
 import { Changes } from "./changes";
 import type { Review } from "./changes-diff";
+import { PairedDevice } from "./connect/Access";
 import { ConnectPanel } from "./connect/ConnectPanel";
 import { Explorer } from "./explorer/Explorer";
 import type { ExplorerActions } from "./explorer/Actions";
@@ -19,6 +20,7 @@ export { FileIcon };
 
 type GlobalProps = {
   panel: Panel;
+  info: Info;
   state: State;
   change: (patch: Partial<State>) => void;
   activate: (ext: Extension) => void;
@@ -27,7 +29,6 @@ type GlobalProps = {
 type Props = GlobalProps & {
   thread: Thread;
   searchRequest: { replace: boolean };
-  info: Info;
   open: (path: string, line?: number, column?: number, length?: number) => void;
   explorer: ExplorerActions;
   toggleHiddenFiles: () => void;
@@ -173,8 +174,9 @@ export function Panels(props: Props) {
 }
 /** The panels that need no thread. */
 export function GlobalPanel(props: GlobalProps) {
-  const { panel } = props;
-  if (panel === "W Connect") return <ConnectPanel />;
+  const { panel, info } = props;
+  if (panel === "W Connect")
+    return info.remote?.device ? <PairedDevice remote={info.remote} /> : <ConnectPanel />;
   return (
     <>
       <div className="panel-title row">

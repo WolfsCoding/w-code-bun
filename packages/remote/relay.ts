@@ -1,0 +1,190 @@
+import type { ServerWebSocket } from "bun";
+import { createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
+import { agree, FRAME_LIMIT, isKey, newIdentity, WINDOW, type Identity } from "./tunnel";
+
+/*
+ * The relay: a meeting point for hosts and those who hold their pairing link. It splices two
+ * WebSockets and can read neither. Paths:
+ *
+ *   /host             a host registers. It answers a challenge with the relay's access key and
+ *                     its own key, then hears {"open": <id>} for everyone who wants in
+ *   /accept/<id>      the host takes that connection
+ *   /connect/<key>    a client asks for the host with this key, and hears "open" once it is there
+ */
+export type Challenge = { challenge: string; key: string };
+export type Registration = { host: string; access: string; proof: string };
+
+const mac = (key: Uint8Array | string, text: string) =>
+  createHmac("sha256", key).update(text).digest("base64url");
+/** What a host answers to a challenge. Neither key is sent, and the answer fits this one only. */
+export function register({ challenge, key }: Challenge, identity: Identity, accessKey: string) {
+  const text = [challenge, key, identity.publicKey].join(".");
+  return {
+    host: identity.publicKey,
+    access: mac(accessKey, "access." + text),
+    proof: mac(proofKey(agree(identity, key)), "host." + text),
+  } satisfies Registration;
+}
+const proofKey = (shared: Uint8Array) =>
+  Buffer.from(hkdfSync("sha256", shared, "", "w-code relay register 1", 32));
+function same(a: unknown, b: string) {
+  if (typeof a !== "string") return false;
+  const [left, right] = [Buffer.from(a), Buffer.from(b)];
+  return left.length === right.length && timingSafeEqual(left, right);
+}
+
+type Data =
+  | { role: "host"; ask: Challenge; own: Identity; key?: string; late?: Timer }
+  | { role: "client"; host: string; id: string; peer?: Peer; late?: Timer }
+  | { role: "accept"; id: string; peer?: Peer };
+type Peer = ServerWebSocket<Data>;
+type Host = { socket: Peer; clients: Set<Peer> };
+
+const MAX_HOSTS = 500;
+const MAX_CLIENTS = 64;
+const REGISTER_LIMIT = 1024;
+export const HEARTBEAT = 30_000;
+const about = `This is a W Code relay.
+
+If a pairing link brought you here, do not open it in a browser. Paste it in W Code on another
+computer, under W Connect > Add a machine, or scan it with the W Code app.
+`;
+
+export type RelayOptions = {
+  /** Only hosts that know it may register. */
+  accessKey: string;
+  hostname?: string;
+  port?: number;
+  /** How long a side may take to answer. */
+  patience?: number;
+};
+export function startRelay({
+  accessKey,
+  hostname = "127.0.0.1",
+  port = 4790,
+  patience = 10_000,
+}: RelayOptions) {
+  if (accessKey.length < 16) throw Error("The relay's access key needs at least 16 characters.");
+  const hosts = new Map<string, Host>();
+  const waiting = new Map<string, Peer>();
+
+  function leave(client: Peer, data: Extract<Data, { role: "client" }>) {
+    clearTimeout(data.late);
+    waiting.delete(data.id);
+    hosts.get(data.host)?.clients.delete(client);
+  }
+  function registered(ws: Peer, data: Extract<Data, { role: "host" }>, message: string) {
+    const { host, access, proof } = JSON.parse(message) as Partial<Registration>;
+    if (!isKey(host)) return false;
+    const text = [data.ask.challenge, data.ask.key, host].join(".");
+    if (!same(access, mac(accessKey, "access." + text))) return false;
+    if (!same(proof, mac(proofKey(agree(data.own, host)), "host." + text))) return false;
+    if (!hosts.has(host) && hosts.size >= MAX_HOSTS) return false;
+    clearTimeout(data.late);
+    data.key = host;
+    // The same host again, after a connection that broke. Its open streams go on.
+    const before = hosts.get(host);
+    hosts.set(host, { socket: ws, clients: before?.clients ?? new Set() });
+    before?.socket.close(4000, "Replaced");
+    ws.send('{"ready":true}');
+    return true;
+  }
+  const server = Bun.serve<Data>({
+    hostname,
+    port,
+    maxRequestBodySize: 1024,
+    fetch(request, server) {
+      const { pathname } = new URL(request.url);
+      if (request.headers.get("upgrade")?.toLowerCase() !== "websocket")
+        return request.method === "GET" && (pathname === "/" || pathname === "/pair")
+          ? new Response(about, { headers: { "X-Content-Type-Options": "nosniff" } })
+          : new Response(null, { status: 404 });
+      const [, role, name = "", ...rest] = pathname.split("/");
+      const take = (data: Data) =>
+        server.upgrade(request, { data }) ? undefined : new Response(null, { status: 400 });
+      if (rest.length) return new Response(null, { status: 404 });
+      if (role === "host" && !name) {
+        const own = newIdentity();
+        const challenge = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+        return take({ role, own, ask: { challenge, key: own.publicKey } });
+      }
+      if (role === "accept" && waiting.has(name)) return take({ role, id: name });
+      if (role === "connect" && isKey(name)) {
+        const host = hosts.get(name);
+        if (!host) return new Response("That machine is not connected.", { status: 404 });
+        if (host.clients.size >= MAX_CLIENTS) return new Response(null, { status: 503 });
+        const id = Buffer.from(crypto.getRandomValues(new Uint8Array(24))).toString("base64url");
+        return take({ role: "client", host: name, id });
+      }
+      return new Response(null, { status: 404 });
+    },
+    websocket: {
+      maxPayloadLength: Math.max(FRAME_LIMIT, REGISTER_LIMIT),
+      // A side that sends more than its window is not W Code.
+      backpressureLimit: WINDOW * 2,
+      closeOnBackpressureLimit: true,
+      idleTimeout: 120,
+      open(ws) {
+        const { data } = ws;
+        if (data.role === "host") {
+          data.late = setTimeout(() => ws.close(4003, "Too late"), patience);
+          ws.send(JSON.stringify(data.ask));
+        } else if (data.role === "client") {
+          const host = hosts.get(data.host);
+          if (!host || host.clients.size >= MAX_CLIENTS) return ws.close(4004, "Not connected");
+          host.clients.add(ws);
+          waiting.set(data.id, ws);
+          data.late = setTimeout(() => ws.close(4004, "No answer"), patience);
+          host.socket.send(JSON.stringify({ open: data.id }));
+        } else {
+          const client = waiting.get(data.id);
+          if (!client) return ws.close(4004, "Gone");
+          waiting.delete(data.id);
+          const other = client.data as Extract<Data, { role: "client" }>;
+          clearTimeout(other.late);
+          other.peer = ws;
+          data.peer = client;
+          client.send("open");
+        }
+      },
+      message(ws, message) {
+        const { data } = ws;
+        if (data.role !== "host") {
+          if (typeof message === "string" || !data.peer) return ws.close(4003, "Unexpected");
+          data.peer.send(message);
+          return;
+        }
+        try {
+          if (typeof message === "string" && !data.key && registered(ws, data, message)) return;
+        } catch {
+          // Not a registration.
+        }
+        ws.close(4003, "Refused");
+      },
+      close(ws) {
+        const { data } = ws;
+        if (data.role === "host") {
+          clearTimeout(data.late);
+          if (!data.key || hosts.get(data.key)?.socket !== ws) return;
+          for (const client of hosts.get(data.key)!.clients) client.close(4004, "Not connected");
+          hosts.delete(data.key);
+          return;
+        }
+        if (data.role === "client") leave(ws, data);
+        data.peer?.close();
+      },
+    },
+  });
+  // A host that hears nothing for a while connects again. A dead connection does not say so itself.
+  const beat = setInterval(() => {
+    for (const { socket } of hosts.values()) socket.send('{"alive":true}');
+  }, HEARTBEAT);
+  return {
+    port: server.port!,
+    url: `http://${hostname}:${server.port}`,
+    stop() {
+      clearInterval(beat);
+      return server.stop(true);
+    },
+  };
+}

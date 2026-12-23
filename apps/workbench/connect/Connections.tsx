@@ -14,7 +14,10 @@ import {
   Unplug,
 } from "lucide-react";
 import type { ConnectAction, ConnectSnapshot, Machine } from "../../../packages/connect/types";
+import { RemoteAccess } from "./Access";
+import { GuestLinks } from "./Guests";
 import { EnvironmentMap, jobs, statusLabel } from "./EnvironmentMap";
+import { AddMachine, Machines } from "./Machines";
 import { ConnectAccount } from "./SignIn";
 
 export type Page = "Environments" | "Sharing & access" | "Account" | "Add environment";
@@ -24,7 +27,7 @@ export type Context = {
   run: (action: ConnectAction) => Promise<boolean>;
 };
 
-function Row({
+export function Row({
   title,
   detail,
   children,
@@ -187,6 +190,7 @@ export function Environments({ data, go, run, wide }: Context & { wide: boolean 
           </Row>
         </div>
       </section>
+      <Machines tick={data} add={add} />
       <section>
         <h2>
           Environments
@@ -250,6 +254,7 @@ export function AddEnvironment({ data, go, run }: Context) {
   };
   return (
     <>
+      <AddMachine data={data} go={go} run={run} />
       <section>
         <h2>Link an environment</h2>
         <div className="wc-rows">
@@ -370,12 +375,6 @@ export function Sharing({ data, go, run }: Context) {
               onClick={() => run({ type: "share", value: !data.visible })}
             />
           </Row>
-          <Row title="Network access" detail="Limited to this machine.">
-            <button role="switch" aria-label="Enable network access" disabled aria-checked={false} />
-          </Row>
-          <Row title="Tailscale HTTPS" detail="Requires a network-enabled runtime and Tailscale Serve.">
-            <button role="switch" aria-label="Enable Tailscale HTTPS" disabled aria-checked={false} />
-          </Row>
           <Row
             title="W Connect"
             detail={
@@ -390,8 +389,10 @@ export function Sharing({ data, go, run }: Context) {
           </Row>
         </div>
       </section>
+      <RemoteAccess tick={data} />
+      <GuestLinks />
       <section>
-        <h2>W Connect devices</h2>
+        <h2>Windows on this desktop</h2>
         <div className="wc-rows">
           {requests.length ? (
             requests.map((c) => (

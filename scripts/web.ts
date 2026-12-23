@@ -18,6 +18,7 @@ const host = startHost({
   assets: resolve("dist"),
   terminal: true,
   browser: join(profile, "browser"),
+  remote: { profile },
   mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
   agentConfigs: agentConfigs(),
   database,

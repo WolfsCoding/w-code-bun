@@ -67,6 +67,8 @@ import {
   type Page,
   type Panel,
 } from "./state";
+import { moveThread } from "./connect/moveThread";
+import { ShareThread } from "./connect/Guests";
 import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
 import { delegatesOf } from "./chat/delegates";
@@ -93,6 +95,8 @@ import type { DiffPosition } from "./changes-layout";
 import { explorerActions } from "./explorer/explorerActions";
 import { reconcileThread } from "./explorer/tabs";
 import { call, callIn } from "./api";
+import { applyChanges } from "../../packages/protocol/sync";
+import { useSync } from "./useSync";
 import { Worktrees } from "./Worktrees";
 import { IssuesPage } from "./issues/IssuesPage";
 import type { IssueRef } from "../../packages/issues/types";
@@ -171,6 +175,7 @@ export function Workbench({ info }: { info: Info }) {
   const [worktreesOpen, showWorktrees] = useState<boolean | "new">(false);
   const [usageOpen, showUsage] = useState(false);
   const [floats, setFloats] = useState<Record<string, boolean>>({});
+  const [shared, shareThread] = useState<Thread>();
   const limits = useLimits();
   const [left, sidebar] = useState(() => {
     const startup = info.preferences?.device.startSidebar ?? "auto";
@@ -742,6 +747,14 @@ export function Workbench({ info }: { info: Info }) {
     setFloats((old) => ({ ...old, [floatKey]: on }));
     if (on) view("Threads");
   };
+  // Another window or device works on the same host.
+  useSync((changes) => {
+    if (changes.projects) setProjects(changes.projects);
+    const next = applyChanges(latestState.current, changes);
+    set((s) => applyChanges(s, changes));
+    if (changes.removed.length) terminal.keep(new Set(next.threads.map((x) => x.id)));
+    follow(changes.activeTurns, next.threads);
+  });
   const activity = workspace ? status[selected.id] : undefined;
   const windowTitle = [
     ...(preferences.announceTitle && workspace
@@ -1134,6 +1147,8 @@ export function Workbench({ info }: { info: Info }) {
       });
     else action();
   }
+  const moveTo = (thread: Thread) =>
+    moveThread({ thread, show, save, addMachine: () => view("W Connect") });
   const menuOpen = !!(dialog && "anchor" in dialog && dialog.anchor);
   function threadMenu(event?: MouseEvent<HTMLButtonElement>) {
     if (!s) return;
@@ -1152,6 +1167,12 @@ export function Workbench({ info }: { info: Info }) {
           },
         ]),
         ["Fork thread with context", () => fork(t)],
+        ...(info.remote && !info.remote.device && !status[t.id] && !t.movedTo && t.messages.length
+          ? [["Move to another machine…", () => void moveTo(t).catch(report)] as Action]
+          : []),
+        ...(info.remote && !info.remote.device && t.messages.length
+          ? [["Share with a guest…", () => void save().then(() => shareThread(t), report)] as Action]
+          : []),
         ["Link pull request…", () => showPulls(null)],
         ["Turn history", () => reviewTurn("")],
         ...(t.pullRequests ?? []).map(
@@ -1762,6 +1783,7 @@ export function Workbench({ info }: { info: Info }) {
               <div className="panel-view">
                 <GlobalPanel
                   panel={panel}
+                  info={info}
                   state={state}
                   change={change}
                   activate={() => notify("Select a thread first")}
@@ -1894,6 +1916,7 @@ export function Workbench({ info }: { info: Info }) {
             notify={notify}
           />
         )}
+        {shared && <ShareThread thread={shared} close={() => shareThread(undefined)} />}
         {usageOpen && (
           <UsageDialog
             threads={state.threads}

@@ -242,3 +242,24 @@ export async function resolveWorktree(
     }
   return verified(root, folder, common);
 }
+/** Refuses a folder that is not the root of its checkout. */
+export const checkoutRoot = repository;
+/** A worktree on a new branch at a commit no branch here has, for work from another machine. */
+export async function addWorktree(
+  root: string,
+  branch: string,
+  commit: string,
+  options?: WorktreeOptions,
+) {
+  const common = await repository(root);
+  const main = await verified(root, (await checkouts(root))[0].path, common);
+  const parent = await worktreeParent(main, options?.worktreeFolder ?? "");
+  const folder = join(parent, crypto.randomUUID().slice(0, 12));
+  await git(root, "worktree", "add", "-b", branch, "--", folder, commit);
+  return verified(root, folder, common);
+}
+/** Takes back a worktree that addWorktree just made, with its branch. */
+export async function dropWorktree(root: string, folder: string, branch: string) {
+  await git(root, "worktree", "remove", "--force", "--", folder);
+  await git(root, "branch", "-D", "--", branch);
+}

@@ -13,9 +13,11 @@ import { servePicker } from "./frontendPicker";
 import { watchFrontend } from "./frontendReload";
 import { WindowDirectory } from "../../packages/connect";
 import { desktopAccount } from "../../packages/connect/desktop";
-import { osSecrets } from "../../packages/connect/secrets";
+import { memorySecrets, osSecrets, type SecretStore } from "../../packages/connect/secrets";
 import { sweepServerFolders } from "../../packages/agents/mcp";
 import { windowsSnapShots } from "../../packages/snapshots/windows";
+import { control } from "../../packages/remote/control";
+import { bridgePreload, openRemoteWindow } from "./remoteWindow";
 
 const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");
 mkdirSync(profile, { recursive: true, mode: 0o700 });
@@ -24,17 +26,26 @@ const bundled = join(dirname(process.execPath), "../Resources/app/web");
 const windows = process.platform === "win32" ? await import("./windows") : null;
 windows?.setAppIdentity();
 const views = new Map<string, BrowserWindow>();
+const verifySecrets = new Map<string, SecretStore>();
+/** Windows on other machines. */
+const machines = new Set<BrowserWindow>();
 const directory = new WindowDirectory();
 const database = join(profile, "state.sqlite");
 let account: ReturnType<typeof desktopAccount>;
+/** `w-code serve` or the background service, when one of them has the profile. */
+let running: { url: string } | undefined;
 try {
   account = desktopAccount(profile, bundled, database);
 } catch (error) {
   if (!(error instanceof ProfileInUse)) throw error;
-  console.error(error.message);
-  if (process.env.WCB_VERIFY !== "1")
-    await showMessageBox({ type: "info", title: "W Code Bun", message: error.message });
-  process.exit(1);
+  const host = await control(profile, "window").catch(() => undefined);
+  if (!host || host.kind === "app") {
+    console.error(error.message);
+    if (process.env.WCB_VERIFY !== "1")
+      await showMessageBox({ type: "info", title: "W Code Bun", message: error.message });
+    process.exit(1);
+  }
+  running = host;
 }
 
 async function chooseFolder(startingFolder = homedir()) {
@@ -151,20 +162,6 @@ onMenu("application-menu-clicked", (event) => {
   );
 });
 
-// Electrobun 2.0.8 eagerly looks up internalBridge on WebView2. Sandboxed
-// windows expose only eventBridge, so this specific proxy rejects with ERROR_NOT_FOUND.
-// A frame, such as the W Connect account page, has no host objects at all, so
-// Electrobun's own lookup there rejects with a bare remote-call record.
-const bridgePreload = windows
-  ? `if (window === top) Promise.resolve(window.__electrobunInternalBridge).catch(error => {
-      if (!/0x80070490/i.test(error?.message)) throw error;
-    });
-    else addEventListener("unhandledrejection", event => {
-      if (typeof event.reason === "object" && event.reason && "remoteObjectId" in event.reason)
-        event.preventDefault();
-    });`
-  : null;
-
 // A separate loopback origin and fresh capability for each window. The built-in workbench is
 // one window for every project, and a custom frontend can take its place there. Opened on a
 // project instead, a custom frontend gets a window and a state of its own.
@@ -187,6 +184,25 @@ function openWindow(folder?: string, assets = bundled) {
     terminal: builtin,
     browser: builtin ? join(profile, "browser") : undefined,
     openExternal,
+    remote: builtin
+      ? {
+          profile,
+          // A verify run leaves nothing in the system's credential store.
+          machineSecrets:
+            process.env.WCB_VERIFY === "1"
+              ? (id) => {
+                  const kept = verifySecrets.get(id) ?? memorySecrets();
+                  verifySecrets.set(id, kept);
+                  return kept;
+                }
+              : undefined,
+          openMachine(url, title) {
+            const win = openRemoteWindow(url, title, bundled);
+            machines.add(win);
+            win.on("close", () => machines.delete(win));
+          },
+        }
+      : undefined,
     mcpSecrets: (key) => osSecrets(profile, "mcp-" + key),
     agentConfigs: agentConfigs(),
     snapShots:
@@ -285,6 +301,8 @@ function openWindow(folder?: string, assets = bundled) {
         frontend.stop();
       }
       host.close();
+      // Their connections went through this host.
+      if (builtin) for (const machine of [...machines]) machine.close();
     });
     previous?.close();
   }
@@ -296,7 +314,11 @@ const started = frontend.start();
 await Promise.race([started, Bun.sleep(500)]);
 const bundledFirst = !frontend.current;
 // A folder given at start joins the project list. Without one the saved projects open.
-openWindow(process.env.WCB_FOLDER ? resolve(process.env.WCB_FOLDER) : undefined);
+const folder = process.env.WCB_FOLDER ? resolve(process.env.WCB_FOLDER) : undefined;
+if (running) {
+  if (folder) await control(profile, "project", folder);
+  openRemoteWindow(running.url, "W Code Bun", bundled);
+} else openWindow(folder);
 void started.then(() => {
   if (bundledFirst && frontend.current) reopenMain();
 });

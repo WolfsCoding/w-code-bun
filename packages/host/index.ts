@@ -76,6 +76,14 @@ export type CustomFrontend =
   | { directory: string }
   /** A trusted dev server on this device. Nothing is asked of its address unless it is `connected`. */
   | { server: string; connected: boolean };
+import { liveSockets } from "./live";
+import { stateSync, UnknownPage } from "./sync";
+import { threadMoves } from "../remote/move";
+import { createRemote, type RemoteOptions } from "../remote";
+import { announceHost } from "../remote/control";
+import { protocolHeader, socketToken, type SocketData } from "../remote/gateway";
+import { localOnly } from "../remote/policy";
+import type { Device } from "../remote/types";
 
 export type HostOptions = {
   connect?: {
@@ -88,6 +96,8 @@ export type HostOptions = {
   browser?: string;
   /** Opens a web address in the system's browser. */
   openExternal?: (url: string) => void;
+  /** Lets paired devices in, once the user turns that on. Only for the built-in workbench. */
+  remote?: RemoteOptions;
   /** A folder to add to the project list and report as the project to start in. */
   root?: string;
   assets: string;
@@ -144,6 +154,10 @@ export type HostOptions = {
   /** The devices of this computer unless a test passes its own. */
   devices?: Devices;
 };
+
+/** Who made a call: the page, when it told, and the device when it came through the gateway. */
+type Caller = { page?: string; device?: Device };
+const pageOf = (req: Request) => (new URL(req.url).searchParams.get("page") ?? "").slice(0, 64);
 
 export function assetPath(dir: string, path: string) {
   const resolved = realpathSync(join(dir, path));
@@ -497,6 +511,21 @@ export function startHost(options: HostOptions) {
         reveal: options.revealEntry,
       })
     : undefined;
+  // Several pages of the built-in workbench can work on its state at once.
+  const sync = builtin
+    ? stateSync(store, () =>
+        [...checkouts.values()].flatMap((at) =>
+          at.journal.activeTurns().map((turn) => ({ ...turn, workspace: at.root })),
+        ),
+      )
+    : undefined;
+  const websocket = liveSockets(
+    sync,
+    socketRouter({
+      terminal: terminals.websocket,
+      browser: browser?.websocket ?? terminals.websocket,
+    }),
+  );
   const preferenceSnapshot = () => ({
     device: preferences.read().device,
     projects: Object.fromEntries(
@@ -510,7 +539,7 @@ export function startHost(options: HostOptions) {
       at: Checkout,
       ...args: Parameters<WorkspaceMethods[M]>
     ) => ReturnType<WorkspaceMethods[M]> | Promise<ReturnType<WorkspaceMethods[M]>>;
-  } = {
+  } & ThisType<Caller> = {
     issueList: (at, ...args) => at.issues.issueList(...args),
     issueDetail: (at, ...args) => at.issues.issueDetail(...args),
     issueComments: (at, ...args) => at.issues.issueComments(...args),
@@ -556,7 +585,7 @@ export function startHost(options: HostOptions) {
       return true;
     },
     async attachFolder(at, path) {
-      if (!options.chooseFolder) return existingFolder(path);
+      if (!options.chooseFolder || this.device) return existingFolder(path);
       const folder = await options.chooseFolder(at.root);
       return folder === undefined ? null : existingFolder(folder);
     },
@@ -705,6 +734,7 @@ export function startHost(options: HostOptions) {
     if ([...jobs].some(([thread, job]) => mine.has(thread) || owned.includes(job.root)))
       throw Error("Stop the running threads in " + name + " first.");
     leave();
+    sync?.reload(id);
     // A worktree can be a project of its own and the workspace of another project's thread.
     const used = new Set(threads.filter((thread) => !mine.has(thread.id)).map(rootOf));
     const roots = owned.filter((root) => !used.has(root));
@@ -716,6 +746,7 @@ export function startHost(options: HostOptions) {
     }
   }
   function attach(project: Project): Promise<AddedProject> {
+    sync?.reload(project.id);
     const { threads, recovery } = store.saved(project);
     return restore([project], threads).then((activeTurns) => ({
       project,
@@ -772,13 +803,43 @@ export function startHost(options: HostOptions) {
       ...(options.agentTools ?? []),
     ],
   );
+  const moves = threadMoves({
+    store,
+    reload: (project) => sync?.reload(project),
+    running: (thread) => jobs.has(thread),
+    rootOf,
+    scratch: async () => (await methods.openScratch()).project,
+    worktreeOptions: (project) => resolvePreferences(preferences.read(project.root)),
+    async ask(...request) {
+      if (!remote) throw Error("Other machines are unavailable in this window.");
+      return remote.askMachine(...request);
+    },
+    label: (machine) => remote!.machineLabel(machine),
+  });
   const methods: {
     [M in Exclude<keyof Methods, keyof WorkspaceMethods>]: (
       ...args: Parameters<Methods[M]>
     ) => Promise<ReturnType<Methods[M]>>;
-  } = {
+  } & ThisType<Caller> = {
     ...tasks.methods,
     ...devices.methods,
+    ...moves.methods,
+    async sync() {
+      if (!sync || !this.page) throw Error("This page cannot follow others.");
+      return sync.changes(this.page);
+    },
+    async access(action) {
+      if (!remote) throw Error("Remote access is unavailable in this window.");
+      return remote.access(action);
+    },
+    async guests(action) {
+      if (!remote) throw Error("Guest links are unavailable in this window.");
+      return remote.guests(action);
+    },
+    async machines(action) {
+      if (!remote) throw Error("Other machines are unavailable in this window.");
+      return remote.machines(action);
+    },
     async taskEvents(seen) {
       const version = await tasks.until(seen);
       requireOpen();
@@ -934,7 +995,7 @@ export function startHost(options: HostOptions) {
     },
     async addProject(path, create) {
       let folder: string | undefined;
-      if (options.chooseFolder && (path == null || !builtin))
+      if (options.chooseFolder && !this.device && (path == null || !builtin))
         folder = await options.chooseFolder(
           resolvePreferences(preferences.read(), "device").addProjectFolder,
         );
@@ -1017,6 +1078,7 @@ export function startHost(options: HostOptions) {
       if (pinned !== undefined && typeof pinned !== "boolean") throw Error("Invalid project pin");
       const project = store.update(id, { name, icon: parsed, pinned, actions });
       if (!project) throw Error("Unknown project");
+      sync?.changed();
       return project;
     },
     // The path is read inside the project folder only, links followed.
@@ -1036,12 +1098,13 @@ export function startHost(options: HostOptions) {
     },
     saveSecret: async (value) => secrets.save(await typed(value)),
     async init() {
-      const started = startProject;
-      startProject = undefined;
+      const started = this.device ? undefined : startProject;
+      if (!this.device) startProject = undefined;
       const providers = await readyProviders();
       if (scratch && store.find(scratch)) ensureFolder(scratch);
       const state = store.read();
       const projects = store.list();
+      if (this.page) sync?.join(this.page);
       const activeTurns = await restore(store.open(), state.threads);
       const cutShort: string[] = [];
       if (resolvePreferences(preferences.read()).continueAfterRestart)
@@ -1061,18 +1124,19 @@ export function startHost(options: HostOptions) {
         startProject: started,
         providers,
         accounts: shownAccounts(),
-        desktop: !!options.chooseFolder,
+        desktop: !!options.chooseFolder && !this.device,
+        ...(remote ? { remote: { host: remote.label(), device: this.device?.name } } : {}),
         newProjectsFolder,
         scratch,
         worktrees: worktreeSupport,
         terminalProfiles: options.terminal ? profiles : [],
-        browser: !!browser,
-        windows: !!options.windows,
-        snapShots: !!options.snapShots,
-        frontend: options.customFrontend && {
-          saved: options.customFrontend.saved,
-          active: !!options.customFrontend.current,
-        },
+        browser: !!browser && !this.device,
+        snapShots: !!options.snapShots && !this.device,
+        windows: !!options.windows && !this.device,
+        frontend:
+          options.customFrontend && !this.device
+            ? { saved: options.customFrontend.saved, active: !!options.customFrontend.current }
+            : undefined,
         state: { ...state, current },
         activeTurns,
         cutShort,
@@ -1082,10 +1146,12 @@ export function startHost(options: HostOptions) {
       if (!state || !Array.isArray(state.threads) || !Array.isArray(loaded))
         throw Error("Invalid state");
       db.transaction(() => {
-        store.write(state, loaded);
-        tasks.delivered(state.threads);
-        agents.delivered(state.threads);
-        for (const at of checkouts.values()) at.journal.acknowledge(state.threads);
+        const { threads } = sync
+          ? sync.write(this.page, state, loaded)
+          : (store.write(state, loaded), state);
+        tasks.delivered(threads);
+        agents.delivered(threads);
+        for (const at of checkouts.values()) at.journal.acknowledge(threads);
       })();
       return true;
     },
@@ -1168,8 +1234,12 @@ export function startHost(options: HostOptions) {
     accounts.find(account);
     const at = await checkout(body.workspace);
     const { root, workspace } = at;
+    // Another page sent this queued message first, so this one joins its turn.
+    if (body.turnId && at.journal.hasTurn(id, body.turnId))
+      return streamResponse(at.journal.follow(id, body.turnId));
     if (jobs.has(id)) throw Error("This thread is already working");
     requireCli(provider);
+    if (moves.isGone(id)) throw Error("This thread moved to another machine.");
     const turn = db.transaction(() => {
       claim?.();
       return at.journal.start(body);
@@ -1409,14 +1479,102 @@ export function startHost(options: HostOptions) {
     });
     return streamResponse(stream);
   }
-  const server: Bun.Server<unknown> = Bun.serve({
+  /** Answers one call. The caller has been signed in, here or by the gateway. */
+  async function answer(method: string, req: Request, device?: Device) {
+    if (device && localOnly.has(method)) throw Error("Only W Code on that computer can do this.");
+    const args = await req.json();
+    requireOpen();
+    const id = req.headers.get("x-w-code-page");
+    const caller: Caller = { device, page: id && id.length <= 64 ? id : undefined };
+    if (method === "run" || method === "follow") sync?.follows(caller.page, args.turnId);
+    if (method === "run") return await run(args);
+    if (method === "follow")
+      return streamResponse((await checkout(args.workspace)).journal.follow(args.id, args.turnId));
+    if (!Array.isArray(args)) throw Error("Unknown method");
+    if (method === "deviceFrame")
+      return new Response(new Uint8Array(await devices.frame(args[0])), {
+        headers: { "Content-Type": "image/png", "Cache-Control": "no-store" },
+      });
+    if (Object.hasOwn(scoped, method)) {
+      const [root, ...rest] = args;
+      const at = await checkout(root);
+      return Response.json(
+        await Reflect.apply(scoped[method as keyof typeof scoped], caller, [at, ...rest]),
+      );
+    }
+    if (!Object.hasOwn(methods, method)) throw Error("Unknown method");
+    return Response.json(await Reflect.apply(methods[method as keyof typeof methods], caller, args));
+  }
+  /** For a page of the workbench. `sources` adds to the policy on where it may connect. */
+  const pageHeaders = (sources: string) => ({
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+    "Content-Security-Policy":
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
+      // Replies show images from any address, as T3 Code does.
+      "; img-src 'self' data: blob: http: https:" +
+      sources,
+  });
+  const live = { "sec-websocket-protocol": protocolHeader };
+  const remote =
+    options.remote && builtin
+      ? createRemote(db, options.remote, {
+          assets,
+          guests: {
+            thread(id) {
+              const saved = sync?.thread(id);
+              if (!saved || saved.archivedAt) return;
+              const thread = structuredClone(saved);
+              // What a running turn wrote is only in the journal so far.
+              checkouts.get(rootOf(thread) ?? "")?.journal.recover([thread], thread);
+              return { ...thread, running: jobs.has(id) };
+            },
+            title: (id) => sync?.thread(id)?.title,
+            changed: () => sync?.changed(),
+          },
+          call: answer,
+          // The bundled workbench, never a custom frontend: that one was trusted for this window.
+          asset(path, host) {
+            if (path.startsWith(framePath))
+              return frames.serve(path.slice(framePath.length), "http://" + host);
+            const file = path === "/" ? "/index.html" : path;
+            try {
+              return new Response(
+                Bun.file(
+                  assetPath(
+                    assets,
+                    file === "/pair" || file === "/guest"
+                      ? file.slice(1) + "/index.html"
+                      : decodeURIComponent(file.slice(1)),
+                  ),
+                ),
+                {
+                  headers: pageHeaders(
+                    `; connect-src 'self' ws://${host} wss://${host}; frame-src http://${host}${framePath}`,
+                  ),
+                },
+              );
+            } catch {
+              return new Response(null, { status: 404 });
+            }
+          },
+          upgrade(req, path, device, accept) {
+            if (path === "/api/live") return accept(req, { page: pageOf(req) }, live);
+            return (
+              path === "/api/terminal" &&
+              !!options.terminal &&
+              accept(req, { service: "terminal" }, live)
+            );
+          },
+          websocket,
+        })
+      : undefined;
+  const server: Bun.Server<SocketData> = Bun.serve<SocketData>({
     hostname: "127.0.0.1",
     port: 0,
     maxRequestBodySize: 32 * 1024 * 1024,
-    websocket: socketRouter({
-      terminal: terminals.websocket,
-      browser: browser?.websocket ?? terminals.websocket,
-    }),
+    websocket,
     async fetch(req, server): Promise<Response | undefined> {
       const url = new URL(req.url);
       const host = "127.0.0.1:" + server.port;
@@ -1438,27 +1596,27 @@ export function startHost(options: HostOptions) {
       }
       if (req.method === "GET" && url.pathname.startsWith(framePath))
         return frames.serve(url.pathname.slice(framePath.length), "http://" + host);
+      if (url.pathname === "/api/live") {
+        const signedIn = req.headers.get("origin") === "http://" + host && socketToken(req) === token;
+        if (signedIn && server.upgrade(req, { data: { page: pageOf(req) }, headers: live })) return;
+        return new Response(null, { status: 403 });
+      }
+      if (url.pathname.startsWith("/control/"))
+        return commands?.answer(req, url.pathname.slice(9)) ?? new Response(null, { status: 403 });
       if (req.method === "GET") {
         const custom = options.customFrontend?.current;
         const server = custom && "server" in custom ? custom.server : undefined;
         const path = url.pathname === "/" ? "/index.html" : url.pathname;
-        const headers = {
-          "Cache-Control": "no-store",
-          "X-Content-Type-Options": "nosniff",
-          "Referrer-Policy": "same-origin",
-          "Content-Security-Policy":
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
-            // A dev server sends hot updates over its own socket, and they run as blob scripts.
-            (server ? "; script-src 'self' 'unsafe-inline' blob:" : "") +
-            (options.terminal || browser || server
+        const headers = pageHeaders(
+          // A dev server sends hot updates over its own socket, and they run as blob scripts.
+          (server ? "; script-src 'self' 'unsafe-inline' blob:" : "") +
+            (options.terminal || browser || server || sync
               ? `; connect-src 'self' ws://${host} ${server?.replace("http:", "ws:") ?? ""}`
               : "") +
-            // Replies show images from any address, as T3 Code does.
-            "; img-src 'self' data: blob: http: https:" +
             // Pages of agents, which can go nowhere else, and the W Connect account page.
             // Clerk never runs here.
             `; frame-src http://${host}${framePath} ${accountOrigin ?? ""}`,
-        };
+        );
         try {
           if (custom && "server" in custom) {
             if (!custom.connected) throw Error("Disconnected");
@@ -1489,40 +1647,49 @@ export function startHost(options: HostOptions) {
         return new Response(null, { status: 403 });
       try {
         server.timeout(req, 0);
-        const method = url.pathname.slice(5);
         if (!url.pathname.startsWith("/api/")) throw Error("Unknown request");
-        const args = await req.json();
-        requireOpen();
-        if (method === "run") return await run(args);
-        if (method === "follow")
-          return streamResponse((await checkout(args.workspace)).journal.follow(args.id, args.turnId));
-        if (!Array.isArray(args)) throw Error("Unknown method");
-        if (method === "deviceFrame")
-          return new Response(new Uint8Array(await devices.frame(args[0])), {
-            headers: { "Content-Type": "image/png", "Cache-Control": "no-store" },
-          });
-        if (Object.hasOwn(scoped, method)) {
-          const [root, ...rest] = args;
-          const at = await checkout(root);
-          return Response.json(
-            await Reflect.apply(scoped[method as keyof typeof scoped], scoped, [at, ...rest]),
-          );
-        }
-        if (!Object.hasOwn(methods, method)) throw Error("Unknown method");
-        const result = await Reflect.apply(methods[method as keyof typeof methods], methods, args);
-        return Response.json(result);
+        return await answer(url.pathname.slice(5), req);
       } catch (error) {
-        return new Response(error instanceof Error ? error.message : "Bad request", { status: 400 });
+        return new Response(error instanceof Error ? error.message : "Bad request", {
+          status: error instanceof UnknownPage ? 409 : 400,
+        });
       }
     },
   });
   const origin = "http://127.0.0.1:" + server.port;
-  return {
+  // The `w-code` command reaches the running host through this.
+  const commands =
+    remote &&
+    announceHost(options.remote!.profile, server.port!, {
+      status: async () => ({
+        ...(await remote.access({ type: "snapshot" })),
+        pid: process.pid,
+        running: jobs.size,
+        kind: options.remote!.kind ?? "app",
+      }),
+      access: remote.access,
+      window: () => ({ url: self.url, kind: options.remote!.kind ?? "app" }),
+      project(folder) {
+        requireOpen();
+        const { id, name, root } = store.add(ensureFolder(folder));
+        sync?.reload(id);
+        return { name, root };
+      },
+      gateway: remote.gatewayPort,
+      stop() {
+        setTimeout(options.remote!.stop ?? self.close, 50);
+        return true;
+      },
+    });
+  const self = {
     origin,
     url: origin + "/#" + token,
     browser,
     close() {
       if (stopping) return stopping;
+      commands?.remove();
+      void remote?.close();
+      sync?.close();
       connections?.close();
       apps.close();
       secrets.close();
@@ -1557,4 +1724,5 @@ export function startHost(options: HostOptions) {
       return stopping;
     },
   };
+  return self;
 }

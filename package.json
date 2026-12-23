@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "bin": {
+    "w-code": "apps/cli/main.ts"
+  },
   "scripts": {
     "start": "bun scripts/start.ts",
     "build": "bun scripts/build.ts && bun node_modules/electrobun/bin/electrobun.cjs build --env=dev",
@@ -11,6 +14,7 @@
     "check": "bun node_modules/electrobun/bin/electrobun.cjs prepare && bun --bun tsc --noEmit",
     "test": "bun test",
     "web": "bun run build:web && bun scripts/web.ts",
+    "w-code": "bun apps/cli/main.ts",
     "verify": "bun run check && bun test && WCB_VERIFY_BUILD=1 bun run build && bun scripts/integration.ts",
     "screenshots": "WCB_VERIFY_BUILD=1 bun run build && bun scripts/screenshots.ts && WCB_VERIFY_BUILD=1 bun scripts/screenshots.ts --native",
     "format": "bun --bun prettier --write apps packages examples scripts electrobun.config.ts tsconfig.json package.json"
@@ -41,6 +45,7 @@
     "react-dom": "19",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
+    "uqr": "^0.1.3",
     "vscode-css-languageservice": "^6.3.10",
     "vscode-html-languageservice": "^5.6.2",
     "vscode-json-languageservice": "^5"

@@ -17,7 +17,8 @@ function command(profile: TerminalProfile) {
     : [join(system, "cmd.exe"), "/d"];
 }
 
-type Session = { timer?: Timer; process?: Bun.Subprocess; cwd?: string };
+/** `device` is set for a paired device, which the gateway signed in before it opened the socket. */
+type Session = { timer?: Timer; process?: Bun.Subprocess; cwd?: string; device?: string };
 type Socket = ServerWebSocket<Session>;
 
 function validSize(cols: number, rows: number) {
@@ -66,7 +67,8 @@ export function terminalServer(open: (root: string) => boolean, token: string) {
           return;
         }
         // Authenticate before spawning. Keep the token out of socket URLs and shell arguments.
-        if (msg.type !== "open" || msg.token !== token || !validSize(msg.cols, msg.rows)) throw Error();
+        const signedIn = ws.data.device !== undefined || (msg.type === "open" && msg.token === token);
+        if (msg.type !== "open" || !signedIn || !validSize(msg.cols, msg.rows)) throw Error();
         const argv = command(msg.profile);
         const root = msg.cwd;
         if (typeof root !== "string" || !open(root) || realpathSync(root) !== root)

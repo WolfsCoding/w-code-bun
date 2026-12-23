@@ -47,7 +47,7 @@ The host asks Clerk for a relay token (JWT template `w-relay`), keeps it for at 
 
 ### Not available
 
-Registering this computer with the relay, account changes from the panel, SSH, pairing links, remote thread execution, mobile registration, network exposure and managed tunnels. Registration needs a device key in the credential store, an authenticated local W runtime, and the relay's link challenge and proof-of-possession token exchange. There is no device-code sign-in, so a computer where Windows sends `w-code:` links elsewhere has email only.
+Registering this computer with the W Connect relay, account changes from the panel, mobile registration and managed tunnels. To use W Code from another device, see [Remote access](remote-access.md), which needs no account. Registration needs a device key in the credential store, an authenticated local W runtime, and the relay's link challenge and proof-of-possession token exchange. There is no device-code sign-in, so a computer where Windows sends `w-code:` links elsewhere has email only.
 
 A custom host can supply its own account through `startHost`'s `connect.account`: a `reader()` that returns a session-bound, read-only `RelayReader`, and optionally `signIn` and `signOut`. Without `signIn` the button is not shown.
 

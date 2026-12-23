@@ -1,0 +1,112 @@
+body {
+  place-items: stretch center;
+}
+main {
+  display: flex;
+  flex-direction: column;
+  width: min(760px, 100%);
+}
+header {
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--edge);
+}
+h1 {
+  margin: 0 0 4px;
+  overflow-wrap: anywhere;
+}
+header p,
+.guest-steps,
+.guest-waiting small {
+  font-size: 13px;
+}
+.guest-ended {
+  margin: auto;
+  text-align: center;
+}
+.guest-log {
+  flex: 1;
+  padding: 20px 0;
+}
+.guest-log > div {
+  margin-bottom: 20px;
+  overflow-wrap: anywhere;
+}
+.guest-user {
+  width: fit-content;
+  max-width: 85%;
+  margin-left: auto;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--panel);
+  white-space: pre-wrap;
+}
+.guest-log :is(p, ul, ol, pre, table) {
+  margin: 0 0 12px;
+  color: var(--fg);
+}
+.guest-log .guest-steps {
+  color: var(--muted);
+}
+.guest-log .guest-progress p {
+  color: var(--muted);
+}
+.guest-log a {
+  color: #6ea6f0;
+}
+.guest-log :is(code, pre) {
+  font:
+    13px/1.5 ui-monospace,
+    Consolas,
+    monospace;
+}
+.guest-log :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--panel);
+}
+.guest-log pre {
+  padding: 12px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--panel);
+}
+.guest-waiting {
+  margin-bottom: 8px;
+  padding: 10px 14px;
+  border: 1px dashed var(--edge);
+  border-radius: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.guest-waiting small {
+  display: block;
+  color: var(--muted);
+}
+form {
+  position: sticky;
+  bottom: 0;
+  margin: 0;
+  padding: 12px 0;
+  background: var(--bg);
+}
+form button {
+  margin: 4px 0 0;
+}
+textarea {
+  width: 100%;
+  min-height: 72px;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--fg);
+  font: inherit;
+  resize: vertical;
+}
+textarea:focus-visible {
+  outline: 2px solid var(--button);
+  outline-offset: 1px;
+}
+.guest-problem {
+  color: var(--negative);
+}

@@ -1,0 +1,284 @@
+import type { ServerWebSocket } from "bun";
+import { addresses, isOwnHost, mayConnect, ownNames } from "./network";
+import { Refused, type RemoteStore } from "./store";
+import type { Device, Endpoint, HostDescriptor, NetworkMode, PairReply } from "./types";
+
+/** Every socket names the session it was opened with, so that revoking it closes the socket. */
+export type SocketData = { device?: string; page?: string; service?: "terminal" | "browser" };
+type Upgrade = (request: Request, data: SocketData, headers: Record<string, string>) => boolean;
+
+export type GatewayDeps = {
+  store: RemoteStore;
+  /** Serves the workbench's files to anyone. `host` and `secure` name the page's own address. */
+  asset: (path: string, host: string) => Response;
+  /** Answers a call of a paired device. */
+  call: (method: string, request: Request, device: Device) => Promise<Response>;
+  /** Opens a terminal or change socket. False when the path is not one. */
+  upgrade: (request: Request, path: string, device: Device, accept: Upgrade) => boolean;
+  /** Answers a guest's request, or nothing when the path is none of its routes. */
+  guest?: (request: Request, path: string, who: string) => Promise<Response> | undefined;
+  websocket: Bun.WebSocketHandler<SocketData>;
+  tailnetName: () => string | undefined;
+  /** Where the network modes listen. Tests stay on loopback. */
+  bind?: { lan: string; tailnet?: string; port: number };
+};
+
+const everywhere = { lan: "0.0.0.0", port: 4780 };
+const SMALL_BODY = 4096;
+export const protocolHeader = "w-code";
+
+/** The session a WebSocket carries. A browser cannot set its headers, and a URL ends up in logs. */
+export function socketToken(request: Request) {
+  const [protocol, token] = (request.headers.get("sec-websocket-protocol") ?? "")
+    .split(",")
+    .map((item) => item.trim());
+  return protocol === protocolHeader ? token : undefined;
+}
+export const refusal = (error: unknown) =>
+  error instanceof Refused
+    ? new Response(error.message, { status: error.status })
+    : new Response(error instanceof Error ? error.message : "Bad request", { status: 400 });
+
+/** Reads a body no one has signed in for. */
+export async function smallJson(request: Request, limit = SMALL_BODY): Promise<Record<string, unknown>> {
+  let text = "";
+  const decoder = new TextDecoder();
+  for await (const chunk of request.body ?? []) {
+    text += decoder.decode(chunk as Uint8Array, { stream: true });
+    if (text.length > limit) throw new Refused(403, "This request is too large.");
+  }
+  const value: unknown = JSON.parse(text);
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("Bad request");
+  return value as Record<string, unknown>;
+}
+
+/**
+ * The way in for everything but this computer's own window. It listens on loopback once it is
+ * needed, and on the network only in the mode the user chose. See "Remote access" in
+ * docs/architecture.md for the rules.
+ */
+export function createGateway(deps: GatewayDeps) {
+  const { store, bind = everywhere as NonNullable<GatewayDeps["bind"]> } = deps;
+  let servers: Bun.Server<SocketData>[] = [];
+  let mode: NetworkMode = "off";
+  let problem: string | undefined;
+  let retry: Timer | undefined;
+  const sockets = new Map<string, Set<ServerWebSocket<SocketData>>>();
+  const streams = new Map<string, Set<() => void>>();
+
+  /** Whether a browser sent this from a page of another origin. */
+  function isForeign(request: Request, host: string) {
+    const origin = request.headers.get("origin");
+    const site = request.headers.get("sec-fetch-site");
+    // WebView2 can leave the origin out of a page's own request, and then has fetch metadata.
+    if (origin === null || origin === "null") return site !== "same-origin" && (site ?? origin) !== null;
+    return origin !== "http://" + host && origin !== "https://" + host;
+  }
+  /** Ends a stream when its device is revoked. */
+  function tracked(response: Response, device: Device) {
+    if (!response.body || response.headers.get("content-type") !== "application/x-ndjson")
+      return response;
+    const reader = response.body.getReader();
+    const open = streams.get(device.id) ?? new Set();
+    streams.set(device.id, open);
+    let end = () => {};
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        end = () => {
+          open.delete(end);
+          void reader.cancel().catch(() => {});
+          try {
+            controller.close();
+          } catch {
+            // It already ended.
+          }
+        };
+        open.add(end);
+      },
+      async pull(controller) {
+        const { done, value } = await reader.read();
+        if (!done) return controller.enqueue(value);
+        end();
+      },
+      cancel: () => end(),
+    });
+    return new Response(body, { headers: response.headers });
+  }
+  const signedIn = (token: string | undefined) => {
+    const device = store.device(token);
+    if (!device) throw new Refused(401, "This device is not paired, or its access was revoked.");
+    return device;
+  };
+
+  async function handle(
+    request: Request,
+    server: Bun.Server<SocketData>,
+  ): Promise<Response | undefined> {
+    const peer = server.requestIP(request)?.address ?? "";
+    if (!mayConnect(mode, peer)) return new Response(null, { status: 403 });
+    const host = request.headers.get("host") ?? "";
+    if (!isOwnHost(host, ownNames(deps.tailnetName()))) return new Response(null, { status: 403 });
+    const path = new URL(request.url).pathname;
+    try {
+      if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
+        if (isForeign(request, host)) throw new Refused(403, "Wrong origin");
+        const device = signedIn(socketToken(request));
+        const accept: Upgrade = (request, data, headers) =>
+          server.upgrade(request, { data: { ...data, device: device.id }, headers });
+        if (deps.upgrade(request, path, device, accept)) return;
+        return new Response(null, { status: 404 });
+      }
+      if (request.method === "GET") {
+        if (path !== "/.well-known/w-code-bun") return deps.asset(path, host);
+        const { id, label, publicKey: key } = store;
+        return Response.json({ id, label, key, protocol: 1 } satisfies HostDescriptor);
+      }
+      if (request.method !== "POST" || isForeign(request, host)) throw new Refused(403, "Wrong origin");
+      if (path === "/pair") {
+        const reply = store.pair(await smallJson(request), peer);
+        return Response.json({
+          ...reply,
+          host: { id: store.id, label: store.label },
+        } satisfies PairReply);
+      }
+      const guest = deps.guest?.(request, path, peer);
+      if (guest) return await guest;
+      const device = signedIn(/^Bearer (.+)$/.exec(request.headers.get("authorization") ?? "")?.[1]);
+      if (path === "/session")
+        return Response.json({
+          device,
+          host: { id: store.id, label: store.label },
+        } satisfies Omit<PairReply, "token">);
+      if (path === "/sign-out") {
+        store.revoke(device.id);
+        disconnect(device.id);
+        return Response.json(true);
+      }
+      if (!path.startsWith("/api/")) return new Response(null, { status: 404 });
+      server.timeout(request, 0);
+      return tracked(await deps.call(path.slice(5), request, device), device);
+    } catch (error) {
+      return refusal(error);
+    }
+  }
+  function disconnect(device: string) {
+    for (const end of [...(streams.get(device) ?? [])]) end();
+    for (const socket of [...(sockets.get(device) ?? [])]) socket.close(4001, "Access revoked");
+  }
+  function listen(hostname: string, port: number) {
+    const { websocket } = deps;
+    return Bun.serve<SocketData>({
+      hostname,
+      port,
+      maxRequestBodySize: 32 * 1024 * 1024,
+      websocket: {
+        ...websocket,
+        open(ws) {
+          const key = ws.data.device!;
+          if (!sockets.has(key)) sockets.set(key, new Set());
+          sockets.get(key)!.add(ws);
+          // Revoked between the check and this event.
+          if (!store.devices().some((device) => device.id === key)) return ws.close(4001);
+          void websocket.open?.(ws);
+        },
+        close(ws, code, reason) {
+          const open = sockets.get(ws.data.device!);
+          open?.delete(ws);
+          if (!open?.size) sockets.delete(ws.data.device!);
+          void websocket.close?.(ws, code, reason);
+        },
+      },
+      fetch: handle,
+    });
+  }
+  function stop() {
+    clearTimeout(retry);
+    const stopping = servers;
+    servers = [];
+    return Promise.all(stopping.map((server) => server.stop(true)));
+  }
+  function open(next: NetworkMode) {
+    mode = next;
+    problem = undefined;
+    // A port of its own the first time, then the same one, so paired devices find it again.
+    const saved = store.settings().port;
+    const first = next === "lan" ? bind.lan : "127.0.0.1";
+    let server: Bun.Server<SocketData> | undefined;
+    for (const port of saved ? [saved] : [bind.port, 0]) {
+      try {
+        server = listen(first, port);
+        break;
+      } catch {
+        // Taken.
+      }
+    }
+    if (!server) {
+      problem = `Port ${saved} is used by another program. Close it, or change the port with: w-code network --port <number>`;
+      // SSH and the relay ask for the port each time, so they do without the saved one.
+      server = listen("127.0.0.1", 0);
+    } else if (!saved) store.save({ port: server.port! });
+    servers = [server];
+    if (next === "tailnet") joinTailnet();
+  }
+  /** Tailscale can start after the host, for example at sign-in. */
+  function joinTailnet() {
+    const tailnet = bind.tailnet ?? addresses().tailnet;
+    try {
+      if (!tailnet) throw Error();
+      servers.push(listen(tailnet, servers[0].port!));
+      problem = undefined;
+    } catch {
+      problem = tailnet
+        ? "The Tailscale address could not be opened on this port."
+        : "Tailscale is not connected. Access starts once it is.";
+      retry = setTimeout(joinTailnet, 30_000);
+      retry.unref();
+    }
+  }
+  return {
+    get running() {
+      return servers.length > 0;
+    },
+    get port() {
+      return servers[0]?.port ?? 0;
+    },
+    get problem() {
+      return problem;
+    },
+    /** Starts the loopback listener when none runs. SSH, WSL, Tailscale Serve and the relay use it. */
+    ensure() {
+      if (!servers.length) open("off");
+      return servers[0].port!;
+    },
+    /** Opens the gateway the way `next` says. "off" keeps loopback only while something needs it. */
+    async set(next: NetworkMode, needed: boolean) {
+      await stop();
+      if (next !== "off" || needed) open(next);
+      else {
+        mode = "off";
+        problem = undefined;
+      }
+    },
+    endpoints(tailnetName: string | undefined, serve: boolean): Endpoint[] {
+      if (!servers.length || mode === "off")
+        return serve && tailnetName ? [{ url: "https://" + tailnetName, kind: "https" }] : [];
+      const own = addresses();
+      const tailnet = bind.tailnet ?? own.tailnet;
+      // A test that stays on loopback names that address.
+      const lan = bind.lan === "0.0.0.0" ? own.lan : [bind.lan];
+      const at = (address: string, kind: Endpoint["kind"]) => ({
+        url: `http://${address}:${servers[0].port}`,
+        kind,
+      });
+      return [
+        ...(serve && tailnetName ? [{ url: "https://" + tailnetName, kind: "https" as const }] : []),
+        ...(tailnet && (mode === "lan" || servers.length > 1) ? [at(tailnet, "tailnet")] : []),
+        ...(mode === "lan" ? lan.map((address) => at(address, "lan")) : []),
+      ];
+    },
+    online: (device: string) => sockets.has(device) || !!streams.get(device)?.size,
+    disconnect,
+    stop,
+  };
+}
+export type Gateway = ReturnType<typeof createGateway>;

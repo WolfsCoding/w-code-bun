@@ -1,0 +1,223 @@
+import type { Database } from "bun:sqlite";
+import { renderSVG } from "uqr";
+import { osSecrets, type SecretStore } from "../connect/secrets";
+import { createGateway, type GatewayDeps } from "./gateway";
+import type { HostKind } from "./control";
+import { guestLinks } from "./guests";
+import { machineStore } from "./machines";
+import { exec, tailscaleServe, tailscaleStatus, type Exec } from "./network";
+import { hold, runtimeOf, type Hold, type Runtime } from "./reach";
+import { remoteStore } from "./store";
+import type {
+  AccessAction,
+  AccessReply,
+  AccessSnapshot,
+  GuestAction,
+  GuestReply,
+  PairingCode,
+  TailscaleStatus,
+} from "./types";
+import { joinRelay, relayUrl } from "./viaRelay";
+
+export type RemoteOptions = {
+  /** The folder that gets host.json, for the `w-code` command. */
+  profile: string;
+  /** What runs this host. The desktop app unless told. */
+  kind?: HostKind;
+  /** Runs `tailscale`, `ssh` and `wsl`. Tests pass their own. */
+  exec?: Exec;
+  /** Keeps an SSH forward or WSL open. */
+  hold?: Hold;
+  machineSecrets?: (id: string) => SecretStore;
+  /** Shows another machine's workbench in a window of its own. */
+  openMachine?: (url: string, title: string) => void;
+  now?: () => number;
+  /** Ends the process, for a host that is one. */
+  stop?: () => void;
+  bind?: GatewayDeps["bind"];
+};
+type Deps = Pick<GatewayDeps, "asset" | "call" | "upgrade" | "websocket"> & {
+  assets: string;
+  guests: Pick<Parameters<typeof guestLinks>[1], "thread" | "title" | "changed">;
+};
+
+function checkedPort(port: number) {
+  if (!Number.isInteger(port) || port < 1024 || port > 65535)
+    throw Error("Pick a port from 1024 to 65535.");
+  return port;
+}
+
+/** Paired devices and the gateway of one host. */
+export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
+  const run = options.exec ?? exec;
+  const store = remoteStore(db, options.now);
+  let tailscale: TailscaleStatus = { state: "missing" };
+  let checked = 0;
+  let closed = false;
+  const guests = guestLinks(db, { ...deps.guests, now: options.now });
+  const gateway = createGateway({
+    ...deps,
+    guest: guests.answer,
+    store,
+    tailnetName: () => tailscale.name,
+    bind: options.bind,
+  });
+  const secrets = options.machineSecrets ?? ((id) => osSecrets(options.profile, "machine-" + id));
+  let runtime: Promise<Runtime> | undefined;
+  const machines = machineStore(db, {
+    own: { id: store.id, label: () => store.label },
+    run,
+    hold: options.hold ?? hold,
+    secrets,
+    runtime: () => (runtime ??= runtimeOf(deps.assets).finally(() => (runtime = undefined))),
+    open: options.openMachine,
+  });
+
+  async function checkTailscale() {
+    if (checked && Date.now() - checked < 30_000) return;
+    tailscale = await tailscaleStatus(run);
+    checked = Date.now();
+  }
+  let relayed: ReturnType<typeof joinRelay> | undefined;
+  const join = (relay: { url: string; key: string }) =>
+    joinRelay(relay, { publicKey: store.publicKey, privateKey: store.privateKey }, () =>
+      gateway.ensure(),
+    );
+  const needed = () => !!store.settings().tailscaleServe || !!store.settings().relay;
+  const started = (async () => {
+    const { network, relay } = store.settings();
+    if (network === "off" && !needed()) return;
+    if (relay) relayed = join(relay);
+    await checkTailscale();
+    if (!closed) await gateway.set(network, needed());
+  })().catch((error) => console.error("Could not start remote access.", error));
+
+  function snapshot(): AccessSnapshot {
+    const { network, tailscaleServe = false } = store.settings();
+    return {
+      label: store.label,
+      network,
+      port: gateway.port,
+      endpoints: gateway.endpoints(tailscale.name, tailscaleServe),
+      tailscale,
+      tailscaleServe,
+      ...(relayed && { relay: relayed.state }),
+      devices: store.devices().map((device) => ({ ...device, online: gateway.online(device.id) })),
+      problem: gateway.problem,
+    };
+  }
+  function pairingCode(): PairingCode {
+    const { endpoints, relay } = snapshot();
+    const { code, expires } = store.createCode();
+    const links: { url: string; kind: PairingCode["links"][number]["kind"] }[] = endpoints.map(
+      ({ url, kind }) => ({ url: url + "/pair#" + code, kind }),
+    );
+    if (relay?.state === "online")
+      links.push({ url: `${relay.url}/pair#${code}.${store.publicKey}`, kind: "relay" });
+    return {
+      code,
+      expires,
+      links: links.map((link) => ({ ...link, qr: renderSVG(link.url, { border: 2 }) })),
+    };
+  }
+  async function access(action: AccessAction): Promise<AccessReply> {
+    if (closed || !action || typeof action !== "object") throw Error("Unknown request");
+    await started;
+    let code: PairingCode | undefined;
+    switch (action.type) {
+      case "snapshot":
+        break;
+      case "network":
+        if (!["off", "tailnet", "lan"].includes(action.mode)) throw Error("Unknown network access");
+        if (action.port !== undefined) store.save({ port: checkedPort(action.port) });
+        checked = 0;
+        await checkTailscale();
+        store.save({ network: action.mode });
+        await gateway.set(action.mode, needed());
+        break;
+      case "tailscaleServe":
+        checked = 0;
+        await checkTailscale();
+        if (action.on && tailscale.state !== "ready")
+          throw Error("Install Tailscale on this computer and sign in first.");
+        await tailscaleServe(run, gateway.ensure(), action.on === true);
+        store.save({ tailscaleServe: action.on === true });
+        if (!action.on && store.settings().network === "off") await gateway.set("off", needed());
+        break;
+      case "relay": {
+        const relay = { url: relayUrl(action.url), key: String(action.key).trim() };
+        const next = join(relay);
+        const { state, error } = await next.settled;
+        if (closed || state !== "online") {
+          next.close();
+          throw Error(error ?? "Could not join the relay.");
+        }
+        relayed?.close();
+        relayed = next;
+        store.save({ relay });
+        gateway.ensure();
+        break;
+      }
+      case "relayOff":
+        relayed?.close();
+        relayed = undefined;
+        store.save({ relay: undefined });
+        if (store.settings().network === "off") await gateway.set("off", needed());
+        break;
+      case "code":
+        await checkTailscale();
+        if (!gateway.running) gateway.ensure();
+        code = pairingCode();
+        break;
+      case "revoke":
+        store.revoke(String(action.id));
+        gateway.disconnect(String(action.id));
+        break;
+      case "revokeAll":
+        for (const { id } of store.devices()) {
+          store.revoke(id);
+          gateway.disconnect(id);
+        }
+        break;
+      default:
+        throw Error("Unknown request");
+    }
+    await checkTailscale();
+    return { ...snapshot(), ...(code ? { code } : {}) };
+  }
+  return {
+    access,
+    async guests(action: GuestAction): Promise<GuestReply> {
+      await started;
+      const { endpoints } = snapshot();
+      if (action?.type === "share" && !endpoints.length)
+        throw Error("Turn on network access under W Connect → Sharing & access first.");
+      const secret = guests.act(action);
+      return {
+        links: guests.links(),
+        ...(secret && {
+          urls: endpoints.map(({ url, kind }) => ({ url: url + "/guest#" + secret, kind })),
+        }),
+      };
+    },
+    label: () => store.label,
+    /** The gateway's loopback port. It starts the gateway when none runs. */
+    async gatewayPort(wanted?: number) {
+      await started;
+      // WSL shares its ports with Windows, so the first time Windows says which one is free there.
+      if (wanted && !gateway.running && !store.settings().port)
+        store.save({ port: checkedPort(wanted) });
+      return { port: gateway.ensure(), id: store.id, label: store.label };
+    },
+    machines: machines.machines,
+    machineLabel: machines.label,
+    askMachine: machines.ask,
+    async close() {
+      closed = true;
+      relayed?.close();
+      machines.close();
+      await gateway.stop();
+    },
+  };
+}
+export type Remote = ReturnType<typeof createRemote>;

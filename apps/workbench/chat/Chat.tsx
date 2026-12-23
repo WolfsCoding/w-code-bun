@@ -37,6 +37,9 @@ import { DraftHeading } from "../threadbar/ProjectMenus";
 import { ActionButtons } from "../projects/ActionButtons";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { Palette, type Action, type WorkbenchDialog } from "../dialogs";
+import { MovedThread } from "../connect/moveThread";
+import { GuestBar } from "../connect/Guests";
+import { isClosed } from "../state";
 import {
   keptSession,
   pickerRows,
@@ -177,7 +180,7 @@ export function Chat(props: ChatProps) {
     forks() {
       const { thread, openParent } = latest.current;
       const actions = (["edit", "rewind", "fork"] as const).filter(
-        (action) => action === "fork" || !thread.settled,
+        (action) => action === "fork" || !isClosed(thread),
       );
       show({
         title: thread.title,
@@ -244,9 +247,9 @@ export function Chat(props: ChatProps) {
       open: (path: string, line?: number) => latest.current.open(path, line),
       fork: (through?: number) => latest.current.fork(through),
       onReviewTurn: props.onReviewTurn ? (id: string) => latest.current.onReviewTurn?.(id) : undefined,
-      rewind: t.settled ? undefined : (index: number, edit: boolean) => void rewind(index, edit),
+      rewind: isClosed(t) ? undefined : (index: number, edit: boolean) => void rewind(index, edit),
     }),
-    [ws.root, !!props.onReviewTurn, t.settled],
+    [ws.root, !!props.onReviewTurn, isClosed(t)],
   );
   const reuse = useCallback((text: string, before?: number) => {
     const { thread, patch } = latest.current;
@@ -278,7 +281,7 @@ export function Chat(props: ChatProps) {
       ? "Waiting for input"
       : "Needs approval"
     : busy;
-  const draft = t.messages.length === 0 && !t.settled;
+  const draft = t.messages.length === 0 && !isClosed(t);
   const showContext = t.project !== props.projects.scratch && (draft || preferences.composerContext);
   const queued = !!busy || !!t.queue?.length;
   const accounts = useAccounts();
@@ -436,14 +439,14 @@ export function Chat(props: ChatProps) {
         close();
       }
       const command = commandOf(e);
-      if ((command === "model" || command === "permissions") && !queued && !t.settled) {
+      if ((command === "model" || command === "permissions") && !queued && !isClosed(t)) {
         e.preventDefault();
         pick(command);
       }
     }
     window.addEventListener("keydown", keys);
     return () => window.removeEventListener("keydown", keys);
-  }, [picker, token, queued, t.settled, pending]);
+  }, [picker, token, queued, isClosed(t), pending]);
   return (
     <div
       className={"agent-chat" + (draft ? " draft" : "")}
@@ -486,11 +489,23 @@ export function Chat(props: ChatProps) {
         </button>
       )}
       {!draft && <Timeline thread={t} busy={shownStatus} actions={actions} reuse={reuse} />}
+      {info.remote && !info.remote.device && (
+        <GuestBar
+          thread={t}
+          use={
+            isClosed(t)
+              ? undefined
+              : (text) => patch({ draft: [t.draft, text].filter(Boolean).join("\n\n") })
+          }
+        />
+      )}
       {t.settled ? (
         <button className="restore" onClick={() => patch({ settled: false })}>
           <ArchiveRestore />
           Restore thread
         </button>
+      ) : t.movedTo ? (
+        <MovedThread thread={t} resume={() => patch({ movedTo: undefined })} />
       ) : (
         <div className="chat-compose">
           {draft && (

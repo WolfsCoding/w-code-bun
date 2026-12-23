@@ -253,12 +253,10 @@ export function history(db: Database, scope: string, workspace: Workspace) {
   }
   const active = new Map<string, string>();
   // Rebuild from committed pages, then wait for appends. No provider is launched here.
+  const hasTurn = (thread: string, id: string) =>
+    !!db.query("SELECT 1 FROM turns WHERE scope=? AND thread=? AND id=?").get(scope, thread, id);
   function follow(thread: string, id: string) {
-    if (
-      typeof thread !== "string" ||
-      typeof id !== "string" ||
-      !db.query("SELECT 1 FROM turns WHERE scope=? AND thread=? AND id=?").get(scope, thread, id)
-    )
+    if (typeof thread !== "string" || typeof id !== "string" || !hasTurn(thread, id))
       throw Error("Unknown turn");
     const encoder = new TextEncoder();
     let cursor = 0;
@@ -592,6 +590,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     recoverCheckpoints,
     acknowledge,
     turnEvents,
+    hasTurn,
     follow,
     /** The turns that ended with the app, until a saved state holds them. */
     cutShort(): CutTurn[] {
