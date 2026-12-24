@@ -287,6 +287,14 @@ export function useChatRuns(
           }
         },
         !!resume,
+        // The connection dropped, and the whole turn comes again.
+        () => {
+          reply(() => assistant);
+          updateRequests((prev) => ({ ...prev, [id]: [] }));
+          providerStatuses.length = 0;
+          limit = undefined;
+          working("Starting…");
+        },
       );
       timing = terminal;
       if (terminal.type === "error") failure = terminal.value || "Agent stopped";

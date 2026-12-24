@@ -120,6 +120,7 @@ import { explorerActions } from "./explorer/explorerActions";
 import { reconcileThread } from "./explorer/tabs";
 import { call, callIn } from "./app/api";
 import { applyChanges } from "../../packages/protocol/sync";
+import { Disconnected } from "./app/connection";
 import { useSync } from "./app/useSync";
 import { Worktrees } from "./worktrees/Worktrees";
 import { IssuesPage } from "./issues/IssuesPage";
@@ -796,7 +797,10 @@ export function Workbench({ info }: { info: Info }) {
       }
     });
     const done = writes.current;
-    writes.current = done.catch(report);
+    // The page saves again once the host is back.
+    writes.current = done.catch((error) => {
+      if (!(error instanceof Disconnected)) report(error);
+    });
     return done;
   }
   useEffect(() => {
@@ -2003,6 +2007,7 @@ export function Workbench({ info }: { info: Info }) {
                   }
                   sendQueued={(item) => sendQueued(chatThread, item)}
                   resume={() => resume(chatThread)}
+                  openProviders={() => settings.openPage("Providers")}
                   editorText={s?.file?.text}
                   branch={(listed && s?.repo.branch) || ""}
                   menu={s && threadMenu}

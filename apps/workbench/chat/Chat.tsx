@@ -55,7 +55,9 @@ import {
 import { Timeline } from "./Timeline";
 import { Banner } from "./Banner";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
+import { ConnectionNotice } from "./ConnectionNotice";
 import { LimitNotice } from "./LimitNotice";
+import { ProviderNotice } from "./ProviderNotice";
 import { Subagents, type DelegateActions } from "./Subagents";
 import { Watching } from "./Watching";
 import { ModelPicker } from "./ModelPicker";
@@ -124,6 +126,8 @@ type ChatProps = {
   openParent: () => void;
   /** Shown above the message box. */
   notice?: React.ReactNode;
+  /** Opens the providers in Settings. */
+  openProviders?: () => void;
   editorText?: string;
   branch: string;
   open: (path: string, line?: number) => void;
@@ -322,7 +326,8 @@ export function Chat(props: ChatProps) {
     !t.side && t.project !== props.projects.scratch && (draft || preferences.composerContext);
   const queued = !!busy || !!t.queue?.length;
   const accounts = useAccounts();
-  const trouble = allowsProvider(info.policy, t.provider)
+  const allowed = allowsProvider(info.policy, t.provider);
+  const trouble = allowed
     ? accountTrouble(accounts, t)
     : accountLabel(accounts, t) + ": " + notAllowed(info.policy!);
   const valid = !!t.draft.trim() && !trouble && !reading && !starting;
@@ -655,7 +660,12 @@ export function Chat(props: ChatProps) {
               remove={removeStashed}
             />
           )}
-          {trouble && <Banner tone="error" icon={<CircleAlert />} title={trouble} />}
+          {!t.side && <ConnectionNotice name={info.remote?.device && info.remote.host} />}
+          <ProviderNotice
+            {...{ thread: t, trouble, allowed }}
+            openSettings={props.openProviders}
+            pickAgent={() => pick("model")}
+          />
           {error && (
             <Banner tone="error" icon={<CircleAlert />} title={error} dismiss={() => warn("")} />
           )}
