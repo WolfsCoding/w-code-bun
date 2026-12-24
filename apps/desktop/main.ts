@@ -18,6 +18,7 @@ import { promptLinks } from "../../packages/connect/promptLinks";
 import { sweepServerFolders } from "../../packages/agents/mcp";
 import { windowsSnapShots } from "../../packages/snapshots/windows";
 import { control } from "../../packages/remote/control";
+import { closeQuestion } from "./closeQuestion";
 import { defaultSize, windowPlacement } from "./placement";
 import { bridgePreload, openRemoteWindow } from "./remoteWindow";
 import { desktopUpdates } from "./updates";
@@ -340,6 +341,20 @@ function openWindow(folder?: string, assets = bundled) {
     // A custom frontend may draw no window controls or menus, or nothing at all. It then gets
     // the system's title bar and a menu that leads back.
     if (chrome) windows?.installWindowControls(win, host.origin, custom ? () => show(true) : undefined);
+    win.on("will-close", (event) => {
+      let question: ReturnType<typeof closeQuestion>;
+      try {
+        question = closeQuestion(host.running, host.busyTerminals);
+      } catch (error) {
+        // An error in here would keep the window from ever closing.
+        console.error(error);
+      }
+      if (!question) return;
+      (event as { response: { allow: boolean } }).response = { allow: false };
+      void showMessageBox(question).then(({ response }) => {
+        if (response === 1) win.close();
+      });
+    });
     win.on("close", () => {
       stopReload?.();
       // Another window took this one's place on the host.

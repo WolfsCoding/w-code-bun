@@ -80,7 +80,7 @@ export function installWindowControls(win: BrowserWindow, origin: string, missin
         win.unmaximize();
         break;
       case "close":
-        win.close();
+        win.requestClose();
         break;
     }
   }

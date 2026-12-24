@@ -71,6 +71,8 @@ export async function openApp(profile: string, env: Record<string, string> = {})
       ...process.env,
       WCB_VERIFY: "1",
       WCB_PROFILE: profile,
+      // Never the agents' real settings and conversations.
+      ...{ CLAUDE_CONFIG_DIR: profile, CODEX_HOME: profile },
       WEBVIEW2_USER_DATA_FOLDER: join(profile, "webview"),
       WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${port}`,
       ...env,
@@ -139,6 +141,19 @@ export async function openApp(profile: string, env: Record<string, string> = {})
         const buttons = windows(box).filter((child) => text(user.GetClassNameW, child) === "Button");
         return {
           buttons: buttons.map((button) => text(user.GetWindowTextW, button)).filter(Boolean),
+          /** Its own picture, whatever is in front of it. */
+          capture(path: string) {
+            const script = `Add-Type -AssemblyName System.Drawing
+Add-Type 'using System; using System.Runtime.InteropServices; public class W {
+[DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr w, IntPtr d, uint f);
+[DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, int[] r); }'
+$r = New-Object int[] 4; [void][W]::GetWindowRect(${box}, $r)
+$b = New-Object Drawing.Bitmap ($r[2] - $r[0]), ($r[3] - $r[1])
+$g = [Drawing.Graphics]::FromImage($b); $d = $g.GetHdc()
+[void][W]::PrintWindow(${box}, $d, 2); $g.ReleaseHdc($d); $b.Save($env:SHOT)`;
+            const env = { ...process.env, SHOT: resolve(path) };
+            Bun.spawnSync(["powershell.exe", "-NoProfile", "-Command", script], { env });
+          },
           press(label: string) {
             const button = buttons.find((button) => text(user.GetWindowTextW, button) === label);
             if (!button) throw Error("No button " + label);

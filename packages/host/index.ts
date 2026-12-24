@@ -2177,6 +2177,10 @@ export function startHost(options: HostOptions) {
     get running() {
       return jobs.size;
     },
+    /** How many terminals a close would interrupt, when the user wants to be asked about that. */
+    get busyTerminals() {
+      return resolvePreferences(preferences.read()).confirmTerminalClose ? terminals.busy() : 0;
+    },
     origin,
     url: origin + "/#" + token,
     browser,
