@@ -258,19 +258,22 @@ export async function resolveWorktree(
   const main = await verified(root, trees[0].path, common);
   const start = (options?.worktreeFromRemote && (await remoteCommit(root, ref))) || commit;
   // Pin to a commit. Never reset a branch or remove partial work on failure.
-  return place(root, main, common, ["-b", branch], start, options, (folder) => created?.(folder, start));
+  const folder = await freshFolder(main, options);
+  return place(root, folder, common, ["-b", branch], start, options, (folder) =>
+    created?.(folder, start),
+  );
 }
+const freshFolder = async (main: string, options?: WorktreeOptions) =>
+  join(await worktreeParent(main, options?.worktreeFolder ?? ""), crypto.randomUUID().slice(0, 12));
 async function place(
   root: string,
-  main: string,
+  folder: string,
   common: string,
   flags: string[],
   start: string,
   options?: WorktreeOptions,
   created?: (root: string) => void,
 ) {
-  const parent = await worktreeParent(main, options?.worktreeFolder ?? "");
-  const folder = join(parent, crypto.randomUUID().slice(0, 12));
   const sparse = options?.sparsePatterns;
   if (sparse !== undefined) flags = [...flags, "--no-checkout"];
   await git(root, "worktree", "add", ...flags, "--", folder, start);
@@ -305,8 +308,29 @@ export async function openBranch(
 ) {
   const common = await repository(root);
   const main = await verified(root, (await checkouts(root))[0].path, common);
-  return place(root, main, common, [], branch, options, created);
+  return place(root, await freshFolder(main, options), common, [], branch, options, created);
 }
+/** A worktree of another repository at a place inside a worktree, on a new branch from `base`. */
+export async function addNested(
+  root: string,
+  folder: string,
+  branch: string,
+  /** One of its branches. Without one it starts from what is checked out. */
+  base?: string,
+  options?: WorktreeOptions,
+  created?: () => void,
+) {
+  const common = await repository(root);
+  const start =
+    (base && options?.worktreeFromRemote && (await remoteCommit(root, base))) ||
+    (await git(root, "rev-parse", "--verify", base ? "refs/heads/" + base : "HEAD")).trim();
+  // The sparse checkout patterns are those of the project's own repository.
+  const own = options && { ...options, sparsePatterns: undefined };
+  return place(root, folder, common, ["-b", branch], start, own, created);
+}
+/** The same on a branch that is there already. */
+export const openNested = async (root: string, folder: string, branch: string) =>
+  place(root, folder, await repository(root), [], branch);
 /** Refuses a folder that is not the root of its checkout. */
 export const checkoutRoot = repository;
 /** A worktree on a new branch at a commit no branch here has, for work from another machine. */
@@ -318,8 +342,7 @@ export async function addWorktree(
 ) {
   const common = await repository(root);
   const main = await verified(root, (await checkouts(root))[0].path, common);
-  const parent = await worktreeParent(main, options?.worktreeFolder ?? "");
-  const folder = join(parent, crypto.randomUUID().slice(0, 12));
+  const folder = await freshFolder(main, options);
   await git(root, "worktree", "add", "-b", branch, "--", folder, commit);
   return verified(root, folder, common);
 }

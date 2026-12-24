@@ -387,6 +387,8 @@ export type WorktreeRequest =
       ref: string;
       commit: string;
       context?: WorktreeCatalog["context"];
+      /** Repositories inside the project that get a worktree in it, on a branch of the same name. */
+      repositories?: string[];
     };
 export type ActiveTurn = Pick<
   TurnSummary,

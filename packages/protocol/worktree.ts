@@ -1,5 +1,12 @@
 /** Where a new thread is to work. A worktree is made when its first message is sent. */
-export type ThreadStart = { kind: "checkout" } | { kind: "worktree"; base?: string };
+export type ThreadStart =
+  | { kind: "checkout" }
+  | {
+      kind: "worktree";
+      base?: string;
+      /** The other repositories of the project that come along, by path. */
+      repositories?: string[];
+    };
 /** What a new worktree can start from. */
 export type WorktreeStart = {
   bases: { ref: string; commit: string }[];
@@ -7,6 +14,8 @@ export type WorktreeStart = {
   base: string;
   /** The checkouts there are already. */
   trees: { path: string; branch: string }[];
+  /** The repositories inside the project that can come along, with the names of their branches. */
+  repositories?: { path: string; branches: string[] }[];
 };
 
 /** What removing a worktree deletes for good, and what keeps it from being removed. */

@@ -4,7 +4,15 @@ import { branchPrefixOf, type Preferences } from "../../../packages/preferences"
 import type { Thread } from "../../../packages/protocol";
 import { callIn } from "../app/api";
 import { branchFor } from "../threads/severalModels";
-import { baseOf, freeBranch, moveTo, pickedBase, startsInWorktree } from "./start";
+import {
+  baseOf,
+  freeBranch,
+  moveTo,
+  pickedBase,
+  pickedRepositories,
+  startsInWorktree,
+  takenBranches,
+} from "./start";
 
 type Shell = {
   threads: Thread[];
@@ -29,7 +37,7 @@ export function useWorktreeStarts(shell: Shell) {
     const start = await callIn(root, "worktreeStart");
     if (!start) return;
     const { ref, commit } = baseOf(start, pickedBase(thread));
-    const taken = start.bases.map((base) => base.ref);
+    const taken = takenBranches(start);
     const { id, provider, account, draft } = thread;
     const named = await callIn(root, "generateBranchName", {
       ...{ thread: id, provider, account, message: draft },
@@ -39,7 +47,9 @@ export function useWorktreeStarts(shell: Shell) {
       : branchFor(branchPrefixOf(latest.current.preferencesOf(thread.project)), draft, "", taken);
     // The thread can be gone by now.
     if (!threadOf(id)) return;
-    return (await callIn(root, "openWorktree", { kind: "create", branch, ref, commit })).root;
+    const repositories = pickedRepositories(thread, start);
+    const request = { kind: "create", branch, ref, commit, repositories } as const;
+    return (await callIn(root, "openWorktree", request)).root;
   }
   async function begin(thread: Thread, root: string) {
     const { id } = thread;

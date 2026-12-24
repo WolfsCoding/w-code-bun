@@ -3,7 +3,7 @@ import { heldAccess } from "../../../packages/agents/providers";
 import type { Thread } from "../../../packages/protocol";
 import type { callIn } from "../app/api";
 import { createThread, titleSeed } from "../app/state";
-import { baseOf, freeBranch, pickedBase } from "../worktrees/start";
+import { baseOf, freeBranch, pickedBase, pickedRepositories, takenBranches } from "../worktrees/start";
 
 export type ModelPick = Pick<Thread, "provider" | "account" | "model">;
 
@@ -44,7 +44,8 @@ export async function sendToModels(input: {
     if (start === null)
       throw Error("Each model needs a worktree. Open the repository root and make a first commit.");
     const base = start && baseOf(start, pickedBase(source));
-    const taken = start ? start.bases.map(({ ref }) => ref) : [];
+    const taken = start ? takenBranches(start) : [];
+    const repositories = start ? pickedRepositories(source, start) : [];
     // One at a time: Git locks the repository while it adds a worktree.
     for (const pick of picks)
       try {
@@ -52,7 +53,8 @@ export async function sendToModels(input: {
         if (base) {
           const branch = branchFor(branchPrefix, draft, pick.model, taken);
           taken.push(branch);
-          worktree = (await call(root, "openWorktree", { kind: "create", branch, ...base })).root;
+          const request = { kind: "create", branch, ...base, repositories } as const;
+          worktree = (await call(root, "openWorktree", request)).root;
         }
         send({
           ...createThread(pick.provider, { project: source.project, worktree }),

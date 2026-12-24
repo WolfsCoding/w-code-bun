@@ -4,6 +4,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { WorktreeLoss, WorktreeRemoval } from "../protocol/worktree";
 import { pending } from "./git";
 import { deleteTree, readTree, type Tree } from "./removeTree";
+import { requireRepository } from "./repositories";
 import { checkouts, git, repository, same } from "./worktrees";
 
 /** Whether `path` is `folder` or lies in it. */
@@ -87,8 +88,47 @@ async function moduleStores(folder: string): Promise<string[]> {
   return found;
 }
 
-async function repositoriesIn(path: string, admin: string, tree: Tree) {
-  const found: WorktreeLoss["repositories"] = [];
+/**
+ * A repository inside a worktree that is itself a worktree of one elsewhere. `home` is the main
+ * checkout of that one, which keeps the branches and their commits. `note` is what would be lost.
+ */
+type Linked = { path: string; home: string; note: string };
+async function linkedRepository(path: string, folder: string): Promise<Linked | undefined> {
+  const root = join(path, folder);
+  try {
+    await requireRepository(root);
+    const [admin, common] = (
+      await git(
+        root,
+        ...["rev-parse", "--path-format=absolute", "--absolute-git-dir", "--git-common-dir"],
+      )
+    ).split(/\r?\n/);
+    if (!same(dirname(resolve(admin)), join(common, "worktrees"))) return;
+    const home = (await checkouts(root))[0].path;
+    if (!existsSync(home) || inside(path, home) || inside(path, common)) return;
+    const [status, commits, hidden] = await Promise.all([
+      git(root, "status", "--porcelain", "--untracked-files=normal", "--ignored=matching"),
+      git(root, "rev-list", "--count", "HEAD", "--not", "--branches", "--tags", "--remotes", "--"),
+      hiddenChanges(root),
+    ]);
+    const note = [
+      (status || hidden.length) && "files no commit has",
+      Number(commits) &&
+        Number(commits) + (Number(commits) === 1 ? " commit" : " commits") + " no branch has",
+      pending.some((name) => existsSync(join(admin, name))) && "an unfinished merge or rebase",
+      existsSync(join(admin, "locked")) && "a lock in Git",
+    ];
+    return { path: folder, home, note: note.filter(Boolean).join(", ") };
+  } catch {
+    // It is then treated as a repository of its own, which is never removed without a word.
+    return;
+  }
+}
+
+async function repositoriesIn(path: string, admin: string, tree: Tree, linked: Linked[]) {
+  const found: WorktreeLoss["repositories"] = linked
+    .filter((item) => item.note)
+    .map(({ path, note }) => ({ path, note }));
   const read = new Set<string>();
   const submodules = new Set(
     records(await git(path, "ls-files", "--stage", "-z"))
@@ -96,6 +136,7 @@ async function repositoriesIn(path: string, admin: string, tree: Tree) {
       .map((row) => row.slice(row.indexOf("\t") + 1)),
   );
   for (const folder of tree.repositories) {
+    if (linked.some((item) => item.path === folder)) continue;
     const root = join(path, folder);
     const store = await git(root, "rev-parse", "--absolute-git-dir").catch(() => "");
     if (store) read.add(resolve(store.trim()));
@@ -111,7 +152,7 @@ async function repositoriesIn(path: string, admin: string, tree: Tree) {
   return found;
 }
 
-type Reviewed = { loss: WorktreeLoss; tree: Tree; main: string };
+type Reviewed = { loss: WorktreeLoss; tree: Tree; main: string; linked: Linked[] };
 
 /**
  * Everything that removing the worktree at `path` would delete. `unsaved` names its files with
@@ -142,7 +183,10 @@ export async function inspectWorktree(
   };
   const main = trees[0].path;
   const tree: Tree = { files: [], repositories: [], digest: "" };
-  const blocked = (reason: string) => ({ loss: { ...loss, blocked: reason }, tree, main });
+  const blocked = (reason: string) => ({
+    loss: { ...loss, blocked: reason },
+    ...{ tree, main, linked: [] },
+  });
   if (entry === trees[0]) return blocked("This is the main checkout of the project.");
   if (entry.locked) return blocked("Git has this worktree locked. Unlock it first.");
   if (entry.unavailable) return blocked("The folder of this worktree is missing.");
@@ -168,14 +212,22 @@ export async function inspectWorktree(
     "--ignore-submodules=none",
   );
   const read = await readTree(path);
+  const linked = (
+    await Promise.all(read.repositories.map((folder) => linkedRepository(path, folder)))
+  ).filter((item) => item !== undefined);
+  // What is in one of these is told apart from the files of the worktree's own repository.
+  const isLinked = (file: string) => linked.some((item) => (file + "/").startsWith(item.path + "/"));
   for (const row of records(status)) {
     const file = row.slice(3);
     const kind = row.slice(0, 2);
+    if (isLinked(file.replace(/\/$/, ""))) continue;
     if (kind === "??") loss.untracked.push(file);
     else if (kind === "!!") {
       const held = file.endsWith("/")
-        ? read.files.filter((item) => item.path.startsWith(file))
+        ? read.files.filter((item) => item.path.startsWith(file) && !isLinked(item.path))
         : read.files.filter((item) => item.path === file);
+      const holds = linked.some((item) => item.path.startsWith(file));
+      if (holds && !held.length) continue;
       loss.ignored.push({
         path: file,
         files: held.length,
@@ -186,7 +238,7 @@ export async function inspectWorktree(
   for (const file of await hiddenChanges(path))
     if (!loss.changes.some((change) => change.path === file))
       loss.changes.push({ path: file, status: "M" });
-  loss.repositories = await repositoriesIn(path, admin, read);
+  loss.repositories = await repositoriesIn(path, admin, read, linked);
   const others = entry.branch ? ["--exclude=" + entry.branch, "--branches"] : ["--branches"];
   const only = await commitsOf(path, entry.head, "--not", ...others, "--tags", "--remotes");
   loss.commits = only.commits;
@@ -196,7 +248,7 @@ export async function inspectWorktree(
   loss.fingerprint = new Bun.CryptoHasher("sha256")
     .update(JSON.stringify([facts, status, read.digest, unsaved.text]))
     .digest("hex");
-  return { loss, tree: read, main };
+  return { loss, tree: read, main, linked };
 }
 
 /** Another program can hold the folder for a moment, such as a virus scanner. */
@@ -217,7 +269,7 @@ async function move(from: string, to: string) {
  * the worktree everything is put back on a failure. Returns what could not be cleaned up.
  */
 export async function removeWorktree(
-  { loss, tree, main }: Reviewed,
+  { loss, tree, main, linked }: Reviewed,
   { fingerprint, deleteBranch }: WorktreeRemoval,
   /** Told where the folder went before it moves, so a crash cannot lose it. */
   setAside: (aside: string) => void,
@@ -251,6 +303,10 @@ export async function removeWorktree(
     throw error;
   }
   const problems: string[] = [];
+  for (const item of linked)
+    await git(item.home, "worktree", "remove", "--force", "--", join(path, item.path)).catch(() => {
+      problems.push(`Git still lists the worktree of ${item.path}. Run git worktree prune there.`);
+    });
   if (deleteBranch && branch)
     try {
       const tip = await git(main, "rev-parse", "--verify", "refs/heads/" + branch);

@@ -7,6 +7,7 @@ import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
 import {
+  dropWorktree,
   fetchRemote,
   resolveWorktree,
   worktreePaths,
@@ -15,6 +16,7 @@ import {
 } from "../workspace/worktrees";
 import { locate, savedSessions, sessionHomes, type SessionHomes } from "./threads/savedSessions";
 import { findRepositories, repositories, requireRepository } from "../workspace/repositories";
+import { addRepositories, joinable, restoreRepositories } from "../workspace/worktreeRepositories";
 import { issueMethods } from "../issues";
 import { githubIssues } from "../issues/github";
 import type { IssueScope } from "../issues/types";
@@ -540,7 +542,7 @@ export function startHost(options: HostOptions) {
     for (const holder of [...store.open().map((project) => project.id), ...worktreeOwners.keys()]) {
       const project = owner(holder);
       if (!project || !within(holder)(root)) continue;
-      const found = findRepositories(holder, configs.read(project).ignored);
+      const found = findRepositories(holder, configs.read(project).ignored, worktreeOwners.has(holder));
       if (!found.some((path) => join(holder, path) === root)) continue;
       await requireRepository(root);
       requireOpen();
@@ -730,6 +732,8 @@ export function startHost(options: HostOptions) {
         open: store.open,
         state: store.read,
         preferences: preferences.read,
+        restoreRepositories: (project, folder, branch) =>
+          restoreRepositories(project, folder, branch, configs.read(project).ignored),
         busy(folder) {
           if ([...jobs.values()].some((job) => [job.root, ...(job.folders ?? [])].some(within(folder))))
             return "An agent is working in it. Stop it or wait until it is done.";
@@ -835,7 +839,13 @@ export function startHost(options: HostOptions) {
       }
       return { ...catalog, context: worktreeContext(thread) };
     },
-    worktreeStart: async (at) => (worktreeSupport ? worktreeStart(at.root) : null),
+    async worktreeStart(at) {
+      const project = owner(at.root);
+      const start = worktreeSupport ? await worktreeStart(at.root) : null;
+      if (!start || !project) return start;
+      const repositories = await joinable(project, configs.read(project).ignored);
+      return { ...start, ...(repositories.length && { repositories }) };
+    },
     async openWorktree(at, request) {
       const project = owner(at.root);
       if (!worktreeSupport || !project) throw Error("Worktrees require the built-in workbench.");
@@ -843,15 +853,20 @@ export function startHost(options: HostOptions) {
       const reviewed = context && worktreeContext(context.thread);
       if (context !== undefined && (!reviewed || reviewed.text !== context.text))
         throw Error("The request changed or is unavailable. Refresh and review the context again.");
-      const root = await resolveWorktree(
-        at.root,
-        request,
-        request.kind === "create" ? worktreeSettings(at) : undefined,
-        (root, commit) => {
-          requireOpen();
-          if (request.kind === "create") created?.record(root, project, request.branch, commit);
-        },
-      );
+      const options = request.kind === "create" ? worktreeSettings(at) : undefined;
+      const root = await resolveWorktree(at.root, request, options, (root, commit) => {
+        requireOpen();
+        if (request.kind === "create") created?.record(root, project, request.branch, commit);
+      });
+      if (request.kind === "create" && request.repositories?.length)
+        try {
+          const { branch, ref } = request;
+          const { ignored } = configs.read(project);
+          await addRepositories(project, root, request.repositories, { branch, ref, ignored, options });
+        } catch (error) {
+          await dropWorktree(project, root, request.branch).catch(() => {});
+          throw error;
+        }
       requireOpen();
       created?.requireKept(root);
       if (!store.find(project)) throw Error("Unknown workspace");
@@ -1022,7 +1037,12 @@ export function startHost(options: HostOptions) {
       }),
     cancelPullGuide: async (_, url) => guides.cancel(url),
     branches: (at) => at.workspace.branches(),
-    repositories: (at) => repositories(at.root, configs.read(owner(at.root) ?? at.root).ignored),
+    repositories: (at) =>
+      repositories(
+        at.root,
+        configs.read(owner(at.root) ?? at.root).ignored,
+        worktreeOwners.has(at.root),
+      ),
     compareBranch: (at, ref) => at.workspace.compareBranch(ref),
     commits: (at) => at.workspace.commits(),
     commitFiles: (at, id) => at.workspace.commitFiles(id),

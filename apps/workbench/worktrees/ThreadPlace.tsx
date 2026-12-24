@@ -6,7 +6,15 @@ import type { WorktreeStart } from "../../../packages/protocol/worktree";
 import { useWorkspace } from "../app/workspace";
 import { usePreferences } from "../settings/context";
 import { ActionMenu, Popover, type MenuItem } from "../ui/popover";
-import { canMove, moveTo, pickedBase, previousWorktree, startsInWorktree } from "./start";
+import { RepositoryPicker } from "./RepositoryPicker";
+import {
+  canMove,
+  moveTo,
+  pickedBase,
+  pickedRepositories,
+  previousWorktree,
+  startsInWorktree,
+} from "./start";
 import "./worktrees.css";
 
 const nameOf = (path: string) => path.split(/[\\/]/).pop()!;
@@ -73,6 +81,7 @@ export function ThreadPlace({
   const fresh = several || chosen;
   const label = fresh ? "New worktree" : name;
   const base = pickedBase(thread) ?? start?.base ?? head;
+  const picks = thread.start?.kind === "worktree" ? thread.start : undefined;
   const previous = start && previousWorktree(thread, threads, start);
   const move = (worktree?: string) =>
     patch({ ...moveTo(thread, worktree), start: { kind: "checkout" } });
@@ -141,6 +150,15 @@ export function ThreadPlace({
           </span>
         )
       )}
+      {fresh && start?.repositories && (
+        <RepositoryPicker
+          paths={start.repositories.map(({ path }) => path)}
+          picked={pickedRepositories(thread, start)}
+          chosen={!!picks?.repositories}
+          busy={busy}
+          pick={(repositories) => patch({ start: { ...picks, kind: "worktree", repositories } })}
+        />
+      )}
       {menu?.kind === "place" && (
         <ActionMenu
           anchor={menu.anchor}
@@ -156,7 +174,7 @@ export function ThreadPlace({
           base={base}
           branches={start.bases.map(({ ref }) => ref)}
           pick={(ref) => {
-            patch({ start: { kind: "worktree", base: ref } });
+            patch({ start: { ...picks, kind: "worktree", base: ref } });
             open(undefined);
           }}
           close={() => open(undefined)}

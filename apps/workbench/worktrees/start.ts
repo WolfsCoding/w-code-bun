@@ -22,6 +22,18 @@ export function baseOf({ bases, base }: WorktreeStart, picked = base) {
   return found;
 }
 
+/** The other repositories a new thread takes along. A long list is left for the user to pick from. */
+export function pickedRepositories({ start }: Thread, { repositories = [] }: WorktreeStart) {
+  const picked = start?.kind === "worktree" ? start.repositories : undefined;
+  const paths = repositories.map(({ path }) => path);
+  return picked ? paths.filter((path) => picked.includes(path)) : paths.length > 8 ? [] : paths;
+}
+/** Branch names that are in use in the project or in a repository that can come along. */
+export const takenBranches = ({ bases, repositories = [] }: WorktreeStart) => [
+  ...bases.map(({ ref }) => ref),
+  ...repositories.flatMap(({ branches }) => branches),
+];
+
 /** `name`, or the first numbered one that Git can add. A branch cannot be a folder of another one. */
 export function freeBranch(name: string, taken: string[]) {
   const used = taken.map((branch) => branch.toLowerCase());
