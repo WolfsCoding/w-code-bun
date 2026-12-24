@@ -380,6 +380,9 @@
 .tb-more svg {
   transform: rotate(90deg);
 }
+.tb-group {
+  position: relative;
+}
 .tb-group .tb-toggle {
   font-size: 12px;
 }
@@ -430,7 +433,7 @@
   color: var(--blue);
   background: var(--active);
 }
-.tb-row[data-drop]::after {
+:is(.tb-row, .tb-group)[data-drop]::after {
   content: "";
   position: absolute;
   inset-inline: 6px;
@@ -438,7 +441,7 @@
   border-top: 2px solid var(--blue);
   pointer-events: none;
 }
-.tb-row[data-drop="after"]::after {
+:is(.tb-row, .tb-group)[data-drop="after"]::after {
   top: auto;
   bottom: 0;
 }

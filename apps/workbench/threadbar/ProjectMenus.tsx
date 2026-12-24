@@ -18,6 +18,7 @@ import {
 import type { Project } from "../../../packages/protocol";
 import { Popover } from "../ui/popover";
 import { keepOrder } from "../projects/model";
+import type { ProjectGroup } from "../projects/order";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { shortcutText } from "../ui/shortcut";
 import type { ProjectActions } from "../app/workspace";
@@ -225,6 +226,11 @@ function Mark({ selected, children }: { selected: boolean; children: ReactNode }
   );
 }
 
+const idsOf = (projects: readonly Project[]) => projects.map(({ id }) => id);
+/** The projects that stand for the groups in scope. */
+const leadsOf = (groups: readonly ProjectGroup[], scope: readonly string[]) =>
+  groups.flatMap((group) => (group.some(({ id }) => scope.includes(id)) ? [group[0]] : []));
+
 /** Chooses the projects in scope: one, all, or several with Shift. */
 function ScopePicker({
   projects,
@@ -240,9 +246,11 @@ function ScopePicker({
   several: (ids: string[]) => void;
   close: () => void;
 }) {
-  const { list, scope = [] } = projects;
+  const { groups, scope = [] } = projects;
+  const groupOf = (id: string) => groups.find(([lead]) => lead.id === id) ?? [];
+  const isScoped = (group: readonly Project[]) => group.some(({ id }) => scope.includes(id));
   const row = (id: string, icon: ReactNode, name: string, project?: Project): Row => {
-    const selected = project ? scope.includes(id) : !scope.length;
+    const selected = project ? isScoped(groupOf(id)) : !scope.length;
     return {
       id,
       project,
@@ -272,13 +280,15 @@ function ScopePicker({
       multiple
       rows={(query) => [
         ...(query.trim() ? [] : [add, row(ALL, <Folder />, "All projects")]),
-        ...matchProjects(list, query).map((project) =>
-          row(project.id, <ProjectIcon project={project} />, project.name, project),
+        ...groups.flatMap(([project, ...rest]) =>
+          matchProjects([project, ...rest], query).length
+            ? row(project.id, <ProjectIcon project={project} />, project.name, project)
+            : [],
         ),
       ]}
-      start={list.find((project) => scope.includes(project.id))?.id ?? ALL}
+      start={groups.find(isScoped)?.[0].id ?? ALL}
       pick={(id, shift) => {
-        if (shift && id !== ADD && id !== ALL) return several(toggleScope(scope, id));
+        if (shift && id !== ADD && id !== ALL) return several(toggleScope(scope, idsOf(groupOf(id))));
         flushSync(close);
         if (id === ADD) projects.add();
         else if (id === ALL) several([]);
@@ -292,8 +302,8 @@ function ScopePicker({
 /** The title bar's project button. It names the projects in scope and switches to others. */
 export function ProjectSwitcher({ projects }: { projects: ProjectActions }) {
   const [anchor, open] = useState<HTMLButtonElement | null>(null);
-  const { list, scope = [] } = projects;
-  const scoped = list.length === 1 ? list : list.filter((project) => scope.includes(project.id));
+  const { list, groups, scope = [] } = projects;
+  const scoped = groups.length === 1 ? [groups[0][0]] : leadsOf(groups, scope);
   const [lead, ...others] = scoped;
   const names = scoped.map((project) => project.name).join(", ");
   const label = lead ? (others.length ? "Projects: " : "Project: ") + names : "All projects";
@@ -428,8 +438,8 @@ export function ProjectScopeMenu({
   setScope: (ids: string[]) => void;
 }) {
   const [anchor, open] = useState<HTMLButtonElement | null>(null);
-  const { list, scope = [] } = projects;
-  const scoped = list.filter((project) => scope.includes(project.id));
+  const { scope = [] } = projects;
+  const scoped = leadsOf(projects.groups, scope);
   return (
     <>
       <button
@@ -456,7 +466,7 @@ export function ProjectScopeMenu({
       {anchor && (
         <ScopePicker
           {...{ projects, anchor }}
-          only={(id) => setScope([id])}
+          only={(id) => setScope(idsOf(projects.groups.find(([lead]) => lead.id === id) ?? []))}
           several={setScope}
           close={() => open(null)}
         />

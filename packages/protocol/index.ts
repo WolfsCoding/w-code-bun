@@ -242,6 +242,8 @@ export type State = {
     folders?: boolean;
     sort?: "updated_at" | "created_at";
     expanded?: Record<string, boolean>;
+    /** The ids of the projects as the user placed them, while their order is manual. */
+    projects?: string[];
   };
   pullViews?: { name: string; filters: PullFilters }[];
   /** Each project's todos, by project id. They stay when the project is removed, as its threads do. */
@@ -722,6 +724,8 @@ export type Methods = {
   checkedOut: () => Record<string, string>;
   /** The GitHub `owner/name` of each open project that has one, by project id. */
   projectRepositories: () => Record<string, string>;
+  /** Host and path of the Git origin of each open project that has one, by project id. */
+  projectRemotes: () => Record<string, string>;
   /** Creates a private GitHub repository for a new project, pushes to it and returns its name. */
   publishProject: (id: string) => string;
   /** Looks up `owner/name` on GitHub. A name alone is one of the signed-in account's. */

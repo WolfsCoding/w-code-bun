@@ -7,11 +7,14 @@ import {
   type Dispatch,
   type SetStateAction,
   type MouseEvent,
+  type ReactNode,
   type DragEvent,
 } from "react";
 import {
   Archive,
   ArchiveRestore,
+  ArrowDown,
+  ArrowUp,
   Bell,
   Check,
   ChevronRight,
@@ -67,6 +70,7 @@ import {
   type SidebarPreferences,
 } from "./model";
 import { NewThreadButton, ProjectScopeMenu } from "./ProjectMenus";
+import { groupId, isPinnedGroup, placeGroup, type ProjectGroup } from "../projects/order";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { AddToGroup, EditGroup, GroupIcon } from "../threads/GroupDialogs";
 import { SnoozeDialog } from "../threads/SnoozeDialog";
@@ -106,6 +110,7 @@ type Props = {
 type Shelf = "Pinned" | "Active" | "Settled" | "Archived";
 const verbs = { Pinned: "Pinned", Active: "Moved to active", Settled: "Settled", Archived: "Archived" };
 const initialLimit = 10;
+const rootOf = (project: Project) => project.root;
 
 export function Sidebar({
   info,
@@ -130,9 +135,11 @@ export function Sidebar({
 }: Props) {
   const { current, threadbar: local = {} } = state;
   const threads = inScope(state.threads, projects.scope).filter(isListed);
-  const listed = projects.scope?.length
-    ? projects.list.filter((project) => projects.scope!.includes(project.id))
-    : projects.list;
+  const { scope } = projects;
+  const listed = projects.groups.flatMap((group) => {
+    const [first, ...rest] = group.filter((project) => !scope?.length || scope.includes(project.id));
+    return first ? [[first, ...rest] satisfies ProjectGroup] : [];
+  });
   const names = Object.fromEntries(projects.list.map((project) => [project.id, project.name]));
   const previousStatus = useRef(status);
   useLayoutEffect(() => {
@@ -153,7 +160,7 @@ export function Sidebar({
   const snoozes = () => snoozeOptions(new Date(), snoozePresets, (time) => clock(time, timeFormat));
   const prefs = {
     ...local,
-    sort: local.sort ?? projectOrder,
+    sort: local.sort ?? ("updated_at" as const),
     workingSection: preferences.workingSection,
   };
   const [query, filter] = useState("");
@@ -181,6 +188,8 @@ export function Sidebar({
   const [dragging, drag] = useState<string[]>([]);
   // Whether a group's heading is dragged, with all its threads.
   const [carried, carry] = useState(false);
+  // The project folder that is dragged, by its groupId.
+  const [folder, dragFolder] = useState<string>();
   const [marker, highlight] = useState<{ id: string; side: string }>();
   const searching = !!query.trim();
   const empty = !threads.length;
@@ -188,7 +197,7 @@ export function Sidebar({
   const byId = new Map(threads.map((t) => [t.id, t]));
   const targets = (id: string) => (selection.includes(id) ? selection : [id]);
   const expanded = searching ? searchOpen : (prefs.expanded ?? {});
-  // Sections are keyed by their name, project folders by the project's id and thread groups by
+  // Sections are keyed by their name, project folders by groupId and thread groups by
   // groupKey. What is set aside starts closed.
   const isOpen = (key: string) =>
     expanded[key] ?? (searching || !/^(Snoozed|Settled|Archived)(:|$)/.test(key));
@@ -197,8 +206,10 @@ export function Sidebar({
   const groupKey = (section: Section, group: ThreadGroup) =>
     collapsible(section) ? section + ":" + group.id : group.id;
   const rows = (section: Section) => buckets.get(section)!;
-  const members = (project: Project) =>
-    rows("Active").filter(({ thread }) => thread.project === project.id && !thread.group);
+  const members = (folder: ProjectGroup) =>
+    rows("Active").filter(
+      ({ thread }) => !thread.group && folder.some((project) => project.id === thread.project),
+    );
   const paged = (section: Section) =>
     rows(section).filter(
       ({ thread }, i) =>
@@ -215,8 +226,8 @@ export function Sidebar({
       : rows.filter(({ thread }) => thread.id === current);
   const shown = (section: Section) => [
     ...layout(section).flatMap((block) => opened(section, block)),
-    ...(grouped(section) ? listed : []).flatMap((project) =>
-      members(project).filter(({ thread }) => thread.id === current || isOpen(project.id)),
+    ...(grouped(section) ? listed : []).flatMap((folder) =>
+      members(folder).filter(({ thread }) => thread.id === current || isOpen(groupId(folder))),
     ),
   ];
   const visible = sections.flatMap(shown).map((r) => r.thread.id);
@@ -336,7 +347,7 @@ export function Sidebar({
       ],
     });
   }
-  function options(e: MouseEvent, t?: Thread, snooze = false, project?: Project) {
+  function options(e: MouseEvent, t?: Thread, snooze = false, folder?: ProjectGroup) {
     e.preventDefault();
     e.stopPropagation();
     const point = pointOf(e);
@@ -459,20 +470,45 @@ export function Sidebar({
       );
       return show({ ...point, items });
     }
+    const [project, ...rest] = folder ?? [];
+    /** Runs on the folder's project, or asks which one when it has several. */
+    const each = (verb: string, icon: ReactNode, run: (id: string) => void): MenuItem => ({
+      label: verb + " " + project!.name + (rest.length ? "…" : ""),
+      icon,
+      sub: rest.length > 0,
+      run: () =>
+        rest.length
+          ? show({
+              ...point,
+              items: folder!.map((project) => ({
+                label: rootOf(project),
+                icon: <ProjectIcon project={project} />,
+                run: () => run(project.id),
+              })),
+            })
+          : run(project!.id),
+    });
     const items: MenuItem[] = [
-      {
-        label: project ? "New Thread in " + project.name : "New Thread",
-        icon: <SquarePen />,
-        run: () => startThread(project?.id),
-      },
+      project
+        ? each("New Thread in", <SquarePen />, startThread)
+        : { label: "New Thread", icon: <SquarePen />, run: () => startThread() },
       { label: "Add Project…", icon: <FolderPlus />, run: projects.add },
     ];
-    if (project)
-      items.push({
-        label: "Remove " + project.name,
-        icon: <FolderMinus />,
-        run: () => projects.remove(project.id),
-      });
+    if (folder && projectOrder === "manual") {
+      const at = listed.findIndex((group) => groupId(group) === groupId(folder));
+      const step = (label: string, icon: ReactNode, to: number): MenuItem => {
+        const other = listed.at(to);
+        const possible = to >= 0 && !!other && isPinnedGroup(other) === isPinnedGroup(folder);
+        return {
+          label,
+          icon,
+          disabled: !possible,
+          run: () => arrange(groupId(folder), groupId(other!), to > at),
+        };
+      };
+      items.push(step("Move Up", <ArrowUp />, at - 1), step("Move Down", <ArrowDown />, at + 1));
+    }
+    if (project) items.push(each("Remove", <FolderMinus />, projects.remove));
     items.push(
       {
         label: "Project Folders",
@@ -492,9 +528,6 @@ export function Sidebar({
         run: () => sortBy("created_at"),
       },
     );
-    if (local.sort && preferences.projectOrder) {
-      items.push({ label: "Use Project Order", run: () => configure({ sort: undefined }) });
-    }
     show({ ...point, items });
   }
   function groupOptions(e: MouseEvent, section: Section, group: ThreadGroup) {
@@ -643,6 +676,7 @@ export function Sidebar({
     drag([]);
     carry(false);
     highlight(undefined);
+    dragFolder(undefined);
   }
   function over(e: DragEvent, section: Section, id?: string) {
     if (
@@ -730,16 +764,50 @@ export function Sidebar({
       />
     );
   }
-  function renderFolder(project: Project) {
-    const all = members(project);
+  /** Puts the folder `id` before or after the folder `target`. Pinned ones stay above the others. */
+  function arrange(id: string, target: string, after: boolean) {
+    const at = (id: string) => projects.groups.findIndex((group) => groupId(group) === id);
+    configure({ projects: placeGroup(projects.groups, at(id), at(target) + Number(after)) });
+  }
+  function renderFolder(held: ProjectGroup) {
+    const all = members(held);
     if (searching && !all.length) return null;
+    const [project] = held;
+    const key = groupId(held);
+    const other = listed.find((group) => groupId(group) === folder);
+    const accepts = !!other && other !== held && isPinnedGroup(other) === isPinnedGroup(held);
     return (
-      <div key={project.id} className="tb-section tb-group">
+      <div
+        key={key}
+        className="tb-section tb-group"
+        data-drop={folder && marker?.id === key ? marker.side : undefined}
+        onDragOver={(e) => {
+          if (!accepts) return;
+          e.preventDefault();
+          const box = e.currentTarget.getBoundingClientRect();
+          highlight({ id: key, side: e.clientY > box.top + box.height / 2 ? "after" : "before" });
+        }}
+        onDrop={(e) => {
+          if (!accepts) return;
+          e.preventDefault();
+          arrange(folder!, key, marker?.side === "after");
+          endDrag();
+        }}
+      >
         <div className="row">
           <button
             className="tb-toggle"
-            aria-expanded={isOpen(project.id)}
-            onClick={() => toggle(project.id)}
+            aria-expanded={isOpen(key)}
+            onClick={() => toggle(key)}
+            data-tip={
+              held.length > 1 ? "Folders of one repository:\n" + held.map(rootOf).join("\n") : undefined
+            }
+            draggable={projectOrder === "manual"}
+            onDragStart={(e) => {
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", project.name);
+              dragFolder(key);
+            }}
           >
             <ChevronRight />
             <ProjectIcon project={project} />
@@ -749,14 +817,14 @@ export function Sidebar({
           <button
             data-tip
             aria-label="Project options"
-            onClick={(e) => options(e, undefined, false, project)}
-            onContextMenu={(e) => options(e, undefined, false, project)}
+            onClick={(e) => options(e, undefined, false, held)}
+            onContextMenu={(e) => options(e, undefined, false, held)}
           >
             <Ellipsis />
           </button>
         </div>
         <div className="tb-members">
-          {all.filter(({ thread }) => thread.id === current || isOpen(project.id)).map(renderRow)}
+          {all.filter(({ thread }) => thread.id === current || isOpen(key)).map(renderRow)}
         </div>
       </div>
     );

@@ -251,13 +251,15 @@ export const pages: Partial<Record<Page, Section[]>> = {
           kind: "switch",
           id: "projectGrouping",
           title: "Project grouping",
-          description: "Combine matching repositories across environments.",
+          description:
+            "Show the folders of one repository as one project in the sidebar and its filter.",
         },
         {
           kind: "choice",
           id: "projectOrder",
           title: "Project order",
-          description: "Order of projects in the sidebar project picker and command palette.",
+          description:
+            "Order of projects in the sidebar, the project pickers and the command palette. In Manual, drag a project folder in the sidebar.",
           options: {
             updated_at: "Last user message",
             created_at: "Created at",

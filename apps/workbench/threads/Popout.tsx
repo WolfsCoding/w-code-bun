@@ -97,7 +97,7 @@ export function Popout({ id }: { id: string }) {
   setKeymap(preferences.bindings, () => ({ isDesktop: true, threadOpen: true }));
   const { style, ...attributes } = appearance(preferences);
   const projects: ProjectActions = {
-    ...{ list: [view.project], archived: [], scratch },
+    ...{ list: [view.project], groups: [], archived: [], scratch },
     ...{ setScope: nothing, choose: nothing, open: nothing, add: nothing, remove: nothing },
     ...{ archive: never, restore: never, update: nothing, settings: nothing, newThread: nothing },
   };

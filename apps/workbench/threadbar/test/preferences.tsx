@@ -65,6 +65,7 @@ function Harness() {
         select={(current) => update((s) => ({ ...s, current }))}
         projects={{
           list,
+          groups: list.map((project) => [project]),
           scope: state.projectScope,
           setScope: (projectScope) => update((s) => ({ ...s, projectScope })),
           choose: () => {},

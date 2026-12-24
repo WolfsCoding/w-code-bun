@@ -4,13 +4,14 @@ import { chromium, type Locator } from "playwright";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
-import { fixture } from "../../fixtures/fixture";
+import { fixture, keepProjectOrder } from "../../fixtures/fixture";
 import { draftOf, tip } from "../../fixtures/ui";
 import { startHost } from "../../../packages/host";
 
 const shots = resolve(process.argv[2] ?? "artifacts/project-settings");
 await mkdir(shots, { recursive: true });
 const saved = await fixture();
+keepProjectOrder(saved);
 const orbit = await realpath(saved.root);
 const comet = join(await realpath(saved.profile), "comet");
 await mkdir(join(comet, "assets"), { recursive: true });

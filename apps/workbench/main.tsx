@@ -57,7 +57,9 @@ import type {
 import { heldAccess } from "../../packages/agents/providers";
 import { checkAccounts, showAccounts, useAccounts } from "./agents/accounts";
 import { AddProject } from "./projects/AddProject";
-import { isFixedShortcut, orderProjects } from "./projects/model";
+import { isFixedShortcut } from "./projects/model";
+import { groupProjects, sortProjects } from "./projects/order";
+import { useRemotes } from "./projects/useRemotes";
 import { actionGlyphs } from "./projects/ActionButtons";
 import { ProjectIcon } from "./projects/ProjectIcon";
 import { useActionRuns } from "./projects/useActionRuns";
@@ -403,10 +405,13 @@ export function Workbench({ info }: { info: Info }) {
     return next;
   }
   function openProject(project: string) {
-    change({ projectScope: [project] });
-    if (project === workspace?.project) return;
+    const ids = groups.find((group) => group.some(({ id }) => id === project))?.map(({ id }) => id);
+    change({ projectScope: ids ?? [project] });
+    if (workspace && (ids ?? [project]).includes(workspace.project)) return;
     const latest = state.threads
-      .filter((x) => x.project === project && !x.settled && !x.archivedAt && isListed(x))
+      .filter(
+        (x) => (ids ?? [project]).includes(x.project) && !x.settled && !x.archivedAt && isListed(x),
+      )
       .sort((a, b) => b.updated - a.updated)[0];
     const next = latest ?? newThread({ project });
     if (!next) return;
@@ -625,15 +630,23 @@ export function Workbench({ info }: { info: Info }) {
       report(error);
     }
   }
+  const shownProjects = projects.filter(
+    ({ id }) =>
+      id !== scratch ||
+      state.projectScope?.includes(id) ||
+      state.threads.some((thread) => thread.project === id && isListed(thread)),
+  );
+  const sortedProjects = sortProjects(
+    shownProjects,
+    state.threads,
+    preferences.projectOrder,
+    state.threadbar?.projects,
+  );
+  const remotes = useRemotes(projects, preferences.projectGrouping);
+  const groups = groupProjects(sortedProjects, shownProjects, remotes);
   const projectActions: ProjectActions = {
-    list: orderProjects(
-      projects.filter(
-        ({ id }) =>
-          id !== scratch ||
-          state.projectScope?.includes(id) ||
-          state.threads.some((thread) => thread.project === id && isListed(thread)),
-      ),
-    ),
+    list: sortedProjects,
+    groups,
     archived: everyProject.filter((project) => project.archived),
     scope: state.projectScope?.length ? state.projectScope : undefined,
     setScope: (ids) => change({ projectScope: ids?.length ? ids : undefined }),
@@ -677,7 +690,8 @@ export function Workbench({ info }: { info: Info }) {
   const openerId = useMemo(() => crypto.randomUUID(), [at]);
   const choices = scoped.filter((project) => project.id !== scratch);
   const openerProject =
-    choices.length === 1
+    choices.length === 1 ||
+    (choices.length && groups.some((group) => choices.every((x) => group.includes(x))))
       ? choices[0]
       : scratch
         ? projects.find((project) => project.id === scratch)

@@ -7,12 +7,13 @@ import { chromium } from "playwright";
 import { runAgentWith } from "../../../packages/agents";
 import { startHost } from "../../../packages/host";
 import type { AddedProject, State } from "../../../packages/protocol";
-import { fixture } from "../../fixtures/fixture";
+import { fixture, keepProjectOrder } from "../../fixtures/fixture";
 import { draftOf } from "../../fixtures/ui";
 
 const shots = resolve("artifacts/new-thread");
 await mkdir(shots, { recursive: true });
 const project = await fixture();
+keepProjectOrder(project);
 const profile = await realpath(project.profile);
 const [orbit, comet, nova] = ["orbit", "comet", "nova"].map((name) => join(profile, name));
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));

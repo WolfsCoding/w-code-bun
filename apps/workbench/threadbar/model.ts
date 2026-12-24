@@ -24,7 +24,7 @@ export type SidebarPreferences = {
 };
 type RowPreferences = {
   folders?: boolean;
-  sort?: SidebarPreferences["projectOrder"];
+  sort?: Preferences["sort"];
   workingSection?: boolean;
 };
 export type Edit = Partial<
@@ -93,10 +93,11 @@ export function inScope(threads: Thread[], scope?: readonly string[]) {
   return scope?.length ? threads.filter((thread) => scope.includes(thread.project)) : threads;
 }
 
-/** `scope` with `id` added, or taken out when it is already there. */
-export function toggleScope(scope: readonly string[] | undefined, id: string) {
+/** `scope` with `ids` added, or taken out when one of them is already there. */
+export function toggleScope(scope: readonly string[] | undefined, ids: readonly string[]) {
   const current = scope ?? [];
-  return current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+  const others = current.filter((id) => !ids.includes(id));
+  return others.length < current.length ? others : [...others, ...ids];
 }
 
 /** The row Ctrl+1 to Ctrl+9 stands for, counted from 0. */
@@ -184,7 +185,6 @@ export function projectRows(
         const fallback = section === "Pinned" ? Infinity : -Infinity;
         const order = (a.thread.order ?? fallback) - (b.thread.order ?? fallback);
         if (order) return order;
-        if (prefs.sort === "manual") return 0;
         if (prefs.sort === "created_at")
           return (b.thread.createdAt ?? b.time) - (a.thread.createdAt ?? a.time);
       }

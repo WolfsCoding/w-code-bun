@@ -7,7 +7,7 @@ import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
 import { checkedOutBranch } from "../workspace/branch";
-import { fetchRemote, resolveWorktree, worktreePaths, worktrees } from "../workspace/worktrees";
+import { fetchRemote, git, resolveWorktree, worktreePaths, worktrees } from "../workspace/worktrees";
 import { locate, savedSessions, sessionHomes, type SessionHomes } from "./threads/savedSessions";
 import { findRepositories, repositories, requireRepository } from "../workspace/repositories";
 import { issueMethods } from "../issues";
@@ -81,6 +81,7 @@ import type { AgentConfigs } from "./agents/agentConfigs";
 import { findServers } from "./mcp/mcpImport";
 import { findSkills } from "./agents/skills";
 import { forges as forgeStore, type ForgeOptions } from "../forges";
+import { parseRemote } from "../forges/remote";
 import { threadBusy } from "../tasks";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks/tasks";
 import { agentApp } from "./agents/agentApp";
@@ -1463,6 +1464,17 @@ export function startHost(options: HostOptions) {
           .map(async ({ id, root }) => [id, await originRepository(root).catch(() => null)] as const),
       );
       return Object.fromEntries(found.flatMap(([id, name]) => (name ? [[id, name]] : [])));
+    },
+    async projectRemotes() {
+      requireBuiltin();
+      const found = await Promise.all(
+        store.open().map(async ({ id, root }) => {
+          const url = await git(root, "remote", "get-url", "origin").catch(() => "");
+          const remote = parseRemote(url);
+          return remote ? [[id, (remote.host + "/" + remote.path).toLowerCase()]] : [];
+        }),
+      );
+      return Object.fromEntries(found.flat());
     },
     async cloneProject(url, destination) {
       requireBuiltin();
