@@ -95,6 +95,8 @@ async function windowDemo(name: string, via: "palette" | "menu") {
         persist: true,
         windowTitle: true,
         projectImage: null,
+        projectConfig: { actions: [], ignored: [] },
+        takePromptLinks: [],
         usageLimits: [],
         access: {
           label: name,
@@ -110,8 +112,8 @@ async function windowDemo(name: string, via: "palette" | "menu") {
         guests: { links: [] } satisfies GuestReply,
       };
       const key = path.slice(5);
-      // It answers once a scheduled task did something, and none does here.
-      if (key === "taskEvents") return;
+      // They answer once a scheduled task or an agent did something, and none does here.
+      if (key === "taskEvents" || key === "agentEvents") return;
       if (!Object.hasOwn(values, key)) {
         errors.push("Unexpected request " + path);
         return route.abort();

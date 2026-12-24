@@ -685,7 +685,7 @@
   color: var(--negative);
   font-size: 12px;
 }
-.workbench .pref-nav:has(.wc-account-slot) {
+.workbench .pref-nav.scroll {
   display: flex;
   flex-direction: column;
   & > * {

@@ -174,7 +174,7 @@ try {
     "**/api/save",
     async (route) => {
       await failure.promise;
-      await route.fulfill({ status: 409, body: "Fixture save conflict" });
+      await route.fulfill({ status: 400, body: "Fixture save conflict" });
     },
     { times: 1 },
   );

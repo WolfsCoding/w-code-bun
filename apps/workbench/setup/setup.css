@@ -7,11 +7,12 @@
   font-size: 14px;
   line-height: 20px;
 }
-/* The workbench keeps its size below, so terminals and editors survive a second visit. */
-main:has(> .setup) {
+/* The workbench keeps its size below, so terminals and editors survive a second visit. As :has()
+   this would have the browser style the whole page again for every element that is added. */
+.setting-up {
   position: relative;
 }
-main:has(> .setup) > :not(.setup) {
+.setting-up > :not(.setup) {
   visibility: hidden;
 }
 .setup-page {

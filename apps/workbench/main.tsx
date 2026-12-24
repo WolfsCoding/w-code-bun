@@ -1811,7 +1811,11 @@ export function Workbench({ info }: { info: Info }) {
             />
           )}
         </Titlebar>
-        <main className={terminal.drawer.open ? "fill term-layout" : "fill"}>
+        <main
+          className={
+            "fill" + (terminal.drawer.open ? " term-layout" : "") + (setupOpen ? " setting-up" : "")
+          }
+        >
           {setupOpen && (
             <Setup
               language={preferences.language}

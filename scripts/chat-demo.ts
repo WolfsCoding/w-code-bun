@@ -2286,6 +2286,7 @@ try {
       ["Edit from Here"],
       ["Rewind Conversation"],
       ["Fork from Response"],
+      ["Ask in a Side Chat"],
     ]);
     await capture("rewind-picker");
     await page.keyboard.press("ArrowDown");

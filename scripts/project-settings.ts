@@ -412,7 +412,8 @@ try {
   await page.keyboard.press("Control+Alt+w");
   await page.keyboard.press("Escape");
   await threadPicker.waitFor({ state: "detached" });
-  assert.equal(await terminals.getByText("Where am I", { exact: true }).count(), 0);
+  // The one from before the reload is still there.
+  assert.equal(await terminals.getByText("Where am I", { exact: true }).count(), 1);
   await head.getByRole("button", { name: "Run Where am I", exact: true }).hover();
   await page.locator(".wc-tooltip:popover-open").waitFor();
   await runs(() => page.keyboard.press("Control+Alt+w"), orbit);
@@ -420,7 +421,7 @@ try {
   const menu = page.getByRole("menu", { name: "Project actions", exact: true });
   await shot("actions-menu");
   await runs(() => menu.getByRole("menuitem", { name: /^Where am I/ }).click(), orbit);
-  assert.equal(await terminals.getByText("Where am I", { exact: true }).count(), 2);
+  assert.equal(await terminals.getByText("Where am I", { exact: true }).count(), 3);
 
   // The other project has its own actions.
   await create.click();
