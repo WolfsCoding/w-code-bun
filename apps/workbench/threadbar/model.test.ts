@@ -166,6 +166,16 @@ test("case insensitive project, draft, status, model and message search", () => 
   }
   expect(projectRows(threads, names, {}, {}, "missing", 200).get("Active")).toHaveLength(0);
 });
+test("a row says which message a search found, unless something else about the thread matched", () => {
+  const threads = [thread(1), { ...thread(2), title: "Comet" }, thread(3)];
+  const hit = { message: 0, excerpt: "You: a comet", spans: [], find: "comet", quality: 1 };
+  const hits = new Map(["1", "2"].map((id) => [id, hit]));
+  const rows = projectRows(threads, names, {}, {}, "comet", 200, hits).get("Active")!;
+  expect(rows.map((row) => [row.thread.id, row.hit])).toEqual([
+    ["2", undefined],
+    ["1", hit],
+  ]);
+});
 test("each thread is found by its own project's name, and a scope lists only its projects", () => {
   const threads = [thread(1), { ...thread(2), project: "/comet" }];
   const found = (query: string) =>

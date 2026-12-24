@@ -2,6 +2,7 @@ import {
   createElement,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -65,6 +66,7 @@ import {
   type SidebarPreferences,
 } from "./model";
 import { NewThreadButton, ProjectScopeMenu } from "./ProjectMenus";
+import { useMessageHits, type MessageHit } from "../palette/messages";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { AddToGroup, EditGroup, GroupIcon } from "../threads/GroupDialogs";
 import { SnoozeDialog } from "../threads/SnoozeDialog";
@@ -80,6 +82,8 @@ type Props = {
   status: Record<string, string>;
   update: Dispatch<SetStateAction<State>>;
   select: (id: string) => void;
+  /** Opens a thread at a message the search found. */
+  openMatch: (id: string, hit: MessageHit) => void;
   fork: (thread: Thread) => void;
   /** Whether neither the thread nor one of its side chats runs. */
   canMove: (thread: Thread) => boolean;
@@ -109,6 +113,7 @@ export function Sidebar({
   status,
   update,
   select,
+  openMatch,
   fork,
   canMove,
   askMove,
@@ -121,7 +126,10 @@ export function Sidebar({
   report,
 }: Props) {
   const { current, threadbar: local = {} } = state;
-  const threads = inScope(state.threads, projects.scope).filter(isListed);
+  const threads = useMemo(
+    () => inScope(state.threads, projects.scope).filter(isListed),
+    [state.threads, projects.scope],
+  );
   const listed = projects.scope?.length
     ? projects.list.filter((project) => projects.scope!.includes(project.id))
     : projects.list;
@@ -176,7 +184,8 @@ export function Sidebar({
   const [marker, highlight] = useState<{ id: string; side: string }>();
   const searching = !!query.trim();
   const empty = !threads.length;
-  const buckets = projectRows(threads, names, status, prefs, query, now);
+  const messages = useMessageHits(threads, query);
+  const buckets = projectRows(threads, names, status, prefs, query, now, messages.hits);
   const byId = new Map(threads.map((t) => [t.id, t]));
   const targets = (id: string) => (selection.includes(id) ? selection : [id]);
   const expanded = searching ? searchOpen : (prefs.expanded ?? {});
@@ -286,7 +295,7 @@ export function Sidebar({
     mark([]);
     for (const id of ids) await remove(id);
   }
-  function open(e: MouseEvent, t: Thread) {
+  function open(e: MouseEvent, { thread: t, hit }: Row) {
     const multi = e.ctrlKey || e.metaKey;
     if ((multi || e.shiftKey) && !t.archivedAt) {
       const start = visible.indexOf(anchor.current ?? "");
@@ -303,7 +312,8 @@ export function Sidebar({
     } else {
       mark([]);
       anchor.current = t.id;
-      select(t.id);
+      if (hit) openMatch(t.id, hit);
+      else select(t.id);
     }
   }
   function pointOf(e: MouseEvent): Omit<MenuState, "items"> {
@@ -697,7 +707,7 @@ export function Sidebar({
           rename(undefined);
           if (title && title !== t.title) edit([t.id], { title }, "Renamed");
         }}
-        open={(e) => open(e, t)}
+        open={(e) => open(e, row)}
         options={(e, snooze) => options(e, t, snooze)}
         action={(section) => move(targets(t.id), section)}
         drag={(e) => {
@@ -930,7 +940,7 @@ export function Sidebar({
           ]?.focus();
         }}
       >
-        {searching && !sections.some((s) => rows(s).length) && (
+        {searching && !messages.searching && !sections.some((s) => rows(s).length) && (
           <p className="muted tb-hint">No matching threads</p>
         )}
         {empty && !searching && (

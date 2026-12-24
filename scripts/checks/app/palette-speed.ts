@@ -1,5 +1,6 @@
-// Run after build:web. How long a keystroke takes in the command palette with 400 threads of 100
-// long messages, and when the matches in messages show. No provider is contacted.
+// Run after build:web. How long a keystroke takes in the command palette and the sidebar search with
+// 400 threads of 100 long messages, 360 of them settled, and when the matches in messages show.
+// No provider is contacted.
 import assert from "node:assert/strict";
 import { realpath, rm } from "node:fs/promises";
 import { resolve } from "node:path";
@@ -39,6 +40,7 @@ saved.threads = [
     id: "long-" + i,
     title: `Thread ${i} about the ${word()}`,
     pinned: false,
+    settled: i >= 40,
     updated: Date.now() - i * 3600000,
     messages: messagesOf(i),
   })),
@@ -60,6 +62,7 @@ try {
   page.setDefaultTimeout(30_000);
   await page.goto(host.url);
   await page.getByLabel("Message agent").waitFor();
+  await page.evaluate(() => new Promise((idle) => requestIdleCallback(idle)));
   await page.evaluate(() => {
     const times: number[] = [];
     Object.assign(window, { times });
@@ -108,6 +111,14 @@ try {
     await page.keyboard.press("Escape");
     await input.waitFor({ state: "detached" });
   }
+  const filter = page.getByRole("searchbox", { name: "Filter projects and threads" });
+  for (const query of ["rare telescope", "limit order", "nowhere to be found"])
+    await measure(
+      "Sidebar",
+      filter,
+      query,
+      query.startsWith("nowhere") ? 'text="No matching threads"' : ".tb-excerpt",
+    );
 } finally {
   await browser.close();
   await host.close();

@@ -1850,7 +1850,7 @@ export function Workbench({ info }: { info: Info }) {
           <div className="sidebar-host" hidden={!left} style={{ width: widths[0] }}>
             <Sidebar
               {...{ info, status, state, select, preferences, fork, titles, canMove }}
-              {...{ askMove, canPopOut, popOut }}
+              {...{ openMatch, askMove, canPopOut, popOut }}
               editSnoozes={() => settings.openPage("Threads")}
               projects={projectActions}
               update={set}

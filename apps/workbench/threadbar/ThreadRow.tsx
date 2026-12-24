@@ -24,6 +24,7 @@ import { accountLabel, useAccounts } from "../agents/accounts";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { age } from "../app/state";
 import { clock, dateTime, type TimeFormat } from "../app/time";
+import { marked } from "../ui/dialogs";
 import { linkedPull, type Row } from "./model";
 
 // W Code's question glyph from wc-threads/src/navigation.ts. See licenses/code-oss.txt.
@@ -171,6 +172,7 @@ export function ThreadRow(p: Props) {
             origin,
             t.scheduled !== undefined && "Started by a schedule",
             p.titling && "Writing a title",
+            row.hit?.excerpt,
           ]
             .filter(Boolean)
             .join(", ")}
@@ -211,6 +213,7 @@ export function ThreadRow(p: Props) {
             <Time {...{ row, now, timeFormat }} />
           </span>
           {!compact && subject}
+          {row.hit && <span className="tb-excerpt">{marked(row.hit.excerpt, row.hit.spans)}</span>}
           {p.details && (
             <span className="tb-environment row">
               <Server aria-label="Local environment" />

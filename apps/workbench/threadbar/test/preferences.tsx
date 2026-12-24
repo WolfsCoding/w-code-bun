@@ -63,6 +63,7 @@ function Harness() {
         {...{ info, state, preferences, update }}
         status={{ Busy: "Working" }}
         select={(current) => update((s) => ({ ...s, current }))}
+        openMatch={() => {}}
         projects={{
           list,
           scope: state.projectScope,

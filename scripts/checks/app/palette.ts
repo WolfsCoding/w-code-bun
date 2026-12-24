@@ -1,6 +1,6 @@
 // Run after build:web. The command palette finds threads by title, branch, pull request, project and
-// message text, and projects, settings and themes. No provider is contacted. Screenshots go to the
-// folder given, or artifacts/palette.
+// message text, and projects, settings and themes. The sidebar search shows the message it found.
+// No provider is contacted. Screenshots go to the folder given, or artifacts/palette.
 import assert from "node:assert/strict";
 import { mkdir, realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -106,22 +106,23 @@ try {
   const bar = page.getByRole("search", { name: "Find in thread" });
   await bar.locator("small").getByText("1/1", { exact: true }).waitFor();
   assert.equal(await bar.getByRole("textbox").inputValue(), "quasar drifts");
-  const match = await page.evaluate(() => {
-    const [match] = CSS.highlights.get("chat-find-active")!;
-    const range = document.createRange();
-    range.setStart(match.startContainer, match.startOffset);
-    range.setEnd(match.endContainer, match.endOffset);
-    const box = range.getBoundingClientRect();
-    const view = document.querySelector(".chat-log")!.getBoundingClientRect();
-    return {
-      text: range.toString(),
-      message: match.startContainer
-        .parentElement!.closest("[data-message]")!
-        .getAttribute("data-message"),
-      seen: box.height > 0 && box.top >= view.top && box.bottom <= view.bottom,
-    };
-  });
-  assert.deepEqual(match, { text: "quasar drifts", message: "151", seen: true });
+  const activeMatch = () =>
+    page.evaluate(() => {
+      const [match] = CSS.highlights.get("chat-find-active")!;
+      const range = document.createRange();
+      range.setStart(match.startContainer, match.startOffset);
+      range.setEnd(match.endContainer, match.endOffset);
+      const box = range.getBoundingClientRect();
+      const view = document.querySelector(".chat-log")!.getBoundingClientRect();
+      return {
+        text: range.toString(),
+        message: match.startContainer
+          .parentElement!.closest("[data-message]")!
+          .getAttribute("data-message"),
+        seen: box.height > 0 && box.top >= view.top && box.bottom <= view.bottom,
+      };
+    });
+  assert.deepEqual(await activeMatch(), { text: "quasar drifts", message: "151", seen: true });
   await shot("jump");
   // Again from the open thread, now with matches in two messages. The whole word is the better one.
   await search("quasar");
@@ -143,6 +144,28 @@ try {
   await page.keyboard.press("Enter");
   await showsThread("Refine dark mode");
 
+  // The sidebar search shows the text around a match in a message, and opens the thread there.
+  const filter = page.getByRole("searchbox", { name: "Filter projects and threads" });
+  const threads = page.locator(".tb-open");
+  await filter.fill("quasar");
+  const excerpt = threads.and(page.getByLabel("Add keyboard shortcuts")).locator(".tb-excerpt");
+  await excerpt.waitFor();
+  assert.equal(await threads.count(), 1);
+  assert.match(await excerpt.innerText(), /^Agent: … ?.*The quasar drifts past src\/search\.ts and/);
+  assert.deepEqual(await excerpt.locator("mark").allInnerTexts(), ["quasar"]);
+  await shot("sidebar-dark");
+  await excerpt.click();
+  await bar.locator("small").getByText("1/2", { exact: true }).waitFor();
+  assert.deepEqual(await activeMatch(), { text: "quasar", message: "151", seen: true });
+  await shot("sidebar-jump");
+  // A title says enough on its own.
+  await filter.fill("keyboard");
+  await threads.and(page.getByLabel("Add keyboard shortcuts")).waitFor();
+  assert.equal(await excerpt.count(), 0);
+  await filter.fill("quasar nowhere");
+  await page.getByText("No matching threads").waitFor();
+  await filter.fill("");
+
   // Settings open at the row.
   await search("motion");
   await shot("settings");
@@ -156,6 +179,8 @@ try {
   // Commands only.
   await search(">project");
   assert.deepEqual(await headings.allInnerTexts(), ["Commands"]);
+  await search("Manage Worktrees");
+  assert.match(await selected.innerText(), /^Manage Worktrees/);
   // One word in every group.
   await search("search");
   await headings.getByText("In messages").waitFor();
@@ -170,6 +195,13 @@ try {
   await search("color scheme light");
   await page.keyboard.press("Enter");
   await page.locator('.workbench[data-theme="light"]').waitFor();
+  await filter.fill("quasar");
+  await excerpt.waitFor();
+  await shot("sidebar-light");
+  await page.setViewportSize({ width: 420, height: 800 });
+  await shot("sidebar-narrow");
+  await page.setViewportSize({ width: 1450, height: 900 });
+  await filter.fill("");
   await search("search");
   await headings.getByText("In messages").waitFor();
   await shot("mixed-light");
