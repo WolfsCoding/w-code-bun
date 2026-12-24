@@ -170,7 +170,11 @@ export function Subagents({
                 <Bot aria-hidden />
                 <span className="clip">{child.title}</span>
               </p>
-              <Request request={asks} respond={(request, reply) => respond(child.id, request, reply)} />
+              <Request
+                request={asks}
+                respond={(request, reply) => respond(child.id, request, reply)}
+                cancel={() => cancel(child.id)}
+              />
             </section>
           ),
       )}

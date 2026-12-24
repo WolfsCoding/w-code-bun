@@ -15,6 +15,7 @@ import { ConfirmDialog } from "../ui/dialogs";
 import type { ProjectActions } from "../app/workspace";
 import { Group, Row, Switch } from "./Controls";
 import { McpServerDialog } from "./McpServerDialog";
+import { ToolApprovals } from "./ToolApprovals";
 import "./mcp.css";
 
 const SHOWN_TOOLS = 12;
@@ -274,6 +275,7 @@ export function McpServers({ projects }: { projects: ProjectActions }) {
           })}
         </Group>
       )}
+      <ToolApprovals projects={projects} />
       <Group title={t("What each permission mode allows")}>
         <Row
           id="mcp-claude"

@@ -40,7 +40,7 @@ export type CodexItem = {
   query?: string;
   path?: string;
   prompt?: string | null;
-  changes?: { path: string; kind: { type: string }; diff?: string }[];
+  changes?: { path: string; kind: { type: string; move_path?: string | null }; diff?: string }[];
   result?: { content?: unknown } | null;
   error?: { message?: string } | null;
   agentsStates?: Record<string, { message?: string | null } | undefined>;

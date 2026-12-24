@@ -5,6 +5,7 @@ import type { AgentRequest } from "../../../packages/agents";
 import type { Thread, Provider } from "../../../packages/protocol";
 import { allowsAccess } from "../../../packages/policy";
 import { notAllowed, usePolicy } from "../policy/Managed";
+import { Approval } from "./Approval";
 import { SecretRequest } from "./SecretRequest";
 import type { RequestAnswer } from "./useChatRuns";
 import { names } from "./models";
@@ -119,9 +120,12 @@ export function Permissions({ t, patch, close }: Control) {
 export function Request({
   request,
   respond,
+  cancel,
 }: {
   request: AgentRequest;
   respond: (id: string, answer: RequestAnswer) => Promise<void>;
+  /** Stops the agent that asks. */
+  cancel: () => void;
 }) {
   const [fields, setFields] = useState<Record<number, { choices: string[]; custom: string }>>({});
   const [pending, lock] = useState(false);
@@ -152,26 +156,10 @@ export function Request({
         reply={(answer) => respond(request.id, answer)}
       />
     );
-  if (!questions?.length) {
+  if (!questions?.length)
     return (
-      <div className="chat-approval scroll" role="group" aria-label="Approval required">
-        <strong role="status">Approval required</strong>
-        <pre>
-          {request.name === "Command" && request.detail
-            ? request.detail
-            : [request.name, request.detail].filter(Boolean).join("\n")}
-        </pre>
-        <div className="chat-approval-actions">
-          <button disabled={pending} data-tip="Approve this request once" onClick={() => reply(true)}>
-            Approve
-          </button>
-          <button disabled={pending} onClick={() => reply(false)}>
-            Decline
-          </button>
-        </div>
-      </div>
+      <Approval request={request} reply={(answer) => respond(request.id, answer)} cancel={cancel} />
     );
-  }
   return (
     <div className="chat-request scroll" role="group" aria-label="Agent questions">
       {questions.map((q, i) => {

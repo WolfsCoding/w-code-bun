@@ -1,6 +1,7 @@
 import type { Model } from "../agents/catalog";
 import { isProvider } from "../agents/providers";
 import { createReplies } from "./agents/agentReplies";
+import { approvals } from "./agents/approvals";
 import { Database } from "bun:sqlite";
 import { createConnect, type WindowDirectory } from "../connect";
 import { realpathSync, statSync } from "node:fs";
@@ -605,6 +606,7 @@ export function startHost(options: HostOptions) {
   let startProject = options.root === undefined ? undefined : store.add(options.root).id;
 
   const replies = new Map<string, ReturnType<typeof createReplies>>();
+  const remembered = approvals(db);
   const writers = new Set<(event: WireEvent) => void>();
   type Running = {
     stop: AbortController;
@@ -1311,6 +1313,8 @@ export function startHost(options: HostOptions) {
     mcpServerSignedIn: async (id) => mcpServers().signedIn(id),
     cancelMcpSignIn: async (id) => mcpServers().cancelSignIn(id),
     signOutMcpServer: async (id) => mcpServers().signOut(id),
+    toolApprovals: async () => remembered.list(),
+    revokeToolApproval: async (approval) => remembered.revoke(approval),
     async findMcpServers() {
       mcpServers();
       return findServers(
@@ -1595,6 +1599,7 @@ export function startHost(options: HostOptions) {
       );
       tasks.forget(id);
       agents.forget(id);
+      remembered.forget(id);
       browser?.forget(id);
       void devices.closeDevice(id);
       return true;
@@ -1755,7 +1760,11 @@ export function startHost(options: HostOptions) {
         };
         // A thread rebuilt from the journal then still hides what came before from the agent.
         if (body.fresh === true) emit({ type: "status", value: NEW_SESSION });
-        const channel = createReplies(job.signal, emit);
+        const channel = createReplies(
+          job.signal,
+          emit,
+          remembered.forTurn(id, access, root, body.fresh === true),
+        );
         replies.set(id, channel);
         const capture = () => snapshot(root, workspace, job.signal).catch(() => null);
         let app: ReturnType<typeof agents.join> | undefined;

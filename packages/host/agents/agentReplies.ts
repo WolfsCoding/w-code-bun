@@ -1,6 +1,11 @@
 import type { AgentRequest, AgentReply, AgentEvent } from "../../agents";
+import type { Remembered } from "./approvals";
 
-export function createReplies(signal: AbortSignal, emit: (event: AgentEvent) => void) {
+export function createReplies(
+  signal: AbortSignal,
+  emit: (event: AgentEvent) => void,
+  remembered?: Remembered,
+) {
   const pending = new Map<string, { request: AgentRequest; accept: (reply: AgentReply) => void }>();
   function respond(id: string, reply: AgentReply) {
     const waiting = pending.get(id);
@@ -8,6 +13,10 @@ export function createReplies(signal: AbortSignal, emit: (event: AgentEvent) => 
     pending.delete(id);
     waiting.accept(reply);
     emit({ type: "resolved", value: id });
+    if (!reply.allow || !reply.remember || !remembered) return true;
+    remembered.keep(waiting.request, reply.remember);
+    for (const [other, { request }] of pending)
+      if (remembered.covers(request)) respond(other, { allow: true });
     return true;
   }
   function close() {
@@ -28,9 +37,11 @@ export function createReplies(signal: AbortSignal, emit: (event: AgentEvent) => 
     waiting: () => pending.size > 0,
     ask(request: AgentRequest): Promise<AgentReply> {
       if (signal.aborted || pending.has(request.id)) return Promise.resolve({ allow: false });
+      if (remembered?.covers(request)) return Promise.resolve({ allow: true });
       return new Promise((accept) => {
         pending.set(request.id, { request, accept });
-        emit({ type: request.questions || request.secret ? "input" : "approval", value: request });
+        const { grant, ...value } = request;
+        emit({ type: request.questions || request.secret ? "input" : "approval", value });
       });
     },
   };

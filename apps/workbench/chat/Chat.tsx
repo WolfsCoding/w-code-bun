@@ -676,7 +676,7 @@ export function Chat(props: ChatProps) {
           <Subagents thread={t} status={status} delegates={props.delegates} />
           <Watching t={t} stop={() => patch({ watching: undefined })} />
           <Queue t={t} patch={patch} busy={!!busy} disabled={!!trouble} sendNow={startQueued} />
-          {request && <Request key={request.id} request={request} respond={respond} />}
+          {request && <Request key={request.id} request={request} respond={respond} cancel={cancel} />}
           <div
             className={"composer" + (drag ? " drop" : "")}
             hidden={pending}

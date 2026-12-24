@@ -4,6 +4,7 @@ import { connect, type Json } from "./appServer";
 import { codexModels } from "./catalog";
 import { codexCli } from "./clis";
 import { allowRules, type ConfigLayer } from "./codexRules";
+import { everyEdit, everyUse, networkTo, thisCommand, thisRequest, type Grant } from "./grants";
 import { codexWindows } from "./limits";
 import { checkImages, isUrl } from "./media";
 import { prepareServers } from "./mcp";
@@ -146,6 +147,16 @@ const goalText = ({ objective, status }: Goal) =>
   `Goal ${status.replace(/[A-Z]/g, (letter) => " " + letter.toLowerCase())}: ${objective}`;
 // Codex starts the next turn of a goal milliseconds after the last one. This leaves it time.
 const GRACE = 5000;
+
+/** All that Codex says about a command, but for what names this one request or only describes it. */
+function commandGrant(params: Params): Grant | undefined {
+  // Typing into a running program is never the same twice.
+  if ((params.kind ?? "command") !== "command") return;
+  const { threadId, turnId, itemId, approvalId, startedAtMs, reason, commandActions, ...rest } = params;
+  return thisCommand(
+    Object.fromEntries(Object.entries(rest).filter(([name]) => !name.startsWith("proposed"))),
+  );
+}
 
 /** The user's own settings go first, so that the ones a mode depends on have the last word. */
 const withOwn = ({ args: own = [] }: Launch, [server, ...args]: string[]) => [server, ...own, ...args];
@@ -319,22 +330,27 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     async request(method, raw) {
       const params = raw as Params;
       const id = String(params.approvalId ?? params.itemId ?? crypto.randomUUID());
-      const allowed = async (name: string, detail: string) =>
+      const allowed = async (name: string, detail: string, grant?: Grant) =>
         !!ask &&
         !signal.aborted &&
         detail.length <= 64000 &&
-        (await ask({ id, name, detail })).allow &&
+        (await ask({ id, name, detail, ...grant })).allow &&
         !signal.aborted;
-      // "accept" is for this once. Codex offers wider answers, which would outlive the card.
-      const decide = async (name: string, detail: string) => ({
-        decision: detail.trim() && (await allowed(name, detail)) ? "accept" : "decline",
+      // "accept" is for this once. Codex offers wider answers, which would outlive the card. What the
+      // user allows for longer is remembered by W Code, so Codex asks each time and gets the answer.
+      const decide = async (name: string, detail: string, grant?: Grant) => ({
+        decision: detail.trim() && (await allowed(name, detail, grant)) ? "accept" : "decline",
       });
       switch (method) {
         case "item/commandExecution/requestApproval": {
           const network = params.networkApprovalContext as { host?: string } | null | undefined;
-          return network
-            ? decide("Network access", String(network.host ?? params.reason ?? ""))
-            : decide("Command", String(params.command ?? ""));
+          if (network)
+            return decide(
+              "Network access",
+              String(network.host ?? params.reason ?? ""),
+              network.host ? networkTo(network.host, network) : undefined,
+            );
+          return decide("Command", String(params.command ?? ""), commandGrant(params));
         }
         case "item/fileChange/requestApproval": {
           const changes = edits.get(String(params.itemId))?.changes ?? [];
@@ -344,12 +360,22 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
             text.length && params.grantRoot
               ? `Writes in ${params.grantRoot}\n\n${text.join("\n\n")}`
               : text.join("\n\n"),
+            params.grantRoot
+              ? undefined
+              : everyEdit(
+                  access,
+                  input.cwd,
+                  changes.flatMap(({ path, kind }) =>
+                    kind.move_path ? [path, kind.move_path] : [path],
+                  ),
+                ),
           );
         }
         case "item/permissions/requestApproval": {
           const asked = JSON.stringify(params.permissions, null, 2);
           const detail = [params.reason, asked].filter(Boolean).join("\n\n");
-          const yes = await allowed("Extra permissions", detail);
+          const { cwd, permissions } = params;
+          const yes = await allowed("Extra permissions", detail, thisRequest(cwd, permissions));
           return { permissions: yes ? params.permissions : {}, scope: "turn" };
         }
         case "item/tool/requestUserInput": {
@@ -377,12 +403,19 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
           };
         }
         case "mcpServer/elicitation/request": {
-          const { tool_name, tool_params } = (params._meta ?? {}) as {
+          const { codex_approval_kind, tool_name, tool_params } = (params._meta ?? {}) as {
+            codex_approval_kind?: string;
             tool_name?: string;
             tool_params?: unknown;
           };
           const content = params.mode === "url" ? undefined : approvalForm(params.requestedSchema);
           if (!content) return { action: "cancel", content: null, _meta: null };
+          const { properties } = (params.requestedSchema ?? {}) as { properties?: object };
+          // Codex asking for a tool. A server's own questions are new each time.
+          const tool =
+            codex_approval_kind === "mcp_tool_call" && !Object.keys(properties ?? {}).length
+              ? tool_name
+              : undefined;
           const yes = await allowed(
             tool_name
               ? `MCP tool ${tool_name} from ${params.serverName}`
@@ -390,6 +423,9 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
             [params.message, tool_params && JSON.stringify(tool_params, null, 2)]
               .filter(Boolean)
               .join("\n\n"),
+            tool
+              ? everyUse(`${tool} from ${params.serverName}`, JSON.stringify([params.serverName, tool]))
+              : undefined,
           );
           return { action: yes ? "accept" : "decline", content: yes ? content : null, _meta: null };
         }

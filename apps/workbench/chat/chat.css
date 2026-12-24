@@ -1002,13 +1002,26 @@ a.chat-mention:hover {
   font: inherit;
   font-family: var(--font-mono, monospace);
 }
+.workbench .chat-approval > .muted {
+  padding: 0;
+  font-size: 12px;
+}
 .chat-approval-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
+  margin-top: 10px;
+}
+/* A long request scrolls behind its answers. */
+.chat-approval .chat-approval-actions {
+  position: sticky;
+  bottom: -14px;
+  margin: 0 0 -14px;
+  padding: 10px 0 14px;
+  background: var(--chat-widget);
 }
 .chat-approval-actions button {
-  margin-top: 10px;
   padding: 6px 10px;
   border-radius: 8px;
   color: var(--muted);
