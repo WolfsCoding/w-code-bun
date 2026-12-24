@@ -164,7 +164,7 @@ export function FilePreview(props: PreviewProps) {
         <MediaPreview key={file.url} {...{ file, path, kind }} />
       ) : kind === "font" ? (
         <FontPreview key={file.url} file={file} />
-      ) : kind === "html" || kind === "pdf" ? (
+      ) : !kind || kind === "html" || kind === "pdf" ? (
         <FramePreview file={file} {...props} />
       ) : (
         <Suspense fallback={<Message>Opening preview…</Message>}>

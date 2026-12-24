@@ -323,6 +323,7 @@ Files in a workspace are untrusted, so they never share the origin that holds th
 - **Markdown** leaves out raw HTML. Images from the web become links, so opening a file contacts no server.
 - **Notebooks** show the saved outputs as text or images. Code never runs, and an output that exists only as HTML is named but not shown.
 - **Databases and archives** are read in the page by the small readers in `previews/files`, which only turn bytes into text. No SQL of a database runs. They ask the preview server for the parts they need, so size does not matter, and limit what they unpack, because a small archive can claim to hold terabytes.
+- **Office, OpenDocument, Rich Text and EPUB files** go through small readers in the same folder instead of a layout library. They turn a file into paragraphs, lists, tables and pictures (`blocks.ts`) or cells (`sheet.ts`), and React writes those as text. EPUB chapters are HTML, so DOMPurify takes out scripts, styles, frames and forms. Pictures only come from inside the file, so opening one contacts no server.
 
 After `bun run build:web`, `bun scripts/checks/editor/previews.ts` checks this in Chromium, including a page that tries to reach the workbench and one stuck in a loop. `text-files.ts` next to it opens large files and older encodings, and `documents.ts` the formats with a reader of their own.
 

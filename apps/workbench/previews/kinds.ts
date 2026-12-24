@@ -11,6 +11,9 @@ const kinds = {
   mermaid: ["mermaid", "mmd"],
   archive: ["gz", "jar", "tar", "tgz", "zip"],
   sqlite: ["db", "sqlite", "sqlite3"],
+  document: ["docm", "docx", "dotx", "odp", "odt", "potx", "ppsx", "pptm", "pptx", "rtf"],
+  workbook: ["ods", "xlsm", "xlsx", "xltx"],
+  book: ["epub"],
 };
 export type PreviewKind = keyof typeof kinds;
 const textKinds: PreviewKind[] = ["markdown", "table", "html", "notebook", "mermaid"];

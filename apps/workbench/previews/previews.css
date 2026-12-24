@@ -323,3 +323,42 @@ div.preview-code {
 .preview-diagram {
   padding: 24px 32px;
 }
+
+.preview-document :where(p, h1, h2, h3, h4, h5, h6) {
+  white-space: pre-wrap;
+  tab-size: 4;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 22px;
+}
+.preview-document [data-item] {
+  position: relative;
+  padding-left: 28px;
+}
+.preview-document p[data-item] {
+  margin-block: 4px;
+}
+.preview-document [data-item] > span:first-child {
+  margin-left: -28px;
+  min-width: 28px;
+  padding-right: 8px;
+  display: inline-block;
+}
+.preview-document td > :where(p) {
+  margin: 0;
+}
+.preview-part {
+  margin: 36px 0 16px;
+  padding-top: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  border-top: 1px solid var(--border);
+}
+.preview-part:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.preview-missing {
+  color: var(--muted);
+  font-style: italic;
+}

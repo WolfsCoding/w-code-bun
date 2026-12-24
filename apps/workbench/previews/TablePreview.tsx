@@ -22,7 +22,7 @@ export function Grid({ head, rows, columns, label, summary, note }: Grid) {
     for (const row of [head, ...rows.slice(0, sampled)])
       for (const [i, cell] of row.entries())
         longest[i] = Math.max(longest[i], Math.min(cell.length, 40));
-    return longest.map((length) => length * 8 + 20);
+    return longest.map((length) => length * 9 + 20);
   }, [head, rows, columns]);
   const view = useRef<HTMLDivElement>(null);
   const [shown, show] = useState({ first: 0, count: 60 });
@@ -40,7 +40,7 @@ export function Grid({ head, rows, columns, label, summary, note }: Grid) {
   }, []);
   const body = rows.slice(shown.first, shown.first + shown.count);
   const total = rows.length;
-  const numbers = Math.max(2, String(total).length) * 8 + 20;
+  const numbers = Math.max(2, String(total).length) * 9 + 22;
   const spacer = (height: number) =>
     height > 0 && (
       <tr aria-hidden style={{ height }}>

@@ -5,8 +5,17 @@ import { Grid } from "../TablePreview";
 import type { PreviewKind } from "../kinds";
 import { sizeOf } from "../previewFile";
 import { listArchive } from "./archive";
+import { BookPreview } from "./BookPreview";
+import { DocumentPage } from "./DocumentPage";
+import { readDocx } from "./docx";
+import { readEpub } from "./epub";
+import { readOdp, readOds, readOdt } from "./odf";
+import { openPackage } from "./package";
+import { readPptx } from "./pptx";
+import { readRtf } from "./rtf";
 import { openSqlite } from "./sqlite";
 import { useFile, useLoad } from "./useLoad";
+import { readXlsx } from "./xlsx";
 
 const Message = ({ children }: { children: React.ReactNode }) => (
   <div className="welcome">{children}</div>
@@ -82,7 +91,68 @@ function ArchivePreview({ file, path }: { file: PreviewFile; path: string }) {
   return <Grid head={head} rows={value} columns={3} label="Archive contents" summary={summary} />;
 }
 
+const extension = (path: string) => path.slice(path.lastIndexOf(".") + 1).toLowerCase();
+
+function WorkbookPreview({ file, path }: { file: PreviewFile; path: string }) {
+  const { value, error } = useFile(file, async (source) => {
+    const content = await openPackage(source);
+    return extension(path) === "ods" ? readOds(content) : readXlsx(content);
+  });
+  if (error) return <Message>{error}</Message>;
+  if (!value) return <Message>Opening preview…</Message>;
+  return <Sheets sheets={value} empty="This workbook has no sheets." />;
+}
+
+const noPictures = async () => undefined;
+function DocumentPreview({ file, path }: { file: PreviewFile; path: string }) {
+  const { value, error } = useFile(file, async (source) => {
+    const type = extension(path);
+    if (type === "rtf") {
+      if (source.size > 30 * 1024 * 1024) throw Error("Rich Text previews are limited to 30 MB.");
+      const text = new TextDecoder("latin1").decode(await source.read(0, source.size));
+      return { blocks: readRtf(text), picture: noPictures };
+    }
+    const content = await openPackage(source);
+    const read =
+      type === "odt" ? readOdt : type === "odp" ? readOdp : /^p/.test(type) ? readPptx : readDocx;
+    return { blocks: await read(content), picture: content.picture };
+  });
+  if (error) return <Message>{error}</Message>;
+  if (!value) return <Message>Opening preview…</Message>;
+  const note =
+    extension(path) === "rtf"
+      ? "Text only. Pictures and layout are not shown."
+      : "Text and images. Layout and embedded objects may differ from the original.";
+  return <DocumentPage {...value} note={note} />;
+}
+
+function EpubPreview({ file }: { file: PreviewFile }) {
+  const { value, error } = useFile(file, async (source) => {
+    const content = await openPackage(source);
+    return { file: content, book: await readEpub(content) };
+  });
+  if (error) return <Message>{error}</Message>;
+  if (!value) return <Message>Opening preview…</Message>;
+  if (!value.book.chapters.length) return <Message>This book is empty.</Message>;
+  return <BookPreview {...value} />;
+}
+
+const viewers: Partial<Record<PreviewKind, typeof ArchivePreview>> = {
+  archive: ArchivePreview,
+  sqlite: SqlitePreview,
+  workbook: WorkbookPreview,
+  document: DocumentPreview,
+  book: EpubPreview,
+};
 /** The formats that need a reader of their own. This part of the app loads with the first of them. */
-export default function PackedFile(props: { file: PreviewFile; path: string; kind?: PreviewKind }) {
-  return props.kind === "sqlite" ? <SqlitePreview {...props} /> : <ArchivePreview {...props} />;
+export default function PackedFile({
+  kind,
+  ...props
+}: {
+  file: PreviewFile;
+  path: string;
+  kind: PreviewKind;
+}) {
+  const Viewer = viewers[kind];
+  return Viewer && <Viewer {...props} />;
 }
