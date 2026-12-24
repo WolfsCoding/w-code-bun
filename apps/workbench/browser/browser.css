@@ -35,6 +35,19 @@
   font-size: 11px;
   font-variant-numeric: tabular-nums;
 }
+.wb-profile {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 5px;
+  max-width: 120px;
+  margin-left: 4px;
+  font-size: 12px;
+}
+.workbench .wb-more-tabs {
+  width: 16px;
+  margin-left: -4px;
+}
 .wb-find {
   position: absolute;
   top: 10px;
@@ -606,6 +619,26 @@
 }
 .wb-choices small {
   color: var(--muted);
+}
+.wb-choices .row,
+.wb-profiles form {
+  gap: 6px;
+  min-height: 32px;
+}
+.workbench .wb-profiles input {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.workbench .wb-profiles :is(form input, input:is(:hover, :focus)) {
+  border-color: var(--input-edge);
+}
+.wb-profiles form {
+  margin-top: 6px;
+}
+.workbench .wb-profiles .danger {
+  color: var(--negative);
 }
 .workbench .wb-signins .wc-confirm-actions button:first-child {
   margin-right: auto;

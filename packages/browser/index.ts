@@ -1,10 +1,12 @@
 import type { Database } from "bun:sqlite";
 import type { ServerWebSocket, WebSocketHandler } from "bun";
 import { mkdirSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { findChromium, launchChromium, type CdpEvent, type Chromium } from "./chromium";
 import { createPage, defaultSize, type Page } from "./page";
 import { downloads } from "./downloads";
+import { browserProfiles } from "./profiles";
 import { recentPages } from "./recent";
 import { localServers } from "./servers";
 import { signInCookies, signInProfiles, signInSites } from "./signIns";
@@ -12,6 +14,7 @@ import {
   addressOf,
   nextZoom,
   pageActionRule,
+  privateProfile,
   siteOf,
   validSize,
   webAddress,
@@ -49,8 +52,20 @@ type Thread = {
   halt: AbortController;
   queue: Promise<unknown>;
 };
+/** The Chromium of a profile. Each needs its own, since one opens a single folder. */
+type Engine = {
+  folder: string;
+  running?: Promise<{ chromium: Chromium; userAgent: string }>;
+  idle?: Timer;
+  /** Pages asked for here, until their session arrives. It does so before or after the answer. */
+  arrivals: Map<string, PromiseWithResolvers<string>>;
+  creating: Set<Promise<unknown>>;
+  downloads: Set<string>;
+  /** Holds the cookies of private tabs, only in memory. */
+  hidden?: Promise<string>;
+};
 type Saved = Pick<ThreadBrowser, "active"> & {
-  tabs: Pick<BrowserTab, "id" | "url" | "title" | "viewport" | "zoom" | "scheme">[];
+  tabs: Pick<BrowserTab, "id" | "url" | "title" | "viewport" | "zoom" | "scheme" | "profile">[];
 };
 type Session = {
   timer?: Timer;
@@ -66,8 +81,8 @@ const maxLogs = 200;
 export type BrowserService = ReturnType<typeof browserService>;
 /**
  * The pages of every thread, in a Chromium of our own that starts with the first page. `folder`
- * holds its cookies and storage, and videos and downloads go to folders next to it. `ports` are
- * the app's own, which are not offered as dev servers.
+ * holds its cookies and storage. Videos, downloads and the user's other profiles go to folders next
+ * to it. `ports` are the app's own, which are not offered as dev servers.
  */
 export function browserService(options: {
   db: Database;
@@ -83,19 +98,36 @@ export function browserService(options: {
   const program = findChromium();
   const sockets = new Set<BrowserSocket>();
   const threads = new Map<string, Thread>();
-  let running: Promise<{ chromium: Chromium; userAgent: string }> | undefined;
-  let idle: Timer | undefined;
+  const engines = new Map<string, Engine>();
   let closed = false;
   /** How many pixels the window draws for one of the page. Frames come at the scale of the launch. */
   let scale = 1;
-  /** Pages asked for here, until their session arrives. It does so before or after the answer. */
-  const arrivals = new Map<string, PromiseWithResolvers<string>>();
-  const creating = new Set<Promise<unknown>>();
   const sessions = new Map<string, { tab: Tab; page: Page }>();
   /** The tab whose page last opened a window. A link with noopener does not name its opener. */
   let opener: { tab: Tab; at: number } | undefined;
   const files = downloads(folder + "-downloads", changed);
   const recent = recentPages(db);
+  const profiles = browserProfiles(db);
+  function engineOf(profile?: string) {
+    const id = profile && profile !== privateProfile ? profile : "";
+    let engine = engines.get(id);
+    if (!engine) {
+      engine = {
+        folder: id ? join(folder + "-profiles", id) : folder,
+        arrivals: new Map(),
+        creating: new Set(),
+        downloads: new Set(),
+      };
+      engines.set(id, engine);
+    }
+    return engine;
+  }
+  /** A profile somebody asks for. Its id becomes a path, so only one we made will do. */
+  function known(profile?: string) {
+    if (profile && !profiles.has(profile)) throw Error("This profile was removed.");
+    return profile;
+  }
+  const homeOf = (tab: Tab) => engineOf(tab.state.profile);
 
   for (const { thread, data } of db.query("SELECT * FROM browserTabs").all() as {
     thread: string;
@@ -170,20 +202,23 @@ export function browserService(options: {
     clearTimeout(saving);
     saving = undefined;
     for (const id of unsaved) {
-      const { tabs, active } = threadOf(id);
+      const thread = threadOf(id);
+      const tabs = thread.tabs.filter(({ state }) => state.profile !== privateProfile);
+      const active = (tabs.find(({ state }) => state.id === thread.active) ?? tabs.at(-1))?.state.id;
       if (!tabs.length) db.run("DELETE FROM browserTabs WHERE thread=?", [id]);
       else
         db.run("INSERT OR REPLACE INTO browserTabs VALUES (?,?)", [
           id,
           JSON.stringify({
-            active,
-            tabs: tabs.map(({ state: { id, url, title, viewport, zoom, scheme } }) => ({
+            active: active ?? null,
+            tabs: tabs.map(({ state: { id, url, title, viewport, zoom, scheme, profile } }) => ({
               id,
               url,
               title,
               viewport,
               zoom,
               scheme,
+              profile,
             })),
           } satisfies Saved),
         ]);
@@ -201,22 +236,30 @@ export function browserService(options: {
     changed(tab.thread);
   }
 
-  async function start() {
+  const keepDownloads = (chromium: Chromium, browserContextId?: string) =>
+    chromium.send("Browser.setDownloadBehavior", {
+      behavior: "allowAndName",
+      browserContextId,
+      downloadPath: files.folder,
+      eventsEnabled: true,
+    });
+  async function start(engine: Engine) {
     if (!program)
       throw Error(
         "The built-in browser needs Microsoft Edge, Google Chrome or Chromium. Install one of them.",
       );
-    mkdirSync(folder, { recursive: true, mode: 0o700 });
-    const chromium = launchChromium(program, folder, scale, received);
+    mkdirSync(engine.folder, { recursive: true, mode: 0o700 });
+    const chromium = launchChromium(program, engine.folder, scale, (event) => received(engine, event));
     void chromium.exited.then(() => {
-      running = undefined;
-      sessions.clear();
-      for (const wait of arrivals.values()) wait.reject(Error("The browser closed"));
-      arrivals.clear();
+      engine.running = engine.hidden = undefined;
+      for (const [id, { tab }] of sessions) if (homeOf(tab) === engine) sessions.delete(id);
+      for (const wait of engine.arrivals.values()) wait.reject(Error("The browser closed"));
+      engine.arrivals.clear();
       if (closed) return;
-      files.interrupt();
+      files.interrupt(engine.downloads);
+      engine.downloads.clear();
       for (const tab of tabs())
-        if (tab.page) {
+        if (tab.page && homeOf(tab) === engine) {
           tab.page = tab.target = undefined;
           update(tab, {
             loading: false,
@@ -236,23 +279,33 @@ export function browserService(options: {
         flatten: true,
         filter: [{ type: "page" }],
       }),
-      chromium.send("Browser.setDownloadBehavior", {
-        behavior: "allowAndName",
-        downloadPath: files.folder,
-        eventsEnabled: true,
-      }),
+      keepDownloads(chromium),
     ]);
     // A person reads these pages, so sites should not get the name of a browser without a window.
     return { chromium, userAgent: (userAgent as string).replaceAll("Headless", "") };
   }
-  const browser = () => {
-    clearTimeout(idle);
-    return (running ??= start().catch((error) => {
-      running = undefined;
+  const browser = (engine: Engine) => {
+    clearTimeout(engine.idle);
+    return (engine.running ??= start(engine).catch((error) => {
+      engine.running = undefined;
       throw error;
     }));
   };
-  function received({ method, params, sessionId }: CdpEvent) {
+  /** Where a new page of this tab goes. All private tabs share one place. */
+  function contextOf(tab: Tab, engine: Engine, chromium: Chromium) {
+    if (tab.state.profile !== privateProfile) return;
+    return (engine.hidden ??= chromium
+      .send("Target.createBrowserContext")
+      .then(async ({ browserContextId }: { browserContextId: string }) => {
+        await keepDownloads(chromium, browserContextId);
+        return browserContextId;
+      })
+      .catch((error) => {
+        engine.hidden = undefined;
+        throw error;
+      }));
+  }
+  function received(engine: Engine, { method, params, sessionId }: CdpEvent) {
     if (sessionId) {
       const at = sessions.get(sessionId);
       if (at && method === "Page.windowOpen") opener = { tab: at.tab, at: Date.now() };
@@ -261,7 +314,7 @@ export function browserService(options: {
     const byTarget = (id: string) => tabs().find((tab) => tab.target === id);
     switch (method) {
       case "Target.attachedToTarget":
-        void arrived(params.sessionId, params.targetInfo).catch(() => {});
+        void arrived(engine, params.sessionId, params.targetInfo).catch(() => {});
         break;
       case "Target.targetDestroyed": {
         const tab = byTarget(params.targetId);
@@ -273,6 +326,7 @@ export function browserService(options: {
         const tab =
           byTarget(frameId) ?? [...sessions.values()].find(({ page }) => page.holds(frameId))?.tab;
         if (tab) update(tab, { loading: false });
+        engine.downloads.add(guid);
         if (tab && files.begin(tab.thread, guid, url, String(suggestedFilename))) break;
         cancelDownload(guid);
         if (tab)
@@ -287,14 +341,20 @@ export function browserService(options: {
       }
     }
   }
-  const cancelDownload = (guid: string) =>
-    void running
+  function cancelDownload(guid: string) {
+    const engine = [...engines.values()].find(({ downloads }) => downloads.has(guid));
+    void engine?.running
       ?.then(({ chromium }) => chromium.send("Browser.cancelDownload", { guid }))
       .catch(() => {});
-  async function arrived(session: string, info: { targetId: string; type: string; openerId?: string }) {
-    const { chromium, userAgent } = await browser();
-    await Promise.allSettled(creating);
-    const waiting = arrivals.get(info.targetId);
+  }
+  async function arrived(
+    engine: Engine,
+    session: string,
+    info: { targetId: string; type: string; openerId?: string },
+  ) {
+    const { chromium, userAgent } = await browser(engine);
+    await Promise.allSettled(engine.creating);
+    const waiting = engine.arrivals.get(info.targetId);
     const resume = () => chromium.send("Runtime.runIfWaitingForDebugger", {}, session);
     if (waiting) return waiting.resolve(session);
     const from =
@@ -316,6 +376,7 @@ export function browserService(options: {
       viewport: from.state.viewport,
       zoom: from.state.zoom,
       scheme: from.state.scheme,
+      profile: from.state.profile,
       loading: true,
     });
     thread.tabs.splice(thread.tabs.indexOf(from) + 1, 0, tab);
@@ -336,7 +397,8 @@ export function browserService(options: {
       change(patch) {
         update(tab, patch);
         // The title comes before or after the page is loaded, and some pages change it later.
-        const { loading, error, url, title } = tab.state;
+        const { loading, error, url, title, profile } = tab.state;
+        if (profile === privateProfile) return;
         const settled = patch.title || patch.loading === false;
         if (settled && title && !loading && !error) recent.visit(url, title);
       },
@@ -376,10 +438,13 @@ export function browserService(options: {
   function live(tab: Tab) {
     if (tab.page) return tab.page;
     const opening = (async () => {
-      const { chromium, userAgent } = await browser();
+      const engine = homeOf(tab);
+      const { creating, arrivals } = engine;
+      const { chromium, userAgent } = await browser(engine);
+      const browserContextId = await contextOf(tab, engine, chromium);
       // Pages in one window hide each other, and a hidden page paints nothing.
       const created = chromium
-        .send("Target.createTarget", { url: "about:blank", newWindow: true })
+        .send("Target.createTarget", { url: "about:blank", newWindow: true, browserContextId })
         .then(({ targetId }: { targetId: string }) => {
           const { promise, resolve, reject } = Promise.withResolvers<string>();
           arrivals.set(targetId, { promise, resolve, reject });
@@ -405,10 +470,20 @@ export function browserService(options: {
   }
   async function closeTarget(tab: Tab) {
     const { target } = tab;
+    const { running } = homeOf(tab);
     if (!target || !running) return;
     const { chromium } = await running;
     await chromium.send("Target.closeTarget", { targetId: target }).catch(() => {});
   }
+  /** Drops the cookies of private tabs. One that opens from now on starts with none. */
+  async function forgetPrivate(engine: Engine) {
+    const { hidden, running } = engine;
+    engine.hidden = undefined;
+    if (!hidden || !running) return;
+    const { chromium } = await running;
+    await chromium.send("Target.disposeBrowserContext", { browserContextId: await hidden });
+  }
+  const isPrivate = ({ state }: Tab) => state.profile === privateProfile;
   function remove(tab: Tab) {
     const thread = threadOf(tab.thread);
     const index = thread.tabs.indexOf(tab);
@@ -419,22 +494,40 @@ export function browserService(options: {
     for (const [id, at] of sessions) if (at.tab === tab) sessions.delete(id);
     if (thread.ask?.tab === tab.state.id) thread.answer?.(false, false);
     changed(tab.thread);
+    const engine = homeOf(tab);
     void closeTarget(tab);
-    if (!tabs().some((tab) => tab.page)) rest();
+    if (isPrivate(tab) && !tabs().some(isPrivate)) void forgetPrivate(engine).catch(() => {});
+    if (!tabs().some((tab) => tab.page && homeOf(tab) === engine)) rest(engine);
   }
   /** Ends a browser without pages after a while. */
-  function rest() {
-    clearTimeout(idle);
-    idle = setTimeout(() => {
-      if (files.running) return rest();
-      void running?.then(({ chromium }) => chromium.close());
+  function rest(engine: Engine) {
+    clearTimeout(engine.idle);
+    engine.idle = setTimeout(() => {
+      if (files.running) return rest(engine);
+      void engine.running?.then(({ chromium }) => chromium.close());
     }, 30_000);
-    idle.unref();
+    engine.idle.unref();
   }
-  function open(id: string, url?: string) {
+  async function removeProfile(id: string) {
+    if (!profiles.has(id)) return;
+    const engine = engineOf(id);
+    for (const tab of tabs()) if (tab.state.profile === id) remove(tab);
+    clearTimeout(engine.idle);
+    const started = await engine.running?.catch(() => undefined);
+    await started?.chromium.close();
+    // The browser's helpers let go of its files a moment after it ends.
+    await rm(engine.folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(
+      () => {
+        throw Error("The data of this profile is still in use. Try again in a moment.");
+      },
+    );
+    engines.delete(id);
+    profiles.remove(id);
+  }
+  function open(id: string, url?: string, profile?: string) {
     const thread = threadOf(id);
     if (thread.tabs.length >= maxTabs) throw Error("This thread has too many tabs. Close one first.");
-    const tab = newTab(id, { ...options.defaults?.(), url: url ?? "" });
+    const tab = newTab(id, { ...options.defaults?.(), url: url ?? "", profile });
     thread.tabs.push(tab);
     thread.active = tab.state.id;
     changed(id);
@@ -499,8 +592,18 @@ export function browserService(options: {
       case "new": {
         const url = message.url === undefined ? undefined : addressOf(message.url);
         if (message.url !== undefined && !url) throw Error("Only http and https pages open here.");
-        return void open(message.thread, url);
+        const { profile } = message;
+        return void open(message.thread, url, profile === privateProfile ? profile : known(profile));
       }
+      case "addProfile":
+        profiles.add(message.name);
+        return broadcast({ type: "profiles", profiles: profiles.list() });
+      case "renameProfile":
+        profiles.rename(message.profile, message.name);
+        return broadcast({ type: "profiles", profiles: profiles.list() });
+      case "removeProfile":
+        await removeProfile(message.profile);
+        return broadcast({ type: "profiles", profiles: profiles.list() });
       case "close":
         return remove(find(message.tab));
       case "select": {
@@ -628,7 +731,7 @@ export function browserService(options: {
         return send(ws, { type: "signIns", sites: signInSites(message.profile) });
       case "importSignIns": {
         const cookies = signInCookies(message.profile, message.sites);
-        const { chromium } = await browser();
+        const { chromium } = await browser(engineOf(known(message.into)));
         // One by one, since Chromium refuses a whole list for one cookie it does not accept.
         const results = await Promise.allSettled(
           cookies.map((cookie) => chromium.send("Storage.setCookies", { cookies: [cookie] })),
@@ -641,8 +744,11 @@ export function browserService(options: {
         return send(ws, { type: "signIns", status });
       }
       case "clearSignIns":
-        await (await browser()).chromium.send("Storage.clearCookies");
-        return send(ws, { type: "signIns", status: "All cookies of the built-in browser are gone." });
+        await (await browser(engineOf(known(message.into)))).chromium.send("Storage.clearCookies");
+        return send(ws, {
+          type: "signIns",
+          status: `All cookies of ${message.into ? "this profile" : "the built-in browser"} are gone.`,
+        });
       case "answer": {
         const thread = threadOf(message.thread);
         if (thread.ask?.id === message.id) thread.answer?.(message.allow, !!message.always);
@@ -706,6 +812,7 @@ export function browserService(options: {
           type: "ready",
           available: !!program,
           threads: Object.fromEntries([...threads].map(([id, thread]) => [id, stateOf(id, thread)])),
+          profiles: profiles.list(),
         });
       }
       request(ws, message).catch((error) => {
@@ -849,15 +956,19 @@ export function browserService(options: {
     },
     async close() {
       closed = true;
-      clearTimeout(idle);
       save();
       for (const thread of threads.values()) {
         clearTimeout(thread.resting);
         thread.halt.abort();
       }
       for (const ws of sockets) ws.close(1001, "Closed");
-      const started = await running?.catch(() => undefined);
-      await started?.chromium.close();
+      await Promise.all(
+        [...engines.values()].map(async ({ idle, running }) => {
+          clearTimeout(idle);
+          const started = await running?.catch(() => undefined);
+          await started?.chromium.close();
+        }),
+      );
       files.close();
     },
   };

@@ -79,10 +79,10 @@ export function downloads(folder: string, changed: (thread: string) => void) {
       else update(id, { received, size, ...(state === "completed" ? { state: "done" } : {}) });
       return true;
     },
-    /** The browser is gone, and took what was under way with it. */
-    interrupt() {
+    /** The browser of these is gone, and took what was under way with it. */
+    interrupt(ids: Set<string>) {
       for (const item of [...all.values()].flat())
-        if (item.state === "running") update(item.id, { state: "failed" });
+        if (item.state === "running" && ids.has(item.id)) update(item.id, { state: "failed" });
     },
     drop(id: string) {
       const found = find(id);

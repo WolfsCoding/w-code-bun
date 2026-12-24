@@ -37,9 +37,14 @@ export type BrowserTab = {
   viewport?: Size;
   zoom: number;
   scheme: Scheme;
+  /** Whose cookies it has. `privateProfile` keeps them until the last private tab is closed. */
+  profile?: string;
   /** Errors in the console since it was last cleared. */
   errors: number;
 };
+export type BrowserProfile = { id: string; name: string };
+export const privateProfile = "private";
+export const profileName = (name: string) => name.replace(/\s+/g, " ").trim().slice(0, 48);
 export type Ask = { id: string; tab?: string; action: string; site: string };
 export type Recording = { file: string; url: string; seconds: number };
 export type ThreadBrowser = {
@@ -137,7 +142,11 @@ export type BrowserRequest =
   | { type: "open"; token: string; scale: number }
   | ({ type: "view"; tab: string | null } & Size)
   | { type: "ack" }
-  | { type: "new"; thread: string; url?: string }
+  | { type: "new"; thread: string; url?: string; profile?: string }
+  | { type: "addProfile"; name: string }
+  | { type: "renameProfile"; profile: string; name: string }
+  /** Also closes its tabs and deletes its data. */
+  | { type: "removeProfile"; profile: string }
   | { type: "close"; tab: string }
   | { type: "select"; tab: string }
   | { type: "go"; tab: string; url: string }
@@ -166,14 +175,22 @@ export type BrowserRequest =
   /** The binary messages that follow, up to "recorded", are the video. */
   | { type: "record"; tab: string; format: "mp4" | "webm" }
   | { type: "recorded" }
-  | { type: "signIns" | "clearSignIns" }
+  /** `profile` is one of the other browser, and `into` one of this. */
+  | { type: "signIns" }
+  | { type: "clearSignIns"; into?: string }
   | { type: "signInSites"; profile: string }
-  | { type: "importSignIns"; profile: string; sites: string[] }
+  | { type: "importSignIns"; profile: string; sites: string[]; into?: string }
   | { type: "revealRecording" | "dismissRecording"; thread: string }
   | { type: "answer"; thread: string; id: string; allow: boolean; always?: boolean }
   | { type: "agent"; thread: string; stopped: boolean };
 export type BrowserEvent =
-  | { type: "ready"; available: boolean; threads: Record<string, ThreadBrowser> }
+  | {
+      type: "ready";
+      available: boolean;
+      threads: Record<string, ThreadBrowser>;
+      profiles: BrowserProfile[];
+    }
+  | { type: "profiles"; profiles: BrowserProfile[] }
   | { type: "thread"; thread: string; state: ThreadBrowser }
   /** The binary frames that follow show this tab. */
   | ({ type: "viewing"; tab: string; scale: number; zoom: number } & Size)

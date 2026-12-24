@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Globe, X } from "lucide-react";
+import { Globe, HatGlasses, X } from "lucide-react";
 import type { LocalServer, RecentPage } from "../../../packages/browser/types";
 import { browser } from "./client";
 
@@ -8,10 +8,13 @@ export const siteName = (url: string) => url.replace(/^https?:\/\//, "").replace
 /** What a tab without a page shows: the dev servers of this computer and the last pages. */
 export function StartPage({
   ready,
+  secret,
   open,
   signIn,
 }: {
   ready: boolean;
+  /** A private tab. */
+  secret: boolean;
   open: (url: string) => void;
   signIn: () => void;
 }) {
@@ -35,7 +38,16 @@ export function StartPage({
   }, [ready]);
   return (
     <div className="welcome fill wb-start">
-      <Globe />
+      {secret ? <HatGlasses /> : <Globe />}
+      {secret && (
+        <>
+          <strong>Private tab</strong>
+          <p>
+            Pages you open here are not remembered. Their cookies are gone when you close the last
+            private tab.
+          </p>
+        </>
+      )}
       {servers.length > 0 && (
         <>
           <strong>Local servers</strong>
@@ -49,7 +61,7 @@ export function StartPage({
           </div>
         </>
       )}
-      {recent.length > 0 && (
+      {!secret && recent.length > 0 && (
         <>
           <strong>Recent pages</strong>
           <div className="wb-servers">
@@ -71,15 +83,17 @@ export function StartPage({
           </div>
         </>
       )}
-      {!servers.length && !recent.length && (
+      {!secret && !servers.length && !recent.length && (
         <>
           <strong>No page open</strong>
           <p>Enter an address above, or run a dev script. Local servers show up here.</p>
         </>
       )}
-      <button className="wb-import" disabled={!ready} onClick={signIn}>
-        Import sign-ins…
-      </button>
+      {!secret && (
+        <button className="wb-import" disabled={!ready} onClick={signIn}>
+          Import sign-ins…
+        </button>
+      )}
     </div>
   );
 }

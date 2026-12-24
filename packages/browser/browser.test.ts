@@ -1,3 +1,4 @@
+import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -190,6 +191,14 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
           return new Response("x", { headers: { "content-disposition": "attachment; filename=a.exe" } });
         if (pathname === "/cookies")
           return html("<title>Cookies " + req.headers.get("cookie") + "</title>");
+        if (pathname === "/visits") {
+          const visits = 1 + Number(/visits=(\d+)/.exec(req.headers.get("cookie") ?? "")?.[1] ?? 0);
+          const response = html(
+            `<title>Visit ${visits}</title><a href="/visits?by=link" target="_blank">Again</a>`,
+          );
+          response.headers.append("set-cookie", `visits=${visits}; Max-Age=86400`);
+          return response;
+        }
         if (pathname === "/hostile") return html(hostile(host.origin, other.url.href));
         return pages[pathname] ? html(pages[pathname]) : new Response("no", { status: 404 });
       },
@@ -751,6 +760,82 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     client.send({ type: "close", tab: id });
     await client.until(() => client.threads.hang.tabs.length === 0);
   }, 40_000);
+
+  test("profiles and private tabs keep their cookies apart, and drop them when they go", async () => {
+    const thread = "profiles";
+    const visit = async (title: string, profile?: string) => {
+      const url = `${site.url.origin}/visits?by=${profile === "private" ? profile : "anyone"}`;
+      const before = client.threads[thread]?.active;
+      client.send({ type: "new", thread, url, profile });
+      const { id } = await client.until(() => {
+        const now = client.active(thread);
+        return now?.id !== before && now;
+      });
+      client.send({ type: "view", tab: id, width: 800, height: 600 });
+      return client.until(() => {
+        const now = client.active(thread);
+        return now?.title === title && !now.loading && now;
+      });
+    };
+    const named = (names: string[]) =>
+      client.until(() => {
+        const event = client.events.findLast((event) => event.type === "profiles");
+        const profiles = event?.type === "profiles" ? event.profiles : [];
+        return profiles.map(({ name }) => name).join() === names.join() && profiles;
+      });
+    client.send({ type: "addProfile", name: "  Work " });
+    const [{ id: work }] = await named(["Work"]);
+    client.send({ type: "renameProfile", profile: work, name: "Client" });
+    await named(["Client"]);
+
+    await visit("Visit 1");
+    await visit("Visit 2");
+    expect(await visit("Visit 1", work)).toMatchObject({ profile: work });
+    await visit("Visit 1", "private");
+    // What a private page opens is private too.
+    const at = context(thread);
+    await use("browser_click", { ref: await refOf("Again", at) }, at);
+    const opened = await client.until(() => {
+      const now = client.active(thread);
+      return now?.title === "Visit 2" && now;
+    });
+    expect(opened.profile).toBe("private");
+    await visit("Visit 3");
+    for (const tab of client.threads[thread].tabs)
+      if (tab.profile === "private") client.send({ type: "close", tab: tab.id });
+    await visit("Visit 1", "private");
+
+    const seen = client.events.length;
+    client.send({ type: "recent" });
+    const recent = await client.until(() =>
+      client.events.slice(seen).find((event) => event.type === "recent"),
+    );
+    expect(JSON.stringify(recent)).toContain("by=anyone");
+    expect(JSON.stringify(recent)).not.toContain("by=private");
+    expect(JSON.stringify(recent)).not.toContain("by=link");
+
+    // Dropping a thread writes what waits to be saved.
+    await open("other", "/second");
+    host.browser!.forget("other");
+    const db = new Database(project.database, { readonly: true });
+    const { data } = db.query("SELECT data FROM browserTabs WHERE thread=?").get(thread) as {
+      data: string;
+    };
+    db.close();
+    expect(data).toContain(work);
+    expect(data).not.toContain("private");
+
+    const folder = join(project.profile, "browser-profiles");
+    expect(await readdir(folder)).toEqual([work]);
+    client.send({ type: "new", thread, profile: "../browser" });
+    await client.until(() =>
+      client.events.some((event) => event.type === "error" && /removed/.test(event.message)),
+    );
+    client.send({ type: "removeProfile", profile: work });
+    await named([]);
+    expect(client.threads[thread].tabs.some((tab) => tab.profile === work)).toBeFalse();
+    expect(await readdir(folder)).toEqual([]);
+  }, 15_000);
 
   test("tabs of a thread come back and go with it", async () => {
     await open("kept", "/second");

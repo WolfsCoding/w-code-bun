@@ -4,8 +4,11 @@ import {
   ArrowLeft,
   ArrowRight,
   Camera,
+  ChevronDown,
+  CircleUserRound,
   ExternalLink,
   Globe,
+  HatGlasses,
   PictureInPicture,
   PictureInPicture2,
   Plus,
@@ -16,11 +19,11 @@ import {
   X,
 } from "lucide-react";
 import type { Attachment } from "../../../packages/protocol";
-import { addressOf, searchUrl, type BrowserTab } from "../../../packages/browser/types";
+import { addressOf, privateProfile, searchUrl, type BrowserTab } from "../../../packages/browser/types";
 import { commandOf } from "../../../packages/preferences/keys";
 import { call } from "../app/api";
 import { usePreferences } from "../settings/context";
-import type { MenuItem } from "../ui/popover";
+import { ActionMenu, type MenuItem } from "../ui/popover";
 import { browser, useBrowserState } from "./client";
 import { AgentBar } from "./AgentBar";
 import { ChooseFiles, Downloads } from "./Files";
@@ -29,6 +32,7 @@ import { canRecord } from "./recording";
 import { SavedRecording } from "./SavedRecording";
 import { ConsoleDrawer, PageTools, SizeBar } from "./PageTools";
 import { asWebp } from "./pictures";
+import { Profiles } from "./Profiles";
 import { SignIns } from "./SignIns";
 import { siteName, StartPage } from "./StartPage";
 import { Surface } from "./Surface";
@@ -57,7 +61,7 @@ export function BrowserPane({
   ownWindow?: boolean;
   close: () => void;
 }) {
-  const { ready, available, threads } = useBrowserState(true);
+  const { ready, available, threads, profiles } = useBrowserState(true);
   const state = threads[thread];
   const tabs = state?.tabs ?? [];
   const tab = tabs.find((tab) => tab.id === state.active);
@@ -74,10 +78,14 @@ export function BrowserPane({
   const toggleMarking = () => mark(marking ? undefined : tab!.id);
   const pane = useRef<HTMLElement>(null);
   const [width, measure] = useState(1000);
-  const newTab = () => {
-    browser.send({ type: "new", thread });
+  const [choosing, choose] = useState<HTMLElement>();
+  const [managing, manage] = useState(false);
+  const newTab = (profile?: string) => {
+    browser.send({ type: "new", thread, profile });
     address.current?.focus();
   };
+  const secret = tab?.profile === privateProfile;
+  const profile = profiles.find(({ id }) => id === tab?.profile);
   const { browserSearch, browserSearchUrl } = usePreferences();
   function go(typed: string) {
     const url = addressOf(typed, searchUrl(browserSearch, browserSearchUrl));
@@ -164,7 +172,13 @@ export function BrowserPane({
                 onClick={() => browser.send({ type: "select", tab: item.id })}
                 onAuxClick={(e) => e.button === 1 && browser.send({ type: "close", tab: item.id })}
               >
-                {item.loading ? <RefreshCw className="wb-loading" /> : <Globe />}
+                {item.loading ? (
+                  <RefreshCw className="wb-loading" />
+                ) : item.profile === privateProfile ? (
+                  <HatGlasses />
+                ) : (
+                  <Globe />
+                )}
                 <span className="clip">{nameOf(item)}</span>
               </button>
               <button
@@ -175,9 +189,39 @@ export function BrowserPane({
               </button>
             </div>
           ))}
-          <button data-tip aria-label="New tab" onClick={newTab}>
+          <button data-tip aria-label="New tab" onClick={() => newTab()}>
             <Plus />
           </button>
+          <button
+            className="wb-more-tabs"
+            data-tip
+            aria-label="Private tab and profiles"
+            aria-haspopup="menu"
+            aria-expanded={!!choosing}
+            onClick={(e) => choose(e.currentTarget)}
+          >
+            <ChevronDown />
+          </button>
+          {choosing && (
+            <ActionMenu
+              anchor={choosing}
+              label="New tab in"
+              onClose={() => choose(undefined)}
+              items={[
+                {
+                  label: "New private tab",
+                  icon: <HatGlasses />,
+                  action: () => newTab(privateProfile),
+                },
+                ...profiles.map(({ id, name }) => ({
+                  label: `New tab in ${name}`,
+                  icon: <CircleUserRound />,
+                  action: () => newTab(id),
+                })),
+                { label: "Manage profiles…", separatorBefore: true, action: () => manage(true) },
+              ]}
+            />
+          )}
         </div>
         {!narrow &&
           places.map(({ label, icon, disabled, action }) => (
@@ -218,6 +262,12 @@ export function BrowserPane({
         >
           {tab?.loading ? <X /> : <RotateCw />}
         </button>
+        {(secret || profile) && !narrow && (
+          <span className="wb-profile" role="note" aria-label="Profile">
+            {secret ? <HatGlasses /> : <CircleUserRound />}
+            <span className="clip">{secret ? "Private" : profile!.name}</span>
+          </span>
+        )}
         <Address key={tab?.id} url={tab?.url ?? ""} input={address} go={go} />
         {tab?.url && tab.zoom !== 1 && !tiny && (
           <button
@@ -387,14 +437,15 @@ export function BrowserPane({
             {tab.dialog && <PageDialog key={tab.dialog.message} tab={tab} />}
           </div>
         ) : (
-          <StartPage ready={ready} open={go} signIn={() => showSignIns(true)} />
+          <StartPage ready={ready} secret={secret} open={go} signIn={() => showSignIns(true)} />
         )}
         {state && <AgentBar thread={thread} state={state} />}
       </div>
       {logs && tab?.url && (
         <ConsoleDrawer key={tab.id + "-log"} tab={tab.id} close={() => showLogs(false)} />
       )}
-      {signIns && <SignIns close={() => showSignIns(false)} />}
+      {signIns && <SignIns into={tab?.profile} close={() => showSignIns(false)} />}
+      {managing && <Profiles close={() => manage(false)} />}
     </section>
   );
 }

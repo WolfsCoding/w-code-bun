@@ -51,7 +51,14 @@ An agent can open, read, click, type, wait and take pictures in its thread's tab
 
 ## Sign-ins
 
-The browser has its own cookies, shared by all threads. **Import sign-ins…** on the start page copies the cookies of sites you choose from a Firefox or Zen profile. The other browser has to be closed. Its file is read into memory, so it is neither changed nor copied to disk. Containers and private windows are left out. Chrome and Edge lock their cookies to themselves, and the app does not get around that. An imported site is open to agents as described above. **Remove all cookies** in the same dialog takes everything back.
+The browser has its own cookies, shared by all threads. The arrow beside **New tab** opens two other kinds of tabs:
+
+- A **private tab** is not saved and not listed under recent pages. Private tabs share cookies that are only held in memory, and lose them with the last one.
+- A tab in a **profile** has the cookies and storage of that profile, kept in `browser-profiles` in the profile folder. **Manage profiles…** adds, renames and removes them. Each open profile runs a browser of its own.
+
+Windows a page opens stay in its profile. An agent can use every tab of its thread, whichever kind it is.
+
+**Import sign-ins…** on the start page copies the cookies of sites you choose from a Firefox or Zen profile into the profile of the tab. The other browser has to be closed. Its file is read into memory, so it is neither changed nor copied to disk. Containers and private windows are left out. Chrome and Edge lock their cookies to themselves, and the app does not get around that. An imported site is open to agents as described above. **Remove all cookies** in the same dialog takes everything back.
 
 ## What a page can reach
 

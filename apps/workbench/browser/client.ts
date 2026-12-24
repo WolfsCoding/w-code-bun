@@ -1,13 +1,23 @@
 import { useSyncExternalStore } from "react";
 import { connectBrowser } from "../app/api";
-import type { BrowserEvent, BrowserRequest, ThreadBrowser } from "../../../packages/browser/types";
+import type {
+  BrowserEvent,
+  BrowserProfile,
+  BrowserRequest,
+  ThreadBrowser,
+} from "../../../packages/browser/types";
 
-type State = { ready: boolean; available: boolean; threads: Record<string, ThreadBrowser> };
+type State = {
+  ready: boolean;
+  available: boolean;
+  threads: Record<string, ThreadBrowser>;
+  profiles: BrowserProfile[];
+};
 export type BrowserClient = ReturnType<typeof browserClient>;
 
 /** The window's one line to the pages of all threads. It connects with the first subscriber. */
 function browserClient() {
-  let state: State = { ready: false, available: true, threads: {} };
+  let state: State = { ready: false, available: true, threads: {}, profiles: [] };
   let socket: WebSocket | undefined;
   const watchers = new Set<() => void>();
   const listeners = new Set<(event: BrowserEvent) => void>();
@@ -24,8 +34,11 @@ function browserClient() {
     socket.onmessage = ({ data }) => {
       if (typeof data !== "string") return onFrame ? onFrame(data) : send({ type: "ack" });
       const event = JSON.parse(data) as BrowserEvent;
-      if (event.type === "ready")
-        set({ ready: true, available: event.available, threads: event.threads });
+      if (event.type === "ready") {
+        const { available, threads, profiles } = event;
+        set({ ready: true, available, threads, profiles });
+      }
+      if (event.type === "profiles") set({ ...state, profiles: event.profiles });
       if (event.type === "thread")
         set({ ...state, threads: { ...state.threads, [event.thread]: event.state } });
       listeners.forEach((listen) => listen(event));
