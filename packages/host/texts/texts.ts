@@ -2,8 +2,15 @@ import type { Launch, TokenUsage } from "../../agents";
 import type { AccountRef } from "../../agents/accounts";
 import { isProvider, providerNames } from "../../agents/providers";
 import { TextError, type generateText } from "../../agents/textGeneration";
-import { isTextProvider, textModels, type Preferences, type TextProvider } from "../../preferences";
+import {
+  isTextApi,
+  isTextProvider,
+  textModels,
+  type Preferences,
+  type TextProvider,
+} from "../../preferences";
 import type { UsageRecord } from "../../protocol";
+import type { textApis } from "./textApis";
 
 export type TextKind = NonNullable<UsageRecord["kind"]>;
 type Settings = Pick<Preferences, "textProvider" | "codexTextModel" | "claudeTextModel">;
@@ -33,6 +40,7 @@ export function textWriter(
   generate: typeof generateText,
   spent: (call: Spent, usage: TokenUsage) => void,
   launch?: (account: AccountRef) => Promise<Launch>,
+  apis?: Pick<ReturnType<typeof textApis>, "has" | "write">,
 ) {
   const running = new Map<string, AbortController>();
   function cancel(kind: TextKind, about: string) {
@@ -41,12 +49,33 @@ export function textWriter(
     call?.abort();
     return running.delete(key);
   }
+  /** One text of a kind is in the making. The latest request wins. */
+  async function once<T>(kind: TextKind, about: string, task: (signal: AbortSignal) => Promise<T>) {
+    cancel(kind, about);
+    const stop = new AbortController();
+    const key = kind + ":" + about;
+    running.set(key, stop);
+    try {
+      return await task(stop.signal);
+    } finally {
+      if (running.get(key) === stop) running.delete(key);
+    }
+  }
   return {
     async write<Key extends string>(request: Job<Key>) {
       const { kind, thread, about = thread, settings, prompt, keys, schemas, ...job } = request;
       if (typeof thread !== "string" || !isProvider(job.provider)) throw new TextError("Unknown thread");
-      const own = settings.textProvider === "thread";
-      const provider = settings.textProvider === "thread" ? job.provider : settings.textProvider;
+      const { textProvider: chosen } = settings;
+      const what = { keys, schemas, timeout: timeouts[kind] };
+      // A review guide needs an agent, and a generator that was removed leaves the thread's provider.
+      if (kind !== "guide" && isTextApi(chosen) && apis?.has(chosen))
+        return once(kind, about, async (signal) => {
+          const text = await prompt();
+          signal.throwIfAborted();
+          return apis.write(chosen, { ...what, prompt: text, signal });
+        });
+      const own = chosen === "thread" || isTextApi(chosen);
+      const provider = own ? job.provider : chosen;
       // Another provider would get the text without the user having chosen it.
       if (!isTextProvider(provider))
         throw new TextError(
@@ -54,31 +83,18 @@ export function textWriter(
         );
       const model =
         settings[provider === "codex" ? "codexTextModel" : "claudeTextModel"] || textModels[provider];
-      // One text of a kind is in the making. The latest request wins.
-      cancel(kind, about);
-      const stop = new AbortController();
-      const key = kind + ":" + about;
-      running.set(key, stop);
-      try {
+      return once(kind, about, async (signal) => {
         const how = await launch?.({ provider, account: own ? job.account : undefined });
         const text = await prompt();
-        stop.signal.throwIfAborted();
-        return await generate(
+        signal.throwIfAborted();
+        return generate(
           {
-            provider,
-            model,
-            prompt: text,
-            keys,
-            schemas,
-            timeout: timeouts[kind],
-            signal: stop.signal,
+            ...{ ...what, provider, model, prompt: text, signal },
             spent: (usage) => spent({ kind, thread, provider, model: usage.model ?? model }, usage),
           },
           how,
         );
-      } finally {
-        if (running.get(key) === stop) running.delete(key);
-      }
+      });
     },
     cancel,
     close() {

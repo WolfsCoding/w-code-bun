@@ -44,7 +44,7 @@ The names and values are those of `defaults` in [packages/preferences](../packag
 ## Limits
 
 - `maxAccess` is the broadest permission mode a turn can run with: `approval-required`, `auto-accept-edits`, `auto` or `full-access`. A thread or scheduled task above it does not run until someone lowers it.
-- `providers` lists the agents that run: `codex`, `claude`, `antigravity`, `kiro`, `fx` and `acp`, which stands for every agent a user adds by its program. It holds for all accounts of an agent.
+- `providers` lists the agents that run: `codex`, `claude`, `antigravity`, `kiro`, `fx` and `acp`, which stands for every agent a user adds by its program. It holds for all accounts of an agent. It also turns off text generators, the model APIs a user can add for titles and commit messages.
 - `connect: false` turns W Connect off.
 - `updates: false` stops the app from looking for updates, for computers that get them another way.
 

@@ -74,6 +74,8 @@ const prompts: string[] = [];
 const host = startHost({
   ...project,
   assets: resolve("dist"),
+  // Without this the host asks the installed CLIs who is signed in.
+  run: async () => {},
   generate(request) {
     prompts.push(request.prompt);
     return generateTextWith(request, [process.execPath, fake, request.provider, mode]);

@@ -29,6 +29,7 @@ import { Forges } from "./Forges";
 import { Providers } from "./Providers";
 import { QuotaSources } from "./QuotaSources";
 import { StorageUse } from "./Storage";
+import { TextApis } from "./TextApis";
 import { UpdateRow } from "../update/Update";
 import { applies, autoUpdate, background, folderRows, healthCheck, type Page } from "./catalog";
 import { CleanupResult } from "./CleanupResult";
@@ -359,6 +360,7 @@ export function LocalPages(props: Props) {
           )}
         </Group>
       )}
+      {page === "Providers" && scope === "device" && <TextApis />}
       {page === "Providers" && scope === "device" && <QuotaSources />}
       {page === "Source control & issues" && scope === "device" && <SourceControl />}
       {page === "Worktrees" && prefs.worktreeCleanup && <CleanupResult />}

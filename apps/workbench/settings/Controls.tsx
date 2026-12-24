@@ -1,4 +1,4 @@
-import { useState, type ComponentProps, type ReactNode } from "react";
+import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Undo2 } from "lucide-react";
 import {
   type PreferencePatch,
@@ -7,6 +7,7 @@ import {
   accountPattern,
   baseline,
   fontPattern,
+  isTextApi,
   modelPattern,
   ranges,
   resolvePreferences,
@@ -16,6 +17,8 @@ import {
 import type { Access } from "../../../packages/agents/access";
 import { cliProviders, providerNames } from "../../../packages/agents/providers";
 import { allowsAccess, allowsProvider, isDecided } from "../../../packages/policy";
+import type { TextApi } from "../../../packages/protocol";
+import { call } from "../app/api";
 import { t } from "../i18n";
 import { Held, ManagedBy, usePolicy } from "../policy/Managed";
 import { Select, SuggestInput } from "../ui/Select";
@@ -426,15 +429,37 @@ function NewThreadModel({ prefs, update }: ModelProps) {
 
 function TextModel({ prefs, update }: ModelProps) {
   const policy = usePolicy();
-  const provider = prefs.textProvider;
-  const shown = provider === "thread" ? (["codex", "claude"] as const) : [provider];
+  const [apis, setApis] = useState<TextApi[]>([]);
+  const off = !!policy?.limits.providers;
+  useEffect(() => {
+    if (off) return;
+    let active = true;
+    // Without the list the agents can still be chosen.
+    call("textApis").then(
+      (found) => active && setApis(found),
+      () => {},
+    );
+    return () => {
+      active = false;
+    };
+  }, [off]);
+  const chosen = prefs.textProvider;
+  const api = apis.find((item) => item.id === chosen);
+  // A generator that was removed leaves the thread's provider.
+  const provider = isTextApi(chosen) ? "thread" : chosen;
+  const shown = api ? [] : provider === "thread" ? (["codex", "claude"] as const) : [provider];
   return (
     <div className="pref-stack">
       <Held when={isDecided(policy, "textProvider")}>
         <Choice
           title={t("Text generation provider")}
-          options={{ thread: t("The thread’s provider"), codex: "Codex", claude: "Claude Code" }}
-          value={provider}
+          options={{
+            thread: t("The thread’s provider"),
+            codex: "Codex",
+            claude: "Claude Code",
+            ...Object.fromEntries(apis.map((item) => [item.id, `${item.label} · ${item.model}`])),
+          }}
+          value={api?.id ?? provider}
           select={(value) => update({ textProvider: value as Preferences["textProvider"] })}
         />
       </Held>
