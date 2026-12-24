@@ -1,13 +1,13 @@
 import type { Database } from "bun:sqlite";
 import type { ServerWebSocket, WebSocketHandler } from "bun";
 import { mkdirSync } from "node:fs";
-import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { findChromium, launchChromium, type CdpEvent, type Chromium } from "./chromium";
-import { createPage, defaultSize, type Page } from "./page";
+import { createPage, defaultSize, within, type Page } from "./page";
 import { downloads } from "./downloads";
 import { browserProfiles } from "./profiles";
 import { recentPages } from "./recent";
+import { removeFolder } from "./removeFolder";
 import { localServers } from "./servers";
 import { signInCookies, signInProfiles, signInSites } from "./signIns";
 import {
@@ -71,7 +71,17 @@ type Session = {
   timer?: Timer;
   view?: { tab: string; size: Size };
   console?: string;
-  recording?: { thread: string; url: string; file: string; since: number; sink: Bun.FileSink };
+  recording?: {
+    tab: string;
+    thread: string;
+    url: string;
+    file: string;
+    since: number;
+    sink: Bun.FileSink;
+  };
+  /** Tell an agent that waits for its video to start or end. */
+  started?: () => void;
+  ended?: (recording: Recording) => void;
 };
 export type BrowserSocket = ServerWebSocket<Session>;
 export type AgentContext = { thread: string; access: RunAccess; signal?: AbortSignal };
@@ -515,12 +525,9 @@ export function browserService(options: {
     clearTimeout(engine.idle);
     const started = await engine.running?.catch(() => undefined);
     await started?.chromium.close();
-    // The browser's helpers let go of its files a moment after it ends.
-    await rm(engine.folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }).catch(
-      () => {
-        throw Error("The data of this profile is still in use. Try again in a moment.");
-      },
-    );
+    await removeFolder(engine.folder).catch(() => {
+      throw Error("The data of this profile is still in use. Try again in a moment.");
+    });
     engines.delete(id);
     profiles.remove(id);
   }
@@ -712,7 +719,9 @@ export function browserService(options: {
         const time = new Date().toLocaleString("sv").replaceAll(":", "-");
         const file = join(videos, `Recording ${time}.${message.format === "mp4" ? "mp4" : "webm"}`);
         const sink = Bun.file(file).writer();
-        ws.data.recording = { thread, url: state.url, file, since: Date.now(), sink };
+        const { id: tab, url } = state;
+        ws.data.recording = { tab, thread, url, file, since: Date.now(), sink };
+        ws.data.started?.();
         return before;
       }
       case "recorded":
@@ -772,7 +781,9 @@ export function browserService(options: {
     const { thread, url, file, since, sink } = recording;
     await sink.end();
     if (closed || !threads.has(thread)) return;
-    threadOf(thread).recording = { file, url, seconds: Math.round((Date.now() - since) / 1000) };
+    const done = { file, url, seconds: Math.round((Date.now() - since) / 1000) };
+    threadOf(thread).recording = done;
+    ws.data.ended?.(done);
     changed(thread);
   }
   /** Fits a tab to its fixed size, or to the panel that shows it. */
@@ -917,6 +928,33 @@ export function browserService(options: {
     tabs: (id: string) => stateOf(id, threadOf(id)),
     live,
     logs: (tab: Tab) => tab.logs,
+    /** The window that shows a tab records it, since only there is a picture that moves. */
+    async record(tab: Tab) {
+      if ([...sockets].some((ws) => ws.data.recording?.tab === tab.state.id))
+        throw Error("This tab is already being recorded.");
+      const [ws] = viewers(tab);
+      if (!ws)
+        throw Error(
+          "Only a tab the user sees can be recorded. Ask them to open it in the browser panel.",
+        );
+      const { promise, resolve } = Promise.withResolvers<void>();
+      ws.data.started = resolve;
+      send(ws, { type: "recording", on: true });
+      await within(promise, 5000, "The browser panel did not start to record.");
+    },
+    async stopRecording(tab: Tab) {
+      const ws = [...sockets].find((ws) => ws.data.recording?.tab === tab.state.id);
+      if (!ws) {
+        // It ends by itself when the user shows another tab.
+        const { recording } = threadOf(tab.thread);
+        if (recording) return recording;
+        throw Error("This tab is not being recorded.");
+      }
+      const { promise, resolve } = Promise.withResolvers<Recording>();
+      ws.data.ended = resolve;
+      send(ws, { type: "recording", on: false });
+      return within(promise, 10_000, "The browser panel did not finish the video.");
+    },
     async view(tab: Tab, size: Size | null | undefined, scheme: BrowserTab["scheme"] | undefined) {
       if (size !== undefined) {
         update(tab, { viewport: size ?? undefined });

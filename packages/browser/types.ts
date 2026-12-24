@@ -199,6 +199,8 @@ export type BrowserEvent =
   | ({ type: "found"; tab: string; query: string } & Found)
   /** An agent opened a page or needs an answer, so the browser should be on screen. */
   | { type: "show"; thread: string }
+  /** An agent starts or ends a video of the shown tab. The window that shows it records. */
+  | { type: "recording"; on: boolean }
   /** No marks means a new page forgot them. */
   | { type: "marks"; tab: string; marks: Marks | null }
   | { type: "markup"; tab: string; markup: Markup }

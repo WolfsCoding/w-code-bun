@@ -387,6 +387,28 @@ export function browserTools({ agent }: BrowserService): BrowserTool[] {
         }),
     ),
     tool(
+      "browser_record",
+      "Record a video",
+      "Start a video of the tab the user sees, or stop it and get the path of the file. The user sees that it runs and gets the video too.",
+      { on: { type: "boolean", description: "Start, or stop when false." }, tab },
+      ["on"],
+      true,
+      (context, args) =>
+        look(
+          context,
+          args.on ? "Record a video" : "Stop the video",
+          args.tab as string | undefined,
+          async (_, tab) => {
+            if (args.on) {
+              await agent.record(tab);
+              return text("Recording. Stop it with on: false. It also ends when another tab is shown.");
+            }
+            const { file, seconds } = await agent.stopRecording(tab);
+            return text(`Saved a video of ${seconds} s: ${file}`);
+          },
+        ),
+    ),
+    tool(
       "browser_dialog",
       "Answer a dialog",
       "Accept or dismiss the alert, confirm or prompt the page shows.",

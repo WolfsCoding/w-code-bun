@@ -1,8 +1,9 @@
 // Follows T3 Code's ThreadPreviewMiniPlayer.
 import { useLayoutEffect, useRef, useState, type PointerEvent } from "react";
-import { AppWindow, Maximize2, X } from "lucide-react";
+import { AppWindow, Maximize2, Video, X } from "lucide-react";
 import { useBrowserState } from "./client";
 import { nameOf } from "./BrowserPane";
+import { useRecording } from "./recording";
 import { pageRoom, Surface } from "./Surface";
 import "./browser.css";
 
@@ -32,6 +33,7 @@ export function FloatingPage({
   const [space, measure] = useState<{ width: number; height: number; top: number }>();
   const [wanted, place] = useState(left);
   const drag = useRef<{ from: Place; x: number; y: number; side: -1 | 0 | 1 }>(null);
+  const [recording, record] = useRecording();
   const shown = !!tab?.url;
   useLayoutEffect(() => {
     if (!shown) return;
@@ -92,6 +94,16 @@ export function FloatingPage({
     >
       <div className="row" {...grab(0)}>
         <span className="clip fill">{nameOf(tab)}</span>
+        {recording && (
+          <button
+            data-tip
+            aria-label="Stop recording"
+            className="wb-recording"
+            onClick={() => record(false)}
+          >
+            <Video />
+          </button>
+        )}
         <button data-tip aria-label="Open in the panel" onClick={expand}>
           <Maximize2 />
         </button>
@@ -110,8 +122,8 @@ export function FloatingPage({
           tab={tab}
           agent={!!state.agent}
           focusRequest={0}
-          recording={false}
-          recorded={() => {}}
+          recording={recording}
+          recorded={() => record(false)}
           floating
         />
         {waits && (

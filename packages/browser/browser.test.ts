@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { readdir, rm } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { firefoxFixture } from "../../scripts/fixtures/firefox";
 import { fixture } from "../../scripts/fixtures/fixture";
@@ -8,6 +8,7 @@ import { startHost } from "../host";
 import type { AgentContext } from "./index";
 import { findChromium } from "./chromium";
 import { jpegSize } from "./page";
+import { removeFolder } from "./removeFolder";
 import { browserTools } from "./tools";
 import type { BrowserEvent, BrowserRequest, BrowserTab, Marks, MarkStep, ThreadBrowser } from "./types";
 
@@ -213,7 +214,7 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
   afterAll(async () => {
     await host.close();
     await Promise.all([site.stop(true), other.stop(true)]);
-    await rm(project.profile, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
+    await removeFolder(project.profile);
   });
   async function open(thread: string, path: string) {
     client.send({ type: "new", thread, url: site.url.origin + path });

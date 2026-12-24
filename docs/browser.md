@@ -38,7 +38,7 @@ What a page sends waits in the panel. **Save as…** asks where it goes, and the
 
 ## Agents
 
-An agent can open, read, click, type, wait and take pictures in its thread's tabs. The panel shows each step and the agent's pointer, and **Stop** takes the browser away until you give it back. Reading is always allowed. Acting follows the thread's permission mode:
+An agent can open, read, click, type, wait and take pictures in its thread's tabs. It can also record a video of the tab you see, in the panel or floating, and gets the path of the file. The red camera shows that it runs and ends it. The panel shows each step and the agent's pointer, and **Stop** takes the browser away until you give it back. Reading is always allowed. Acting follows the thread's permission mode:
 
 | Mode                          | Acting on a page                                         |
 | ----------------------------- | -------------------------------------------------------- |

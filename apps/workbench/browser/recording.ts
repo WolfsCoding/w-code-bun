@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { browser } from "./client";
 
 const rate = 30;
@@ -11,6 +12,16 @@ const types = [
 ];
 const type = globalThis.MediaRecorder && types.find((type) => MediaRecorder.isTypeSupported(type));
 export const canRecord = !!type;
+
+/** Whether the shown page is being recorded, which the user and an agent can change. */
+export function useRecording() {
+  const [recording, record] = useState(false);
+  useEffect(
+    () => browser.listen((event) => event.type === "recording" && record(event.on && canRecord)),
+    [],
+  );
+  return [recording, record] as const;
+}
 
 /** Records what a canvas shows until the returned function is called. The host writes the file. */
 export function record(source: HTMLCanvasElement, tab: string) {

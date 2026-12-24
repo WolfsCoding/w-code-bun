@@ -58,14 +58,18 @@ const failure = (text: string) => {
   return failures[code] ?? (code.startsWith("ERR_CERT") ? "The site's certificate is not valid." : code);
 };
 /** A page can be stuck in its own script or a dialog, and nothing here may wait on it forever. */
-async function within<T>(work: Promise<T>, ms = 5000): Promise<T> {
+export async function within<T>(
+  work: Promise<T>,
+  ms = 5000,
+  late = "The page did not answer in time.",
+): Promise<T> {
   let timer: Timer | undefined;
   work.catch(() => {});
   try {
     return await Promise.race([
       work,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(Error("The page did not answer in time.")), ms);
+        timer = setTimeout(() => reject(Error(late)), ms);
       }),
     ]);
   } finally {

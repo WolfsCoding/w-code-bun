@@ -1,7 +1,8 @@
 import { chromium, type Page } from "playwright";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
+import { removeFolder } from "../../packages/browser/removeFolder";
 import { startHost } from "../../packages/host";
 import type { PreferencePatch } from "../../packages/preferences";
 import { fixture } from "./fixture";
@@ -79,7 +80,7 @@ export async function inBrowserPane(
     await browser.close();
     await host.close();
     await site.stop(true);
-    await rm(project.profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    await removeFolder(project.profile);
   }
 }
 

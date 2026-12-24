@@ -28,7 +28,7 @@ import { browser, useBrowserState } from "./client";
 import { AgentBar } from "./AgentBar";
 import { ChooseFiles, Downloads } from "./Files";
 import { FindBar } from "./FindBar";
-import { canRecord } from "./recording";
+import { canRecord, useRecording } from "./recording";
 import { SavedRecording } from "./SavedRecording";
 import { ConsoleDrawer, PageTools, SizeBar } from "./PageTools";
 import { asWebp } from "./pictures";
@@ -68,7 +68,7 @@ export function BrowserPane({
   const address = useRef<HTMLInputElement>(null);
   const [focusRequest, focusPage] = useState(0);
   const [logs, showLogs] = useState(false);
-  const [recording, record] = useState(false);
+  const [recording, record] = useRecording();
   const [signIns, showSignIns] = useState(false);
   /** Counts how often find was asked for. 0 is closed. */
   const [finding, find] = useState(0);
