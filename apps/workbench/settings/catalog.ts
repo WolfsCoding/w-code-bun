@@ -1159,7 +1159,19 @@ export const searchItems: Result[] = [
     page: "Maintenance",
     id: "report",
     title: "Diagnostics report",
-    terms: "report a problem logs events errors processes cpu memory copy save export",
+    terms: "report a problem logs events errors copy save export",
+  },
+  {
+    page: "Maintenance",
+    id: "resources",
+    title: "Memory and CPU",
+    terms: "resource history usage over time ram processor load chart",
+  },
+  {
+    page: "Maintenance",
+    id: "processes",
+    title: "Processes",
+    terms: "stop end kill process task manager cpu memory pid",
   },
   {
     page: "Labs",

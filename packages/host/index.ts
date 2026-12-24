@@ -73,6 +73,8 @@ import { sessionLogs } from "./usage/sessionLogs";
 import { logFolders, type LogFolders } from "../agents/sessionLogs";
 import { limitSources } from "./usage/limitSources";
 import { diagnostics } from "./system/diagnostics";
+import { endProcess } from "./system/processes";
+import type { Machine } from "./system/resources";
 import { storage } from "./system/storage";
 import { describeError } from "../diagnostics";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp/mcp";
@@ -215,6 +217,8 @@ export type HostOptions = {
   clock?: TaskClock;
   /** Further tools for the MCP server every run of the built-in workbench gets. */
   agentTools?: AgentTool[];
+  /** What memory and disks have left. The system is asked unless a test passes its own. */
+  machine?: Partial<Machine>;
   /** The devices of this computer unless a test passes its own. */
   devices?: Devices;
 };
@@ -437,6 +441,8 @@ export function startHost(options: HostOptions) {
           desktop: !!options.chooseFolder,
           tools: !options.run,
           reveal: options.revealEntry,
+          projects: () => store.list().map(({ root }) => root),
+          machine: options.machine,
         })
       : undefined;
   function ownHealth() {
@@ -1285,6 +1291,13 @@ export function startHost(options: HostOptions) {
     sourceLimits: (fresh) => quotaReads(fresh === true),
     diagnostics: async () => ownHealth().read(),
     saveDiagnostics: async () => ownHealth().save(),
+    resourceHistory: async () => ownHealth().history(),
+    lowResources: async () => ownHealth().low(),
+    async endProcess(pid, started) {
+      ownHealth();
+      await endProcess(pid, started);
+      return true;
+    },
     async pageError(problem) {
       health?.pageError(problem);
       return true;
@@ -2199,7 +2212,7 @@ export function startHost(options: HostOptions) {
       clis?.close();
       clearInterval(logTimer);
       logs?.close();
-      health?.log.close();
+      health?.close();
       texts.close();
       tasks.close();
       created?.close();

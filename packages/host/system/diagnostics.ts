@@ -5,12 +5,16 @@ import { version } from "../../../package.json";
 import { checkedProblem, reportText, type Diagnostics } from "../../diagnostics";
 import { eventLog } from "./eventLog";
 import { appProcesses, toolVersions } from "./processes";
+import { resources, type Machine } from "./resources";
 
 type Options = {
   desktop: boolean;
   /** Whether the installed CLIs may be asked for their versions. */
   tools: boolean;
   reveal?: (path: string) => void;
+  /** The folders of the projects, whose disks agents write to. */
+  projects: () => string[];
+  machine?: Partial<Machine>;
 };
 export function diagnostics(database: string, options: Options) {
   const folder = join(dirname(database), "logs");
@@ -19,8 +23,15 @@ export function diagnostics(database: string, options: Options) {
   const log = eventLog(join(folder, name + ".jsonl"));
   const saved = join(folder, name + "-report.txt");
   let last: Diagnostics | undefined;
+  const watched = resources(() => [dirname(database), ...options.projects()], options.machine);
   return {
     log,
+    history: watched.history,
+    low: watched.low,
+    close() {
+      watched.close();
+      log.close();
+    },
     size: () => log.size() + (statSync(saved, { throwIfNoEntry: false })?.size ?? 0),
     clear() {
       rmSync(saved, { force: true });

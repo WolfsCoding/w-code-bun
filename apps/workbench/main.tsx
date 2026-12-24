@@ -141,6 +141,7 @@ import { ariaKey, commandOf, installKeymap, setKeymap, shownKey } from "../../pa
 
 import { ActivityRail, PageRail, Titlebar } from "./navigation";
 import { BranchSwitcher } from "./navigation/BranchSwitcher";
+import { LowOn } from "./navigation/LowOn";
 import { navigationMenus, useThreadHistory, type NavigationTools } from "./navigation/commands";
 import { UsageDialog } from "./usage/UsageDialog";
 import { useLimits } from "./usage/limits";
@@ -2194,6 +2195,7 @@ export function Workbench({ info }: { info: Info }) {
                 ? undefined
                 : ring(limits.limits?.list)
             }
+            notice={<LowOn show={(row) => settings.openPage("Maintenance", undefined, row)} />}
             toggle={(name) => (panel === name && right ? rightPane(false) : view(name))}
           />
         </main>

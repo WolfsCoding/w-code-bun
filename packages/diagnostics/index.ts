@@ -28,6 +28,18 @@ export type ProcessInfo = {
   /** A share of all cores, in percent. */
   cpu: number;
   memory: number;
+  /** When it started. With the number it names one process, as numbers are used again. */
+  started: number;
+  /** Whether the user can end it. The app and its window are not. */
+  stoppable: boolean;
+};
+/** What the app and everything it started used at one time. */
+export type ResourceSample = { time: number; cpu: number; memory: number };
+/** What runs low on this computer, and since when. */
+export type LowResources = {
+  memory?: { since: number; free: number };
+  /** `drive` is the letter on Windows. */
+  disk?: { since: number; free: number; drive?: string };
 };
 export type Diagnostics = {
   time: number;

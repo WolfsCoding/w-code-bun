@@ -27,7 +27,7 @@ import type { Found } from "../agents/providers";
 import type { ProviderLimits, ResetCredits, ResetOutcome, UsageWindow } from "../agents/limits";
 import type { UsageAgent } from "../agents/usageAgents";
 import type { LimitSource, LimitSourceInput, SourceLimits } from "../host/usage/limitSources";
-import type { Diagnostics, Problem } from "../diagnostics";
+import type { Diagnostics, LowResources, Problem, ResourceSample } from "../diagnostics";
 import type { Storage, StoragePart } from "../host/system/storage";
 import type { ModelPrice } from "../host/usage/prices";
 import type { FoundServer, McpServerEntry, McpServerInput } from "../mcp";
@@ -852,6 +852,12 @@ export type Methods = {
   diagnostics: () => Diagnostics;
   /** Writes the last answer of `diagnostics` to a text file and shows it. Desktop only. */
   saveDiagnostics: () => boolean;
+  /** What the app and its processes used over the last hour, oldest first. */
+  resourceHistory: () => ResourceSample[];
+  /** Empty while memory and disks have enough left. */
+  lowResources: () => LowResources;
+  /** Ends a process of `diagnostics` and all under it. Only one the app started. */
+  endProcess: (pid: number, started: number) => boolean;
   /** Puts an error of the page in the app's log. */
   pageError: (problem: Problem) => boolean;
   /** What the app's data takes up on this computer. */

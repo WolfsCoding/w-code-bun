@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Copy, Download, RefreshCw } from "lucide-react";
+import { CircleStop, Copy, Download, RefreshCw } from "lucide-react";
 import {
   eventText,
   formatBytes,
@@ -9,11 +9,14 @@ import {
   reportText,
   systemLines,
   type Diagnostics,
+  type ProcessInfo,
 } from "../../../packages/diagnostics";
 import { call } from "../app/api";
 import { t } from "../i18n";
 import { dateTime, type TimeFormat } from "../app/time";
+import { ConfirmDialog } from "../ui/dialogs";
 import { Group, Row } from "./Controls";
+import { ResourceHistory } from "./Resources";
 import "./diagnostics.css";
 
 function download(text: string) {
@@ -29,6 +32,7 @@ export function AppHealth({ desktop, format }: { desktop: boolean; format: TimeF
   const [report, setReport] = useState<Diagnostics>();
   const [busy, setBusy] = useState(true);
   const [message, setMessage] = useState("");
+  const [asked, ask] = useState<ProcessInfo>();
   useEffect(() => {
     if (!busy) return;
     let active = true;
@@ -115,6 +119,7 @@ export function AppHealth({ desktop, format }: { desktop: boolean; format: TimeF
             : wait
         }
       />
+      <ResourceHistory read={report} format={format} />
       <Row
         id="processes"
         title={t("Processes")}
@@ -137,6 +142,7 @@ export function AppHealth({ desktop, format }: { desktop: boolean; format: TimeF
                     <th translate="no">PID</th>
                     <th translate="no">CPU</th>
                     <th>{t("Memory")}</th>
+                    <th aria-label={t("Stop")} />
                   </tr>
                 </thead>
                 <tbody translate="no">
@@ -146,6 +152,20 @@ export function AppHealth({ desktop, format }: { desktop: boolean; format: TimeF
                       <td>{process.pid}</td>
                       <td>{process.cpu.toFixed(1)}%</td>
                       <td>{formatBytes(process.memory)}</td>
+                      <td>
+                        {process.stoppable && (
+                          <button
+                            data-tip={t("Stop")}
+                            aria-label={t("Stop {name} ({pid})", {
+                              name: process.name,
+                              pid: process.pid,
+                            })}
+                            onClick={() => ask(process)}
+                          >
+                            <CircleStop />
+                          </button>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -182,6 +202,26 @@ export function AppHealth({ desktop, format }: { desktop: boolean; format: TimeF
           )
         }
       />
+      {asked && (
+        <ConfirmDialog
+          dialog={{
+            title: t("Stop {name}?", { name: asked.name }),
+            description: t(
+              "This ends process {pid} at once, with everything it started. An agent or terminal that uses it stops or reports an error, and work it did not save is lost.",
+              { pid: asked.pid },
+            ),
+            confirmLabel: t("Stop process"),
+            destructive: true,
+            initialFocus: "cancel",
+            async onConfirm() {
+              await call("endProcess", asked.pid, asked.started);
+              setMessage("");
+              setBusy(true);
+            },
+          }}
+          close={() => ask(undefined)}
+        />
+      )}
     </Group>
   );
 }
