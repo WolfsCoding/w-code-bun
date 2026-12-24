@@ -1,18 +1,8 @@
 // The page follows T3 Code's ScheduledTasksSettings.
-import { Fragment, useEffect, useState } from "react";
-import {
-  CalendarClock,
-  ChevronRight,
-  Inbox,
-  Pencil,
-  Play,
-  Plus,
-  Square,
-  Trash2,
-  Workflow,
-} from "lucide-react";
+import { useEffect, useState } from "react";
+import { CalendarClock, Inbox, Pencil, Play, Plus, Square, Trash2, Workflow } from "lucide-react";
 import type { Thread } from "../../../packages/protocol";
-import type { ScheduledTask, StepRun, TaskList, TaskRun, TaskSettings } from "../../../packages/tasks";
+import type { ScheduledTask, TaskList, TaskRun, TaskSettings } from "../../../packages/tasks";
 import { call, callIn } from "../app/api";
 import { ConfirmDialog } from "../ui/dialogs";
 import { t } from "../i18n";
@@ -21,58 +11,9 @@ import type { SettingsController } from "../settings/preferences";
 import type { ProjectActions } from "../app/workspace";
 import { Deliveries } from "./Deliveries";
 import { relativeLabel, runLabel, scheduleLabel, taskDefaults, whenLabel } from "./model";
+import { Runs } from "./Runs";
 import { TaskDialog } from "./TaskDialog";
 import "./tasks.css";
-
-type StepProps = {
-  run: number;
-  number: number;
-  step: StepRun;
-  /** Shows the thread of the step, or absent when it is gone. */
-  open?: () => void;
-};
-function StepRow({ run, number, step, open }: StepProps) {
-  const [result, setResult] = useState<string>();
-  const shown = result !== undefined;
-  async function toggle() {
-    if (shown) return setResult(undefined);
-    try {
-      setResult((await call("stepResult", run, number)) || t("This step ended without a message."));
-    } catch (error) {
-      setResult(error instanceof Error ? t(error.message) : String(error));
-    }
-  }
-  return (
-    <>
-      <li data-outcome={step.outcome}>
-        <span>{t("Step {n}", { n: number })}</span>
-        <span className="st-outcome">{runLabel(step)}</span>
-        {step.outcome === "completed" && (
-          <button
-            className="pref-action"
-            aria-label={t("Result of step {n}", { n: number })}
-            aria-expanded={shown}
-            onClick={toggle}
-          >
-            {shown ? t("Hide result") : t("Show result")}
-          </button>
-        )}
-        {open ? (
-          <button className="pref-action" onClick={open}>
-            {t("Open thread")}
-          </button>
-        ) : (
-          <span className="st-gone">{t("Thread removed")}</span>
-        )}
-      </li>
-      {shown && (
-        <li className="st-result">
-          <pre tabIndex={0}>{result}</pre>
-        </li>
-      )}
-    </>
-  );
-}
 
 const texts = {
   tasks: {
@@ -195,6 +136,7 @@ export function ScheduledTasks(props: Props) {
       " · " + (task.fresh ? t("Posts in “{title}”", { title }) : t("Continues “{title}”", { title }))
     );
   }
+  const when = (time: number) => whenLabel(time, zone, format);
   const active = ({ outcome }: TaskRun) => outcome === "running" || outcome === "waiting";
   const opener = (thread: string) => (titles.has(thread) ? () => open(thread) : undefined);
   return (
@@ -274,56 +216,7 @@ export function ScheduledTasks(props: Props) {
                 <Trash2 />
               </button>
             </div>
-            {task.runs.length > 0 && (
-              <details className="pref-licenses st-runs" open={workflows}>
-                <summary>
-                  <ChevronRight />
-                  {t("Recent runs")}
-                </summary>
-                <ul aria-label={t("Recent runs of {name}", { name: task.name })}>
-                  {task.runs.map((run) => (
-                    <Fragment key={run.id}>
-                      <li data-outcome={run.outcome}>
-                        <span>{whenLabel(run.started, zone, format)}</span>
-                        <span className="st-outcome">
-                          {run.slot === undefined &&
-                            (run.webhook ? t("On webhook.") : t("Run by hand.")) + " "}
-                          {runLabel(run)}
-                        </span>
-                        {"thread" in run &&
-                          !run.steps &&
-                          (titles.has(run.thread) ? (
-                            <button className="pref-action" onClick={() => open(run.thread)}>
-                              {t("Open thread")}
-                            </button>
-                          ) : (
-                            <span className="st-gone">{t("Thread removed")}</span>
-                          ))}
-                      </li>
-                      {"steps" in run && run.steps && (
-                        <li className="st-steps">
-                          <ol
-                            aria-label={t("Steps of the run on {when}", {
-                              when: whenLabel(run.started, zone, format),
-                            })}
-                          >
-                            {run.steps.map((step, i) => (
-                              <StepRow
-                                key={i}
-                                run={run.id}
-                                number={i + 1}
-                                step={step}
-                                open={opener(step.thread)}
-                              />
-                            ))}
-                          </ol>
-                        </li>
-                      )}
-                    </Fragment>
-                  ))}
-                </ul>
-              </details>
-            )}
+            {task.runs.length > 0 && <Runs task={task} {...{ when, opener, apply }} />}
           </div>
         ))}
         {tasks.length === 0 && (
@@ -373,8 +266,7 @@ export function ScheduledTasks(props: Props) {
         <Deliveries
           task={inbox}
           version={version}
-          when={(time) => whenLabel(time, zone, format)}
-          opener={opener}
+          {...{ when, opener }}
           close={() => inspect(undefined)}
         />
       )}

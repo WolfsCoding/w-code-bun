@@ -1063,6 +1063,11 @@ export function startHost(options: HostOptions) {
     },
     busy: (thread) => jobs.has(thread),
     stop: (thread) => jobs.get(thread)?.stop.abort(),
+    goesOn: (thread) =>
+      resolvePreferences(preferences.read()).continueAfterRestart &&
+      [...checkouts.values()]
+        .flatMap((at) => at.journal.cutShort())
+        .some((cut) => cut.thread === thread.id && canContinue(cut, thread, Date.now())),
     secrets: options.mcpSecrets ?? noSecrets,
     place: (project, options, signal) =>
       runPlace(project, options, signal, {
@@ -1537,7 +1542,8 @@ export function startHost(options: HostOptions) {
       if (resolvePreferences(preferences.read()).continueAfterRestart)
         for (const cut of [...checkouts.values()].flatMap((at) => at.journal.cutShort())) {
           const thread = state.threads.find((item) => item.id === cut.thread);
-          if (thread && canContinue(cut, thread, Date.now())) cutShort.push(thread.id);
+          if (thread && !tasks.holds(thread.id) && canContinue(cut, thread, Date.now()))
+            cutShort.push(thread.id);
         }
       // Started on a folder, the app opens on the thread that project last had selected.
       const project = projects.find((item) => item.id === started);

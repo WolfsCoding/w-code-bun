@@ -902,6 +902,12 @@ export type Methods = {
   runTask: (id: string) => TaskList;
   /** Stops the run a task has going, with the steps that would follow, and drops the ones that wait. */
   stopTask: (id: string) => TaskList;
+  /** Ends one run of a workflow, also a paused one. */
+  stopRun: (run: number) => TaskList;
+  /** Lets the step of a run that works come to its end, and starts no further one. */
+  pauseRun: (run: number) => TaskList;
+  /** Goes on with a paused run, from the step that did not complete. */
+  resumeRun: (run: number) => TaskList;
   /** What the agent of a workflow's step answered. Steps count from 1. */
   stepResult: (run: number, step: number) => string;
   pauseTasks: (paused: boolean) => TaskList;

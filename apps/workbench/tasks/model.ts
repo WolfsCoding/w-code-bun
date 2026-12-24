@@ -88,9 +88,13 @@ export function newDraft(start: Start, now: number, zone: string): Draft {
     duplicateKey: "",
   };
 }
-/** The step to add after `last`: the same agent, with what that one answered. */
-export const nextStep = ({ provider, account, model, access }: Omit<TaskStep, "prompt">): TaskStep => ({
+export const agentOf = ({ provider, account, model, access }: Omit<TaskStep, "prompt">) => ({
   ...{ provider, account, model, access },
+});
+/** The step to add after `last`: the same agent, with what that one answered. */
+export const nextStep = (last: Omit<TaskStep, "prompt">): TaskStep => ({
+  ...agentOf(last),
+  ...(last.retries && { retries: last.retries }),
   prompt: "Continue from this result:\n{{previous}}",
 });
 export function draftOf(task: TaskSettings, now: number, zone: string): Draft {
@@ -174,7 +178,7 @@ export function scheduleOf(draft: Draft, zone: string): Schedule | string {
 /** The task a draft asks for, or why it cannot be saved yet. */
 export function settingsOf(draft: Draft, zone: string): TaskSettings | string {
   const { name, prompt, project, provider, account, model, access, enabled, thread, steps } = draft;
-  const { fresh, start, gate } = draft;
+  const { fresh, start, gate, retries } = draft;
   if (!name.trim()) return t("Enter a name.");
   if (!prompt.trim()) return t("Enter a prompt.");
   if (!project) return t("Choose a project.");
@@ -187,7 +191,10 @@ export function settingsOf(draft: Draft, zone: string): TaskSettings | string {
     ...(thread === undefined ? {} : { thread, ...(fresh && { fresh }) }),
     ...(start && { start }),
     ...(gate?.trim() && onClock(schedule) && { gate }),
-    ...(steps && { steps: steps.map((step) => ({ ...step, model: step.model.trim() })) }),
+    ...(steps && {
+      ...(retries && { retries }),
+      steps: steps.map((step) => ({ ...step, model: step.model.trim() })),
+    }),
   };
 }
 /** The threads of a project that a task can continue, the latest first. Side chats are not among them. */
@@ -243,9 +250,11 @@ export function relativeLabel(time: number, now: number) {
   if (minutes < 60) return t("{n} min ago", { n: minutes });
   return hours < 24 ? t("{n} h ago", { n: hours }) : t("{n} d ago", { n: days });
 }
-export const outcomes: Record<TaskRun["outcome"], string> = {
+export const outcomes: Record<TaskRun["outcome"] | StepRun["outcome"], string> = {
   waiting: "Waiting",
   running: "Running",
+  paused: "Paused",
+  retrying: "Failed",
   completed: "Completed",
   failed: "Failed",
   stopped: "Stopped",
@@ -253,8 +262,14 @@ export const outcomes: Record<TaskRun["outcome"], string> = {
   skipped: "Skipped",
 };
 export function runLabel(run: TaskRun | StepRun) {
-  if (run.outcome === "running" && "steps" in run && run.steps)
-    return t("Running step {n}", { n: run.steps.length });
+  const last = "steps" in run && run.steps.at(-1);
+  if (run.outcome === "running" && last) {
+    const { step: n } = last;
+    if (last.outcome === "retrying") return t("Waiting to try step {n} again", { n });
+    return "pausing" in run && run.pausing
+      ? t("Running step {n}, then pausing", { n })
+      : t("Running step {n}", { n });
+  }
   return t(outcomes[run.outcome]) + (run.reason ? ": " + t(run.reason) : "");
 }
 

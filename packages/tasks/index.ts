@@ -13,6 +13,8 @@ export type TaskStep = {
   /** Empty leaves the model to the CLI. */
   model: string;
   access: Access;
+  /** How often a step of a workflow is tried again when it fails. */
+  retries?: number;
 };
 /** What the user enters for a scheduled task. */
 export type TaskSettings = TaskStep & {
@@ -43,8 +45,18 @@ export type TaskSettings = TaskStep & {
   gate?: string;
 };
 type Started = "running" | "completed" | "failed" | "stopped" | "interrupted";
-/** A step that a run of a workflow has started. */
-export type StepRun = { started: number; outcome: Started; reason?: string; thread: string };
+/** A step that a run of a workflow has started, in the thread of its latest attempt. */
+export type StepRun = {
+  /** Counted from 1. */
+  step: number;
+  started: number;
+  outcome: Started | "retrying";
+  reason?: string;
+  thread: string;
+  attempt: number;
+  /** When a step that failed is tried again. */
+  again?: number;
+};
 export type TaskRun = {
   id: number;
   /** The time the schedule asked for. Absent when a webhook or the user started the run. */
@@ -53,13 +65,10 @@ export type TaskRun = {
   started: number;
 } & (
   | { outcome: "skipped" | "waiting"; reason: string }
-  | {
-      outcome: Started;
-      /** The thread the run created or continued, which for a workflow is that of its latest step. */
-      thread: string;
-      reason?: string;
-      steps?: StepRun[];
-    }
+  /** `thread` is the one the run created or continued. */
+  | { outcome: Started; thread: string; reason?: string }
+  /** A run of a workflow. `pausing` says that it pauses once the step that works is done. */
+  | { outcome: Started | "paused"; steps: StepRun[]; reason?: string; pausing?: true }
 );
 export type ScheduledTask = TaskSettings & {
   id: string;
@@ -104,13 +113,14 @@ export const tasksUnavailable = "Scheduled tasks need the built-in workbench.";
 export const maxTaskName = 100;
 export const maxTaskPrompt = 20000;
 export const maxSteps = 10;
+export const maxRetries = 3;
 export const maxGate = 4096;
 
 const fields = (value: unknown) =>
   (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
 function parseStep(value: unknown): TaskStep {
   const input = fields(value);
-  const { provider, account, model, access } = input;
+  const { provider, account, model, access, retries = 0 } = input;
   const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
   if (!prompt) throw Error("Enter a prompt.");
   if (prompt.length > maxTaskPrompt) throw Error("Enter a shorter prompt.");
@@ -119,7 +129,13 @@ function parseStep(value: unknown): TaskStep {
   if (typeof model !== "string" || (model && !modelPattern.test(model)))
     throw Error("Enter a valid model ID without spaces.");
   if (!isAccess(access)) throw Error("Choose a permission mode.");
-  return { prompt, provider, ...(account === undefined ? {} : { account }), model, access };
+  if (typeof retries !== "number" || !Number.isInteger(retries) || retries < 0 || retries > maxRetries)
+    throw Error(`A step can be tried again up to ${maxRetries} times.`);
+  return {
+    ...{ prompt, provider, model, access },
+    ...(account === undefined ? {} : { account }),
+    ...(retries && { retries }),
+  };
 }
 function parseStart(value: unknown): TaskSettings["start"] {
   const { kind, base } = fields(value);
@@ -147,7 +163,8 @@ export function parseTask(value: unknown): TaskSettings {
   if (steps && thread !== undefined) throw Error("Each step of a workflow has a thread of its own.");
   if (gate.length > maxGate || /\p{Cc}/u.test(gate)) throw Error("Enter a gate script of one line.");
   return {
-    ...{ name, project, ...parseStep(input), schedule, enabled: enabled !== false },
+    ...{ name, project, ...parseStep(steps ? input : { ...input, retries: 0 }) },
+    ...{ schedule, enabled: enabled !== false },
     ...(thread === undefined ? {} : { thread, ...(input.fresh === true && { fresh: true }) }),
     ...(start && { start }),
     ...(gate && onClock(schedule) && { gate }),

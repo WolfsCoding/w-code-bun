@@ -314,6 +314,15 @@
   margin-top: 1px;
   color: var(--negative);
 }
+@media (width < 640px) {
+  .st-runs li {
+    flex-wrap: wrap;
+    gap: 4px 12px;
+  }
+  .st-runs li .st-outcome {
+    flex-basis: 160px;
+  }
+}
 @media (width < 520px) {
   .st-pair {
     grid-template-columns: 1fr;

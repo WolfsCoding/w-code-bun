@@ -304,11 +304,15 @@ A webhook can also ask for a signature: the HMAC-SHA256 of the raw body in a hea
 
 ### Workflows
 
-A workflow is a task with 2 to 10 steps, so schedules, webhooks, the pause and the history are those of tasks. It can also run only by hand. Each step has a prompt, provider, model and permission mode of its own, and starts a new thread through the host like any run. The next step starts when the one before it completed. A step that fails or is stopped ends the run. There are no loops, and a workflow never overlaps itself.
+A workflow is a task with 2 to 10 steps, so schedules, webhooks, the pause and the history are those of tasks. It can also run only by hand. Each step has a prompt, provider, model and permission mode of its own, and starts a new thread through the host like any run. The next step starts when the one before it completed. There are no loops, and a schedule or webhook never starts a run while another one of the workflow works.
 
 A prompt takes the last message of the step before as `{{previous}}`, and that of any earlier step as `{{steps.1}}`. A result is cut at 20,000 characters and a filled prompt may have 100,000. Results stand in tags with a random name. If a webhook started the run, they count as untrusted like the request itself.
 
-`packages/host/tasks/taskSteps.ts` keeps each step with its thread, outcome and result, and `stepResult(run, step)` reads one. The project, its folder and the provider are checked again before every step. `stopTask(id)` stops the running turn, starts no further step and drops the runs that wait. Pausing or editing a workflow does not change a run that has started. Removing it keeps the current turn and starts no other. After a restart the run is marked as interrupted and does not go on.
+`packages/host/tasks/taskSteps.ts` keeps each step with its thread, outcome and result, and `stepResult(run, step)` reads one. The project, its folder and the provider are checked again before every step. `stopTask(id)` stops the running turn, starts no further step and drops the runs that wait. Switching a workflow off or editing it does not change a run that has started. Removing it keeps the current turn and starts no other.
+
+`packages/host/tasks/workflows.ts` moves runs from step to step. What a run works with, a copy of its task included, is in `workflowRuns`, and `advance` reads there what comes next. A failed step is tried again in a new thread, up to three times, after 5, 20 and 80 minutes. When it still fails, or was stopped in its thread, the run pauses until the user resumes or ends it. A paused run holds up no other. A pause the user asks for takes effect once the current step is done.
+
+So a run also outlives a restart. The turn that was cut short goes on in its thread under the same rules as any other thread, and the workbench leaves that thread to the host. If it cannot go on, or the preference is off, the run pauses.
 
 ## Boundaries for future work
 

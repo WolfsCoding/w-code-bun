@@ -211,7 +211,13 @@ test("schedules, times and runs read in plain words", () => {
   );
   const running = { started: now, outcome: "running", thread: "a" } as const;
   expect(runLabel({ id: 3, ...running })).toBe("Running");
-  expect(runLabel({ id: 4, ...running, steps: [running, running] })).toBe("Running step 2");
+  const flow = { id: 4, started: now, outcome: "running" as const };
+  const steps = [1, 2].map((step) => ({ ...running, step, attempt: 1 }));
+  expect(runLabel({ ...flow, steps })).toBe("Running step 2");
+  expect(runLabel({ ...flow, steps, pausing: true })).toBe("Running step 2, then pausing");
+  const again = { ...steps[1], outcome: "retrying" as const, reason: "Overloaded", again: now };
+  expect(runLabel({ ...flow, steps: [steps[0], again] })).toBe("Waiting to try step 2 again");
+  expect(runLabel(again)).toBe("Failed: Overloaded");
   expect(label({ kind: "manual" })).toBe("By hand");
   expect(daysIn({ year: 2028, month: 2 })).toBe(29);
 });

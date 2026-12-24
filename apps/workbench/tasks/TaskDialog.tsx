@@ -25,6 +25,7 @@ import { clock, type TimeFormat } from "../app/time";
 import { Select, SuggestInput } from "../ui/Select";
 import {
   continuable,
+  agentOf,
   daysIn,
   draftOf,
   months,
@@ -40,6 +41,7 @@ import {
   type Start,
 } from "./model";
 import { GateField, PlaceField, type ReadBranches } from "./PlaceField";
+import { RetryField } from "./StepFields";
 import { WebhookAddress, type ReadWebhook } from "./Webhook";
 import { WebhookFields } from "./WebhookFields";
 
@@ -413,7 +415,7 @@ export function TaskDialog(props: Props) {
                   ...(follows
                     ? {
                         ...start,
-                        steps: steps?.map(({ prompt }) => ({ ...nextStep(start), prompt })),
+                        steps: steps?.map((step) => ({ ...step, ...agentOf(start) })),
                       }
                     : { project }),
                   thread: draft.thread && null,
@@ -490,6 +492,7 @@ export function TaskDialog(props: Props) {
               <Step number={1}>
                 {prompt}
                 {agent}
+                <RetryField value={draft.retries} change={(retries) => edit({ retries })} />
               </Step>
               {steps.map((step, i) => (
                 <Step
@@ -516,6 +519,7 @@ export function TaskDialog(props: Props) {
                       changeStep(i, patch);
                     }}
                   />
+                  <RetryField value={step.retries} change={(retries) => changeStep(i, { retries })} />
                 </Step>
               ))}
               {steps.length + 1 < maxSteps && (
