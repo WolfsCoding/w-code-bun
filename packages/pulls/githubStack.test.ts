@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { GitHub } from "../github";
-import { linkStack, mergeStack, readStack, rebaseStack } from "./githubStack";
+import { linkStack, mergeStack, readLayers, readStack, rebaseStack } from "./githubStack";
 
 const sha = (number: number) => String(number).repeat(40).slice(0, 40);
 const raw = (number: number, patch = {}) => ({
@@ -43,6 +43,20 @@ function github(reads: Record<string, unknown>, answer: unknown = { status: "mer
 const heads = (...numbers: number[]) => numbers.map((number) => ({ number, sha: sha(number) }));
 const merge = { stack: 9, method: "squash" as const };
 
+test("a list tells the layer of each pull request that is in a stack", async () => {
+  const { client } = github({});
+  await expect(readLayers(client, [2])).rejects.toThrow("unexpected query");
+  expect((await readLayers(client, [])).size).toBe(0);
+  client.query = async <T>() =>
+    ({
+      repository: {
+        p2: { number: 2, stack: { size: 3 }, stackEntry: { position: 2 } },
+        p7: { number: 7, stack: null, stackEntry: null },
+        p8: null,
+      },
+    }) as T;
+  expect([...(await readLayers(client, [2, 7, 8]))]).toEqual([[2, { position: 2, size: 3 }]]);
+});
 test("a stack is read from the bottom up, and a GitHub without stacks has none", async () => {
   const { client } = github({ "stacks?2": stack(merged, raw(2, { draft: true })), "stacks?3": [] });
   expect(await readStack(client, 2)).toEqual({

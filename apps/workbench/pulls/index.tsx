@@ -6,6 +6,7 @@ import {
   CalendarArrowUp,
   Check,
   Clock,
+  Layers,
   LoaderCircle,
   MessagesSquare,
   MessageSquare,
@@ -393,6 +394,15 @@ export function PullRequests(props: PullProps) {
                         <Labels labels={item.labels} limit={3} />
                       </span>
                       <span className="pr-tail">
+                        {item.layer && (
+                          <span
+                            className="pr-signal pr-neutral"
+                            data-tip={`Layer ${item.layer.position} of ${item.layer.size} in stack`}
+                          >
+                            <Layers />
+                            {item.layer.position}/{item.layer.size}
+                          </span>
+                        )}
                         {signal && <Signal value={signal} />}
                         <Time date={item.updatedAt} />
                       </span>

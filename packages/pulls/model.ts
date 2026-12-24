@@ -189,6 +189,8 @@ export type PullRow = PullLink &
     review: string | null;
     checks: string | null;
     conflicts: boolean;
+    /** Where it sits in its stack, counted from the base. Only in lists. */
+    layer?: { position: number; size: number };
   };
 export type PullPage = {
   /** The name of the service, such as "GitHub". */

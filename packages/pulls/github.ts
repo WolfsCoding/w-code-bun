@@ -23,7 +23,7 @@ import type {
 import { mergeMethods, stackThrough, verdicts } from "./model";
 import { checkFilters, qualifiers } from "./filters";
 import { readBehind, waitingRuns } from "./githubBranch";
-import { readStack } from "./githubStack";
+import { readLayers, readStack } from "./githubStack";
 
 // W Code desktop github.ts listing fields, plus T3's per-context checks on the head commit.
 const fields = `
@@ -242,15 +242,21 @@ export async function pulls(
       pageInfo: { endCursor: string | null; hasNextPage: boolean };
     };
   }>(listing, { q, after });
+  const rows = page.nodes.flatMap((item) =>
+    item?.repository?.nameWithOwner.toLowerCase() === client.repository.toLowerCase() ? [row(item)] : [],
+  );
+  const layers = await readLayers(
+    client,
+    rows.map(({ number }) => number),
+  ).catch(() => undefined);
   return {
     service: "GitHub",
     repository: client.repository,
     total: page.issueCount,
-    rows: page.nodes.flatMap((item) =>
-      item?.repository?.nameWithOwner.toLowerCase() === client.repository.toLowerCase()
-        ? [row(item)]
-        : [],
-    ),
+    rows: rows.map((row) => {
+      const layer = layers?.get(row.number);
+      return layer ? { ...row, layer } : row;
+    }),
     next: page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null,
   };
 }

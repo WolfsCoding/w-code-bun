@@ -337,6 +337,23 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
       });
       return { json: { data: { nodes: listed } } };
     }
+    if (name === "WorkspacePullLayers") {
+      const refused = refusals.get("layers");
+      if (refused) return { refused };
+      const layers = [...query.matchAll(/p(\d+): /g)].map(([, text]) => {
+        const number = Number(text);
+        const stack = stacks.find((stack) => stack.includes(number));
+        return [
+          "p" + number,
+          {
+            number,
+            stack: stack ? { size: stack.length } : null,
+            stackEntry: stack ? { position: stack.indexOf(number) + 1 } : null,
+          },
+        ];
+      });
+      return { json: { data: { repository: Object.fromEntries(layers) } } };
+    }
     if (name === "WorkspacePulls") {
       const { q } = variables as { q: string };
       const wanted = (name: string) => new RegExp(` ${name}:"?([^" ]+)`).exec(q)?.[1];
