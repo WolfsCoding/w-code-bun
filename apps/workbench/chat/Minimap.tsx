@@ -51,7 +51,8 @@ export function Minimap({
     setHeight(rail.current?.clientHeight ?? 0);
   }
   useLayoutEffect(measure, [count, start]);
-  useEffect(() => {
+  // A passive effect would clean up too late: the frame could run after the conversation is gone.
+  useLayoutEffect(() => {
     const el = log.current!;
     let frame = 0;
     const later = () => {
