@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import { fixture } from "./fixture";
 import { movableClock } from "./movableClock";
 import { memorySecrets, type SecretStore } from "../../packages/connect/secrets";
+import type { ForgeOptions } from "../../packages/forges";
 import { startHost } from "../../packages/host";
 import type { RunInput } from "../../packages/agents";
 
@@ -15,7 +16,7 @@ const start = Date.parse("2026-03-02T08:00:00Z");
 type Turn = { input: RunInput; answer: (text?: string) => void; fail: (reason: string) => void };
 export const asked = (input: RunInput) => input.prompt.split("Current request:\n").at(-1)!;
 
-async function open(name: string) {
+async function open(name: string, forges?: ForgeOptions) {
   const shots = resolve(process.argv[2] ?? "artifacts/" + name);
   await mkdir(shots, { recursive: true });
   const project = await fixture();
@@ -28,6 +29,7 @@ async function open(name: string) {
       database: project.database,
       assets: resolve("dist"),
       clock: world.clock,
+      forges,
       mcpSecrets(key) {
         const store = secrets.get(key) ?? memorySecrets();
         secrets.set(key, store);
@@ -142,8 +144,9 @@ export async function automation(
   name: string,
   passed: string,
   script: (app: Awaited<ReturnType<typeof open>>) => Promise<void>,
+  forges?: ForgeOptions,
 ) {
-  const app = await open(name);
+  const app = await open(name, forges);
   try {
     await script(app);
     assert.deepEqual(app.errors, []);

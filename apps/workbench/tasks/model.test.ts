@@ -70,6 +70,8 @@ test("every schedule survives the dialog", () => {
     { kind: "interval", minutes: 180 },
     { kind: "once", at: at("2026-11-01T15:30:00Z") },
     { kind: "webhook", perHour: 5 },
+    { kind: "issues", perHour: 3 },
+    { kind: "pulls", perHour: 3, filters: [{ path: "body.author", op: "in", values: ["kim"] }] },
     {
       ...{ kind: "webhook", perHour: 60, duplicateKey: "{{headers.x-github-delivery}}" },
       filters: [

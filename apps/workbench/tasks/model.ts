@@ -18,6 +18,7 @@ import {
   maxIntervalMinutes,
   maxPerHour,
   onClock,
+  onOpened,
   wallClock,
   wallTime,
   type Schedule,
@@ -122,8 +123,9 @@ export function draftOf(task: TaskSettings, now: number, zone: string): Draft {
     const { year, month, day, hour, minute } = wallClock(schedule.at, zone);
     return { ...draft, date: { year, month, day }, time: { hour, minute } };
   }
-  if (schedule.kind === "webhook") {
-    const { perHour, filters = [], signature, duplicateKey = "" } = schedule;
+  if (schedule.kind === "webhook" || onOpened(schedule)) {
+    const { perHour, filters = [] } = schedule;
+    const { signature, duplicateKey = "" } = schedule.kind === "webhook" ? schedule : {};
     return {
       ...{ ...draft, perHour: String(perHour), signature, duplicateKey },
       filters: filters.map((filter) => ({
@@ -161,6 +163,8 @@ export function scheduleOf(draft: Draft, zone: string): Schedule | string {
         : t("Choose at least one day.");
     case "manual":
       return { kind: "manual" };
+    case "issues":
+    case "pulls":
     case "webhook": {
       const perHour = /^\d+$/.test(draft.perHour.trim()) ? +draft.perHour : 0;
       if (perHour < 1 || perHour > maxPerHour)
@@ -173,6 +177,8 @@ export function scheduleOf(draft: Draft, zone: string): Schedule | string {
           return t("Enter a path such as body.action and a value for filter {n}.", { n: i + 1 });
         filters.push(filter);
       }
+      const limits = { perHour, ...(filters.length && { filters }) };
+      if (draft.kind !== "webhook") return { kind: draft.kind, ...limits };
       const duplicateKey = draft.duplicateKey.trim();
       if (duplicateKey && !isKey(duplicateKey))
         return t("Enter a duplicate key that names a part of the request, such as {{body.id}}.");
@@ -180,8 +186,7 @@ export function scheduleOf(draft: Draft, zone: string): Schedule | string {
       if (signature && !/^[\w-]+$/.test(signature.header.trim()))
         return t("Enter the header that has the signature.");
       return {
-        ...{ kind: "webhook", perHour },
-        ...(filters.length && { filters }),
+        ...{ kind: "webhook", ...limits },
         ...(signature && { signature: { ...signature, header: signature.header.trim() } }),
         ...(duplicateKey && { duplicateKey }),
       };
@@ -250,6 +255,8 @@ export function scheduleLabel(schedule: Schedule, zone: string, format?: TimeFor
       : counted(schedule.minutes / 60, "Every hour", "Every {count} hours");
   if (schedule.kind === "webhook") return t("On webhook");
   if (schedule.kind === "manual") return t("By hand");
+  if (onOpened(schedule))
+    return schedule.kind === "issues" ? t("On new issues") : t("On new pull requests");
   const time = timeLabel(schedule.time, format);
   if (schedule.kind === "daily" || schedule.days.length === 7) return t("Daily at {time}", { time });
   if (schedule.days.join() === "1,2,3,4,5") return t("Weekdays at {time}", { time });

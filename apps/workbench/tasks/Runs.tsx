@@ -72,7 +72,8 @@ function RunRow({ run, when, opener, apply }: Omit<Props, "task"> & { run: TaskR
       <li data-outcome={run.outcome}>
         <span>{when(run.started)}</span>
         <span className="st-outcome">
-          {run.slot === undefined && (run.webhook ? t("On webhook.") : t("Run by hand.")) + " "}
+          {run.slot === undefined &&
+            (run.about ? run.about + " · " : (run.webhook ? t("On webhook.") : t("Run by hand.")) + " ")}
           {runLabel(run)}
         </span>
         {flow && run.outcome === "running" && (

@@ -68,9 +68,11 @@ export type StepRun = {
 };
 export type TaskRun = {
   id: number;
-  /** The time the schedule asked for. Absent when a webhook or the user started the run. */
+  /** The time the schedule asked for. Absent when something else or the user started the run. */
   slot?: number;
   webhook?: true;
+  /** The new issue or pull request that started it, such as `#12 Search is slow`. */
+  about?: string;
   started: number;
 } & (
   | { outcome: "skipped" | "waiting"; reason: string }
@@ -83,6 +85,8 @@ export type ScheduledTask = TaskSettings & {
   id: string;
   /** The next run, or null when the task is off or has no run left. */
   next: number | null;
+  /** Why it cannot look for new issues or pull requests now. */
+  problem?: string;
   /** The latest runs, newest first. */
   runs: TaskRun[];
 };

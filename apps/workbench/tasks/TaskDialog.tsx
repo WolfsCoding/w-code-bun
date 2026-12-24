@@ -12,8 +12,8 @@ import {
   type FlowStep,
   type TaskSettings,
 } from "../../../packages/tasks";
-import { nextRun, onClock, type TimeOfDay } from "../../../packages/tasks/schedule";
-import { defaultWebhookPrompt } from "../../../packages/tasks/template";
+import { nextRun, onClock, onOpened, type TimeOfDay } from "../../../packages/tasks/schedule";
+import { defaultOpenedPrompt, defaultWebhookPrompt } from "../../../packages/tasks/template";
 import { allowsAccess, allowsProvider } from "../../../packages/policy";
 import { accountLabel, findAccount, useAccounts, type ShownAccount } from "../agents/accounts";
 import { permissionLabels, permissionOptions } from "../chat/permissions";
@@ -44,7 +44,7 @@ import {
 import { GateField, PlaceField, type ReadBranches } from "./PlaceField";
 import { AskFields, OrderField, RetryField } from "./StepFields";
 import { WebhookAddress, type ReadWebhook } from "./Webhook";
-import { WebhookFields } from "./WebhookFields";
+import { FilterFields, WebhookFields } from "./WebhookFields";
 
 const numbered = (count: number, first: number, label: (value: number) => string = String) =>
   Array.from({ length: count }, (_, i) => [String(first + i), label(first + i)] as const);
@@ -55,16 +55,30 @@ const kinds = () =>
     ["interval", t("At an interval")],
     ["once", t("Once")],
     ["webhook", t("On webhook")],
+    ["issues", t("On new issues")],
+    ["pulls", t("On new pull requests")],
   ] as const;
 const workflowKinds = () => [["manual", t("Only by hand")], ...kinds()] as const;
+const startPrompt = (kind: Draft["kind"]) =>
+  kind === "webhook"
+    ? { prompt: defaultWebhookPrompt }
+    : onOpened({ kind })
+      ? { prompt: defaultOpenedPrompt }
+      : {};
 
 type Agent = Pick<TaskSettings, "provider" | "account" | "model" | "access">;
-type NoteProps = Pick<Agent, "provider" | "access"> & { webhook: boolean };
+/** Whose words reach the prompt besides those of the user. */
+type Outside = "webhook" | "opened" | undefined;
+type NoteProps = Pick<Agent, "provider" | "access"> & { outside: Outside };
 /** What a permission mode means for a run that nobody watches. */
-function AccessNote({ provider, access, webhook }: NoteProps) {
+function AccessNote({ provider, access, outside: from }: NoteProps) {
   const mode = permissionOptions(provider).find((item) => item.mode === access);
   const outside =
-    webhook && " " + t("The text of a request comes from outside and can try to give the agent orders.");
+    from &&
+    " " +
+      (from === "webhook"
+        ? t("The text of a request comes from outside and can try to give the agent orders.")
+        : t("Others can write what is opened, and their text can try to give the agent orders."));
   return access === "full-access" ? (
     <p className="st-warning" role="note">
       <TriangleAlert />
@@ -85,10 +99,10 @@ function AccessNote({ provider, access, webhook }: NoteProps) {
 }
 type AgentProps = {
   value: Agent;
-  webhook: boolean;
+  outside: Outside;
   change: (patch: Partial<Agent>) => void;
 };
-function AgentFields({ value, webhook, change }: AgentProps) {
+function AgentFields({ value, outside, change }: AgentProps) {
   const accounts = useAccounts();
   const policy = usePolicy();
   const { provider, model, access } = value;
@@ -154,7 +168,7 @@ function AgentFields({ value, webhook, change }: AgentProps) {
           options={modes.map((item) => [item.mode, t(item.label)] as const)}
           onChange={(access) => change({ access })}
         />
-        <AccessNote {...{ provider, access, webhook }} />
+        <AccessNote {...{ provider, access, outside }} />
       </div>
     </>
   );
@@ -340,16 +354,22 @@ export function TaskDialog(props: Props) {
             )
           : schedule.kind === "manual"
             ? t("It runs when you start it on the Workflows page.")
-            : next === null
-              ? t("This time has passed.")
-              : t("Next run {when} ({relative}). Times are in {zone}.", {
-                  when: whenLabel(next, zone, format),
-                  relative: relativeLabel(next, now),
-                  zone,
-                });
+            : onOpened(schedule)
+              ? t(
+                  "W Code looks every minute while it is open. What is there when you save starts nothing. Runs come one after the other, and those over the limit start later.",
+                )
+              : next === null
+                ? t("This time has passed.")
+                : t("Next run {when} ({relative}). Times are in {zone}.", {
+                    when: whenLabel(next, zone, format),
+                    relative: relativeLabel(next, now),
+                    zone,
+                  });
   // A run in a thread that is already there takes the thread's provider, model and mode.
   const bound = draft.thread ? threads.find((item) => item.id === draft.thread) : undefined;
   const webhook = draft.kind === "webhook";
+  const opened = onOpened(draft);
+  const outside: Outside = webhook ? "webhook" : opened ? "opened" : undefined;
   const signed = task?.schedule.kind === "webhook" && !!task.schedule.signature;
   const known = projects.some(([id]) => id === draft.project);
   const listed = continuable(threads, draft.project).map((item) => [item.id, item.title] as const);
@@ -366,7 +386,14 @@ export function TaskDialog(props: Props) {
           ? t(
               "{{body}} is the body of the request and {{body.action}} a field in it. {{headers.x-github-event}} and {{query.name}} work too.",
             )
-          : undefined
+          : opened
+            ? t(
+                "{{body.title}}, {{body.text}}, {{body.number}}, {{body.url}}, {{body.author}} and {{body.labels}} come from what was opened.",
+              ) +
+              (draft.kind === "pulls"
+                ? " " + t("{{body.branch}} and {{body.base}} are its branches.")
+                : "")
+            : undefined
       }
       change={(prompt) => edit({ prompt })}
     />
@@ -374,7 +401,7 @@ export function TaskDialog(props: Props) {
   const agent = (
     <AgentFields
       value={draft}
-      webhook={webhook}
+      outside={outside}
       change={(patch) => {
         follow(false);
         edit(patch);
@@ -527,7 +554,7 @@ export function TaskDialog(props: Props) {
                       />
                       <AgentFields
                         value={step}
-                        webhook={webhook}
+                        outside={outside}
                         change={(patch) => {
                           follow(false);
                           changeStep(i, step, patch);
@@ -571,7 +598,7 @@ export function TaskDialog(props: Props) {
                   agent: accountLabel(accounts, bound),
                 })}
               </p>
-              <AccessNote provider={bound.provider} access={bound.access} webhook={webhook} />
+              <AccessNote provider={bound.provider} access={bound.access} outside={outside} />
             </div>
           ) : (
             agent
@@ -586,11 +613,11 @@ export function TaskDialog(props: Props) {
                 onChange={(kind) =>
                   edit({
                     kind,
-                    ...(kind === "webhook" && !draft.prompt.trim() && { prompt: defaultWebhookPrompt }),
+                    ...(!draft.prompt.trim() && startPrompt(kind)),
                   })
                 }
               />
-              {draft.kind === "webhook" ? (
+              {webhook || opened ? (
                 <>
                   <span>{t("up to")}</span>
                   <input
@@ -660,6 +687,17 @@ export function TaskDialog(props: Props) {
             <p className="st-note">{preview}</p>
           </div>
           {onClock(draft) && <GateField value={draft.gate ?? ""} change={(gate) => edit({ gate })} />}
+          {opened && (
+            <FilterFields
+              filters={draft.filters}
+              hint={{
+                path: "body.author",
+                value: "kim, sam",
+                note: t("Only what passes every filter starts a run."),
+              }}
+              change={edit}
+            />
+          )}
           {webhook && (
             <>
               <WebhookFields draft={draft} signed={signed} change={edit} />

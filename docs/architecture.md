@@ -302,6 +302,14 @@ A webhook can also ask for a signature: the HMAC-SHA256 of the raw body in a hea
 
 `startHost` returns `webhook(request)`, which answers a request that reached this computer another way. It runs the same checks as the listener. Whatever carries requests from outside should pass them there, keep the path and leave the listener on loopback. `address` in `webhooks.ts` is the one place that writes the origin of an address.
 
+### New issues and pull requests
+
+A task can also start on each issue or pull request that is opened in its project. `packages/host/tasks/opened.ts` asks the service of the project's origin once a minute, or the tracker picked on the Issues page, through the same `IssueProvider` and `PullProvider` as those pages. It only reads. After a failure it waits five minutes, and the page shows the reason.
+
+Services number what is opened, so saving a task notes the highest number there is and only higher ones count. `openedItems` also keeps the last 200 numbers a task has dealt with, because a list can show an item later than one opened after it. What was opened while W Code was closed or tasks were paused is found by the next look. Switching a task off and on starts the count anew.
+
+A new item goes the way of a webhook request, with its fields as `{{body.title}}`, `{{body.text}}` and so on, so filters, the limit of runs an hour, one run at a time and the untrusted framing are the same. An item over the limit stays unknown until a later look has room for it. One whose run was still waiting when W Code closed starts again.
+
 ### Workflows
 
 A workflow is a task with 2 to 10 steps, so schedules, webhooks, the pause and the history are those of tasks. It can also run only by hand. Each step has a prompt, provider, model and permission mode of its own, and starts a new thread through the host like any run. A step marked `together` starts with the one before it, and the step after such a group starts when all of the group completed. Steps of a group share one folder. There are no loops, and a schedule or webhook never starts a run while another one of the workflow works.

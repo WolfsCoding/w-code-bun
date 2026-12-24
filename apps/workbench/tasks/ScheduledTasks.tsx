@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { CalendarClock, Inbox, Pencil, Play, Plus, Square, Trash2, Workflow } from "lucide-react";
 import type { Thread } from "../../../packages/protocol";
 import type { ScheduledTask, TaskList, TaskRun, TaskSettings } from "../../../packages/tasks";
+import { onClock, onOpened } from "../../../packages/tasks/schedule";
 import { call, callIn } from "../app/api";
 import { ConfirmDialog } from "../ui/dialogs";
 import { t } from "../i18n";
@@ -101,7 +102,8 @@ export function ScheduledTasks(props: Props) {
   const format = controller.preferences.timeFormat;
   const names = new Map([...projects.list, ...projects.archived].map((item) => [item.id, item.name]));
   const titles = new Map(threads.map((thread) => [thread.id, thread.title]));
-  const settings = ({ id: _, next: __, runs: ___, ...task }: ScheduledTask): TaskSettings => task;
+  const settings = ({ id: _, next: __, problem: ___, runs: ____, ...task }: ScheduledTask) =>
+    task satisfies TaskSettings;
   if (!list) return failure ? <p role="alert">{failure}</p> : null;
   const { paused, zone } = list;
   const tasks = list.tasks.filter((task) => (task.steps !== undefined) === workflows);
@@ -113,16 +115,20 @@ export function ScheduledTasks(props: Props) {
         ? t("Runs when you start it")
         : !task.enabled
           ? t("Off")
-          : task.next === null && kind !== "webhook"
+          : task.next === null && onClock(task.schedule)
             ? t("No run left")
             : paused
               ? t("Paused")
-              : task.next === null
-                ? t("Runs when its URL gets a request")
-                : t("Next run {when} ({relative})", {
-                    when: whenLabel(task.next, zone, format),
-                    relative: relativeLabel(task.next, now),
-                  });
+              : task.problem
+                ? t("Could not look: {problem}", { problem: t(task.problem) })
+                : task.next !== null
+                  ? t("Next run {when} ({relative})", {
+                      when: whenLabel(task.next, zone, format),
+                      relative: relativeLabel(task.next, now),
+                    })
+                  : kind === "webhook"
+                    ? t("Runs when its URL gets a request")
+                    : t("Looks every minute");
     if (!last) return next;
     const relative = relativeLabel(last.started, now);
     return next + " · " + t("Last run {relative}: {outcome}", { relative, outcome: runLabel(last) });
@@ -184,7 +190,8 @@ export function ScheduledTasks(props: Props) {
                   <Square />
                 </button>
               ) : (
-                task.schedule.kind !== "webhook" && (
+                task.schedule.kind !== "webhook" &&
+                !onOpened(task.schedule) && (
                   <button
                     data-tip={t("Run now")}
                     aria-label={t("Run {name} now", { name: task.name })}
