@@ -5,12 +5,13 @@ import type {
   LogProgress,
   ModelPrice,
   Project,
-  Provider,
   ProviderLimits,
   SourceLimits,
   Thread,
+  UsageAgent,
   UsageRecord,
 } from "../../../packages/protocol";
+import { isProvider } from "../../../packages/agents/providers";
 import { ownPriceOf, type OwnPrices } from "../../../packages/preferences/prices";
 import { call } from "../app/api";
 import { ProjectIcon } from "../projects/ProjectIcon";
@@ -92,7 +93,7 @@ export function UsageDialog({
   const { timeFormat, modelPrices } = usePreferences();
   const [{ metric, range }, setSaved] = useState(saved);
   const [project, setProject] = useState("");
-  const [provider, setProvider] = useState<Provider | "">("");
+  const [provider, setProvider] = useState<UsageAgent | "">("");
   const [usage, setUsage] = useState<{
     records: UsageRecord[];
     logged: LoggedUsage;
@@ -168,6 +169,11 @@ export function UsageDialog({
     ...(usage?.archived.filter((thread) => archived.has(thread.project)) ?? []),
   ];
   const all = usage && entries(usage.records, everyThread, usage.logged);
+  // An agent that is no provider of the app is only listed once it was used.
+  const agents = new Set(all?.map((entry) => entry.provider));
+  const listedAgents = providers.filter(
+    (item) => isProvider(item) || agents.has(item) || item === provider,
+  );
   const used = [...new Set(all?.map((entry) => entry.model))].sort();
   const models = all && JSON.stringify(used);
   useEffect(() => {
@@ -264,7 +270,7 @@ export function UsageDialog({
             value={provider}
             options={[
               ["", "All providers"],
-              ...providers.map(
+              ...listedAgents.map(
                 (item) => [item, providerNames[item], <Mark key={item} provider={item} />] as const,
               ),
             ]}

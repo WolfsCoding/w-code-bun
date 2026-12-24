@@ -6,6 +6,7 @@ import type {
   ResetCredits,
   ResetOutcome,
   SourceLimits,
+  UsageAgent,
   UsageWindow,
 } from "../../../packages/protocol";
 import { accountId, type AccountRef } from "../../../packages/agents/accounts";
@@ -77,7 +78,7 @@ function choices({ provider, account, name, resets }: Report, now: number): Choi
   ];
 }
 
-export const Mark = ({ provider }: { provider: Provider }) => (
+export const Mark = ({ provider }: { provider: UsageAgent }) => (
   <img className="provider" alt="" draggable={false} src={"/" + provider + ".svg"} />
 );
 
@@ -257,7 +258,7 @@ export function Limits({
 }: {
   limits?: ProviderLimits[];
   sources: SourceLimits[];
-  provider?: Provider;
+  provider?: UsageAgent;
   now: number;
   timeFormat?: TimeFormat;
   readLimits: (fresh?: boolean) => Promise<void>;

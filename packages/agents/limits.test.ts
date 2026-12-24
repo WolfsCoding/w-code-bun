@@ -235,6 +235,27 @@ test("limits are read once for callers in a row, and again when stale or asked f
   expect(reads).toBe(3);
 });
 
+test("Antigravity's limits keep the models it meters apart, and say what is missing", async () => {
+  const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
+  const read = async (mode: string) => {
+    const [found] = await readLimitsWith((provider) =>
+      provider === "antigravity" ? [process.execPath, fake, provider, mode] : undefined,
+    );
+    return found;
+  };
+  expect(await read("limits")).toMatchObject({
+    provider: "antigravity",
+    windows: [
+      { label: "Session", usedPercent: 25, minutes: 300, resetsAt: 1_900_000_000_000 },
+      { label: "Weekly", usedPercent: 0, minutes: 10080 },
+      { label: "Session · Claude and GPT", usedPercent: 60.5, minutes: 300 },
+    ],
+  });
+  expect(await read("signed-out")).toMatchObject({ error: expect.stringMatching(/^Sign in with/) });
+  expect(await read("outdated")).toMatchObject({ error: expect.stringMatching(/^Update Antigravity/) });
+  expect(await read("broken")).toMatchObject({ error: expect.stringMatching(/did not report/) });
+});
+
 test("Codex's banked resets are read with the soonest expiry", async () => {
   const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
   const read = await readLimitsWith((provider) =>

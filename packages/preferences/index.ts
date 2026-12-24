@@ -127,7 +127,7 @@ export type Preferences = {
   snoozeAfterLimits: boolean;
   autoUpdate: boolean;
   gitFetchSeconds: number;
-  /** Count Claude Code and Codex sessions run outside the app, from the logs they keep. */
+  /** Count agents' sessions run outside the app, from the logs they keep. */
   outsideUsage: boolean;
   modelPrices: OwnPrices;
   twoLineFolderRows: boolean;

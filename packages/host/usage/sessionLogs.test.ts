@@ -33,10 +33,10 @@ afterEach(async () => {
 const total = (logged: LoggedUsage, where: (row: LoggedUsage["rows"][number]) => unknown = () => true) =>
   logged.rows.filter(where).reduce((sum, row) => sum + row.input + row.output, 0);
 /** Logs of a single Claude project folder that a test fills itself. */
-async function empty(): Promise<LogFolders & { file: string }> {
+async function empty() {
   const folder = join(root, "projects");
   await mkdir(folder, { recursive: true });
-  return { claude: [folder], codex: [], file: join(folder, "s.jsonl") };
+  return { claude: [folder], file: join(folder, "s.jsonl") } satisfies LogFolders & { file: string };
 }
 async function finish(logs: ReturnType<typeof sessionLogs>) {
   let progress;

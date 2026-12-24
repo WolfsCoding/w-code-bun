@@ -1,12 +1,13 @@
 import { tmpdir } from "node:os";
 import type { AccountRef } from "./accounts";
+import { antigravityLimits } from "./antigravityLimits";
 import { claudeAccount, SettledError } from "./claudeResets";
 import { commandLine, envOf, toLaunch, type Launch } from "./launch";
 import { stopProcess } from "./process";
 import { providerNames as names, type Provider } from "./providers";
 
 /** The providers whose CLIs say what is left of the account's allowance. */
-export const limitProviders = ["codex", "claude"] as const satisfies readonly Provider[];
+export const limitProviders = ["codex", "claude", "antigravity"] as const satisfies readonly Provider[];
 export type LimitProvider = (typeof limitProviders)[number];
 export const isLimitProvider = (value: unknown): value is LimitProvider =>
   limitProviders.includes(value as LimitProvider);
@@ -246,7 +247,8 @@ function askCodex(executable: How, signal: AbortSignal | undefined, request: Fra
     }
   });
 }
-type Reading = { windows: UsageWindow[]; resets?: ResetCredits };
+/** An error here is shown as it is. One that is thrown is not. */
+type Reading = { windows: UsageWindow[]; resets?: ResetCredits } | { error: string };
 async function codexLimits(executable: How, signal?: AbortSignal): Promise<Reading> {
   const result = await askCodex(executable, signal, { method: "account/rateLimits/read" });
   const resets = codexResets(result);
@@ -280,7 +282,7 @@ export const codexClaim: Claim = async (executable, _, key, signal) => {
  */
 export function redeemer(
   find: (provider: LimitProvider) => How | undefined,
-  claims: Record<LimitProvider, Claim>,
+  claims: Partial<Record<LimitProvider, Claim>>,
 ) {
   const keys = new Map<string, string>();
   let busy = false;
@@ -289,6 +291,8 @@ export function redeemer(
     credit?: string,
     signal?: AbortSignal,
   ): Promise<ResetOutcome> => {
+    const redeem = claims[provider];
+    if (!redeem) throw Error(names[provider] + " has no resets to use.");
     if (busy) throw Error("A reset is already being used.");
     const executable = find(provider);
     if (!executable) throw Error(names[provider] + " is not installed.");
@@ -297,7 +301,7 @@ export function redeemer(
     const key = keys.get(claim) ?? crypto.randomUUID();
     keys.set(claim, key);
     try {
-      const outcome = await claims[provider](executable, credit, key, signal);
+      const outcome = await redeem(executable, credit, key, signal);
       keys.delete(claim);
       return outcome;
     } catch (error) {
@@ -347,7 +351,11 @@ export async function readLimitsWith(
   signal?: AbortSignal,
   claudeResets?: (executable: How, signal?: AbortSignal) => Promise<ResetCredits | undefined>,
 ): Promise<ProviderLimits[]> {
-  const readers = { codex: codexLimits, claude: claudeLimits };
+  const readers: Record<LimitProvider, (how: How, signal?: AbortSignal) => Promise<Reading>> = {
+    codex: codexLimits,
+    claude: claudeLimits,
+    antigravity: antigravityLimits,
+  };
   const found = limitProviders.flatMap((provider) => {
     const executable = find(provider);
     return executable ? [{ provider, executable }] : [];
@@ -362,6 +370,7 @@ export async function readLimitsWith(
           checkedAt,
           error: names[provider] + " did not report its limits. Check that the CLI is signed in.",
         };
+      if ("error" in reading) return { provider, checkedAt, error: reading.error };
       if (!reading.windows.length)
         return { provider, checkedAt, error: "This account has no usage windows to report." };
       // After the CLI, which renews an expired sign-in.

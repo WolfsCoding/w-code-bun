@@ -26,6 +26,15 @@
 .usage-page [data-provider="acp"] {
   --us-color: #c79a1e;
 }
+.usage-page [data-provider="opencode"] {
+  --us-color: #8c857f;
+}
+.usage-page [data-provider="grok"] {
+  --us-color: #14a89c;
+}
+.usage-page [data-provider="pi"] {
+  --us-color: #e0438a;
+}
 .usage-page :is(h2, h3, h4, p, dl, dd) {
   margin: 0;
 }

@@ -25,6 +25,7 @@ import type { AccountEntry, AccountInput } from "../agents/accounts";
 import type { CliInfo, CliRun } from "../agents/clis";
 import type { Found } from "../agents/providers";
 import type { ProviderLimits, ResetCredits, ResetOutcome, UsageWindow } from "../agents/limits";
+import type { UsageAgent } from "../agents/usageAgents";
 import type { LimitSource, LimitSourceInput, SourceLimits } from "../host/usage/limitSources";
 import type { Diagnostics, Problem } from "../diagnostics";
 import type { Storage, StoragePart } from "../host/system/storage";
@@ -45,7 +46,7 @@ import type {
   ViewedFiles,
 } from "../pulls/model";
 import type { ReviewGuide } from "../pulls/guide";
-export type { Access, RunAccess, Provider, AgentEvent, TokenUsage };
+export type { Access, RunAccess, Provider, UsageAgent, AgentEvent, TokenUsage };
 /**
  * A short text file, whose `text` goes along, or a `file`: the full path of the host's copy, with
  * its `size`. If the provider can see it, `image` is a small preview. A SnapShot, which has a
@@ -117,7 +118,7 @@ export type { Repository } from "./repository";
  * stopped, or of a subagent, and every other one was used outside of the app.
  */
 export type LoggedUsage = {
-  sessions: { id: string; provider: Provider; folder: string }[];
+  sessions: { id: string; provider: UsageAgent; folder: string }[];
   rows: (Omit<TokenUsage, "model"> & {
     session: number;
     model: string;
@@ -827,7 +828,7 @@ export type Methods = {
   installUpdate: () => boolean;
   /** Every turn's recorded usage, including turns of threads that are no longer listed. */
   usage: () => UsageRecord[];
-  /** Usage of Claude Code and Codex sessions the app has no record of, as far as their logs were read. */
+  /** Usage of agents' sessions the app has no record of, as far as their logs were read. */
   loggedUsage: () => LoggedUsage;
   /** Reads the session logs on. Answers when that is done, or within a second with how far it is. */
   readSessionLogs: () => LogProgress & { done: boolean };

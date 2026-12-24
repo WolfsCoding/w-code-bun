@@ -2,6 +2,7 @@
 // A Codex turn runs through its app server, which is in fake-codex.ts, and other agents speak ACP.
 import { appendFileSync, readdirSync, readFileSync } from "node:fs";
 import { fakeAcp } from "./fake-acp";
+import { fakeAntigravityUsage } from "./fake-antigravity-usage";
 import { fakeCodex } from "./fake-codex";
 import { fakeSetup } from "./fake-setup";
 
@@ -9,6 +10,7 @@ const [provider, mode, ...args] = process.argv.slice(2);
 const interactive = args.includes("--input-format");
 const lines = console[Symbol.asyncIterator]();
 if (mode === "silent") await new Promise(() => setInterval(() => {}, 1000));
+if (provider === "antigravity" && args[0] === "usage") fakeAntigravityUsage(mode);
 if (mode === "account" && (await fakeSetup(provider, args, lines))) process.exit(0);
 // A Codex account with two banked resets. "resets-lost" takes one without answering.
 if (mode?.startsWith("resets")) {

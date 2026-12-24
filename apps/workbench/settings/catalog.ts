@@ -1013,7 +1013,7 @@ export const background: Field[] = [
     id: "outsideUsage",
     title: "Usage outside W Code",
     description:
-      "Count Claude Code and Codex sessions you run in a terminal or another app on the Usage page. Their logs are only read, and only on this computer.",
+      "Count sessions you run in a terminal or another app on the Usage page: Claude Code, Codex, Antigravity, OpenCode, Grok Build and Pi. Their logs are only read, and only on this computer.",
     terms: "tokens cost sessions logs terminal",
   },
 ];
