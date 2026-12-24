@@ -32,9 +32,9 @@ export function useBrowser({
   useBrowserState(enabled);
   const show = (on: boolean, id = thread) =>
     setShown((old) => (!!old[id] === on ? old : { ...old, [id]: on }));
-  function open(url: string) {
-    browser.send({ type: "new", thread, url });
-    show(true);
+  function open(url: string, id = thread) {
+    browser.send({ type: "new", thread: id, url });
+    show(true, id);
     reveal();
   }
   const listen = useEffectEvent((event: MouseEvent) => {

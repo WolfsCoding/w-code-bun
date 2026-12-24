@@ -248,6 +248,8 @@ export type State = {
   todos?: Record<string, Todo[]>;
   /** Drafts put aside, the newest first. */
   stash?: Stashed[];
+  /** The tabs closed last, the newest first. */
+  closedTabs?: import("../editor/closedTabs").ClosedTab[];
   local?: import("../extensions").LocalExtension[];
   /** Unsaved editor text, by workspace root and then by path. */
   recovery?: Record<string, Record<string, { text: string; saved: string; version: string }>>;

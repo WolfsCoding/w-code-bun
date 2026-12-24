@@ -39,6 +39,7 @@ export const commands = {
   goToLine: app("Go to line", "Ctrl+G"),
   back: app("Back", { key: "Ctrl+[", when: "!terminalFocus && !editorTextFocus" }),
   forward: app("Forward", { key: "Ctrl+]", when: "!terminalFocus && !editorTextFocus" }),
+  reopenTab: app("Reopen closed tab", "Ctrl+Shift+T"),
   sidebar: app("Toggle thread sidebar", "Ctrl+B"),
   panel: app("Toggle side panel", "Ctrl+Alt+B"),
   explorer: app("File explorer", "Ctrl+Shift+E"),

@@ -23,6 +23,7 @@ import {
   PanelTop,
   Redo2,
   Replace,
+  RotateCcwSquare,
   Save,
   Search,
   Server,
@@ -95,6 +96,7 @@ type Options = {
   toggleLeft: () => void;
   toggleRight: () => void;
   history: ReturnType<typeof useThreadHistory>;
+  reopenTab?: () => void;
   commands: () => void;
   shortcuts: () => void;
 };
@@ -196,6 +198,7 @@ export function navigationMenus(o: Options): Menu[] {
   const go: Action[] = [];
   if (history.back) go.push([ArrowLeft, "Back", history.back, shownKey("back")]);
   if (history.forward) go.push([ArrowRight, "Forward", history.forward, shownKey("forward")]);
+  if (o.reopenTab) go.push([RotateCcwSquare, "Reopen Closed Tab", o.reopenTab, shownKey("reopenTab")]);
   go.push([ArrowLeftRight, "Switch Thread…", o.switchThread, shownKey("switchThread")]);
   if (thread) go.push([Ellipsis, "Thread Actions…", thread.menu]);
   const goToLine = thread?.goToLine ?? (editor && (() => editor.run("editor.action.gotoLine")));

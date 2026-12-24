@@ -31,6 +31,8 @@ import { BrowserPane } from "./browser/BrowserPane";
 import { useBrowser } from "./browser/useBrowser";
 import { hasSource, showsPreview } from "./previews/kinds";
 import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/groups";
+import { closedFile, nextClosed, rememberClosed, reopenFile } from "../../packages/editor/closedTabs";
+import type { ClosedTab } from "../../packages/editor/closedTabs";
 import { editDirtyBuffers, type BufferEdit } from "../../packages/editor/bufferEdits";
 import { editFiles } from "./editor/fileEdits";
 import {
@@ -333,6 +335,22 @@ export function Workbench({ info }: { info: Info }) {
     // shows the panel it was left on, except the pages that cover the editor.
     if (id === at) view("Threads");
     else setPanels((old) => (isPage(old[id]) ? { ...old, [id]: "Threads" } : old));
+  }
+  const closed = (tab: ClosedTab) =>
+    set((old) => ({ ...old, closedTabs: rememberClosed(old.closedTabs, tab) }));
+  function reopenTab() {
+    const next = nextClosed(state.closedTabs, state.threads);
+    change({ closedTabs: next.closed });
+    const { tab } = next;
+    if (!tab) return;
+    const { thread } = tab;
+    if (thread !== at) select(thread);
+    else if (isPage(panel)) view("Threads");
+    if (!("path" in tab)) return browser.open(tab.url, thread);
+    setReviews((old) => ({ ...old, [thread]: null }));
+    browser.show(false, thread);
+    setReveals((old) => ({ ...old, [thread]: (old[thread] ?? 0) + 1 }));
+    patch((old) => reopenFile(old, tab), thread);
   }
   function showPulls(target: PullRef | null | undefined, thread = at) {
     if (!thread) return;
@@ -1072,6 +1090,7 @@ export function Workbench({ info }: { info: Info }) {
         });
         return;
       }
+      closed(closedFile(thread, path, group));
       dispatch({ type: "close", id: group, path });
       if (!shared) {
         update((b) => {
@@ -1581,6 +1600,7 @@ export function Workbench({ info }: { info: Info }) {
     tools,
     view,
     history,
+    reopenTab: nextClosed(state.closedTabs, state.threads).tab && reopenTab,
     commands,
     switchThread,
     toggleLeft,
@@ -1723,6 +1743,7 @@ export function Workbench({ info }: { info: Info }) {
         goToLine: inside("input, textarea, select, [contenteditable=true]") ? undefined : reviewLine,
         back: history.back,
         forward: history.forward,
+        reopenTab,
         sidebar: () => sidebar(!left),
         // The issue list has a side panel of its own.
         panel: panel === "Issues" ? undefined : () => rightPane(!right),
@@ -1888,6 +1909,7 @@ export function Workbench({ info }: { info: Info }) {
                   thread={at}
                   desktop={info.desktop}
                   attach={browser.attach}
+                  closed={(url) => closed({ thread: at, url })}
                   close={() => browser.show(false)}
                 />
               )}
