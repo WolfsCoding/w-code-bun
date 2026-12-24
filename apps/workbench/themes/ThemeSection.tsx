@@ -256,6 +256,7 @@ export function ThemeSection({
         {layer?.kind === "import" && (
           <ThemeImport
             custom={customThemes}
+            preview={controller.setPreview}
             close={close}
             add={(theme, id) => {
               save(theme, id);

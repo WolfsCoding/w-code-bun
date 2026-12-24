@@ -16,7 +16,7 @@ The desktop and browser entry points share a web client and a Bun host. All runt
 | packages/mcp | The MCP server model and its validation, shared by the page and the host |
 | packages/editor | File buffers, text input, syntax, commands, search, undo and group state |
 | packages/policy | What an administrator decided: reading, checking and applying it |
-| packages/themes | Theme library, color derivation, and theme file import and export |
+| packages/themes | Theme library, color derivation, theme file import and export, and themes from Open VSX |
 | packages/extensions | Bundled contributions and validation of local prompt manifests |
 | packages/snapshots | SnapShots: shared types and prompt text, and the Windows helper that takes the pictures |
 | packages/devices | Android emulators and phones through adb, iOS simulators through simctl, and the device tools for agents |
@@ -158,6 +158,10 @@ An agent can show an HTML page above its reply. `packages/host/pages/htmlRender.
 The workbench reads a few messages from a frame: its height, a link the reader clicked, and Escape. A page that grows with its frame is held still. Once the reader has used a page, Chromium lets it take the focus back at any time, and it would get what they type next. `frameFocus.ts` returns the focus and stops a page that keeps trying. A single key can still get through before that. A page can send what it knows to any `https:` server, as with remote images.
 
 A tool of an MCP server can have an app, a page of the server that shows the result. The CLIs report the call but not the page, so `packages/host/mcp/apps.ts` connects to the server itself, in a second process for a stdio server, and closes it after five idle minutes. Claude Code says which tools have an app. For Codex the first call to a server finds out. The page is kept in `frames` with the arguments and the result, secrets removed, and is served like an agent's page, except that it may load only from the domains its server names and never from the host. The workbench answers its messages in `appHost.ts`, as MCP Apps defines them. An app can call the tools and read the resources of its own server, for as long as that is set up as it was. A tool that does not call itself read-only runs only after the user allowed it, and text for the agent goes to the draft after a question. Both, and links and full screen, need a click in the app first, so an app cannot ask again and again. Saving files, adding to the model's context and the camera, microphone, location and clipboard are not offered.
+
+## Themes
+
+`searchThemes` and `extensionThemes` run in the host, because the page may only connect to the host. `packages/themes/openVsx.ts` builds every address itself from a checked publisher, name and version, limits size and time, and compares the package with its checksum. A package is untrusted. `vsix.ts` unpacks only the theme files its manifest names, in memory and up to 256 KB each, and passes on colors, never CSS or code. The page shows them with `setPreview` and saves one like any other custom theme.
 
 ## SnapShots
 

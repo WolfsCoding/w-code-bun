@@ -73,6 +73,7 @@ const messageFiles = [
   "packages/mcp/index.ts",
   "packages/tasks/index.ts",
   "packages/themes/files.ts",
+  "packages/themes/openVsx.ts",
 ];
 
 /** Every text by its key, with where it was found. A counted text also names its singular. */

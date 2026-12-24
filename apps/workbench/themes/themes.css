@@ -467,6 +467,177 @@
   padding: 0;
 }
 
+.theme-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--input-edge);
+  border-radius: 8px;
+  background: var(--control);
+  color: var(--muted);
+}
+.theme-search:focus-within {
+  border-color: var(--blue);
+}
+.theme-search svg,
+.theme-found svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.pref-modal .theme-search input:focus-visible {
+  outline: none;
+}
+.workbench .theme-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  font-size: 13px;
+}
+.theme-search-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.workbench .theme-search-bar button:not(.wc-select) {
+  min-height: 24px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.workbench .theme-search-bar button:not(.wc-select):hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.theme-search-bar .wc-select {
+  margin-left: auto;
+}
+.theme-search-count {
+  font-size: 12px;
+}
+.theme-search-note {
+  padding: 32px 0;
+  text-align: center;
+}
+.theme-found {
+  display: grid;
+  gap: 8px;
+  max-height: min(420px, 100dvh - 260px);
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+.theme-found li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+}
+.theme-found li > div {
+  flex: 1;
+  min-width: 0;
+}
+.theme-found[aria-busy="true"] {
+  opacity: 0.6;
+}
+.workbench :is(.theme-found h3, .theme-try h2) {
+  display: block;
+}
+.workbench .theme-found h3 {
+  font-size: 13px;
+  font-weight: 500;
+}
+.theme-found p {
+  font-size: 12px;
+  line-height: 16px;
+}
+.theme-try h2,
+.theme-found h3,
+.theme-found p:not(.theme-found-text) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.theme-found .theme-found-text {
+  display: -webkit-box;
+  margin-top: 2px;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.theme-found a {
+  color: var(--muted);
+}
+@media (width < 480px) {
+  .theme-found a {
+    display: none;
+  }
+}
+.theme-found-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--control);
+  color: var(--muted);
+}
+.theme-found-icon img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.theme-try form > p {
+  padding: 0 16px 12px;
+}
+.theme-try header {
+  cursor: default;
+}
+.theme-variants {
+  display: grid;
+  gap: 2px;
+  min-height: 0;
+  padding: 0 8px 8px;
+}
+.workbench .theme-variants button {
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 40px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 13px;
+  text-align: left;
+}
+.workbench .theme-variants button:hover {
+  background: var(--hover);
+}
+.workbench .theme-variants button[aria-pressed="true"] {
+  background: var(--active);
+}
+.theme-variants small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.theme-variants .theme-circle {
+  flex: none;
+  width: 28px;
+  height: 28px;
+}
+
 @container (width<570px) {
   .theme-modes {
     gap: 5px;

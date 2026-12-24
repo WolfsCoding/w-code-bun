@@ -91,6 +91,7 @@ import { within, worktreeCleanup } from "./projects/worktreeCleanup";
 import { isRunAccess } from "../agents/access";
 import { createDevices, type Devices } from "../devices/host";
 import { deviceTools } from "../devices/tools";
+import { openVsx } from "../themes/openVsx";
 import type {
   ActiveTurn,
   AddedProject,
@@ -215,6 +216,8 @@ export type HostOptions = {
   clock?: TaskClock;
   /** Further tools for the MCP server every run of the built-in workbench gets. */
   agentTools?: AgentTool[];
+  /** The address themes are found at. Open VSX unless a test passes its own. */
+  themeRegistry?: string;
   /** The devices of this computer unless a test passes its own. */
   devices?: Devices;
 };
@@ -305,6 +308,7 @@ export function startHost(options: HostOptions) {
   const { policy } = options;
   const allows = (provider: Thread["provider"]) => allowsProvider(policy, provider);
   const preferences = preferenceStore(db, store.scope, options.frontend, policy);
+  const themes = openVsx(options.themeRegistry);
   const ledger = usageLedger(db, options.frontend);
   const frames = frameStore(db);
   const logs =
@@ -1191,6 +1195,8 @@ export function startHost(options: HostOptions) {
       }
       return preferenceSnapshot();
     },
+    searchThemes: themes.search,
+    extensionThemes: themes.themes,
     checkProviders: readyProviders,
     async agentStatus() {
       if (!options.run || options.agentStatus) return (options.agentStatus ?? readStatus)(allows);

@@ -1,6 +1,6 @@
 # W Code Bun
 
-W Midnight is the default theme. **Settings → Appearance** has the theme library, with separate choices for light and dark. Themes you create or import (W Code, T3 Code or VS Code theme JSON) are saved on this device.
+W Midnight is the default theme. **Settings → Appearance** has the theme library, with separate choices for light and dark. Themes you create or add are saved on this device. **Add theme** takes a W Code, T3 Code or VS Code theme file, or finds VS Code themes on [Open VSX](https://open-vsx.org). **Preview** shows a found theme in the whole window before you add it. Only its colors are read, and nothing is asked of Open VSX until you search.
 
 A theme of your own can carry **Custom CSS**, set in the theme editor. After saving you see it for 15 seconds and choose whether to keep it. Otherwise it turns off by itself. **Ctrl+Alt+Shift+C** turns it off from anywhere, even when nothing on the page is visible. The colors are variables on `.workbench`, such as `--bg`, `--fg` and `--button`, and need `!important` to be replaced. The CSS cannot load files from the internet. Class names can change between versions.
 
