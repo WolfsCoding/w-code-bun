@@ -2009,8 +2009,8 @@ export function startHost(options: HostOptions) {
     "Referrer-Policy": "same-origin",
     "Content-Security-Policy":
       "default-src 'self'; style-src 'self' 'unsafe-inline'; worker-src 'self' blob:; font-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" +
-      // Replies show images from any address, as T3 Code does.
-      "; img-src 'self' data: blob: http: https:" +
+      // Replies show images and play media from any address, as T3 Code does.
+      "; img-src 'self' data: blob: http: https:; media-src http: https:" +
       sources,
   });
   const live = { "sec-websocket-protocol": protocolHeader };
@@ -2112,7 +2112,6 @@ export function startHost(options: HostOptions) {
             (options.terminal || browser || server || sync
               ? ` ws://${host} ${server?.replace("http:", "ws:") ?? ""}`
               : "") +
-            `; media-src ${previews.origin}` +
             // Pages of agents, which can go nowhere else, previews of files, and the W Connect
             // account page. Clerk never runs here.
             `; frame-src http://${host}${framePath} ${previews.origin} ${accountOrigin ?? ""}`,

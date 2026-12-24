@@ -3,7 +3,7 @@ import type { PreviewFile } from "../../../packages/protocol";
 import { nameOf } from "../app/state";
 
 /** A removed player keeps its download open until its source is taken away. */
-const endDownload = (player: HTMLMediaElement | null) => () => {
+export const endDownload = (player: HTMLMediaElement | null) => () => {
   player?.removeAttribute("src");
   player?.load();
 };

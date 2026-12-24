@@ -2,17 +2,21 @@ import { createContext, memo, use, useRef, useState, type ComponentProps } from 
 import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Parents, RootContent } from "mdast";
+import { ChevronRight } from "lucide-react";
 import { pullReference } from "../../../../packages/pulls/model";
 import { ActionMenu } from "../../ui/popover";
+import { nameOf } from "../../app/state";
 import { usePreferences } from "../../settings/context";
 import { isClosed, splitBlocks } from "./blocks";
 import { CodeBlock } from "./CodeBlock";
 import { useCopy } from "./Copy";
 import { fenceTitle, shellCommand } from "./fence";
+import { remarkDetails } from "./details";
 import { Diagram } from "./Diagram";
 import { Formula } from "./Formula";
 import { GalleryContext, ImageViewer, ReplyImage, showsImage, type Gallery } from "./images";
 import { remarkMath } from "./math";
+import { mediaKind, ReplyMedia } from "./media";
 import { FileButton, FileLinks, type FileActions } from "./FileLinks";
 import { fileLink } from "./paths";
 import { tableCsv, tableHtml } from "./table";
@@ -163,17 +167,42 @@ function LinkTarget({ children, href = "", id }: Tag<"a">) {
   return file ? <FileButton file={file}>{children}</FileButton> : <span>{children}</span>;
 }
 
+/** An image, or the sound or video that the same syntax can name. */
+function Media({ src = "", alt = "" }: Tag<"img">) {
+  const { root } = use(ActionsContext);
+  const linked = !use(GalleryContext);
+  const kind = mediaKind(src);
+  if (!kind && showsImage(src)) return <ReplyImage key={src} src={src} alt={alt} />;
+  if (kind && linked) return alt || src;
+  const remote = /^https?:\/\//i.test(src);
+  const file = remote ? undefined : fileLink(src.replace(/#.*$/, ""), root);
+  const name = alt || (kind && nameOf(file?.named.replaceAll("\\", "/") ?? src)) || src;
+  const link = <Link href={file ? src.replace(/#.*$/, "") : src}>{name}</Link>;
+  if (!kind || !(remote || file)) return link;
+  return (
+    <ReplyMedia key={src} kind={kind} src={src} named={file?.named} name={name}>
+      {link}
+    </ReplyMedia>
+  );
+}
+
 const components: Components = {
   pre: Pre,
   code: Code,
   table: Table,
   a: Link,
-  img: ({ src = "", alt = "" }) =>
-    showsImage(src) ? (
-      <ReplyImage key={src} src={src} alt={alt} />
-    ) : (
-      <Link href={src}>{alt || src}</Link>
-    ),
+  img: Media,
+  details: ({ open, children }) => (
+    <details className="chat-details" open={open}>
+      {children}
+    </details>
+  ),
+  summary: ({ children }) => (
+    <summary>
+      <ChevronRight />
+      <span>{children}</span>
+    </summary>
+  ),
 };
 
 /** Agents break lines in table cells with `<br>`. All other HTML stays out. */
@@ -186,7 +215,7 @@ function remarkBreaks() {
     }) as RootContent[] as typeof parent.children;
   };
 }
-const plugins = [remarkGfm, remarkMath, remarkBreaks];
+const plugins = [remarkGfm, remarkMath, remarkDetails, remarkBreaks];
 
 // react-markdown drops drive paths as unknown protocols. Link and Image take addresses they know only.
 const keepUrl = (url: string) => url;
