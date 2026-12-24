@@ -23,7 +23,7 @@ For browser development, `bun run web` starts the same workbench with a loopback
 
 ## First start
 
-A new profile opens on a setup page. It shows whether Codex and Claude Code are installed and signed in, with the command for the step that is missing, and adds your first project. One agent is enough, and you can start without any. The page checks again when you come back from a terminal. A profile you already used never opens on it. Find it again under **Settings → About → Welcome page**.
+A new profile opens on a setup page. It shows whether Codex, Claude Code and Antigravity are installed and signed in, and adds your first project. **Set up** runs the agent's own installer and goes on to its sign-in, with the output, links and a field for a code on the page. The command it runs is shown first, so you can also run it in a terminal yourself. The page checks again when you come back. One agent is enough, and you can start without any. A profile you already used never opens on it. Find it again under **Settings → About → Welcome page**.
 
 ## Languages
 

@@ -1,4 +1,6 @@
 import { delimiter } from "node:path";
+import { agents } from "../index";
+import { cliProviders } from "../providers";
 import { shim } from "./program";
 
 /** Serves installers that write a fake CLI where the real ones would, and the newest version. */
@@ -14,25 +16,32 @@ export function fakeSource() {
         return pathname.includes("npmjs")
           ? Response.json({ version: "2.0.0" })
           : new Response("2.0.0\n");
-      const provider = pathname.includes("codex") ? "codex" : "claude";
+      const provider = pathname.includes("codex")
+        ? "codex"
+        : pathname.includes("antigravity")
+          ? "antigravity"
+          : "claude";
+      const command = provider === "antigravity" ? "agy" : provider;
       if (pathname.endsWith("install.ps1")) {
         const folder =
           provider === "codex"
             ? "$env:LOCALAPPDATA\\Programs\\OpenAI\\Codex\\bin"
-            : "$env:USERPROFILE\\.local\\bin";
+            : provider === "antigravity"
+              ? "$env:LOCALAPPDATA\\agy\\bin"
+              : "$env:USERPROFILE\\.local\\bin";
         return new Response(
           `Write-Output "Installing ${provider}"
 New-Item -ItemType Directory -Force "${folder}" | Out-Null
-Set-Content "${folder}\\${provider}.cmd" '${shim(provider, "account").trim()}'
+Set-Content "${folder}\\${command}.cmd" '${shim(provider, "account").trim()}'
 `,
         );
       }
       if (pathname.endsWith("install.sh"))
         return new Response(`echo "Installing ${provider}"
 mkdir -p "$HOME/.local/bin"
-cat > "$HOME/.local/bin/${provider}" <<'SHIM'
+cat > "$HOME/.local/bin/${command}" <<'SHIM'
 ${shim(provider, "account")}SHIM
-chmod +x "$HOME/.local/bin/${provider}"
+chmod +x "$HOME/.local/bin/${command}"
 `);
       return new Response("Not found", { status: 404 });
     },
@@ -44,6 +53,8 @@ chmod +x "$HOME/.local/bin/${provider}"
   };
 }
 
+const commands = cliProviders.map((id) => agents[id].command);
+
 /** Points this process at an empty home folder and a PATH without the CLIs of this computer. */
 export function withoutClis(home: string) {
   const changes: Record<string, string | undefined> = {
@@ -54,7 +65,7 @@ export function withoutClis(home: string) {
     CODEX_HOME: home,
     PATH: (process.env.PATH ?? "")
       .split(delimiter)
-      .filter((PATH) => !["claude", "codex"].some((name) => Bun.which(name, { PATH })))
+      .filter((PATH) => !commands.some((name) => Bun.which(name, { PATH })))
       .join(delimiter),
   };
   const before = Object.fromEntries(Object.keys(changes).map((name) => [name, process.env[name]]));

@@ -22,6 +22,8 @@ export type CliAction = {
   label: string;
   /** Exactly what is started. */
   command: string;
+  /** What an installer runs in PowerShell or a shell, as one would type it there. */
+  line?: string;
   /** Where what it runs or downloads comes from. */
   source: string;
   /** The account's folder, as the CLI gets it. */

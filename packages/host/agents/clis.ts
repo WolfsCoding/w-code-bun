@@ -120,6 +120,7 @@ export function cliTools({
           kind: "install",
           label: `Install ${providerInfo[provider].name}`,
           command: [...shell, `"${line}"`].join(" "),
+          line,
           source: url,
           argv: [...shell, line],
           launch: { command: shell },

@@ -18,7 +18,12 @@ export async function fakeSetup(provider: string, args: string[], lines: AsyncIt
     while (existsSync(versionFile + ".hold")) await Bun.sleep(20);
     writeFileSync(versionFile, "2.0.0 (Fake)");
     console.log(`Updated ${folder ?? "without an account folder"}`);
-  } else if (command.startsWith("auth login") || command.startsWith("login --") || command === "login") {
+  } else if (
+    command === "acp --login" ||
+    command.startsWith("auth login") ||
+    command.startsWith("login --") ||
+    command === "login"
+  ) {
     console.log("\x1b[1mOpen this link to sign in:\x1b[0m https://claude.ai/oauth/authorize?code=true");
     process.stdout.write("Paste the code here > ");
     const code = (await lines.next()).value;
@@ -30,7 +35,7 @@ export async function fakeSetup(provider: string, args: string[], lines: AsyncIt
     appendFileSync(signIn, "sam@example.com");
     console.log("Signed in.");
   } else if (command === "auth logout" || command === "logout") rmSync(signIn, { force: true });
-  else if (command === "auth status --json") {
+  else if (command.startsWith("auth status")) {
     const loggedIn = existsSync(signIn);
     console.log(JSON.stringify({ loggedIn, ...(loggedIn && { email: readFileSync(signIn, "utf8") }) }));
   } else if (command === "login status") {

@@ -31,6 +31,8 @@ async function output(executable: string[], args: string[]) {
   const [binary, ...rest] = executable;
   const child = Bun.spawn(commandFor(binary, [...rest, ...args]), {
     cwd: tmpdir(),
+    // Without this Bun passes on the environment the app was started with, not the current one.
+    env: process.env,
     stdin: "ignore",
     stdout: "pipe",
     stderr: "pipe",
