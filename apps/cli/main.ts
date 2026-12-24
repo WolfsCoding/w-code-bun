@@ -250,6 +250,7 @@ const commands: Record<string, () => Promise<unknown>> = {
   relay: () =>
     runRelay({
       profile,
+      assets,
       hostname: values.host,
       port: values.port === undefined ? undefined : Number(values.port),
     }),

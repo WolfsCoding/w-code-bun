@@ -87,7 +87,7 @@ function Code({ code, done }: { code: PairingCode; done: () => void }) {
       <div>
         <p>
           {link?.kind === "relay"
-            ? "Scan this with the W Code app, or paste the link in W Code on another computer, under Add a machine. A browser cannot use a relay."
+            ? "Scan this with the W Code app, or paste the link in W Code on another computer, under Add a machine. A browser cannot pair through a relay."
             : "Scan this with the other device, or open the address there and type the code."}
         </p>
         {code.links.length > 1 && (

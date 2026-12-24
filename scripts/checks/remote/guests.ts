@@ -1,11 +1,14 @@
 // Run after build:web. Shares a thread, reads it in a second browser, asks for something there,
-// takes it into the composer here and stops sharing. The host runs in this process on loopback.
+// takes it into the composer here and stops sharing. Then does it once more through a relay. The
+// host and the relay run in this process on loopback.
 // Screenshots go to the folder given, or artifacts/guests.
 import { chromium, type Page } from "playwright";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { startHost } from "../../../packages/host";
+import { startRelay } from "../../../packages/remote/relay";
+import type { AccessAction } from "../../../packages/remote/types";
 import { fixture } from "../../fixtures/fixture";
 import { noClis } from "../../fixtures/noClis";
 import { inLight } from "../../fixtures/ui";
@@ -32,12 +35,17 @@ const host = startHost({
     exec: async () => ({ code: 1, stdout: "", stderr: "" }),
   },
 });
-const response = await fetch(host.origin + "/api/access", {
-  method: "POST",
-  headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
-  body: JSON.stringify([{ type: "network", mode: "lan" }]),
-});
-assert.ok(response.ok, await response.text());
+async function access(action: AccessAction) {
+  const response = await fetch(host.origin + "/api/access", {
+    method: "POST",
+    headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
+    body: JSON.stringify([action]),
+  });
+  assert.ok(response.ok, await response.text());
+}
+await access({ type: "network", mode: "lan" });
+const accessKey = "a-key-only-for-this-script";
+const relay = startRelay({ accessKey, port: 0, assets: resolve("dist") });
 
 const browser = await chromium.launch();
 const errors: string[] = [];
@@ -63,11 +71,14 @@ try {
     .getByRole("button", { name: "Improve project search" })
     .first()
     .click();
-  await owner.getByRole("button", { name: "Thread actions" }).click();
-  await owner.getByText("Share with a guest…").click();
   const dialog = owner.getByRole("dialog", { name: "Share with a guest" });
-  assert.equal(await dialog.getByLabel("Allow files").count(), 0);
-  await dialog.getByLabel("Allow messages").check();
+  async function share() {
+    await owner.getByRole("button", { name: "Thread actions" }).click();
+    await owner.getByText("Share with a guest…").click();
+    assert.equal(await dialog.getByLabel("Allow files").count(), 0);
+    await dialog.getByLabel("Allow messages").check();
+  }
+  await share();
   await dialog.getByLabel("Allow files").check();
   await shot(owner, "dialog");
   await dialog.getByRole("button", { name: "Create link" }).click();
@@ -126,6 +137,36 @@ try {
   await guest.getByText("This thread is not shared with you").waitFor();
   assert.equal(await guest.getByText("It works now.").count(), 0);
   await shot(guest, "ended");
+
+  await access({ type: "relay", url: relay.url, key: accessKey });
+  await share();
+  await dialog.getByLabel("Allow files").check();
+  await dialog.getByRole("button", { name: "Create link" }).click();
+  await dialog.getByText("The relay link works from any network").waitFor();
+  await shot(owner, "link-relay");
+  const [relayLink] = (await dialog.locator("output").allInnerTexts())
+    .map((text) => text.split("\n").at(-1)!.trim())
+    .filter((text) => text.startsWith(relay.url));
+  await dialog.getByRole("button", { name: "Done" }).click();
+  const far = await open(relayLink, { width: 420, height: 860 });
+  await far.getByText("It works now.").waitFor();
+  assert.equal(new URL(far.url()).hash, "");
+  await far.reload();
+  await far.getByLabel("Message").fill("Hello from another network");
+  await far
+    .getByLabel("Files", { exact: true })
+    .setInputFiles([{ name: "far.png", mimeType: "image/png", buffer: picture }]);
+  await far.getByRole("button", { name: "Ask the owner" }).click();
+  await far.getByText("Waits for the owner").waitFor();
+  await shot(far, "relay-guest");
+  await bar.getByText("Hello from another network").waitFor();
+  await bar.getByText("far.png").waitFor();
+  await access({ type: "relayOff" });
+  await far.getByText("That computer does not answer. Trying again.").waitFor();
+  await access({ type: "relay", url: relay.url, key: accessKey });
+  await far.getByText("Shared with you to read").waitFor();
+  await bar.getByRole("button", { name: "Stop sharing" }).click();
+  await far.getByText("This thread is not shared with you").waitFor();
   assert.deepEqual(errors, []);
   console.log("Guest links work. Screenshots are in " + shots);
 } catch (error) {
@@ -135,5 +176,6 @@ try {
   finish();
   await browser.close();
   await host.close();
+  await relay.stop();
   await rm(project.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 }

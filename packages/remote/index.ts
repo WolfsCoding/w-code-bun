@@ -17,6 +17,7 @@ import type {
   GuestAction,
   GuestReply,
   PairingCode,
+  RelayState,
   TailscaleStatus,
 } from "./types";
 import { joinRelay, relayUrl } from "./viaRelay";
@@ -50,6 +51,16 @@ function checkedPort(port: number) {
   if (!Number.isInteger(port) || port < 1024 || port > 65535)
     throw Error("Pick a port from 1024 to 65535.");
   return port;
+}
+
+/** Why a guest cannot come in through this relay. */
+function guestProblem({ url, state, guests }: RelayState) {
+  if (state !== "online") return "The relay is not connected. Try again once it is.";
+  if (!guests) return "Update W Code on the relay first. It does not have the page for guests yet.";
+  // Anyone on the way could change a page that comes without encryption.
+  const { protocol, hostname } = new URL(url);
+  if (protocol !== "https:" && !["127.0.0.1", "localhost", "[::1]"].includes(hostname))
+    return "Guests need a relay whose address starts with https.";
 }
 
 /** Paired devices and the gateway of one host. */
@@ -216,16 +227,21 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
     access,
     async guests(action: GuestAction): Promise<GuestReply> {
       await started;
-      const { endpoints } = snapshot();
-      if (action?.type === "share" && !endpoints.length)
-        throw Error("Turn on network access under W Connect → Sharing & access first.");
+      const { endpoints, relay } = snapshot();
+      const relayProblem = relay && guestProblem(relay);
+      if (action?.type === "share" && !endpoints.length && (!relay || relayProblem))
+        throw Error(
+          relayProblem ?? "Turn on network access or a relay under W Connect → Sharing & access first.",
+        );
       const secret = guests.act(action);
-      return {
-        links: guests.links(),
-        ...(secret && {
-          urls: endpoints.map(({ url, kind }) => ({ url: url + "/guest#" + secret, kind })),
-        }),
-      };
+      if (!secret) return { links: guests.links() };
+      const urls: NonNullable<GuestReply["urls"]> = endpoints.map(({ url, kind }) => ({
+        url: url + "/guest#" + secret,
+        kind,
+      }));
+      if (relay && !relayProblem)
+        urls.push({ url: `${relay.url}/guest#${secret}.${store.publicKey}`, kind: "relay" });
+      return { links: guests.links(), urls };
     },
     guestFile: guests.file,
     alerts,

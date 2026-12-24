@@ -271,7 +271,9 @@ The two ends set up their own encryption through it: X25519 with a fresh key on 
 | --- | --- |
 | The addresses of both ends, the host's key, when they connect and how much they send | Codes, sessions, threads, files, commands |
 
-It can refuse, delay or cut connections. It cannot read, change or replay them, and a connection it cuts is reset, so it does not pass for a finished one. A host proves that it owns its key, so nobody can take its place, and it needs the relay's access key to register. Neither is sent: both answer a challenge. Whoever knows a host's key can open a connection to it, and then needs a code or a session like everyone else. A browser cannot use a relay: the page would have to come from the relay, which could then change it.
+It can refuse, delay or cut connections. It cannot read, change or replay them, and a connection it cuts is reset, so it does not pass for a finished one. A host proves that it owns its key, so nobody can take its place, and it needs the relay's access key to register. Neither is sent: both answer a challenge. Whoever knows a host's key can open a connection to it, and then needs a code or a session like everyone else. A paired browser cannot use a relay: the page would have to come from the relay, which could then change it, and a device has a shell.
+
+Guests are the exception, because a guest link opens one thread and nothing else. The relay serves the guest page, a fixed list of files, and says so when a host registers. The link is `<relay>/guest#<secret>.<host key>`, offered only when the relay has the page and an `https` or loopback address. The page then speaks the protocol below with the phone app's client in `apps/mobile/src/core`. A relay that only watches learns nothing. One that changes the page can read that thread and propose messages as the guest.
 
 A client opens one WebSocket to `<relay>/connect/<host key>` for each TCP connection it would make to the gateway, and waits for the text `open`. From then on every message is binary:
 

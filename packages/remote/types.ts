@@ -32,7 +32,13 @@ export type PairingCode = {
 };
 /** What alerts on phones say: nothing, that something happened, or in which thread too. */
 export type AlertMode = "off" | "private" | "named";
-export type RelayState = { url: string; state: "connecting" | "online" | "failed"; error?: string };
+export type RelayState = {
+  url: string;
+  state: "connecting" | "online" | "failed";
+  /** Whether it serves the page guests need. A relay from before that does not. */
+  guests?: true;
+  error?: string;
+};
 export type AccessSnapshot = {
   label: string;
   network: NetworkMode;
@@ -122,7 +128,7 @@ export type GuestAction =
 export type GuestReply = {
   links: GuestLink[];
   /** The new link, for each address of this computer. Shown once. */
-  urls?: { url: string; kind: Endpoint["kind"] }[];
+  urls?: { url: string; kind: Endpoint["kind"] | "relay" }[];
 };
 /** All a guest gets of a thread. */
 export type GuestThread = {

@@ -11,7 +11,7 @@ export type Request = {
   path: string;
   method?: "GET" | "POST";
   headers?: Record<string, string>;
-  body?: string;
+  body?: string | Uint8Array<ArrayBuffer>;
   signal?: AbortSignal;
 };
 export type Events = { open: () => void; message: () => void; close: (code: number) => void };

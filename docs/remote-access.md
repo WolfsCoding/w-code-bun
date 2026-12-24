@@ -61,7 +61,7 @@ A relay connects two computers when neither can reach the other, for example at 
 2. On the computer you want to reach, open **W Connect → Sharing & access**, choose **Set up…** next to **Relay** and enter the relay's address and access key. This needs no open port and no firewall rule.
 3. Choose **Pair a device** there, copy the link with the relay's address, and paste it under **Add a machine** on the other computer.
 
-Browsers cannot use a relay, and neither can guests. **Turn off** ends every connection through it.
+Paired browsers cannot use a relay, because the page they would load has to come from the computer itself. [Guests](#share-one-thread-with-a-guest) can. **Turn off** ends every connection through it.
 
 The access key only lets computers register at the relay. Someone who has it can use your relay, and still cannot get into a computer without a pairing code. Limit connections per address in the proxy if the relay is on the internet: W Code's relay caps how many each computer gets, not who takes them.
 
@@ -79,7 +79,9 @@ The thread here becomes read-only once the other machine has it. **Continue here
 
 ## Share one thread with a guest
 
-Choose **Share with a guest…** from a thread's menu and send the link to one person. It needs network access or Tailscale HTTPS to be on, and the guest has to be on a network that reaches this computer. Guests cannot come in through a relay or the W Connect account.
+Choose **Share with a guest…** from a thread's menu and send the link to one person. It needs network access, Tailscale HTTPS or a relay to be on. Without a relay, the guest has to be on a network that reaches this computer. Guests cannot come in through the W Connect account.
+
+With a relay, the dialog also shows a link that works from any network. The relay needs an address that starts with `https` and a W Code that has the page for guests, so update W Code there if the link is missing. What the guest reads and sends stays encrypted between their browser and this computer. The page that decrypts it comes from the relay's server, though. Whoever controls that server could change the page and then read this one thread, or ask for things in the guest's name. They still get nothing else of this computer, and nothing runs until you send it. Use the relay link only with a relay you trust.
 
 - The link opens in one browser, once. It ends after an hour, a day or a week, when you choose **Stop sharing**, when you make a new link for the thread, and when the thread is archived or deleted.
 - The guest reads the messages and what the agent writes, as it is written. They do not get files, commands, tool output, error texts, drafts, queued messages or other threads. Anything you or the agent wrote into the conversation is visible, so look through it first.
@@ -90,4 +92,4 @@ Choose **Share with a guest…** from a thread's menu and send the link to one p
 
 ## Verify
 
-`bun test packages/remote packages/host/threads/sync.test.ts` covers wrong, expired and reused codes, guessing, revoked sessions, foreign origins, DNS rebinding and two pages on one host. After `bun run build:web`, `bun scripts/checks/remote/remote.ts` pairs a second browser and uses one thread from both, `bun scripts/checks/remote/machines.ts` adds and opens another machine, `bun scripts/checks/threads/move-thread.ts` moves a thread with changed files between two hosts, and `bun scripts/checks/remote/guests.ts` shares a thread with a second browser. `bun scripts/checks/remote/dev-servers.ts` forwards a port and opens a dev server in the machine's browser. `bun scripts/checks/remote/relay.ts` pairs and uses a machine through a relay. `bun test packages/workspace/pack.test.ts` covers what a move sends and refuses. All stay on loopback and use fakes for Tailscale, SSH and WSL. The SSH and WSL tests run the real scripts in a local shell. Nobody has run them against a real SSH server or WSL yet, or the relay on a public server.
+`bun test packages/remote packages/host/threads/sync.test.ts` covers wrong, expired and reused codes, guessing, revoked sessions, foreign origins, DNS rebinding and two pages on one host. After `bun run build:web`, `bun scripts/checks/remote/remote.ts` pairs a second browser and uses one thread from both, `bun scripts/checks/remote/machines.ts` adds and opens another machine, `bun scripts/checks/threads/move-thread.ts` moves a thread with changed files between two hosts, and `bun scripts/checks/remote/guests.ts` shares a thread with a second browser, directly and through a relay. `bun scripts/checks/remote/dev-servers.ts` forwards a port and opens a dev server in the machine's browser. `bun scripts/checks/remote/relay.ts` pairs and uses a machine through a relay. `bun test packages/workspace/pack.test.ts` covers what a move sends and refuses. All stay on loopback and use fakes for Tailscale, SSH and WSL. The SSH and WSL tests run the real scripts in a local shell. Nobody has run them against a real SSH server or WSL yet, or the relay on a public server.

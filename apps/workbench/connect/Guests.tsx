@@ -48,6 +48,7 @@ export function ShareThread({ thread, close }: { thread: Thread; close: () => vo
       setError((reason as Error).message);
     }
   }
+  const relayed = urls?.some(({ kind }) => kind === "relay");
   const copy = (url: string) =>
     navigator.clipboard.writeText(url).then(
       () => setCopied(url),
@@ -60,9 +61,19 @@ export function ShareThread({ thread, close }: { thread: Thread; close: () => vo
         {urls ? (
           <>
             <p>
-              Send this to one person. It opens in the first browser that uses it, and in no other. They
-              have to be on a network that reaches this computer.
+              Send this to one person. It opens in the first browser that uses it, and in no other.{" "}
+              {!relayed
+                ? "They have to be on a network that reaches this computer."
+                : urls.length === 1
+                  ? "It works from any network."
+                  : "The relay link works from any network, the others only on one that reaches this computer."}
             </p>
+            {relayed && (
+              <p>
+                The relay's server also sends the page that shows the thread, so use that link only with
+                a relay you trust.
+              </p>
+            )}
             {urls.map(({ url, kind }) => (
               <output key={url}>
                 {urls.length > 1 && (
@@ -71,7 +82,9 @@ export function ShareThread({ thread, close }: { thread: Thread; close: () => vo
                       ? "Tailscale HTTPS"
                       : kind === "tailnet"
                         ? "Tailscale"
-                        : "Local network"}
+                        : kind === "relay"
+                          ? "Relay"
+                          : "Local network"}
                   </small>
                 )}
                 {url}
