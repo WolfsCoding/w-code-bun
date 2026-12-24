@@ -89,12 +89,22 @@ async function machine(label: string) {
               question: "Where should the filter go?",
               options: [
                 { label: "Toolbar", description: "Always in view" },
-                { label: "Menu", description: "Less clutter" },
+                { label: "Menu", description: "Less clutter", ...{ preview: "- Name\n- **Tag**" } },
               ],
             },
+            { question: "What is it called?" },
           ],
         });
-        emit({ type: "text", value: "It goes into the " + Object.values(answers!)[0] + "." });
+        const [place, name] = Object.values(answers!);
+        emit({ type: "text", value: `${name} goes into the ${place}.` });
+        return;
+      }
+      if (asked.includes("deploy")) {
+        // What gap-approvals adds to a request, and to the reply.
+        const lasting = { session: "every use of deploy", project: { id: "p", tool: "deploy" } };
+        const request = { id: crypto.randomUUID(), name: "W Code tool deploy", detail: "{}" };
+        const reply = await ask!({ ...request, ...lasting });
+        emit({ type: "text", value: "Reply: " + JSON.stringify(reply) });
         return;
       }
       emit({ type: "text", value: "Done with: " + asked });
@@ -274,9 +284,26 @@ try {
   await message.fill("Add a filter");
   await button(phone, "Send").click();
   await phone.getByRole("radio", { name: /^Menu/ }).click();
+  await phone.getByText("Tag", { exact: true }).waitFor();
   await shot(phone, "6-question");
+  await button(phone, "Next").click();
+  // Another screen in between loses no answer.
+  await button(phone, "Back").click();
+  await row("Improve project search").click();
+  await phone.getByText("2 of 2").waitFor();
+  await phone.getByLabel("Answer to: What is it called?").fill("Finder");
   await button(phone, "Send answer").click();
-  await phone.getByText("It goes into the Menu.").waitFor();
+  await phone.getByText("Finder goes into the Menu.").waitFor();
+  await message.fill("Now deploy");
+  await button(phone, "Send").click();
+  await button(phone, "Always allow in this project").waitFor();
+  await shot(phone, "6-always-allow");
+  await button(phone, "Always allow this session").click();
+  await phone.getByText('Reply: {"allow":true,"remember":"session"}').waitFor();
+  await message.fill("Now deploy again");
+  await button(phone, "Send").click();
+  await button(phone, "Cancel").click();
+  await phone.getByText("Stopped", { exact: true }).waitFor();
 
   await button(phone, "Menu").click();
   await shot(phone, "7-menu");

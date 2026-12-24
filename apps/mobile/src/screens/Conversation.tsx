@@ -107,6 +107,7 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
           key={request.id}
           request={request}
           answer={(reply) => session.respond(id, request.id, reply)}
+          stop={() => session.stop(id)}
         />
       )}
       {queue.length > 0 && (

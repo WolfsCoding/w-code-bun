@@ -23,12 +23,12 @@ The app has no terminal and no settings of the computer. A secret an agent asks 
 
 ## Encryption
 
-| Way                | Encrypted                                                                |
-| ------------------ | ------------------------------------------------------------------------ |
-| Tailscale          | Yes                                                                      |
-| Relay              | Yes, from the phone to the computer                                      |
-| `https://` address | Yes                                                                      |
-| Local network      | **No.** The app warns before it pairs and keeps saying **Not encrypted** |
+| Way | Encrypted |
+| --- | --- |
+| Tailscale | Yes |
+| Relay | Yes, from the phone to the computer |
+| `https://` address | Yes |
+| Local network | **No.** The app warns before it pairs and keeps saying **Not encrypted** |
 
 Someone who records an unencrypted connection can take the phone's session, and with it run commands on the computer. The app refuses plain HTTP to any address outside private networks and the tailnet.
 
@@ -71,12 +71,12 @@ A build for a phone needs Xcode on a Mac, or Android Studio. Run `bunx expo preb
 
 Pairing and everything else works without these. Set `WCB_MOBILE_ID` to an app id of your own, such as `com.example.wcode`, for every build.
 
-| What                                                                                      | For     | Where it goes                                                                  |
-| ----------------------------------------------------------------------------------------- | ------- | ------------------------------------------------------------------------------ |
-| Expo account with a project                                                               | Both    | The project's id in `EAS_PROJECT_ID` at build time                             |
-| Paid Apple Developer account, the app id with Push Notifications, and an APNs key (`.p8`) | iPhone  | The key goes to the Expo project, with `eas credentials`                       |
-| Firebase project with an Android app of the same id                                       | Android | The path of its `google-services.json` in `GOOGLE_SERVICES_JSON` at build time |
-| Service account key for FCM V1                                                            | Android | The Expo project, with `eas credentials`                                       |
+| What | For | Where it goes |
+| --- | --- | --- |
+| Expo account with a project | Both | The project's id in `EAS_PROJECT_ID` at build time |
+| Paid Apple Developer account, the app id with Push Notifications, and an APNs key (`.p8`) | iPhone | The key goes to the Expo project, with `eas credentials` |
+| Firebase project with an Android app of the same id | Android | The path of its `google-services.json` in `GOOGLE_SERVICES_JSON` at build time |
+| Service account key for FCM V1 | Android | The Expo project, with `eas credentials` |
 
 Keep **Enhanced Security for Push Notifications** off in the Expo project. It asks for an access token that W Code does not send. Without it, someone who learns a phone's push address can send alerts to it, but cannot do anything else.
 
