@@ -126,14 +126,13 @@ export function ModelPicker(props: {
       choice = all.find((item) => keyOf(item) === last) ?? choice;
     }
     props.setSeveral?.([]);
-    const access = heldAccess(choice.provider, t.access);
     patch({
       provider: choice.provider,
       account: choice.account,
       model: choice.id,
-      access,
-      // A session belongs to the account that started it, with the permissions it started with.
-      ...((accountId(choice) !== accountId(t) || access !== t.access) && { sessionId: undefined }),
+      access: heldAccess(choice.provider, t.access),
+      // A session belongs to the account that started it.
+      ...(accountId(choice) !== accountId(t) && { sessionId: undefined }),
       ...(t.effort &&
         !effortsOf(choice).some((level) => level.id === t.effort) && { effort: undefined }),
     });

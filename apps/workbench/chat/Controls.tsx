@@ -91,10 +91,8 @@ export function Permissions({ t, patch, close }: Control) {
             onBlur={() => setPreview(undefined)}
             onClick={() => {
               if (refused) return;
-              // A provider session keeps the permissions it started with. One that is still to be
-              // copied gets the thread's.
-              if (mode !== t.access)
-                patch({ access: mode, sessionId: t.forkSession ? t.sessionId : undefined });
+              // Every turn starts the agent in the thread's mode, also when it resumes a session.
+              if (mode !== t.access) patch({ access: mode });
               close();
             }}
           >

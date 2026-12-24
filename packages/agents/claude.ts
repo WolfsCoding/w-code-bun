@@ -26,6 +26,8 @@ const MODE: Record<RunAccess, string> = {
   auto: "auto",
   "full-access": "bypassPermissions",
 };
+// From the strictest to the loosest. Claude reports "manual" as "default".
+const LOOSER = ["manual", "acceptEdits", "auto", "bypassPermissions"];
 const READ_TOOLS = ["Read", "Grep", "Glob", "LS"];
 // Below Full access Claude gets the tools the modes were checked with, and no others.
 const TOOLS = [
@@ -113,6 +115,7 @@ type Frame = {
   type?: string;
   subtype?: string;
   session_id?: string;
+  permissionMode?: string;
   uuid?: string;
   isReplay?: boolean;
   parent_tool_use_id?: string | null;
@@ -400,7 +403,9 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
         clearTimeout(grace);
         return true;
       });
+      let refused = false;
       await cli.read((raw) => {
+        if (refused) return;
         const frame = raw as Frame;
         if (frame.type === "control_request")
           return void answer(raw as ControlRequest).catch(() => {
@@ -413,6 +418,12 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
         if (frame.type === "user" && frame.isReplay && frame.uuid)
           unechoed.splice(0, unechoed.indexOf(frame.uuid) + 1);
         if (frame.type === "system" && frame.subtype === "init") {
+          // A resumed session must not bring back a looser mode of an earlier turn.
+          if (LOOSER.indexOf(frame.permissionMode ?? "") > LOOSER.indexOf(MODE[input.access])) {
+            claude.error = "Claude did not take the thread's permission mode, so it was stopped.";
+            refused = true;
+            return cli.stop();
+          }
           resting = waited = false;
           clearTimeout(grace);
         }

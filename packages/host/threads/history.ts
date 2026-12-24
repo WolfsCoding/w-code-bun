@@ -507,8 +507,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       if (
         turn.session &&
         thread.provider === turn.provider &&
-        (thread.account ?? null) === turn.account &&
-        thread.access === turn.access
+        (thread.account ?? null) === turn.account
       ) {
         if (thread.sessionId !== turn.session) thread.forkSession = undefined;
         thread.sessionId = turn.session;

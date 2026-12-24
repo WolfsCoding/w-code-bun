@@ -92,6 +92,18 @@ test("a thread rebuilt from the journal stays on its turn's account, with no mor
   threads[0].access = "full-access";
   expect(log.recover(threads, owner)[0]).toMatchObject({ account: "work", access: "full-access" });
 });
+test("a mode that was changed during a turn keeps that turn's session", () => {
+  const log = history(db, project.root, workspace);
+  const turn = log.start({ ...job, access: "full-access" });
+  turn.append({ type: "session", value: "same-session" });
+  turn.finish({ type: "end", value: "" }, "completed", "", []);
+  const saved = log.recover(threads, owner);
+  Object.assign(saved[0], { access: "approval-required", sessionId: undefined });
+  expect(log.recover(saved, owner)[0]).toMatchObject({
+    access: "approval-required",
+    sessionId: "same-session",
+  });
+});
 test("a message rebuilt from the journal still starts the session that /clear asked for", () => {
   const log = history(db, project.root, workspace);
   threads[0].fresh = true;
@@ -451,7 +463,7 @@ test("recovers a first turn before the first state write, including tool status 
   expect(recovered).toMatchObject({ id: job.id, ...checkout });
   expect(log.recover([], owner)[0].worktree).toBeUndefined();
   expect(recovered.access).toBe("approval-required");
-  expect(recovered.sessionId).toBeUndefined();
+  expect(recovered.sessionId).toBe("write-session");
   expect(recovered.messages[1].steps?.[0].status).toBe("interrupted");
   expect(recovered.messages[1].usage?.output).toBe(2);
 });

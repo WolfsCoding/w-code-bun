@@ -106,8 +106,7 @@ export function useChatRuns(
     // Two pages can both send the next queued message. With its id the second joins the first.
     const turnId = resume?.id ?? (from === "queue" ? draft.id : crypto.randomUUID());
     const access = resume?.access ?? thread.access;
-    const kept = access === thread.access && !thread.fresh;
-    const own = { ...thread, sessionId: kept ? thread.sessionId : undefined };
+    const own = { ...thread, sessionId: thread.fresh ? undefined : thread.sessionId };
     const { sessionId, forkSession, resumeSessionAt, messages } =
       thread.side && !thread.fresh
         ? sideRun(
@@ -237,11 +236,7 @@ export function useChatRuns(
           if (event.type === "context")
             reply((m) => ({ ...m, context: { ...m.context, ...event.value } }));
           if (event.type === "limit") limit = event.value;
-          if (
-            event.type === "session" &&
-            access === thread.access &&
-            (!resume || accountId(resume) === accountId(thread))
-          )
+          if (event.type === "session" && (!resume || accountId(resume) === accountId(thread)))
             patch(
               (t) => ({
                 sessionId: event.value,

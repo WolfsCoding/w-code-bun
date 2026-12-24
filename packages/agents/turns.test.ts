@@ -224,6 +224,23 @@ describe("codex", () => {
   });
 });
 
+test("a Claude session that comes back in a looser mode is stopped", async () => {
+  const resume = (access: Access, reported: string) =>
+    run("claude", "loose", { access, sessionId: "s", model: reported });
+  const refused = "Claude did not take the thread's permission mode, so it was stopped.";
+  for (const [access, reported] of [
+    ["approval-required", "acceptEdits"],
+    ["auto-accept-edits", "bypassPermissions"],
+    ["auto", "bypassPermissions"],
+  ] as const) {
+    const { error, text } = await resume(access, reported);
+    expect(error).toBe(refused);
+    expect(text).toBe("");
+  }
+  expect((await resume("approval-required", "default")).error).toBeUndefined();
+  expect((await resume("full-access", "default")).error).toBeUndefined();
+});
+
 test("a subagent's steps and text carry its ID, and the run waits for its report", async () => {
   const seen = {
     codex: { id: "agent-1", name: "Scout", task: "Look around", report: "Found it" },
