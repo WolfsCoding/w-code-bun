@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject }
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import type { Message } from "../../../../packages/protocol";
 import { commandOf } from "../../../../packages/preferences/keys";
-import { countIn, matchesIn, pattern, rangeOf, reveal } from "./find";
+import { countIn, matchesIn, onFindAt, pattern, rangeOf, reveal, type FindTarget } from "./find";
 
 const names = ["chat-find", "chat-find-active"] as const;
 const clear = () => names.forEach((name) => CSS.highlights.delete(name));
@@ -19,6 +19,7 @@ function forConversation(e: KeyboardEvent, log: Element) {
 }
 
 type FindProps = {
+  thread: string;
   log: RefObject<HTMLDivElement | null>;
   messages: Message[];
   busy: string;
@@ -28,10 +29,20 @@ type FindProps = {
   load: (from: number) => void;
 };
 
-/** Find in thread. It stays out of the page until its shortcut is pressed. */
+/** Find in thread. It stays out of the page until its shortcut is pressed or a search result opens it. */
 export function Find(props: FindProps) {
   const [opened, open] = useState(0);
+  const [target, aim] = useState<FindTarget>();
   const back = useRef<Element | null>(null);
+  useEffect(
+    () =>
+      onFindAt(props.thread, (next) => {
+        back.current = document.activeElement;
+        aim(next);
+        open((times) => times + 1);
+      }),
+    [props.thread],
+  );
   useEffect(() => {
     const listener = (e: KeyboardEvent) => {
       if (!props.log.current || !forConversation(e, props.log.current)) return;
@@ -45,10 +56,13 @@ export function Find(props: FindProps) {
   if (!opened) return null;
   return (
     <FindBar
+      key={target && JSON.stringify(target)}
       {...props}
+      target={target}
       opened={opened}
       close={() => {
         open(0);
+        aim(undefined);
         if (back.current instanceof HTMLElement) back.current.focus({ preventScroll: true });
       }}
     />
@@ -56,7 +70,7 @@ export function Find(props: FindProps) {
 }
 
 /** Where a step goes once the earlier messages it needs are rendered. */
-type Pending = { to: "first" } | { to: "before"; matches: number };
+type Pending = { to: "first" } | { to: "before"; matches: number } | { to: "message"; index: number };
 
 function FindBar({
   log,
@@ -64,9 +78,10 @@ function FindBar({
   busy,
   start,
   load,
+  target,
   opened,
   close,
-}: FindProps & { opened: number; close: () => void }) {
+}: FindProps & { target?: FindTarget; opened: number; close: () => void }) {
   const [query, setQuery] = useState("");
   const [matches, setMatches] = useState<StaticRange[]>([]);
   const [active, setActive] = useState(0);
@@ -85,17 +100,35 @@ function FindBar({
     input.current!.focus();
     input.current!.select();
   }, [opened]);
-  useEffect(() => clear, []);
+  useEffect(() => {
+    if (target) {
+      pending.current = { to: "message", index: target.message };
+      setQuery(target.text);
+    }
+    return clear;
+  }, []);
 
   function show(found: StaticRange[], index: number) {
     setActive(index);
     if (found[index]) reveal(log.current!, found[index]);
+  }
+  function showMessage(found: StaticRange[], message: number) {
+    const row = log.current!.querySelector(`[data-message="${message}"]`);
+    const index = found.findIndex((match) => row?.contains(match.startContainer));
+    show(found, Math.max(0, index < 0 ? found.length - 1 : index));
   }
   // A new query starts at the first match from what is on screen.
   useLayoutEffect(() => {
     const el = log.current!;
     const found = find ? matchesIn(el, find) : [];
     setMatches(found);
+    const wanted = pending.current;
+    if (find && wanted?.to === "message") {
+      // Once its message is rendered, the effect below goes there.
+      if (wanted.index < start) return load(wanted.index);
+      pending.current = undefined;
+      return showMessage(found, wanted.index);
+    }
     if (!found.length) {
       if (hidden) goBefore(0);
       return;
@@ -112,6 +145,7 @@ function FindBar({
     pending.current = undefined;
     setMatches(found);
     if (!step) return setActive(Math.max(0, active + found.length - matches.length));
+    if (step.to === "message") return showMessage(found, step.index);
     if (step.to === "first") return found.length ? show(found, 0) : undefined;
     const before = found.length - step.matches - 1;
     if (before >= 0) show(found, before);

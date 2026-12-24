@@ -66,7 +66,7 @@ export function useSettings(
   const pending = useRef<Write[]>([]);
   const [failure, setFailure] = useState("");
   const [open, setOpen] = useState(false);
-  const [startPage, startAt] = useState<{ page: Page; project?: string }>();
+  const [startPage, startAt] = useState<{ page: Page; project?: string; row?: string }>();
   const [light, setLight] = useState(() => matchMedia("(prefers-color-scheme: light)").matches);
   // The project the settings dialog edits. It starts as the selected thread's project.
   const [chosen, choose] = useState<string>();
@@ -188,11 +188,11 @@ export function useSettings(
       startAt(undefined);
       setOpen(value);
     },
-    /** The page the dialog opens with, and the project whose panel it opens there. */
+    /** The page the dialog opens with, and the project whose panel or the row it shows there. */
     startPage,
-    openPage(page: Page, project?: string) {
+    openPage(page: Page, project?: string, row?: string) {
       choose(undefined);
-      startAt({ page, project });
+      startAt({ page, project, row });
       setOpen(true);
     },
     failure,

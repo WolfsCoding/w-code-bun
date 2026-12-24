@@ -73,7 +73,7 @@ export function Settings({
   const backdrop = useRef(false);
   const [page, setPage] = useState<Page>(controller.startPage?.page ?? "General");
   const [scope, setScope] = useState<Scope>("device");
-  const [target, reveal] = useState<{ id?: string }>({});
+  const [target, reveal] = useState<{ id?: string }>({ id: controller.startPage?.row });
   const [confirm, setConfirm] = useState(false);
   const [sectionKey, remount] = useState(0);
   const [panel, openPanel] = useState(controller.startPage?.project);

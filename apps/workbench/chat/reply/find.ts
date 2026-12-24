@@ -1,5 +1,27 @@
 import type { Message } from "../../../../packages/protocol";
 
+/** `message` is the index of the message whose match shows first. */
+export type FindTarget = { thread: string; message: number; text: string };
+let target: FindTarget | undefined;
+const waiting = new Set<() => void>();
+/** Opens find on a text in one message of a thread, now or as soon as the thread shows. */
+export function findAt(next: FindTarget) {
+  target = next;
+  for (const take of waiting) take();
+}
+/** Hands the wanted target to the thread it is for, and only once. */
+export function onFindAt(thread: string, open: (target: FindTarget) => void) {
+  function take() {
+    if (target?.thread !== thread) return;
+    const wanted = target;
+    target = undefined;
+    open(wanted);
+  }
+  take();
+  waiting.add(take);
+  return () => void waiting.delete(take);
+}
+
 /** Ignores case, and takes any run of spaces and line breaks for a space. */
 export function pattern(query: string) {
   const words = query.trim().split(/\s+/).filter(Boolean);
@@ -15,7 +37,7 @@ function written({ role, text, workMessages = [] }: Message) {
   return role === "error" ? "" : [...workMessages.map((item) => item.text), text].join("\0");
 }
 /** Roughly the text Markdown shows, for messages that are not rendered yet. */
-const plain = (markdown: string) =>
+export const plain = (markdown: string) =>
   markdown.replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1").replace(/\*\*|~~|`+|^#{1,6} /gm, "");
 
 const texts = new WeakMap<Message, string>();

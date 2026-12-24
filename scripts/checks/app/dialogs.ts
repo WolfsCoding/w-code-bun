@@ -53,7 +53,7 @@ try {
   );
   await shot("palette");
   await press("End");
-  assert.match(await selected.innerText(), /Reload/);
+  assert.match(await selected.innerText(), /Organize project tags/);
   assert.equal(await input.getAttribute("aria-activedescendant"), await selected.getAttribute("id"));
   await press("ArrowDown");
   assert.match(await selected.innerText(), /New thread/);

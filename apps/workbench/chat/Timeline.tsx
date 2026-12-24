@@ -429,7 +429,10 @@ const Row = memo(function Row({
   const stepsOnly = (!busy || pending) && !m.text && items.length && !changes.size;
   const long = user && (m.text.length > 750 || m.text.split("\n").length > 8);
   return (
-    <article className={user ? "chat-user" : stepsOnly ? "chat-agent chat-steps-only" : "chat-agent"}>
+    <article
+      className={user ? "chat-user" : stepsOnly ? "chat-agent chat-steps-only" : "chat-agent"}
+      data-message={index}
+    >
       {!user && (
         <Work
           actions={actions}
@@ -667,6 +670,7 @@ export function Timeline({
         ))}
       </div>
       <Find
+        thread={thread.id}
         log={log}
         messages={thread.messages}
         busy={busy}

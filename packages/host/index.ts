@@ -6,7 +6,13 @@ import { createConnect, type WindowDirectory } from "../connect";
 import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
-import { fetchRemote, resolveWorktree, worktreePaths, worktrees } from "../workspace/worktrees";
+import {
+  fetchRemote,
+  resolveWorktree,
+  worktreeBranches,
+  worktreePaths,
+  worktrees,
+} from "../workspace/worktrees";
 import { locate, savedSessions, sessionHomes, type SessionHomes } from "./threads/savedSessions";
 import { findRepositories, repositories, requireRepository } from "../workspace/repositories";
 import { issueMethods } from "../issues";
@@ -801,6 +807,7 @@ export function startHost(options: HostOptions) {
       return at.workspace.searchContents(query, at.search.signal);
     },
     git: (at) => at.workspace.git(),
+    worktreeBranches: (at) => worktreeBranches(at.root),
     async worktrees(at, thread) {
       if (!worktreeSupport) throw Error("Worktrees require the built-in workbench.");
       const catalog = await worktrees(at.root);

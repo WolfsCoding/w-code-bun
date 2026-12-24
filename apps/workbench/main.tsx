@@ -146,6 +146,9 @@ import { UsageDialog } from "./usage/UsageDialog";
 import { useLimits } from "./usage/limits";
 import { ring } from "./usage/model";
 import { fileDialog } from "./navigation/fileDialog";
+import { commandPalette } from "./palette/commandPalette";
+import type { MessageHit } from "./palette/messages";
+import { findAt } from "./chat/reply/find";
 import { TurnReview, SaveConflict, type Conflict } from "./changes/Review";
 import { shortcutText } from "./ui/shortcut";
 import { Tooltip } from "./ui/Tooltip";
@@ -330,6 +333,13 @@ export function Workbench({ info }: { info: Info }) {
     // shows the panel it was left on, except the pages that cover the editor.
     if (id === at) view("Threads");
     else setPanels((old) => (isPage(old[id]) ? { ...old, [id]: "Threads" } : old));
+  }
+  function openMatch(id: string, { message, find }: MessageHit) {
+    select(id);
+    // A thread in a window of its own has no conversation here.
+    if (popouts.has(id)) return;
+    view("Threads", false, id);
+    findAt({ thread: id, message, text: find });
   }
   function showPulls(target: PullRef | null | undefined, thread = at) {
     if (!thread) return;
@@ -1670,9 +1680,6 @@ export function Workbench({ info }: { info: Info }) {
       for (const ext of available(state))
         if (state.installed.includes(ext.id))
           items.push([ext.command, () => s.activate(ext), "Extension", <Blocks />]);
-    for (const thread of state.threads)
-      if (!thread.settled && isListed(thread))
-        items.push([thread.title, () => select(thread.id), "Thread", <MessageSquare />]);
     if (s?.file && !s.review)
       items.push([
         "Reload from disk" + (s.dirty(s.active) ? " and discard edits" : ""),
@@ -1680,7 +1687,16 @@ export function Workbench({ info }: { info: Info }) {
         undefined,
         <RotateCw />,
       ]);
-    show({ title: "Type a command", items, value });
+    show(
+      commandPalette({
+        ...{ value, info, settings, openMatch, openProject, notify },
+        commands: items,
+        threads: state.threads,
+        projects: projectActions.list,
+        current: at,
+        openThread: select,
+      }),
+    );
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {

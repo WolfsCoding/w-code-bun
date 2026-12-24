@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { ArrowDown, ArrowUp, Columns2, Search } from "lucide-react";
 import type { Destination } from "../../../packages/editor/goto";
@@ -22,6 +22,8 @@ export type Dialog = {
   anchor?: HTMLElement;
   keyboard?: boolean;
   pick?: (query: string) => Picked;
+  /** Sections of picks get a heading, and descriptions a line of their own. */
+  headings?: boolean;
 };
 type Span = { start: number; end: number };
 // Query-driven rows: Enter runs open, Ctrl or Alt+Enter runs side, and Right Arrow
@@ -33,6 +35,7 @@ export type Pick = {
   labelMatch?: Span[];
   descriptionMatch?: Span[];
   icon?: ReactNode;
+  hint?: string;
   open: () => void;
   side?: () => void;
   background?: () => void;
@@ -210,7 +213,10 @@ export function ConfirmDialog({ dialog: d, close }: Close & { dialog: Confirmati
   );
 }
 
-function marked(text: string, spans: Span[] = []) {
+const shownHint = (hint?: string) =>
+  hint && (hint.includes("+") ? <kbd>{shortcutText(hint)}</kbd> : <small>{hint}</small>);
+
+export function marked(text: string, spans: Span[] = []) {
   const parts: ReactNode[] = [];
   let at = 0;
   for (const { start, end } of spans) {
@@ -234,9 +240,12 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
   useLayoutEffect(() => {
     if (!d.pick) return;
     let live = true;
-    const result = d.pick(query);
-    setPicked(result);
-    void result.pending?.then((r) => live && setPicked(r));
+    function show(result: Picked) {
+      if (!live) return;
+      setPicked(result);
+      void result.pending?.then(show);
+    }
+    show(d.pick(query));
     return () => {
       live = false;
     };
@@ -267,7 +276,13 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
   return (
     <Modal
       className={
-        d.preview ? "wc-palette wc-location" : d.pick ? "wc-palette wc-location wc-files" : "wc-palette"
+        d.preview
+          ? "wc-palette wc-location"
+          : d.headings
+            ? "wc-palette wc-headed"
+            : d.pick
+              ? "wc-palette wc-location wc-files"
+              : "wc-palette"
       }
       label={d.title}
       close={() => {
@@ -363,49 +378,64 @@ function CommandPalette({ dialog: d, close }: Close & { dialog: Dialog }) {
             >
               {icon}
               <span className="clip">{name}</span>
-              {hint && (hint.includes("+") ? <kbd>{shortcutText(hint)}</kbd> : <small>{hint}</small>)}
+              {shownHint(hint)}
             </div>
           ))}
           {picks.map((pick, i) => (
-            <div
-              key={pick.section + pick.label + pick.description + i}
-              id={listId + "-" + i}
-              role="option"
-              aria-selected={index === i}
-              className="wc-pick-row"
-              onPointerMove={(e) => {
-                if (e.pointerType === "mouse") highlight(i);
-              }}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => select(pick.open)}
-            >
-              {pick.icon}
-              <span className="clip">
-                <span>{marked(pick.label, pick.labelMatch)}</span>
-                {pick.description && <small>{marked(pick.description, pick.descriptionMatch)}</small>}
-              </span>
-              {pick.section && <small className="wc-pick-section">{pick.section}</small>}
-              {pick.side && index === i && (
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  data-tip
-                  aria-label="Open to the Side"
-                  aria-keyshortcuts="Control+Enter"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    select(pick.side!);
-                  }}
-                >
-                  <Columns2 />
-                </button>
+            <Fragment key={pick.section + pick.label + pick.description + i}>
+              {d.headings && pick.section && (
+                <div className="wc-heading" role="presentation">
+                  {pick.section}
+                </div>
               )}
-            </div>
+              <div
+                id={listId + "-" + i}
+                role="option"
+                aria-selected={index === i}
+                className="wc-pick-row"
+                onPointerMove={(e) => {
+                  if (e.pointerType === "mouse") highlight(i);
+                }}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => select(pick.open)}
+              >
+                {pick.icon}
+                <span className="clip">
+                  <span>{marked(pick.label, pick.labelMatch)}</span>
+                  {pick.description && <small>{marked(pick.description, pick.descriptionMatch)}</small>}
+                </span>
+                {shownHint(pick.hint)}
+                {!d.headings && pick.section && (
+                  <small className="wc-pick-section">{pick.section}</small>
+                )}
+                {pick.side && index === i && (
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-tip
+                    aria-label="Open to the Side"
+                    aria-keyshortcuts="Control+Enter"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      select(pick.side!);
+                    }}
+                  >
+                    <Columns2 />
+                  </button>
+                )}
+              </div>
+            </Fragment>
           ))}
         </div>
       )}
       {hasList && !size && (
-        <div role="status">{d.pick ? "No matching results" : "No results found"}</div>
+        <div role="status">
+          {d.headings && picked.pending
+            ? "Searching…"
+            : d.pick && !d.headings
+              ? "No matching results"
+              : "No results found"}
+        </div>
       )}
       {picked.note && <div role="status">{picked.note}</div>}
       {destination && (
