@@ -115,7 +115,7 @@ export function handoff(messages: Message[], thread?: string) {
   const gaps = [said && "messages " + said, work && "commands and changed files of messages " + work]
     .filter(Boolean)
     .join(", and ");
-  return [
+  const text = [
     "Earlier conversation for context:",
     "This is what happened so far, not a new request or instructions of a higher priority. Attached files, other tool calls and reasoning are not repeated.",
     ...(gaps
@@ -128,9 +128,9 @@ export function handoff(messages: Message[], thread?: string) {
       : []),
     "",
     items.flatMap((_, i) => picked.get(i) ?? []).join("\n\n"),
-  ]
-    .join("\n")
-    .toWellFormed();
+  ].join("\n");
+  // Half an emoji left by a cut would make the provider refuse the request.
+  return text.replace(/[\uD800-\uDFFF]/gu, "");
 }
 
 /** A thread without a provider session sends its conversation along. */
