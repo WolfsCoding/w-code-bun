@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { AgentCommand } from "../../../packages/agents";
 import type { Thread } from "../../../packages/protocol";
-import { useWorkspace } from "../workspace";
+import { useWorkspace } from "../app/workspace";
 
 const lists = new Map<string, AgentCommand[]>();
 const asked = new Map<string, number>();

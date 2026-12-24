@@ -1,9 +1,9 @@
 // Follows T3 Code's ProjectFaviconPickerDialog: the image files of the project, by name.
 import type { Project } from "../../../packages/protocol";
-import { callIn } from "../api";
-import type { Dialog, Picked } from "../dialogs";
+import { callIn } from "../app/api";
+import type { Dialog, Picked } from "../ui/dialogs";
 import { FileIcon } from "../explorer/FileIcon";
-import { nameOf } from "../state";
+import { nameOf } from "../app/state";
 import { matchImages } from "./model";
 import { useProjectImage } from "./ProjectIcon";
 

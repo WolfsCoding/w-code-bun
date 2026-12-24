@@ -2,9 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "re
 import { accountName } from "../../../packages/agents/accounts";
 import type { CliInfo, CliRun } from "../../../packages/agents/clis";
 import { providerInfo } from "../../../packages/agents/providers";
-import type { ShownAccount } from "../accounts";
-import { call } from "../api";
-import { Modal } from "../dialogs";
+import type { ShownAccount } from "../agents/accounts";
+import { call } from "../app/api";
+import { Modal } from "../ui/dialogs";
 
 const LINK = /(https:\/\/[^\s"'<>]+)/;
 const stateText = { running: "Running…", done: "Done.", failed: "Failed." };

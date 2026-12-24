@@ -1,5 +1,5 @@
-import type { Workspace } from "../workspace";
-import type { Dialog, Pick, Picked } from "../dialogs";
+import type { Workspace } from "../app/workspace";
+import type { Dialog, Pick, Picked } from "../ui/dialogs";
 import { FileIcon } from "../explorer/FileIcon";
 import { filePicks, splitRange } from "./quickOpen";
 

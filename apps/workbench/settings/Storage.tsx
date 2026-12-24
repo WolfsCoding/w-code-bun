@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { formatBytes } from "../../../packages/diagnostics";
 import type { Storage, StoragePart } from "../../../packages/protocol";
-import { call } from "../api";
-import { ConfirmDialog, type Confirmation } from "../dialogs";
+import { call } from "../app/api";
+import { ConfirmDialog, type Confirmation } from "../ui/dialogs";
 import { counted, t } from "../i18n";
 import { Group, Row } from "./Controls";
 

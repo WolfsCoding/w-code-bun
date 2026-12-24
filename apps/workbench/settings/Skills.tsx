@@ -4,8 +4,8 @@ import { providerNames } from "../../../packages/agents/providers";
 import { resolvePreferences, type Scope } from "../../../packages/preferences";
 import type { Skill } from "../../../packages/protocol";
 import { t } from "../i18n";
-import { call } from "../api";
-import type { ProjectActions } from "../workspace";
+import { call } from "../app/api";
+import type { ProjectActions } from "../app/workspace";
 import { Group, Row, Switch, TextInput } from "./Controls";
 import type { SettingsController } from "./preferences";
 

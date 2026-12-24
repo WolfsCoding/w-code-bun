@@ -37,9 +37,9 @@ import {
 } from "lucide-react";
 import type { Command as CommandId } from "../../../packages/preferences/keymap";
 import { shownKey } from "../../../packages/preferences/keys";
-import type { Panel } from "../state";
+import type { Panel } from "../app/state";
 import type { Project, Thread } from "../../../packages/protocol";
-import type { ProjectActions } from "../workspace";
+import type { ProjectActions } from "../app/workspace";
 
 export type Action = [icon: LucideIcon, label: string, run: () => void, hint?: string];
 export type NavigationTools = {

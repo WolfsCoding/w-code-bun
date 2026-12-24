@@ -1,6 +1,6 @@
 import { BookMarked, ChevronDown } from "lucide-react";
 import { sameScope, type IssuePage, type IssueSource } from "../../../packages/issues/types";
-import { useWorkspace } from "../workspace";
+import { useWorkspace } from "../app/workspace";
 import { Failure, Pop, useRead } from "./common";
 
 function Choices({ source, choose }: { source?: IssueSource; choose: (source?: IssueSource) => void }) {

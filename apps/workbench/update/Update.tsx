@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { UpdateState } from "../../../packages/protocol/update";
 import { version } from "../../../package.json";
-import { call } from "../api";
+import { call } from "../app/api";
 import { counted, t } from "../i18n";
 import { ManagedBy, usePolicy } from "../policy/Managed";
 import { usePreferences } from "../settings/context";
 import { Row } from "../settings/Controls";
-import { dateTime } from "../time";
+import { dateTime } from "../app/time";
 import "./update.css";
 
 /** Follows the app's updater. The host has no way to push, so the page asks. */

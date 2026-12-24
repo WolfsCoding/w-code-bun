@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
-import { fixture } from "../../scripts/fixture";
+import { fixture } from "../../scripts/fixtures/fixture";
 import { startHost } from "../host";
 import type { Info, Thread } from "../protocol";
 import { alertText, expoPush, type Push } from "./alerts";

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createThread } from "../state";
+import { createThread } from "../app/state";
 import { firstMessage, titled } from "./titles";
 
 const thread = { ...createThread("codex", { project: "a" }), title: "make search ignore case" };

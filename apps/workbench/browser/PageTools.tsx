@@ -8,7 +8,7 @@ import {
   type Scheme,
   type Size,
 } from "../../../packages/browser/types";
-import { ActionMenu, type MenuItem } from "../popover";
+import { ActionMenu, type MenuItem } from "../ui/popover";
 import { browser } from "./client";
 
 const schemes: Record<Scheme, string> = { system: "System", light: "Light", dark: "Dark" };

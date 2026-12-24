@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { commandOf, shownKey } from "../../../packages/preferences/keys";
-import { Modal } from "../dialogs";
+import { Modal } from "../ui/dialogs";
 import { rich, t } from "../i18n";
 import { Row, Switch } from "../settings/Controls";
 import type { SettingsController } from "../settings/preferences";

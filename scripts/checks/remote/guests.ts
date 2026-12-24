@@ -1,0 +1,116 @@
+// Run after build:web. Shares a thread, reads it in a second browser, asks for something there,
+// takes it into the composer here and stops sharing. The host runs in this process on loopback.
+// Screenshots go to the folder given, or artifacts/guests.
+import { chromium, type Page } from "playwright";
+import { mkdir, rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import assert from "node:assert/strict";
+import { startHost } from "../../../packages/host";
+import { fixture } from "../../fixtures/fixture";
+
+const shots = resolve(process.argv[2] ?? "artifacts/guests");
+await mkdir(shots, { recursive: true });
+const project = await fixture();
+const prompts: string[] = [];
+let finish = () => {};
+const host = startHost({
+  database: project.database,
+  assets: resolve("dist"),
+  connect: {},
+  run: async ({ prompt }, emit) => {
+    prompts.push(prompt);
+    emit({ type: "text", value: "**Reading** the tag index" });
+    await new Promise<void>((resolve) => (finish = resolve));
+    emit({ type: "text", value: ". It works now." });
+  },
+  remote: {
+    profile: project.profile,
+    bind: { lan: "127.0.0.1", port: 0 },
+    exec: async () => ({ code: 1, stdout: "", stderr: "" }),
+  },
+});
+const response = await fetch(host.origin + "/api/access", {
+  method: "POST",
+  headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
+  body: JSON.stringify([{ type: "network", mode: "lan" }]),
+});
+assert.ok(response.ok, await response.text());
+
+const browser = await chromium.launch();
+const errors: string[] = [];
+const pages: Page[] = [];
+async function open(url: string, size: { width: number; height: number }) {
+  const context = await browser.newContext({ viewport: size, locale: "en-US", reducedMotion: "reduce" });
+  context.setDefaultTimeout(8000);
+  const page = await context.newPage();
+  page.on("pageerror", (error) => errors.push(error.message));
+  pages.push(page);
+  await page.goto(url);
+  return page;
+}
+async function shot(page: Page, name: string) {
+  await page.mouse.move(2, 2);
+  await page.evaluate(() => document.fonts.ready);
+  await page.screenshot({ path: join(shots, name + ".png"), animations: "disabled" });
+}
+try {
+  const owner = await open(host.url, { width: 1450, height: 950 });
+  await owner
+    .locator(".threadbar")
+    .getByRole("button", { name: "Improve project search" })
+    .first()
+    .click();
+  await owner.getByRole("button", { name: "Thread actions" }).click();
+  await owner.getByText("Share with a guest…").click();
+  const dialog = owner.getByRole("dialog", { name: "Share with a guest" });
+  await dialog.getByLabel("Allow messages").check();
+  await shot(owner, "dialog");
+  await dialog.getByRole("button", { name: "Create link" }).click();
+  const link = (await dialog.locator("output").innerText()).trim();
+  await shot(owner, "link");
+  await dialog.getByRole("button", { name: "Done" }).click();
+  const bar = owner.getByRole("complementary", { name: "Guest" });
+  await bar.getByText("was not opened yet").waitFor();
+
+  const guest = await open(link, { width: 420, height: 860 });
+  await guest.getByText("What happens when the query is empty?").waitFor();
+  assert.equal(new URL(guest.url()).hash, "", "The secret leaves the address bar");
+  await bar.getByText("A guest can read this thread").waitFor();
+  const second = await open(link, { width: 420, height: 860 });
+  await second.getByText("someone already opened it").waitFor();
+  await shot(second, "second-browser");
+  await guest.reload();
+  await guest.getByText("What happens when the query is empty?").waitFor();
+
+  await guest.getByLabel("Message").fill("Could it also search tags?");
+  await guest.getByRole("button", { name: "Ask the owner" }).click();
+  await guest.getByText("Waits for the owner").waitFor();
+  await shot(guest, "guest");
+  await owner.getByText("The guest asks").waitFor();
+  await shot(owner, "asked");
+  assert.deepEqual(prompts, [], "Asking runs nothing");
+  await owner.getByRole("button", { name: "Put in composer" }).click();
+  await owner.getByText("The guest asks").waitFor({ state: "detached" });
+  await owner.locator(".composer textarea, .composer [contenteditable]").first().press("Enter");
+  await guest.getByText("Reading").waitFor();
+  await guest.getByText("The agent is working").waitFor();
+  assert.equal(prompts.length, 1);
+  await shot(guest, "guest-live");
+  finish();
+  await guest.getByText("It works now.").waitFor();
+
+  await bar.getByRole("button", { name: "Stop sharing" }).click();
+  await guest.getByText("This thread is not shared with you").waitFor();
+  assert.equal(await guest.getByText("It works now.").count(), 0);
+  await shot(guest, "ended");
+  assert.deepEqual(errors, []);
+  console.log("Guest links work. Screenshots are in " + shots);
+} catch (error) {
+  for (const [i, page] of pages.entries()) await shot(page, "failed-" + i);
+  throw error;
+} finally {
+  finish();
+  await browser.close();
+  await host.close();
+  await rm(project.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+}

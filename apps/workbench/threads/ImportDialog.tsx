@@ -2,11 +2,11 @@ import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
 import type { AddedProject, SavedSession, Thread } from "../../../packages/protocol";
 import type { Preferences } from "../../../packages/preferences";
-import { call } from "../api";
+import { call } from "../app/api";
 import { modelsOf, names } from "../chat/models";
 import { liveModels } from "../chat/useModels";
-import { Modal } from "../dialogs";
-import { age } from "../state";
+import { Modal } from "../ui/dialogs";
+import { age } from "../app/state";
 import { byFolder, importedSessions, importedThread } from "./imports";
 import "./threads.css";
 

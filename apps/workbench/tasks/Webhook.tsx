@@ -1,7 +1,7 @@
 // Follows the webhook field of T3 Code's ScheduledTasksSettings.
 import { useEffect, useState } from "react";
 import type { TaskWebhook } from "../../../packages/tasks";
-import { ConfirmDialog } from "../dialogs";
+import { ConfirmDialog } from "../ui/dialogs";
 
 export type ReadWebhook = (replace?: boolean) => Promise<TaskWebhook>;
 

@@ -7,7 +7,7 @@ import { Actions, type Action, type ExplorerActions } from "./Actions";
 import { bare, useExplorerTree } from "./useExplorerTree";
 import { mention } from "./tabs";
 import { pierreTreeStyle, titleClippedPierreTreeRow } from "./theme";
-import { useWorkspace } from "../workspace";
+import { useWorkspace } from "../app/workspace";
 import { usePreferences } from "../settings/context";
 import "./explorer.css";
 

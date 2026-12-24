@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useFileTree, useFileTreeSearch } from "@pierre/trees/react";
 import type { GitStatus, GitStatusEntry, FileTreeVisibleRow } from "@pierre/trees";
 import type { ExplorerEntry, Repo } from "../../../packages/protocol";
-import { useWorkspace } from "../workspace";
+import { useWorkspace } from "../app/workspace";
 import { W_PIERRE_ICONS } from "./icons";
 import { PIERRE_TREE_UNSAFE_CSS } from "./theme";
 

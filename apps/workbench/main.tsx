@@ -26,13 +26,13 @@ import {
   FileSearch,
   SquarePen,
 } from "lucide-react";
-import { EditorGroups } from "./editorGroups";
+import { EditorGroups } from "./editor/editorGroups";
 import { BrowserPane } from "./browser/BrowserPane";
 import { useBrowser } from "./browser/useBrowser";
 import { hasSource, showsPreview } from "./previews/kinds";
 import { groupsOf, updateGroups, type GroupAction } from "../../packages/editor/groups";
 import { editDirtyBuffers, type BufferEdit } from "../../packages/editor/bufferEdits";
-import { editFiles } from "./fileEdits";
+import { editFiles } from "./editor/fileEdits";
 import {
   runEditorAction,
   closeFile,
@@ -55,7 +55,7 @@ import type {
   Repo,
 } from "../../packages/protocol";
 import { heldAccess } from "../../packages/agents/providers";
-import { checkAccounts, showAccounts, useAccounts } from "./accounts";
+import { checkAccounts, showAccounts, useAccounts } from "./agents/accounts";
 import { AddProject } from "./projects/AddProject";
 import { isFixedShortcut, orderProjects } from "./projects/model";
 import { actionGlyphs } from "./projects/ActionButtons";
@@ -63,7 +63,7 @@ import { ProjectIcon } from "./projects/ProjectIcon";
 import { useActionRuns } from "./projects/useActionRuns";
 import { useProjectConfigs } from "./projects/useProjectConfigs";
 import { AllowActions } from "./projects/SharedActions";
-import { Breadcrumbs } from "./Breadcrumbs";
+import { Breadcrumbs } from "./editor/Breadcrumbs";
 import {
   initial,
   createThread,
@@ -74,7 +74,7 @@ import {
   positionLabel,
   type Page,
   type Panel,
-} from "./state";
+} from "./app/state";
 import { moveThread } from "./connect/moveThread";
 import { ShareThread } from "./connect/Guests";
 import { Chat, type ChatHandle } from "./chat/Chat";
@@ -92,10 +92,10 @@ import { useDevices } from "./devices/useDevices";
 import { snapShotName, type SnapShot } from "../../packages/snapshots";
 import { useTitles } from "./chat/useTitles";
 import { useNextPrompt } from "./chat/useNextPrompt";
-import { usePullWatches } from "./usePullWatches";
+import { usePullWatches } from "./pulls/usePullWatches";
 import { useAutoSettle } from "./threadbar/useAutoSettle";
 import { useTaskEvents } from "./tasks/useTaskEvents";
-import { useAgentEvents } from "./useAgentEvents";
+import { useAgentEvents } from "./agents/useAgentEvents";
 import { Sidebar } from "./threadbar/Sidebar";
 import { createGroup } from "./threadbar/groups";
 import { placement } from "./threadbar/model";
@@ -110,18 +110,18 @@ import { sendToModels, type ModelPick } from "./threads/severalModels";
 import { SideChatHead, SideChatPane, SideChatsButton } from "./threads/SideChat";
 import { useSideChats } from "./threads/useSideChats";
 import { GlobalPanel, Panels } from "./panels";
-import { noteProblems } from "./problems";
-import { Palette, type WorkbenchDialog, type Action } from "./dialogs";
-import type { DiffMetadata, Review } from "./changes-diff";
-import { RepositoryDiff, reviewPath, type StateAt } from "./changes-repositories";
-import type { GoToDiff } from "./changes-keys";
-import type { DiffPosition } from "./changes-layout";
+import { noteProblems } from "./app/problems";
+import { Palette, type WorkbenchDialog, type Action } from "./ui/dialogs";
+import type { DiffMetadata, Review } from "./changes/Diff";
+import { RepositoryDiff, reviewPath, type StateAt } from "./changes/Repositories";
+import type { GoToDiff } from "./changes/keys";
+import type { DiffPosition } from "./changes/layout";
 import { explorerActions } from "./explorer/explorerActions";
 import { reconcileThread } from "./explorer/tabs";
-import { call, callIn } from "./api";
+import { call, callIn } from "./app/api";
 import { applyChanges } from "../../packages/protocol/sync";
-import { useSync } from "./useSync";
-import { Worktrees } from "./Worktrees";
+import { useSync } from "./app/useSync";
+import { Worktrees } from "./worktrees/Worktrees";
 import { IssuesPage } from "./issues/IssuesPage";
 import { issueName, type IssueRef } from "../../packages/issues/types";
 import { Settings as SettingsDialog } from "./settings/Settings";
@@ -146,14 +146,14 @@ import { UsageDialog } from "./usage/UsageDialog";
 import { useLimits } from "./usage/limits";
 import { ring } from "./usage/model";
 import { fileDialog } from "./navigation/fileDialog";
-import { TurnReview, SaveConflict, type Conflict } from "./Review";
+import { TurnReview, SaveConflict, type Conflict } from "./changes/Review";
 import { shortcutText } from "./ui/shortcut";
 import { Tooltip } from "./ui/Tooltip";
 import { PullRequests } from "./pulls";
 import { samePull, type PullLink, type PullRef } from "../../packages/pulls/model";
-import { WorkspaceContext, workspaceOf, type ProjectActions, type Workspace } from "./workspace";
+import { WorkspaceContext, workspaceOf, type ProjectActions, type Workspace } from "./app/workspace";
 import type { RemovedWorktree } from "../../packages/protocol/worktree";
-import { RestoreWorktree, useRemovedWorktree } from "./WorktreeRemoval";
+import { RestoreWorktree, useRemovedWorktree } from "./worktrees/WorktreeRemoval";
 
 type BufferState = { text: string; saved: string; version: string };
 type OpenFiles = Record<string, BufferState>;

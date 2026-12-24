@@ -2,7 +2,7 @@
 import { useId, useState } from "react";
 import { ListTree } from "lucide-react";
 import type { ThreadGroup } from "../../../packages/protocol";
-import { Modal } from "../dialogs";
+import { Modal } from "../ui/dialogs";
 import { IconFields } from "../projects/IconPicker";
 import { draftIcon, iconDraft } from "../projects/model";
 import { ProjectIcon } from "../projects/ProjectIcon";

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { accountId, type AccountRef } from "../../../packages/agents/accounts";
-import { call } from "../api";
+import { call } from "../app/api";
 import type { Live } from "./models";
 
 let live: Live = {};

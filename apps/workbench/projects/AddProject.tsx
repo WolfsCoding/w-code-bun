@@ -14,8 +14,8 @@ import {
 } from "lucide-react";
 import type { AddedProject, FolderListing, Info, SourceControlStatus } from "../../../packages/protocol";
 import { projectFolderName } from "../../../packages/protocol/project";
-import { call } from "../api";
-import { Modal } from "../dialogs";
+import { call } from "../app/api";
+import { Modal } from "../ui/dialogs";
 import {
   asFolder,
   cloneFolder,

@@ -18,7 +18,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useWorkspace, type Workspace } from "../workspace";
+import { useWorkspace, type Workspace } from "../app/workspace";
 import { shownKey } from "../../../packages/preferences/keys";
 import { usePreferences } from "../settings/context";
 import { shortcutText } from "../ui/shortcut";

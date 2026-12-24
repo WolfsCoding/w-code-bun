@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { place } from "../popover";
+import { place } from "./popover";
 import { shortcutText } from "./shortcut";
 import "./ui.css";
 

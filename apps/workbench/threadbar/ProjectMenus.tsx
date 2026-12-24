@@ -16,11 +16,11 @@ import {
   SquarePen,
 } from "lucide-react";
 import type { Project } from "../../../packages/protocol";
-import { Popover } from "../popover";
+import { Popover } from "../ui/popover";
 import { keepOrder } from "../projects/model";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { shortcutText } from "../ui/shortcut";
-import type { ProjectActions } from "../workspace";
+import type { ProjectActions } from "../app/workspace";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import { jumpIndex, matchProjects, newThreadProject, pickerProjects, toggleScope } from "./model";
 

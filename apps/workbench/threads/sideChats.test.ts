@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Message } from "../../../packages/protocol";
-import { createThread } from "../state";
+import { createThread } from "../app/state";
 import { createSideChat, sideChatsOf, sidePrompt, sideQuestion, sideResult, sideRun } from "./sideChats";
 
 const said = (role: Message["role"], text: string, finishedAt?: number): Message => ({

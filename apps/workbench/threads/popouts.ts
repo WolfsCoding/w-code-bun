@@ -2,7 +2,7 @@ import type { AgentReply, AgentRequest } from "../../../packages/agents";
 import type { Preferences } from "../../../packages/preferences";
 import type { Info, Message, Project, Stashed, Thread } from "../../../packages/protocol";
 import type { Look } from "../../../packages/themes";
-import type { ShownAccount } from "../accounts";
+import type { ShownAccount } from "../agents/accounts";
 import type { SendMode } from "../chat/useChatRuns";
 
 /** All a thread's own window shows. The main window keeps the thread, runs it and saves it. */

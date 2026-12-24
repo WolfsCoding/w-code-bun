@@ -2,7 +2,7 @@ import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { Preferences } from "../../../packages/preferences";
 import type { State, Thread } from "../../../packages/protocol";
 import { linkOf, pullRef, samePull } from "../../../packages/pulls/model";
-import { callIn } from "../api";
+import { callIn } from "../app/api";
 import { finishedPulls, settleInactive, type Status } from "./autoSettle";
 import { placement } from "./model";
 

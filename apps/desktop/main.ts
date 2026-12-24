@@ -6,7 +6,7 @@ import { join, dirname, resolve } from "node:path";
 import { homedir } from "node:os";
 import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { startHost, ProfileInUse } from "../../packages/host";
-import { agentConfigs } from "../../packages/host/agentConfigs";
+import { agentConfigs } from "../../packages/host/agents/agentConfigs";
 import { buildFolder, customFrontend } from "./customFrontend";
 import { runningDevServers } from "./devServer";
 import { servePicker } from "./frontendPicker";

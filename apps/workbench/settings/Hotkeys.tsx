@@ -15,7 +15,7 @@ import {
   type Command,
   type Rule,
 } from "../../../packages/preferences/keymap";
-import { ActionMenu, type MenuItem } from "../popover";
+import { ActionMenu, type MenuItem } from "../ui/popover";
 import { Select, SuggestInput } from "../ui/Select";
 import { shortcutText } from "../ui/shortcut";
 import { Group, type ControlProps } from "./Controls";

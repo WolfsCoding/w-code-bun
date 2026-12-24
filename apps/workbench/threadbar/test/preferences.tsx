@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { createThread, initial } from "../../state";
+import { createThread, initial } from "../../app/state";
 import { Sidebar } from "../Sidebar";
 import type { Info, Project, State } from "../../../../packages/protocol";
 import type { SidebarPreferences } from "../model";

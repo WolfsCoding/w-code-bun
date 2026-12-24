@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { touches, type Device, type DeviceAction, type DeviceKey } from "../../../packages/devices";
-import { call, deviceFrame } from "../api";
+import { call, deviceFrame } from "../app/api";
 
 /** Milliseconds from the start of one picture to the next. */
 const pace = 150;

@@ -1,6 +1,6 @@
 // Placement follows T3 Code's client-runtime state/threadGroups.ts. See licenses/t3code.txt.
 import type { Thread, ThreadGroup } from "../../../packages/protocol";
-import { isListed } from "../state";
+import { isListed } from "../app/state";
 import type { Row, Section } from "./model";
 
 /** Neighboring rows of a section: the members of one group, or rows without one. */

@@ -2,8 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { flushSync } from "react-dom";
 import { Minimize2 } from "lucide-react";
 import { escaped, minHeight, type AppLink } from "../../../../packages/protocol/frame";
-import { call } from "../../api";
-import { ConfirmDialog, type Confirmation } from "../../dialogs";
+import { call } from "../../app/api";
+import { ConfirmDialog, type Confirmation } from "../../ui/dialogs";
 import { appHost, appVariables, type DisplayMode } from "./appHost";
 import { guardFocus } from "./frameFocus";
 import { heightFollower } from "./frameHeight";

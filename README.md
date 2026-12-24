@@ -6,7 +6,7 @@ A theme of your own can carry **Custom CSS**, set in the theme editor. After sav
 
 A local coding workbench built with Bun, Electrobun, React and a custom code editor. One window holds all your projects. Each thread belongs to a project and is a workspace of its own, with its files, search, changes, tabs, terminals, draft and provider session.
 
-![W Code Bun in the native Windows WebView2 window](docs/desktop.png)
+![W Code Bun in the native Windows WebView2 window](docs/images/desktop.png)
 
 ## Run
 

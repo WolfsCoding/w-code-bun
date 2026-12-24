@@ -3,7 +3,7 @@ import { createElement, useId, useState, type KeyboardEvent } from "react";
 import { Search } from "lucide-react";
 import type { Project, ProjectIcon as Icon } from "../../../packages/protocol";
 import { projectColors } from "../../../packages/protocol/project";
-import { Modal } from "../dialogs";
+import { Modal } from "../ui/dialogs";
 import { emojiGroups, glyph, glyphGroups } from "./glyphs";
 import { draftIcon, glyphLabel, iconDraft, matchGlyphs, type IconDraft } from "./model";
 import { ProjectIcon } from "./ProjectIcon";

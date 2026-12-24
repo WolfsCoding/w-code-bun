@@ -7,7 +7,7 @@ import {
   type IssueOptions,
   type IssueScope,
 } from "../../../packages/issues/types";
-import { useWorkspace } from "../workspace";
+import { useWorkspace } from "../app/workspace";
 
 // Keep successful data on retry and let only the current request publish a result.
 export function useRead<T>(key: string, read: () => Promise<T>) {

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { AgentCommand } from "../../../packages/agents";
-import { useWorkspace } from "../workspace";
+import { useWorkspace } from "../app/workspace";
 import { suggestionsFor, type Suggestion } from "./commands";
 
 export function useSuggestions(

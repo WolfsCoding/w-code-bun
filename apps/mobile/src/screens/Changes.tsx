@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { FlatList, ScrollView, StyleSheet, Text, View as Box } from "react-native";
 import type { GitEntry, GitScope } from "../../../../packages/protocol";
-import { parsePatch, type Row as Line } from "../../../workbench/changes-patch";
-import { nameOf } from "../../../workbench/state";
+import { parsePatch, type Row as Line } from "../../../workbench/changes/patch";
+import { nameOf } from "../../../workbench/app/state";
 import { Button, Header, kit, Label, Problem, Row } from "../ui/kit";
 import { color, mono } from "../ui/theme";
 import type { ScreenProps } from "./Threads";

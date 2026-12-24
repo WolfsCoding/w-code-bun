@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { X } from "lucide-react";
 import { accelerator, keyPairs, taken } from "../../../packages/snapshots";
 import { chord, type Bindings } from "../../../packages/preferences/keymap";
-import { call } from "../api";
+import { call } from "../app/api";
 import { shortcutText } from "../ui/shortcut";
 import "./hotkeys.css";
 

@@ -2,7 +2,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { Plus, X } from "lucide-react";
 import { modelPattern } from "../../../packages/preferences";
 import { maxOwnPrices, parsePrice, type OwnPrices } from "../../../packages/preferences/prices";
-import { Modal } from "../dialogs";
+import { Modal } from "../ui/dialogs";
 import { SuggestInput } from "../ui/Select";
 
 const fields = [

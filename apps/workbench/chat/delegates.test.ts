@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Message } from "../../../packages/protocol";
-import { createThread } from "../state";
+import { createThread } from "../app/state";
 import { delegatesOf, delegateState, nativeSubagents, subagentSummary } from "./delegates";
 
 const thread = (id: string, change = {}) => ({

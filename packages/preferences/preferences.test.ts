@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { preferenceStore } from "../host/preferences";
+import { preferenceStore } from "../host/system/preferences";
 import { defaults, freshThreadDefaults, resolvePreferences } from "./index";
 import { rulesOf } from "./keymap";
-import { createThread } from "../../apps/workbench/state";
+import { createThread } from "../../apps/workbench/app/state";
 import { searchSettings } from "../../apps/workbench/settings/catalog";
 
 const builtin = (root: string) => root;

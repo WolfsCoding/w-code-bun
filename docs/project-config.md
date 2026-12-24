@@ -43,4 +43,4 @@ The file comes with the repository, so its commands are not trusted. W Code show
 
 The host keeps the answers in this profile, by project, name and exact contents. It reads the file again when you allow something and refuses if it is no longer what you saw. It also refuses links, files over 64 KB and text with invisible characters. What an allowed command starts, such as a script in `package.json`, is not checked and can change without a question.
 
-Run `bun test packages/host/projectConfig.test.ts`, then `bun run build:web` and `bun scripts/shared-config.ts` with an optional screenshot directory.
+Run `bun test packages/host/projects/projectConfig.test.ts`, then `bun run build:web` and `bun scripts/checks/projects/shared-config.ts` with an optional screenshot directory.

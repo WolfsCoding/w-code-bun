@@ -15,13 +15,13 @@ import {
 import { nextRun, type TimeOfDay } from "../../../packages/tasks/schedule";
 import { defaultWebhookPrompt } from "../../../packages/tasks/template";
 import { allowsAccess, allowsProvider } from "../../../packages/policy";
-import { accountLabel, findAccount, useAccounts, type ShownAccount } from "../accounts";
+import { accountLabel, findAccount, useAccounts, type ShownAccount } from "../agents/accounts";
 import { permissionLabels, permissionOptions } from "../chat/permissions";
 import { usePolicy } from "../policy/Managed";
-import { Modal } from "../dialogs";
+import { Modal } from "../ui/dialogs";
 import { t } from "../i18n";
 import { models } from "../settings/Controls";
-import { clock, type TimeFormat } from "../time";
+import { clock, type TimeFormat } from "../app/time";
 import { Select, SuggestInput } from "../ui/Select";
 import {
   continuable,

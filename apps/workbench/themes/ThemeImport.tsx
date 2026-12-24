@@ -3,7 +3,7 @@ import { FileJson } from "lucide-react";
 import { t } from "../i18n";
 import { freeId, maxThemeName, slug, type CustomThemes } from "../../../packages/themes";
 import { maxThemeFile, parseTheme, type ImportedTheme } from "../../../packages/themes/files";
-import { Modal } from "../dialogs";
+import { Modal } from "../ui/dialogs";
 
 export function ThemeImport({
   custom,

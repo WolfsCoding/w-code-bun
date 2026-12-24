@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { DeviceState } from "../../../packages/devices";
 import type { Attachment } from "../../../packages/protocol";
-import { call } from "../api";
+import { call } from "../app/api";
 
 /** Follows the devices of this computer while they are turned on. */
 export function useDevices(enabled: boolean) {

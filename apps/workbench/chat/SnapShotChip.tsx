@@ -2,7 +2,7 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import type { Attachment } from "../../../packages/protocol";
 import { snapShotName, type SnapShotNode, type SnapShotSource } from "../../../packages/snapshots";
-import { Modal } from "../dialogs";
+import { Modal } from "../ui/dialogs";
 import "./snapShots.css";
 
 function lines(node: SnapShotNode, depth = 0): string[] {

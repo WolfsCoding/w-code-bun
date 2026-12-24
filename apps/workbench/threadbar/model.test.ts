@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Thread } from "../../../packages/protocol";
-import { createThread, isBlank } from "../state";
+import { createThread, isBlank } from "../app/state";
 import {
   finishRun,
   inScope,

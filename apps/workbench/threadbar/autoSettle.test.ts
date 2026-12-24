@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { State, Thread } from "../../../packages/protocol";
-import { createThread } from "../state";
+import { createThread } from "../app/state";
 import { finishedPulls, settleInactive } from "./autoSettle";
 import { placement } from "./model";
 

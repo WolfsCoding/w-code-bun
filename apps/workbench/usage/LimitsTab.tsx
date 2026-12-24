@@ -9,11 +9,11 @@ import type {
   UsageWindow,
 } from "../../../packages/protocol";
 import { accountId, type AccountRef } from "../../../packages/agents/accounts";
-import { accountLabel, findAccount, useAccounts } from "../accounts";
-import { call } from "../api";
-import { ConfirmDialog } from "../dialogs";
-import { Popover } from "../popover";
-import { clock, type TimeFormat } from "../time";
+import { accountLabel, findAccount, useAccounts } from "../agents/accounts";
+import { call } from "../app/api";
+import { ConfirmDialog } from "../ui/dialogs";
+import { Popover } from "../ui/popover";
+import { clock, type TimeFormat } from "../app/time";
 import { allowance, plural, wait, type Pace } from "./model";
 
 /** An account's windows, from its CLI or from a source the user added. Only a CLI's has resets. */

@@ -1,8 +1,8 @@
 import { createElement, useEffect, useId, useState } from "react";
 import type { ProjectAction } from "../../../packages/protocol";
 import { configFile, type ProjectConfig } from "../../../packages/protocol/project";
-import { call } from "../api";
-import { Modal } from "../dialogs";
+import { call } from "../app/api";
+import { Modal } from "../ui/dialogs";
 import { Group } from "../settings/Controls";
 import { actionGlyphs } from "./ActionButtons";
 

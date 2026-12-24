@@ -1,6 +1,6 @@
 # Workbench dialogs and menus
 
-Import components and types from `apps/workbench/dialogs.tsx` (including styles). Render under `.workbench` to inherit the active theme. The browser top layer keeps popups above the editor and clipped panes. This requires a webview with native dialogs and the Popover API, as used in the Windows build.
+Import components and types from `apps/workbench/ui/dialogs.tsx` (including styles). Render under `.workbench` to inherit the active theme. The browser top layer keeps popups above the editor and clipped panes. This requires a webview with native dialogs and the Popover API, as used in the Windows build.
 
 ## Palette and confirmation
 
@@ -47,6 +47,6 @@ return <>
 
 ## Checks and references
 
-Run `bun test apps/workbench/dialogs.test.ts` for component checks. Run `bun run build:web` then `bun scripts/dialogs.ts` for the isolated Orbit workbench. Set `WCB_DIALOG_SHOTS` to a separate output directory for PNGs. The script uses a temporary database and project, and calls no agents.
+Run `bun test apps/workbench/ui/dialogs.test.ts` for component checks. Run `bun run build:web` then `bun scripts/checks/app/dialogs.ts` for the isolated Orbit workbench. Set `WCB_DIALOG_SHOTS` to a separate output directory for PNGs. The script uses a temporary database and project, and calls no agents.
 
 The local references were W Code's `wc-midnight.json`, web `components/ui/{command,alert-dialog,popover}.tsx` and `index.css`, plus T3 Code's web `contextMenuFallback.keyboard.browser.test.ts`, `components/ui/dialog.browser.test.tsx` and `CommandPalette.tsx`. This shell uses the local command list. It does not implement T3's per-window confirmation queue or the upstream palette's remote project and search flows.

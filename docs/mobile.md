@@ -80,4 +80,4 @@ Never commit these files. `apps/mobile/.gitignore` leaves out the usual ones.
 
 `bun test src` in `apps/mobile` pairs with a real host that has a fake agent, over loopback and over a real relay. It covers lost connections, a restarted host, two screens on one thread, revoking, and what an alert holds.
 
-After `bun run build:web` in the root and `bun run web` in `apps/mobile`, `bun scripts/mobile.ts` uses the app in a phone-sized browser from pairing to revoking, with a fake push service. Everything stays on this computer.
+After `bun run build:web` in the root and `bun run web` in `apps/mobile`, `bun scripts/checks/devices/mobile.ts` uses the app in a phone-sized browser from pairing to revoking, with a fake push service. Everything stays on this computer.

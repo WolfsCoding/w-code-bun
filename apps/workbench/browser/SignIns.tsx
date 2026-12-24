@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { SignInProfile, SignInSite } from "../../../packages/browser/types";
-import { Modal } from "../dialogs";
+import { Modal } from "../ui/dialogs";
 import { browser } from "./client";
 
 /** Copies the sign-ins of chosen sites from another browser. */

@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Thread } from "../../../packages/protocol";
-import { createThread } from "../state";
+import { createThread } from "../app/state";
 import { blocks, createGroup, groupLabel, joinable } from "./groups";
 import { projectRows, reorder, type Section } from "./model";
 

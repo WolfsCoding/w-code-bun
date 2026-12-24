@@ -1,8 +1,8 @@
 import { createContext, use, useEffect, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, ExternalLink, ImageOff, X } from "lucide-react";
 import { imageType } from "../../../../packages/protocol/project";
-import { Modal } from "../../dialogs";
-import { useWorkspace } from "../../workspace";
+import { Modal } from "../../ui/dialogs";
+import { useWorkspace } from "../../app/workspace";
 import { grown } from "./grown";
 
 type Shown = { src: string; alt: string };

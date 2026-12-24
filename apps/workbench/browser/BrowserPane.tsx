@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import type { Attachment } from "../../../packages/protocol";
 import { addressOf, type BrowserTab, type LocalServer } from "../../../packages/browser/types";
-import { call } from "../api";
+import { call } from "../app/api";
 import { browser, useBrowserState } from "./client";
 import { AgentBar } from "./AgentBar";
 import { canRecord } from "./recording";

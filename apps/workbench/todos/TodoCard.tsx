@@ -1,8 +1,8 @@
 import type { DragEvent, MouseEvent } from "react";
 import { Circle, CircleCheck, CirclePause, SquarePen } from "lucide-react";
 import type { Todo } from "../../../packages/protocol";
-import { age } from "../state";
-import { dateTime, type TimeFormat } from "../time";
+import { age } from "../app/state";
+import { dateTime, type TimeFormat } from "../app/time";
 import { agentIcons } from "./icons";
 import { needsYou, priorities, since, statuses, titleOf, type Agent, type Status } from "./model";
 

@@ -2,7 +2,7 @@
 import { useId, useState } from "react";
 import { Settings2 } from "lucide-react";
 import { inputDate, inputTime, snoozeAt, snoozeFor } from "../../../packages/preferences/snooze";
-import { Modal } from "../dialogs";
+import { Modal } from "../ui/dialogs";
 import { Select } from "../ui/Select";
 
 const units = { minutes: 1, hours: 60, days: 1440 };

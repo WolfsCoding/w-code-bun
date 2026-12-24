@@ -69,7 +69,7 @@ function tableTexts() {
 const messageFiles = [
   "apps/workbench/settings/notifications.ts",
   "packages/diagnostics/index.ts",
-  "packages/host/tasks.ts",
+  "packages/host/tasks/tasks.ts",
   "packages/mcp/index.ts",
   "packages/tasks/index.ts",
   "packages/themes/files.ts",

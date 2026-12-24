@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Modal } from "../dialogs";
+import { Modal } from "../ui/dialogs";
 import { detectSecret, secretName } from "./attachments";
 
 /** What the dialog opens with. `text` is the paste an API key was found in. */

@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import type { LimitSource, LimitSourceInput, SourceLimits } from "../../../packages/protocol";
-import { call } from "../api";
-import { ConfirmDialog, Modal } from "../dialogs";
+import { call } from "../app/api";
+import { ConfirmDialog, Modal } from "../ui/dialogs";
 import { counted, t } from "../i18n";
 import { Group, Row } from "./Controls";
 

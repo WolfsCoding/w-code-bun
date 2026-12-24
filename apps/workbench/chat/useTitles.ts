@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Thread } from "../../../packages/protocol";
-import { callIn } from "../api";
+import { callIn } from "../app/api";
 import { firstMessage, titled } from "./titles";
 
 export function useTitles(

@@ -15,7 +15,7 @@ import {
 } from "../../../packages/mcp";
 import { rich, t } from "../i18n";
 import type { Project } from "../../../packages/protocol";
-import { Modal } from "../dialogs";
+import { Modal } from "../ui/dialogs";
 import { Choice } from "./Controls";
 
 const types = { stdio: "Command", http: "URL" } as const;

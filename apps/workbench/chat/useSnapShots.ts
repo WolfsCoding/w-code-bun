@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { SnapShot } from "../../../packages/snapshots";
-import { call } from "../api";
+import { call } from "../app/api";
 
 /** Takes each SnapShot from the desktop shell once. Returns why the shortcuts do not work. */
 export function useSnapShots(

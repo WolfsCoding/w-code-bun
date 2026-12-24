@@ -3,7 +3,7 @@ import type { Preferences } from "../../../packages/preferences";
 import type { Command } from "../../../packages/preferences/keymap";
 import { commandOf } from "../../../packages/preferences/keys";
 import type { Info, ProjectAction } from "../../../packages/protocol";
-import { call } from "../api";
+import { call } from "../app/api";
 import { empty, freeNumber, layoutOf, restoreDrawers, viewOf, type Drawer, type Tab } from "./layout";
 import { actionShell, defaultShell, shellNames } from "./profiles";
 

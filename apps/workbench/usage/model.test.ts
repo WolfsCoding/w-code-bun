@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { LoggedUsage, Project, Thread, UsageRecord } from "../../../packages/protocol";
-import { createThread } from "../state";
+import { createThread } from "../app/state";
 import {
   allowance,
   costTypes,

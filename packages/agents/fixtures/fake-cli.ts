@@ -138,7 +138,7 @@ if (mode === "text") {
     title: prompt.includes("The previous title was") ? '"Search casing."' : '"Case-insensitive search."',
     subject: "Ignore case in project search.",
     body: "- Trim the query first",
-    // A tour of the pull request in scripts/fakeGithub.ts. One file and some lines do not exist.
+    // A tour of the pull request in scripts/fixtures/fakeGithub.ts. One file and some lines do not exist.
     stops: [
       {
         title: "Search compares without case",

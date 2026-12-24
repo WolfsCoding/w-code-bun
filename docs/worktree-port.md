@@ -27,7 +27,7 @@ The picker follows W Code's `extension.ts` worktree menu and `project.ts` status
 - `Info.worktrees` gates the UI. `worktrees(thread?)` returns checkout status, local branch tips, link labels and an optional context preview for the current thread. Only `openWorktree({kind: "create", branch, ref, commit, context?})` can carry the returned `{thread, text}` pair. The host verifies it again against the saved source before creating a checkout. Existing-checkout opens accept only a path. Both return `{ root, draft? }`: the verified root of the checkout, and the reviewed request when one was copied.
 - SQLite stores the local checkout relationship. The reviewed text goes back to the workbench in the reply and becomes the draft of the new thread. No provider session, history, permissions, credentials, editor state or attachments are copied from the source thread.
 - A checkout is keyed by its canonical root, which is also the provider working directory and the scope of its turn journal.
-- Run `bun run check`, `bun test`, `bun run build:web`, then `bun scripts/worktrees.integration.ts`, `bun scripts/worktree-removal.ts` and `bun scripts/worktree-setup.ts` with an optional screenshot directory. The browser tests use disposable repositories and no provider calls.
+- Run `bun run check`, `bun test`, `bun run build:web`, then `bun scripts/checks/git/worktrees.ts`, `bun scripts/checks/git/worktree-removal.ts` and `bun scripts/checks/git/worktree-setup.ts` with an optional screenshot directory. The browser tests use disposable repositories and no provider calls.
 
 ## Prioritized comparison
 

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mentionLink } from "../../../packages/protocol/mentions";
 import type { Project } from "../../../packages/protocol";
-import { createThread } from "../state";
+import { createThread } from "../app/state";
 import { expandMentions, tokenBefore, transcript } from "./mentions";
 import { attachedFolders } from "./attachments";
 import { steerBlock } from "./queue";

@@ -10,8 +10,8 @@ import {
   type SignIn,
 } from "../../../packages/forges/services";
 import { t } from "../i18n";
-import { call } from "../api";
-import { ConfirmDialog, Modal } from "../dialogs";
+import { call } from "../app/api";
+import { ConfirmDialog, Modal } from "../ui/dialogs";
 import { Row } from "./Controls";
 import "./forges.css";
 

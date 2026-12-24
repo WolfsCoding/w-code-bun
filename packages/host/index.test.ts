@@ -4,7 +4,7 @@ import * as agents from "../agents";
 import { buildArgs } from "../agents/fixtures/args";
 import { mkdir, realpath, rename, rm } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { fixture } from "../../scripts/fixture";
+import { fixture } from "../../scripts/fixtures/fixture";
 import { startHost, assetPath } from "./index";
 import { parseExtension } from "../extensions";
 import type { Info, WireEvent } from "../protocol";
@@ -309,13 +309,16 @@ test("a thread cut short by a close goes on, but not one that waits for the user
     ...project,
     assets,
     run: async (input, emit) => {
-      emit({ type: "session", value: "session-" + input.prompt });
-      emit({ type: "status", value: "running" });
-      if (input.prompt === "ask") await input.ask?.({ id: "r", name: "Bash", detail: "bun test" });
-      emit({ type: "text", value: "Working" });
-      await new Promise<void>((done) =>
+      const stopped = new Promise<void>((done) =>
         input.signal.addEventListener("abort", () => done(), { once: true }),
       );
+      emit({ type: "session", value: "session-" + input.prompt });
+      emit({ type: "status", value: "running" });
+      if (input.prompt === "ask")
+        await Promise.race([input.ask?.({ id: "r", name: "Bash", detail: "bun test" }), stopped]);
+      input.signal.throwIfAborted();
+      emit({ type: "text", value: "Working" });
+      await stopped;
     },
   });
   const { state }: Info = await (await api("init")).json();

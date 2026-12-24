@@ -3,7 +3,7 @@ import { createElement, useState, type FormEvent, type KeyboardEvent } from "rea
 import { chord, commandIds, commands, normalKey, rulesOf } from "../../../packages/preferences/keymap";
 import type { ProjectAction } from "../../../packages/protocol";
 import { actionIcons } from "../../../packages/protocol/project";
-import { Modal } from "../dialogs";
+import { Modal } from "../ui/dialogs";
 import { usePreferences } from "../settings/context";
 import { shortcutText } from "../ui/shortcut";
 import { actionGlyphs } from "./ActionButtons";

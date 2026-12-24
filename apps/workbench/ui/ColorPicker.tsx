@@ -1,5 +1,5 @@
 import { useState, type PointerEvent } from "react";
-import { Popover } from "../popover";
+import { Popover } from "./popover";
 import { fromHsv, moveThumb, readHex, toHsv, unit, type Hsv } from "./color";
 import "./ui.css";
 

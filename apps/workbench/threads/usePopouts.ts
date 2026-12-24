@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { call } from "../api";
+import { call } from "../app/api";
 import {
   changesOf,
   popoutChannel,

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Thread, Worktree } from "../../../packages/protocol";
-import type { callIn } from "../api";
-import { createThread } from "../state";
+import type { callIn } from "../app/api";
+import { createThread } from "../app/state";
 import { baseOf, branchFor, sendToModels } from "./severalModels";
 
 const tree = (branch: string, current: boolean): Worktree => ({

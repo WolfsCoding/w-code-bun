@@ -10,9 +10,9 @@ import {
   systemLines,
   type Diagnostics,
 } from "../../../packages/diagnostics";
-import { call } from "../api";
+import { call } from "../app/api";
 import { t } from "../i18n";
-import { dateTime, type TimeFormat } from "../time";
+import { dateTime, type TimeFormat } from "../app/time";
 import { Group, Row } from "./Controls";
 import "./diagnostics.css";
 

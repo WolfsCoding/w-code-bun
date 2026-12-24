@@ -10,7 +10,7 @@ import {
 } from "../../../packages/preferences";
 import { rich, t } from "../i18n";
 import type { Info, State } from "../../../packages/protocol";
-import type { ProjectActions } from "../workspace";
+import type { ProjectActions } from "../app/workspace";
 import { PolicyBanner } from "../policy/Managed";
 import { Appearance } from "./Appearance";
 import { Advanced, Choice, FieldControl, fieldKeys, Group } from "./Controls";

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { AgentCommand } from "../../../packages/agents";
 import type { Message } from "../../../packages/protocol";
-import { createThread, promptFor } from "../state";
+import { createThread, promptFor } from "../app/state";
 import { commandBlock, isClear, suggestionsFor, type Suggestion } from "./commands";
 
 const agent: AgentCommand[] = [

@@ -2,7 +2,7 @@
 import type { Project, State, Thread } from "../../../packages/protocol";
 import type { SnoozePreset } from "../../../packages/preferences/snooze";
 import { isUserStop } from "../chat/work";
-import type { TimeFormat } from "../time";
+import type { TimeFormat } from "../app/time";
 import { joinPinned } from "./groups";
 
 export const sections = ["Pinned", "Active", "Working", "Snoozed", "Settled", "Archived"] as const;

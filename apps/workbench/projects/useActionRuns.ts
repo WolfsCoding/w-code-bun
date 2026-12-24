@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ProjectAction, Thread } from "../../../packages/protocol";
-import { call } from "../api";
-import { isBlank } from "../state";
+import { call } from "../app/api";
+import { isBlank } from "../app/state";
 import type { useTerminal } from "../terminal";
 import type { useProjectConfigs } from "./useProjectConfigs";
 

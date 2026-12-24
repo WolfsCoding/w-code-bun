@@ -15,7 +15,7 @@
     "test": "bun test",
     "web": "bun run build:web && bun scripts/web.ts",
     "w-code": "bun apps/cli/main.ts",
-    "verify": "bun run check && bun test && WCB_VERIFY_BUILD=1 bun run build && bun scripts/integration.ts",
+    "verify": "bun run check && bun test && WCB_VERIFY_BUILD=1 bun run build && bun scripts/checks/app/integration.ts",
     "screenshots": "WCB_VERIFY_BUILD=1 bun run build && bun scripts/screenshots.ts && WCB_VERIFY_BUILD=1 bun scripts/screenshots.ts --native",
     "format": "bun --bun prettier --write apps packages examples scripts electrobun.config.ts tsconfig.json package.json"
   },

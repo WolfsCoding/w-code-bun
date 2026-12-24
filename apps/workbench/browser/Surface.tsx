@@ -7,7 +7,7 @@ import {
   type PointerEvent,
 } from "react";
 import type { BrowserTab, PageInput, SelectMenu, Size } from "../../../packages/browser/types";
-import { ActionMenu } from "../popover";
+import { ActionMenu } from "../ui/popover";
 import { browser } from "./client";
 import { record } from "./recording";
 

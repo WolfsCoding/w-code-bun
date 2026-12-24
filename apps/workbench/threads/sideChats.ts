@@ -1,7 +1,7 @@
 import { accountId } from "../../../packages/agents/accounts";
 import { providerInfo } from "../../../packages/agents/providers";
 import type { Attachment, Message, Thread } from "../../../packages/protocol";
-import { createThread, isBlank } from "../state";
+import { createThread, isBlank } from "../app/state";
 
 // The wording of T3 Code's ContextHandoffService.
 const note =

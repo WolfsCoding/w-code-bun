@@ -32,16 +32,16 @@ import {
 } from "lucide-react";
 import type { Info, Thread, Attachment, Stashed, WireEvent } from "../../../packages/protocol";
 import type { AgentRequest } from "../../../packages/agents";
-import { accountLabel, accountTrouble, useAccounts } from "../accounts";
-import { call } from "../api";
-import { useWorkspace, type ProjectActions } from "../workspace";
+import { accountLabel, accountTrouble, useAccounts } from "../agents/accounts";
+import { call } from "../app/api";
+import { useWorkspace, type ProjectActions } from "../app/workspace";
 import { DraftHeading } from "../threadbar/ProjectMenus";
 import { ActionButtons } from "../projects/ActionButtons";
 import { ProjectIcon } from "../projects/ProjectIcon";
-import { Palette, type Action, type WorkbenchDialog } from "../dialogs";
+import { Palette, type Action, type WorkbenchDialog } from "../ui/dialogs";
 import { MovedThread } from "../connect/moveThread";
 import { GuestBar } from "../connect/Guests";
-import { isClosed } from "../state";
+import { isClosed } from "../app/state";
 import {
   keptSession,
   pickerRows,

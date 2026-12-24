@@ -10,9 +10,9 @@ import {
   type McpStatus,
 } from "../../../packages/mcp";
 import { counted, t } from "../i18n";
-import { call } from "../api";
-import { ConfirmDialog } from "../dialogs";
-import type { ProjectActions } from "../workspace";
+import { call } from "../app/api";
+import { ConfirmDialog } from "../ui/dialogs";
+import type { ProjectActions } from "../app/workspace";
 import { Group, Row, Switch } from "./Controls";
 import { McpServerDialog } from "./McpServerDialog";
 import "./mcp.css";

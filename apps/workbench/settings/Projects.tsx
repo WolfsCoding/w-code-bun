@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { t } from "../i18n";
 import type { Project, ProjectAction } from "../../../packages/protocol";
-import { Palette, type WorkbenchDialog } from "../dialogs";
+import { Palette, type WorkbenchDialog } from "../ui/dialogs";
 import { actionGlyphs } from "../projects/ActionButtons";
 import { ActionEditor } from "../projects/ActionEditor";
 import { IconPicker } from "../projects/IconPicker";
@@ -24,7 +24,7 @@ import { SharedActions } from "../projects/SharedActions";
 import { folderName, iconSummary, keepOrder, saveAction } from "../projects/model";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { shortcutText } from "../ui/shortcut";
-import type { ProjectActions } from "../workspace";
+import type { ProjectActions } from "../app/workspace";
 import { Group, Row, Switch, TextInput } from "./Controls";
 import { scoped, type Page } from "./catalog";
 

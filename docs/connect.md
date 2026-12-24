@@ -57,10 +57,10 @@ Run `bun run check` and `bun test packages/connect`. The tests run the account s
 
 With Playwright Chromium installed, run `bun run build:web`, then:
 
-- `bun scripts/connect-demo.ts` drives linking and the account page with synthetic data. It serves the built workbench in memory, launches no server and touches no account.
-- `bun scripts/connect-signin.ts` loads the real Clerk form from the network inside the app, then checks the signed-in UI, restart and sign-out with a made-up session against a fake Clerk and relay. It types no credentials.
-- `WCB_VERIFY_BUILD=1 bun run build`, then `WCB_VERIFY_BUILD=1 bun scripts/connect-signin.ts --native` does the same in the WebView2 window with a temporary profile and the real credential store. It removes its entry when done. A run with `WCB_VERIFY=1` never registers `w-code:`, so it shows email only.
-- `bun scripts/connect-callback.ts` checks, on Windows, that a free scheme and one another app registered both become the app's, that Windows hands a waiting sign-in its link, and that every other link is dropped. It uses made-up schemes, never `w-code:`, and removes them.
+- `bun scripts/checks/remote/connect-demo.ts` drives linking and the account page with synthetic data. It serves the built workbench in memory, launches no server and touches no account.
+- `bun scripts/checks/remote/connect-signin.ts` loads the real Clerk form from the network inside the app, then checks the signed-in UI, restart and sign-out with a made-up session against a fake Clerk and relay. It types no credentials.
+- `WCB_VERIFY_BUILD=1 bun run build`, then `WCB_VERIFY_BUILD=1 bun scripts/checks/remote/connect-signin.ts --native` does the same in the WebView2 window with a temporary profile and the real credential store. It removes its entry when done. A run with `WCB_VERIFY=1` never registers `w-code:`, so it shows email only.
+- `bun scripts/checks/remote/connect-callback.ts` checks, on Windows, that a free scheme and one another app registered both become the app's, that Windows hands a waiting sign-in its link, and that every other link is dropped. It uses made-up schemes, never `w-code:`, and removes them.
 
 Screenshots go to `artifacts/connect`. None of these perform a real sign-in.
 

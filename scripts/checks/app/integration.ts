@@ -1,0 +1,202 @@
+import { chromium } from "playwright";
+import { rm } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import assert from "node:assert/strict";
+import { fixture } from "../../fixtures/fixture";
+import { draftOf, tip } from "../../fixtures/ui";
+import { startHost } from "../../../packages/host";
+import { runAgentWith } from "../../../packages/agents";
+
+const project = await fixture();
+const host = startHost({
+  ...project,
+  assets: resolve("dist"),
+  run: (input, emit) =>
+    runAgentWith(input, emit, [
+      process.execPath,
+      resolve("packages/agents/fixtures/fake-cli.ts"),
+      input.provider,
+      input.prompt.endsWith("stop test") ? "hang" : "ok",
+    ]),
+});
+const browser = await chromium.launch();
+try {
+  const page = await browser.newPage({ viewport: { width: 1450, height: 850 } });
+  const errors: string[] = [];
+  page.on("pageerror", (error) => {
+    errors.push(error.message);
+  });
+  page.setDefaultTimeout(5000);
+  await page.route("**/api/init", async (route) => {
+    const res = await route.fetch();
+    await route.fulfill({
+      response: res,
+      json: { ...(await res.json()), providers: { codex: true, claude: true } },
+    });
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto(host.url);
+  const title = (name: string) => tip(page, name);
+  const lines = page.getByRole("textbox", { name: /Code editor/ });
+  await page.locator('.workbench[data-theme="midnight"]').waitFor();
+  // Compare rendered colors to W Midnight and wc-threads, including interactive states.
+  async function checkStyle(selector: string, property: string, expected: string) {
+    const value = await page
+      .locator(selector)
+      .first()
+      .evaluate((node, key) => getComputedStyle(node).getPropertyValue(key), property);
+    assert.equal(value, expected, selector + " " + property);
+  }
+  async function checkMixedColor(selector: string, property: string, expected: number[]) {
+    const rgba = await page
+      .locator(selector)
+      .first()
+      .evaluate((node, key) => {
+        // CSS color-mix() can serialize to different color spaces across webviews.
+        const ctx = document.createElement("canvas").getContext("2d")!;
+        ctx.fillStyle = getComputedStyle(node).getPropertyValue(key);
+        ctx.fillRect(0, 0, 1, 1);
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data);
+      }, property);
+    assert(
+      // Compare premultiplied bytes. A 9% opacity edge has only 24 channel levels.
+      rgba.every((value, i) =>
+        i === 3
+          ? Math.abs(value - expected[3]) <= 1
+          : Math.abs(value * rgba[3] - expected[i] * expected[3]) <= 255,
+      ),
+      selector + " " + property + " " + rgba,
+    );
+  }
+  for (const [selector, property, expected] of [
+    [".workbench", "background-color", "rgb(38, 40, 44)"],
+    [".sidebar", "background-color", "rgb(25, 26, 28)"],
+    [".right", "background-color", "rgb(25, 26, 28)"],
+    [".workbench", "color", "rgb(223, 225, 229)"],
+    [".rail", "background-color", "rgb(38, 40, 44)"],
+    [".rail .selected", "background-color", "rgb(71, 73, 77)"],
+    [".rail .selected", "color", "rgb(223, 225, 229)"],
+    ["footer", "color", "rgb(168, 173, 189)"],
+    [".chat-log", "font-size", "13px"],
+    [".composer .cm-content", "font-size", "14px"],
+    [".composer", "border-radius", "15px"],
+    [".tab.active", "background-color", "rgb(37, 54, 83)"],
+    [".thread.current", "background-color", "rgba(255, 255, 255, 0.11)"],
+    [".submit:disabled", "background-color", "rgb(43, 45, 48)"],
+  ] as const) {
+    await checkStyle(selector, property, expected);
+  }
+  await checkMixedColor(".composer", "background-color", [43, 45, 48, 204]);
+  await checkMixedColor(".thread .meta", "color", [140, 142, 145, 255]);
+  await checkMixedColor(".tab.active", "border-top-color", [117, 170, 255, 97]);
+  await checkStyle(".chat-bubble", "background-color", "rgb(43, 45, 48)");
+  await checkStyle(".chat-bubble", "border-radius", "14px");
+  await checkStyle(".chat-bubble", "padding", "8px 10px");
+  await checkStyle(".chat-bubble", "max-width", "80%");
+  await checkStyle(".subject", "font-weight", "500");
+  await page.locator(".thread:not(.current)").first().hover();
+  await checkStyle(".thread:not(.current):hover", "background-color", "rgba(255, 255, 255, 0.08)");
+  await page.locator(".tab:not(.active)").first().hover();
+  await checkStyle(".tab:not(.active):hover", "background-color", "rgb(48, 50, 55)");
+  await page.locator(".tab.active").hover();
+  await checkStyle(".tab.active", "background-color", "rgb(44, 65, 101)");
+  const composer = page.getByLabel("Message agent");
+  await composer.fill("Draft for visual verification");
+  await checkStyle(".submit:enabled", "background-color", "rgb(53, 116, 204)");
+  await checkMixedColor(".composer:focus-within", "border-top-color", [223, 225, 229, 23]);
+  await checkStyle(".submit:enabled", "color", "rgb(255, 255, 255)");
+  await page.locator(".submit:enabled").hover();
+  await checkStyle(".submit:enabled", "background-color", "rgb(47, 102, 180)");
+  await composer.fill("");
+  await lines.click();
+  await page.keyboard.press("Control+Home");
+  await page.keyboard.type("// unsaved");
+  await page.locator(".dot").waitFor();
+  await page.waitForTimeout(330);
+  await page.reload();
+  await page.locator(".dot").waitFor();
+  await page.keyboard.press("Control+s");
+  await page.locator(".dot").waitFor({ state: "detached" });
+  assert((await Bun.file(join(project.root, "src/search.ts")).text()).startsWith("// unsaved"));
+  await page.keyboard.press("Control+Shift+x");
+  await page.locator('input[type="file"]').setInputFiles(resolve("examples/explain.json"));
+  await page.getByText("Explain a file", { exact: true }).waitFor();
+  await page.getByText("Run", { exact: true }).click();
+  const input = page.getByLabel("Message agent");
+  assert((await draftOf(input)).includes("src/search.ts"));
+  await title("Select agent and model").click();
+  await page.getByRole("radio", { name: "High", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await input.fill("codex test");
+  await title("Send message").click();
+  await page.locator(".answer").filter({ hasText: "sandboxPolicy" }).waitFor();
+  assert((await page.locator(".answer").last().innerText()).includes('"effort"'));
+  await title("Fork thread with context").click();
+  await page.getByText("Go to parent thread", { exact: true }).waitFor();
+  await title("Select agent and model").click();
+  await title("Claude Code").click();
+  await page.getByRole("option").first().click();
+  await page.keyboard.press("Escape");
+  await input.fill("claude test");
+  await title("Send message").click();
+  await page.locator(".answer").filter({ hasText: "--permission-mode" }).waitFor();
+  await title("Thread actions").click();
+  await page.getByText("Copy reply into parent draft", { exact: true }).click();
+  assert((await draftOf(input)).includes("--permission-mode"));
+  await input.fill("stop test");
+  await title("Send message").click();
+  await title("Stop agent").click();
+  await page.getByText("Stopped", { exact: true }).waitFor();
+  await title("Fork thread with context").click();
+  await page.getByText("Go to parent thread", { exact: true }).waitFor();
+  await title("Search").click();
+  await page.getByLabel("Search in orbit").fill("interface Project");
+  await page.getByLabel("Search in orbit").press("Enter");
+  await page.locator(".result").first().click();
+  await page.locator(".we-source").getByText("interface", { exact: true }).waitFor();
+  await page.waitForTimeout(350);
+  await page.reload();
+  await page.locator(".we-source").getByText("interface", { exact: true }).waitFor();
+  await page.keyboard.press("Control+Shift+x");
+  await page.getByText("Explain a file", { exact: true }).waitFor();
+  await Bun.write(join(project.root, "src/project.ts"), "// Agent changed this file\n");
+  await title("Explorer").click();
+  await title("Refresh").click();
+  await page
+    .locator(".we-source")
+    .getByText("Agent changed this file", { exact: false })
+    .first()
+    .waitFor();
+  // A new thread starts with the chat alone, also when a file was opened in the last unused one.
+  const tabs = page.locator(".tab");
+  assert((await tabs.count()) > 0);
+  const create = page.locator(".threadbar").getByRole("button", { name: "New Thread", exact: true });
+  await create.click();
+  await page.getByText("What should we build in orbit?").waitFor();
+  assert.equal(await tabs.count(), 0);
+  assert(await title("Explorer").isDisabled());
+  await composer.fill("Look around");
+  await title("Explorer").click();
+  await page.locator('.explorer:visible [data-item-path="src/project.ts"]').click();
+  await tabs.waitFor();
+  await title("Conversation").click();
+  await composer.fill("");
+  await create.click();
+  await tabs.waitFor({ state: "detached" });
+  const custom = startHost({ ...project, assets: resolve("examples/frontend"), frontend: "local-test" });
+  try {
+    await page.goto(custom.url);
+    await page.getByRole("heading", { name: "orbit" }).waitFor();
+    await page.getByText("src/", { exact: true }).waitFor();
+  } finally {
+    custom.close();
+  }
+  assert.deepEqual(errors, []);
+  console.log(
+    "Workbench integration passed: buffer recovery, save, extension import, two providers, handoff, stop, fork, search and restore.",
+  );
+} finally {
+  await browser.close();
+  host.close();
+  await rm(project.profile, { recursive: true, force: true });
+}

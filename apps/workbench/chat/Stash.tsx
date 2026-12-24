@@ -3,7 +3,7 @@ import { Bookmark, ChevronDown, ChevronUp, File, X } from "lucide-react";
 import type { Stashed } from "../../../packages/protocol";
 import { plainMentions } from "../../../packages/protocol/mentions";
 import { shownKey } from "../../../packages/preferences/keys";
-import { age } from "../state";
+import { age } from "../app/state";
 
 export const stashLimit = 100;
 

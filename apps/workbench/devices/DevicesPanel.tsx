@@ -15,7 +15,7 @@ import {
   Square,
 } from "lucide-react";
 import { touches, type Device, type DevicePlatform } from "../../../packages/devices";
-import { call } from "../api";
+import { call } from "../app/api";
 import { usePreferences } from "../settings/context";
 import { DeviceScreen, screenshot, useDeviceInput } from "./DeviceScreen";
 import { DeviceTools } from "./DeviceTools";

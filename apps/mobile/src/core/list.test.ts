@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Message, Thread } from "../../../../packages/protocol";
-import { createThread } from "../../../workbench/state";
+import { createThread } from "../../../workbench/app/state";
 import { groupThreads, labelOf } from "./list";
 import { piecesOf } from "./work";
 

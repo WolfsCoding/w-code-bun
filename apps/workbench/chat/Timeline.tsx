@@ -19,7 +19,7 @@ import type { ToolStep } from "../../../packages/agents";
 import { usePreferences } from "../settings/context";
 import { promptLink } from "../threads/promptLinks";
 import { MentionText } from "./MentionText";
-import { clock } from "../time";
+import { clock } from "../app/time";
 import { isPending, shownWork, streamedMessage } from "./display";
 import { Copy } from "./reply/Copy";
 import { Find } from "./reply/FindBar";

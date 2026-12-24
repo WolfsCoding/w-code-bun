@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { firefoxFixture } from "../../scripts/firefox";
+import { firefoxFixture } from "../../scripts/fixtures/firefox";
 import { parseProfiles, signInCookies, signInProfiles, signInSites, siteName } from "./signIns";
 
 let root: string;

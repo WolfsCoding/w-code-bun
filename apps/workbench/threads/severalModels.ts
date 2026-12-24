@@ -1,8 +1,8 @@
 // Follows T3 Code's useMultipleModelSend: one thread per model, each in a worktree of its own.
 import { heldAccess } from "../../../packages/agents/providers";
 import type { Thread, WorktreeCatalog } from "../../../packages/protocol";
-import type { callIn } from "../api";
-import { createThread, titleSeed } from "../state";
+import type { callIn } from "../app/api";
+import { createThread, titleSeed } from "../app/state";
 
 export type ModelPick = Pick<Thread, "provider" | "account" | "model">;
 

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Repository } from "../../../packages/protocol";
 import { configFile } from "../../../packages/protocol/project";
-import { callIn } from "../api";
+import { callIn } from "../app/api";
 import { Group } from "../settings/Controls";
 
 /** The repositories found in a project's folder. */

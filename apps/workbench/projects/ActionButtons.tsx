@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import type { ProjectAction } from "../../../packages/protocol";
 import type { ActionIcon } from "../../../packages/protocol/project";
-import { ActionMenu } from "../dialogs";
+import { ActionMenu } from "../ui/dialogs";
 import { openPreview } from "./useActionRuns";
 
 export const actionGlyphs = {

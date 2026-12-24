@@ -4,7 +4,7 @@ import { accountId, accountName, refOf } from "../../../packages/agents/accounts
 import { heldAccess } from "../../../packages/agents/providers";
 import { allowsProvider } from "../../../packages/policy";
 import type { Thread } from "../../../packages/protocol";
-import { useAccounts } from "../accounts";
+import { useAccounts } from "../agents/accounts";
 import { notAllowed, usePolicy } from "../policy/Managed";
 import { Logo, Permissions } from "./Controls";
 import {

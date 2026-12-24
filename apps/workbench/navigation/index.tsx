@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CircleDot, GitPullRequest, Globe, MessagesSquare } from "lucide-react";
-import type { Page, Panel } from "../state";
+import type { Page, Panel } from "../app/state";
 import { ProjectSwitcher } from "../threadbar/ProjectMenus";
 import { shortcutText } from "../ui/shortcut";
-import type { ProjectActions } from "../workspace";
+import type { ProjectActions } from "../app/workspace";
 import type { Menu, NavigationTools } from "./commands";
 import "./navigation.css";
 

@@ -1,9 +1,9 @@
 import { useRef, useState, type DragEvent } from "react";
 import { Plus, SquarePen, Trash2 } from "lucide-react";
 import type { Thread, Todo } from "../../../packages/protocol";
-import type { Confirmation } from "../dialogs";
-import { ActionMenu, type MenuItem } from "../popover";
-import type { TimeFormat } from "../time";
+import type { Confirmation } from "../ui/dialogs";
+import { ActionMenu, type MenuItem } from "../ui/popover";
+import type { TimeFormat } from "../app/time";
 import { statusIcons } from "./icons";
 import { agentOf, edited, moved, needsYou, promptOf, statuses, titleOf, type Status } from "./model";
 import { TodoCard } from "./TodoCard";

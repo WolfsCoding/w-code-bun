@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { preferenceStore } from "../host/preferences";
+import { preferenceStore } from "../host/system/preferences";
 import {
   appearances,
   contrast,

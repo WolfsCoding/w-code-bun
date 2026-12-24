@@ -3,7 +3,7 @@ import { defaultFilters, issueName, type IssueLink } from "../../../packages/iss
 import { defaults as pullFilters, type PullLink } from "../../../packages/pulls/model";
 import { mentionLink, referenceLink } from "../../../packages/protocol/mentions";
 import type { Info, Project, Thread } from "../../../packages/protocol";
-import { useWorkspace, type Workspace } from "../workspace";
+import { useWorkspace, type Workspace } from "../app/workspace";
 import { cliProviders } from "../../../packages/agents/providers";
 import type { Suggestion } from "./commands";
 import { modelsOf, names, searchModels } from "./models";

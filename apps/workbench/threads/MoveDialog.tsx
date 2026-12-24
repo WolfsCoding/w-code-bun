@@ -1,7 +1,7 @@
 // Follows T3 Code's ThreadWorkspaceDialog.
 import { useId, useState } from "react";
 import type { Project, Thread } from "../../../packages/protocol";
-import { Modal } from "../dialogs";
+import { Modal } from "../ui/dialogs";
 
 export function MoveDialog({
   thread,

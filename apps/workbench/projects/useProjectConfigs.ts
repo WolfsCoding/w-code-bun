@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Project, ProjectAction } from "../../../packages/protocol";
 import type { ProjectConfig } from "../../../packages/protocol/project";
-import { call } from "../api";
+import { call } from "../app/api";
 
 /** The user's own actions, then the shared ones none of them replaces. */
 export const allActions = (own: readonly ProjectAction[], shared: readonly ProjectAction[]) => [

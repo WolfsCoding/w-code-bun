@@ -14,10 +14,10 @@ import {
 } from "../../../packages/issues/types";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import type { State } from "../../../packages/protocol";
-import { useWorkspace } from "../workspace";
+import { useWorkspace } from "../app/workspace";
 import { usePreferences } from "../settings/context";
-import { age } from "../state";
-import { dateTime } from "../time";
+import { age } from "../app/state";
+import { dateTime } from "../app/time";
 import { Actor, Failure, Glyph, Label, useRead } from "./common";
 import { IssueControls } from "./IssueFilters";
 import { IssueDetailPanel } from "./IssueDetailPanel";

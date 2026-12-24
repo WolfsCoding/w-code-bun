@@ -5,7 +5,7 @@ import "@xterm/xterm/css/xterm.css";
 import { commandOf } from "../../../packages/preferences/keys";
 import { terminalTaken, type TerminalScreen } from "../../../packages/protocol/terminal";
 import type { Look } from "../../../packages/themes";
-import { call, connectTerminal } from "../api";
+import { call, connectTerminal } from "../app/api";
 import { terminalFont } from "../settings/look";
 import { usePreferences } from "../settings/context";
 import { terminalTheme } from "../themes/palette";

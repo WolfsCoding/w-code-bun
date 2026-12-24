@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
-import { call } from "../api";
+import { call } from "../app/api";
 import type { Attachment } from "../../../packages/protocol";
 import { pickPrompt, webAddress } from "../../../packages/browser/types";
 import { browser, useBrowserState } from "./client";

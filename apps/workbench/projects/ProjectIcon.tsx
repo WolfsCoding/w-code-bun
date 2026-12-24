@@ -1,6 +1,6 @@
 import { createElement, useCallback, useSyncExternalStore } from "react";
 import type { Project } from "../../../packages/protocol";
-import { call } from "../api";
+import { call } from "../app/api";
 import { glyph } from "./glyphs";
 import { tileText } from "./model";
 import "./projects.css";

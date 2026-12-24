@@ -27,7 +27,7 @@ import {
   removeQueued,
   steerBlock,
 } from "../../../workbench/chat/queue";
-import { createThread, isClosed, promptFor } from "../../../workbench/state";
+import { createThread, isClosed, promptFor } from "../../../workbench/app/state";
 import { whoIs, within, type Computer } from "./computers";
 import type { Answer, Net } from "./net";
 import { activityOf, applyEvent, beginTurn, finishTurn, restartTurn, type Seen } from "./turns";

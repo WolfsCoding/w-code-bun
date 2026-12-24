@@ -20,7 +20,7 @@ import {
 } from "../../../packages/tasks/schedule";
 import { parseFilter } from "../../../packages/tasks/template";
 import { counted, formatLocale, t, textLocale } from "../i18n";
-import { clock, type TimeFormat } from "../time";
+import { clock, type TimeFormat } from "../app/time";
 
 const dayNames = (count: number, step: number, part: Intl.DateTimeFormatOptions) => {
   const format = new Intl.DateTimeFormat(textLocale(), { ...part, timeZone: "UTC" });

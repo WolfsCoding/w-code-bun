@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { realpath, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { fixture } from "../../scripts/fixture";
+import { fixture } from "../../scripts/fixtures/fixture";
 import { startHost } from "../host";
 import type { Info } from "../protocol";
 import { control, NoHost } from "./control";

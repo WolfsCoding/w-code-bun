@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ActionMenu, ConfirmDialog, Popover } from "../dialogs";
+import { ActionMenu, ConfirmDialog, Popover } from "../ui/dialogs";
 
 function Harness() {
   const [anchor, open] = useState<HTMLButtonElement>();

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fixture } from "../../../../scripts/fixture";
+import { fixture } from "../../../../scripts/fixtures/fixture";
 import { startHost } from "../../../../packages/host";
 import { startRelay } from "../../../../packages/remote/relay";
 import type { AccessAction, AccessReply } from "../../../../packages/remote/types";

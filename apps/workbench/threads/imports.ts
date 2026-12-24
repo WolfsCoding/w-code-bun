@@ -1,5 +1,5 @@
 import type { SavedConversation, SavedSession, Thread } from "../../../packages/protocol";
-import { createThread } from "../state";
+import { createThread } from "../app/state";
 
 export type FolderGroup = { folder: string; sessions: SavedSession[] };
 

@@ -15,7 +15,7 @@ import { isLocked } from "../../../packages/policy";
 import { t } from "../i18n";
 import { ManagedBy } from "../policy/Managed";
 import { serializeTheme, type ImportedTheme } from "../../../packages/themes/files";
-import { ConfirmDialog } from "../dialogs";
+import { ConfirmDialog } from "../ui/dialogs";
 import type { SettingsController } from "../settings/preferences";
 import { Circle, Wireframe } from "./Preview";
 import { CssRow } from "./ThemeCss";

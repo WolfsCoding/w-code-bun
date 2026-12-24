@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CornerUpLeft, MessageCircleQuestionMark, Trash2, X } from "lucide-react";
 import type { Thread } from "../../../packages/protocol";
-import { ActionMenu, type MenuItem } from "../popover";
-import { age } from "../state";
+import { ActionMenu, type MenuItem } from "../ui/popover";
+import { age } from "../app/state";
 import { sideResult } from "./sideChats";
 import "./threads.css";
 

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { defaults } from "../../../packages/preferences";
 import { resolveLook } from "../../../packages/themes";
-import { createThread } from "../state";
+import { createThread } from "../app/state";
 import { applyChange, changesOf, type PopoutView } from "./popouts";
 
 const project = { id: "orbit", root: "orbit", name: "orbit" };

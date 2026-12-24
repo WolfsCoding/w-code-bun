@@ -25,7 +25,7 @@ An agent can open, read, click, type, wait and take pictures in its thread's tab
 | Supervised, Auto-accept edits | Asks. **Always on this site** lasts until the app closes |
 | Read-only                     | Refused                                                  |
 
-`packages/browser/tools.ts` holds the tools as plain descriptions with a `call`, and `packages/host/browserAgentTools.ts` gives them to the MCP server of each run. Everything a page says reaches the agent marked as data.
+`packages/browser/tools.ts` holds the tools as plain descriptions with a `call`, and `packages/host/agents/browserAgentTools.ts` gives them to the MCP server of each run. Everything a page says reaches the agent marked as data.
 
 ## Sign-ins
 
@@ -41,4 +41,4 @@ There is no zoom, find in page or file upload. The outline an agent reads leaves
 
 ## Verification
 
-Run `bun test packages/browser` for the real browser, including a hostile page. Run `bun run build:web` followed by `bun scripts/browser.ts` for the whole panel in the workbench. Add `--sharp` for a scaled display, or `--native` for the desktop window after `bun run build` with `WCB_VERIFY_BUILD=1`. Sign-ins are only tested with a made-up profile. macOS and Linux have not been verified.
+Run `bun test packages/browser` for the real browser, including a hostile page. Run `bun run build:web` followed by `bun scripts/checks/devices/browser.ts` for the whole panel in the workbench. Add `--sharp` for a scaled display, or `--native` for the desktop window after `bun run build` with `WCB_VERIFY_BUILD=1`. Sign-ins are only tested with a made-up profile. macOS and Linux have not been verified.

@@ -1,0 +1,318 @@
+import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
+import { existsSync } from "node:fs";
+import { mkdir, realpath, rename, rm, symlink } from "node:fs/promises";
+import { join, resolve } from "node:path";
+import { worktreeFixture } from "../../../scripts/fixtures/worktreeFixture";
+import type { Info, Thread, WorktreeCatalog } from "../../protocol";
+import type { CleanupReport, RemovedWorktree, WorktreeLoss } from "../../protocol/worktree";
+import { startHost, type HostOptions } from "../index";
+
+const assets = resolve(import.meta.dir, "../../../examples/frontend");
+const day = 86_400_000;
+// Each test runs dozens of Git commands.
+setDefaultTimeout(20_000);
+type Host = ReturnType<typeof startHost>;
+let project: Awaited<ReturnType<typeof worktreeFixture>>;
+let root: string;
+let host: Host;
+let now: number;
+let timers: { at: number; run: () => void }[];
+const clock = {
+  now: () => now,
+  zone: () => "UTC",
+  after(ms: number, run: () => void) {
+    const timer = { at: now + ms, run };
+    timers.push(timer);
+    return () => void (timers = timers.filter((item) => item !== timer));
+  },
+};
+function start(options: Partial<HostOptions> = {}) {
+  return startHost({
+    root,
+    database: project.database,
+    assets,
+    clock,
+    run: async () => {},
+    ...options,
+  });
+}
+beforeEach(async () => {
+  project = await worktreeFixture();
+  root = await realpath(project.root);
+  now = Date.now();
+  timers = [];
+  host = start();
+});
+afterEach(async () => {
+  await host.close();
+  await rm(project.profile, { recursive: true, force: true, maxRetries: 3 });
+});
+
+const token = () => new URL(host.url).hash.slice(1);
+const post = (method: string, body: unknown) =>
+  fetch(host.origin + "/api/" + method, {
+    method: "POST",
+    headers: { origin: host.origin, authorization: "Bearer " + token() },
+    body: JSON.stringify(body),
+  });
+async function call<T>(method: string, ...args: unknown[]) {
+  const response = await post(method, args);
+  if (!response.ok) throw Error(await response.text());
+  return (await response.json()) as T;
+}
+async function create(branch: string) {
+  const { bases } = await call<WorktreeCatalog>("worktrees", root);
+  const base = bases.find((item) => item.ref === "release")!;
+  return (await call<{ root: string }>("openWorktree", root, { kind: "create", branch, ...base })).root;
+}
+const loss = (path: string) => call<WorktreeLoss>("worktreeLoss", root, path);
+const remove = async (path: string, options = {}) =>
+  call<{ removed: RemovedWorktree; warning?: string }>("removeWorktree", root, path, {
+    fingerprint: (await loss(path)).fingerprint,
+    ...options,
+  });
+/** Saves threads as the workbench does. The first one is the open one. */
+async function save(...threads: Partial<Thread>[]) {
+  const info = await call<Info>("init");
+  const saved = threads.map((thread, index) => ({
+    ...info.state.threads[0],
+    id: "thread-" + index,
+    project: root,
+    updated: now,
+    settled: false,
+    pinned: false,
+    draft: "",
+    queue: [],
+    messages: [],
+    ...thread,
+  }));
+  const state = { ...info.state, threads: saved, current: "thread-0" };
+  await call(
+    "persist",
+    state,
+    info.projects.map((item) => item.id),
+  );
+}
+const settings = (patch: object) => call("preferences", "device", patch);
+
+test("only a worktree this app made can be removed, and its thread can bring it back", async () => {
+  const path = await create("w/tags");
+  const { trees } = await call<WorktreeCatalog>("worktrees", root);
+  expect(trees.filter((tree) => tree.created).map((tree) => tree.path)).toEqual([path]);
+  for (const other of [root, join(await realpath(project.profile), "Activity feed")]) {
+    await expect(loss(other)).rejects.toThrow("did not create this folder");
+    await expect(call("removeWorktree", root, other, { fingerprint: "" })).rejects.toThrow(
+      "did not create this folder",
+    );
+  }
+  await expect(call("removeWorktree", root, path, { fingerprint: "stale" })).rejects.toThrow(
+    "has changed since you reviewed it",
+  );
+  expect(await remove(path)).toEqual({ removed: { root: path, project: root, branch: "w/tags" } });
+  expect(existsSync(path)).toBeFalse();
+  await expect(call("read", path, "README.md")).rejects.toThrow("This worktree was removed.");
+  expect(await call<RemovedWorktree[]>("removedWorktrees")).toMatchObject([{ root: path }]);
+
+  expect(await call<{ root: string }>("restoreWorktree", root, path)).toEqual({ root: path });
+  expect(await call("git", path)).toMatchObject({ branch: "w/tags" });
+  expect(await call<RemovedWorktree[]>("removedWorktrees")).toEqual([]);
+  expect((await loss(path)).blocked).toBeUndefined();
+});
+
+test("a folder put where a worktree was is not taken for it", async () => {
+  const path = await create("w/tags");
+  await rename(path, path + "-kept");
+  await mkdir(path);
+  await Bun.write(join(path, "mine.txt"), "mine");
+  await expect(call("removeWorktree", root, path, { fingerprint: "" })).rejects.toThrow(
+    "did not create this folder",
+  );
+  expect(existsSync(join(path, "mine.txt"))).toBeTrue();
+});
+
+test("a worktree an agent works in, or was given as a folder, stays", async () => {
+  await host.close();
+  let end = () => {};
+  let begun = () => {};
+  host = start({
+    run: () =>
+      new Promise<void>((resolve) => {
+        end = resolve;
+        begun();
+      }),
+  });
+  const path = await create("w/tags");
+  const { fingerprint } = await loss(path);
+  for (const [workspace, folders] of [
+    [path, undefined],
+    [root, [join(path, "src")]],
+  ]) {
+    const working = new Promise<void>((resolve) => (begun = resolve));
+    const job = { id: "job", provider: "codex", prompt: "go", access: "read-only", workspace, folders };
+    const turn = post("run", { ...job, turnId: crypto.randomUUID(), userText: "go" });
+    await working;
+    expect((await loss(path)).blocked).toContain("An agent is working in it");
+    await expect(call("removeWorktree", root, path, { fingerprint })).rejects.toThrow();
+    expect(existsSync(path)).toBeTrue();
+    end();
+    await (await turn).text();
+  }
+  expect((await loss(path)).blocked).toBeUndefined();
+});
+
+test("a worktree with an open terminal or a project of its own stays", async () => {
+  await host.close();
+  host = start({ terminal: true });
+  const path = await create("w/tags");
+  const socket = new WebSocket(host.origin.replace("http", "ws") + "/api/terminal", {
+    headers: { origin: host.origin },
+  } as unknown as string[]);
+  await new Promise((resolve) => (socket.onopen = resolve));
+  const output = new Promise((resolve) => (socket.onmessage = resolve));
+  const { terminalProfiles } = await call<Info>("init");
+  socket.send(
+    JSON.stringify({
+      type: "open",
+      token: token(),
+      id: "shell",
+      thread: "thread",
+      profile: terminalProfiles![0],
+      cwd: path,
+      cols: 80,
+      rows: 24,
+    }),
+  );
+  await output;
+  expect((await loss(path)).blocked).toContain("A terminal is open in it");
+  await expect(remove(path)).rejects.toThrow("A terminal is open in it");
+  const closed = new Promise((resolve) => (socket.onclose = resolve));
+  socket.close();
+  await closed;
+  // The shell outlives its page.
+  await expect(remove(path)).rejects.toThrow("A terminal is open in it");
+  await call("endTerminal", "shell");
+
+  await call("addProject", path);
+  expect((await loss(path)).blocked).toContain("project of its own");
+  await call("removeProject", path);
+  expect(existsSync(path)).toBeTrue();
+});
+
+test("unsaved editor text is part of what would be lost", async () => {
+  const path = await create("w/tags");
+  const { fingerprint } = await loss(path);
+  const info = await call<Info>("init");
+  const recovery = { [path]: { "README.md": { text: "unsaved", saved: "", version: "0" } } };
+  await call(
+    "persist",
+    { ...info.state, recovery },
+    info.projects.map((item) => item.id),
+  );
+  expect((await loss(path)).unsaved).toEqual(["README.md"]);
+  await expect(call("removeWorktree", root, path, { fingerprint })).rejects.toThrow("has changed");
+});
+
+test("cleanup is off by default and then removes only what a rule picks and nothing is lost from", async () => {
+  const [old, dirty, ignored, open, pinned, queued, fresh] = [
+    await create("w/old"),
+    await create("w/dirty"),
+    await create("w/ignored"),
+    await create("w/open"),
+    await create("w/pinned"),
+    await create("w/queued"),
+    await create("w/fresh"),
+  ];
+  await Bun.write(join(dirty, "draft.md"), "draft");
+  // The exclude file is shared by every worktree and is not a change in any of them.
+  await Bun.write(join(root, ".git", "info", "exclude"), "node_modules/\n");
+  const outside = join(project.profile, "store");
+  await Bun.write(join(outside, "index.js"), "shared");
+  await mkdir(join(ignored, "node_modules"));
+  await symlink(outside, join(ignored, "node_modules", "store"), "junction");
+  await save(
+    { worktree: open },
+    { worktree: old },
+    { worktree: pinned, pinned: true },
+    { worktree: queued, draft: "Next" },
+    { worktree: fresh, updated: now + 30 * day },
+  );
+  const all = [old, dirty, ignored, open, pinned, queued, fresh];
+  now += 40 * day;
+  expect(await call<CleanupReport>("cleanWorktrees", true)).toMatchObject({ removed: [], kept: [] });
+  expect(all.every((path) => existsSync(path))).toBeTrue();
+
+  await settings({ worktreeCleanup: true, worktreeCleanupDays: 0, worktreeCleanupSettledDays: 0 });
+  expect((await call<CleanupReport>("cleanWorktrees", true)).removed).toEqual([]);
+  await settings({ worktreeCleanupDays: 30 });
+  const report = await call<CleanupReport>("cleanWorktrees", true);
+  expect(report.removed).toEqual([{ root: old, project: root, branch: "w/old" }]);
+  expect(Object.fromEntries(report.kept.map(({ branch, reason }) => [branch, reason]))).toEqual({
+    "w/dirty": "Has 1 untracked file",
+    "w/ignored": "Has 1 ignored file or folder",
+    "w/open": "Its thread is open",
+    "w/pinned": "A pinned thread works in it",
+    "w/queued": "A thread has an unsent message",
+    "w/fresh": "No rule applies yet",
+  });
+  expect(all.map((path) => existsSync(path))).toEqual([false, true, true, true, true, true, true]);
+  expect(project.git("branch", "--list", "w/old")).toContain("w/old");
+  expect(existsSync(join(outside, "index.js"))).toBeTrue();
+  expect(await call<CleanupReport>("cleanWorktrees")).toEqual(report);
+});
+
+test("settled threads and merged pull requests pick a worktree by their own rules", async () => {
+  const [settled, merged, waiting] = [
+    await create("w/settled"),
+    await create("w/merged"),
+    await create("w/waiting"),
+  ];
+  const pull = (head: string, state: "merged" | "open") => ({
+    pullRequests: [
+      { repository: "orbit/orbit", number: 1, title: "", state, draft: false, url: "", head },
+    ],
+  });
+  await save(
+    {},
+    { worktree: settled, settled: true, settledAt: now },
+    { worktree: merged, ...pull("w/merged", "merged") },
+    { worktree: waiting, ...pull("w/waiting", "open") },
+  );
+  now += 8 * day;
+  await settings({ worktreeCleanup: true, worktreeCleanupMerged: false });
+  const run = async () => {
+    const { removed } = await call<CleanupReport>("cleanWorktrees", true);
+    return removed.map((item) => item.branch);
+  };
+  expect(await run()).toEqual(["w/settled"]);
+  await settings({ worktreeCleanupMerged: true });
+  expect(await run()).toEqual(["w/merged"]);
+  expect(existsSync(waiting)).toBeTrue();
+});
+
+test("a removal the app did not finish is settled at the next start", async () => {
+  const path = await create("w/tags");
+  await Bun.write(join(path, "draft.md"), "draft");
+  await host.close();
+  const aside = path + ".removing-1";
+  await rename(path, aside);
+  const { Database } = await import("bun:sqlite");
+  const db = new Database(project.database);
+  db.run("UPDATE createdWorktrees SET aside=?", [aside]);
+  db.close();
+  host = start();
+  // The first timer waits for the recovery, and its end sets the next one.
+  const next = new Promise<void>((resolve) => {
+    const { after } = clock;
+    clock.after = (ms, run) => {
+      if (ms === 3_600_000) {
+        clock.after = after;
+        resolve();
+      }
+      return after(ms, run);
+    };
+  });
+  timers.find((timer) => timer.at === now + 60_000)!.run();
+  await next;
+  expect(await Bun.file(join(path, "draft.md")).text()).toBe("draft");
+  expect((await loss(path)).untracked).toEqual(["draft.md"]);
+});

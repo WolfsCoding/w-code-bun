@@ -1,7 +1,7 @@
 import { ArrowRightLeft } from "lucide-react";
 import type { Thread } from "../../../packages/protocol";
-import { call } from "../api";
-import type { Action, WorkbenchDialog } from "../dialogs";
+import { call } from "../app/api";
+import type { Action, WorkbenchDialog } from "../ui/dialogs";
 import "./moveThread.css";
 
 type Surroundings = {

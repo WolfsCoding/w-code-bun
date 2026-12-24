@@ -1,8 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import { firefoxFixture } from "../../scripts/firefox";
-import { fixture } from "../../scripts/fixture";
+import { firefoxFixture } from "../../scripts/fixtures/firefox";
+import { fixture } from "../../scripts/fixtures/fixture";
 import { startHost } from "../host";
 import type { AgentContext } from "./index";
 import { findChromium } from "./chromium";

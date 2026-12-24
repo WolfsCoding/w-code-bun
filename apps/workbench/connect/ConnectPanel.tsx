@@ -10,7 +10,7 @@ import {
   Shield,
   X,
 } from "lucide-react";
-import { call } from "../api";
+import { call } from "../app/api";
 import type { ConnectAction, ConnectSnapshot } from "../../../packages/connect/types";
 import { Account, AddEnvironment, Environments, Sharing, type Page } from "./Connections";
 import { setSignIn } from "./SignIn";

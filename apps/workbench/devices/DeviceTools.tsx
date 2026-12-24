@@ -13,7 +13,7 @@ import {
   type Orientation,
   type TextSize,
 } from "../../../packages/devices";
-import { call } from "../api";
+import { call } from "../app/api";
 import { Select } from "../ui/Select";
 
 const cities = {

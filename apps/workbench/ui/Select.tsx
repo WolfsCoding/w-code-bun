@@ -8,7 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { Check, ChevronDown } from "lucide-react";
-import { Popover } from "../popover";
+import { Popover } from "./popover";
 import "./ui.css";
 
 const TYPING_WINDOW = 500;

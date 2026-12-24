@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { quickOpenCases, quickOpenRecent as recent } from "../../../scripts/navigation";
+import { quickOpenCases, quickOpenRecent as recent } from "../../../scripts/checks/app/navigation";
 import { filePicks, splitRange } from "./quickOpen";
 
 // The non-ignored files of the shared fixture, as W Code's file search returned them.

@@ -13,8 +13,8 @@ import type {
 import { appendReplyText, appendSteer, CONTINUE_PROMPT } from "../../../packages/protocol/transcript";
 import { plainMentions } from "../../../packages/protocol/mentions";
 import { threadBusy } from "../../../packages/tasks";
-import { call, run } from "../api";
-import { isClosed, promptFor, titleSeed } from "../state";
+import { call, run } from "../app/api";
+import { isClosed, promptFor, titleSeed } from "../app/state";
 import { sidePrompt, sideRun } from "../threads/sideChats";
 import { attachedFolders, attachmentLabel, attachmentPrompt } from "./attachments";
 import { expandMentions } from "./mentions";

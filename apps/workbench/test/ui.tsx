@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { ColorPicker } from "../ui/ColorPicker";
 import { Select, SuggestInput } from "../ui/Select";
 import { Tooltip } from "../ui/Tooltip";
-import "../dialogs.css";
+import "../ui/dialogs.css";
 
 const fruits = ["Apple", "Banana", "Blueberry", "Cherry"].map(
   (name) => [name.toLowerCase(), name] as const,

@@ -42,12 +42,12 @@ import { defaults } from "../../../packages/preferences";
 import { commandOf, shownKey } from "../../../packages/preferences/keys";
 import { snoozeForever, snoozeOptions } from "../../../packages/preferences/snooze";
 import type { Info, Project, State, Thread, ThreadGroup } from "../../../packages/protocol";
-import { ConfirmDialog } from "../dialogs";
-import { clock } from "../time";
-import type { ProjectActions } from "../workspace";
+import { ConfirmDialog } from "../ui/dialogs";
+import { clock } from "../app/time";
+import type { ProjectActions } from "../app/workspace";
 import { firstMessage } from "../chat/titles";
 import type { Titles } from "../chat/useTitles";
-import { isListed } from "../state";
+import { isListed } from "../app/state";
 import { Menu, type MenuItem, type MenuState } from "./Menu";
 import {
   finishRun,

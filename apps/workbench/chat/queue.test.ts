@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { FollowUp } from "../../../packages/protocol";
-import { createThread } from "../state";
+import { createThread } from "../app/state";
 import {
   editQueued,
   enqueue,

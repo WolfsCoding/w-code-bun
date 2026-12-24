@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { existsSync, writeFileSync } from "node:fs";
 import { chmod, mkdir, realpath, rename, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
-import { worktreeFixture } from "../../scripts/worktreeFixture";
+import { worktreeFixture } from "../../scripts/fixtures/worktreeFixture";
 import { lossSummary } from "../protocol/worktree";
 import { finishRemoval, inspectWorktree, removeWorktree, restoreWorktree } from "./worktreeRemoval";
 import { git, resolveWorktree, worktrees } from "./worktrees";

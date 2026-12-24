@@ -1,6 +1,6 @@
 import type { ServerWebSocket } from "bun";
 import { addresses, isOwnHost, mayConnect, ownNames } from "./network";
-import { UnknownPage } from "../host/sync";
+import { UnknownPage } from "../host/threads/sync";
 import { Refused, type RemoteStore } from "./store";
 import type { Device, Endpoint, HostDescriptor, NetworkMode, PairReply } from "./types";
 

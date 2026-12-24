@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import type { CleanupReport } from "../../../packages/protocol/worktree";
-import { call } from "../api";
+import { call } from "../app/api";
 import { Group, Row } from "./Controls";
 
 const nameOf = (item: { root: string; branch: string }) =>

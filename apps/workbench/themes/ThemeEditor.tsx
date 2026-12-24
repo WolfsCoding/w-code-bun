@@ -19,7 +19,7 @@ import {
   type RoleField,
 } from "../../../packages/themes";
 import type { ImportedTheme } from "../../../packages/themes/files";
-import { Modal } from "../dialogs";
+import { Modal } from "../ui/dialogs";
 import { t } from "../i18n";
 import { ColorPicker } from "../ui/ColorPicker";
 

@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { createThread } from "../state";
+import { createThread } from "../app/state";
 import { previewTab, reconcileThread, mention } from "./tabs";
 import { updateGroups } from "../../../packages/editor/groups";
 

@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { startHost } from "../packages/host";
-import { agentConfigs } from "../packages/host/agentConfigs";
+import { agentConfigs } from "../packages/host/agents/agentConfigs";
 import { desktopAccount } from "../packages/connect/desktop";
 import { osSecrets } from "../packages/connect/secrets";
 import { readPolicy } from "../packages/policy/read";

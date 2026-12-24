@@ -1,6 +1,6 @@
 # W Midnight comparison
 
-Open the [current W Code reference](w-code-current.png), the [browser replica](workbench.png) or the [Electrobun WebView2 capture](desktop.png). The [older marketing screenshot](w-code.png) is retained for historical context.
+Open the [current W Code reference](images/w-code-current.png), the [browser replica](images/workbench.png) or the [Electrobun WebView2 capture](images/desktop.png). The [older marketing screenshot](images/w-code.png) is retained for historical context.
 
 The two browser captures show the Orbit project at 1550 × 824 with the same search file and conversation text. The W Code reference uses a simulated provider and masks the machine label. The replica uses local test data. These fixtures never enter a real workspace.
 
@@ -22,21 +22,21 @@ A separate Orbit run at aa358f0 used a single thread, one tab and two simulated 
 
 ## Integrated workflows
 
-Run `bun scripts/changes-hunks.ts` after verification to exercise hunk and line staging in a disposable repository. The test checks adjacent edits, the index and working file independently, and stale and unsaved file guards. The comparison test also verifies independent context expansion and synchronized scrolling across a 600-line replacement.
+Run `bun scripts/checks/git/changes-hunks.ts` after verification to exercise hunk and line staging in a disposable repository. The test checks adjacent edits, the index and working file independently, and stale and unsaved file guards. The comparison test also verifies independent context expansion and synchronized scrolling across a 600-line replacement.
 
-Use `bun run verify` for type checking, tests, the isolated desktop build and the main Chromium flow. With those web assets available, `bun scripts/review.ts` checks line alignment after insertion, expanding unchanged lines, synchronized scrolling, a dense rewrite with repeated lines, single-file and whole-checkpoint restore, undo after reload, stale conflicts, conflict comparison and another edit during overwrite confirmation. `bun scripts/chat-demo.ts` reloads the client during an approval and checks that only one provider turn was submitted. It also withholds final snapshots, restarts the host and compares the recorded activity and timestamps with the recovered messages. Both use disposable local projects and simulated agents. `bun run screenshots` exercises browser and native interactions using the isolated build.
+Use `bun run verify` for type checking, tests, the isolated desktop build and the main Chromium flow. With those web assets available, `bun scripts/checks/git/review.ts` checks line alignment after insertion, expanding unchanged lines, synchronized scrolling, a dense rewrite with repeated lines, single-file and whole-checkpoint restore, undo after reload, stale conflicts, conflict comparison and another edit during overwrite confirmation. `bun scripts/checks/chat/chat-demo.ts` reloads the client during an approval and checks that only one provider turn was submitted. It also withholds final snapshots, restarts the host and compares the recorded activity and timestamps with the recovered messages. Both use disposable local projects and simulated agents. `bun run screenshots` exercises browser and native interactions using the isolated build.
 
 ## W Code
 
-![Current W Code with Orbit](w-code-current.png)
+![Current W Code with Orbit](images/w-code-current.png)
 
 ## W Code Bun
 
-![W Code Bun with Orbit](workbench.png)
+![W Code Bun with Orbit](images/workbench.png)
 
 ## Other views
 
-[Focused composer with enabled send and hovered thread](composer.png) · [Extension store](extensions.png) · [Explorer](explorer.png) · [Desktop](desktop.png)
+[Focused composer with enabled send and hovered thread](images/composer.png) · [Extension store](images/extensions.png) · [Explorer](images/explorer.png) · [Desktop](images/desktop.png)
 
 ## Test scope
 

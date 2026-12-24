@@ -1,33 +1,39 @@
 import type { Model } from "../agents/catalog";
 import { isProvider } from "../agents/providers";
-import { createReplies } from "./agentReplies";
+import { createReplies } from "./agents/agentReplies";
 import { Database } from "bun:sqlite";
 import { createConnect, type WindowDirectory } from "../connect";
 import { realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, isAbsolute, sep } from "node:path";
 import { Workspace } from "../workspace";
 import { fetchRemote, resolveWorktree, worktreePaths, worktrees } from "../workspace/worktrees";
-import { locate, savedSessions, sessionHomes, type SessionHomes } from "./savedSessions";
+import { locate, savedSessions, sessionHomes, type SessionHomes } from "./threads/savedSessions";
 import { findRepositories, repositories, requireRepository } from "../workspace/repositories";
 import { issueMethods } from "../issues";
 import { githubIssues } from "../issues/github";
 import type { IssueScope } from "../issues/types";
-import { terminalServer } from "./terminal";
-import { previewServer } from "./previews";
-import { socketRouter } from "./sockets";
+import { terminalServer } from "./terminal/terminal";
+import { previewServer } from "./pages/previews";
+import { socketRouter } from "./system/sockets";
 import { browserService } from "../browser";
 import { webAddress } from "../browser/types";
-import { keepAwake } from "./awake";
-import { previewReady } from "./preview";
-import { projectConfigs } from "./projectConfig";
-import { preferenceStore } from "./preferences";
+import { keepAwake } from "./system/awake";
+import { previewReady } from "./pages/preview";
+import { projectConfigs } from "./projects/projectConfig";
+import { preferenceStore } from "./system/preferences";
 import { resolvePreferences } from "../preferences";
-import { existingFolder, projectStore } from "./projects";
-import { browseFolders, cloneRepository, createRepository, ensureFolder, fullPath } from "./newProject";
-import { findFavicon, imageUrl } from "./projectImage";
-import { replyImage } from "./replyImage";
-import { mcpApps } from "./apps";
-import { framePath, frameStore } from "./frames";
+import { existingFolder, projectStore } from "./projects/projects";
+import {
+  browseFolders,
+  cloneRepository,
+  createRepository,
+  ensureFolder,
+  fullPath,
+} from "./projects/newProject";
+import { findFavicon, imageUrl } from "./projects/projectImage";
+import { replyImage } from "./pages/replyImage";
+import { mcpApps } from "./mcp/apps";
+import { framePath, frameStore } from "./pages/frames";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { findRepository, github, originRepository, publishRepository, sourceControl } from "../github";
 import { githubPulls } from "../pulls";
@@ -41,9 +47,9 @@ import {
 import type { ToolCall } from "../agents/toolCalls";
 import { accountId, type AccountRef } from "../agents/accounts";
 import { cachedLimits, isLimitProvider, type ProviderLimits } from "../agents/limits";
-import { accountLimits, accountReset, accountStore } from "./accounts";
-import { cliTools, requireCli, useCli } from "./clis";
-import { modelPrices } from "./prices";
+import { accountLimits, accountReset, accountStore } from "./agents/accounts";
+import { cliTools, requireCli, useCli } from "./agents/clis";
+import { modelPrices } from "./usage/prices";
 import { generateText, TextError } from "../agents/textGeneration";
 import {
   cleanCommit,
@@ -57,31 +63,31 @@ import {
   titlePrompt,
 } from "../agents/textPrompts";
 import { readStatus } from "../agents/status";
-import { textWriter } from "./texts";
-import { setupMark } from "./setup";
+import { textWriter } from "./texts/texts";
+import { setupMark } from "./projects/setup";
 import { allowsProvider, refusal, type Policy } from "../policy";
 import type { Updater } from "../update";
-import { pullGuides } from "./guides";
-import { usageLedger } from "./usage";
-import { sessionLogs } from "./sessionLogs";
+import { pullGuides } from "./texts/guides";
+import { usageLedger } from "./usage/usage";
+import { sessionLogs } from "./usage/sessionLogs";
 import { logFolders, type LogFolders } from "../agents/sessionLogs";
-import { limitSources } from "./limitSources";
-import { diagnostics } from "./diagnostics";
-import { storage } from "./storage";
+import { limitSources } from "./usage/limitSources";
+import { diagnostics } from "./system/diagnostics";
+import { storage } from "./system/storage";
 import { describeError } from "../diagnostics";
-import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
-import type { AgentConfigs } from "./agentConfigs";
-import { findServers } from "./mcpImport";
-import { findSkills } from "./skills";
+import { mcpStore, noSecrets, type McpSecrets } from "./mcp/mcp";
+import type { AgentConfigs } from "./agents/agentConfigs";
+import { findServers } from "./mcp/mcpImport";
+import { findSkills } from "./agents/skills";
 import { forges as forgeStore, type ForgeOptions } from "../forges";
 import { threadBusy } from "../tasks";
-import { lastEvent, scheduledTasks, type TaskClock } from "./tasks";
-import { agentApp } from "./agentApp";
-import { agentTool, type AgentTool } from "./agentServer";
-import { browserAgentTools } from "./browserAgentTools";
-import { htmlRender } from "./htmlRender";
-import type { Outcome } from "./agentThreads";
-import { within, worktreeCleanup } from "./worktreeCleanup";
+import { lastEvent, scheduledTasks, type TaskClock } from "./tasks/tasks";
+import { agentApp } from "./agents/agentApp";
+import { agentTool, type AgentTool } from "./agents/agentServer";
+import { browserAgentTools } from "./agents/browserAgentTools";
+import { htmlRender } from "./pages/htmlRender";
+import type { Outcome } from "./agents/agentThreads";
+import { within, worktreeCleanup } from "./projects/worktreeCleanup";
 import { isRunAccess } from "../agents/access";
 import { createDevices, type Devices } from "../devices/host";
 import { deviceTools } from "../devices/tools";
@@ -97,21 +103,21 @@ import type {
   WireEvent,
   WorkspaceMethods,
 } from "../protocol";
-import { onePassword } from "./onePassword";
-import { readReferences, type ReadReference } from "./references";
-import { attachmentFiles } from "./attachments";
-import { secretFiles } from "./secrets";
-import { forgetTurns, history, NEW_SESSION } from "./history";
-import { changes, snapshot } from "./checkpoints";
-import { canContinue } from "./continuations";
+import { onePassword } from "./system/onePassword";
+import { readReferences, type ReadReference } from "./threads/references";
+import { attachmentFiles } from "./threads/attachments";
+import { secretFiles } from "./agents/secrets";
+import { forgetTurns, history, NEW_SESSION } from "./threads/history";
+import { changes, snapshot } from "./threads/checkpoints";
+import { canContinue } from "./threads/continuations";
 
 /** What the window shows in place of the bundled workbench. */
 export type CustomFrontend =
   | { directory: string }
   /** A trusted dev server on this device. Nothing is asked of its address unless it is `connected`. */
   | { server: string; connected: boolean };
-import { liveSockets } from "./live";
-import { stateSync, UnknownPage } from "./sync";
+import { liveSockets } from "./system/live";
+import { stateSync, UnknownPage } from "./threads/sync";
 import { threadMoves } from "../remote/move";
 import { createRemote, type RemoteOptions } from "../remote";
 import type { AlertEvent } from "../remote/alerts";

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { Info, Project, Thread } from "../../../packages/protocol";
-import { call } from "../api";
-import type { Confirmation } from "../dialogs";
+import { call } from "../app/api";
+import type { Confirmation } from "../ui/dialogs";
 import { linkedModel, linkedProvider, readPromptLink, type PromptLink } from "./promptLinks";
 
 /**

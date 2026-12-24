@@ -40,4 +40,4 @@ On Linux and macOS the service remembers the `PATH` of the terminal you installe
 
 ## Verify
 
-`bun test apps/cli packages/remote/service.test.ts` runs the command on a temporary profile, and the service against a fake service manager. It registers nothing. On Windows, `bun scripts/host.ts` checks the packaged command together with the desktop window, after `WCB_VERIFY_BUILD=1 bun run build`.
+`bun test apps/cli packages/remote/service.test.ts` runs the command on a temporary profile, and the service against a fake service manager. It registers nothing. On Windows, `bun scripts/checks/app/host.ts` checks the packaged command together with the desktop window, after `WCB_VERIFY_BUILD=1 bun run build`.

@@ -3,7 +3,7 @@ import Markdown, { type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { Parents, RootContent } from "mdast";
 import { pullReference } from "../../../../packages/pulls/model";
-import { ActionMenu } from "../../popover";
+import { ActionMenu } from "../../ui/popover";
 import { usePreferences } from "../../settings/context";
 import { isClosed, splitBlocks } from "./blocks";
 import { CodeBlock } from "./CodeBlock";

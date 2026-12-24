@@ -7,7 +7,7 @@ function read(...frames: object[]) {
   frames.forEach(reader);
   return calls;
 }
-// As the installed CLIs wrote them. scripts/mcp-cli.ts asks them again.
+// As the installed CLIs wrote them. scripts/checks/agents/mcp-cli.ts asks them again.
 const codex = {
   ...{ id: "item_1", type: "mcpToolCall", server: "probe", tool: "look" },
   arguments: { text: "hi" },

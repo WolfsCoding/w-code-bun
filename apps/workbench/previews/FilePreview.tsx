@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { PreviewFile } from "../../../packages/protocol";
-import { callIn } from "../api";
-import { nameOf } from "../state";
+import { callIn } from "../app/api";
+import { nameOf } from "../app/state";
 import { hasSource, previewOf } from "./kinds";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { FontPreview, MediaPreview } from "./MediaPreview";

@@ -3,7 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runAgentWith, type RunInput, type AgentEvent } from "./index";
-import { createReplies } from "../host/agentReplies";
+import { createReplies } from "../host/agents/agentReplies";
 import { permission } from "./requests";
 import { checkImages, claudeMessage } from "./media";
 import { imageItem } from "./codex";

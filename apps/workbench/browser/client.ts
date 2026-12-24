@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { connectBrowser } from "../api";
+import { connectBrowser } from "../app/api";
 import type { BrowserEvent, BrowserRequest, ThreadBrowser } from "../../../packages/browser/types";
 
 type State = { ready: boolean; available: boolean; threads: Record<string, ThreadBrowser> };

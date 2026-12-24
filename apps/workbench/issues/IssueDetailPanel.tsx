@@ -27,8 +27,8 @@ import {
   type IssueDetail,
   type IssueRef,
 } from "../../../packages/issues/types";
-import { useWorkspace } from "../workspace";
-import { age } from "../state";
+import { useWorkspace } from "../app/workspace";
+import { age } from "../app/state";
 import { Actor, Candidates, Failure, Glyph, Label, Pop, useRead } from "./common";
 
 function relative(stamp: string) {

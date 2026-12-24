@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ProviderLimits } from "../../../packages/protocol";
-import { call } from "../api";
+import { call } from "../app/api";
 
 const EVERY = 5 * 60000;
 

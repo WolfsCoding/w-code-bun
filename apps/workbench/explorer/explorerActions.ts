@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import type { State, Thread } from "../../../packages/protocol";
-import type { Workspace } from "../workspace";
+import type { Workspace } from "../app/workspace";
 import type { ExplorerActions } from "./Actions";
 import { contains, previewTab, reconcileThread } from "./tabs";
 

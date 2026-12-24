@@ -1,5 +1,5 @@
 import type { IBufferRange, ILink, Terminal } from "@xterm/xterm";
-import { callIn } from "../api";
+import { callIn } from "../app/api";
 import { findLinks, groupLinks, promptFolder } from "./links";
 
 export type OpenFile = (path: string, line?: number, column?: number) => void;

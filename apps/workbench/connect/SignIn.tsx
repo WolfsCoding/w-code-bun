@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { LogIn, LogOut, UserRound, X } from "lucide-react";
-import { call } from "../api";
-import { ActionMenu } from "../popover";
+import { call } from "../app/api";
+import { ActionMenu } from "../ui/popover";
 import type { ConnectSnapshot, Profile } from "../../../packages/connect/types";
 import "./connect.css";
 

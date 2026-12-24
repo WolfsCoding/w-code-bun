@@ -10,7 +10,7 @@ import {
   type SnoozeDay,
   type SnoozePreset,
 } from "../../../packages/preferences/snooze";
-import { clock, type TimeFormat } from "../time";
+import { clock, type TimeFormat } from "../app/time";
 import { Choice, NumberInput } from "./Controls";
 
 const units = { minutes: 1, hours: 60, days: 1440 };

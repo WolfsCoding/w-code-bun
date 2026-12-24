@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { isAccess } from "../agents/access";
 import { isProvider, providerIds } from "../agents/providers";
-import { validPreference } from "../host/preferences";
+import { validPreference } from "../host/system/preferences";
 import { defaults, type Preferences } from "../preferences";
 import { builtIns } from "../themes/builtin";
 import { allowsAccess, allowsProvider, type ManagedKey, type Policy } from ".";

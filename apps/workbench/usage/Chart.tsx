@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Provider } from "../../../packages/protocol";
-import { clock, type TimeFormat } from "../time";
+import { clock, type TimeFormat } from "../app/time";
 import { Mark } from "./LimitsTab";
 import { formatTokens, formatUsd, providerNames, scale, type Metric, type Summary } from "./model";
 

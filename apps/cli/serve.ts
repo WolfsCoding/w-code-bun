@@ -11,7 +11,7 @@ import { join } from "node:path";
 import { createAccount } from "../../packages/connect/session";
 import { osSecrets } from "../../packages/connect/secrets";
 import { lockDatabase, ProfileInUse, startHost } from "../../packages/host";
-import { agentConfigs } from "../../packages/host/agentConfigs";
+import { agentConfigs } from "../../packages/host/agents/agentConfigs";
 import { sweepServerFolders } from "../../packages/agents/mcp";
 import type { RemoteOptions } from "../../packages/remote";
 

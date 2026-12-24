@@ -12,7 +12,7 @@ import type {
   UsageRecord,
 } from "../../../packages/protocol";
 import { ownPriceOf, type OwnPrices } from "../../../packages/preferences/prices";
-import { call } from "../api";
+import { call } from "../app/api";
 import { ProjectIcon } from "../projects/ProjectIcon";
 import { usePreferences } from "../settings/context";
 import { Select } from "../ui/Select";

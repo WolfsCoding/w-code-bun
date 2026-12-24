@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Message, Todo } from "../../../packages/protocol";
-import { createThread } from "../state";
+import { createThread } from "../app/state";
 import { agentOf, moved, needsYou, promptOf } from "./model";
 
 const todo = (id: string, patch: Partial<Todo> = {}): Todo => ({

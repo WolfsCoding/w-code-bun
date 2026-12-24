@@ -4,11 +4,11 @@ import { available, parseExtension, type Extension } from "../../packages/extens
 import type { Info, State, Repo, Thread } from "../../packages/protocol";
 import type { PullLink } from "../../packages/pulls/model";
 import { SearchView } from "./search";
-import type { ApplySearchEdits } from "./searchReplace";
+import type { ApplySearchEdits } from "./search/replace";
 import type { SearchBuffers } from "../../packages/workspace/searchText";
-import type { Panel } from "./state";
-import { RepositoryChanges, type StateAt } from "./changes-repositories";
-import type { Review } from "./changes-diff";
+import type { Panel } from "./app/state";
+import { RepositoryChanges, type StateAt } from "./changes/Repositories";
+import type { Review } from "./changes/Diff";
 import { PairedDevice } from "./connect/Access";
 import { ConnectPanel } from "./connect/ConnectPanel";
 import { Explorer } from "./explorer/Explorer";

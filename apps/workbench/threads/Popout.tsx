@@ -2,8 +2,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppWindow, PictureInPicture2 } from "lucide-react";
 import { setKeymap } from "../../../packages/preferences/keys";
-import { setAccounts } from "../accounts";
-import { call } from "../api";
+import { setAccounts } from "../agents/accounts";
+import { call } from "../app/api";
 import { Announcer } from "../chat/Announcer";
 import { Chat } from "../chat/Chat";
 import { useLanguage } from "../i18n";
@@ -12,7 +12,7 @@ import { PreferencesContext } from "../settings/context";
 import { appearance } from "../settings/look";
 import { paletteVars } from "../themes/palette";
 import { Tooltip } from "../ui/Tooltip";
-import { WorkspaceContext, workspaceOf, type ProjectActions } from "../workspace";
+import { WorkspaceContext, workspaceOf, type ProjectActions } from "../app/workspace";
 import {
   applyChange,
   popoutChannel,

@@ -1,5 +1,5 @@
 import type { Thread } from "../../../../packages/protocol";
-import { isBlank } from "../../../workbench/state";
+import { isBlank } from "../../../workbench/app/state";
 import { isUserStop } from "../../../workbench/chat/work";
 import type { View } from "./session";
 

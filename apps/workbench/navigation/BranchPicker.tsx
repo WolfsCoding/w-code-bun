@@ -25,9 +25,9 @@ import {
 } from "lucide-react";
 import type { BranchAction, Branches, Repo } from "../../../packages/protocol";
 import { shownKey } from "../../../packages/preferences/keys";
-import { ActionMenu, Popover, type MenuItem } from "../popover";
+import { ActionMenu, Popover, type MenuItem } from "../ui/popover";
 import { shortcutText } from "../ui/shortcut";
-import { useWorkspace } from "../workspace";
+import { useWorkspace } from "../app/workspace";
 import {
   branchRows,
   canCreate,

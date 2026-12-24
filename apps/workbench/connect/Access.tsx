@@ -12,7 +12,7 @@ import type {
   PairingCode,
   RelayState,
 } from "../../../packages/remote/types";
-import { call, signOut } from "../api";
+import { call, signOut } from "../app/api";
 import { Select } from "../ui/Select";
 import { Row } from "./Connections";
 import "./access.css";

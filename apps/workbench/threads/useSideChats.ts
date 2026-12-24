@@ -1,6 +1,6 @@
 import { useState, type Dispatch, type SetStateAction } from "react";
 import type { State, Thread } from "../../../packages/protocol";
-import { isBlank } from "../state";
+import { isBlank } from "../app/state";
 import { createSideChat, sideChatsOf, sideResult } from "./sideChats";
 
 /** Which side chat stands beside each thread, and what the user does with them. */

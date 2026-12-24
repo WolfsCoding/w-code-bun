@@ -7,7 +7,7 @@ import {
   TextInput,
   View as Box,
 } from "react-native";
-import { isClosed } from "../../../workbench/state";
+import { isClosed } from "../../../workbench/app/state";
 import { modelName } from "../../../workbench/chat/models";
 import { queueNotice } from "../../../workbench/chat/queue";
 import { accessTitle } from "../core/modes";

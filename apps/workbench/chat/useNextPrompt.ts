@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Thread } from "../../../packages/protocol";
-import { callIn } from "../api";
+import { callIn } from "../app/api";
 import { transcript } from "./mentions";
 
 type Offer = { turn: string; text: string };

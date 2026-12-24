@@ -1,8 +1,8 @@
 import { chromium, type Browser } from "playwright";
 import { join, resolve } from "node:path";
 import { rm } from "node:fs/promises";
-import { fixture } from "./fixture";
-import { tip } from "./ui";
+import { fixture } from "./fixtures/fixture";
+import { tip } from "./fixtures/ui";
 import { startHost } from "../packages/host";
 import { createServer } from "node:net";
 

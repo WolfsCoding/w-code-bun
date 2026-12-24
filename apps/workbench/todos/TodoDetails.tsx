@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MessageSquare, Plus, SquarePen, Trash2, X } from "lucide-react";
 import type { Todo } from "../../../packages/protocol";
-import { dateTime, type TimeFormat } from "../time";
+import { dateTime, type TimeFormat } from "../app/time";
 import { Select } from "../ui/Select";
 import { statusIcons } from "./icons";
 import { priorities, since, statuses, type Agent, type Status } from "./model";

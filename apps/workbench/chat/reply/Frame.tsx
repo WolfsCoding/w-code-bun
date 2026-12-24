@@ -11,7 +11,7 @@ import {
   type FrameLink,
   type FrameTheme,
 } from "../../../../packages/protocol/frame";
-import { Modal } from "../../dialogs";
+import { Modal } from "../../ui/dialogs";
 import { AppFrame } from "./AppFrame";
 import { guardFocus } from "./frameFocus";
 import { heightFollower } from "./frameHeight";

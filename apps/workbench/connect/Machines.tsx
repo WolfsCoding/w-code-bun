@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Laptop, Terminal, Trash2, Unplug } from "lucide-react";
 import type { ConnectSnapshot } from "../../../packages/connect/types";
 import type { Machine, MachineAction, MachineReply } from "../../../packages/remote/types";
-import { call } from "../api";
+import { call } from "../app/api";
 import { Row, type Context } from "./Connections";
 import "./access.css";
 

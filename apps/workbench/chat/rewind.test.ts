@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { buildArgs } from "../../../packages/agents/fixtures/args";
 import type { Thread, TurnChange, TurnSummary, WireEvent } from "../../../packages/protocol";
-import { createThread, promptFor } from "../state";
+import { createThread, promptFor } from "../app/state";
 import {
   pickerRows,
   restorablePaths,

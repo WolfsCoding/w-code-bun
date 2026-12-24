@@ -4,7 +4,7 @@ import { Minus, Plus } from "lucide-react";
 import { t } from "../i18n";
 import { conditions } from "../../../packages/preferences/keymap";
 import { parseWhen, whenText, type When } from "../../../packages/preferences/when";
-import { Popover } from "../popover";
+import { Popover } from "../ui/popover";
 import { Select } from "../ui/Select";
 
 const known = Object.keys(conditions);

@@ -9,7 +9,7 @@ import {
 } from "../../../packages/agents/accounts";
 import { providerIds, providerInfo, type Provider } from "../../../packages/agents/providers";
 import { draftValues, inputValues, newValue, type McpValueDraft } from "../../../packages/mcp";
-import { Modal } from "../dialogs";
+import { Modal } from "../ui/dialogs";
 import { Choice } from "./Controls";
 import "./mcp.css";
 

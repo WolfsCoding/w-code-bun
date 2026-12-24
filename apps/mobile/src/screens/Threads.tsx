@@ -4,7 +4,7 @@ import { groupThreads, labelOf, needsYou } from "../core/list";
 import { privacyOf, shown } from "../core/link";
 import type { Phone } from "../core/phone";
 import type { Session, View } from "../core/session";
-import { age } from "../../../workbench/state";
+import { age } from "../../../workbench/app/state";
 import { Button, Header, kit, Label, press, Problem, Row, Sheet } from "../ui/kit";
 import { color } from "../ui/theme";
 

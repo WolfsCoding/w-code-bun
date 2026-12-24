@@ -13,7 +13,8 @@ const regions = {
   footer: [0, 796, 1550, 28],
 } as const;
 
-const [candidate = "docs/workbench.png", reference = "docs/w-code-current.png"] = Bun.argv.slice(2);
+const [candidate = "docs/images/workbench.png", reference = "docs/images/w-code-current.png"] =
+  Bun.argv.slice(2);
 const urls = await Promise.all(
   [reference, candidate].map(
     async (path) =>

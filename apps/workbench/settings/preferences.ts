@@ -10,7 +10,7 @@ import {
 } from "../../../packages/preferences";
 import { isLocked, type Policy } from "../../../packages/policy";
 import { resolveLook, themeFor, type Look } from "../../../packages/themes";
-import { call } from "../api";
+import { call } from "../app/api";
 import { t } from "../i18n";
 import type { Page } from "./catalog";
 

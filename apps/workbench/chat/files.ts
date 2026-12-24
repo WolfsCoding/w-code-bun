@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { providerNames } from "../../../packages/agents/providers";
 import type { Attachment, Provider } from "../../../packages/protocol";
 import { attachLimits, fitClaude } from "../../../packages/protocol/attachments";
-import { copyToHost } from "../api";
+import { copyToHost } from "../app/api";
 
 /** Shorter text goes into the message itself, up to a total. The rest is a file the agent reads. */
 export const inlineText = 32 * 1024;

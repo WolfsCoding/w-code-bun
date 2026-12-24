@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Plus, Tag } from "lucide-react";
 import { issueScope, type IssueLink, type IssueScope } from "../../../packages/issues/types";
-import { useWorkspace } from "../workspace";
+import { useWorkspace } from "../app/workspace";
 import { Candidates, Failure, Pop } from "./common";
 
 export function NewIssue({

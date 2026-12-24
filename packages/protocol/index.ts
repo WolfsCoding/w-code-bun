@@ -25,10 +25,10 @@ import type { AccountEntry, AccountInput } from "../agents/accounts";
 import type { CliInfo, CliRun } from "../agents/clis";
 import type { Found } from "../agents/providers";
 import type { ProviderLimits, ResetCredits, ResetOutcome, UsageWindow } from "../agents/limits";
-import type { LimitSource, LimitSourceInput, SourceLimits } from "../host/limitSources";
+import type { LimitSource, LimitSourceInput, SourceLimits } from "../host/usage/limitSources";
 import type { Diagnostics, Problem } from "../diagnostics";
-import type { Storage, StoragePart } from "../host/storage";
-import type { ModelPrice } from "../host/prices";
+import type { Storage, StoragePart } from "../host/system/storage";
+import type { ModelPrice } from "../host/usage/prices";
 import type { FoundServer, McpServerEntry, McpServerInput } from "../mcp";
 import type { ForgeAccount, SignIn } from "../forges/services";
 import type {

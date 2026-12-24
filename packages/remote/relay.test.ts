@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { rm } from "node:fs/promises";
 import { resolve } from "node:path";
-import { fixture } from "../../scripts/fixture";
+import { fixture } from "../../scripts/fixtures/fixture";
 import { memorySecrets, type SecretStore } from "../connect/secrets";
 import { startHost } from "../host";
 import { register, startRelay, type Challenge } from "./relay";
