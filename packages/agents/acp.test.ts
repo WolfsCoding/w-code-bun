@@ -68,6 +68,9 @@ test("each agent is told the thread's mode before its first prompt", async () =>
     run("antigravity", "hi").text(),
     run("opencode", "hi").text(),
     run("opencode", "hi", { access: "full-access" }).text(),
+    run("grok", "hi").text(),
+    run("grok", "hi", { access: "auto" }).text(),
+    run("grok", "hi", { access: "full-access" }).text(),
   ]);
   expect(states.map((text) => text.split(".")[0])).toEqual([
     "new with autopilot off",
@@ -78,6 +81,9 @@ test("each agent is told the thread's mode before its first prompt", async () =>
     "new with mode default",
     "new with model opencode/big-pickle, mode w-code-supervised",
     "new with model opencode/big-pickle, mode build",
+    "new with mode default, model grok-build, effort none",
+    "new with mode auto, model grok-build, effort none",
+    "new with mode always-approve, model grok-build, effort none",
   ]);
 });
 
@@ -155,14 +161,47 @@ test("an agent asks questions, and gets no for an answer when nobody is there", 
   expect(await run("kiro", "ask me", { ask: undefined }).text()).toBe("Nobody to ask.");
 });
 
+test("Grok gets its answers, models and messages the way it takes them", async () => {
+  const answers = { "Which store?": "Postgres", "Which checks?": "Unit, Lint" };
+  const asked = run("grok", "ask me", { ask: async () => ({ allow: true, answers }) });
+  expect(await asked.text()).toBe(
+    'Got {"outcome":"accepted","answers":{"Which store?":["Other"],"Which checks?":["Unit","Lint"]},"annotations":{"Which store?":{"notes":"Postgres"}}}',
+  );
+  const refused = run("grok", "ask me", { ask: async () => ({ allow: false }) });
+  expect(await refused.text()).toBe('Got {"outcome":"cancelled"}');
+
+  const [first, second] = await agents.grok.models(launch("grok"));
+  expect(first).toMatchObject({
+    id: "grok-build",
+    efforts: [{ id: "low" }, { id: "medium" }, { id: "high" }],
+  });
+  expect(second).toMatchObject({ id: "grok-fast", efforts: [] });
+  const chosen = run("grok", "hi", { model: "grok-build", effort: "high" });
+  expect(await chosen.text()).toStartWith("new with mode default, model grok-build, effort high");
+  expect(chosen.events).toContainEqual({ type: "context", value: { used: 1200, window: 256000 } });
+
+  let steer: Steer | undefined;
+  const steered = run("grok", "wait", { steering: (send) => void (steer = send ?? steer) });
+  await steered.said;
+  expect(await steer!("be quick")).toBeTrue();
+  expect(await steered.text()).toBe("Waiting.Also read: be quick");
+});
+
+test("a turn of Grok goes on without the answers it leaves out", async () => {
+  // It never says that the session is loaded, or that the prompt ended.
+  const { text } = run("grok", "no answer", { sessionId: "session-7", model: "grok-fast" });
+  expect(await text()).toBe("Only told.");
+});
+
 test("subagents are shown with their own work, however the agent tells of them", async () => {
   const reports = {
     kiro: "The index is read twice.",
     acp: "The index is read twice.",
     fx: 'The index is read "twice…',
     opencode: "The index is read twice.",
+    grok: "The index is read twice.",
   };
-  for (const provider of ["kiro", "fx", "opencode", "acp"] as const) {
+  for (const provider of ["kiro", "fx", "opencode", "grok", "acp"] as const) {
     const { events, text } = run(provider, "use a subagent");
     expect(await text()).toBe("Both are back.");
     const own: ToolStep[] = [];
@@ -335,6 +374,10 @@ test("Settings reads the sign-in from the CLIs that tell it", () => {
   });
   expect(kiro.read('{"account":null}', 1)).toEqual({ signedIn: false });
   expect(kiro.read("network down", 1)).toEqual({});
+  const grok = agents.grok.cli.status!;
+  expect(grok.read("You are not authenticated.", 0)).toEqual({ signedIn: false });
+  expect(grok.read("You are logged in with grok.com.", 0)).toEqual({ signedIn: true });
+  expect(grok.read("", 1)).toEqual({});
   const fx = agents.fx.cli.status!;
   expect(fx.read('{"auth":"missing"}', 0)).toEqual({ signedIn: false });
   expect(fx.read('{"auth":"chatgpt"}', 0)).toEqual({ signedIn: true });

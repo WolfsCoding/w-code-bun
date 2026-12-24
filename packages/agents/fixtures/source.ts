@@ -30,7 +30,9 @@ chmod +x "${file}"
         ? "codex"
         : pathname.includes("antigravity")
           ? "antigravity"
-          : "claude";
+          : pathname.startsWith("/x.ai")
+            ? "grok"
+            : "claude";
       const command = provider === "antigravity" ? "agy" : provider;
       if (pathname.endsWith("install.ps1")) {
         const folder =
@@ -38,7 +40,9 @@ chmod +x "${file}"
             ? "$env:LOCALAPPDATA\\Programs\\OpenAI\\Codex\\bin"
             : provider === "antigravity"
               ? "$env:LOCALAPPDATA\\agy\\bin"
-              : "$env:USERPROFILE\\.local\\bin";
+              : provider === "grok"
+                ? "$env:USERPROFILE\\.grok\\bin"
+                : "$env:USERPROFILE\\.local\\bin";
         return new Response(
           `Write-Output "Installing ${provider}"
 New-Item -ItemType Directory -Force "${folder}" | Out-Null
@@ -46,12 +50,13 @@ Set-Content "${folder}\\${command}.cmd" '${shim(provider, "account").trim()}'
 `,
         );
       }
+      const bin = provider === "grok" ? "$HOME/.grok/bin" : "$HOME/.local/bin";
       if (pathname.endsWith("install.sh"))
         return new Response(`echo "Installing ${provider}"
-mkdir -p "$HOME/.local/bin"
-cat > "$HOME/.local/bin/${command}" <<'SHIM'
+mkdir -p "${bin}"
+cat > "${bin}/${command}" <<'SHIM'
 ${shim(provider, "account")}SHIM
-chmod +x "$HOME/.local/bin/${command}"
+chmod +x "${bin}/${command}"
 `);
       return new Response("Not found", { status: 404 });
     },
@@ -73,6 +78,8 @@ export function withoutClis(home: string) {
     LOCALAPPDATA: home,
     CLAUDE_CONFIG_DIR: home,
     CODEX_HOME: home,
+    GROK_HOME: home,
+    XAI_API_KEY: undefined,
     PATH: (process.env.PATH ?? "")
       .split(delimiter)
       .filter((PATH) => !commands.some((name) => Bun.which(name, { PATH })))

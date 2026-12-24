@@ -7,8 +7,8 @@ import { startHost } from "../../../packages/host";
 import { fixture } from "../../fixtures/fixture";
 import { tip } from "../../fixtures/ui";
 
-// Run after build:web. Installs OpenCode with its real command from a local server, and talks to a
-// fake one: its modes, its models and its subagents. The home folder is an empty one.
+// Run after build:web. Installs OpenCode and Grok Build with their real commands from a local server,
+// and talks to fake ones: modes, models, questions and subagents. The home folder is an empty one.
 const project = await fixture();
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
@@ -55,13 +55,14 @@ async function install(name: string) {
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await row(name).getByText("1.0.0").waitFor();
 }
-async function pick(provider: string, model: string) {
+async function pick(provider: string, model: string, effort?: string) {
   await tip(page, "New Thread").first().click();
   await tip(page, "Select agent and model").click();
   const picker = page.getByRole("dialog", { name: "Choose model" });
   const rail = picker.getByRole("toolbar", { name: "Providers" });
   await rail.getByRole("button", { name: provider, exact: true }).click();
   await picker.getByRole("option").filter({ hasText: model }).click();
+  if (effort) await picker.getByText(effort, { exact: true }).click();
   await shot("picker-" + provider);
   await page.keyboard.press("Escape");
 }
@@ -79,6 +80,16 @@ try {
   await page.goto(host.url);
   await providers();
   await install("OpenCode");
+  await install("Grok Build");
+  await row("Grok Build").getByText("Not signed in").waitFor();
+  await row("Grok Build").getByRole("button", { name: "Sign in… Grok Build" }).click();
+  const cli = page.getByRole("dialog", { name: "Grok Build CLI" });
+  await cli.getByRole("button", { name: "Sign in with xAI" }).click();
+  await cli.getByRole("textbox", { name: "Reply to the command" }).fill("good code");
+  await page.keyboard.press("Enter");
+  await cli.getByText("Done.").waitFor();
+  await cli.getByRole("button", { name: "Close", exact: true }).click();
+  await row("Grok Build").getByText("Signed in").waitFor();
   await shot("providers");
   await page.keyboard.press("Escape");
 
@@ -102,12 +113,31 @@ try {
   await log.getByText("resume with model anthropic/claude, mode build.").waitFor();
   await shot("opencode");
 
+  // Grok has its mode from the command line, and levels of its own for each model.
+  await pick("Grok Build", "Grok Build", "High");
+  await mode("Auto", ["Supervised", "Auto", "Full access"]);
+  await send("How are you held?");
+  await log.getByText("new with mode auto, model grok-build, effort high.").waitFor();
+  await send("Please ask me");
+  const card = page.getByRole("group", { name: "Agent questions" });
+  await card.getByText("Which store?").waitFor();
+  await shot("question-Grok");
+  await card.getByLabel("Memory").check();
+  await card.getByLabel("Lint").check();
+  await card.getByRole("button", { name: "Submit answers" }).click();
+  await log.getByText('"Which checks?":["Lint"]').waitFor();
+  await send("Use a subagent");
+  await log.getByText("Both are back.").waitFor();
+  await shot("grok");
+
   await theme("light");
   await page.setViewportSize({ width: 620, height: 900 });
   await page.keyboard.press("Control+b");
   await shot("narrow-light");
   assert.deepEqual(errors, []);
-  console.log("OpenCode works: its install, modes, models, approval, subagents and session.");
+  console.log(
+    "OpenCode and Grok Build work: install, sign-in, modes, models, approval, questions, subagents and session.",
+  );
 } catch (error) {
   await shot("failure");
   throw error;

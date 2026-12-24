@@ -14,6 +14,7 @@ const optionsOf: Record<string, () => ReturnType<typeof select>[]> = {
   kiro: () => [select("autopilot", undefined, ["on", "off"], "on")],
   fx: () => [select("mode", "mode", ["ask", "code", "full-access"], "ask")],
   antigravity: () => [],
+  grok: () => [],
   // OpenCode's modes are its agents, and the environment can add some.
   opencode() {
     const { agent } = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT ?? "{}");
@@ -110,7 +111,25 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
     out({ id, method, params: { sessionId: session, ...params } });
     return new Promise<Json>((resolve) => answers.set(id, resolve));
   }
+  // Grok has its mode from the command line, and tells the levels with each model.
+  const grokMode = process.argv.includes("--always-approve")
+    ? "always-approve"
+    : process.argv[process.argv.indexOf("--permission-mode") + 1];
+  const reasoningEfforts = ["high", "medium", "low"].map((value) => ({ value }));
+  const models = {
+    currentModelId: "grok-build",
+    availableModels: [
+      {
+        ...{ modelId: "grok-build", name: "Grok Build" },
+        _meta: { reasoningEfforts, totalContextTokens: 256000 },
+      },
+      { modelId: "grok-fast", name: "Grok Fast" },
+    ],
+  };
+  let effort = "none";
+  let promptId = "";
   const setup = () => ({
+    ...(provider === "grok" && { models }),
     ...(options.length && { configOptions: options }),
     ...(provider === "antigravity" && {
       modes: { currentModeId: current, availableModes: [{ id: "default" }, { id: "accept-edits" }] },
@@ -167,6 +186,21 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
       const text = '{"ok":true,"result":"The index is read \\"twice';
       const content = [{ type: "content", content: { type: "text", text } }];
       changed({ toolCallId: "call-1", status: "completed", content });
+    } else if (provider === "grok") {
+      const child = "0b67aff3-22ad-4f8f-9196-c19de70d01a8";
+      const rawInput = { prompt: "Read the search code", subagent_type: "explore" };
+      call({ toolCallId: "call-1", title: "spawn_subagent", rawInput });
+      const text = `Subagent started in background.\nsubagent_id: ${child}`;
+      const content = [{ type: "content", content: { type: "text", text } }];
+      changed({ toolCallId: "call-1", status: "completed", content });
+      const read = { toolCallId: "read-1", title: "Read", kind: "read", status: "completed" };
+      const update = { sessionUpdate: "tool_call", ...read, locations: [{ path: "search.ts" }] };
+      out({ method: "session/update", params: { sessionId: child, update } });
+      const ended = { child_session_id: child, status: "completed", output: "The index is read twice." };
+      out({
+        method: "_x.ai/session/update",
+        params: { sessionId: session, update: { sessionUpdate: "subagent_finished", ...ended } },
+      });
     } else if (provider === "opencode") {
       const task = { agent: "explore", description: "Read the search code", prompt: "Read it all" };
       const about = { childSessionId: "ses_child", parentSessionId: session, title: task.description };
@@ -217,6 +251,12 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
       });
       return new Promise(() => {});
     }
+    if (text.includes("no answer")) {
+      say("Only told.");
+      const params = { sessionId: session, promptId, stopReason: "end_turn" };
+      out({ method: "_x.ai/session/prompt_complete", params });
+      return new Promise(() => {});
+    }
     if (text.includes("list projects")) say(await callTool(servers[0], "list_projects"));
     else if (text.includes("subagent")) {
       await subagents();
@@ -225,7 +265,18 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
     else if (text.includes("change")) await edit(["allow_always", "allow_once", "reject_once"]);
     else if (text.includes("ask me")) {
       if (!asks) say("Nobody to ask.");
-      else say("Got " + JSON.stringify(await request("elicitation/create", form)));
+      else if (provider === "grok") {
+        const questions = [
+          { question: "Which store?", options: [{ label: "SQLite" }, { label: "Memory" }] },
+          {
+            question: "Which checks?",
+            options: [{ label: "Unit" }, { label: "Lint" }],
+            multiSelect: true,
+          },
+        ];
+        const reply = await request("_x.ai/ask_user_question", { questions, mode: "default" });
+        say("Got " + JSON.stringify(reply));
+      } else say("Got " + JSON.stringify(await request("elicitation/create", form)));
     } else if (text.includes("crash")) {
       console.error(`boom with ${process.env.GATEWAY_KEY}`);
       process.exit(3);
@@ -233,10 +284,16 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
     else {
       const state = options.map(({ id, currentValue }) => `${id} ${currentValue}`).join(", ");
       const extra = servers.map(({ name }) => name).join(" ") || "none";
-      say(`${opened} with ${state || "mode " + current}. `);
+      const grok = `mode ${grokMode}, model ${models.currentModelId}, effort ${effort}`;
+      say(`${opened} with ${provider === "grok" ? grok : state || "mode " + current}. `);
       say(`Servers: ${extra}. Images: ${prompt.length - 1}. Key: ${process.env.GATEWAY_KEY}.`);
     }
-    update({ sessionUpdate: "usage_update", used: 1200, size: 200000 });
+    if (provider === "grok")
+      out({
+        method: "session/update",
+        params: { sessionId: session, update: { sessionUpdate: "x" }, _meta: { totalTokens: 1200 } },
+      });
+    else update({ sessionUpdate: "usage_update", used: 1200, size: 200000 });
     return "end_turn";
   }
 
@@ -246,6 +303,10 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
       return {
         protocolVersion: mode === "future" ? 9 : params.protocolVersion,
         ...(provider === "antigravity" && { authMethods: [{ id: "oauth-personal" }] }),
+        ...(provider === "grok" && {
+          authMethods: [{ id: "cached_token" }, { id: "xai.api_key" }],
+          _meta: { modelState: models },
+        }),
         agentCapabilities: {
           loadSession: mode !== "forgetful",
           promptCapabilities: { image: provider === "acp" || provider === "opencode" },
@@ -255,16 +316,18 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
       };
     }
     if (method === "authenticate") {
-      signedIn = params.methodId === "oauth-personal";
+      const key = process.env.XAI_API_KEY ? "xai.api_key" : "cached_token";
+      signedIn = params.methodId === (provider === "grok" ? key : "oauth-personal");
       return {};
     }
     if (["session/new", "session/load", "session/resume"].includes(method)) {
-      if (mode === "signed-out" || (provider === "antigravity" && !signedIn))
+      if (mode === "signed-out" || (["antigravity", "grok"].includes(provider) && !signedIn))
         throw { code: -32000, message: "Authentication required" };
       opened = method.replace("session/", "");
       session = params.sessionId ?? session;
       servers = params.mcpServers;
       if (opened === "load") say("An answer from before.");
+      if (opened === "load" && provider === "grok") return new Promise(() => {});
       if (opened === "new")
         setTimeout(() =>
           update({
@@ -285,12 +348,23 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
       if (mode !== "stubborn") option.currentValue = params.value;
       return setup();
     }
+    if (method === "session/set_model") {
+      models.currentModelId = params.modelId;
+      effort = params._meta?.reasoningEffort ?? "none";
+      return {};
+    }
+    if (method === "_x.ai/interject") {
+      finish("end_turn");
+      say(`Also read: ${params.text}`);
+      return { result: { status: "queued" } };
+    }
     if (method === "_session/steer") {
       finish("end_turn");
       say(`Also read: ${params.message}`);
       return { queued: true };
     }
     if (method === "session/prompt") {
+      promptId = params._meta?.promptId ?? "";
       const stopReason = await prompt(params);
       return { stopReason, usage: { inputTokens: 100, outputTokens: 20, cachedReadTokens: 900 } };
     }

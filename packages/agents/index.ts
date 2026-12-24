@@ -1,5 +1,5 @@
 import { delimiter } from "node:path";
-import { acp, antigravity, fx, kiro, opencode } from "./acpAgents";
+import { acp, antigravity, fx, grok, kiro, opencode } from "./acpAgents";
 import { endKept, stopKept } from "./acp";
 import { claude } from "./claude";
 import { codex } from "./codex";
@@ -33,6 +33,7 @@ export const agents: Record<Provider, AgentProvider> = {
   kiro,
   fx,
   opencode,
+  grok,
   acp,
 };
 

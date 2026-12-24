@@ -20,18 +20,21 @@ import { acpUsage } from "./usage";
 export type AcpAgent = {
   provider: Provider;
   command: string;
-  /** What makes the CLI speak ACP. A user-added agent has it in its launch arguments. */
-  args: string[];
+  /**
+   * What makes the CLI speak ACP. A user-added agent has it in its launch arguments. One that takes
+   * its mode from here has a function.
+   */
+  args: string[] | ((access?: RunAccess) => string[]);
   cli: CliSetup;
   /** The sign-in to ask for before a session, where the agent offers it. */
-  signIn?: string;
+  signIn?: string | ((env: Env) => string);
   /**
    * The session option that decides what the agent asks about, with the values that hold it to each
    * mode, the preferred one first. Without it only the agent decides what it asks about.
    */
   mode?: { option: string; values: Partial<Record<RunAccess, string[]>> };
-  /** The request that hands a running turn a message. */
-  steer?: string;
+  /** The request that hands a running turn a message, and the field for it. */
+  steer?: { method: string; field: string };
   /** What goes over the account's environment. */
   env?: (env: Env) => Env;
   extras?: AcpExtras;
@@ -42,6 +45,19 @@ export type AcpExtras = {
   capabilities?: Json;
   /** The update of ACP that says the same as a notification of its own. */
   update?: (method: string, params: Json) => { update: Update; session?: string } | undefined;
+  /** The `_meta` of the handshake. */
+  hello?: Json;
+  /** It takes images, whatever it says. */
+  images?: true;
+  /** Its session counts as loaded once nothing more of the conversation comes. */
+  quietLoad?: true;
+  /** The form that asks the same as a request of its own, and the answer to that request. */
+  question?: (
+    method: string,
+    params: Json,
+  ) => { form: Elicitation; answer: (reply: Json) => Json } | undefined;
+  /** The reason a notification gives for the end of this prompt. Throws when the prompt failed. */
+  ended?: (method: string, params: Json, promptId: string) => string | undefined;
 };
 
 type Choice = { value?: string; name?: string; description?: string | null; options?: Choice[] };
@@ -54,16 +70,23 @@ type Option = {
   currentValue?: unknown;
   options?: Choice[];
 };
+type ListedModel = {
+  modelId?: string;
+  name?: string;
+  /** Grok puts the levels and the window of a model here. */
+  _meta?: { reasoningEfforts?: { value?: string; id?: string }[]; totalContextTokens?: number } | null;
+};
 type Setup = {
   sessionId?: string;
   modes?: {
     currentModeId?: string;
     availableModes?: { id?: string; name?: string; description?: string | null }[];
   } | null;
-  models?: { currentModelId?: string; availableModels?: { modelId?: string; name?: string }[] } | null;
+  models?: { currentModelId?: string; availableModels?: ListedModel[] } | null;
   configOptions?: Option[] | null;
 };
 type Initialized = {
+  _meta?: { modelState?: Setup["models"] } | null;
   protocolVersion?: number;
   authMethods?: { id?: string }[];
   agentCapabilities?: {
@@ -189,7 +212,10 @@ const MODES = "session-mode";
 function ownOptions({ configOptions, modes }: Setup, held?: string): AgentOption[] {
   const all = configOptions ?? [];
   const known = [pick(all, "model"), effortOf(all)];
-  const listed = all.filter((option) => !known.includes(option) && option.id !== held);
+  const listed = all.filter(
+    (option) =>
+      !known.includes(option) && option.id !== held && !(held === MODES && option.category === "mode"),
+  );
   if (modes && held === undefined && !all.some(({ category }) => category === "mode"))
     listed.push({
       id: MODES,
@@ -209,6 +235,18 @@ function ownOptions({ configOptions, modes }: Setup, held?: string): AgentOption
   });
 }
 
+/** The option that is the thread's to set. All of them, where the command line holds the mode. */
+const heldBy = ({ mode, args }: AcpAgent) =>
+  mode?.option ?? (typeof args === "function" ? MODES : undefined);
+
+/** From the least to the most, which is the order the picker shows. */
+const RANKS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+function levelsOf({ _meta }: ListedModel) {
+  const levels = (_meta?.reasoningEfforts ?? []).flatMap(({ value, id }) => value ?? id ?? []);
+  const known = [...new Set(levels)].filter((level) => EFFORT.test(level));
+  return known.toSorted((a, b) => RANKS.indexOf(a) - RANKS.indexOf(b)).map((id) => ({ id }));
+}
+
 export function acpModels(setup: Setup, held?: string): Model[] {
   const { models, configOptions } = setup;
   const options = configOptions ?? [];
@@ -218,14 +256,17 @@ export function acpModels(setup: Setup, held?: string): Model[] {
     value && EFFORT.test(value) ? [{ id: value }] : [],
   );
   const option = pick(options, "model");
-  const listed = flat(option?.options).map(({ value, name }) => ({ id: value, name }));
+  const listed = flat(option?.options).map(({ value, name }) => ({ id: value, name, efforts }));
   const known = listed.length
     ? listed
-    : (models?.availableModels ?? []).map(({ modelId, name }) => ({ id: modelId, name }));
+    : (models?.availableModels ?? []).map((model) => {
+        const levels = levelsOf(model);
+        return { id: model.modelId, name: model.name, efforts: levels.length ? levels : efforts };
+      });
   const current = option?.currentValue ?? models?.currentModelId;
   return (
     known
-      .flatMap(({ id, name }) =>
+      .flatMap(({ id, name, efforts }) =>
         id ? [{ id, name: name || id, efforts, ...(own.length && { options: own }) }] : [],
       )
       // The workbench takes the first one for the model of a thread that names none.
@@ -237,18 +278,24 @@ type Handlers = {
   update: (update: Update, session?: string) => void;
   permission: (request: Permission) => Promise<Json>;
   question: (request: Elicitation) => Promise<Json>;
+  /** Every notification, for those that end a prompt. */
+  notified: (method: string, params: Json) => void;
 };
 /** Starts the agent and shakes hands. `within` fails as soon as the process is gone. */
 async function start(
   agent: AcpAgent,
   launch: Launch,
-  scope: { cwd: string; signal: AbortSignal },
+  scope: { cwd: string; signal: AbortSignal; access?: RunAccess },
   handlers: Partial<Handlers> = {},
 ) {
   const { name } = providerInfo[agent.provider];
-  const cli = startCli(commandLine(launch, [...agent.args, ...(launch.args ?? [])]), {
-    ...scope,
-    env: { ...launch.env, ...agent.env?.(envOf(launch)) },
+  const { extras, signIn } = agent;
+  const { access, ...where } = scope;
+  const args = typeof agent.args === "function" ? agent.args(access) : agent.args;
+  const env = envOf(launch);
+  const cli = startCli(commandLine(launch, [...args, ...(launch.args ?? [])]), {
+    ...where,
+    env: { ...launch.env, ...agent.env?.(env) },
   });
   const server = connect(
     cli,
@@ -259,13 +306,16 @@ async function start(
             params.update,
             typeof params.sessionId === "string" ? params.sessionId : undefined,
           );
-        const own = agent.extras?.update?.(method, params);
+        const own = extras?.update?.(method, params);
         if (own) handlers.update?.(own.update, own.session);
+        handlers.notified?.(method, params);
       },
       async request(method, params) {
         // Files and terminals are left to the agent, so it cannot reach them through this app.
         if (method === "session/request_permission") return handlers.permission?.(params);
         if (method === "elicitation/create") return handlers.question?.(params);
+        const own = extras?.question?.(method, params);
+        if (own && handlers.question) return own.answer(await handlers.question(own.form));
       },
     },
     { name, version: "2.0" },
@@ -303,15 +353,17 @@ async function start(
         terminal: false,
         session: { configOptions: { boolean: {} } },
         ...(handlers.question && { elicitation: { form: {} } }),
-        ...(agent.extras?.capabilities && { _meta: agent.extras.capabilities }),
+        ...(extras?.capabilities && { _meta: extras.capabilities }),
       },
+      ...(extras?.hello && { _meta: extras.hello }),
     });
     if (about.protocolVersion !== VERSION)
       throw Error(`${name} speaks a version of ACP that W Code Bun doesn't know. Update one of them.`);
-    if (agent.signIn && about.authMethods?.some(({ id }) => id === agent.signIn))
+    const methodId = typeof signIn === "function" ? signIn(env) : signIn;
+    if (methodId && about.authMethods?.some(({ id }) => id === methodId))
       // Without a saved sign-in this opens a browser and waits, which a thread cannot show.
       await Promise.race([
-        call("authenticate", { methodId: agent.signIn }),
+        call("authenticate", { methodId }),
         Bun.sleep(30000).then(() => {
           throw Error(`${name} did not confirm its sign-in. Sign in under Settings → Providers.`);
         }),
@@ -322,6 +374,7 @@ async function start(
     throw error;
   }
 }
+type PromptAnswer = { stopReason?: string; usage?: Json };
 type Agent = Awaited<ReturnType<typeof start>>;
 /** A started agent with its open session. */
 type Session = { server: Agent; setup?: Setup; bridge?: AppBridge };
@@ -378,6 +431,11 @@ async function holdMode(agent: AcpAgent, server: Agent, setup: Setup, access: Ru
   return ({ currentModeId }: Update) => currentModeId !== undefined && currentModeId !== value;
 }
 
+function windowOf(setup?: Setup, model = setup?.models?.currentModelId) {
+  const listed = setup?.models?.availableModels?.find(({ modelId }) => modelId === model);
+  return listed?._meta?.totalContextTokens;
+}
+
 async function chooseModel(
   server: Agent,
   setup: Setup,
@@ -396,8 +454,14 @@ async function chooseModel(
     if (option?.id) {
       if (option.currentValue !== model) next = await setOption(server, next, option.id, model);
     } else if (next.models) {
-      if (next.models.currentModelId !== model)
-        await server.call("session/set_model", { sessionId: next.sessionId, modelId: model });
+      const listed = next.models.availableModels?.find(({ modelId }) => modelId === model);
+      const level = levelsOf(listed ?? {}).find(({ id }) => id === effort)?.id;
+      if (next.models.currentModelId !== model || level)
+        await server.call("session/set_model", {
+          sessionId: next.sessionId,
+          modelId: model,
+          ...(level && { _meta: { reasoningEffort: level } }),
+        });
     } else throw Error(`${server.name} doesn't let W Code Bun pick a model. Use its default.`);
   }
   // The levels depend on the model.
@@ -448,6 +512,9 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
   let fresh = true;
   let message: string | undefined;
   let open: Session | undefined;
+  let used: number | undefined;
+  /** Called for each part of an earlier conversation. */
+  let replayed = () => {};
 
   function merge(call: ToolCall) {
     const before = calls.get(call.toolCallId ?? "") ?? {};
@@ -461,10 +528,12 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
     if (event.configOptions && open?.setup)
       open.setup = { ...open.setup, configOptions: event.configOptions };
     // A loaded session first repeats its whole conversation, which the thread already shows.
-    if (!live) return;
+    if (!live) return replayed();
     const { sessionUpdate: type } = event;
     if (type === "subagent_update") return subagents.changed(event, session);
     const child = subagents.from(event, session);
+    // Another session that nothing was said about is not the thread's agent.
+    if (!child && session !== undefined && session !== sessionId) return;
     if (type === "agent_message_chunk") {
       const text = isRecord(event.content) ? event.content.text : undefined;
       if (typeof text !== "string" || !text) return;
@@ -479,12 +548,12 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
       const step = acpStep(call);
       if (step) subagents.step(step, call, child);
     } else if (child) return;
-    else if (type === "usage_update" && typeof event.used === "number")
-      emit({
-        type: "context",
-        value: { used: event.used, ...(event.size ? { window: event.size } : {}) },
-      });
-    else if (access !== "full-access" && leaves(event))
+    else if (type === "usage_update" && typeof event.used === "number") {
+      if (event.used === used) return;
+      used = event.used;
+      const window = event.size || windowOf(open?.setup, input.model);
+      emit({ type: "context", value: { used, ...(window && { window }) } });
+    } else if (access !== "full-access" && leaves(event))
       changed.reject(
         Error(
           `${providerInfo[agent.provider].name} left the thread's permission mode, so it was stopped.`,
@@ -533,14 +602,15 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
   }
 
   const { thread, cwd } = input;
-  const key = JSON.stringify([agent.provider, launch.command, launch.args, launch.env, cwd]);
+  const args = typeof agent.args === "function" ? agent.args(access) : agent.args;
+  const key = JSON.stringify([agent.provider, args, launch.command, launch.args, launch.env, cwd]);
   const handlers = { update, permission, ...(input.ask && { question }) };
   open = thread === undefined ? undefined : kept.take(thread, key, input.sessionId);
   if (open) Object.assign(open.server.handlers, handlers);
   // Stopped by `close` alone, so that it can wait for the agent to save the turn.
   else {
     const signal = new AbortController().signal;
-    open = { server: await start(agent, launch, { cwd, signal }, handlers) };
+    open = { server: await start(agent, launch, { cwd, signal, access }, handlers) };
   }
   const current: Session = open;
   const { server } = current;
@@ -569,17 +639,27 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
     const method = opens(about);
     if (!method)
       throw Error(`${name} cannot go on with an earlier session. Start a new thread to use it.`);
-    return { ...(await call<Setup>(method, { sessionId, ...scope })), sessionId };
+    const loading = call<Setup>(method, { sessionId, ...scope });
+    const quiet = Promise.withResolvers<Setup>();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    if (agent.extras?.quietLoad)
+      replayed = () => {
+        clearTimeout(timer);
+        timer = setTimeout(quiet.resolve, 2000, {});
+      };
+    const loaded = await Promise.race([loading, quiet.promise]);
+    clearTimeout(timer);
+    return { models: about._meta?.modelState, ...loaded, sessionId };
   }
   async function work() {
     const opened = await begin();
     sessionId = opened.sessionId;
     if (!sessionId) throw Error(`${name} did not open a session.`);
     // The mode comes last, so nothing set before the prompt can change it again.
-    current.setup = await chooseModel(server, opened, input, agent.mode?.option);
+    current.setup = await chooseModel(server, opened, input, heldBy(agent));
     leaves = await holdMode(agent, server, current.setup, access);
     emit({ type: "session", value: sessionId });
-    if (images.length && !about.agentCapabilities?.promptCapabilities?.image)
+    if (images.length && !agent.extras?.images && !about.agentCapabilities?.promptCapabilities?.image)
       throw Error(`${name} takes no images.`);
     const prompt = [
       ...images.map(readImage).flatMap(({ type, data }) => {
@@ -593,15 +673,31 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
     if (steer)
       input.steering?.(async (text, extra = []) => {
         if (extra.length || !prompting || signal.aborted) return false;
-        return call(steer, { sessionId, message: text }).then(
-          ({ queued }) => queued === true,
+        return call(steer.method, { sessionId, [steer.field]: text }).then(
+          ({ queued, result }) => queued === true || (isRecord(result) && result.status === "queued"),
           () => false,
         );
       });
-    const { stopReason, usage } = await call<{ stopReason?: string; usage?: Json }>("session/prompt", {
-      sessionId,
-      prompt,
-    })
+    const { ended: endedBy } = agent.extras ?? {};
+    const promptId = endedBy && crypto.randomUUID();
+    const told = Promise.withResolvers<PromptAnswer>();
+    if (endedBy && promptId)
+      server.handlers.notified = (method, params) => {
+        try {
+          const stopReason = endedBy(method, params, promptId);
+          if (stopReason) told.resolve({ stopReason });
+        } catch (error) {
+          told.reject(error);
+        }
+      };
+    const { stopReason, usage } = await Promise.race([
+      call<PromptAnswer>("session/prompt", {
+        sessionId,
+        prompt,
+        ...(promptId && { _meta: { promptId, requestId: promptId } }),
+      }),
+      told.promise,
+    ])
       .then((answer) => {
         rests = true;
         return answer;
@@ -675,8 +771,8 @@ export function acpProvider(agent: AcpAgent): AgentProvider {
     run: (input, emit, launch) => run(agent, input, emit, launch),
     models: (launch) =>
       look(agent, launch, { cwd: tmpdir(), signal: AbortSignal.timeout(20000) }, (setup) => {
-        const models = acpModels(setup, agent.mode?.option);
-        const options = ownOptions(setup, agent.mode?.option);
+        const models = acpModels(setup, heldBy(agent));
+        const options = ownOptions(setup, heldBy(agent));
         // The options are shown with a model, also when the agent names none.
         return models.length || !options.length
           ? models

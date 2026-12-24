@@ -26,6 +26,9 @@
 .usage-page [data-provider="opencode"] {
   --us-color: #a89f9f;
 }
+.usage-page [data-provider="grok"] {
+  --us-color: #5f8f9f;
+}
 .usage-page [data-provider="acp"] {
   --us-color: #c79a1e;
 }

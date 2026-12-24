@@ -33,6 +33,12 @@ function fxAnswer(output = "") {
     return { ok: found[1] === "true", report: found[2] + cut };
   }
 }
+/** The session of a subagent that Grok started without waiting for it. */
+const grokSession = ({ output = "" }: ToolStep) =>
+  /subagent started in background/i.test(output)
+    ? /(?:agent id|subagent_id):\s*([0-9a-f-]{36})/i.exec(output)?.[1]
+    : undefined;
+
 /** The subagent a tool call of the thread's agent starts. */
 function startedBy(call: SubagentHints, { id, status, output }: ToolStep): Subagent | undefined {
   const input = isRecord(call.rawInput) ? call.rawInput : {};
@@ -87,7 +93,7 @@ export function acpSubagents(emit: Emit) {
       if (kiro) return kiro.starts ? undefined : kiro.id;
       const child = isRecord(update._meta) && update._meta["opencode/child-session"];
       if (isRecord(child)) return text(child.id);
-      if (session !== undefined && sessions.has(session)) return session;
+      if (session !== undefined) return sessions.get(session)?.id;
     },
     say(agent: string, chunk: string, message?: string) {
       if (said.has(agent) && message !== undefined && said.get(agent)?.message !== message) flush(agent);
@@ -104,20 +110,28 @@ export function acpSubagents(emit: Emit) {
       const started = startedBy(call, step);
       if (!started) return emit({ type: "tool", value: step });
       if (started.status !== "running") flush(started.id);
+      const later = grokSession(step);
+      if (later) {
+        started.status = step.status = "running";
+        delete started.report;
+        sessions.set(later, started);
+      }
       emit({ type: "tool", value: { ...step, ...(started.task && { detail: started.task }) } });
       emit({ type: "subagent", value: started });
     },
     /** The `subagent_update` of ACP, which has a session for each subagent and no call for it. */
     changed({ sessionId: id, title, description, state }: SubagentHints, session?: string) {
       if (!id) return;
-      const { state: now, stopReason, error } = isRecord(state) ? state : {};
+      const { state: now, stopReason, error, report: said } = isRecord(state) ? state : {};
       const before = sessions.get(id);
+      // An agent that waited for its subagent has shown the end of it already.
+      if (!before && now === "idle") return;
       const known: Subagent = before ?? {
         ...{ id, step: "agent-" + id, status: "running" },
         ...(session !== undefined && sessions.has(session) && { parent: session }),
       };
       const task = title ?? description ?? known.task;
-      const report = isRecord(error) ? text(error.message) : undefined;
+      const report = isRecord(error) ? text(error.message) : text(said);
       const next: Subagent = {
         ...known,
         ...(task && { task }),
@@ -134,7 +148,7 @@ export function acpSubagents(emit: Emit) {
         ...(report && { report }),
       };
       sessions.set(id, next);
-      if (next.status !== "running") flush(id);
+      if (next.status !== "running") flush(next.id);
       const step = known.step!;
       if (!known.parent && !before)
         emit({ type: "tool", value: { id: step, name: "Subagent", status: "running", detail: task } });

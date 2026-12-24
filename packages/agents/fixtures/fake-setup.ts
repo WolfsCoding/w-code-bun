@@ -8,7 +8,9 @@ import { join } from "node:path";
 export async function fakeSetup(provider: string, args: string[], lines: AsyncIterator<string>) {
   const command = args.join(" ");
   const versionFile = process.env.FAKE_CLI_VERSION ?? "";
-  const folder = provider === "claude" ? process.env.CLAUDE_CONFIG_DIR : process.env.CODEX_HOME;
+  const { CLAUDE_CONFIG_DIR, CODEX_HOME, GROK_HOME } = process.env;
+  const folder =
+    provider === "claude" ? CLAUDE_CONFIG_DIR : provider === "grok" ? GROK_HOME : CODEX_HOME;
   const signIn = join(folder ?? ".", "fake-sign-in");
   if (command === "--version")
     console.log(existsSync(versionFile) ? readFileSync(versionFile, "utf8") : "1.0.0 (Fake)");
@@ -45,6 +47,8 @@ export async function fakeSetup(provider: string, args: string[], lines: AsyncIt
     }
     console.error("Logged in using ChatGPT");
   } else if (command === "whoami --format json") console.log('{"email":"sam@example.com"}\nRegion: us');
+  else if (command === "models")
+    console.log(existsSync(signIn) ? "You are logged in with grok.com." : "You are not authenticated.");
   else if (command === "status --json") console.log('{"auth":"missing"}');
   else return false;
   return true;

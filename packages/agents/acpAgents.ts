@@ -1,5 +1,6 @@
 import { acpProvider } from "./acp";
 import { appData, homeFolder, localBin } from "./clis";
+import { grokArgs, grokExtras, grokStatus } from "./grokAcp";
 import { openCodeEnv, openCodeExtras, SUPERVISED } from "./opencodeAcp";
 
 const windows = process.platform === "win32";
@@ -35,7 +36,7 @@ export const kiro = acpProvider({
     option: "autopilot",
     values: { "approval-required": ["off"], "full-access": ["on"] },
   },
-  steer: "_session/steer",
+  steer: { method: "_session/steer", field: "message" },
   cli: {
     folders: () => [localBin()],
     install: windows
@@ -107,6 +108,32 @@ export const opencode = acpProvider({
     // `opencode auth login` is a menu, which needs a terminal.
     signIn: [],
     update: ["upgrade"],
+  },
+});
+
+export const grok = acpProvider({
+  provider: "grok",
+  command: "grok",
+  args: grokArgs,
+  signIn: ({ XAI_API_KEY }) => (XAI_API_KEY?.trim() ? "xai.api_key" : "cached_token"),
+  steer: { method: "_x.ai/interject", field: "text" },
+  extras: grokExtras,
+  cli: {
+    folders: () => [homeFolder(".grok", "bin")],
+    install: windows
+      ? powershell("https://x.ai/cli/unified/install.ps1")
+      : shell("https://x.ai/cli/unified/install.sh"),
+    signIn: [
+      { label: "Sign in with xAI", args: ["login"] },
+      { label: "Sign in with a code on another device", args: ["login", "--device-auth"] },
+    ],
+    signOut: ["logout"],
+    status: { args: ["models"], read: grokStatus },
+    update: ["update"],
+    latest: {
+      url: "https://registry.npmjs.org/@xai-official/grok/latest",
+      read: (body) => JSON.parse(body).version,
+    },
   },
 });
 
