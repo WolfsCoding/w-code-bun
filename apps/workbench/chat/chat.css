@@ -1035,6 +1035,7 @@ a.chat-mention:hover {
 }
 .chat-request p {
   margin: 6px 0;
+  white-space: pre-line;
 }
 .chat-request input {
   accent-color: var(--button);

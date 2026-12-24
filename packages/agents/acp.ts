@@ -1,5 +1,7 @@
 import { tmpdir } from "node:os";
 import type { RunAccess } from "./access";
+import { readForm } from "./acpForm";
+import { acpSubagents, type SubagentHints } from "./acpSubagents";
 import type { Change, ToolStep } from "./activity";
 import { connect, type Json } from "./appServer";
 import { EFFORT, type Model } from "./catalog";
@@ -71,7 +73,8 @@ type ToolCall = {
   rawOutput?: unknown;
 };
 type Update = ToolCall &
-  Setup & {
+  Setup &
+  SubagentHints & {
     sessionUpdate?: string;
     content?: unknown;
     messageId?: string;
@@ -80,6 +83,7 @@ type Update = ToolCall &
     size?: number;
     availableCommands?: { name?: string; description?: string; input?: { hint?: string } | null }[];
   };
+type Elicitation = { mode?: string; message?: string; requestedSchema?: unknown };
 type Permission = {
   toolCall?: ToolCall;
   options?: { optionId?: string; name?: string; kind?: string }[];
@@ -182,8 +186,9 @@ export function acpModels({ models, configOptions }: Setup): Model[] {
 }
 
 type Handlers = {
-  update: (update: Update) => void;
+  update: (update: Update, session?: string) => void;
   permission: (request: Permission) => Promise<Json>;
+  question: (request: Elicitation) => Promise<Json>;
 };
 /** Starts the agent and shakes hands. `within` fails as soon as the process is gone. */
 async function start(
@@ -201,11 +206,16 @@ async function start(
     cli,
     {
       notify(method, params) {
-        if (method === "session/update" && isRecord(params.update)) handlers.update?.(params.update);
+        if (method === "session/update" && isRecord(params.update))
+          handlers.update?.(
+            params.update,
+            typeof params.sessionId === "string" ? params.sessionId : undefined,
+          );
       },
       async request(method, params) {
         // Files and terminals are left to the agent, so it cannot reach them through this app.
         if (method === "session/request_permission") return handlers.permission?.(params);
+        if (method === "elicitation/create") return handlers.question?.(params);
       },
     },
     { name, version: "2.0" },
@@ -238,7 +248,11 @@ async function start(
     const about = await call<Initialized>("initialize", {
       protocolVersion: VERSION,
       clientInfo: { name: "w-code-bun", title: "W Code Bun", version: "0" },
-      clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
+      clientCapabilities: {
+        fs: { readTextFile: false, writeTextFile: false },
+        terminal: false,
+        ...(handlers.question && { elicitation: { form: {} } }),
+      },
     });
     if (about.protocolVersion !== VERSION)
       throw Error(`${name} speaks a version of ACP that W Code Bun doesn't know. Update one of them.`);
@@ -355,22 +369,28 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
     if (next.toolCallId) calls.set(next.toolCallId, next);
     return next;
   }
-  function update(event: Update) {
+  const subagents = acpSubagents(emit);
+  function update(event: Update, session?: string) {
     // A loaded session first repeats its whole conversation, which the thread already shows.
     if (!live) return;
     const { sessionUpdate: type } = event;
+    if (type === "subagent_update") return subagents.changed(event, session);
+    const child = subagents.from(event, session);
     if (type === "agent_message_chunk") {
       const text = isRecord(event.content) ? event.content.text : undefined;
       if (typeof text !== "string" || !text) return;
+      if (child) return subagents.say(child, text, event.messageId);
       const starts = fresh || (event.messageId !== undefined && event.messageId !== message);
       fresh = false;
       message = event.messageId;
       emit({ type: "text", value: text, ...(starts && { startsMessage: true }) });
     } else if (type === "tool_call" || type === "tool_call_update") {
-      fresh = true;
-      const step = acpStep(merge(event));
-      if (step) emit({ type: "tool", value: step });
-    } else if (type === "usage_update" && typeof event.used === "number")
+      if (!child) fresh = true;
+      const call = merge(event);
+      const step = acpStep(call);
+      if (step) subagents.step(step, call, child);
+    } else if (child) return;
+    else if (type === "usage_update" && typeof event.used === "number")
       emit({
         type: "context",
         value: { used: event.used, ...(event.size ? { window: event.size } : {}) },
@@ -404,12 +424,30 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
     });
     return answer(reply.allow ? (once ?? always) : by("reject_once"));
   }
+  async function question({ mode = "form", message, requestedSchema }: Elicitation) {
+    const form = mode === "form" ? readForm(requestedSchema, message) : undefined;
+    if (!live || !form || !input.ask) return { action: "decline" };
+    const { questions } = form;
+    while (true) {
+      const reply = await input.ask({
+        id: crypto.randomUUID(),
+        name: "Question",
+        detail: questions.length ? "" : message || "Go on?",
+        ...(questions.length && { questions }),
+      });
+      if (signal.aborted) return { action: "cancel" };
+      if (!reply.allow) return { action: "decline" };
+      const content = form.content(reply.answers ?? {});
+      // Asked again when an answer does not fit, such as words for a number.
+      if (content) return { action: "accept", content };
+    }
+  }
 
   const server = await start(
     agent,
     launch,
     { cwd: input.cwd, signal: kill.signal },
-    { update, permission },
+    { update, permission, ...(input.ask && { question }) },
   );
   const { call, about, name } = server;
   let sessionId = input.sessionId;

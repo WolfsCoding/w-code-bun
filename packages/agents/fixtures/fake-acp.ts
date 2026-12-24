@@ -19,6 +19,29 @@ const optionsOf: Record<string, () => ReturnType<typeof select>[]> = {
   ],
 };
 
+const form = {
+  mode: "form",
+  message: "Before I start:",
+  requestedSchema: {
+    type: "object",
+    properties: {
+      store: {
+        type: "string",
+        title: "Store",
+        description: "Where should the index live?",
+        oneOf: [
+          { const: "1", title: "SQLite", description: "One file" },
+          { const: "2", title: "Memory" },
+        ],
+      },
+      store_custom: { type: "string", description: "Type your own answer" },
+      port: { type: "integer", description: "Which port?" },
+      note: { type: "string", description: "Anything else?" },
+    },
+    required: ["port"],
+  },
+};
+
 export async function fakeAcp(provider: string, mode: string, lines: AsyncIterator<string>) {
   const out = (frame: Json) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...frame }) + "\n");
   const options = mode === "no-mode" ? [] : optionsOf[provider]();
@@ -29,12 +52,18 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
   let servers: Json[] = [];
   let finish = (_: string) => {};
   let asked = 0;
+  let asks = false;
   const answers = new Map<string, (result: Json) => void>();
 
   const update = (value: Json) =>
     out({ method: "session/update", params: { sessionId: session, update: value } });
   const say = (text: string, messageId = "message-1") =>
     update({ sessionUpdate: "agent_message_chunk", messageId, content: { type: "text", text } });
+  function request(method: string, params: Json) {
+    const id = "ask-" + ++asked;
+    out({ id, method, params: { sessionId: session, ...params } });
+    return new Promise<Json>((resolve) => answers.set(id, resolve));
+  }
   const setup = () => ({
     ...(options.length && { configOptions: options }),
     ...(provider === "antigravity" && {
@@ -46,12 +75,9 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
     const call = { toolCallId: "edit-1", title: "Edit search.ts", kind: "edit" };
     const content = [{ type: "diff", path: "src/search.ts", oldText: "left", newText: "right" }];
     update({ sessionUpdate: "tool_call", ...call, status: "pending", content });
-    const id = "ask-" + ++asked;
-    const { outcome } = await new Promise<Json>((resolve) => {
-      answers.set(id, resolve);
-      const offered = kinds.map((kind) => ({ optionId: "id-" + kind, name: kind, kind }));
-      const params = { sessionId: session, toolCall: { toolCallId: "edit-1" }, options: offered };
-      out({ id, method: "session/request_permission", params });
+    const { outcome } = await request("session/request_permission", {
+      toolCall: { toolCallId: "edit-1" },
+      options: kinds.map((kind) => ({ optionId: "id-" + kind, name: kind, kind })),
     });
     const allowed = outcome.optionId?.startsWith("id-allow") === true;
     update({
@@ -60,6 +86,53 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
       status: allowed ? "completed" : "failed",
     });
     say(`\nAnswered ${outcome.optionId ?? outcome.outcome}.`, "message-2");
+  }
+  /** Two agents at work, told the way this agent tells it. */
+  async function subagents() {
+    const call = (value: Json) => update({ sessionUpdate: "tool_call", ...value });
+    const changed = (value: Json) => update({ sessionUpdate: "tool_call_update", ...value });
+    if (provider === "kiro") {
+      const kiro = { agentSubtaskId: "sub-1", kind: "agent-subtask" };
+      const start = { toolCallId: "call-1", title: "invoke_sub_agent", _meta: { kiro } };
+      call({
+        ...start,
+        rawInput: { name: "reviewer", prompt: "Read the search code\nand say what is slow." },
+      });
+      const _meta = { kiro: { agentSubtaskId: "sub-1" } };
+      call({
+        toolCallId: "read-1",
+        title: "Read",
+        kind: "read",
+        locations: [{ path: "search.ts" }],
+        _meta,
+      });
+      changed({ toolCallId: "read-1", status: "completed", _meta });
+      const content = { type: "text", text: "The index is read twice." };
+      update({ sessionUpdate: "agent_message_chunk", content, _meta });
+      changed({
+        toolCallId: "call-1",
+        status: "completed",
+        rawOutput: "The index is read twice.",
+        _meta: { kiro },
+      });
+    } else if (provider === "fx") {
+      const task = "Read the search code";
+      call({ toolCallId: "call-1", name: "subagent", rawInput: { request: { action: "run", task } } });
+      const text = '{"ok":true,"result":"The index is read \\"twice';
+      const content = [{ type: "content", content: { type: "text", text } }];
+      changed({ toolCallId: "call-1", status: "completed", content });
+    } else {
+      const other = "session-of-a-subagent";
+      const child = (value: Json) =>
+        out({ method: "session/update", params: { sessionId: other, update: value } });
+      const about = { sessionUpdate: "subagent_update", sessionId: other };
+      update({ ...about, title: "Read the search code", state: { state: "running" } });
+      const read = { toolCallId: "read-1", title: "Read", kind: "read", status: "completed" };
+      child({ sessionUpdate: "tool_call", ...read, locations: [{ path: "search.ts" }] });
+      child({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "The index is " } });
+      child({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "read twice." } });
+      update({ ...about, state: { state: "idle", stopReason: "end_turn" } });
+    }
   }
   async function prompt({ prompt }: Json): Promise<string> {
     const text: string = prompt.at(-1).text;
@@ -76,9 +149,15 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
       });
       return new Promise(() => {});
     }
-    if (text.includes("only for good")) await edit(["allow_always", "reject_once"]);
+    if (text.includes("subagent")) {
+      await subagents();
+      say("Both are back.");
+    } else if (text.includes("only for good")) await edit(["allow_always", "reject_once"]);
     else if (text.includes("change")) await edit(["allow_always", "allow_once", "reject_once"]);
-    else if (text.includes("crash")) {
+    else if (text.includes("ask me")) {
+      if (!asks) say("Nobody to ask.");
+      else say("Got " + JSON.stringify(await request("elicitation/create", form)));
+    } else if (text.includes("crash")) {
       console.error(`boom with ${process.env.GATEWAY_KEY}`);
       process.exit(3);
     } else if (text.includes("too long")) return "max_tokens";
@@ -93,7 +172,8 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
   }
 
   async function answer(method: string, params: Json): Promise<Json> {
-    if (method === "initialize")
+    if (method === "initialize") {
+      asks = !!params.clientCapabilities.elicitation?.form;
       return {
         protocolVersion: mode === "future" ? 9 : params.protocolVersion,
         ...(provider === "antigravity" && { authMethods: [{ id: "oauth-personal" }] }),
@@ -104,6 +184,7 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
           ...(provider === "fx" && { sessionCapabilities: { resume: {} } }),
         },
       };
+    }
     if (method === "authenticate") {
       signedIn = params.methodId === "oauth-personal";
       return {};

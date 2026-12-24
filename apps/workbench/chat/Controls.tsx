@@ -200,24 +200,26 @@ export function Request({
                 {o.label}
               </label>
             ))}
-            <input
-              type="text"
-              aria-label={q.question}
-              placeholder="Write an answer…"
-              value={custom}
-              onChange={(event) =>
-                setFields({
-                  ...fields,
-                  [i]: { choices: q.multiSelect ? choices : [], custom: event.target.value },
-                })
-              }
-            />
+            {!q.closed && (
+              <input
+                type="text"
+                aria-label={q.question}
+                placeholder={q.optional ? "Write an answer, or leave it empty…" : "Write an answer…"}
+                value={custom}
+                onChange={(event) =>
+                  setFields({
+                    ...fields,
+                    [i]: { choices: q.multiSelect ? choices : [], custom: event.target.value },
+                  })
+                }
+              />
+            )}
           </div>
         );
       })}
       <div className="chat-approval-actions">
         <button
-          disabled={pending || questions.some((q) => !answers[q.question]?.trim())}
+          disabled={pending || questions.some((q) => !q.optional && !answers[q.question]?.trim())}
           onClick={() => reply(true)}
         >
           Submit answers

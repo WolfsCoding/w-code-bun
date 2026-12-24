@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import type { McpReport, ReadyServer } from "../mcp";
 import { acpDetail, acpStep } from "./acp";
+import type { ToolStep } from "./activity";
 import {
   agents,
   runAgentWith,
@@ -10,6 +11,7 @@ import {
   type RunInput,
   type Steer,
 } from "./index";
+import { subagentTracker } from "./subagents";
 
 const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
 const SECRET = "gateway-secret-value";
@@ -108,6 +110,58 @@ test("a change waits for the answer, and is allowed once only", async () => {
   expect(await denied.text()).toBe("\nAnswered id-reject_once.");
   // Nobody to ask means no.
   expect(await run("kiro", "change it", { ask: undefined }).text()).toBe("\nAnswered id-reject_once.");
+});
+
+test("an agent asks questions, and gets no for an answer when nobody is there", async () => {
+  const seen: string[][] = [];
+  const { text } = run("kiro", "ask me", {
+    ask: async ({ questions = [] }) => {
+      const asked = questions.map(({ question }) => question);
+      seen.push(asked);
+      // Words do not fit a port, so the form comes back.
+      return {
+        allow: true,
+        answers: { [asked[0]]: "Postgres", [asked[1]]: seen.length > 1 ? "8080" : "any" },
+      };
+    },
+  });
+  expect(await text()).toBe('Got {"action":"accept","content":{"store_custom":"Postgres","port":8080}}');
+  const form = [
+    "Before I start:\n\nWhere should the index live?",
+    "Which port? (a whole number)",
+    "Anything else?",
+  ];
+  expect(seen).toEqual([form, form]);
+  const skipped = run("kiro", "ask me", { ask: async () => ({ allow: false }) });
+  expect(await skipped.text()).toBe('Got {"action":"decline"}');
+  expect(await run("kiro", "ask me", { ask: undefined }).text()).toBe("Nobody to ask.");
+});
+
+test("subagents are shown with their own work, however the agent tells of them", async () => {
+  const reports = {
+    kiro: "The index is read twice.",
+    acp: "The index is read twice.",
+    fx: 'The index is read "twice…',
+  };
+  for (const provider of ["kiro", "fx", "acp"] as const) {
+    const { events, text } = run(provider, "use a subagent");
+    expect(await text()).toBe("Both are back.");
+    const own: ToolStep[] = [];
+    const track = subagentTracker((event) => {
+      if (event.type === "tool" && !event.value.agent) own.push(event.value);
+    });
+    events.forEach(track);
+    expect(new Set(own.map(({ id }) => id)).size).toBe(1);
+    expect(own.at(-1)).toMatchObject({
+      status: "completed",
+      subagent: {
+        title: "Read the search code",
+        result: reports[provider],
+        ...(provider === "kiro" && { kind: "reviewer" }),
+        steps: provider === "fx" ? [] : [{ name: "Read", detail: "search.ts", status: "completed" }],
+      },
+    });
+  }
 });
 
 test("Full access answers by itself, but never gives a lasting permission", async () => {

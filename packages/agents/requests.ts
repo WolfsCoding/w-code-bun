@@ -19,6 +19,10 @@ export type AgentQuestion = {
   question: string;
   options?: { label: string; description?: string }[];
   multiSelect?: boolean;
+  /** Can be left without an answer. */
+  optional?: boolean;
+  /** Takes no answer besides its options. */
+  closed?: boolean;
 };
 export type AgentRequest = {
   id: string;
