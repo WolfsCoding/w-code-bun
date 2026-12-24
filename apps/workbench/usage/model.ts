@@ -120,7 +120,7 @@ export function entries(records: UsageRecord[], threads: Thread[], logged?: Logg
 }
 
 /** What is left once the user's hidden models are gone, under the models the rest counts as. */
-export function counted(all: Entry[], { hidden, prices }: { hidden: string[]; prices: OwnPrices }) {
+export function mapped(all: Entry[], { hidden, prices }: { hidden: string[]; prices: OwnPrices }) {
   const left = new Set(hidden);
   return all.flatMap((entry) =>
     left.has(entry.model) ? [] : [{ ...entry, model: countedAs(prices, entry.model) }],

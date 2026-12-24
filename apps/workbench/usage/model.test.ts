@@ -4,7 +4,7 @@ import { createThread } from "../app/state";
 import {
   allowance,
   costTypes,
-  counted,
+  mapped,
   entries,
   formatPercent,
   formatTokens,
@@ -334,7 +334,7 @@ test("hidden models are left out by their own ID before the rest is mapped", () 
   ];
   const prices = { preview: { as: "opus" }, drift: { as: "opus" } };
   const inputs = (hidden: string[]) =>
-    counted(all, { hidden, prices }).map((entry) => [entry.model, entry.input]);
+    mapped(all, { hidden, prices }).map((entry) => [entry.model, entry.input]);
   expect(inputs(["drift"])).toEqual([
     ["opus", 1],
     ["opus", 4],

@@ -25,7 +25,7 @@ import { PriceDialog } from "./PriceDialog";
 import { Segments } from "./Segments";
 import { TokensTab } from "./TokensTab";
 import {
-  counted,
+  mapped,
   entries,
   plural,
   projectLabel,
@@ -173,7 +173,7 @@ export function UsageDialog({
   ];
   const everything = usage && entries(usage.records, everyThread, usage.logged);
   const recorded = [...new Set(everything?.map((entry) => entry.model))].sort();
-  const all = everything && counted(everything, { hidden: usageHiddenModels, prices: modelPrices });
+  const all = everything && mapped(everything, { hidden: usageHiddenModels, prices: modelPrices });
   // An agent that is no provider of the app is only listed once it was used.
   const agents = new Set(everything?.map((entry) => entry.provider));
   const listedAgents = providers.filter(
