@@ -517,6 +517,11 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       }
       case "text":
         return quiet("Input.insertText", { text: event.text });
+      case "compose": {
+        const { text } = event;
+        const end = text.length;
+        return quiet("Input.imeSetComposition", { text, selectionStart: end, selectionEnd: end });
+      }
       case "option":
         on.options(null);
         if (event.index !== null) await run(chooseOption, event.index).catch(() => {});

@@ -137,6 +137,8 @@ export type PageInput =
       repeat: boolean;
     }
   | { type: "text"; text: string }
+  /** What an input method shows until its text is chosen. Empty takes it back. */
+  | { type: "compose"; text: string }
   | { type: "option"; index: number | null };
 export type BrowserRequest =
   | { type: "open"; token: string; scale: number }

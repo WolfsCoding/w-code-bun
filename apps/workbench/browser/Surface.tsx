@@ -231,6 +231,9 @@ export function Surface({
           onPointerDown={(e) => {
             e.preventDefault();
             e.currentTarget.setPointerCapture(e.pointerId);
+            // An input method opens its list at the field, which should be near what one types into.
+            const { offsetX, offsetY } = e.nativeEvent;
+            Object.assign(keys.current!.style, { left: offsetX + "px", top: offsetY + 12 + "px" });
             keys.current!.focus({ preventScroll: true });
             pointer(e, "down");
           }}
@@ -249,7 +252,11 @@ export function Surface({
           onInput={(e) => {
             if (!(e.nativeEvent as InputEvent).isComposing) typed();
           }}
-          onCompositionEnd={typed}
+          onCompositionUpdate={(e) => send({ type: "compose", text: e.data })}
+          onCompositionEnd={(e) => {
+            if (!e.data) send({ type: "compose", text: "" });
+            typed();
+          }}
         />
         {acting && agent && (
           <span
