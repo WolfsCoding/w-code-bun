@@ -26,7 +26,7 @@ export function MoveDialog({
   const label = (project: Project) => (project.id === scratch ? "No project" : project.name);
   // A thread in a worktree can also go to the folder of its own project.
   const choices = projects
-    .filter((project) => project.id !== thread.project || thread.worktree)
+    .filter((project) => project.id !== thread.project || (thread.worktree && project.id !== scratch))
     .filter(
       (project) =>
         label(project).toLowerCase().includes(term) ||

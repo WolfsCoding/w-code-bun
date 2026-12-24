@@ -596,21 +596,39 @@ test("New Project starts a repository of its own and Clone copies one into an em
   }
 });
 
-test("threads without a project share one folder in the profile, which comes back when it is gone", async () => {
+test("threads without a project work in folders of the profile, one each", async () => {
   const host = start();
-  const { scratch, projects } = await call<Info>(host, "init");
+  const first = await call<Info>(host, "init");
+  const { scratch, projects } = first;
   expect(scratch).toBe(join(profile, "scratch"));
   expect(projects).toEqual([]);
   const { project } = await call<AddedProject>(host, "openScratch");
   expect(project).toMatchObject({ id: scratch, root: scratch, name: "No project" });
   expect((await call<AddedProject>(host, "openScratch")).project).toEqual(project);
   expect(await call(host, "list", [scratch, ""])).toEqual([]);
+
+  const own = await call<string>(host, "ownFolder", ["2f1c9a77-1", "Plan: a trip to Málaga!"]);
+  expect(own.slice(project.root.length + 1)).toMatch(/^\d{4}-\d\d-\d\d-plan-a-trip-to-malaga-2f1c9a77$/);
+  const other = await call<string>(host, "ownFolder", ["2f1c9a77-1", "Plan: a trip to Málaga!"]);
+  expect(other).toBe(own + "-2");
+  expect(await call(host, "list", [own, ""])).toEqual([]);
+  expect(await refusal(host, "list", [join(project.root, "2026-01-01-gone"), ""])).toContain("Unknown");
+  expect(await refusal(host, "list", [profile, ""])).toContain("Unknown");
+  const state = { ...first.state, threads: [{ ...thread("t", project), worktree: own }] };
+  await call(host, "persist", [state, [project.id]]);
+  // The folder can become a project, and is not the shared one's then.
+  const promoted = await call<AddedProject>(host, "addProject", [own]);
+  expect(promoted.project).toMatchObject({ id: own, root: own });
+  await call(host, "removeProject", [own]);
   await host.close();
 
   await rm(project.root, { recursive: true });
   const next = start();
   expect((await call<Info>(next, "init")).projects).toEqual([project]);
   expect(await call(next, "list", [scratch, ""])).toEqual([]);
+  // A deleted folder of one thread is reported as missing instead.
+  expect(await call(next, "folderMissing", [own])).toBeTrue();
+  expect(await refusal(next, "list", [own, ""])).toContain("Unknown");
 
   const custom = start({ frontend: assets, database: join(profile, "custom.sqlite") });
   expect(await call<Info>(custom, "init")).not.toHaveProperty("scratch");

@@ -19,6 +19,8 @@ export type SidebarPreferences = {
   confirmDelete?: boolean;
   snoozePresets?: SnoozePreset[];
   timeFormat?: TimeFormat;
+  autoSettleMerged?: boolean;
+  autoSettleInactive?: boolean;
   twoLineFolderRows?: boolean;
   sidebarRowLayout?: RowLayout;
 };
@@ -39,6 +41,8 @@ export type Edit = Partial<
     | "order"
     | "title"
     | "group"
+    | "neverAutoSettle"
+    | "neverAutoSettle"
   >
 >;
 export type Row = ReturnType<typeof describe> & {

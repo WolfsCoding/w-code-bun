@@ -167,6 +167,8 @@ export type Thread = {
   settledAt?: number;
   /** The value of updated when inactivity settled this thread. Reopening it then sticks. */
   autoSettled?: number;
+  /** Neither inactivity nor a merged pull request settles this thread. */
+  neverAutoSettle?: true;
   /** Side panel width in pixels, while threads keep their own. */
   panelWidth?: number;
   archivedAt?: number;
@@ -715,6 +717,8 @@ export type Methods = {
   newProject: (name: string) => AddedProject & { commitError?: string };
   /** The project of the threads started without one. Its folder is created when it is missing. */
   openScratch: () => AddedProject;
+  /** Makes a folder inside that project for the thread `id`, named after `title`. */
+  ownFolder: (id: string, title: string) => string;
   /**
    * The prompt links the desktop app received since the last call. They come from outside. The app
    * raises a `prompt-link` event on the page when there are new ones.

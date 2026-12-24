@@ -19,6 +19,7 @@ import {
   Check,
   ChevronRight,
   Clock,
+  Copy as CopyIcon,
   CornerLeftUp,
   Ellipsis,
   FolderInput,
@@ -27,6 +28,7 @@ import {
   GitFork,
   GitPullRequest,
   History,
+  Link as LinkIcon,
   ListTree,
   Mail,
   MailOpen,
@@ -38,6 +40,8 @@ import {
   RefreshCw,
   Search,
   SquarePen,
+  Timer,
+  TimerOff,
   Trash2,
   Ungroup,
 } from "lucide-react";
@@ -72,6 +76,7 @@ import {
 import { NewThreadButton, ProjectScopeMenu } from "./ProjectMenus";
 import { groupId, isPinnedGroup, placeGroup, type ProjectGroup } from "../projects/order";
 import { ProjectIcon } from "../projects/ProjectIcon";
+import type { Copy } from "../threads/copies";
 import { AddToGroup, EditGroup, GroupIcon } from "../threads/GroupDialogs";
 import { SnoozeDialog } from "../threads/SnoozeDialog";
 import { blocks, groupLabel, joinable, type Block } from "./groups";
@@ -92,6 +97,12 @@ type Props = {
   canMove: (thread: Thread) => boolean;
   /** Opens the dialog that moves a thread to another project. */
   askMove: (thread: Thread) => void;
+  /** Whether the thread works alone in a folder that can become a project. */
+  canBecomeProject: (thread: Thread) => boolean;
+  turnIntoProject: (thread: Thread) => Promise<void>;
+  copyLink: (thread: Thread) => void;
+  copies: (thread: Thread) => Copy[];
+  copy: (copy: Copy) => void;
   canPopOut: (thread: Thread) => boolean;
   /** Shows a thread in a window of its own, or raises that window. */
   popOut: (id: string) => void;
@@ -123,6 +134,11 @@ export function Sidebar({
   fork,
   canMove,
   askMove,
+  canBecomeProject,
+  turnIntoProject,
+  copyLink,
+  copies,
+  copy,
   canPopOut,
   popOut,
   editSnoozes,
@@ -422,6 +438,12 @@ export function Sidebar({
             disabled: !canMove(t),
             run: () => askMove(t),
           });
+          if (canBecomeProject(t))
+            change.push({
+              label: "Turn into Project",
+              icon: <FolderPlus />,
+              run: () => void turnIntoProject(t).catch(report),
+            });
           if (t.parent && byId.has(t.parent))
             go.push({
               label: "Go to Parent Thread",
@@ -442,6 +464,17 @@ export function Sidebar({
               run: () => openPullRequest(pr, t.id),
             });
         }
+        if (preferences.autoSettleMerged || preferences.autoSettleInactive || t.neverAutoSettle)
+          change.push({
+            label: t.neverAutoSettle ? "Allow Auto-settle" : "Never Auto-settle",
+            icon: t.neverAutoSettle ? <Timer /> : <TimerOff />,
+            run: () =>
+              edit(
+                ids,
+                { neverAutoSettle: !t.neverAutoSettle || undefined },
+                t.neverAutoSettle ? "Auto-settle allowed" : "Kept from auto-settle",
+              ),
+          });
         const inGroup = ids.some((id) => byId.get(id)?.group);
         change.push({
           label: inGroup ? "Move to Group…" : "Add to Group…",
@@ -454,6 +487,19 @@ export function Sidebar({
             icon: <Ungroup />,
             run: () => edit(ids, { group: undefined }, "Removed from group"),
           });
+      }
+      if (single) {
+        go.push({ label: "Copy Link", icon: <LinkIcon />, run: () => copyLink(t) });
+        go.push({
+          label: "Copy Other",
+          icon: <CopyIcon />,
+          sub: true,
+          run: () =>
+            show({
+              ...point,
+              items: copies(t).map((it) => ({ label: it.label, run: () => copy(it) })),
+            }),
+        });
       }
       leave.push({
         label: single ? "Delete Thread" : "Delete " + ids.length + " Threads",

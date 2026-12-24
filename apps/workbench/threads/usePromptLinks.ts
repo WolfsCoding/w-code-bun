@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import type { Info, Project, Thread } from "../../../packages/protocol";
 import { call } from "../app/api";
 import type { Confirmation } from "../ui/dialogs";
+import { linkedThread } from "./copies";
 import { linkedModel, linkedProvider, readPromptLink, type PromptLink } from "./promptLinks";
 
 /**
@@ -13,6 +14,8 @@ export function usePromptLinks(input: {
   projects: Project[];
   threads: Thread[];
   draft: (project: string, thread: Partial<Thread>) => Thread | undefined;
+  /** Shows the thread a copied link names. */
+  openThread: (id: string) => void;
   /** Asks where to clone a repository, and moves the draft of `thread` there. */
   clone: (url: string, thread: string) => void;
   show: (question: Confirmation) => void;
@@ -61,6 +64,8 @@ export function usePromptLinks(input: {
     });
   }
   async function receive(raw: string) {
+    const thread = linkedThread(raw);
+    if (thread) return latest.current.openThread(thread);
     const link = readPromptLink(raw);
     if (!link.hidden) return place(link);
     const removed = link.hidden === 1 ? "1 hidden character" : link.hidden + " hidden characters";

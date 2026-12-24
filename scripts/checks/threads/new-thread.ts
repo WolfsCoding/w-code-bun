@@ -222,7 +222,7 @@ try {
   await page.getByRole("button", { name: "Send message", exact: true }).click();
   await page.locator(".answer").filter({ hasText: "plan a trip" }).waitFor();
   await answered;
-  assert.equal(runs.at(-1)?.cwd, join(profile, "scratch"));
+  assert.match(runs.at(-1)!.cwd, /scratch.\d{4}-\d\d-\d\d-plan-a-trip-[0-9a-f]{8}$/);
   assert.equal(await branch.count(), 0);
   await shot("4-thread-without-project");
   await page.reload();

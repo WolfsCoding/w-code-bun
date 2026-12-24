@@ -25,6 +25,7 @@ import { projectConfigs } from "./projects/projectConfig";
 import { preferenceStore } from "./system/preferences";
 import { resolvePreferences } from "../preferences";
 import { existingFolder, projectStore } from "./projects/projects";
+import { scratchFolders } from "./projects/scratchFolders";
 import {
   browseFolders,
   cloneRepository,
@@ -379,6 +380,9 @@ export function startHost(options: HostOptions) {
   const scratch = builtin
     ? join(realpathSync.native(resolve(dirname(options.database))), "scratch")
     : undefined;
+  const ownFolders = scratch === undefined ? undefined : scratchFolders(scratch);
+  const ownFolder = (project: Project, thread: Pick<Thread, "id" | "title">) =>
+    project.id === scratch ? ownFolders?.create(thread) : undefined;
   // A server runs a command on this computer, so only the built-in Settings can name one.
   const mcp =
     options.frontend === undefined
@@ -554,6 +558,8 @@ export function startHost(options: HostOptions) {
     // The id of a project whose folder moved is the path it had before.
     const root = owner(place) ? place : (store.find(place)?.root ?? place);
     created?.requireKept(root);
+    if (scratch && !owner(root) && store.find(scratch) && ownFolders?.has(root))
+      worktreeOwners.set(root, scratch);
     if (!owner(root) && !(await holdsRepository(root))) {
       // A thread saved in an earlier session names its worktree. Ask Git before trusting it.
       const verified = await Promise.all(
@@ -1093,6 +1099,7 @@ export function startHost(options: HostOptions) {
         await restore(store.open(), threads);
         return threads;
       },
+      ownFolder,
       async createWorktree(root, branch) {
         const { trees, bases } = await worktrees(root);
         const from = trees.find((tree) => tree.current)?.branch;
@@ -1115,6 +1122,7 @@ export function startHost(options: HostOptions) {
     running: (thread) => jobs.has(thread),
     rootOf,
     scratch: async () => (await methods.openScratch()).project,
+    ownFolder,
     worktreeOptions: (project) => resolvePreferences(preferences.read(project.root)),
     async ask(...request) {
       if (!remote) throw Error("Other machines are unavailable in this window.");
@@ -1440,6 +1448,11 @@ export function startHost(options: HostOptions) {
               icon: { kind: "glyph", name: "message-square", color: "gray" },
             })!,
       );
+    },
+    async ownFolder(id, title) {
+      if (!ownFolders || typeof id !== "string" || typeof title !== "string")
+        throw Error("Invalid thread");
+      return ownFolders.create({ id, title });
     },
     async publishProject(id) {
       requireBuiltin();
