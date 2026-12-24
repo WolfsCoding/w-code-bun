@@ -148,6 +148,7 @@ function Header({
               () => terminal.add(target.id, tab.profile, "below"),
               shownKey("splitTerminalDown"),
             ],
+            ["Find", () => tab.find.current(), shownKey("findTerminal")],
             ["Clear Terminal", () => tab.clear.current()],
             ["Select All", () => tab.terminal.current?.selectAll(), shownKey("selectAllTerminal")],
             ["Close Terminal", () => terminal.confirmClose(tab), shownKey("closeTerminal")],

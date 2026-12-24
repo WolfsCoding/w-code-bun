@@ -1,0 +1,5 @@
+/* Above the scrollbar and the other layers xterm draws. */
+.workbench .term-find {
+  top: 6px;
+  z-index: 12;
+}

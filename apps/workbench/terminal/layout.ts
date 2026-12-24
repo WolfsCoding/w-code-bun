@@ -13,9 +13,16 @@ export type Tab = TerminalTab & {
   terminal: RefObject<Terminal | null>;
   /** Empties the scrollback here and on the host. */
   clear: RefObject<() => void>;
+  /** Opens the find bar. */
+  find: RefObject<() => void>;
 };
 export function viewOf(tab: TerminalTab): Tab {
-  return { ...tab, terminal: createRef(), clear: { current: () => {} } };
+  return {
+    ...tab,
+    terminal: createRef(),
+    clear: { current: () => {} },
+    find: { current: () => {} },
+  };
 }
 export type Pane = { id: string; selected: string; tabs: Tab[]; weight: number };
 export type Drawer = { panes: Pane[]; active: string; open: boolean; stacked: boolean };

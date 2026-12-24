@@ -9,6 +9,7 @@ import { call, connectTerminal } from "../app/api";
 import { terminalFont } from "../settings/look";
 import { usePreferences } from "../settings/context";
 import { terminalTheme } from "../themes/palette";
+import { SessionTools } from "./SessionTools";
 import type { Tab } from "./layout";
 import { addLinks, type OpenFile } from "./linkProvider";
 
@@ -134,7 +135,9 @@ export function Session({
   }, [fontFamily, fontSize]);
   return (
     <div className="term-session" hidden={!selected} onFocus={activate}>
-      <div className="term-screen" ref={view} />
+      <SessionTools tab={tab}>
+        <div className="term-screen" ref={view} />
+      </SessionTools>
       {closed && (
         <div role="status" className="term-exit row">
           {closed.text}

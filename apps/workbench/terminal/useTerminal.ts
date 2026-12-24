@@ -167,8 +167,11 @@ export function useTerminal(info: Info, preferences: Preferences, thread?: strin
   }
   function keys(e: KeyboardEvent) {
     if (!profiles.length || cwd === undefined || closing) return false;
-    const command = commandOf(e);
+    let command = commandOf(e);
     if (!command) return false;
+    // In the find bar the focus is outside the shell, where these keys search something else.
+    const finding = e.target instanceof Element && !!e.target.closest(".term-find");
+    if (finding && (command === "find" || command === "search")) command = "findTerminal";
     const actions: Partial<Record<Command, () => void>> = { terminal: toggle, newTerminal: () => add() };
     const term = current?.terminal.current;
     if (drawer.open && current && term) {
@@ -180,6 +183,7 @@ export function useTerminal(info: Info, preferences: Preferences, thread?: strin
         splitTerminalRight: () => add(undefined, current.profile, "right"),
         splitTerminalDown: () => add(undefined, current.profile, "below"),
         closeTerminal: () => confirmClose(current),
+        findTerminal: () => current.find.current(),
         scrollTerminalTop: () => term.scrollToTop(),
         scrollTerminalBottom: () => term.scrollToBottom(),
         selectAllTerminal: () => term.selectAll(),

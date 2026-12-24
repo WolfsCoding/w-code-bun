@@ -16,6 +16,7 @@ Every terminal has `WCODE_PROJECT_ROOT`, the project folder, and `WCODE_WORKTREE
 | Interrupt, or copy a selection | Ctrl+C |
 | Paste | Ctrl+V |
 | Select all | Ctrl+Shift+A |
+| Find in the output | Ctrl+Shift+F |
 | Start or end of scrollback | Ctrl+Shift+Home or Ctrl+Shift+End |
 
 Drag the top edge to resize the panel. Double-click to restore its default height. Drag between splits to resize them. Right-click a tab for terminal actions. The minus button hides the panel. Hiding, changing threads or reloading the page keeps the shells running, with up to 5,000 lines of scrollback per tab. A reload brings back the tabs and splits of every thread. Closing the tab, deleting its thread, removing its project or closing the app ends the shell. In the browser the app is the `bun run web` process, so a closed browser tab leaves the shells running until that ends. A shell that exits can be relaunched in the same tab, and keeps its output until then.
@@ -24,8 +25,10 @@ Ctrl+click opens a link, or ⌘+click on a Mac. Web addresses open in the browse
 
 A shell shows in one window at a time. A second window that opens the workbench takes it over, and **Reconnect** in the first takes it back.
 
+**Find** searches the output of one terminal, with its scrollback, and starts at the newest match. Enter goes to the next one and Shift+Enter to the one before. It ignores case, and finds text that wraps onto the next line.
+
 The built-in desktop and local web entry points explicitly enable the terminal. So does a custom frontend that replaces the workbench. One in a separate window has it disabled. Each socket requires the exact loopback Host and Origin and the window's capability in its first frame, whether it opens a shell or returns to one. The page names a shell and a workspace folder. The host runs that shell only if it found it on this computer or the settings list it, and only in a folder it has open. It owns the PTYs and follows their output with a headless xterm.js, so a page that returns gets the screen and scrollback as they are now. All of it is in memory and outside the workbench database. The shell may store history according to its own settings.
 
 ## Windows verification
 
-Run `bun test packages/host/terminal/terminal.test.ts` for access checks and real process lifetime tests. Run `bun run build:web` followed by `bun scripts/checks/terminal/terminal.ts`, `bun scripts/checks/terminal/terminal-sessions.ts` for reloads, `bun scripts/checks/terminal/terminal-links.ts` for links and `bun scripts/checks/terminal/terminal-shells.ts` for the choice of shell. They use a disposable Orbit workbench and need Playwright Chromium. Optionally set `WCB_TERMINAL_SHOTS` to an output directory for captures. The Windows test uses PowerShell and Command Prompt. Other platforms have not been verified.
+Run `bun test packages/host/terminal/terminal.test.ts` for access checks and real process lifetime tests. Run `bun run build:web` followed by `bun scripts/checks/terminal/terminal.ts`, `bun scripts/checks/terminal/terminal-sessions.ts` for reloads, `bun scripts/checks/terminal/terminal-links.ts` for links, `bun scripts/checks/terminal/terminal-output.ts` for reading the output and `bun scripts/checks/terminal/terminal-shells.ts` for the choice of shell. They use a disposable Orbit workbench and need Playwright Chromium. Optionally set `WCB_TERMINAL_SHOTS` to an output directory for captures. The Windows test uses PowerShell and Command Prompt. Other platforms have not been verified.

@@ -43,6 +43,8 @@ test("focus decides what a shared shortcut runs", () => {
   expect(run({}, press("d"), text)).toEqual({ command: "selectNext" });
   expect(run({}, press("d"), shell)).toEqual({ command: "splitTerminalRight" });
   expect(run({}, press("c"), shell)).toBeUndefined();
+  expect(run({}, press("f"), shell)).toBeUndefined();
+  expect(run({}, press("f"), { ...shell, isMac: true })).toEqual({ command: "findTerminal" });
   expect(run({}, press("c"), { ...shell, terminalSelection: true })).toEqual({
     command: "copyTerminal",
   });
