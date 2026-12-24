@@ -340,6 +340,13 @@ if (mode === "agents") {
   while (!(await lines.next()).done);
   process.exit(0);
 }
+if (mode === "compact") {
+  system("status", { status: "compacting" });
+  system("init", { session_id: "sess-1", model: "claude-test-1" });
+  system("compact_boundary", { compact_metadata: { trigger: "manual", post_tokens: 2600 } });
+  finish(0);
+  process.exit(0);
+}
 if (mode === "workflow") {
   // Claude rests while the workflow runs, and reads its report in a second turn.
   const init = () => system("init", { session_id: "s-workflow", model: "claude-test-1" });
@@ -357,13 +364,6 @@ if (mode === "workflow") {
   say("The workflow found it", 1200);
   finish(1200);
   await new Promise(() => {});
-}
-if (mode === "compact") {
-  system("status", { status: "compacting" });
-  system("init", { session_id: "sess-1", model: "claude-test-1" });
-  system("compact_boundary", { compact_metadata: { trigger: "manual", post_tokens: 2600 } });
-  finish(0);
-  process.exit(0);
 }
 if (mode === "limit") {
   system("init", { session_id: "sess-1", model: "claude-test-1" });
