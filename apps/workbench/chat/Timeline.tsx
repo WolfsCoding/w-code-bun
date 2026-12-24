@@ -510,12 +510,12 @@ const Row = memo(function Row({
           {link && <Copy text={link} title="Copy prompt link" icon={<Link />} />}
           {user ? (
             <>
-              <button data-tip aria-label="Use in draft" onClick={() => reuse(m.text)}>
+              <button data-tip aria-label="Use in draft" onClick={() => reuse("", index + 1)}>
                 <RotateCcw />
               </button>
               {rewindable && actions.rewind && (
                 <>
-                  {m.text.trim() && (
+                  {(m.text.trim() || !!m.attachments?.length) && (
                     <button
                       data-tip
                       aria-label="Edit from Here"

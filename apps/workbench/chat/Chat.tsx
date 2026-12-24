@@ -15,6 +15,7 @@ import { flushSync } from "react-dom";
 import {
   ArchiveRestore,
   ArrowUp,
+  Check,
   CircleAlert,
   Ellipsis,
   Eraser,
@@ -26,10 +27,11 @@ import {
   ListPlus,
   Monitor,
   Paperclip,
+  Pencil,
   Redo2,
   Square,
 } from "lucide-react";
-import type { Info, Thread, Attachment, Stashed, WireEvent } from "../../../packages/protocol";
+import type { Info, Message, Thread, Attachment, Stashed, WireEvent } from "../../../packages/protocol";
 import type { AgentRequest } from "../../../packages/agents";
 import { accountLabel, accountTrouble, useAccounts } from "../agents/accounts";
 import { call } from "../app/api";
@@ -62,7 +64,16 @@ import { DraftAttachments } from "./AttachmentChips";
 import { AttachmentViewer, type Viewed } from "./AttachmentViewer";
 import { loadModels, useLiveModels } from "./useModels";
 import { permissionModes } from "./permissions";
-import { enterIntent, followUpAction, otherShortcut, sendLabel, steerBlock } from "./queue";
+import {
+  beginEdit,
+  endEdit,
+  enterIntent,
+  followUpAction,
+  otherShortcut,
+  sendLabel,
+  sendsAfterEdit,
+  steerBlock,
+} from "./queue";
 import { useSuggestions } from "./composer";
 import { commandBlock, isClear, isCommand, type Suggestion } from "./commands";
 import { useAgentCommands } from "./useAgentCommands";
@@ -179,7 +190,16 @@ export function Chat(props: ChatProps) {
     const { status, requests, thread } = latest.current;
     if (status[thread.id] || requests.length)
       throw Error("Finish or stop pending turns before rewinding.");
+    if (thread.editing) throw Error("Save or cancel the queued message first.");
   };
+  function finishEdit(save: boolean) {
+    const { thread, patch, status } = latest.current;
+    const sends = sendsAfterEdit(thread, !!status[thread.id]);
+    warn("");
+    flushSync(() => patch((thread) => endEdit(thread, save)));
+    if (sends) latest.current.sendQueued();
+    input.current?.focus();
+  }
   const report = (e: unknown) => warn(e instanceof Error ? e.message : String(e));
   // The second picker of wc-threads forks.ts.
   async function pickMessage(action: "edit" | "rewind" | "fork") {
@@ -288,8 +308,13 @@ export function Chat(props: ChatProps) {
   );
   const reuse = useCallback((text: string, before?: number) => {
     const { thread, patch } = latest.current;
-    const content = text || thread.messages.slice(0, before).findLast((m) => m.role === "user")?.text;
-    patch({ draft: [thread.draft.trimEnd(), content].filter(Boolean).join("\n\n") });
+    const sent: Partial<Message> | undefined = text
+      ? { text }
+      : thread.messages.slice(0, before).findLast((message) => message.role === "user");
+    patch({
+      draft: [thread.draft.trimEnd(), sent?.text].filter(Boolean).join("\n\n"),
+      attachments: addAttachments(thread.attachments ?? [], sent?.attachments ?? []),
+    });
     input.current?.focus();
   }, []);
   const agentCommands = useAgentCommands(token[0] === "/" || token[0] === "$", t);
@@ -373,6 +398,7 @@ export function Chat(props: ChatProps) {
     }
   }
   function stashDraft() {
+    if (t.editing) return warn("Save or cancel the queued message first.");
     if (reading) return warn("Wait for the files to finish attaching before stashing this prompt.");
     if (!t.draft.trim() && !attachments.length) {
       if (stash.length === 1 && stashIndex === undefined) restoreStashed(stash[0]);
@@ -401,11 +427,14 @@ export function Chat(props: ChatProps) {
   const steerBlocked = steerBlock(t, { attachments: t.attachments, text: t.draft });
   const followUp = (other: boolean) =>
     busy ? followUpAction(preferences.followUpBehavior, other, steerBlocked) : undefined;
-  const steers = followUp(false) === "steer";
-  const sending = sendLabel(followUp(false), steerBlocked, queued);
+  const steers = !t.editing && followUp(false) === "steer";
+  const sending = t.editing
+    ? { name: "Save queued message" }
+    : sendLabel(followUp(false), steerBlocked, queued);
   function submit(other = false) {
     if (pending || !valid) return;
     close();
+    if (t.editing) return finishEdit(true);
     warn("");
     if (isClear(t.draft) && !attachments.length) {
       patch({ draft: "" });
@@ -676,7 +705,36 @@ export function Chat(props: ChatProps) {
           {!busy && !trouble && <LimitNotice thread={t} patch={patch} resume={props.resume} />}
           <Subagents thread={t} status={status} delegates={props.delegates} />
           <Watching t={t} stop={() => patch({ watching: undefined })} />
-          <Queue t={t} patch={patch} busy={!!busy} disabled={!!trouble} sendNow={startQueued} />
+          <Queue
+            t={t}
+            patch={patch}
+            busy={!!busy}
+            disabled={!!trouble}
+            sendNow={startQueued}
+            edit={
+              reading
+                ? undefined
+                : (id) => {
+                    patch(beginEdit(t, id, !!busy));
+                    input.current?.focus();
+                  }
+            }
+          />
+          {t.editing && (
+            <Banner
+              icon={<Pencil />}
+              title="Editing a queued message"
+              detail={
+                t.editing.draft || t.editing.attachments?.length
+                  ? "Your draft comes back afterwards."
+                  : undefined
+              }
+            >
+              <button disabled={reading} onClick={() => finishEdit(false)}>
+                Cancel
+              </button>
+            </Banner>
+          )}
           {request && <Request key={request.id} request={request} respond={respond} />}
           <div
             className={"composer" + (drag ? " drop" : "")}
@@ -901,7 +959,7 @@ export function Chat(props: ChatProps) {
                   disabled={!valid}
                   onClick={(e) => submit(e.ctrlKey || e.metaKey)}
                 >
-                  {steers ? <Redo2 /> : queued ? <ListPlus /> : <ArrowUp />}
+                  {t.editing ? <Check /> : steers ? <Redo2 /> : queued ? <ListPlus /> : <ArrowUp />}
                 </button>
               )}
               {busy && !pending && (

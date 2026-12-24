@@ -787,8 +787,8 @@ try {
   await input.fill("Hold until resumed");
   await input.press("Control+Enter");
   await title("Edit follow-up").click();
-  await page.getByLabel("Edit follow-up").fill("Revised after the run");
-  await title("Save follow-up").click();
+  await input.fill("Revised after the run");
+  await title("Save queued message").click();
   await txt("Revised after the run").waitFor();
   await input.fill("Earlier follow-up");
   await input.press("Control+Enter");

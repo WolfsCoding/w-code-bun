@@ -78,10 +78,12 @@ test("the pickers list rewindable messages and replies newest first with their t
     ["Second", 3, "Turn 2"],
     ["First", 1, "Turn 1"],
   ]);
-  // Edit from Here needs text to return to the draft.
+  // Edit from Here needs text or a file to return to the draft.
   const blank = { ...thread, messages: thread.messages.with(3, { ...thread.messages[3], text: " " }) };
   expect(pickerRows(blank, turns, "rewind", false)[1]).toEqual(["Attachment", 3, "Turn 2"]);
   expect(pickerRows(blank, turns, "edit", false).map((row) => row[1])).toEqual([5, 1]);
+  blank.messages[3].attachments = [{ name: "a.png" }];
+  expect(pickerRows(blank, turns, "edit", false).map((row) => row[1])).toEqual([5, 3, 1]);
   expect(pickerRows(thread, turns, "fork", false)).toEqual([
     ["Reply 3", 6, "Turn 4"],
     ["Reply 2", 4, "Turn 2"],
@@ -115,6 +117,11 @@ test("a Claude rewind resumes once at the kept message and keeps the draft", () 
   const edited = rewound(thread, target, { resumeSessionAt: "head-1" }, true, true);
   expect(edited.draft).toBe("Unsent\n\nSecond");
   expect(rewound({ ...thread, draft: "" }, target, {}, true, true).draft).toBe("Second");
+  const attachments = [{ name: "a.png" }];
+  const sent = { ...target, message: { ...target.message, attachments } };
+  const own = { ...thread, attachments: [{ name: "b.png" }] };
+  expect(rewound(own, sent, {}, true, true).attachments).toEqual([{ name: "b.png" }, { name: "a.png" }]);
+  expect(rewound(own, sent, {}, false, true).attachments).toBeUndefined();
 });
 
 test("a rewind without a kept message starts a new session from the kept transcript", () => {

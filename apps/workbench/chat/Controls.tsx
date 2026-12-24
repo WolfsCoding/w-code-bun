@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useId } from "react";
-import { Check, X, ArrowUp, ArrowDown, Pencil, Play, SendHorizontal } from "lucide-react";
-import { editQueued, moveQueued, queueNotice, removeQueued, steerBlock } from "./queue";
+import { Check, X, ArrowUp, ArrowDown, Paperclip, Pencil, Play, SendHorizontal } from "lucide-react";
+import { attachedNames } from "../../../packages/protocol/transcript";
+import { moveQueued, queueNotice, removeQueued, steerBlock } from "./queue";
 import type { AgentRequest } from "../../../packages/agents";
 import type { Thread, Provider } from "../../../packages/protocol";
 import { allowsAccess } from "../../../packages/policy";
@@ -235,9 +236,12 @@ export function Queue({
   patch,
   busy,
   sendNow,
+  edit,
   disabled,
 }: Omit<Control, "close"> & {
   busy: boolean;
+  /** Puts a follow-up into the message box. Absent while files are being attached to the draft. */
+  edit?: (item: string) => void;
   /**
    * Sends one follow-up, or the first, without waiting for a turn to complete: into the
    * running turn, or as a new one.
@@ -245,9 +249,7 @@ export function Queue({
   sendNow: (item?: string) => void;
   disabled: boolean;
 }) {
-  const queue = t.queue ?? [];
-  const [editing, edit] = useState("");
-  const [text, change] = useState("");
+  const { queue = [], editing } = t;
   if (!queue.length) return null;
   return (
     <div className="chat-banner chat-queue scroll">
@@ -270,29 +272,19 @@ export function Queue({
       </div>
       {queue.map((item, i) => (
         <div className="row" key={item.id}>
-          {editing === item.id ? (
-            <>
-              <input aria-label="Edit follow-up" value={text} onChange={(e) => change(e.target.value)} />
-              <button
-                data-tip
-                aria-label="Save follow-up"
-                disabled={!text.trim()}
-                onClick={() => {
-                  patch(editQueued(t, item.id, text));
-                  edit("");
-                }}
-              >
-                <Check />
-              </button>
-              <button data-tip aria-label="Cancel edit" onClick={() => edit("")}>
-                <X />
-              </button>
-            </>
+          <span className="clip fill" data-tip={plainMentions(item.text)}>
+            {plainMentions(item.text)}
+          </span>
+          {!!item.attachments?.length && (
+            <small className="row chat-queue-files" data-tip={attachedNames(item.attachments)}>
+              <Paperclip />
+              {item.attachments.length}
+            </small>
+          )}
+          {editing?.id === item.id ? (
+            <small className="chat-queue-files">Editing</small>
           ) : (
             <>
-              <span className="clip fill" data-tip={plainMentions(item.text)}>
-                {plainMentions(item.text)}
-              </span>
               {i > 0 && (
                 <button data-tip aria-label="Move up" onClick={() => patch(moveQueued(t, item.id, -1))}>
                   <ArrowUp />
@@ -307,7 +299,7 @@ export function Queue({
                 <button
                   data-tip
                   aria-label={busy ? "Send into the current turn" : "Send now"}
-                  disabled={disabled}
+                  disabled={disabled || !!editing}
                   onClick={() => sendNow(item.id)}
                 >
                   <SendHorizontal />
@@ -316,11 +308,8 @@ export function Queue({
               <button
                 data-tip
                 aria-label="Edit follow-up"
-                onClick={() => {
-                  change(item.text);
-                  patch({ queueHeld: true });
-                  edit(item.id);
-                }}
+                disabled={!edit || !!editing}
+                onClick={() => edit!(item.id)}
               >
                 <Pencil />
               </button>

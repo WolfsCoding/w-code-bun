@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import type { FollowUp } from "../../../packages/protocol";
 import { createThread } from "../app/state";
 import {
-  editQueued,
+  beginEdit,
+  endEdit,
   enqueue,
   enterIntent,
   followUpAction,
@@ -13,6 +14,7 @@ import {
   queueNotice,
   removeQueued,
   sendLabel,
+  sendsAfterEdit,
   steerBlock,
 } from "./queue";
 
@@ -35,12 +37,42 @@ test("queued follow-ups move one place and stay inside the queue", () => {
   expect(moveQueued({ queue }, "gone", 1)).toEqual({});
 });
 
-test("an edit changes the text of one follow-up and keeps its attachments", () => {
-  const queue = [{ ...item("a"), attachments: [{ name: "notes.md", text: "n" }] }, item("b")];
-  expect(editQueued({ queue }, "a", "Revised").queue).toEqual([
-    { ...queue[0], text: "Revised" },
-    queue[1],
-  ]);
+test("an edit takes the message box with its files, and gives the draft back", () => {
+  const notes = { name: "notes.md", text: "n" };
+  const picture = { name: "a.png", image: "data:" };
+  const queue = [{ ...item("a"), attachments: [notes] }, item("b")];
+  const own = { draft: "Unsent", attachments: [picture], queue };
+  const thread = { ...createThread("codex", { project: "orbit" }), ...own };
+  const editing = { ...thread, ...beginEdit(thread, "a", true) };
+  expect(editing).toMatchObject({ draft: "Message a", attachments: [notes], queueHeld: true });
+  expect(nextQueued(editing)).toBeUndefined();
+  expect(beginEdit(editing, "b", true)).toEqual({});
+
+  const changed = { ...editing, draft: "Revised", attachments: [notes, picture] };
+  const back = { draft: "Unsent", attachments: [picture], editing: undefined, queueHeld: false };
+  expect(endEdit(changed, true)).toEqual({
+    ...back,
+    queue: [{ id: "a", text: "Revised", attachments: [notes, picture] }, queue[1]],
+  });
+  expect(endEdit(changed, false)).toEqual({ ...back, queue });
+  // Another window sent or removed it meanwhile.
+  expect(ids(endEdit({ ...changed, queue: [queue[1]] }, true).queue)).toEqual(["a", "b"]);
+  expect(ids(endEdit({ ...changed, queue: [queue[1]] }, false).queue)).toEqual(["b"]);
+});
+
+test("the queue goes on after an edit only if a turn completed that would have started it", () => {
+  const thread = { ...createThread("codex", { project: "orbit" }), queue: [item("a")] };
+  const edit = (queueHeld: boolean, running: boolean) => {
+    const held = { ...thread, queueHeld };
+    return { ...held, ...beginEdit(held, "a", running) };
+  };
+  expect(sendsAfterEdit(edit(false, true), false)).toBeTrue();
+  expect(sendsAfterEdit(edit(false, true), true)).toBeFalse();
+  expect(sendsAfterEdit(edit(true, true), false)).toBeFalse();
+  expect(sendsAfterEdit(edit(false, false), false)).toBeFalse();
+  const failed = { ...edit(false, true), messages: [{ role: "error" as const, text: "Failed" }] };
+  expect(sendsAfterEdit(failed, false)).toBeFalse();
+  expect(endEdit(edit(true, true), true).queueHeld).toBeTrue();
 });
 
 test("removing the last follow-up ends a pause, removing another keeps it", () => {

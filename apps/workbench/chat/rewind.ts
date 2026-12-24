@@ -1,4 +1,5 @@
 import type { Message, Thread, TurnChange, TurnSummary, WireEvent } from "../../../packages/protocol";
+import { addAttachments } from "./attachments";
 
 export type RewindTarget = {
   index: number;
@@ -83,7 +84,7 @@ export function pickerRows(
         !(busy && index === thread.messages.length - 1)
       : sentHere(thread, message) &&
         !!rewindTarget(thread, index, turns) &&
-        (action === "rewind" || !!message.text.trim());
+        (action === "rewind" || !!message.text.trim() || !!message.attachments?.length);
   return thread.messages
     .flatMap((message, index): [label: string, index: number, hint: string][] => {
       if (!listed(message, index)) return [];
@@ -152,6 +153,11 @@ export function rewound(
     messages: thread.messages.slice(0, target.index),
     sessionId: resumeSessionAt ? thread.sessionId : undefined,
     resumeSessionAt,
-    ...(edit ? { draft: [thread.draft, target.message.text].filter(Boolean).join("\n\n") } : {}),
+    ...(edit
+      ? {
+          draft: [thread.draft, target.message.text].filter(Boolean).join("\n\n"),
+          attachments: addAttachments(thread.attachments ?? [], target.message.attachments ?? []),
+        }
+      : {}),
   };
 }

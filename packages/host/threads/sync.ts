@@ -235,7 +235,13 @@ export function stateSync(store: Store, running: () => ActiveTurn[]) {
         if (!base) {
           if (isUnstarted(thread)) continue;
           const sent: Thread = { ...thread, tabs: [], active: "", draft: "" };
-          for (const key of ["attachments", "preview", "editorGroups", "activeGroup"] as const)
+          for (const key of [
+            "attachments",
+            "editing",
+            "preview",
+            "editorGroups",
+            "activeGroup",
+          ] as const)
             delete sent[key];
           result.added.push(sent);
           page.threads.set(thread.id, sent);

@@ -195,6 +195,16 @@ export type Thread = {
   folders?: string[];
   queue?: FollowUp[];
   queueHeld?: boolean;
+  /** Set while the message box holds the queued message `id`, with what goes back afterwards. */
+  editing?: {
+    id: string;
+    draft: string;
+    attachments?: Attachment[];
+    /** Whether the queue was paused before. */
+    held: boolean;
+    /** Whether a turn was running. Its end would have sent the message. */
+    running: boolean;
+  };
   /** Set while the thread waits for its usage limit to reset, to go on by itself then. */
   resumeAtReset?: boolean;
   /** Pull requests whose news continue this thread. */
