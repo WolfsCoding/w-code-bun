@@ -14,7 +14,7 @@ const MOST = 3000;
 function Patch({ patch }: { patch: string }) {
   const { rows, metadata } = parsePatch(patch, false);
   if (!rows.length)
-    return <Label style={styles.empty}>{metadata.join("\n") || "Nothing to show for this file."}</Label>;
+    return <Label style={kit.empty}>{metadata.join("\n") || "Nothing to show for this file."}</Label>;
   const line = ({ left, hunk }: Line, i: number) => (
     <Text
       key={i}
@@ -33,7 +33,7 @@ function Patch({ patch }: { patch: string }) {
       <ScrollView horizontal contentContainerStyle={styles.patch}>
         <Box style={styles.lines}>
           {rows.slice(0, MOST).map(line)}
-          {rows.length > MOST && <Label style={styles.empty}>The rest is on the computer.</Label>}
+          {rows.length > MOST && <Label style={kit.empty}>The rest is on the computer.</Label>}
         </Box>
       </ScrollView>
     </ScrollView>
@@ -93,7 +93,7 @@ export function Changes({ phone, session, view, id }: ScreenProps & { id: string
           back={() => setShown(undefined)}
         />
         {shown.patch === undefined ? (
-          <Label style={styles.empty}>Loading…</Label>
+          <Label style={kit.empty}>Loading…</Label>
         ) : (
           <Patch patch={shown.patch} />
         )}
@@ -106,12 +106,12 @@ export function Changes({ phone, session, view, id }: ScreenProps & { id: string
         detail={<Label style={kit.small}>{branch || thread?.title}</Label>}
         back={phone.back}
       >
-        <Button style={styles.quiet} onPress={() => setRound(round + 1)}>
+        <Button style={kit.quiet} onPress={() => setRound(round + 1)}>
           Refresh
         </Button>
       </Header>
       {!!problem && (
-        <Box style={styles.empty}>
+        <Box style={kit.empty}>
           <Problem>{problem}</Problem>
         </Box>
       )}
@@ -120,7 +120,7 @@ export function Changes({ phone, session, view, id }: ScreenProps & { id: string
         keyExtractor={({ scope, path }) => scope + path}
         ListEmptyComponent={
           problem ? undefined : (
-            <Label style={styles.empty}>{entries ? "Nothing is changed." : "Loading…"}</Label>
+            <Label style={kit.empty}>{entries ? "Nothing is changed." : "Loading…"}</Label>
           )
         }
         renderItem={({ item }) => (
@@ -141,8 +141,6 @@ export function Changes({ phone, session, view, id }: ScreenProps & { id: string
   );
 }
 const styles = StyleSheet.create({
-  quiet: { backgroundColor: "transparent", paddingHorizontal: 10 },
-  empty: { color: color.muted, padding: 24, textAlign: "center" },
   patch: { minWidth: "100%", paddingVertical: 8 },
   lines: { minWidth: "100%" },
   code: { color: color.fg, fontFamily: mono, fontSize: 12, lineHeight: 18, paddingHorizontal: 10 },

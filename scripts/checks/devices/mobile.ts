@@ -3,9 +3,11 @@
 // this process on loopback. Screenshots go to the folder given, or artifacts/mobile.
 import { Database } from "bun:sqlite";
 import { chromium, type Page } from "playwright";
-import { mkdir, rm } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { delimiter, join, resolve } from "node:path";
 import assert from "node:assert/strict";
+import { fakeProgram } from "../../../packages/agents/fixtures/program";
 import { startHost } from "../../../packages/host";
 import type { Push } from "../../../packages/remote/alerts";
 import { startRelay } from "../../../packages/remote/relay";
@@ -15,6 +17,11 @@ import { fixture } from "../../fixtures/fixture";
 
 const shots = resolve(process.argv[2] ?? "artifacts/mobile");
 await mkdir(shots, { recursive: true });
+// Stand-ins for the CLIs. Nothing here may reach the ones of this computer, or their sign-ins.
+const clis = await mkdtemp(join(tmpdir(), "wcb-clis-"));
+for (const name of ["claude", "codex"]) await fakeProgram(clis, name, name, "account");
+process.env.PATH = clis + delimiter + process.env.PATH;
+process.env.CLAUDE_CONFIG_DIR = process.env.CODEX_HOME = join(clis, "home");
 const accessKey = "a-key-only-for-this-script";
 const relay = startRelay({ accessKey, port: 0 });
 const pushes: Push[] = [];
@@ -199,6 +206,25 @@ const phone = watched(
 );
 const row = (title: string) => button(phone, new RegExp("^" + title));
 const message = phone.getByLabel("Message", { exact: true });
+const touch = await phone.context().newCDPSession(phone);
+/** A finger that goes left over a row, as a share of the screen's width. */
+async function swipe(title: string, part: number) {
+  const box = (await row(title).boundingBox())!;
+  const at = (x: number) => [{ x, y: box.y + box.height / 2 }];
+  const from = box.x + box.width - 20;
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(from) });
+  for (let i = 1; i <= 8; i++)
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: at(from - (box.width * part * i) / 8),
+    });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+async function attach(from: string, ...files: { name: string; mimeType: string; buffer: Buffer }[]) {
+  await button(phone, "Attach files").click();
+  const [chooser] = await Promise.all([phone.waitForEvent("filechooser"), row(from).click()]);
+  await chooser.setFiles(files);
+}
 async function pairWith(link: string, connect: string) {
   await phone.getByLabel("Address or pairing link").fill(link);
   await button(phone, "Continue").click();
@@ -252,13 +278,69 @@ try {
   await button(phone, "Send answer").click();
   await phone.getByText("It goes into the Menu.").waitFor();
 
-  await button(phone, "Changes").click();
+  await button(phone, "Menu").click();
+  await shot(phone, "7-menu");
+  await row("Changes").click();
   await row("search.ts").click();
   await phone.getByText(/limit = 25/).waitFor();
   await shot(phone, "7-changes");
   await button(phone, "Back").click();
   await button(phone, "Back").click();
+
+  // Files go along: a photo as a copy with a preview, short text in the message, the rest as copies.
+  const photo = await workbench.screenshot({ type: "jpeg" });
+  await attach("Photos", { name: "Kitchen.jpg", mimeType: "image/jpeg", buffer: photo });
+  await button(phone, "Remove Kitchen.jpg").waitFor();
+  await attach(
+    "Files",
+    { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("Paint it blue") },
+    { name: "plan.bin", mimeType: "", buffer: Buffer.alloc(3_000_000) },
+    { name: "wrong.txt", mimeType: "text/plain", buffer: Buffer.from("Not this") },
+  );
+  await button(phone, "Remove wrong.txt").click();
+  await message.fill("Look at these");
+  await shot(phone, "7-attached");
+  await button(phone, "Send").click();
+  await phone.getByText(/^Done with: Look at these/).waitFor();
+  assert.equal(await button(phone, /^Remove /).count(), 0);
+  await phone.getByText(/Attached image "Kitchen.jpg" is saved at/).waitFor();
+  await shot(phone, "7-sent-files");
   await button(phone, "Back").click();
+
+  // A search opens the thread at the message it found.
+  const search = phone.getByLabel("Search threads");
+  await search.fill("ignoring case");
+  await phone.getByText("1 match", { exact: true }).waitFor();
+  await shot(phone, "7-search");
+  await row("Improve project search").click();
+  const found = phone.getByText(/checks both project names and tags/);
+  await found.waitFor();
+  await phone.waitForFunction(() => {
+    const at = [...document.querySelectorAll("div")]
+      .filter((item) => item.textContent?.includes("checks both project names and tags"))
+      .at(-1)!
+      .getBoundingClientRect();
+    return at.top > 60 && at.bottom < innerHeight - 60;
+  });
+  await shot(phone, "7-found");
+  await button(phone, "Back").click();
+  await button(phone, "Clear").click();
+
+  // A short swipe shows the actions, and a long one settles. Both can be taken back.
+  await swipe("Refine dark mode", 0.35);
+  await button(phone, "Snooze").waitFor();
+  await shot(phone, "7-swipe");
+  await button(phone, "Snooze").click();
+  await row("Until I wake it").click();
+  await phone.getByText("Snoozed", { exact: true }).waitFor();
+  await button(phone, "Undo").click();
+  await phone.getByText("Snoozed", { exact: true }).waitFor({ state: "detached" });
+  await swipe("Refine dark mode", 0.85);
+  await phone.getByText("Settled: Refine dark mode").waitFor();
+  await button(phone, "Show settled · 1").waitFor();
+  await shot(phone, "7-settled");
+  await button(phone, "Undo").click();
+  await row("Refine dark mode").waitFor();
 
   // A new thread, with what was picked.
   await button(phone, "New thread").click();
@@ -306,7 +388,19 @@ try {
   await pairWith(relayed.code!.links.find(({ kind }) => kind === "relay")!.url, "Connect");
   await shot(phone, "12-relay");
   await button(phone, "Connect").click();
-  await button(phone, "Studio, switch computer").waitFor();
+  // The threads of both are in one list, until it is limited to one of them.
+  await button(phone, "All computers, switch computer").waitFor();
+  await phone.getByText("2 connected · Not encrypted").waitFor();
+  assert.equal(await row("Build the activity feed").count(), 2);
+  await phone.getByText("orbit · Studio").first().waitFor();
+  await shot(phone, "12-all-computers");
+  await button(phone, "New thread").click();
+  await row("Computer").click();
+  await row("Studio").click();
+  await shot(phone, "12-new-thread");
+  await button(phone, "Back").click();
+  await button(phone, "All computers, switch computer").click();
+  await row("Studio").click();
   await row("Build the activity feed").click();
   await message.fill("Hello from far away");
   await button(phone, "Send").click();
@@ -350,4 +444,5 @@ try {
     await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
   await relay.stop();
+  await rm(clis, { recursive: true, force: true });
 }

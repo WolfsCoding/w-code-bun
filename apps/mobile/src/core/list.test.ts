@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import type { Message, Thread } from "../../../../packages/protocol";
 import { createThread } from "../../../workbench/app/state";
-import { groupThreads, labelOf } from "./list";
+import { groupThreads, labelOf, type Row } from "./list";
+import { searchRows } from "./search";
 import { piecesOf } from "./work";
 
 const thread = (title: string, updated: number, more: Partial<Thread> = {}): Thread => ({
@@ -11,26 +12,30 @@ const thread = (title: string, updated: number, more: Partial<Thread> = {}): Thr
   updated,
   ...more,
 });
+const row = (thread: Thread, more: Partial<Row> = {}): Row => ({
+  host: "desk",
+  computer: "Desk",
+  project: "orbit",
+  thread,
+  ...more,
+});
 
 test("what waits for the user is on top, and nothing that waits is hidden in another group", () => {
-  const threads = [
-    thread("New thread", 9),
-    thread("old", 1),
-    thread("new", 5),
-    thread("asks", 2, { settled: true }),
-    thread("works", 3, { pinned: true }),
-    thread("pinned", 1, { pinned: true }),
-    thread("sleeps", 4, { snoozedUntil: 200 }),
-    thread("woke", 4, { snoozedUntil: 50 }),
-    thread("settled", 4, { settled: true }),
-    thread("archived", 4, { archivedAt: 1 }),
-    thread("side chat", 4, { side: true, parent: "new" }),
+  const rows = [
+    row(thread("old", 1)),
+    row(thread("new", 5), { host: "studio" }),
+    row(thread("asks", 2, { settled: true }), { busy: "Needs approval" }),
+    row(thread("works", 3, { pinned: true }), { busy: "Thinking" }),
+    row(thread("pinned", 1, { pinned: true })),
+    row(thread("sleeps", 4, { snoozedUntil: 200 })),
+    row(thread("woke", 4, { snoozedUntil: 50 })),
+    row(thread("settled", 4, { settled: true })),
+    row(thread("archived", 4, { archivedAt: 1 })),
   ];
-  const busy = { asks: "Needs approval", works: "Thinking" };
   expect(
-    groupThreads({ threads, busy }, 100).map((group) => [
+    groupThreads(rows, 100).map((group) => [
       group.title,
-      ...group.threads.map((t) => t.title),
+      ...group.rows.map((item) => item.thread.title),
     ]),
   ).toEqual([
     ["Needs you", "asks"],
@@ -43,6 +48,33 @@ test("what waits for the user is on top, and nothing that waits is hidden in ano
   const failed = thread("t", 1, { messages: [{ role: "error", text: "It broke" }] });
   expect(labelOf(failed, undefined)).toBe("Failed");
   expect(labelOf(failed, "Thinking")).toBe("Thinking");
+});
+
+test("a search finds titles first, then what a row names, then what was written, and says where", () => {
+  const messages: Message[] = [
+    { role: "user", text: "Please look at the login page of the shop, which loses the cart" },
+    { role: "assistant", text: "The **cart** is kept now, see [the store](src/store.ts)." },
+    { role: "error", text: "cart exploded" },
+  ];
+  const rows = [
+    row(thread("Checkout", 9, { messages })),
+    row(thread("Cart icon", 1)),
+    row(thread("Colors", 5), { project: "shopping-cart" }),
+    row(thread("Unrelated", 7)),
+  ];
+  const found = searchRows(rows, " CART ");
+  expect(found.map((hit) => [hit.row.thread.title, hit.message])).toEqual([
+    ["Cart icon", undefined],
+    ["Colors", undefined],
+    ["Checkout", 1],
+  ]);
+  expect(found[2].text).toBe("The cart is kept now, see the store.");
+  // Every word has to be in the same place.
+  expect(searchRows(rows, "loses cart")).toMatchObject([
+    { message: 0, text: expect.stringMatching(/^You: /) },
+  ]);
+  expect(searchRows(rows, "cart nowhere")).toEqual([]);
+  expect(searchRows(rows, "  ")).toEqual([]);
 });
 
 test("work before an answer keeps its order, with what the user sent in between", () => {

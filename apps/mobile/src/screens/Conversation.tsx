@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   FlatList,
   KeyboardAvoidingView,
@@ -10,48 +10,56 @@ import {
 import { isClosed } from "../../../workbench/app/state";
 import { modelName } from "../../../workbench/chat/models";
 import { queueNotice } from "../../../workbench/chat/queue";
+import { changeDraft, draftOf, dropDraft } from "../core/drafts";
+import { ownText } from "../core/files";
 import { accessTitle } from "../core/modes";
 import { Button, Header, kit, Label, Problem, useWork } from "../ui/kit";
 import { color } from "../ui/theme";
+import { AttachButton, DraftFiles, Files, useDraft } from "./Attach";
 import { Message } from "./Message";
 import { Request } from "./Request";
 import type { ScreenProps } from "./Threads";
+import { ThreadSheet } from "./ThreadSheet";
 
-/** What was typed and not sent, for as long as the app runs. */
-const drafts = new Map<string, string>();
-
-export function Conversation({ phone, session, view, id }: ScreenProps & { id: string }) {
+export function Conversation(props: ScreenProps & { id: string; message?: number }) {
+  const { phone, session, view, id, message: target } = props;
   const thread = view.threads.find((item) => item.id === id);
-  const [text, setText] = useState(drafts.get(id) ?? "");
+  const { text, files, copying } = useDraft(id);
   const { busy: isSending, problem, run } = useWork();
-  function write(text: string) {
-    setText(text);
-    drafts.set(id, text);
-  }
+  const [menu, setMenu] = useState(false);
+  const list = useRef<FlatList>(null);
+  const count = thread?.messages.length ?? 0;
+  // A thread opened from a search starts at the message that matched.
+  useEffect(() => {
+    if (target !== undefined && target < count)
+      list.current?.scrollToIndex({ index: count - 1 - target, viewPosition: 0.5, animated: false });
+  }, [target, !count]);
   if (!thread)
     return (
       <Box style={kit.body}>
         <Header title="Thread" back={phone.back} />
-        <Label style={styles.empty}>
+        <Label style={kit.empty}>
           {view.info ? "This thread is no longer on the computer." : view.problem || "Connecting…"}
         </Label>
       </Box>
     );
+  const host = session.computer.id;
   const doing = view.busy[id];
   const [request] = view.requests[id] ?? [];
   const isReady = view.phase === "ready";
   const queue = thread.queue ?? [];
   const newest = thread.messages.map((message, i) => ({ message, i })).reverse();
+  const isEmpty = !text.trim() && !files.length;
   const send = () =>
     run(async () => {
-      const message = text.trim();
-      if (!message) return;
-      write("");
+      if (isEmpty) return;
+      dropDraft(id);
       try {
-        await session.send(id, message);
+        await session.send(id, text, files);
       } catch (error) {
         // Unless something new was typed in the meantime.
-        if (!drafts.get(id)) write(message);
+        const now = draftOf(id);
+        if (!now.text && !now.files.length) changeDraft(id, { text, files });
         throw error;
       }
     });
@@ -66,16 +74,29 @@ export function Conversation({ phone, session, view, id }: ScreenProps & { id: s
           </Label>
         }
       >
-        <Button style={styles.quiet} onPress={() => phone.go({ name: "changes", id })}>
-          Changes
+        <Button style={kit.quiet} onPress={() => setMenu(true)}>
+          Menu
         </Button>
       </Header>
       <FlatList
+        ref={list}
         inverted
         data={newest}
+        onScrollToIndexFailed={({ index, averageItemLength }) => {
+          // Rows between here and there have no height yet. Going near draws them.
+          list.current?.scrollToOffset({ offset: averageItemLength * index, animated: false });
+          setTimeout(
+            () => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: false }),
+            50,
+          );
+        }}
         keyExtractor={({ message, i }) => (message.turnId ?? i) + message.role}
-        renderItem={({ item: { message } }) => (
-          <Message message={message} activity={message === newest[0].message ? doing : undefined} />
+        renderItem={({ item: { message, i } }) => (
+          <Message
+            message={message}
+            isFound={i === target}
+            activity={message === newest[0].message ? doing : undefined}
+          />
         )}
         contentContainerStyle={styles.messages}
         keyboardDismissMode="interactive"
@@ -95,10 +116,11 @@ export function Conversation({ phone, session, view, id }: ScreenProps & { id: s
           </Label>
           {queue.map((item) => (
             <Box key={item.id} style={styles.queued}>
-              <Label lines={2} style={styles.queuedText}>
-                {item.text}
-              </Label>
-              <Button style={styles.quiet} onPress={() => session.unqueue(id, item.id)}>
+              <Box style={styles.queuedText}>
+                <Files files={item.attachments ?? []} />
+                <Label lines={2}>{ownText(item.text, item.attachments ?? [])}</Label>
+              </Box>
+              <Button style={kit.quiet} onPress={() => session.unqueue(id, item.id)}>
                 Remove
               </Button>
             </Box>
@@ -116,47 +138,66 @@ export function Conversation({ phone, session, view, id }: ScreenProps & { id: s
           thread.movedTo ? (
             <Label style={kit.small}>This thread moved to another computer.</Label>
           ) : (
-            <Button disabled={!isReady} onPress={() => session.reopen(id)}>
+            <Button
+              disabled={!isReady}
+              onPress={() => session.place(id, { settled: false, settledAt: undefined })}
+            >
               Reopen this thread
             </Button>
           )
         ) : (
-          <Box style={styles.line}>
-            <TextInput
-              aria-label="Message"
-              placeholder={doing ? "Add a message…" : "Ask for something…"}
-              placeholderTextColor={color.muted}
-              value={text}
-              onChangeText={write}
-              multiline
-              style={[kit.input, styles.input]}
-            />
-            {doing && !text.trim() ? (
-              <Button
-                kind="danger"
-                disabled={!isReady || isSending}
-                onPress={() => run(() => session.stop(id))}
-              >
-                Stop
-              </Button>
-            ) : (
-              <Button kind="main" disabled={!isReady || isSending || !text.trim()} onPress={send}>
-                Send
-              </Button>
-            )}
-          </Box>
+          <>
+            <DraftFiles draft={id} />
+            <Box style={styles.line}>
+              <AttachButton draft={id} session={session} project={thread.project} disabled={!isReady} />
+              <TextInput
+                aria-label="Message"
+                placeholder={doing ? "Add a message…" : "Ask for something…"}
+                placeholderTextColor={color.muted}
+                value={text}
+                onChangeText={(text) => changeDraft(id, { text })}
+                multiline
+                style={[kit.input, styles.input]}
+              />
+              {doing && isEmpty ? (
+                <Button
+                  kind="danger"
+                  disabled={!isReady || isSending}
+                  onPress={() => run(() => session.stop(id))}
+                >
+                  Stop
+                </Button>
+              ) : (
+                <Button
+                  kind="main"
+                  disabled={!isReady || isSending || isEmpty || copying !== undefined}
+                  onPress={send}
+                >
+                  Send
+                </Button>
+              )}
+            </Box>
+          </>
         )}
       </Box>
+      {menu && (
+        <ThreadSheet
+          session={session}
+          thread={thread}
+          busy={doing}
+          place={(edit) => session.place(id, edit)}
+          close={() => setMenu(false)}
+          open={[{ title: "Changes", run: () => phone.go({ name: "changes", host, id }) }]}
+        />
+      )}
     </KeyboardAvoidingView>
   );
 }
 const styles = StyleSheet.create({
-  quiet: { backgroundColor: "transparent", paddingHorizontal: 10 },
   messages: { paddingVertical: 12 },
-  empty: { color: color.muted, padding: 24, textAlign: "center" },
   queue: { paddingHorizontal: 16, paddingVertical: 8, gap: 6, backgroundColor: color.bar },
   queued: { flexDirection: "row", alignItems: "center", gap: 8 },
-  queuedText: { flex: 1 },
+  queuedText: { flex: 1, gap: 4 },
   composer: { padding: 12, gap: 8, backgroundColor: color.bar },
   line: { flexDirection: "row", alignItems: "flex-end", gap: 8 },
   input: { flex: 1, maxHeight: 160 },

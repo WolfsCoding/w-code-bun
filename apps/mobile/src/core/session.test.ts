@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
-import { rm } from "node:fs/promises";
+import { readFile, rm } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fixture } from "../../../../scripts/fixtures/fixture";
 import { startHost } from "../../../../packages/host";
@@ -9,7 +9,9 @@ import type { Push } from "../../../../packages/remote/alerts";
 import type { Info, State, Thread } from "../../../../packages/protocol";
 import { isPreparation } from "../../../../packages/protocol/transcript";
 import { computerStore, lookUp, pair, signOut, type Computer, type Vault } from "./computers";
+import { attachFiles, ownText, sentFiles, type Picked } from "./files";
 import { readLink, type PairingLink } from "./link";
+import { rowsOf } from "./list";
 import { reach, type Net, type Platform } from "./net";
 import { openPhone, type AlertData, type Alerts, type Phone, type PhoneView } from "./phone";
 import { openSession, type Session, type View } from "./session";
@@ -25,6 +27,7 @@ let host: ReturnType<typeof startHost>;
 let relay: ReturnType<typeof startRelay>;
 let ends: (() => unknown)[] = [];
 let prompts: string[] = [];
+let images: string[][] = [];
 let hold = Promise.withResolvers<void>();
 let port = 0;
 let onPush = (_: Push) => {};
@@ -59,9 +62,10 @@ const start = () =>
     run: async (input, emit) => {
       const asked = input.prompt.split("Current request:\n").at(-1)!;
       prompts.push(asked);
+      if (input.images?.length) images.push(input.images);
       emit({ type: "session", value: "s-" + prompts.length });
       emit({ type: "text", value: "You said " + asked });
-      if (asked === "hold") await hold.promise;
+      if (/^hold\b/.test(asked)) await hold.promise;
       if (asked === "wait")
         await new Promise<void>((done) => input.signal.addEventListener("abort", () => done()));
       if (asked === "big") emit({ type: "text", value: "x".repeat(2_000_000) });
@@ -87,6 +91,7 @@ const start = () =>
 beforeEach(async () => {
   project = await fixture();
   prompts = [];
+  images = [];
   ends = [];
   urls.length = 0;
   port = 0;
@@ -284,7 +289,10 @@ test("a revoked phone is out at once, shows nothing any more and forgets nothing
   await again.ended;
   expect(again.get().threads).toEqual([]);
   // The turn is the computer's, and goes on.
+  const desk = await phoneOf();
+  await until(desk, (view) => view.busy[id]);
   expect(await local("cancel", id)).toBeTrue();
+  await until(desk, (view) => !view.busy[id]);
 });
 
 test("a broken connection fails no turn and sends no message twice", async () => {
@@ -414,7 +422,85 @@ test("the session is not sent to another computer that took the address", async 
   );
 });
 
-test("a failed turn says why, and a thread can be reopened", async () => {
+const picked = (name: string, bytes: Uint8Array<ArrayBuffer>, image?: string): Picked => ({
+  name,
+  size: bytes.length,
+  image,
+  read: async (offset, length) => bytes.slice(offset, offset + length),
+});
+for (const way of ["network", "relay"] as const)
+  test(`over the ${way}: a message brings files, which the agent gets as text, copies and pictures`, async () => {
+    const session = await phoneOf(way);
+    const { id, project } = session.get().threads[1];
+    // More than one part, and more than a window of the relay's flow control.
+    const large = new Uint8Array(5_000_000).map((_, i) => i * 7);
+    const parts: number[] = [];
+    const { added, failed } = await attachFiles(
+      session,
+      [
+        picked("note.txt", new TextEncoder().encode("Buy milk")),
+        picked("photo.jpg", Uint8Array.of(1, 0, 2), "data:image/jpeg;base64,AA=="),
+        { ...picked("gone.bin", large), read: async () => Promise.reject(Error("It is gone.")) },
+        picked("film.bin", large),
+      ],
+      [],
+      (part) => parts.push(part),
+    );
+    expect(failed).toEqual(["gone.bin: It is gone."]);
+    expect(added.map(({ name }) => name)).toEqual(["note.txt", "photo.jpg", "film.bin"]);
+    expect(added[0]).toEqual({ name: "note.txt", text: "Buy milk" });
+    expect(Buffer.from(large).equals(await readFile(added[2].file!))).toBeTrue();
+    expect(parts.at(-1)).toBe(1);
+    expect(parts).toEqual([...parts].sort((a, b) => a - b));
+
+    await session.send(id, "", added);
+    const view = await until(session, idle(id));
+    expect(prompts[0]).toContain("without additional text");
+    expect(prompts[0]).toContain('Attached file "note.txt":\nBuy milk');
+    expect(prompts[0]).toContain(`[Attached image "photo.jpg" is saved at: ${added[1].file}]`);
+    expect(images).toEqual([[added[1].file!]]);
+    const [sent] = view.threads.find((thread) => thread.id === id)!.messages;
+    expect(sentFiles(sent)).toEqual(added);
+    expect(ownText(sent.text, sentFiles(sent))).toBe("");
+    const state = await savedOnce(session, id, (thread) => thread.messages[0]?.files);
+    expect(state.threads.find((thread) => thread.id === id)!.messages[0]).toMatchObject({
+      text: "note.txt, photo.jpg, film.bin",
+      files: ["note.txt", "photo.jpg", "film.bin"],
+    });
+
+    // A new thread takes them too, and so does one that waits.
+    const started = await session.start({ ...session.fresh(project), text: "hold", files: added });
+    await until(session, (view) => messagesOf(view, started)[1]?.[1]);
+    await session.send(started, "after", [added[0]]);
+    await until(
+      session,
+      ({ threads }) => threads.find((thread) => thread.id === started)?.queue?.length,
+    );
+    expect(prompts[1]).toStartWith("hold\n\nAttached file");
+    hold.resolve();
+    await until(session, (view) => idle(started)(view) && messagesOf(view, started).length === 4);
+    expect(prompts[2]).toBe('after\n\nAttached file "note.txt":\nBuy milk');
+  });
+
+test("a list action reaches the computer, is taken back the same way, and survives a reload", async () => {
+  const session = await phoneOf();
+  const { id } = session.get().threads[1];
+  session.place(id, { settled: true, settledAt: 5 });
+  const settled = await savedOnce(session, id, (thread) => thread.settled);
+  expect(settled.threads.find((thread) => thread.id === id)).toMatchObject({ settledAt: 5 });
+  expect(await problemOf(session.send(id, "hello"))).toContain("takes no messages");
+  session.place(id, { settled: false, settledAt: undefined });
+  await savedOnce(session, id, (thread) => !thread.settled);
+  port = Number(new URL(session.computer.url).port);
+  await host.close();
+  await until(session, (view) => view.phase === "offline");
+  session.place(id, { title: "Named while offline" });
+  host = start();
+  await until(session, (view) => view.phase === "ready");
+  await savedOnce(session, id, (thread) => thread.title === "Named while offline");
+});
+
+test("a failed turn says why", async () => {
   const session = await phoneOf();
   const { id } = session.get().threads[1];
   await session.send(id, "fail");
@@ -447,7 +533,12 @@ async function app(entries = new Map<string, string>(), tapped?: AlertData) {
   const phone = openPhone({ vault: vaultOf(entries), platform, alerts, name: "Phone" });
   ends.push(phone.close);
   await phone.loading;
-  const ready = () => until(phone.get().session!, (view) => view.phase === "ready");
+  const ready = async () => {
+    await Promise.all(
+      phone.get().sessions.map((session) => until(session, (view) => view.phase === "ready")),
+    );
+    return phone.get().sessions;
+  };
   return { phone, entries, ready, tap: (alert: AlertData) => tap(alert), isShown: () => isShown };
 }
 const settled = (phone: Phone, is: (view: PhoneView) => unknown) =>
@@ -464,22 +555,22 @@ const settled = (phone: Phone, is: (view: PhoneView) => unknown) =>
 test("an alert names nothing, and a tap opens the app at its thread, also when that starts the app", async () => {
   const { phone, entries, ready, tap, isShown } = await app();
   await phone.add(await link("network"));
-  await ready();
-  const { session } = phone.get();
-  const { id, title } = session!.get().threads[1];
-  await phone.setAlerts(true);
-  expect(phone.get()).toMatchObject({ alertMode: "off", computers: [{ alerts: true }] });
+  const [session] = await ready();
+  const { id, title } = session.get().threads[1];
+  const host = session.computer.id;
+  await phone.setAlerts(host, true);
+  expect(phone.get()).toMatchObject({ alertModes: { [host]: "off" }, computers: [{ alerts: true }] });
 
   await access({ type: "alerts", mode: "private" });
   const pushed = new Promise<Push>((resolve) => (onPush = resolve));
-  await session!.send(id, "hello");
+  await session.send(id, "hello");
   const push = await pushed;
   expect(push).toMatchObject({ title: "W Code", body: "An agent finished." });
   expect(JSON.stringify(push)).not.toContain(title);
   expect(JSON.stringify(push)).not.toContain(phone.get().computers[0].token);
 
   tap(push.data);
-  expect(phone.get().stack).toEqual([{ name: "threads" }, { name: "thread", id }]);
+  expect(phone.get().stack).toEqual([{ name: "threads" }, { name: "thread", host, id }]);
   // Nothing rings for what the user looks at.
   expect(isShown()(push.data)).toBeTrue();
   expect(isShown()({ ...push.data, thread: "other" })).toBeFalse();
@@ -491,21 +582,52 @@ test("an alert names nothing, and a tap opens the app at its thread, also when t
 
   phone.close();
   const again = await app(entries, push.data);
-  expect(again.phone.get().stack.at(-1)).toEqual({ name: "thread", id });
+  expect(again.phone.get().stack.at(-1)).toEqual({ name: "thread", host, id });
+});
+
+test("two computers are connected at once, and one that goes away leaves the other alone", async () => {
+  const { phone, ready } = await app();
+  await phone.add(await link("network"));
+  const first = { project, host, port };
+  project = await fixture();
+  port = 0;
+  host = start();
+  ends.push(async () => {
+    await first.host.close();
+    await rm(first.project.profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  });
+  await phone.add(await link("network"));
+  const [one, two] = await ready();
+  const rows = rowsOf(phone.all.get());
+  for (const { computer } of [one, two])
+    expect(rows.filter(({ host }) => host === computer.id)).toHaveLength(5);
+  const { id } = two.get().threads[1];
+  await two.send(id, "hello");
+  await until(two, idle(id));
+  phone.show(one.computer.id);
+  phone.go({ name: "thread", host: one.computer.id, id: one.get().threads[1].id });
+  // The host that is current now is the second one.
+  await access({ type: "revoke", id: (await access({ type: "snapshot" })).devices[0].id });
+  await settled(phone, (view) => view.notice);
+  expect(phone.get()).toMatchObject({ only: one.computer.id, stack: [{ name: "threads" }, {}] });
+  expect(phone.get().sessions).toEqual([one]);
+  expect(rowsOf(phone.all.get())).toHaveLength(5);
+  expect(one.get().phase).toBe("ready");
 });
 
 test("a phone that is revoked forgets the computer, and gets no more alerts", async () => {
   const { phone, entries, ready } = await app();
   await phone.add(await link("network"));
-  await ready();
-  await phone.setAlerts(true);
+  const [session] = await ready();
+  await phone.setAlerts(session.computer.id, true);
   await access({ type: "alerts", mode: "private" });
   const pushes: Push[] = [];
   onPush = (push) => pushes.push(push);
   const { devices } = await access({ type: "snapshot" });
   await access({ type: "revoke", id: devices[0].id });
   await settled(phone, (view) => view.notice);
-  expect(phone.get()).toMatchObject({ computers: [], session: undefined });
+  expect(phone.get()).toMatchObject({ computers: [], sessions: [], alertModes: {} });
+  expect(phone.all.get()).toEqual([]);
   expect([...entries.values()]).toEqual(["[]"]);
 
   const desk = await phoneOf();
@@ -521,8 +643,8 @@ test("pairing the same computer again replaces the session, there too", async ()
   const { phone, ready } = await app();
   await phone.add(await link("network"));
   await ready();
-  await phone.setAlerts(true);
   const [before] = phone.get().computers;
+  await phone.setAlerts(before.id, true);
   await phone.add(await link("network"));
   await ready();
   const { computers } = phone.get();

@@ -42,6 +42,7 @@ export function Header(props: {
   detail?: ReactNode;
   back?: () => void;
   onTitle?: () => void;
+  titleLabel?: string;
   children?: ReactNode;
 }) {
   const title = (
@@ -65,7 +66,7 @@ export function Header(props: {
       {props.onTitle ? (
         <Pressable
           role="button"
-          aria-label={props.title + ", switch computer"}
+          aria-label={props.titleLabel}
           onPress={props.onTitle}
           style={press(kit.titlePress)}
         >
@@ -150,6 +151,7 @@ export function Row(props: {
   value?: string;
   selected?: boolean;
   onPress: () => void;
+  onLongPress?: () => void;
   children?: ReactNode;
 }) {
   return (
@@ -157,6 +159,7 @@ export function Row(props: {
       role="button"
       aria-selected={props.selected}
       onPress={props.onPress}
+      onLongPress={props.onLongPress}
       style={press([kit.row, props.selected && kit.selected])}
     >
       <View style={kit.titles}>
@@ -230,6 +233,8 @@ export const kit = StyleSheet.create({
   page: { padding: 16, gap: 14, maxWidth: 640, width: "100%", alignSelf: "center" },
   text: { color: color.fg, fontSize: 16, lineHeight: 22 },
   small: { color: color.muted, fontSize: 13, lineHeight: 18 },
+  empty: { color: color.muted, padding: 24, textAlign: "center" },
+  quiet: { backgroundColor: "transparent", paddingHorizontal: 10 },
   header: {
     minHeight: 56,
     flexDirection: "row",

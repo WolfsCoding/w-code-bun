@@ -2,7 +2,7 @@ import type { AlertMode } from "../../../../packages/remote/types";
 import { computerStore, pair, signOut, type Computer, type Vault } from "./computers";
 import type { PairingLink } from "./link";
 import { reach, type Platform } from "./net";
-import { openSession, type Session } from "./session";
+import { openSession, type Session, type View } from "./session";
 
 /** What an alert carries: random ids, and nothing to act with. */
 export type AlertData = { host: string; thread: string };
@@ -16,69 +16,102 @@ export type Alerts = {
   hideWhile: (isShown: (alert: AlertData) => boolean) => void;
   dismiss: (is: (alert: AlertData) => boolean) => Promise<void>;
 };
+/** `host` is the computer a screen shows something of. */
 export type Route =
-  | { name: "threads" }
-  | { name: "thread" | "changes"; id: string }
-  | { name: "new" }
-  | { name: "pair" }
-  | { name: "settings" };
+  | { name: "threads" | "new" | "pair" | "settings" }
+  /** `message` is the one to open the thread at, counted from its first. */
+  | { name: "thread"; host: string; id: string; message?: number }
+  | { name: "changes"; host: string; id: string };
 export type PhoneView = {
   /** False until the secure storage was read. */
   loaded: boolean;
   computers: Computer[];
-  session?: Session;
+  /** One for each computer, in their order. */
+  sessions: Session[];
+  /** The computer the list of threads is limited to. */
+  only?: string;
   /** The open screens, the one on top last. */
   stack: Route[];
   notice: string;
-  /** Whether the open computer sends alerts, once this phone has asked it for them. */
-  alertMode?: AlertMode;
+  /** Whether a computer sends alerts, once this phone has asked it for them. */
+  alertModes: Record<string, AlertMode>;
 };
-
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** A computer with what it shows right now. */
+export type Open = { session: Session; view: View };
 
 /** The app without its interface: the paired computers, the open one, and where the user is. */
 export function openPhone(deps: { vault: Vault; platform: Platform; alerts: Alerts; name: string }) {
   const { platform, alerts } = deps;
   const store = computerStore(deps.vault);
   const watchers = new Set<() => void>();
-  let view: PhoneView = { loaded: false, computers: [], stack: [{ name: "threads" }], notice: "" };
+  let view: PhoneView = {
+    loaded: false,
+    computers: [],
+    sessions: [],
+    stack: [{ name: "threads" }],
+    notice: "",
+    alertModes: {},
+  };
   const show = (change: Partial<PhoneView>) => {
     view = { ...view, ...change };
     for (const watcher of [...watchers]) watcher();
   };
   const find = (id: string) => view.computers.find((computer) => computer.id === id);
 
-  function select(id: string, stack: Route[] = [{ name: "threads" }]) {
-    const computer = find(id);
-    if (!computer) return;
-    if (view.session?.computer.id === id) return show({ stack });
-    view.session?.close();
+  const sessionOf = (id: string) => view.sessions.find(({ computer }) => computer.id === id);
+
+  // Every computer changes on its own, and the list of all threads shows them together.
+  let open: Open[] = [];
+  const lists = new Set<() => void>();
+  function gather() {
+    open = view.sessions.map((session) => {
+      const now = session.get();
+      const before = open.find((item) => item.session === session);
+      return before?.view === now ? before : { session, view: now };
+    });
+    for (const watcher of [...lists]) watcher();
+  }
+  /** Connects to the computers that have no session yet, and leaves the ones that are gone. */
+  function connect(computers: Computer[]) {
+    const kept = new Set(computers.map(({ id }) => id));
+    for (const session of view.sessions) if (!kept.has(session.computer.id)) session.close();
+    show({ computers, sessions: computers.map((item) => sessionOf(item.id) ?? begin(item)) });
+    gather();
+  }
+  function begin(computer: Computer) {
+    const { id } = computer;
     const session = openSession(computer, reach(computer, platform), {
       ended: () => void ended(computer),
     });
-    show({ session, stack, alertMode: undefined });
     let asked = false;
     session.watch(() => {
+      gather();
       if (asked || session.get().phase !== "ready") return;
       asked = true;
       // The push address can change, for instance after a restore.
       if (find(id)?.alerts) void askForAlerts(session).catch(() => {});
     });
+    return session;
   }
-  /** Asks the open computer for alerts, and learns whether it sends any. */
+  /** Asks a computer for alerts, and learns whether it sends any. */
   async function askForAlerts(session: Session) {
     const token = await alerts.address();
     const { mode } = await session.call("phoneAlerts", { type: "on", token });
-    if (view.session === session) show({ alertMode: mode });
+    const { id } = session.computer;
+    if (sessionOf(id) === session) show({ alertModes: { ...view.alertModes, [id]: mode } });
   }
   /** Takes everything about a computer off this phone. */
   async function forget(computer: Computer) {
     const computers = await store.remove(computer.id);
     await alerts.dismiss(({ host }) => host === computer.id).catch(() => {});
-    const wasOpen = view.session?.computer.id === computer.id;
-    if (wasOpen) view.session!.close();
-    show({ computers, ...(wasOpen && { session: undefined, stack: [{ name: "threads" }] }) });
-    if (wasOpen && computers[0]) select(computers[0].id);
+    const { [computer.id]: _, ...alertModes } = view.alertModes;
+    const wasOpen = view.stack.some((route) => "host" in route && route.host === computer.id);
+    show({
+      alertModes,
+      only: view.only === computer.id ? undefined : view.only,
+      ...((wasOpen || !computers.length) && { stack: [{ name: "threads" }] }),
+    });
+    connect(computers);
   }
   async function ended(computer: Computer) {
     await forget(computer);
@@ -92,19 +125,20 @@ export function openPhone(deps: { vault: Vault; platform: Platform; alerts: Aler
       tapped = alert;
       return;
     }
-    select(alert.host, [{ name: "threads" }, { name: "thread", id: alert.thread }]);
+    if (!find(alert.host)) return;
+    show({ stack: [{ name: "threads" }, { name: "thread", host: alert.host, id: alert.thread }] });
     void alerts.dismiss(({ thread }) => thread === alert.thread).catch(() => {});
   }
   alerts.onTap(openAlert);
   alerts.hideWhile(({ host, thread }) => {
     const top = view.stack.at(-1);
-    return view.session?.computer.id === host && top?.name === "thread" && top.id === thread;
+    return top?.name === "thread" && top.host === host && top.id === thread;
   });
   const loading = store.list().then(
     (computers) => {
-      show({ loaded: true, computers });
-      if (tapped && find(tapped.host)) openAlert(tapped);
-      else if (computers[0]) select(computers[0].id);
+      connect(computers);
+      show({ loaded: true });
+      if (tapped) openAlert(tapped);
     },
     () => show({ loaded: true, notice: "This phone's secure storage could not be read." }),
   );
@@ -116,7 +150,16 @@ export function openPhone(deps: { vault: Vault; platform: Platform; alerts: Aler
       return () => void watchers.delete(watcher);
     },
     loading,
-    select: (id: string) => select(id),
+    /** The computers with their threads, for the screens that show several. */
+    all: {
+      get: () => open,
+      watch(watcher: () => void) {
+        lists.add(watcher);
+        return () => void lists.delete(watcher);
+      },
+    },
+    /** Limits the list of threads to one computer, or shows all again. */
+    show: (only?: string) => show({ only, stack: [{ name: "threads" }] }),
     go(route: Route) {
       show({ stack: [...view.stack, route] });
       if (route.name === "thread")
@@ -135,12 +178,13 @@ export function openPhone(deps: { vault: Vault; platform: Platform; alerts: Aler
       const computer = await pair(link, deps.name, platform);
       const before = find(computer.id);
       const computers = await store.save({ ...computer, alerts: before?.alerts });
-      if (view.session?.computer.id === computer.id) {
-        view.session.close();
-        show({ session: undefined });
-      }
-      show({ computers, notice: "" });
-      select(computer.id);
+      sessionOf(computer.id)?.close();
+      show({
+        sessions: view.sessions.filter((session) => session.computer.id !== computer.id),
+        notice: "",
+        stack: [{ name: "threads" }],
+      });
+      connect(computers);
       // The computer would go on listing the session this one replaces.
       if (before) await signOut(before, platform).catch(() => {});
     },
@@ -148,7 +192,7 @@ export function openPhone(deps: { vault: Vault; platform: Platform; alerts: Aler
       const computer = find(id);
       if (!computer) return;
       // Or it would report the end of its access as news.
-      if (view.session?.computer.id === id) view.session.close();
+      sessionOf(id)?.close();
       const isTold = await signOut(computer, platform).then(
         ({ status }) => status === 200 || status === 204 || status === 401,
         () => false,
@@ -159,22 +203,22 @@ export function openPhone(deps: { vault: Vault; platform: Platform; alerts: Aler
           notice: `${computer.label} could not be reached. Remove this phone there too, under Sharing & access.`,
         });
     },
-    /** Turns alerts from the open computer on or off. */
-    async setAlerts(on: boolean) {
-      const { session } = view;
-      if (!session) return;
-      const computer = find(session.computer.id)!;
+    /** Turns alerts from a computer on or off. */
+    async setAlerts(id: string, on: boolean) {
+      const session = sessionOf(id);
+      const computer = find(id);
+      if (!session || !computer) return;
       if (on) await askForAlerts(session);
       else {
         await session.call("phoneAlerts", { type: "off" });
-        show({ alertMode: undefined });
+        const { [id]: _, ...alertModes } = view.alertModes;
+        show({ alertModes });
       }
       show({ computers: await store.save({ ...computer, alerts: on }) });
     },
-    pause: () => view.session?.pause(),
-    resume: () => view.session?.resume(),
-    close: () => view.session?.close(),
-    report: (error: unknown) => show({ notice: messageOf(error) }),
+    pause: () => view.sessions.forEach((session) => session.pause()),
+    resume: () => view.sessions.forEach((session) => session.resume()),
+    close: () => view.sessions.forEach((session) => session.close()),
   };
 }
 export type Phone = ReturnType<typeof openPhone>;

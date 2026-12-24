@@ -36,9 +36,20 @@ const config: ExpoConfig = {
     [
       "expo-camera",
       {
-        cameraPermission: "W Code scans the code that your computer shows.",
+        cameraPermission:
+          "W Code scans the code that your computer shows, and takes photos you attach to a message.",
         microphonePermission: false,
         recordAudioAndroid: false,
+      },
+    ],
+    // The system's own photo picker needs no permission. Both plugins write the text for the camera.
+    [
+      "expo-image-picker",
+      {
+        photosPermission: false,
+        cameraPermission:
+          "W Code scans the code that your computer shows, and takes photos you attach to a message.",
+        microphonePermission: false,
       },
     ],
     "expo-notifications",

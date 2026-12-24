@@ -1,7 +1,7 @@
 import type { Thread } from "../../../../packages/protocol";
 import { isBlank } from "../../../workbench/app/state";
 import { isUserStop } from "../../../workbench/chat/work";
-import type { View } from "./session";
+import type { Open } from "./phone";
 
 export const needsYou = (busy: string | undefined) =>
   busy === "Needs approval" || busy === "Waiting for input";
@@ -13,11 +13,40 @@ export function labelOf(thread: Thread, busy: string | undefined) {
   if (last?.role === "error") return isUserStop(last) ? "Stopped" : "Failed";
   return thread.unread ? "Done" : "";
 }
-export type Group = { title: string; threads: Thread[] };
+/** A thread with where it is from. `host` is the id of its computer. */
+export type Row = {
+  host: string;
+  computer: string;
+  project: string;
+  busy?: string;
+  thread: Thread;
+};
+/** The threads of every computer, without the ones no list shows. */
+export const rowsOf = (open: Open[]): Row[] =>
+  open.flatMap(({ session, view: { threads, projects, busy } }) => {
+    const names = new Map(projects.map(({ id, name }) => [id, name]));
+    const { id: host, label: computer } = session.computer;
+    return threads.flatMap((thread) =>
+      isBlank(thread) || thread.side
+        ? []
+        : [
+            {
+              host,
+              computer,
+              project: names.get(thread.project) ?? "No project",
+              busy: busy[thread.id],
+              thread,
+            },
+          ],
+    );
+  });
+export const rowKey = ({ host, thread }: Row) => host + "/" + thread.id;
+
+export type Group = { title: string; rows: Row[] };
 
 /** The threads as the phone lists them: what waits for the user comes first. */
-export function groupThreads({ threads, busy }: Pick<View, "threads" | "busy">, now: number): Group[] {
-  const groups: Record<string, Thread[]> = {
+export function groupThreads(rows: Row[], now: number): Group[] {
+  const groups: Record<string, Row[]> = {
     "Needs you": [],
     Working: [],
     Pinned: [],
@@ -25,17 +54,14 @@ export function groupThreads({ threads, busy }: Pick<View, "threads" | "busy">, 
     Snoozed: [],
     Settled: [],
   };
-  for (const thread of [...threads].sort((a, b) => b.updated - a.updated)) {
-    if (isBlank(thread) || thread.side) continue;
-    const doing = busy[thread.id];
-    if (needsYou(doing)) groups["Needs you"].push(thread);
-    else if (doing) groups.Working.push(thread);
+  for (const row of [...rows].sort((a, b) => b.thread.updated - a.thread.updated)) {
+    const { thread, busy } = row;
+    if (needsYou(busy)) groups["Needs you"].push(row);
+    else if (busy) groups.Working.push(row);
     else if (thread.archivedAt) continue;
-    else if (thread.settled || thread.movedTo) groups.Settled.push(thread);
-    else if ((thread.snoozedUntil ?? 0) > now) groups.Snoozed.push(thread);
-    else groups[thread.pinned ? "Pinned" : "Recent"].push(thread);
+    else if (thread.settled || thread.movedTo) groups.Settled.push(row);
+    else if ((thread.snoozedUntil ?? 0) > now) groups.Snoozed.push(row);
+    else groups[thread.pinned ? "Pinned" : "Recent"].push(row);
   }
-  return Object.entries(groups).flatMap(([title, threads]) =>
-    threads.length ? { title, threads } : [],
-  );
+  return Object.entries(groups).flatMap(([title, rows]) => (rows.length ? { title, rows } : []));
 }

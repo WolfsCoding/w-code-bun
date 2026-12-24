@@ -11,6 +11,7 @@ import type {
   Job,
   Methods,
   Project,
+  Attachment,
   Provider,
   ProviderStatus,
   State,
@@ -28,9 +29,19 @@ import {
   steerBlock,
 } from "../../../workbench/chat/queue";
 import { createThread, isClosed, promptFor } from "../../../workbench/app/state";
+import type { Edit } from "../../../workbench/threadbar/model";
 import { whoIs, within, type Computer } from "./computers";
+import { imagesOf, messageOf, promptOf, withMore, type Picked } from "./files";
 import type { Answer, Net } from "./net";
-import { activityOf, applyEvent, beginTurn, finishTurn, restartTurn, type Seen } from "./turns";
+import {
+  activityOf,
+  applyEvent,
+  beginTurn,
+  finishTurn,
+  foldersOf,
+  restartTurn,
+  type Seen,
+} from "./turns";
 
 /** `ended` is final: the computer took this phone's access away, or it signed out. */
 export type Phase = "connecting" | "ready" | "offline" | "ended";
@@ -48,6 +59,7 @@ export type View = {
 };
 export type Draft = Pick<Thread, "project" | "provider" | "account" | "model" | "effort" | "access"> & {
   text: string;
+  files?: Attachment[];
 };
 
 /** The computer answered, and said no. */
@@ -60,7 +72,7 @@ class Refusal extends Error {
   }
 }
 type Turn = { id: string; thread: string; workspace: string; stop: AbortController };
-type Edit = (thread: Thread) => Partial<Thread>;
+type Update = (thread: Thread) => Partial<Thread>;
 
 const SLOWEST = 15_000;
 
@@ -126,16 +138,21 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
     });
     deps.ended();
   }
-  async function post(path: string, body: unknown, signal: AbortSignal): Promise<Answer> {
+  async function post(
+    path: string,
+    body: object | Uint8Array<ArrayBuffer>,
+    signal: AbortSignal,
+  ): Promise<Answer> {
+    const isBytes = body instanceof Uint8Array;
     const answer = await net.request({
       path,
       signal,
       headers: {
         authorization: "Bearer " + computer.token,
-        "Content-Type": "application/json",
+        "Content-Type": isBytes ? "application/octet-stream" : "application/json",
         "x-w-code-page": page,
       },
-      body: JSON.stringify(body),
+      body: isBytes ? body : JSON.stringify(body),
     });
     if (answer.status === 200) return answer;
     const reason = (await answer.text()) || computer.label + " refused this.";
@@ -143,7 +160,7 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
     if (answer.status === 409) reload();
     throw new Refusal(answer.status, reason);
   }
-  async function ask<T>(name: string, args: unknown[], patience?: number): Promise<T> {
+  async function ask<T>(name: string, args: object, patience?: number): Promise<T> {
     if (isOver()) throw Error("This phone is not paired with " + computer.label + " any more.");
     try {
       return await within(
@@ -296,14 +313,14 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
     });
   }
   const dirty = new Set<string>();
-  const edits = new Map<string, Edit[]>();
+  const edits = new Map<string, Update[]>();
   function save(id: string) {
     dirty.add(id);
     clearTimeout(saver);
     saver = setTimeout(() => void flush(), 120);
   }
   /** Changes a thread the way the user asked, again if the threads have to be loaded before it is saved. */
-  function edit(id: string, update: Edit) {
+  function edit(id: string, update: Update) {
     edits.set(id, [...(edits.get(id) ?? []), update]);
     change(id, (thread) => ({ ...thread, ...update(thread) }));
     save(id);
@@ -426,7 +443,7 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
   }
   /** Resolves once the computer has the message, and rejects when it certainly does not. */
   async function launch(thread: Thread, message: FollowUp) {
-    const { id, provider, account, access, fresh, folders } = thread;
+    const { id, provider, account, access, fresh } = thread;
     const sessionId = fresh ? undefined : thread.sessionId;
     const workspace = rootOf(thread);
     if (!workspace) throw Error("The project of this thread is not open on " + computer.label + ".");
@@ -453,10 +470,11 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
       fresh,
       sessionId,
       resumeSessionAt: sessionId ? thread.resumeSessionAt : undefined,
-      prompt: promptFor({ ...thread, sessionId }, message.text),
+      prompt: promptFor({ ...thread, sessionId }, promptOf(message)),
+      images: imagesOf(message),
       userText: message.text,
       prepareWorkspace: !thread.messages.length && !sessionId,
-      folders,
+      folders: foldersOf(thread, message),
     };
     let isThere = false;
     await new Promise<void>((resolve, reject) => {
@@ -532,21 +550,37 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
       );
       return { project, provider, account, access, model, effort };
     },
-    async start({ text, ...choice }: Draft) {
+    async start({ text, files = [], ...choice }: Draft) {
       const thread = { ...createThread(choice.provider, choice), ...choice };
-      await launch(thread, { id: crypto.randomUUID(), text });
+      await launch(thread, messageOf(text, files));
       return thread.id;
     },
     /** Sends a message. While the thread works it goes into that turn or waits for its end. */
-    async send(id: string, text: string) {
+    async send(id: string, text: string, files: Attachment[] = []) {
       const thread = find(id);
       if (!thread || isClosed(thread)) throw Error("This thread takes no messages.");
-      const message: FollowUp = { id: crypto.randomUUID(), text };
+      const message = messageOf(text, files);
       if (!turns.has(id) && !thread.queue?.length) return launch(thread, message);
       const preferred = preferencesOf(thread.project).followUpBehavior;
       const block = steerBlock(thread, message);
       if (turns.has(id) && followUpAction(preferred, false, block) === "steer") {
-        if (await call("steer", id, { text, prompt: text })) return;
+        const steer = {
+          text: message.text,
+          prompt: promptOf(message),
+          images: imagesOf(message),
+          attachments: message.attachments,
+        };
+        if (await call("steer", id, steer)) {
+          // The journal has the text only, so the turn's message names the files.
+          if (files.length)
+            edit(id, ({ messages }) => {
+              const last = messages.findLastIndex(({ role }) => role === "user");
+              return {
+                messages: messages.map((item, i) => (i === last ? withMore(item, files) : item)),
+              };
+            });
+          return;
+        }
         // The turn ended first. The message is next in line then.
         if (!turns.has(id)) return launch(find(id) ?? thread, message);
         return queue(id, message, true);
@@ -566,7 +600,23 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
     async respond(id: string, request: string, reply: AgentReply) {
       if (!(await call("respond", id, request, reply))) throw Error("This request is no longer active.");
     },
-    reopen: (id: string) => edit(id, () => ({ settled: false, settledAt: undefined })),
+    /** Moves a thread in the list, or renames it. */
+    place: (id: string, change: Edit) => edit(id, () => change),
+    /** Copies a file to the computer in parts and returns the path of the copy. */
+    async upload({ name, size, read }: Picked, part: number, progress: (sent: number) => void) {
+      const upload = crypto.randomUUID();
+      let path = "";
+      let offset = 0;
+      do {
+        const bytes = await read(offset, part);
+        const place = `upload=${upload}&name=${encodeURIComponent(name)}&offset=${offset}`;
+        path = await ask<string>("attach?" + place, bytes, 120_000);
+        offset += bytes.length;
+        progress(offset);
+        if (!bytes.length && offset < size) throw Error("This file could not be read.");
+      } while (offset < size);
+      return path;
+    },
     /** The app went to the background. The system cuts its connections there. */
     pause() {
       away = true;

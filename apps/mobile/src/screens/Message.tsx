@@ -2,10 +2,12 @@ import { memo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Message as Data } from "../../../../packages/protocol";
 import { isUserStop, workDuration } from "../../../workbench/chat/work";
+import { ownText, sentFiles } from "../core/files";
 import { piecesOf, stepText } from "../core/work";
 import { kit, Label, press } from "../ui/kit";
 import { Code, Markdown } from "../ui/Markdown";
 import { color, mono } from "../ui/theme";
+import { Files } from "./Attach";
 
 type Steps = NonNullable<Data["steps"]>;
 function Steps({ steps, isLive }: { steps: Steps; isLive: boolean }) {
@@ -48,16 +50,28 @@ const Mine = ({ children }: { children: string }) => (
 export const Message = memo(function Message({
   message,
   activity,
+  isFound,
 }: {
   message: Data;
   activity?: string;
+  /** A search led to this one. */
+  isFound?: boolean;
 }) {
-  if (message.role === "user")
+  const row = [styles.row, isFound && styles.found];
+  if (message.role === "user") {
+    const files = sentFiles(message);
+    const text = ownText(message.text, files);
     return (
-      <View style={styles.row}>
-        <Mine>{message.text}</Mine>
+      <View style={row}>
+        {files.length > 0 && (
+          <View style={styles.files}>
+            <Files files={files} />
+          </View>
+        )}
+        {!!text && <Mine>{text}</Mine>}
       </View>
     );
+  }
   if (message.role === "error")
     return (
       <View style={styles.row}>
@@ -69,7 +83,7 @@ export const Message = memo(function Message({
   const pieces = piecesOf(message);
   const duration = workDuration(message);
   return (
-    <View style={styles.row}>
+    <View style={row}>
       {pieces.map((piece, i) =>
         "steps" in piece ? (
           <Steps
@@ -101,6 +115,8 @@ const styles = StyleSheet.create({
     maxWidth: 760,
     alignSelf: "center",
   },
+  found: { backgroundColor: color.bar, borderRadius: 12 },
+  files: { alignSelf: "flex-end", maxWidth: "100%" },
   mine: {
     alignSelf: "flex-end",
     maxWidth: "88%",
