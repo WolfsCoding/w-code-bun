@@ -378,16 +378,64 @@
   font-family: var(--font-mono, Consolas), "SF Mono", Menlo, monospace;
 }
 /* The box around it sets how code looks and breaks. The class only adds the colors. */
-.chat-code pre > .patch-code {
+:is(.chat-code, .chat-file-text) > pre > .patch-code {
   margin: 0;
   white-space: inherit;
 }
-.chat-code .we-added {
+:is(.chat-code, .chat-file-text) .we-added {
   color: var(--positive);
 }
-.chat-code .we-removed {
+:is(.chat-code, .chat-file-text) .we-removed {
   color: var(--negative);
 }
 .chat-code-chunk {
   display: block;
+}
+.chat-file-text {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(max-content, 1fr);
+  align-content: start;
+  min-height: 0;
+  padding-block: 8px;
+  overflow: auto;
+  font:
+    12.5px/20px var(--font-mono, "Cascadia Mono"),
+    Consolas,
+    monospace;
+}
+.chat-file-text > pre {
+  margin: 0;
+  font: inherit;
+}
+.chat-file-text > pre:first-of-type {
+  position: sticky;
+  left: 0;
+  padding-inline: 16px;
+  color: var(--muted);
+  background: var(--surface);
+  text-align: end;
+  user-select: none;
+}
+.chat-file-text > pre:last-of-type {
+  position: relative;
+  padding-inline-end: 16px;
+}
+.chat-file-line {
+  position: absolute;
+  inset-inline: 0;
+  height: 1lh;
+  margin-top: 8px;
+  background: color-mix(in srgb, var(--blue) 18%, transparent);
+}
+.chat-file-image {
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  padding: 16px;
+}
+.chat-file-image img {
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
 }

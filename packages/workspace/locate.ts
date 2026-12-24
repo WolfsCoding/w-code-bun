@@ -5,7 +5,7 @@ import { isAbsolute, relative, resolve, sep } from "node:path";
 const windows = process.platform === "win32";
 
 /** What a shell calls a file, as a path of this computer. Git Bash prints C:\ as /c/, WSL as /mnt/c/. */
-function native(text: string) {
+export function native(text: string) {
   const path = text.replace(/^~(?=[\\/])/, () => homedir());
   return windows ? path.replace(/^\/(?:mnt\/)?([a-z])\//i, "$1:/") : path;
 }

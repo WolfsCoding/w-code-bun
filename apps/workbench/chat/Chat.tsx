@@ -75,6 +75,7 @@ import { attachFiles, checkAttachments, inlineText, pastedName, pathNote, useCop
 import { PromptEditor, type PromptHandle } from "./PromptEditor";
 import { tokenBefore } from "./mentions";
 import { useMentions } from "./useMentions";
+import { lastChange } from "./reply/changed";
 import { SecretDialog, type SecretDraft } from "./SecretDialog";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
 import { allowsProvider } from "../../../packages/policy";
@@ -133,7 +134,7 @@ type ChatProps = {
   requests: AgentRequest[];
   respond: (id: string, answer: RequestAnswer) => Promise<void>;
   delegates: DelegateActions;
-  onReviewTurn?: (turnId: string) => void;
+  onReviewTurn?: (turnId: string, path?: string) => void;
   /** Runs a command from a reply. Absent where there is no terminal to run it in. */
   runCommand?: (command: string, language: string) => void;
   /** Whether a workspace file has unsaved editor changes. */
@@ -283,6 +284,13 @@ export function Chat(props: ChatProps) {
       open: (path: string, line?: number) => latest.current.open(path, line),
       fork: (through?: number) => latest.current.fork(through),
       onReviewTurn: props.onReviewTurn ? (id: string) => latest.current.onReviewTurn?.(id) : undefined,
+      openChange(path: string) {
+        const { thread, onReviewTurn } = latest.current;
+        const turn = onReviewTurn && lastChange(thread, path, ws.root);
+        return turn ? () => onReviewTurn(turn, path) : undefined;
+      },
+      desktop: info.desktop,
+      report,
       runCommand: props.runCommand
         ? (command: string, language: string) => latest.current.runCommand?.(command, language)
         : undefined,

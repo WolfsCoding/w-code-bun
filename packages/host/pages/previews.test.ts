@@ -65,6 +65,28 @@ test("stays inside the workspace and ends with it", async () => {
   expect((await fetch(url)).status).toBe(404);
 });
 
+test("serves a file outside the workspace that a reply names, and nothing next to it", async () => {
+  const outside = join(await realpath(project.profile), "notes/a plan.md");
+  await Bun.write(outside, "plan");
+  await Bun.write(join(project.profile, "notes/secret.txt"), "secret");
+  const response = await api("replyFile", root, "../notes/a plan.md");
+  const { file, url, size } = await response.json();
+  expect([file, size]).toEqual([outside, 4]);
+  expect(await (await fetch(url)).text()).toBe("plan");
+  const base = url.slice(0, url.lastIndexOf("/") + 1);
+  for (const path of ["secret.txt", "..%2Fnotes%2Fa%20plan.md", encodeURIComponent(outside)])
+    expect((await fetch(base + path)).status).toBe(404);
+  // The address of the workspace does not reach it either.
+  const { url: known } = await preview("docs/table.csv");
+  const workspace = known.slice(0, known.indexOf("docs/"));
+  expect((await fetch(workspace + encodeURIComponent(outside))).status).toBe(404);
+
+  const same = await (await api("replyFile", root, join(root, "docs/table.csv"))).json();
+  expect(same.url).toBe(known);
+  expect((await api("removeProject", root)).ok).toBeTrue();
+  expect((await fetch(url)).status).toBe(404);
+});
+
 test("limits what each kind of file may do in the page", async () => {
   const headersOf = async (path: string) => (await fetch((await preview(path)).url)).headers;
   const page = await headersOf("docs/a page.html");

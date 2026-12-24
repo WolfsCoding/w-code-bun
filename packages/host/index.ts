@@ -32,6 +32,7 @@ import {
 } from "./projects/newProject";
 import { findFavicon, imageUrl } from "./projects/projectImage";
 import { replyImage } from "./pages/replyImage";
+import { outsideFile, replyFile } from "./pages/replyFile";
 import { mcpApps } from "./mcp/apps";
 import { framePath, frameStore } from "./pages/frames";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
@@ -668,6 +669,10 @@ export function startHost(options: HostOptions) {
       if (!open) throw Error("This project is closed.");
       return open.workspace.existingFile(path);
     },
+    (root, file) => {
+      if (!checkouts.has(root)) throw Error("This project is closed.");
+      return outsideFile(file);
+    },
   );
   const browser = options.browser
     ? browserService({
@@ -791,6 +796,20 @@ export function startHost(options: HostOptions) {
       // They come from an address of their own, which only this computer reaches.
       if (this.device) throw Error("Previews open only in W Code on the computer itself.");
       return previews.file(at.root, path);
+    },
+    replyFile(at, named) {
+      if (this.device) throw Error("This file opens only in W Code on the computer itself.");
+      const { file, path } = replyFile(at.root, named, builtin);
+      return {
+        file,
+        ...(path !== undefined ? previews.file(at.root, path) : previews.outside(at.root, file)),
+      };
+    },
+    revealReplyFile(at, named) {
+      if (!options.revealEntry) throw Error("Reveal is only available on desktop");
+      const { file, path } = replyFile(at.root, named, builtin);
+      options.revealEntry(path !== undefined ? at.workspace.existingEntry(path) : file);
+      return true;
     },
     read: (at, path) => at.workspace.read(path),
     save: (at, path, text, version) => at.workspace.save(path, text, version),

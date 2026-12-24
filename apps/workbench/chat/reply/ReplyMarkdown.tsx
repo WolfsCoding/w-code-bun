@@ -13,13 +13,13 @@ import { Diagram } from "./Diagram";
 import { Formula } from "./Formula";
 import { GalleryContext, ImageViewer, ReplyImage, showsImage, type Gallery } from "./images";
 import { remarkMath } from "./math";
-import { projectPath } from "./paths";
+import { FileButton, FileLinks, type FileActions } from "./FileLinks";
+import { fileLink } from "./paths";
 import { tableCsv, tableHtml } from "./table";
 import "./reply.css";
 
-export type ReplyActions = {
+export type ReplyActions = FileActions & {
   root: string;
-  open: (path: string, line?: number) => void;
   /** Types a command from a code block into a new terminal. Absent where there is none. */
   runCommand?: (command: string, language: string) => void;
 };
@@ -124,7 +124,7 @@ function Link(props: Tag<"a">) {
 }
 
 function LinkTarget({ children, href = "", id }: Tag<"a">) {
-  const { root, open } = use(ActionsContext);
+  const { root } = use(ActionsContext);
   const { openPullsInApp } = usePreferences();
   if (/^https?:\/\//i.test(href)) {
     const pull = openPullsInApp && pullReference(href);
@@ -159,21 +159,8 @@ function LinkTarget({ children, href = "", id }: Tag<"a">) {
         {children}
       </button>
     );
-  let raw;
-  try {
-    raw = decodeURIComponent(href);
-  } catch {
-    return <span>{children}</span>;
-  }
-  const suffix = raw.match(/:(\d+)(?::\d+)?$/);
-  const path = projectPath(suffix ? raw.slice(0, -suffix[0].length) : raw, root);
-  return path ? (
-    <button className="chat-link" onClick={() => open(path, suffix ? Number(suffix[1]) : undefined)}>
-      {children}
-    </button>
-  ) : (
-    <span>{children}</span>
-  );
+  const file = fileLink(href, root);
+  return file ? <FileButton file={file}>{children}</FileButton> : <span>{children}</span>;
 }
 
 const components: Components = {
@@ -226,7 +213,7 @@ export function ReplyMarkdown({
 }) {
   const [gallery, setGallery] = useState<Gallery | null>(null);
   return (
-    <>
+    <FileLinks actions={actions}>
       <div className={className + " chat-markdown"}>
         <ActionsContext value={actions}>
           <GalleryContext value={setGallery}>
@@ -237,6 +224,6 @@ export function ReplyMarkdown({
         </ActionsContext>
       </div>
       {gallery && <ImageViewer {...gallery} close={() => setGallery(null)} />}
-    </>
+    </FileLinks>
   );
 }

@@ -17,3 +17,35 @@ export function projectPath(path: string, root: string) {
     return;
   return name.replace(/^\.\//, "");
 }
+
+/** A file a reply links to. */
+export type FileLink = {
+  /** What the reply calls it. The host finds a file outside the project by it. */
+  named: string;
+  /** Its path in the project, or undefined when it is outside. */
+  path?: string;
+  line?: number;
+};
+
+/** The file `href` names in a reply, or undefined when it names none. */
+export function fileLink(href: string, root: string): FileLink | undefined {
+  let raw;
+  try {
+    raw = decodeURIComponent(href);
+  } catch {
+    return;
+  }
+  const position = /(?::(\d+)(?::\d+)?|#L(\d+)(?:-L?\d+)?)$/.exec(raw);
+  const line = position ? Number(position[1] ?? position[2]) : undefined;
+  const named = raw
+    .slice(0, position?.index)
+    // A file URL of this computer. One that names a server is no file to open.
+    .replace(/^file:\/\/(?:\/(?=[a-z]:)|(?=\/(?!\/)))/i, "");
+  const path = /^~[\\/]/.test(named) ? undefined : projectPath(named, root);
+  if (path) return { named, path, line };
+  const windows = /^(?:[a-z]:|\\\\)/i.test(root);
+  const outside = windows
+    ? /^(?:[a-z]:[\\/]|\/(?:mnt\/)?[a-z]\/|~[\\/]|\.\.[\\/])/i
+    : /^(?:\/(?!\/)|~\/|\.\.\/)/;
+  if (outside.test(named) && !/[\\/]$/.test(named)) return { named, line };
+}

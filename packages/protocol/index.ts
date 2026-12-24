@@ -574,6 +574,9 @@ export type WorkspaceMethods = IssueMethods & {
   locateFiles: (texts: string[], folders?: string[]) => (string | null)[];
   /** Where a preview loads a file of any size from. The URL changes when the file does. */
   previewFile: (path: string) => PreviewFile;
+  /** The same for a file a reply names, which can be outside the project. `file` is its full path. */
+  replyFile: (path: string) => PreviewFile & { file: string };
+  revealReplyFile: (path: string) => boolean;
   read: (path: string) => { text: string; version: string };
   save: (path: string, text: string, version: string | null) => { version: string };
   /** The commands and skills the agent itself would run in this folder. */

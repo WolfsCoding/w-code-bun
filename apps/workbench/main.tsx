@@ -207,7 +207,9 @@ export function Workbench({ info }: { info: Info }) {
     draft?: string;
   }>();
   const [notice, notify] = useState("");
-  const [historyId, reviewTurn] = useState<string>();
+  const [reviewed, setReviewed] = useState<{ turn: string; path?: string }>();
+  const reviewTurn = (turn?: string, path?: string) =>
+    setReviewed(turn === undefined ? undefined : { turn, path });
   const [conflict, compare] = useState<{ thread: string; conflict: Conflict }>();
   const [worktreesOpen, showWorktrees] = useState<boolean | "new">(false);
   const [usageOpen, showUsage] = useState(false);
@@ -1307,9 +1309,9 @@ export function Workbench({ info }: { info: Info }) {
           showHere();
           own.open(path, line);
         },
-        review(turn) {
+        review(turn, path) {
           showHere();
-          reviewTurn(turn);
+          reviewTurn(turn, path);
         },
         restored: own.checkpointChanged,
         favorites: (favoriteModels) => settings.write("device", { favoriteModels }),
@@ -2264,10 +2266,11 @@ export function Workbench({ info }: { info: Info }) {
           )}
         </footer>
         {s && <Announcer key={s.thread.id} busy={activity ?? ""} messages={s.thread.messages} />}
-        {s && historyId !== undefined && (
+        {s && reviewed && (
           <TurnReview
             thread={s.thread.id}
-            selected={historyId}
+            selected={reviewed.turn}
+            path={reviewed.path}
             close={() => reviewTurn(undefined)}
             dirty={(path) =>
               Object.keys(s.files).some((open) => s.pathKey(open) === s.pathKey(path) && s.dirty(open))
