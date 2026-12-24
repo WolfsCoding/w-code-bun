@@ -65,6 +65,8 @@ export const commands = {
     when: "!terminalFocus && !editorFocus",
   }),
   switchThread: thread("Switch thread"),
+  recentThread: thread("Recent threads: next"),
+  previousRecentThread: thread("Recent threads: previous"),
   nextThread: thread("Next thread", "Ctrl+Shift+]", {
     key: "Ctrl+Tab",
     when: "isDesktop && !terminalFocus",

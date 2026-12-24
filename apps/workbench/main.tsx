@@ -141,6 +141,8 @@ import { ariaKey, commandOf, installKeymap, setKeymap, shownKey } from "../../pa
 
 import { ActivityRail, PageRail, Titlebar } from "./navigation";
 import { BranchSwitcher } from "./navigation/BranchSwitcher";
+import { useRecentThreads } from "./navigation/recentThreads";
+import { RecentThreadSwitcher } from "./navigation/RecentThreadSwitcher";
 import { navigationMenus, useThreadHistory, type NavigationTools } from "./navigation/commands";
 import { UsageDialog } from "./usage/UsageDialog";
 import { useLimits } from "./usage/limits";
@@ -965,6 +967,7 @@ export function Workbench({ info }: { info: Info }) {
     notify("Moved to " + (project.id === scratch ? "No project" : project.name) + ".");
   }
   const history = useThreadHistory(state.threads, state.current, select);
+  const recent = useRecentThreads(state.threads, state.current);
   useEffect(() => {
     // The app was started on a folder. Stay on the saved thread when it is in that project.
     const started = projects.find((project) => project.id === info.startProject);
@@ -1536,8 +1539,8 @@ export function Workbench({ info }: { info: Info }) {
   const switchThread = () =>
     show({
       title: "Switch thread",
-      items: state.threads
-        .filter((thread) => !thread.settled && isListed(thread))
+      items: recent()
+        .threads.filter((thread) => !thread.settled)
         .map((thread) => [
           thread.title,
           () => select(thread.id),
@@ -2397,6 +2400,11 @@ export function Workbench({ info }: { info: Info }) {
             openThread={select}
           />
         )}
+        <RecentThreadSwitcher
+          {...{ recent, projects, status, select }}
+          threads={state.threads}
+          current={page ? undefined : at}
+        />
         {info.updates && <UpdateNotice />}
         <ThemeCss controller={settings} />
         {notice && (
