@@ -1,7 +1,11 @@
 // A fake `codex app-server`: one thread, scripted turns, no model. The mode picks the script.
+// "remember" keeps its sessions in the file FAKE_CODEX_SESSIONS names, and answers with their turns.
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+
 type Json = Record<string, unknown>;
 type Lines = AsyncIterator<string>;
 type Frame = { id?: number | string; method?: string; params?: any; result?: any };
+type Session = { historyMode: string; turns: { id: string; text: string }[] };
 
 const usage = (input: number, cached: number, output: number, reasoning: number) => ({
   totalTokens: input + output,
@@ -17,6 +21,12 @@ export async function fakeCodex(mode: string, args: string[], lines: Lines) {
   let thread = "thread-1";
   let turns = 0;
   let turn = "";
+  const file = mode === "remember" ? process.env.FAKE_CODEX_SESSIONS! : "";
+  const saved: Record<string, Session> = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+  const change = (id: string, session: Session) => {
+    saved[id] = session;
+    writeFileSync(file, JSON.stringify(saved));
+  };
   let goal: { objective: string; status: string } | undefined;
   const answers = new Map<number | string, (result: any) => void>();
   const steers: string[] = [];
@@ -36,7 +46,7 @@ export async function fakeCodex(mode: string, args: string[], lines: Lines) {
     item({ type: "agentMessage", id, text });
   };
   const start = () => {
-    turn = "turn-" + ++turns;
+    turn = file ? crypto.randomUUID() : "turn-" + ++turns;
     notify("turn/started", { threadId: thread, turn: { id: turn, status: "inProgress" } });
   };
   const end = (status = "completed", error?: Json) => {
@@ -79,6 +89,20 @@ export async function fakeCodex(mode: string, args: string[], lines: Lines) {
     const { input, threadId, ...settings } = params;
     if (input.length > 1) settings.attached = input.slice(1);
     if (mode === "hang") return;
+    if (mode === "remember") {
+      const session = saved[thread];
+      change(thread, { ...session, turns: [...session.turns, { id: turn, text: prompt }] });
+      // Every turn takes ten tokens, and a session counts those of its turns.
+      const [last, total] = [1, session.turns.length + 1].map((n) => usage(10 * n, 0, 0, 0));
+      notify("thread/tokenUsage/updated", {
+        threadId: thread,
+        turnId: turn,
+        tokenUsage: { total, last, modelContextWindow: 272000 },
+      });
+      if (prompt.includes("wait")) return say("Waiting");
+      say("Remembers: " + (session.turns.map(({ text }) => text).join(", ") || "nothing"));
+      return end(prompt.includes("fail") ? "failed" : "completed", { message: "It failed" });
+    }
     if (mode === "crash") {
       process.stderr.write("boom\n");
       process.exit(3);
@@ -223,7 +247,8 @@ export async function fakeCodex(mode: string, args: string[], lines: Lines) {
   }
 
   const load = (params: any) => {
-    thread = params.threadId ?? thread;
+    thread = params.threadId ?? (file ? crypto.randomUUID() : thread);
+    if (file && !saved[thread]) change(thread, { historyMode: "paginated", turns: [] });
     return { thread: { id: thread }, model: params.model ?? "gpt-test" };
   };
   const methods: Record<string, (params: any) => unknown> = {
@@ -231,7 +256,32 @@ export async function fakeCodex(mode: string, args: string[], lines: Lines) {
     "config/read": () => ({ config: {}, layers: [], origins: {} }),
     "thread/start": load,
     "thread/resume": load,
-    "thread/fork": (params) => load({ ...params, threadId: "fork-of-" + params.threadId }),
+    "thread/fork": (params) => {
+      const threadId = "fork-of-" + params.threadId;
+      if (file) {
+        const { turns, historyMode } = saved[params.threadId];
+        const through = turns.findIndex(({ id }) => id === params.lastTurnId);
+        change(threadId, { historyMode, turns: turns.slice(0, through < 0 ? undefined : through + 1) });
+      }
+      return load({ ...params, threadId });
+    },
+    "thread/read": ({ threadId }) => ({ thread: { id: threadId, ...saved[threadId] } }),
+    // One turn to a page.
+    "thread/turns/list": ({ threadId, cursor }) => {
+      const newest = saved[threadId].turns.toReversed();
+      const at = Number(cursor ?? 0);
+      return {
+        data: newest.slice(at, at + 1).map(({ id }) => ({ id })),
+        nextCursor: at + 1 < newest.length ? String(at + 1) : null,
+      };
+    },
+    "thread/revert": ({ threadId, beforeTurnId }) => {
+      const { historyMode, turns } = saved[threadId];
+      if (historyMode !== "paginated") throw Error("thread/revert only supports paginated threads");
+      const at = turns.findIndex(({ id }) => id === beforeTurnId);
+      change(threadId, { historyMode, turns: turns.slice(0, at) });
+      return { thread: { id: threadId } };
+    },
     "thread/goal/get": () => ({ goal: goal ?? null }),
     "thread/goal/set": ({ objective, status }) => {
       const wakes = status === "active" && goal?.status === "paused" && !turn;

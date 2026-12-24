@@ -31,7 +31,8 @@ export type AgentEvent =
   /** A step of a subagent has `agent` set. */
   | { type: "tool"; value: ToolStep }
   | { type: "approval" | "input"; value: AgentRequest }
-  | { type: "usage"; value: TokenUsage }
+  /** `held` is what a rewound session had used before the turn, when `value` is its total. */
+  | { type: "usage"; value: TokenUsage; held?: TokenUsage }
   | { type: "context"; value: ContextUsage }
   /** The turn stopped at a usage limit. It fails right after. */
   | { type: "limit"; value: LimitHit }
@@ -51,7 +52,7 @@ export type RunInput = {
   sessionId?: string;
   /** Continue `sessionId` in a new session with its history. The session itself stays as it is. */
   forkSession?: boolean;
-  /** Claude only. Resume the session as it was after this assistant message. */
+  /** Resume the session as it was after this point: a message of Claude's, or a turn of Codex. */
   resumeSessionAt?: string;
   signal: AbortSignal;
   images?: string[];

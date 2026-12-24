@@ -832,6 +832,18 @@ test("only a completed newest kept turn with a recorded message can be resumed a
   expect(rewind("turn-5")).toEqual({ removed: [] });
   expect(rewind("turn-4")).toEqual({ removed: [], resumeSessionAt: "head-3" });
 });
+test("Codex can be resumed at a turn that was stopped", async () => {
+  const log = history(db, project.root, workspace);
+  const sent = { ...job, provider: "codex", access: "read-only", sessionId: "session" } as const;
+  const stopped = log.start({ ...sent, turnId: "stopped" });
+  stopped.append({ type: "cursor", value: "native-1" });
+  stopped.finish({ type: "error", value: "Stopped" }, "interrupted", "Read-only turn.", []);
+  log.start({ ...sent, turnId: "next" }).finish({ type: "end", value: "" }, "completed", "", []);
+  expect(log.rewindThread(job.id, "next", false, { turns: ["next"], sessionId: "session" })).toEqual({
+    removed: [],
+    resumeSessionAt: "native-1",
+  });
+});
 test("a restore that fails after a later turn was restored reports it and does not rewind", async () => {
   const log = history(db, project.root, workspace);
   await editingTurns(log);

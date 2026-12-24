@@ -129,15 +129,10 @@ test("a rewind without a kept message starts a new session from the kept transcr
     expect(prompt).toStartWith("Earlier conversation for context:\nuser: Inherited");
     expect(prompt).not.toContain("Reply " + index);
   }
-  // Codex has no native rewind, even when the host knows a cursor.
-  const codex = conversation("codex");
-  const kept = rewound(
-    codex,
-    rewindTarget(codex, 3, turns)!,
-    { resumeSessionAt: "head-1" },
-    false,
-    true,
-  );
+  // An ACP agent cannot rewind, even when the host knows a point.
+  const other = conversation("kiro");
+  const at = { resumeSessionAt: "head-1" };
+  const kept = rewound(other, rewindTarget(other, 3, turns)!, at, false, true);
   expect(kept).toMatchObject({ sessionId: undefined, resumeSessionAt: undefined });
   // The confirmation announced a new session. A cursor from the host does not change that.
   const announced = rewound(
@@ -150,7 +145,7 @@ test("a rewind without a kept message starts a new session from the kept transcr
   expect(announced).toMatchObject({ sessionId: undefined, resumeSessionAt: undefined });
 });
 
-test("only a completed turn that recorded a message in the kept session can be resumed at", () => {
+test("only a turn that recorded a point in the kept session can be resumed at", () => {
   const thread = conversation();
   const events: WireEvent[] = [
     { type: "session", value: "session" },
@@ -166,7 +161,13 @@ test("only a completed turn that recorded a message in the kept session can be r
   expect(resumable(thread, turn("turn-1"), [events[0], { type: "end", value: "" }])).toBeFalse();
   expect(resumable(thread, turn("turn-1"), [{ type: "session", value: "old" }, events[1]])).toBeFalse();
   expect(resumable({ ...thread, sessionId: undefined }, turn("turn-1"), events)).toBeFalse();
-  expect(resumable(conversation("codex"), turn("turn-1"), events)).toBeFalse();
+  expect(resumable(conversation("kiro"), turn("turn-1"), events)).toBeFalse();
+  // Codex keeps a stopped turn whole.
+  const stopped: WireEvent[] = [events[0], { type: "error", value: "Stopped", messageRecorded: true }];
+  const codex = conversation("codex");
+  expect(resumable(codex, turn("turn-1"), events)).toBeTrue();
+  expect(resumable(codex, turn("turn-1", "interrupted"), stopped)).toBeTrue();
+  expect(resumable(thread, turn("turn-1", "interrupted"), stopped)).toBeFalse();
 });
 
 test("the confirmation names the turns, the draft and the files it would restore", () => {

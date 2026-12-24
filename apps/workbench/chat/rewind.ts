@@ -1,3 +1,4 @@
+import { canResumeAt, providerInfo } from "../../../packages/agents/providers";
 import type { Message, Thread, TurnChange, TurnSummary, WireEvent } from "../../../packages/protocol";
 
 export type RewindTarget = {
@@ -45,19 +46,20 @@ export function restorablePaths(changes: TurnChange[]) {
 
 // The provider session the host should find the last kept message in.
 export function keptSession(thread: Thread) {
-  return thread.provider === "claude" ? thread.sessionId : undefined;
+  return providerInfo[thread.provider].rewinds && thread.sessionId;
 }
 
 // Whether the provider can resume its own session at the kept turn. The host decides
-// the same from its journal: that turn completed in the session the thread still uses
-// and the provider recorded a message in it.
+// the same from its journal: that turn ran in the session the thread still uses, and the
+// provider recorded a point in it to resume at.
 export function resumable(thread: Thread, kept: TurnSummary | undefined, events: WireEvent[]) {
   const session = keptSession(thread);
   return (
     !!session &&
-    kept?.status === "completed" &&
+    !!kept &&
+    canResumeAt(thread.provider, kept.status) &&
     events.findLast((event) => event.type === "session")?.value === session &&
-    events.some((event) => event.type === "end" && event.messageRecorded)
+    events.some((event) => (event.type === "end" || event.type === "error") && event.messageRecorded)
   );
 }
 

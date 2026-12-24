@@ -14,6 +14,11 @@ type ProviderInfo = {
   credentials?: readonly string[];
   /** A session can be continued in a copy, which leaves the original as it is. */
   forks?: true;
+  /**
+   * A session can be resumed as it was after an earlier turn: any turn, or only one that completed,
+   * because a stopped one can end in a tool call without an answer.
+   */
+  rewinds?: "any" | "completed";
   /** Off until the user turns it on. */
   optional?: true;
   /** Has no CLI of its own. Each account is an agent the user names a program for. */
@@ -26,6 +31,7 @@ export const providerInfo: Record<Provider, ProviderInfo> = {
     modes: everyMode,
     homeVariable: "CODEX_HOME",
     forks: true,
+    rewinds: "any",
     credentials: ["CODEX_API_KEY", "CODEX_ACCESS_TOKEN", "OPENAI_API_KEY"],
   },
   claude: {
@@ -33,6 +39,7 @@ export const providerInfo: Record<Provider, ProviderInfo> = {
     modes: everyMode,
     homeVariable: "CLAUDE_CONFIG_DIR",
     forks: true,
+    rewinds: "completed",
     credentials: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"],
   },
   antigravity: {
@@ -56,6 +63,12 @@ export type Found = Partial<Record<Provider, boolean>>;
 
 export function isProvider(value: unknown): value is Provider {
   return providerIds.includes(value as Provider);
+}
+
+/** Whether the provider can resume its session as it was after a turn that ended like this. */
+export function canResumeAt(provider: Provider, status: string) {
+  const { rewinds } = providerInfo[provider];
+  return rewinds === "any" ? status !== "running" : !!rewinds && status === "completed";
 }
 
 /** The mode a thread keeps with this provider. Supervised stands in for one it cannot hold. */

@@ -169,6 +169,67 @@ describe("codex", () => {
     expect(await session({ forkSession: true })).toBe("thread-1");
   });
 
+  test("a rewound session forgets the turns after the kept one, once", async () => {
+    const root = await mkdtemp(join(tmpdir(), "wcb-rewind-"));
+    const file = join(root, "sessions.json");
+    const send = async (prompt: string, extra: Partial<RunInput> = {}) => {
+      const events: AgentEvent[] = [];
+      await runAgentWith(
+        {
+          provider: "codex",
+          cwd: import.meta.dir,
+          access: "full-access",
+          signal: AbortSignal.timeout(20000),
+          prompt,
+          ...extra,
+        },
+        (event) => events.push(event),
+        {
+          command: [process.execPath, fake, "codex", "remember"],
+          env: { FAKE_CODEX_SESSIONS: file },
+        },
+      );
+      const value = (type: "cursor" | "session") =>
+        events.findLast((event) => event.type === type)!.value as string;
+      return {
+        text: events.flatMap((event) => (event.type === "text" ? event.value : [])).join(""),
+        usage: events.findLast((event) => event.type === "usage"),
+        turn: value("cursor"),
+        sessionId: value("session"),
+      };
+    };
+    try {
+      const { sessionId, turn: one } = await send("one");
+      const { turn: two } = await send("two", { sessionId });
+      await send("three", { sessionId });
+      // A copy rewinds without touching the session itself.
+      const aside = await send("aside", { sessionId, resumeSessionAt: two, forkSession: true });
+      expect(aside.text).toBe("Remembers: one, two");
+      const next = await send("four", { sessionId, resumeSessionAt: one });
+      expect(next).toMatchObject({ text: "Remembers: one", sessionId });
+      expect(next.usage).toMatchObject({ value: { input: 20 }, held: { input: 10 } });
+      const after = await send("five", { sessionId });
+      expect(after.text).toBe("Remembers: one, four");
+      expect(after.usage).not.toHaveProperty("held");
+      // Nothing came after the kept turn.
+      expect((await send("six", { sessionId, resumeSessionAt: after.turn })).text).toBe(
+        "Remembers: one, four, five",
+      );
+      expect(send("seven", { sessionId, resumeSessionAt: two })).rejects.toThrow(
+        "Codex no longer has the turn",
+      );
+      // Codex shortens a session from before it saved them in pages only in a copy.
+      const sessions = await Bun.file(file).json();
+      sessions[sessionId].historyMode = "legacy";
+      await Bun.write(file, JSON.stringify(sessions));
+      const copy = await send("eight", { sessionId, resumeSessionAt: next.turn });
+      expect(copy.text).toBe("Remembers: one, four");
+      expect(copy.sessionId).not.toBe(sessionId);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  }, 20000);
+
   test("/compact compacts a session, and a skill goes out under its own name", async () => {
     const compacted = await run("codex", "ok", { prompt: "/compact", sessionId: "s" });
     expect(compacted.of("tool").at(-1)?.value).toMatchObject({

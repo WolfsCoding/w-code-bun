@@ -1730,7 +1730,11 @@ export function startHost(options: HostOptions) {
           if (event.type === "usage" && !stopping) {
             const total =
               adapters[provider].sessionUsage && session ? { session, total: event.value } : undefined;
-            if (total) event = { ...event, value: ledger.spent(total.session, total.total, sessionId) };
+            if (total)
+              event = {
+                type: "usage",
+                value: ledger.spent(total.session, total.total, sessionId, event.held),
+              };
             try {
               ledger.record(
                 {

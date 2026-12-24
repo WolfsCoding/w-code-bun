@@ -3,6 +3,7 @@ import { codexStep, type CodexItem } from "./activity";
 import { connect, type Json } from "./appServer";
 import { codexModels } from "./catalog";
 import { codexCli } from "./clis";
+import { rewindsInPlace, rewindTo } from "./codexRewind";
 import { allowRules, type ConfigLayer } from "./codexRules";
 import { codexWindows } from "./limits";
 import { checkImages, isUrl } from "./media";
@@ -167,6 +168,8 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
   let goal: Goal | undefined;
   let error: TurnError | undefined;
   let usage: TokenUsage | undefined;
+  // What a rewound session had used before this run. Codex counts the removed turns no more.
+  let held: TokenUsage | undefined;
   let said = false;
   // Whether the user's turn was sent, and whether a goal is about to be switched on after it.
   let started = false;
@@ -261,6 +264,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
           clearTimeout(grace);
           reported = false;
           turn = id;
+          if (started) emit({ type: "cursor", value: id });
           return emit({ type: "status", value: "running" });
         }
         case "turn/completed": {
@@ -298,9 +302,15 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
           if (!mine || !started) return;
           const { total, last, modelContextWindow } = params.tokenUsage as {
             total: Json;
-            last: { totalTokens: number };
+            last: { totalTokens: number } & Record<string, number>;
             modelContextWindow?: number | null;
           };
+          if (input.resumeSessionAt)
+            held ??= codexTotal(
+              Object.fromEntries(
+                Object.entries(last).map(([part, tokens]) => [part, Number(total[part]) - tokens]),
+              ),
+            );
           usage = codexTotal(total) ?? usage;
           const window = modelContextWindow ? { window: modelContextWindow } : {};
           return emit({ type: "context", value: { used: last.totalTokens, ...window } });
@@ -458,10 +468,13 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
       config: threadConfig(config ?? {}, input),
       ...model,
     };
-    const loaded = input.sessionId
-      ? await call(input.forkSession ? "thread/fork" : "thread/resume", {
-          threadId: input.sessionId,
+    const { sessionId, resumeSessionAt: kept } = input;
+    const copies = input.forkSession || (sessionId && kept && !(await rewindsInPlace(call, sessionId)));
+    const loaded = sessionId
+      ? await call(copies ? "thread/fork" : "thread/resume", {
+          threadId: sessionId,
           excludeTurns: true,
+          ...(copies && kept ? { lastTurnId: kept } : {}),
           ...load,
         })
       : await call("thread/start", load);
@@ -512,6 +525,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
           turn = undefined;
         }
       }
+      if (kept) await rewindTo(call, thread, kept);
     }
 
     const [, command, words = ""] = /^\/([\w:.-]+)(?:\s+([\s\S]*))?$/.exec(input.prompt.trim()) ?? [];
@@ -558,7 +572,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     );
   });
   const report = () => {
-    if (usage) emit({ type: "usage", value: usage });
+    if (usage) emit({ type: "usage", value: usage, ...(held ? { held } : {}) });
     usage = undefined;
   };
   try {

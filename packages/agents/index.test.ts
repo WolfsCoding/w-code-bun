@@ -48,7 +48,8 @@ describe("runAgent", () => {
       "uuid-1",
       "uuid-2",
     ]);
-    expect(codex.events.some((e) => e.type === "cursor")).toBeFalse();
+    // Codex rewinds to a turn.
+    expect(codex.events.filter((e) => e.type === "cursor").map((e) => e.value)).toEqual(["turn-1"]);
   });
 
   test("usage counts every processed token and names the cached and reasoning parts", async () => {

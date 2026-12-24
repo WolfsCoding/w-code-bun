@@ -234,10 +234,10 @@ export function Chat(props: ChatProps) {
       const changes = await Promise.all(target.turns.map((id) => ws.call("turnChanges", thread.id, id)));
       const files = restorablePaths(changes.flat());
       const kept: WireEvent[] = [];
-      for (let after = 0; keptSession(thread) && target.kept?.status === "completed";) {
+      for (let after = 0; keptSession(thread) && target.kept;) {
         const page = await ws.call("turnEvents", thread.id, target.kept.id, after);
         for (const { event } of page)
-          if (event.type === "session" || event.type === "end") kept.push(event);
+          if (["session", "end", "error"].includes(event.type)) kept.push(event);
         if (page.length < 500) break;
         after = page.at(-1)!.sequence;
       }
