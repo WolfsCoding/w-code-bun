@@ -1,4 +1,3 @@
-import { useState } from "react";
 import {
   ArrowLeft,
   ArrowLeftRight,
@@ -39,8 +38,9 @@ import {
 import type { Command as CommandId } from "../../../packages/preferences/keymap";
 import { shownKey } from "../../../packages/preferences/keys";
 import type { Panel } from "../app/state";
-import type { Project, Thread } from "../../../packages/protocol";
+import type { Project } from "../../../packages/protocol";
 import type { ProjectActions } from "../app/workspace";
+import type { useHistory } from "./history";
 
 export type Action = [icon: LucideIcon, label: string, run: () => void, hint?: string];
 export type NavigationTools = {
@@ -52,29 +52,6 @@ export type NavigationTools = {
   frontend?: { use: () => void; restore?: () => void };
 };
 export type Menu = { label: string; groups: Action[][] };
-
-export function useThreadHistory(
-  threads: Thread[],
-  current: string | null,
-  select: (id: string) => void,
-) {
-  const [history, setHistory] = useState({ ids: current === null ? [] : [current], at: 0 });
-  const { ids, at } = history;
-  if (current !== null && ids[at] !== current) {
-    const next = [...ids.slice(0, at + 1), current].slice(-100);
-    setHistory({ ids: next, at: next.length - 1 });
-  }
-  function target(direction: number) {
-    for (let i = at + direction; i >= 0 && i < ids.length; i += direction) {
-      if (ids[i] === current || !threads.some((t) => t.id === ids[i])) continue;
-      return () => {
-        setHistory({ ids, at: i });
-        select(ids[i]);
-      };
-    }
-  }
-  return { back: target(-1), forward: target(1) };
-}
 
 type Options = {
   projects: ProjectActions;
@@ -95,7 +72,7 @@ type Options = {
   view: (panel: Panel) => void;
   toggleLeft: () => void;
   toggleRight: () => void;
-  history: ReturnType<typeof useThreadHistory>;
+  history: ReturnType<typeof useHistory>;
   reopenTab?: () => void;
   commands: () => void;
   shortcuts: () => void;

@@ -145,7 +145,8 @@ import { ActivityRail, PageRail, Titlebar } from "./navigation";
 import { BranchSwitcher } from "./navigation/BranchSwitcher";
 import { useRecentThreads } from "./navigation/recentThreads";
 import { RecentThreadSwitcher } from "./navigation/RecentThreadSwitcher";
-import { navigationMenus, useThreadHistory, type NavigationTools } from "./navigation/commands";
+import { navigationMenus, type NavigationTools } from "./navigation/commands";
+import { useHistory } from "./navigation/history";
 import { UsageDialog } from "./usage/UsageDialog";
 import { useLimits } from "./usage/limits";
 import { ring } from "./usage/model";
@@ -984,7 +985,23 @@ export function Workbench({ info }: { info: Info }) {
       change({ projectScope: [...state.projectScope, project.id] });
     notify("Moved to " + (project.id === scratch ? "No project" : project.name) + ".");
   }
-  const history = useThreadHistory(state.threads, state.current, select);
+  const history = useHistory(
+    state.current === null
+      ? undefined
+      : {
+          thread: state.current,
+          ...(panel === "Pull Requests"
+            ? { page: panel, pull: pullTarget }
+            : panel === "Issues" && { page: panel, issue }),
+        },
+    (id) => state.threads.some((thread) => thread.id === id),
+    (place) => {
+      if (place.page === "Pull Requests") return showPulls(place.pull, place.thread);
+      if (place.thread !== at) select(place.thread);
+      if (place.page) selectIssue(place.issue);
+      if (place.page || place.thread === at) view(place.page ?? "Threads", false, place.thread);
+    },
+  );
   const recent = useRecentThreads(state.threads, state.current);
   useEffect(() => {
     // The app was started on a folder. Stay on the saved thread when it is in that project.
