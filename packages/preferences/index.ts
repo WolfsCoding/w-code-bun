@@ -130,6 +130,8 @@ export type Preferences = {
   /** Count agents' sessions run outside the app, from the logs they keep. */
   outsideUsage: boolean;
   modelPrices: OwnPrices;
+  /** Models the Usage page leaves out, by the ID they were used with. */
+  usageHiddenModels: string[];
   twoLineFolderRows: boolean;
   bindings: Bindings;
 };
@@ -247,6 +249,7 @@ export const defaults: Preferences = {
   gitFetchSeconds: 0,
   outsideUsage: true,
   modelPrices: {},
+  usageHiddenModels: [],
   twoLineFolderRows: false,
   bindings: {},
 };

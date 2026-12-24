@@ -1,4 +1,5 @@
 import { usageAgents, usageNames } from "../../../packages/agents/usageAgents";
+import { countedAs, type OwnPrices } from "../../../packages/preferences/prices";
 import type {
   LoggedUsage,
   ModelPrice,
@@ -116,6 +117,14 @@ export function entries(records: UsageRecord[], threads: Thread[], logged?: Logg
     all.push({ ...usage, thread, provider, log: { session: id, folder } });
   }
   return all;
+}
+
+/** What is left once the user's hidden models are gone, under the models the rest counts as. */
+export function counted(all: Entry[], { hidden, prices }: { hidden: string[]; prices: OwnPrices }) {
+  const left = new Set(hidden);
+  return all.flatMap((entry) =>
+    left.has(entry.model) ? [] : [{ ...entry, model: countedAs(prices, entry.model) }],
+  );
 }
 
 const slashes = (path: string) => {

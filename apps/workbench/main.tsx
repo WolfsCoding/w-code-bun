@@ -2360,7 +2360,7 @@ export function Workbench({ info }: { info: Info }) {
             projects={everyProject}
             limits={limits.limits}
             readLimits={limits.read}
-            savePrices={(modelPrices) => settings.write("device", { modelPrices })}
+            save={(patch) => settings.write("device", patch)}
             {...{ select, report }}
           />
         )}
