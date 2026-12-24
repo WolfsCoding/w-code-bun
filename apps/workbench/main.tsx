@@ -1,4 +1,12 @@
-import { createElement, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import {
+  createElement,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+} from "react";
 import { TerminalPanel, useTerminal } from "./terminal";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
@@ -339,6 +347,12 @@ export function Workbench({ info }: { info: Info }) {
     setPullTarget(target);
     view("Pull Requests", false, thread);
   }
+  const openPullLink = useEffectEvent((e: Event) => showPulls((e as CustomEvent<PullRef>).detail));
+  useEffect(() => {
+    const open = (e: Event) => openPullLink(e);
+    window.addEventListener("wcb:open-pulls", open);
+    return () => window.removeEventListener("wcb:open-pulls", open);
+  }, []);
   function openPage(name: "Threads" | Page) {
     if (name === "Pull Requests") return showPulls(null);
     if (name !== "Threads") return view(name);
