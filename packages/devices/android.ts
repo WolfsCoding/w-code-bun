@@ -5,9 +5,16 @@ import { closeSync, existsSync, openSync, readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
 import type { DeviceAction, DeviceDetail, DeviceKey, DevicePermission, TextSize } from ".";
-import { need, reason, type Driver, type Found, type Listing, type Run } from "./run";
+import { need, reason, type Driver, type Found, type Listing, type Machine } from "./run";
+import { openScrcpy, shareScrcpy } from "./scrcpy";
 
-export type Host = { env: Record<string, string | undefined>; platform: NodeJS.Platform; run: Run };
+export type Host = {
+  env: Record<string, string | undefined>;
+  platform: NodeJS.Platform;
+  machine: Machine;
+  /** The server of scrcpy. Without it a screen comes in pictures. */
+  scrcpy?: string;
+};
 
 export const elsewhere =
   "Connect a phone with USB debugging on, or create a virtual device in Android Studio's Device Manager, then refresh.";
@@ -122,8 +129,16 @@ export function readTree(xml: string, width: number, height: number) {
   return lines.slice(0, 400).join("\n");
 }
 
-function driver(run: Run, adb: string, serial: string, emulator: boolean): Driver {
+function driver({ machine, scrcpy }: Host, adb: string, serial: string, emulator: boolean): Driver {
+  const { run } = machine;
   let size: { width: number; height: number } | undefined;
+  const live = shareScrcpy(async () => {
+    if (!scrcpy) throw Error("This copy of W Code has no video helper.");
+    const session = await openScrcpy(machine, [adb, "-s", serial], scrcpy);
+    // The device can be turned meanwhile, and nobody looks at pictures then.
+    void session.ended.then(() => (size = undefined));
+    return session;
+  });
   const send = (args: string[]) => need(run, [adb, "-s", serial, ...args]);
   const line = async (command: string) => {
     try {
@@ -168,21 +183,32 @@ function driver(run: Run, adb: string, serial: string, emulator: boolean): Drive
     return send(["emu", "sensor", "set", "acceleration", gravity[turn]]);
   }
   async function act(action: DeviceAction): Promise<unknown> {
+    const session = await live.current();
     switch (action.type) {
+      case "touch":
+        if (!session) throw Error("The live picture ended. Try again.");
+        return session.touch(action.phase, action.x, action.y);
       case "tap":
+        if (session) return session.drag(action, action, 50);
         return shell("input", "tap", ...(await point(action.x, action.y)));
       case "longPress": {
+        if (session) return session.drag(action, action, 700);
         const at = await point(action.x, action.y);
         return shell("input", "swipe", ...at, ...at, "700");
       }
       case "swipe": {
+        if (session) return session.drag(action, { x: action.toX, y: action.toY }, action.ms);
         const from = await point(action.x, action.y);
         const to = await point(action.toX, action.toY);
         return shell("input", "swipe", ...from, ...to, String(Math.round(action.ms)));
       }
       case "text":
-        return line(typing(action.text));
+        if (session) return session.text(action.text);
+        if (/^[\x20-\x7e\n]*$/.test(action.text)) return line(typing(action.text));
+        // `adb shell input text` crashes on anything else.
+        return typeLive(action.text);
       case "key":
+        if (session) return session.key(keyCodes[action.key]);
         return shell("input", "keyevent", String(keyCodes[action.key]));
       case "rotate":
         return rotate(action.to);
@@ -230,6 +256,14 @@ function driver(run: Run, adb: string, serial: string, emulator: boolean): Drive
         return shell("am", "force-stop", action.app);
     }
   }
+  async function typeLive(text: string) {
+    const { session, release } = await live.use();
+    try {
+      await session.text(text);
+    } finally {
+      release();
+    }
+  }
   async function detail(): Promise<DeviceDetail> {
     const [night, font, animator, wifi, focus] = await Promise.all([
       read("cmd", "uimode", "night"),
@@ -253,6 +287,19 @@ function driver(run: Run, adb: string, serial: string, emulator: boolean): Drive
   }
   return {
     screenshot,
+    async watch(viewer) {
+      const { session, release } = await live.use();
+      try {
+        const leave = session.watch(viewer);
+        return () => {
+          leave();
+          release();
+        };
+      } catch (error) {
+        release();
+        throw error;
+      }
+    },
     act,
     detail,
     async tree() {
@@ -262,6 +309,7 @@ function driver(run: Run, adb: string, serial: string, emulator: boolean): Drive
       return readTree(xml, size!.width, size!.height);
     },
     stop: (options) => need(run, [adb, "-s", serial, "emu", "kill"], options),
+    close: live.close,
   };
 }
 
@@ -278,7 +326,8 @@ const listening = (port: number) =>
   });
 
 export function android(host: Host, log: string) {
-  const { env, run } = host;
+  const { env } = host;
+  const { run } = host.machine;
   const drivers = new Map<string, Driver>();
   let server: { adb: string; ours: boolean } | undefined;
 
@@ -295,7 +344,7 @@ export function android(host: Host, log: string) {
   }
   function drive(adb: string, serial: string, emulator: boolean) {
     let found = drivers.get(serial);
-    if (!found) drivers.set(serial, (found = driver(run, adb, serial, emulator)));
+    if (!found) drivers.set(serial, (found = driver(host, adb, serial, emulator)));
     return found;
   }
   async function connected(adb: string, serial: string, state: string, model?: string): Promise<Found> {
@@ -404,6 +453,7 @@ export function android(host: Host, log: string) {
     async close() {
       const last = server;
       server = undefined;
+      for (const { close } of drivers.values()) close?.();
       drivers.clear();
       if (last?.ours) await run([last.adb, "kill-server"], { leaving: true });
     },

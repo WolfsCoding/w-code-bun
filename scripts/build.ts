@@ -15,6 +15,7 @@ async function build() {
       "node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
       "dist/inter.woff2",
     ),
+    cp("packages/devices/scrcpy/scrcpy-server", "dist/scrcpy-server"),
     cp("apps/workbench/style.css", "dist/style.css"),
     cp("apps/workbench/i18n/translations", "dist/i18n", { recursive: true }),
     cp("apps/account/index.html", "dist/account/index.html"),

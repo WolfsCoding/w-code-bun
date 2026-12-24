@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { touches, type Device, type DeviceAction, type DeviceKey } from "../../../packages/devices";
-import { call, deviceFrame } from "../app/api";
+import {
+  maxDeviceText,
+  touches,
+  type Device,
+  type DeviceAction,
+  type DeviceKey,
+} from "../../../packages/devices";
+import { call, deviceFrame, deviceVideo } from "../app/api";
+import { playVideo } from "./video";
 
 /** Milliseconds from the start of one picture to the next. */
 const pace = 150;
@@ -16,14 +23,25 @@ const keys: Record<string, DeviceKey> = {
   ArrowRight: "right",
 };
 
+const isMove = (action: DeviceAction) => action.type === "touch" && action.phase === "move";
 /** Sends actions in order, one at a time. What was typed meanwhile goes along in one piece. */
 export function useDeviceInput(id: string, failed: (problem: string) => void) {
   const queue = useRef<{ items: DeviceAction[]; busy: boolean }>({ items: [], busy: false });
   return async (action: DeviceAction) => {
     const { current } = queue;
     const last = current.items.at(-1);
-    if (action.type === "text" && last?.type === "text")
-      current.items.splice(-1, 1, { type: "text", text: last.text + action.text });
+    if (action.type === "text") {
+      let text = action.text;
+      if (last?.type === "text") {
+        text = last.text + text;
+        current.items.pop();
+      }
+      for (let end; text; text = text.slice(end)) {
+        end = maxDeviceText;
+        if (/[\uD800-\uDBFF]/.test(text[end - 1] ?? "")) end--;
+        current.items.push({ type: "text", text: text.slice(0, end) });
+      }
+    } else if (isMove(action) && last && isMove(last)) current.items.splice(-1, 1, action);
     else current.items.push(action);
     if (current.busy) return;
     current.busy = true;
@@ -52,37 +70,69 @@ export function DeviceScreen({
   onShape?: (wide: boolean) => void;
 }) {
   const { id, name, platform } = device;
-  const image = useRef<HTMLImageElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const typed = useRef<HTMLTextAreaElement>(null);
   const [problem, setProblem] = useState("");
   const [loaded, setLoaded] = useState(false);
-  const press = useRef<{ x: number; y: number; at: number } | null>(null);
+  /** Whether the screen comes as video. A finger is then followed as it moves. */
+  const filming = useRef(false);
+  const press = useRef<{ x: number; y: number; at: number; live: boolean } | null>(null);
   const wheel = useRef({ delta: 0, timer: 0 });
   const usable = touches(platform);
 
   useEffect(() => {
     if (!visible) return;
     let live = true;
-    let shown = "";
+    let film = "VideoDecoder" in window;
+    let end = () => {};
+    const hide = () => document.hidden && end();
+    document.addEventListener("visibilitychange", hide);
     const seen = () =>
       new Promise<void>((resolve) => {
         if (!document.hidden) return resolve();
         document.addEventListener("visibilitychange", () => resolve(), { once: true });
       });
+    function paint(picture: CanvasImageSource, width: number, height: number) {
+      const to = canvas.current;
+      if (!live || !to) return;
+      if (to.width !== width || to.height !== height) {
+        to.width = width;
+        to.height = height;
+      }
+      to.getContext("2d")!.drawImage(picture, 0, 0, width, height);
+      setLoaded(true);
+      setProblem("");
+      onShape?.(width > height);
+    }
+    async function video() {
+      const reader = (await deviceVideo(id)).getReader();
+      end = () => void reader.cancel().catch(() => {});
+      if (!live || document.hidden) end();
+      try {
+        return await playVideo(reader, (frame) => {
+          filming.current = true;
+          paint(frame, frame.displayWidth, frame.displayHeight);
+        });
+      } finally {
+        filming.current = false;
+      }
+    }
     void (async () => {
       while (live) {
         await seen();
+        if (!live) return;
+        if (film) {
+          const shown = await video().catch(() => false);
+          if (!live) return;
+          // Pictures work on a device that cannot send video.
+          film = shown || document.hidden;
+          continue;
+        }
         const started = performance.now();
         try {
-          const url = URL.createObjectURL(await deviceFrame(id));
-          const picture = image.current;
-          if (!live || !picture) return URL.revokeObjectURL(url);
-          picture.src = url;
-          await picture.decode().catch(() => {});
-          URL.revokeObjectURL(shown);
-          shown = url;
-          setLoaded(true);
-          setProblem("");
-          onShape?.(picture.naturalWidth > picture.naturalHeight);
+          const picture = await createImageBitmap(await deviceFrame(id));
+          paint(picture, picture.width, picture.height);
+          picture.close();
         } catch (error) {
           if (!live) return;
           setProblem(message(error));
@@ -93,23 +143,37 @@ export function DeviceScreen({
     })();
     return () => {
       live = false;
-      URL.revokeObjectURL(shown);
+      end();
+      document.removeEventListener("visibilitychange", hide);
     };
   }, [id, visible]);
 
   function place(e: { clientX: number; clientY: number }) {
-    const box = image.current!.getBoundingClientRect();
+    const box = canvas.current!.getBoundingClientRect();
     const share = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 10000) / 10;
     return {
       x: share((e.clientX - box.left) / box.width),
       y: share((e.clientY - box.top) / box.height),
     };
   }
+  function down(e: PointerEvent) {
+    if (e.button !== 0 || !e.isPrimary) return;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    const live = filming.current;
+    press.current = { ...place(e), at: e.timeStamp, live };
+    if (live) send({ type: "touch", phase: "down", ...place(e) });
+    // A finger's focus would open the keyboard of a phone with every tap.
+    if (e.pointerType === "touch") return;
+    Object.assign(typed.current!.style, { left: e.clientX + "px", top: e.clientY + "px" });
+    typed.current!.focus();
+  }
   function release(e: PointerEvent) {
     const from = press.current;
     press.current = null;
     if (!from) return;
     const to = place(e);
+    if (from.live) return send({ type: "touch", phase: "up", ...to });
+    if (e.type === "pointercancel") return;
     const held = Math.round(e.timeStamp - from.at);
     if (Math.hypot(to.x - from.x, to.y - from.y) < 12)
       return send({ type: held < 500 ? "tap" : "longPress", x: from.x, y: from.y });
@@ -122,21 +186,26 @@ export function DeviceScreen({
     current.delta += e.deltaY;
     clearTimeout(current.timer);
     current.timer = window.setTimeout(() => {
-      const height = image.current?.clientHeight || 1;
+      const height = canvas.current?.clientHeight || 1;
       const toY = Math.min(990, Math.max(10, at.y - (current.delta / height) * 1000));
       current.delta = 0;
       send({ type: "swipe", ...at, toX: at.x, toY, ms: 250 });
     }, 80);
   }
-  function type(e: KeyboardEvent) {
+  function key(e: KeyboardEvent) {
     // Shortcuts belong to W Code, and Tab leaves the screen.
     if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey) return;
     if (keys[e.key]) send({ type: "key", key: keys[e.key] });
     else if (e.key === "Enter") send({ type: "text", text: "\n" });
-    else if ([...e.key].length === 1) send({ type: "text", text: e.key });
-    else return;
+    // What a key writes comes as input, also from an input method or a dead key.
+    else return void (e.key.length === 1 && e.stopPropagation());
     e.preventDefault();
     e.stopPropagation();
+  }
+  function type() {
+    const text = typed.current!.value;
+    typed.current!.value = "";
+    if (text) send({ type: "text", text });
   }
   return (
     <div
@@ -145,35 +214,30 @@ export function DeviceScreen({
       aria-label={
         "Screen of " + name + (usable ? ". Click, drag and type to use it. Escape goes back." : "")
       }
-      tabIndex={usable ? 0 : undefined}
-      onKeyDown={usable ? type : undefined}
-      onPaste={
-        usable
-          ? (e) => {
-              const text = e.clipboardData.getData("text/plain").replaceAll("\r", "");
-              if (text) send({ type: "text", text });
-              e.preventDefault();
-              e.stopPropagation();
-            }
-          : undefined
-      }
     >
-      <img
-        ref={image}
-        alt=""
+      {usable && (
+        <textarea
+          ref={typed}
+          aria-label={"Type on " + name}
+          autoCapitalize="off"
+          autoComplete="off"
+          autoCorrect="off"
+          spellCheck={false}
+          onKeyDown={key}
+          onPaste={(e) => e.stopPropagation()}
+          onInput={(e) => !(e.nativeEvent as InputEvent).isComposing && type()}
+          onCompositionEnd={type}
+        />
+      )}
+      <canvas
+        ref={canvas}
         hidden={!loaded}
-        draggable={false}
-        onPointerDown={
-          usable
-            ? (e) => {
-                if (e.button !== 0) return;
-                e.currentTarget.setPointerCapture(e.pointerId);
-                press.current = { ...place(e), at: e.timeStamp };
-              }
-            : undefined
-        }
+        onPointerDown={usable ? down : undefined}
+        // The keyboard stays with the field that takes the typing.
+        onMouseDown={(e) => e.preventDefault()}
+        onPointerMove={(e) => press.current?.live && send({ type: "touch", phase: "move", ...place(e) })}
         onPointerUp={release}
-        onPointerCancel={() => (press.current = null)}
+        onPointerCancel={release}
         onWheel={usable ? scroll : undefined}
       />
       {!loaded && !problem && <p role="status">Opening device…</p>}

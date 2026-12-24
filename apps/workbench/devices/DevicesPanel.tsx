@@ -32,7 +32,7 @@ function Setup({ enable }: Pick<DeviceControls, "enable">) {
       <h2>Set up devices</h2>
       <p>
         See and control an Android emulator or phone beside this thread. W Code uses the Android tools on
-        this computer and installs nothing.
+        this computer and installs nothing here. While you watch a device, a small helper runs on it.
       </p>
       <label className="row">
         <input type="checkbox" checked={agents} onChange={(e) => setAgents(e.target.checked)} />

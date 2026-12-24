@@ -2,16 +2,18 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { actionProblem, type DeviceAction } from ".";
+import { actionProblem, videoChunks, type DeviceAction } from ".";
 import { typing } from "./android";
 import { fakeAndroid, phone, shellWords } from "./fixtures/fake-android";
 import { createDevices, type Devices } from "./host";
-import type { Output, Run } from "./run";
+import { thisComputer, type Output, type Run } from "./run";
 import { deviceTools } from "./tools";
 
 let dir: string;
 let fake: ReturnType<typeof fakeAndroid>;
 let devices: Devices;
+/** The ends of the servers that ran on the devices. */
+let serving: Promise<string>[] = [];
 const signal = new AbortController().signal;
 const pixel = "avd:Pixel_9";
 
@@ -21,7 +23,16 @@ function start(run: Run, platform: NodeJS.Platform = "win32") {
     // No adb server answers on port 1, so W Code starts one.
     env: { ANDROID_HOME: join(dir, "sdk"), ANDROID_ADB_SERVER_PORT: "1", PATH: "" },
     platform,
-    run,
+    machine: {
+      ...thisComputer,
+      run,
+      start([, ...args]) {
+        const server = fake.serve(args);
+        serving.push(server.ended);
+        return server;
+      },
+    },
+    scrcpy: "scrcpy-server",
     interval: 1,
   });
 }
@@ -31,6 +42,7 @@ beforeEach(async () => {
     await mkdir(join(dir, "sdk", tool, ".."), { recursive: true });
     await Bun.write(join(dir, "sdk", tool + ".exe"), "");
   }
+  serving = [];
   fake = fakeAndroid(join(dir, "state"));
   fake.set("running", "Pixel_9");
   fake.set("booted", "1");
@@ -42,6 +54,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await devices.close();
+  await Promise.all(serving);
   await rm(dir, { recursive: true, force: true });
 });
 const on = { devices: true, agentDevices: true };
@@ -110,6 +123,81 @@ test("actions that arrive together are sent one after another", async () => {
   expect(fake.get("emulator-5554.text")).toBe("one two three");
 });
 
+/** Reads the parts of a live video one by one. */
+async function film(id: string) {
+  const reader = (await devices.video(id)).getReader();
+  return {
+    async next() {
+      const { done, value } = await reader.read();
+      if (done) return;
+      const view = new DataView(value.buffer, value.byteOffset);
+      expect(value.length).toBe(5 + view.getUint32(0));
+      return { kind: value[4], data: value.subarray(5) };
+    },
+    end: () => reader.cancel(),
+  };
+}
+const servers = () => sent().filter((line) => line.includes("app_process")).length;
+
+test("live video begins with a whole picture and goes on when the screen changes", async () => {
+  devices.configure(on);
+  await devices.look();
+  const first = await film(pixel);
+  const start = await first.next();
+  expect(start?.kind).toBe(videoChunks.key);
+  // Its settings come first, so a decoder can begin here.
+  expect([...start!.data.subarray(0, 5)]).toEqual([0, 0, 0, 1, 0x67]);
+  await devices.act(pixel, { type: "touch", phase: "down", x: 500, y: 500 });
+  let part = await first.next();
+  while (part?.kind === videoChunks.key) part = await first.next();
+  expect(part?.kind).toBe(videoChunks.delta);
+  await devices.act(pixel, { type: "touch", phase: "up", x: 500, y: 250 });
+  expect(await fake.scrcpy(2)).toEqual([
+    ["down", "272", "584"],
+    ["up", "272", "292"],
+  ]);
+  // Who comes later gets a whole picture first, from the same server.
+  const second = await film(pixel);
+  expect((await second.next())?.kind).toBe(videoChunks.key);
+  expect(servers()).toBe(1);
+  await first.end();
+  await devices.act(pixel, { type: "tap", x: 0, y: 0 });
+  expect((await fake.scrcpy(3))[2]).toEqual(["down", "0", "0"]);
+  await second.end();
+  await expect(devices.act(pixel, { type: "touch", phase: "down", x: 1, y: 1 })).rejects.toThrow(
+    "live picture ended",
+  );
+});
+
+test("any text can be typed, with live video and without", async () => {
+  devices.configure(on);
+  await devices.look();
+  await devices.act(pixel, { type: "text", text: "Grüße\n" });
+  await devices.act(pixel, { type: "text", text: "plain " });
+  const video = await film(pixel);
+  await devices.act(pixel, { type: "text", text: "日本 👍🏽 é" });
+  await devices.act(pixel, { type: "text", text: "né~e" });
+  await devices.act(pixel, { type: "key", key: "delete" });
+  // Without a video, the server only stays for the text.
+  expect((await fake.scrcpy(5)).map(([kind]) => kind)).toEqual([
+    ...["paste", "ended"],
+    ...["paste", "text", "key"],
+  ]);
+  expect(fake.get("emulator-5554.text")).toBe("Grüße\nplain 日本 👍🏽 éné~");
+  await video.end();
+});
+
+test("a device that cannot send video says why, and still takes pictures and plain text", async () => {
+  fake.set("noVideo", "1");
+  devices.configure(on);
+  await devices.look();
+  await expect(devices.video(pixel)).rejects.toThrow("Could not create the encoder");
+  await expect(devices.act(pixel, { type: "text", text: "ü" })).rejects.toThrow("encoder");
+  await devices.act(pixel, { type: "text", text: "u" });
+  expect(fake.get("emulator-5554.text")).toBe("u");
+  expect((await devices.frame(pixel)).subarray(1, 4).toString()).toBe("PNG");
+});
+
 test("settings are read back from the device", async () => {
   devices.configure(on);
   await devices.look();
@@ -156,7 +244,9 @@ test("malformed actions never reach a device", () => {
   const bad = [
     { type: "tap", x: 1001, y: 0 },
     { type: "tap", x: "1; reboot", y: 0 },
-    { type: "text", text: "grüße" },
+    { type: "text", text: "\x1b[A" },
+    { type: "text", text: "\ud83d" },
+    { type: "touch", phase: "toString", x: 0, y: 0 },
     { type: "key", key: "power" },
     { type: "launch", app: "com.example.app; reboot" },
     { type: "openLink", url: "not a link" },

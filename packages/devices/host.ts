@@ -1,7 +1,14 @@
-import { actionProblem, type Device, type DeviceAction, type DeviceMethods, type DeviceState } from ".";
+import {
+  actionProblem,
+  videoChunks,
+  type Device,
+  type DeviceAction,
+  type DeviceMethods,
+  type DeviceState,
+} from ".";
 import { android as androidTools } from "./android";
 import { ios as iosTools } from "./ios";
-import { run as runTool, type Found, type Listing, type Run } from "./run";
+import { thisComputer, type Found, type Listing, type Machine } from "./run";
 
 export type Devices = ReturnType<typeof createDevices>;
 type Preferences = { devices: boolean; agentDevices: boolean };
@@ -15,13 +22,16 @@ export function createDevices(options: {
   log: string;
   env?: Record<string, string | undefined>;
   platform?: NodeJS.Platform;
-  run?: Run;
+  machine?: Machine;
+  /** The server of scrcpy, which W Code brings along. */
+  scrcpy?: string;
   /** Milliseconds between two looks at a device that starts or stops. */
   interval?: number;
 }) {
-  const { env = process.env, platform = process.platform, run = runTool, interval = 1000 } = options;
-  const android = androidTools({ env, platform, run }, options.log);
-  const ios = iosTools({ env, platform, run });
+  const { env = process.env, platform = process.platform, interval = 1000 } = options;
+  const machine = options.machine ?? thisComputer;
+  const android = androidTools({ env, platform, machine, scrcpy: options.scrcpy }, options.log);
+  const ios = iosTools({ env, platform, machine });
   let preferences: Preferences = { devices: false, agentDevices: false };
   let found: Found[] = [];
   let missing: DeviceState["missing"] = [];
@@ -263,6 +273,46 @@ export function createDevices(options: {
         frames.set(id, frame);
       }
       return frame;
+    },
+    /** The screen as it changes. Each part is its length in four bytes, its kind and the video. */
+    async video(id: string) {
+      const { driver } = running(id);
+      if (!driver.watch) throw Error("This device has no live video.");
+      let stream!: ReadableStreamDefaultController<Uint8Array>;
+      let leave = () => {};
+      let over = false;
+      const body = new ReadableStream<Uint8Array>(
+        {
+          start: (controller) => void (stream = controller),
+          cancel() {
+            over = true;
+            leave();
+          },
+        },
+        new ByteLengthQueuingStrategy({ highWaterMark: 8 * 1024 * 1024 }),
+      );
+      function end() {
+        if (over) return;
+        over = true;
+        leave();
+        stream.close();
+      }
+      const watching = driver.watch({
+        chunk(kind, data) {
+          if (over) return;
+          // A page that falls this far behind starts again with a new picture.
+          if (stream.desiredSize! < 0) return end();
+          const part = new Uint8Array(5 + data.length);
+          new DataView(part.buffer).setUint32(0, data.length);
+          part[4] = videoChunks[kind];
+          part.set(data, 5);
+          stream.enqueue(part);
+        },
+        ended: end,
+      });
+      leave = await guarded(watching);
+      if (over) leave();
+      return body;
     },
     screenshot: (id: string) => guarded(running(id).driver.screenshot()),
     tree: (id: string) => running(id).driver.tree(),

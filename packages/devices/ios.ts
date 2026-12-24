@@ -68,7 +68,7 @@ function driver(run: Run, udid: string): Driver {
 }
 
 type Simulator = { udid: string; name: string; state: string };
-export function ios({ platform, run }: Host) {
+export function ios({ platform, machine: { run } }: Host) {
   const drivers = new Map<string, Driver>();
   return {
     async list(): Promise<Listing> {

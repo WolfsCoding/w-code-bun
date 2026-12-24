@@ -149,6 +149,8 @@ export async function call<M extends Exclude<keyof Methods, keyof WorkspaceMetho
 }
 /** The current screen of a running device as a PNG. */
 export const deviceFrame = async (id: string) => (await post("deviceFrame", [id])).blob();
+/** The screen of a running device as it changes. See `devices/video.ts` for its form. */
+export const deviceVideo = async (id: string) => (await post("deviceVideo", [id])).body!;
 /** Calls a method in the workspace with this root. Components reach it through `Workspace.call`. */
 export async function callIn<M extends keyof WorkspaceMethods>(
   root: string,

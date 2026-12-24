@@ -58,6 +58,8 @@ export type DevicePermission = keyof typeof permissions;
 /** Positions are thousandths of the screen's width and height, so no picture size matters. */
 export type DeviceAction =
   | { type: "tap" | "longPress"; x: number; y: number }
+  /** One moment of a finger on a live picture. */
+  | { type: "touch"; phase: "down" | "move" | "up"; x: number; y: number }
   | { type: "swipe"; x: number; y: number; toX: number; toY: number; ms: number }
   | { type: "text"; text: string }
   | { type: "key"; key: DeviceKey }
@@ -78,7 +80,10 @@ export type DeviceDetail = {
   network?: boolean;
 };
 
-/** What the page asks the host for. The picture of the screen comes from `/api/deviceFrame`. */
+/**
+ * What the page asks the host for. `/api/deviceVideo` sends the screen as it changes, and
+ * `/api/deviceFrame` one picture of it.
+ */
 export type DeviceMethods = {
   /** Answers once something changed after version `seen`. */
   devices: (seen: number) => DeviceState;
@@ -94,6 +99,8 @@ export type DeviceMethods = {
 };
 
 export const touches = (platform: DevicePlatform) => platform === "android";
+/** What a part of live video is: H.264 with start codes that goes on or begins anew. */
+export const videoChunks = { delta: 0, key: 1 } as const;
 export const maxDeviceText = 2000;
 const appId = /^[A-Za-z][\w-]*(\.[\w-]+)+$/;
 const link = /^[A-Za-z][A-Za-z0-9+.-]*:[^\s\0-\x1f\x7f]+$/;
@@ -105,20 +112,22 @@ export function actionProblem(action: DeviceAction): string | undefined {
   switch (action?.type) {
     case "tap":
     case "longPress":
+    case "touch":
     case "swipe": {
       const points = action.type === "swipe" ? [action.toX, action.toY] : [];
       if (![action.x, action.y, ...points].every((value) => within(value, 0, 1000)))
         return "Give positions from 0 to 1000.";
       if (action.type === "swipe" && !within(action.ms, 1, 10000)) return "Invalid swipe duration";
+      if (action.type === "touch" && !["down", "move", "up"].includes(action.phase))
+        return "Unknown touch";
       return;
     }
     case "text":
       if (typeof action.text !== "string" || !action.text) return "Give the text to type.";
       if (action.text.length > maxDeviceText) return "Type up to 2000 characters at a time.";
-      // `adb shell input text` crashes on anything else.
-      if (/[^\x20-\x7e\n]/.test(action.text))
-        return "Only letters without accents, digits and common symbols can be typed on a device.";
-      return;
+      return /[\0-\x08\x0b-\x1f\x7f]/.test(action.text) || !action.text.isWellFormed()
+        ? "The text has characters that cannot be typed."
+        : undefined;
     case "key":
       return deviceKeys.includes(action.key) ? undefined : "Unknown key";
     case "rotate":

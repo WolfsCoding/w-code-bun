@@ -8,10 +8,12 @@ import { createDevices } from "../../../packages/devices/host";
 import { deviceTools } from "../../../packages/devices/tools";
 import { startHost } from "../../../packages/host";
 import { fixture } from "../../fixtures/fixture";
+import { standInAgents } from "../../fixtures/standInAgents";
 import { choose, tip } from "../../fixtures/ui";
 
 // Run after build:web, or with --native after a WCB_VERIFY_BUILD=1 build. The Android SDK is a
 // stand-in, a program of our own named adb and emulator, so no real device or adb server is used.
+// It also sends the live video and takes touches in place of scrcpy's server.
 const native = process.argv.includes("--native");
 async function freePort() {
   const socket = createServer();
@@ -21,6 +23,7 @@ async function freePort() {
   return port;
 }
 const { profile, root, database } = await fixture();
+await standInAgents(profile);
 const sdk = join(profile, "sdk");
 const exe = process.platform === "win32" ? ".exe" : "";
 await mkdir(join(sdk, "platform-tools"), { recursive: true });
@@ -51,7 +54,10 @@ async function until(what: string, check: () => boolean) {
 let app: ReturnType<typeof Bun.spawn> | undefined;
 let host: ReturnType<typeof startHost> | undefined;
 let browser: Browser | undefined;
-const devices = createDevices({ log: join(profile, "emulator.log") });
+const devices = createDevices({
+  log: join(profile, "emulator.log"),
+  scrcpy: resolve("dist/scrcpy-server"),
+});
 const jobs: { prompt: string; images?: string[] }[] = [];
 try {
   if (native) {
@@ -130,7 +136,7 @@ try {
   await page.getByLabel("Start Pixel 9").click();
   await page.getByText("Starting Pixel 9… This can take a minute.").waitFor();
   const screen = page.getByRole("application", { name: "Screen of Pixel 9" });
-  const picture = screen.locator("img");
+  const picture = screen.locator("canvas");
   await picture.waitFor();
 
   /** Clicks at thousandths of the picture. */
@@ -138,37 +144,60 @@ try {
     const box = (await picture.boundingBox())!;
     return [box.x + (box.width * x) / 1000, box.y + (box.height * y) / 1000] as const;
   }
+  /** Waits until the picture is red there, where the stand-in draws the finger. */
+  const finger = (x: number, y: number) =>
+    page.waitForFunction(
+      ([x, y]) => {
+        const canvas = document.querySelector<HTMLCanvasElement>(".device-screen canvas")!;
+        const [left, top] = [(canvas.width * x) / 1000, (canvas.height * y) / 1000];
+        const [r, g, b] = canvas.getContext("2d")!.getImageData(left, top, 1, 1).data;
+        return r > 200 && g < 110 && b < 100;
+      },
+      [x, y],
+    );
+  const touched = (phase: string) =>
+    sent().flatMap((command) => {
+      const [, x, y] = new RegExp(`emulator-5554 ${phase} (\\d+) (\\d+)$`).exec(command) ?? [];
+      return x ? [[Number(x), Number(y)]] : [];
+    });
+  const screencaps = () => sent().filter((command) => command.endsWith("screencap -p")).length;
+  assert.equal(screencaps(), 0, "Live video needs no pictures");
   await page.mouse.click(...(await at(278, 308)));
   await until("The click taps the same place on the device", () =>
-    sent().some((command) => {
-      const [, x, y] = /input tap (\d+) (\d+)/.exec(command) ?? [];
-      return Math.abs(Number(x) - 150) < 4 && Math.abs(Number(y) - 360) < 4;
-    }),
+    touched("up").some(([x, y]) => Math.abs(x - 150) < 4 && Math.abs(y - 360) < 4),
   );
+  const text = () => fake.get("emulator-5554.text");
   await page.keyboard.type("it's 100%sure");
   await page.keyboard.press("Backspace");
-  await until(
-    "Typing reaches the device in order",
-    () => fake.get("emulator-5554.text") === "it's 100%sur",
-  );
+  await until("Typing reaches the device in order", () => text() === "it's 100%sur");
+  await page.keyboard.type(" Grüße");
+  await page.keyboard.press("Enter");
+  await page.keyboard.insertText("日本 👍🏽");
+  await until("Letters of any script arrive", () => text() === "it's 100%sur Grüße\n日本 👍🏽");
+  if (host) {
+    const keyboard = await context.newCDPSession(page);
+    const compose = (text: string) =>
+      keyboard.send("Input.imeSetComposition", { text, selectionStart: 1, selectionEnd: 1 });
+    await compose("に");
+    await compose("にほ");
+    await keyboard.send("Input.insertText", { text: "二本" });
+    await page.keyboard.type("!");
+    await until("An input method sends what was chosen", () => text().endsWith("👍🏽二本!"));
+  }
   await page.keyboard.press("Escape");
+  await until("Escape goes back", () => sent().includes("emulator-5554 key 4"));
   await page.mouse.move(...(await at(500, 700)));
   await page.mouse.down();
+  await finger(500, 700);
   await page.mouse.move(...(await at(500, 300)), { steps: 4 });
+  await finger(500, 300);
+  assert.equal(touched("up").length, 1, "The finger is followed before it leaves the screen");
   await page.mouse.up();
-  await until("A drag swipes", () =>
-    sent().some((command) => /input swipe 27\d 8\d\d 27\d 3\d\d/.test(command)),
-  );
-  const swipes = () => sent().filter((command) => command.includes("input swipe")).length;
-  const before = swipes();
+  await until("The finger leaves", () => touched("up").length === 2);
   await page.mouse.wheel(0, 120);
-  await until("The wheel scrolls", () => swipes() === before + 1);
-  await until("Escape goes back", () => sent().some((command) => command.endsWith("input keyevent 4")));
-  await screen.dispatchEvent("keydown", { key: "ü" });
-  await page.getByRole("alert").filter({ hasText: "letters without accents" }).waitFor();
+  await until("The wheel scrolls", () => touched("up").length === 3);
   await page.getByRole("button", { name: "Home", exact: true }).click();
-  await page.getByRole("alert").waitFor({ state: "detached" });
-  await until("Home goes home", () => sent().some((command) => command.endsWith("input keyevent 3")));
+  await until("Home goes home", () => sent().includes("emulator-5554 key 3"));
 
   const tools = page.getByRole("complementary", { name: "Device tools" });
   await page.getByRole("button", { name: "Tools", exact: true }).click();
@@ -193,30 +222,29 @@ try {
   await tools.getByLabel("Close tools").click();
 
   await page.getByRole("button", { name: "Rotate device" }).click();
-  await page.waitForFunction(() => {
-    const image = document.querySelector<HTMLImageElement>(".device-screen img");
-    return !!image && image.naturalWidth > image.naturalHeight;
-  });
+  const wide = (is: boolean) =>
+    page.waitForFunction((is) => {
+      const canvas = document.querySelector<HTMLCanvasElement>(".device-screen canvas");
+      return !!canvas && canvas.width > canvas.height === is;
+    }, is);
+  await wide(true);
+  await page.mouse.click(...(await at(900, 500)));
+  await finger(900, 500);
   await page.getByRole("button", { name: "Rotate device" }).click();
-  await page.waitForFunction(() => {
-    const image = document.querySelector<HTMLImageElement>(".device-screen img");
-    return !!image && image.naturalWidth < image.naturalHeight;
-  });
+  await wide(false);
   await shot("screen");
 
-  // Hidden, the panel asks for no more pictures.
-  const pictures = () => sent().filter((command) => command.endsWith("screencap -p")).length;
+  // Hidden, the panel ends the video, and with it the server on the device.
+  const servers = () => sent().filter((command) => command.includes("app_process")).length;
+  assert.equal(servers(), 1);
   await tip(rail, "Conversation").click();
-  await Bun.sleep(400);
-  const paused = pictures();
-  await Bun.sleep(600);
-  assert.equal(pictures(), paused, "A hidden panel takes no pictures");
+  await until("A hidden panel ends the video", () => sent().includes("emulator-5554 ended"));
   await tip(rail, "Devices").click();
-  await until("The panel goes on when it shows", () => pictures() > paused);
+  await until("The panel goes on when it shows", () => servers() === 2);
 
   await page.getByRole("button", { name: "Float device over chat" }).click();
   const card = page.getByRole("region", { name: "Pixel 9" });
-  await card.locator("img").waitFor();
+  await card.locator("canvas").waitFor();
   await page.getByLabel("Message agent").waitFor();
   await shot("float");
   await card.getByLabel("Open device in panel").click();
@@ -241,15 +269,28 @@ try {
     const device = "phone:R58M12ABC";
     await call("device_open", { device });
     const watched = page.getByRole("region", { name: "SM-S911B" });
-    await watched.locator("img").waitFor();
-    await call("device_act", { device, action: "type", text: "from the agent" });
-    assert.equal(fake.get("R58M12ABC.text"), "from the agent");
+    await watched.locator("canvas").waitFor();
+    await call("device_act", { device, action: "type", text: "from the agent 😀" });
+    await until("The agent types", () => fake.get("R58M12ABC.text") === "from the agent 😀");
     await shot("agent");
     await watched.getByLabel("Hide device").click();
     await watched.waitFor({ state: "detached" });
     await tip(rail, "Devices").click();
-    await page.getByRole("application", { name: "Screen of SM-S911B" }).locator("img").waitFor();
+    const phone = page.getByRole("application", { name: "Screen of SM-S911B" }).locator("canvas");
+    await phone.waitFor();
     assert.equal(await page.getByRole("button", { name: "Power off" }).count(), 0);
+    await page.getByRole("button", { name: "All devices" }).click();
+
+    // A device that cannot send video is shown in pictures.
+    fake.set("noVideo", "1");
+    assert.equal(screencaps(), 1, "Only the attachment took a picture");
+    await page.getByLabel("Open SM-S911B").click();
+    await phone.waitFor();
+    await until("Pictures follow each other", () => screencaps() > 3);
+    await phone.click();
+    await until("A click taps", () => sent().some((command) => command.includes("shell input tap")));
+    await shot("pictures");
+    fake.set("noVideo", "");
     await page.getByRole("button", { name: "All devices" }).click();
 
     await page.getByLabel("Stop Pixel 9").click();

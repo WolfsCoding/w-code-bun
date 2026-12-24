@@ -1,7 +1,8 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
-import type { Output } from "../run";
+import type { Output, Started } from "../run";
+import { serveScrcpy, type Scene } from "./fake-scrcpy";
 
 // Stands in for adb and the Android Emulator. It keeps an emulator, a phone and a phone that has
 // not allowed debugging in a folder of small files, and answers in the words of the real tools.
@@ -19,11 +20,7 @@ export function shellWords(command: string) {
 }
 
 /** Draws rectangles, later ones on top. */
-function png(
-  width: number,
-  height: number,
-  boxes: [x: number, y: number, w: number, h: number, rgb: number][],
-) {
+function png({ width, height, boxes }: Scene) {
   const rows = Buffer.alloc((width * 3 + 1) * height);
   for (const [left, top, w, h, rgb] of boxes)
     for (let y = Math.max(0, top); y < Math.min(height, top + h); y++)
@@ -127,7 +124,7 @@ export function fakeAndroid(dir: string) {
         return failed(`/system/bin/sh: ${tool}: not found`, 127);
     }
   }
-  function screen(serial: string) {
+  function screen(serial: string): Scene {
     const turned = Number(get(serial + ".rotation", "0")) % 2 === 1;
     const [width, height] = turned ? [1170, 540] : [540, 1170];
     const dark = get(serial + ".night") === "yes";
@@ -143,19 +140,62 @@ export function fakeAndroid(dir: string) {
         dark ? 0xe8eaed : 0x202124,
       ],
     );
-    return png(width, height, [
+    const boxes: Scene["boxes"] = [
       [0, 0, width, height, dark ? 0x1b1c1f : 0xf6f7fb],
       [0, 0, width, 130, serial === phone ? 0x2f7d5b : 0x3565c0],
       [40, 200, width - 80, 70, dark ? 0x34363b : 0xffffff],
       ...letters,
       [40, 320, 220, 80, 0x3565c0],
       [x - 14, y - 14, 28, 28, 0xe0523f],
-    ]);
+    ];
+    return { width, height, boxes };
   }
+  let recorded = Promise.withResolvers<void>();
+  function record(command: string[]) {
+    appendFileSync(file("log"), JSON.stringify(command) + "\n");
+    recorded.resolve();
+    recorded = Promise.withResolvers();
+  }
+  /** Goes on running, as `adb shell` does with the server of scrcpy. */
+  function serve(args: string[]): Started {
+    record(["adb", ...args]);
+    const [, serial, , line] = args;
+    const id = /scid=([0-9a-f]{8})/.exec(line)?.[1];
+    if (!id || get("noVideo"))
+      return { ended: Promise.resolve("ERROR: Could not create the encoder"), stop() {} };
+    const key = (name: string) => serial + "." + name;
+    const type = (text: string) => set(key("text"), get(key("text")) + text);
+    const server = serveScrcpy(Number(get("forward." + id)), () => screen(serial), {
+      touch(phase, x, y) {
+        set(key("touch"), `${x} ${y}`);
+        record(["scrcpy", serial, phase, String(x), String(y)]);
+      },
+      key(code) {
+        if (code === 66) type("\n");
+        if (code === 67) set(key("text"), get(key("text")).slice(0, -1));
+        record(["scrcpy", serial, "key", String(code)]);
+      },
+      text(text, pasted) {
+        type(text);
+        record(["scrcpy", serial, pasted ? "paste" : "text", text]);
+      },
+    });
+    const ended = server.ended.then((why) => {
+      record(["scrcpy", serial, "ended"]);
+      return why;
+    });
+    return { ...server, ended };
+  }
+  const log = () =>
+    get("log")
+      .trim()
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line) as string[]);
   const tree = `<?xml version='1.0' encoding='UTF-8'?><hierarchy rotation="0"><node index="0" text="" resource-id="" class="android.widget.FrameLayout" package="com.example.shop" content-desc="" checkable="false" checked="false" clickable="false" enabled="true" focused="false" scrollable="false" password="false" selected="false" bounds="[0,0][540,1170]"><node index="0" text="Search &amp; find" resource-id="com.example.shop:id/search" class="android.widget.EditText" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focused="true" scrollable="false" password="false" selected="false" bounds="[40,200][500,270]" /><node index="1" text="hunter2-secret" resource-id="com.example.shop:id/pin" class="android.widget.EditText" content-desc="" checkable="false" checked="false" clickable="true" enabled="true" focused="false" scrollable="false" password="true" selected="false" bounds="[40,280][500,310]" /><node index="2" text="" resource-id="com.example.shop:id/buy" class="android.widget.Button" content-desc="Buy" checkable="false" checked="false" clickable="true" enabled="true" focused="false" scrollable="false" password="false" selected="false" bounds="[40,320][260,400]" /></node></hierarchy>UI hierchary dumped to: /dev/tty\n`;
 
   function adb(args: string[]): Output {
-    appendFileSync(file("log"), JSON.stringify(["adb", ...args]) + "\n");
+    record(["adb", ...args]);
     if (args[0] === "devices") {
       const emulator =
         get("running") &&
@@ -179,7 +219,15 @@ export function fakeAndroid(dir: string) {
       if (rest[0] === "sensor") set(serial + ".rotation", rest[3] === "0:9.81:0" ? "0" : "1");
       return done("OK\r\n");
     }
-    if (command === "exec-out" && rest[0] === "screencap") return done(screen(serial));
+    if (command === "push") return done("1 file pushed, 0 skipped.\n");
+    if (command === "forward") {
+      if (rest[0] !== "tcp:0") return done();
+      const free = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
+      free.stop(true);
+      set("forward." + rest[1].split("_")[1], String(free.port));
+      return done(free.port + "\n");
+    }
+    if (command === "exec-out" && rest[0] === "screencap") return done(png(screen(serial)));
     if (command === "exec-out") return done(tree);
     let last = done();
     // The real adb joins its arguments the same way.
@@ -197,13 +245,18 @@ export function fakeAndroid(dir: string) {
     /** The names of the virtual devices. The second one never starts. */
     avds: "INFO    | Storing crashdata in: /tmp\nPixel_9\nBroken_AVD\n",
     /** Every adb command so far. */
-    log: () =>
-      get("log")
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .map((line) => JSON.parse(line) as string[]),
-    record: (command: string[]) => appendFileSync(file("log"), JSON.stringify(command) + "\n"),
+    log,
+    /** What scrcpy was told, once there were `count` commands. Sending one does not wait for it. */
+    async scrcpy(count: number) {
+      while (true) {
+        const next = recorded.promise;
+        const commands = log().flatMap(([tool, , ...rest]) => (tool === "scrcpy" ? [rest] : []));
+        if (commands.length >= count) return commands;
+        await next;
+      }
+    },
+    record,
+    serve,
   };
 }
 
@@ -226,6 +279,8 @@ if (import.meta.main && process.env.FAKE_ANDROID) {
       for (const end = Date.now() + 180000; fake.get("running") && Date.now() < end;)
         await Bun.sleep(100);
     }
+  } else if (args.at(-1)?.includes("app_process")) {
+    process.stderr.write(await fake.serve(args).ended);
   } else {
     const { code, stdout, stderr } = fake.adb(args);
     process.stdout.write(stdout);
