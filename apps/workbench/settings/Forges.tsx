@@ -9,6 +9,7 @@ import {
   type ServiceId,
   type SignIn,
 } from "../../../packages/forges/services";
+import { t } from "../i18n";
 import { call } from "../api";
 import { ConfirmDialog, Modal } from "../dialogs";
 import { Row } from "./Controls";
@@ -169,11 +170,12 @@ export function Forges({ group }: { group: "code" | "issues" }) {
                   {mine.map((account) => (
                     <span key={account.id}>
                       <span className="pref-found">
-                        Signed in as {account.login} · {hostOf(account.site)}
+                        {t("Signed in as {account}", { account: account.login })} ·{" "}
+                        {hostOf(account.site)}
                       </span>
                       <button
                         data-tip
-                        aria-label={"Sign out of " + hostOf(account.site)}
+                        aria-label={t("Sign out of {name}", { name: hostOf(account.site) })}
                         onClick={() => leave(account)}
                       >
                         <LogOut />
@@ -182,12 +184,16 @@ export function Forges({ group }: { group: "code" | "issues" }) {
                   ))}
                 </span>
               ) : (
-                offers
+                t(offers)
               )
             }
           >
             <button className="pref-action" disabled={!accounts} onClick={() => signIn(id)}>
-              {!mine.length ? "Sign in…" : address || id === "linear" ? "Add account…" : "Change token…"}
+              {!mine.length
+                ? t("Sign in…")
+                : address || id === "linear"
+                  ? t("Add account…")
+                  : t("Change token…")}
             </button>
           </Row>
         );
@@ -204,10 +210,11 @@ export function Forges({ group }: { group: "code" | "issues" }) {
       {leaving && (
         <ConfirmDialog
           dialog={{
-            title: `Sign out of ${hostOf(leaving.site)}?`,
-            description:
+            title: t("Sign out of {name}?", { name: hostOf(leaving.site) }),
+            description: t(
               "The saved token is deleted from this computer. It keeps working elsewhere until you revoke it there.",
-            confirmLabel: "Sign out",
+            ),
+            confirmLabel: t("Sign out"),
             destructive: true,
             onConfirm: () =>
               call("signOutForge", leaving.id)

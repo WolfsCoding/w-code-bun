@@ -1,5 +1,6 @@
 import { heldAccess } from "../agents/providers";
 import type { Thread } from "../protocol";
+import { managedValues, withinLimits, type Policy } from "../policy";
 import {
   defaultTheme,
   mergeThemes,
@@ -8,6 +9,7 @@ import {
   type CustomThemes,
 } from "../themes";
 import type { Bindings } from "./keymap";
+import type { Language } from "./languages";
 import type { SnoozePreset } from "./snooze";
 import type { CustomShell } from "./shells";
 
@@ -42,6 +44,7 @@ export type Preferences = {
   projectOrder: "updated_at" | "created_at" | "manual";
   workingSection: boolean;
   startSidebar: "auto" | "open" | "closed";
+  language: "system" | Language;
   timeFormat: "locale" | "12-hour" | "24-hour";
   reducedMotion: boolean;
   confirmUnpin: boolean;
@@ -120,6 +123,7 @@ export type Preferences = {
   keepAwake: boolean;
   continueAfterRestart: boolean;
   resumeAfterLimits: boolean;
+  autoUpdate: boolean;
   gitFetchSeconds: number;
   twoLineFolderRows: boolean;
   bindings: Bindings;
@@ -155,6 +159,7 @@ export const defaults: Preferences = {
   workingSection: true,
   notifications: false,
   startSidebar: "auto",
+  language: "system",
   timeFormat: "locale",
   reducedMotion: false,
   confirmUnpin: false,
@@ -232,6 +237,7 @@ export const defaults: Preferences = {
   keepAwake: true,
   continueAfterRestart: true,
   resumeAfterLimits: false,
+  autoUpdate: true,
   gitFetchSeconds: 0,
   twoLineFolderRows: false,
   bindings: {},
@@ -253,7 +259,7 @@ export const ranges = {
 } as const;
 export type NumericKey = keyof typeof ranges;
 export type Scope = "device" | "project";
-export type StoredPreferences = Record<Scope, Partial<Preferences>>;
+export type StoredPreferences = Record<Scope, Partial<Preferences>> & { policy?: Policy };
 // Custom themes patch by ID, so a window with an older copy cannot drop another window's theme.
 export type PreferencePatch = {
   [K in Exclude<keyof Preferences, "customThemes">]?: Preferences[K] | null;
@@ -314,10 +320,16 @@ export const fontPattern = /^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,79}$/u;
 export const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 export function resolvePreferences(stored: StoredPreferences, scope: Scope = "project"): Preferences {
-  const device = { ...defaults, ...stored.device };
-  if (scope === "device") return device;
-  return { ...device, ...stored.project, bindings: { ...device.bindings, ...stored.project.bindings } };
+  const { policy } = stored;
+  const locked = managedValues(policy, true);
+  const device = { ...defaults, ...managedValues(policy, false), ...stored.device, ...locked };
+  if (scope === "device") return withinLimits(device, policy);
+  const bindings = { ...device.bindings, ...stored.project.bindings };
+  return withinLimits({ ...device, ...stored.project, bindings, ...locked }, policy);
 }
+/** What the settings are before the user changes any. */
+export const baseline = (policy?: Policy) =>
+  policy ? resolvePreferences({ device: {}, project: {}, policy }) : defaults;
 
 export function applyPatch(stored: StoredPreferences, scope: Scope, patch: PreferencePatch) {
   const next = { ...stored[scope] };

@@ -16,6 +16,7 @@ import type { ExplorerActions } from "./explorer/Actions";
 import { FileIcon } from "./explorer/FileIcon";
 import { DevicesPanel } from "./devices/DevicesPanel";
 import type { DeviceControls } from "./devices/useDevices";
+import { notAllowed, usePolicy } from "./policy/Managed";
 export { FileIcon };
 
 type GlobalProps = {
@@ -176,7 +177,8 @@ export function Panels(props: Props) {
 /** The panels that need no thread. */
 export function GlobalPanel(props: GlobalProps) {
   const { panel, info } = props;
-  if (panel === "W Connect")
+  const policy = usePolicy();
+  if (panel === "W Connect" && policy?.limits.connect !== false)
     return info.remote?.device ? <PairedDevice remote={info.remote} /> : <ConnectPanel />;
   return (
     <>
@@ -184,7 +186,10 @@ export function GlobalPanel(props: GlobalProps) {
         {panel === "Extensions" ? "Extension Store" : panel}
         <span className="fill" />
       </div>
-      <div className="scroll panel-body">{panel === "Extensions" && <Store {...props} />}</div>
+      <div className="scroll panel-body">
+        {panel === "Extensions" && <Store {...props} />}
+        {panel === "W Connect" && <p className="policy-note policy-banner">{notAllowed(policy!)}</p>}
+      </div>
     </>
   );
 }

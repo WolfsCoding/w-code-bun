@@ -6,6 +6,8 @@ import { setAccounts } from "../accounts";
 import { call } from "../api";
 import { Announcer } from "../chat/Announcer";
 import { Chat } from "../chat/Chat";
+import { useLanguage } from "../i18n";
+import { PolicyContext } from "../policy/Managed";
 import { PreferencesContext } from "../settings/context";
 import { appearance } from "../settings/look";
 import { paletteVars } from "../themes/palette";
@@ -88,6 +90,7 @@ export function Popout({ id }: { id: string }) {
       post({ to: "main", id, type: "call", name, args } as ToMain & PopoutCall),
     [id],
   );
+  useLanguage(view?.preferences.language ?? "system", console.error);
   const workspace = view && workspaceOf(view.thread, [view.project]);
   if (!view || !workspace) return null;
   const { thread, preferences, look, scratch, requests = [], status } = view;
@@ -98,7 +101,7 @@ export function Popout({ id }: { id: string }) {
     ...{ setScope: nothing, choose: nothing, open: nothing, add: nothing, remove: nothing },
     ...{ archive: never, restore: never, update: nothing, settings: nothing, newThread: nothing },
   };
-  return (
+  const page = (
     <PreferencesContext value={preferences}>
       <WorkspaceContext.Provider value={workspace}>
         <div
@@ -178,4 +181,5 @@ export function Popout({ id }: { id: string }) {
       </WorkspaceContext.Provider>
     </PreferencesContext>
   );
+  return <PolicyContext value={view.info.policy}>{page}</PolicyContext>;
 }

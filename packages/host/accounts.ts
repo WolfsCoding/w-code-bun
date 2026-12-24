@@ -23,7 +23,7 @@ import {
   type LimitAccount,
   type LimitProvider,
 } from "../agents/limits";
-import { providerIds, providerInfo, type Found } from "../agents/providers";
+import { providerIds, providerInfo, type Found, type Provider } from "../agents/providers";
 import type { McpValue } from "../mcp";
 import { requireCli } from "./clis";
 import type { McpSecrets } from "./mcp";
@@ -40,6 +40,8 @@ export function accountStore(
   /** The folder of the accounts the user adds, one inside it for each. */
   folder: string,
   busy: (account: AccountRef) => boolean,
+  /** What the policy of this computer says. No CLI of a refused provider is started for a thread. */
+  allows: (provider: Provider) => boolean = () => true,
 ) {
   db.run("CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, data TEXT NOT NULL)");
   const rows = db.query<{ data: string }, []>("SELECT data FROM accounts ORDER BY rowid");
@@ -68,7 +70,7 @@ export function accountStore(
   const entries = () =>
     list().map((account): AccountEntry => ({
       ...account,
-      installed: program(account, plainEnv(account)) !== null,
+      installed: allows(account.provider) && program(account, plainEnv(account)) !== null,
     }));
 
   // Saving waits for the credential store. One change at a time keeps rows and secrets in step.
@@ -86,6 +88,8 @@ export function accountStore(
     const account = list().find((item) => item.id === accountId(ref) && item.provider === ref.provider);
     if (!account)
       throw Error("The account of this thread was removed. Choose another one in the model picker.");
+    if (!allows(account.provider))
+      throw Error(`${accountName(account)} is not allowed on this computer. Choose another agent.`);
     if (!account.enabled)
       throw Error(`${accountName(account)} is turned off. Turn it on under Settings → Providers.`);
     return account;
@@ -97,6 +101,7 @@ export function accountStore(
     for (const account of list())
       if (account.id === account.provider && (account.binary || account.env.length))
         result[account.provider] = program(account, plainEnv(account)) !== null;
+    for (const provider of providerIds) if (!allows(provider)) result[provider] = false;
     return result;
   }
 

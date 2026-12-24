@@ -3,11 +3,14 @@ import { Pencil, Plus, Trash2 } from "lucide-react";
 import { accountName, type AccountInput } from "../../../packages/agents/accounts";
 import type { CliInfo } from "../../../packages/agents/clis";
 import { providerInfo, type Provider } from "../../../packages/agents/providers";
-import { resolvePreferences } from "../../../packages/preferences";
+import { allowsProvider, isLocked } from "../../../packages/policy";
+import { baseline, resolvePreferences } from "../../../packages/preferences";
 import { checkAccounts, useAccounts, type ShownAccount } from "../accounts";
 import { call } from "../api";
 import { forgetModels } from "../chat/useModels";
 import { ConfirmDialog } from "../dialogs";
+import { counted, t } from "../i18n";
+import { Held, ManagedBy, notAllowed, usePolicy } from "../policy/Managed";
 import { AccountDialog } from "./AccountDialog";
 import { CliDialog } from "./CliDialog";
 import { ModelInput, Row, Switch, type ControlProps } from "./Controls";
@@ -20,27 +23,34 @@ const modelKeys: Partial<Record<Provider, "codexModel" | "claudeModel">> = {
 
 /** What was changed about how the account starts, so a surprising thread can be explained. */
 function changes({ binary, args, env, home }: ShownAccount) {
-  const count = (list: unknown[], noun: string) =>
-    list.length ? `${list.length} ${noun}${list.length === 1 ? "" : "s"}` : "";
-  return [binary, home, count(args, "argument"), count(env, "variable")].filter(Boolean).join(" · ");
+  return [
+    binary,
+    home,
+    args.length && counted(args.length, "{count} argument", "{count} arguments"),
+    env.length && counted(env.length, "{count} variable", "{count} variables"),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 function Status({ account, info }: { account: ShownAccount; info?: CliInfo }) {
-  const { enabled, installed } = account;
-  if (!enabled) return <span>Off. No thread can use it.</span>;
+  const { enabled, installed, provider } = account;
+  const policy = usePolicy();
+  if (!allowsProvider(policy, provider)) return <span>{notAllowed(policy!)}</span>;
+  if (!enabled) return <span>{t("Off. No thread can use it.")}</span>;
   const { version, latest, signedIn, user } = info ?? {};
   const facts = [
     version,
     signedIn === true
       ? user
-        ? "Signed in as " + user
-        : "Signed in"
-      : signedIn === false && "Not signed in",
-    latest && latest + " is available",
+        ? t("Signed in as {account}", { account: user })
+        : t("Signed in")
+      : signedIn === false && t("Not signed in"),
+    latest && t("{version} is available", { version: latest }),
   ].filter(Boolean);
   return (
     <>
       <span className={installed ? "pref-found" : ""}>
-        {installed ? "CLI detected" : "CLI not found"}
+        {installed ? t("CLI detected") : t("CLI not found")}
       </span>
       {facts.length > 0 && " · " + facts.join(" · ")}
     </>
@@ -72,9 +82,9 @@ function useCliInfo(accounts: ShownAccount[], wanted: boolean) {
   return { infos, load };
 }
 function cliLabel({ signedIn, latest, actions }: CliInfo) {
-  if (actions.some(({ kind }) => kind === "install")) return "Install…";
-  if (signedIn === false) return "Sign in…";
-  return latest ? "Update…" : "CLI…";
+  if (actions.some(({ kind }) => kind === "install")) return t("Install…");
+  if (signedIn === false) return t("Sign in…");
+  return latest ? t("Update…") : t("CLI…");
 }
 
 type Props = ControlProps & {
@@ -87,6 +97,8 @@ export function Providers({ controller, scope, brief }: Props) {
   const [removing, remove] = useState<ShownAccount>();
   const [failure, setFailure] = useState("");
   const { stored, write } = controller;
+  const { policy } = stored;
+  const base = baseline(policy);
   const prefs = resolvePreferences(stored, scope);
   // Accounts belong to this computer. A project only chooses its default models.
   const manage = !brief && scope === "device";
@@ -118,7 +130,12 @@ export function Providers({ controller, scope, brief }: Props) {
         const name = accountName(account);
         const key = id === provider ? modelKeys[provider] : undefined;
         if (scope === "project" && !key) return null;
-        const changed = key && (scope === "project" ? Object.hasOwn(stored.project, key) : !!prefs[key]);
+        const allowed = allowsProvider(policy, provider);
+        const locked = !!key && isLocked(policy, key);
+        const changed =
+          key &&
+          !locked &&
+          (scope === "project" ? Object.hasOwn(stored.project, key) : prefs[key] !== base[key]);
         const details = changes(account);
         return (
           <div key={id} className="pref-provider">
@@ -131,23 +148,26 @@ export function Providers({ controller, scope, brief }: Props) {
                   {name !== providerInfo[provider].name && providerInfo[provider].name + " · "}
                   <Status account={account} info={infos[id]} />
                   {details && <span className="pref-changes">{details}</span>}
+                  {policy && locked && !brief && <ManagedBy policy={policy} />}
                 </>
               }
               reset={
                 changed && !brief
-                  ? () => write(scope, { [key]: scope === "project" ? null : "" })
+                  ? () => write(scope, { [key]: scope === "project" ? null : base[key] })
                   : undefined
               }
             >
               {!brief && key && (
-                <ModelInput
-                  title={providerInfo[provider].name}
-                  value={prefs[key]}
-                  provider={key === "codexModel" ? "codex" : "claude"}
-                  save={(model) => write(scope, { [key]: model })}
-                />
+                <Held when={locked || !allowed}>
+                  <ModelInput
+                    title={providerInfo[provider].name}
+                    value={prefs[key]}
+                    provider={key === "codexModel" ? "codex" : "claude"}
+                    save={(model) => write(scope, { [key]: model })}
+                  />
+                </Held>
               )}
-              {manage && (
+              {manage && allowed && (
                 <span className="pref-account">
                   {enabled && !!infos[id]?.actions.length && (
                     <button
@@ -158,16 +178,24 @@ export function Providers({ controller, scope, brief }: Props) {
                       {cliLabel(infos[id])}
                     </button>
                   )}
-                  <button data-tip aria-label={"Edit " + name} onClick={() => edit({ account })}>
+                  <button
+                    data-tip
+                    aria-label={t("Edit {name}", { name })}
+                    onClick={() => edit({ account })}
+                  >
                     <Pencil />
                   </button>
                   {id !== provider && (
-                    <button data-tip aria-label={"Remove " + name} onClick={() => remove(account)}>
+                    <button
+                      data-tip
+                      aria-label={t("Remove {name}", { name })}
+                      onClick={() => remove(account)}
+                    >
                       <Trash2 />
                     </button>
                   )}
                   <Switch
-                    title={"Use " + name}
+                    title={t("Use {name}", { name })}
                     value={enabled}
                     update={(enabled) => toggle(account, enabled)}
                   />
@@ -180,12 +208,14 @@ export function Providers({ controller, scope, brief }: Props) {
       {manage && (
         <Row
           id="account-add"
-          title="Add an account or agent"
-          description="Use Codex or Claude Code with a second sign-in, such as one for work, with its own usage limits and entry in the model picker. Or add any other agent that speaks the Agent Client Protocol (ACP)."
+          title={t("Add an account or agent")}
+          description={t(
+            "Use Codex or Claude Code with a second sign-in, such as one for work, with its own usage limits and entry in the model picker. Or add any other agent that speaks the Agent Client Protocol (ACP).",
+          )}
         >
           <button className="pref-action" onClick={() => edit({})}>
             <Plus />
-            Add account…
+            {t("Add account…")}
           </button>
         </Row>
       )}
@@ -208,7 +238,7 @@ export function Providers({ controller, scope, brief }: Props) {
       {removing && (
         <ConfirmDialog
           dialog={{
-            title: `Remove ${accountName(removing)}?`,
+            title: t("Remove {name}?", { name: accountName(removing) }),
             description:
               (providerInfo[removing.provider].custom
                 ? "Its saved secrets are deleted. The program and what it saved itself stay."

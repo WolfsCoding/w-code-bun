@@ -125,11 +125,16 @@ import { IssuesPage } from "./issues/IssuesPage";
 import { issueName, type IssueRef } from "../../packages/issues/types";
 import { Settings as SettingsDialog } from "./settings/Settings";
 import { appearance } from "./settings/look";
+import { Setup } from "./setup/Setup";
+import { UpdateNotice } from "./update/Update";
+import { ThemeCss } from "./themes/ThemeCss";
+import { loadLanguage, useLanguage } from "./i18n";
 import { PreferencesContext } from "./settings/context";
 import { useSettings } from "./settings/preferences";
 import { paletteVars } from "./themes/palette";
 import { threadAlert } from "./settings/notifications";
-import { freshThreadDefaults } from "../../packages/preferences";
+import { freshThreadDefaults, resolvePreferences } from "../../packages/preferences";
+import { PolicyContext } from "./policy/Managed";
 import { chord, type Command as CommandId } from "../../packages/preferences/keymap";
 import { ariaKey, commandOf, installKeymap, setKeymap, shownKey } from "../../packages/preferences/keys";
 
@@ -206,6 +211,7 @@ export function Workbench({ info }: { info: Info }) {
   const [usageOpen, showUsage] = useState(false);
   const [floats, setFloats] = useState<Record<string, boolean>>({});
   const [shared, shareThread] = useState<Thread>();
+  const [setupOpen, showSetup] = useState(!!info.setup);
   const limits = useLimits();
   const [left, sidebar] = useState(() => {
     const startup = info.preferences?.device.startSidebar ?? "auto";
@@ -234,6 +240,7 @@ export function Workbench({ info }: { info: Info }) {
   const change = (patch: Partial<State>) => set((s) => ({ ...s, ...patch }));
   const settings = useSettings(info, state, change, report, workspace?.project);
   const { preferences } = settings;
+  useLanguage(preferences.language, report);
   const terminal = useTerminal(info, preferences, workspace && selected.id, workspace?.root);
   const browser = useBrowser({
     enabled: !!info.browser,
@@ -1256,7 +1263,10 @@ export function Workbench({ info }: { info: Info }) {
       return (
         project && {
           ...{ project, scratch, accounts, stash: state.stash ?? [] },
-          info: { providers: info.providers, desktop: info.desktop, scratch },
+          info: {
+            ...{ providers: info.providers, desktop: info.desktop },
+            ...{ scratch, policy: info.policy },
+          },
           suggestion: nextPrompt.of(own.thread),
           ...{ thread: own.thread, status: status[id], requests: requests[id] },
           titling: !!titles.writing[id],
@@ -1673,7 +1683,13 @@ export function Workbench({ info }: { info: Info }) {
   }
   useEffect(() => {
     function keys(e: KeyboardEvent) {
-      if (settings.open || e.defaultPrevented || worktreesOpen || document.querySelector("dialog:modal"))
+      if (
+        settings.open ||
+        setupOpen ||
+        e.defaultPrevented ||
+        worktreesOpen ||
+        document.querySelector("dialog:modal")
+      )
         return;
       if (terminal.closing || (!dialog && terminal.keys(e))) return;
       const inside = (selector: string) => e.target instanceof Element && !!e.target.closest(selector);
@@ -1795,6 +1811,15 @@ export function Workbench({ info }: { info: Info }) {
           )}
         </Titlebar>
         <main className={terminal.drawer.open ? "fill term-layout" : "fill"}>
+          {setupOpen && (
+            <Setup
+              language={preferences.language}
+              setLanguage={(language) => settings.write("device", { language })}
+              projects={projects.filter((project) => project.id !== scratch)}
+              close={() => showSetup(false)}
+              {...{ addProject, report }}
+            />
+          )}
           <PageRail
             page={page ?? "Threads"}
             open={openPage}
@@ -2341,11 +2366,14 @@ export function Workbench({ info }: { info: Info }) {
             restore={(id) => patch(placement("Active", Date.now()), id)}
             remove={removeThread}
             setFolders={(folders) => change({ threadbar: { ...state.threadbar, folders } })}
+            openSetup={() => showSetup(true)}
             taskVersion={taskVersion}
             snapShotProblem={snapShotProblem}
             openThread={select}
           />
         )}
+        {info.updates && <UpdateNotice />}
+        <ThemeCss controller={settings} />
         {notice && (
           <button className="popup notice" onClick={() => notify("")}>
             {notice}
@@ -2367,9 +2395,16 @@ if (!container.firstChild) {
   if (poppedOut) root.render(<Popout id={poppedOut} />);
   else
     call("init")
-      .then((info) => {
+      .then(async (info) => {
         showAccounts(info);
-        root.render(<Workbench info={info} />);
+        // English shows when the chosen language cannot be loaded.
+        const stored = { device: {}, project: {}, ...info.preferences, policy: info.policy };
+        await loadLanguage(resolvePreferences(stored, "device").language).catch(console.error);
+        root.render(
+          <PolicyContext value={info.policy}>
+            <Workbench info={info} />
+          </PolicyContext>,
+        );
       })
       .catch((e) => root.render(<p>Unable to load workspace. {e.message}</p>));
 }

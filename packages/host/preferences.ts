@@ -14,8 +14,10 @@ import {
   type Scope,
   type StoredPreferences,
 } from "../preferences";
+import { isLocked, type Policy } from "../policy";
 import { validBindings } from "../preferences/keymap";
 import { validShellName, validShells } from "../preferences/shells";
+import { languages, type Language } from "../preferences/languages";
 import { validSnoozePresets } from "../preferences/snooze";
 import { accelerator, isGlobalKey } from "../snapshots";
 import { isCustomTheme, isThemeId, maxCustomThemes } from "../themes";
@@ -29,6 +31,7 @@ const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
   notificationMode: ["off", "notifications", "sound", "notifications-and-sound"],
   projectOrder: ["updated_at", "created_at", "manual"],
   startSidebar: ["auto", "open", "closed"],
+  language: ["system", ...(Object.keys(languages) as Language[])],
   timeFormat: ["locale", "12-hour", "24-hour"],
   sendShortcut: ["enter", "mod-enter", "mod-enter-multiline"],
   followUpBehavior: ["steer", "queue"],
@@ -47,7 +50,7 @@ const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
 const text = (value: unknown, limit: number): value is string =>
   typeof value === "string" && value.length <= limit && !/[\0-\x1f\x7f]/.test(value);
 
-function valid(key: keyof Preferences, value: unknown) {
+export function validPreference(key: keyof Preferences, value: unknown) {
   if (key === "customThemes")
     return (
       !!value &&
@@ -133,7 +136,12 @@ function valid(key: keyof Preferences, value: unknown) {
 
 // Only this host chooses the namespace. A custom frontend cannot address built-in preferences.
 // `scope` names a project folder the way its saved threads are keyed.
-export function preferenceStore(db: Database, scope: (root: string) => string, frontend?: string) {
+export function preferenceStore(
+  db: Database,
+  scope: (root: string) => string,
+  frontend?: string,
+  policy?: Policy,
+) {
   const device = frontend === undefined ? "device" : JSON.stringify(["custom", frontend]);
   const project = (root: string) => JSON.stringify(["project", scope(root)]);
   db.run("CREATE TABLE IF NOT EXISTS preferences(scope TEXT PRIMARY KEY, data TEXT NOT NULL)");
@@ -143,6 +151,7 @@ export function preferenceStore(db: Database, scope: (root: string) => string, f
   const read = (root?: string): StoredPreferences => ({
     device: stored(device),
     project: root === undefined ? {} : stored(project(root)),
+    policy,
   });
   /** `root` is the folder of the project a project-scoped patch overrides. */
   const update = db.transaction((target: Scope, patch: PreferencePatch, root?: string) => {
@@ -158,9 +167,10 @@ export function preferenceStore(db: Database, scope: (root: string) => string, f
       if (
         !Object.hasOwn(defaults, key) ||
         (target === "project" && !projectKeys.has(key)) ||
-        !valid(key, patch[key])
+        !validPreference(key, patch[key])
       )
         throw Error("Invalid preference: " + key);
+      if (isLocked(policy, key)) throw Error(policy!.organization + " manages this setting.");
     }
     const next = applyPatch(read(root), target, patch);
     if (Object.keys(next.device.customThemes ?? {}).length > maxCustomThemes)

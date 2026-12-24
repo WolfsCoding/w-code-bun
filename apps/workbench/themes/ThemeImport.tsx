@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { FileJson } from "lucide-react";
+import { t } from "../i18n";
 import { freeId, maxThemeName, slug, type CustomThemes } from "../../../packages/themes";
 import { maxThemeFile, parseTheme, type ImportedTheme } from "../../../packages/themes/files";
 import { Modal } from "../dialogs";
@@ -34,11 +35,11 @@ export function ThemeImport({
     if (!file) return;
     edit("");
     setFileName(file.name);
-    if (file.size > maxThemeFile) return setError("Theme files can be at most 256 KB.");
+    if (file.size > maxThemeFile) return setError(t("Theme files can be at most 256 KB."));
     try {
       setSource(await file.text());
     } catch {
-      setError("Could not read that file. Paste its JSON instead.");
+      setError(t("Could not read that file. Paste its JSON instead."));
     }
   }
   function submit() {
@@ -47,7 +48,7 @@ export function ThemeImport({
       if (held(theme)) setConflict(theme);
       else add(theme);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
+      setError(reason instanceof Error ? t(reason.message) : String(reason));
     }
   }
   function keepBoth(theme: ImportedTheme) {
@@ -57,9 +58,9 @@ export function ThemeImport({
   }
 
   return (
-    <Modal label="Add a theme" className="theme-import" close={close}>
-      <h2>Add a theme</h2>
-      <p>Use a theme file from W Code, T3 Code or VS Code.</p>
+    <Modal label={t("Add a theme")} className="theme-import" close={close}>
+      <h2>{t("Add a theme")}</h2>
+      <p>{t("Use a theme file from W Code, T3 Code or VS Code.")}</p>
       <div
         className="theme-drop"
         data-over={dropping || undefined}
@@ -76,14 +77,14 @@ export function ThemeImport({
       >
         <button type="button" className="pref-action" onClick={() => picker.current!.click()}>
           <FileJson />
-          Choose file…
+          {t("Choose file…")}
         </button>
-        <span>or drop it here, or paste its JSON below</span>
+        <span>{t("or drop it here, or paste its JSON below")}</span>
         <input
           ref={picker}
           type="file"
           hidden
-          aria-label="Theme file"
+          aria-label={t("Theme file")}
           accept=".json,.jsonc,application/json"
           onChange={(e) => {
             void read(e.target.files?.[0]);
@@ -92,7 +93,7 @@ export function ThemeImport({
         />
       </div>
       <textarea
-        aria-label="Theme JSON"
+        aria-label={t("Theme JSON")}
         className="scroll"
         spellCheck={false}
         rows={10}
@@ -101,15 +102,17 @@ export function ThemeImport({
         onChange={(e) => edit(e.target.value)}
       />
       {error && <p role="alert">{error}</p>}
-      {existing && <p role="alert">You already have a theme called “{existing.name}”.</p>}
+      {existing && (
+        <p role="alert">{t("You already have a theme called “{name}”.", { name: existing.name })}</p>
+      )}
       <footer>
         <button type="button" className="pref-action" onClick={close}>
-          Cancel
+          {t("Cancel")}
         </button>
         {conflict && existing ? (
           <>
             <button type="button" className="pref-action" onClick={() => keepBoth(conflict)}>
-              Keep both
+              {t("Keep both")}
             </button>
             {/* A light and a dark file with one name become the two halves of one theme. */}
             <button
@@ -117,7 +120,7 @@ export function ThemeImport({
               className="pref-action primary"
               onClick={() => add({ ...existing, ...conflict }, existing.id)}
             >
-              Update existing
+              {t("Update existing")}
             </button>
           </>
         ) : (
@@ -127,7 +130,7 @@ export function ThemeImport({
             disabled={!source.trim()}
             onClick={submit}
           >
-            Add theme
+            {t("Add theme")}
           </button>
         )}
       </footer>

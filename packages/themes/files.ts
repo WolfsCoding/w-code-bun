@@ -4,6 +4,7 @@ import {
   appearances,
   deriveColors,
   library,
+  maxThemeCss,
   maxThemeName,
   roles,
   syntaxKeys,
@@ -15,7 +16,7 @@ import {
 } from "./index";
 
 export const maxThemeFile = 256 * 1024;
-export type ImportedTheme = Omit<ThemeEntry, "id">;
+export type ImportedTheme = Omit<ThemeEntry, "id" | "cssOn">;
 type Json = Record<string, unknown>;
 
 const isRecord = (value: unknown): value is Json =>
@@ -109,10 +110,13 @@ function parseT3(value: Json): ImportedTheme {
   };
   const other = appearance === "light" ? "dark" : "light";
   const variant = isRecord(value.variants) ? value.variants[other] : undefined;
+  const css = typeof value.css === "string" ? value.css.trim() : "";
+  if (css.length > maxThemeCss) throw Error("The CSS of a theme can be at most 64 KB.");
   return {
     name,
     [appearance]: read(appearance, value.colors),
     ...(isRecord(variant) && { [other]: read(other, variant) }),
+    ...(css && { css }),
   };
 }
 
@@ -145,6 +149,7 @@ export function serializeTheme(theme: ThemeEntry) {
             Object.fromEntries(Object.entries(palette.syntax).map(([key, color]) => [key, { color }])),
         ),
         ansi: perMode((palette) => palette.ansi),
+        css: theme.css,
       },
       null,
       2,

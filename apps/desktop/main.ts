@@ -19,6 +19,9 @@ import { sweepServerFolders } from "../../packages/agents/mcp";
 import { windowsSnapShots } from "../../packages/snapshots/windows";
 import { control } from "../../packages/remote/control";
 import { bridgePreload, openRemoteWindow } from "./remoteWindow";
+import { desktopUpdates } from "./updates";
+import { desktopPolicy } from "./policy";
+import { PolicyError } from "../../packages/policy/read";
 
 const profile = process.env.WCB_PROFILE || join(homedir(), ".w-code-bun");
 mkdirSync(profile, { recursive: true, mode: 0o700 });
@@ -32,22 +35,30 @@ const verifySecrets = new Map<string, SecretStore>();
 const machines = new Set<BrowserWindow>();
 const directory = new WindowDirectory();
 const database = join(profile, "state.sqlite");
+let policy: Awaited<ReturnType<typeof desktopPolicy>>;
 let account: ReturnType<typeof desktopAccount>;
 /** `w-code serve` or the background service, when one of them has the profile. */
-let running: { url: string } | undefined;
+let service: { url: string } | undefined;
 try {
+  policy = await desktopPolicy();
   account = desktopAccount(profile, bundled, database);
 } catch (error) {
-  if (!(error instanceof ProfileInUse)) throw error;
-  const host = await control(profile, "window").catch(() => undefined);
+  if (!(error instanceof ProfileInUse || error instanceof PolicyError)) throw error;
+  const host =
+    error instanceof ProfileInUse ? await control(profile, "window").catch(() => undefined) : undefined;
   if (!host || host.kind === "app") {
     console.error(error.message);
     if (process.env.WCB_VERIFY !== "1")
       await showMessageBox({ type: "info", title: "W Code Bun", message: error.message });
     process.exit(1);
   }
-  running = host;
+  service = host;
 }
+
+const hosts = new Set<ReturnType<typeof startHost>>();
+const running = () => [...hosts].reduce((count, host) => count + host.running, 0);
+const updates = policy?.limits.updates === false ? undefined : await desktopUpdates(profile, running);
+await updates?.installAtStart();
 
 async function chooseFolder(startingFolder = homedir()) {
   const [path] = await openFileDialog({
@@ -190,6 +201,8 @@ function openWindow(folder?: string, assets = bundled) {
     terminal: builtin,
     browser: builtin ? join(profile, "browser") : undefined,
     openExternal,
+    updates: builtin ? updates : undefined,
+    policy,
     remote: builtin
       ? {
           profile,
@@ -279,6 +292,7 @@ function openWindow(folder?: string, assets = bundled) {
       return true;
     },
   });
+  hosts.add(host);
   function show(framed = false) {
     const custom = !builtin || !!frontend.current;
     chrome = !!windows && builtin && !framed;
@@ -335,6 +349,7 @@ function openWindow(folder?: string, assets = bundled) {
         frontend.stop();
       }
       for (const popout of popouts.values()) popout.close();
+      hosts.delete(host);
       host.close();
       // Their connections went through this host.
       if (builtin) for (const machine of [...machines]) machine.close();
@@ -357,9 +372,9 @@ await Promise.race([started, Bun.sleep(500)]);
 const bundledFirst = !frontend.current;
 // A folder given at start joins the project list. Without one the saved projects open.
 const folder = process.env.WCB_FOLDER ? resolve(process.env.WCB_FOLDER) : undefined;
-if (running) {
+if (service) {
   if (folder) await control(profile, "project", folder);
-  openRemoteWindow(running.url, "W Code Bun", bundled);
+  openRemoteWindow(service.url, "W Code Bun", bundled);
 } else openWindow(folder);
 void started.then(() => {
   if (bundledFirst && frontend.current) reopenMain();

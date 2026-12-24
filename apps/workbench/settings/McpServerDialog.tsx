@@ -13,6 +13,7 @@ import {
   type McpServerInput,
   type McpValueDraft,
 } from "../../../packages/mcp";
+import { rich, t } from "../i18n";
 import type { Project } from "../../../packages/protocol";
 import { Modal } from "../dialogs";
 import { Choice } from "./Controls";
@@ -49,13 +50,12 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
   const [failure, setFailure] = useState("");
   const input = inputOf(draft);
   const problem = attempted ? serverProblem(input, taken) : undefined;
-  const problemIn = (field: string) => (problem?.field === field ? problem.message : undefined);
+  const problemIn = (field: string) => (problem?.field === field ? t(problem.message) : undefined);
   const edit = (patch: Partial<McpDraft>) => setDraft({ ...draft, ...patch });
   const editValue = (key: string, patch: Partial<McpValueDraft>) =>
     edit({ values: draft.values.map((value) => (value.key === key ? { ...value, ...patch } : value)) });
-  const title = server ? "Edit MCP server" : "Add MCP server";
+  const title = server ? t("Edit MCP server") : t("Add MCP server");
   const http = draft.type === "http";
-  const noun = http ? "header" : "variable";
   const { project, client } = draft;
   const text = { type: "text", autoComplete: "off", spellCheck: false };
   async function submit(e: FormEvent) {
@@ -68,7 +68,7 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
       await save(input);
       close();
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error));
+      setFailure(error instanceof Error ? t(error.message) : String(error));
       setSaving(false);
     }
   }
@@ -79,12 +79,14 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
           <h2>{title}</h2>
           <p>
             {http
-              ? "Codex and Claude Code connect to this address and offer its tools to the agent."
-              : "Codex and Claude Code run this command on your computer, outside their sandbox, and offer its tools to the agent."}
+              ? t("Codex and Claude Code connect to this address and offer its tools to the agent.")
+              : t(
+                  "Codex and Claude Code run this command on your computer, outside their sandbox, and offer its tools to the agent.",
+                )}
           </p>
         </div>
         <div className="pj-picker-body">
-          <Field label="Name" problem={problemIn("name")}>
+          <Field label={t("Name")} problem={problemIn("name")}>
             <input
               {...text}
               data-initial-focus
@@ -96,7 +98,7 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
             />
           </Field>
           {!server && !found && (
-            <div className="pj-picker-kinds" role="group" aria-label="Server type">
+            <div className="pj-picker-kinds" role="group" aria-label={t("Server type")}>
               {(["stdio", "http"] as const).map((type) => (
                 <button
                   key={type}
@@ -104,13 +106,13 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
                   aria-pressed={draft.type === type}
                   onClick={() => edit({ type })}
                 >
-                  {types[type]}
+                  {t(types[type])}
                 </button>
               ))}
             </div>
           )}
           {http ? (
-            <Field label="URL" problem={problemIn("url")}>
+            <Field label={t("URL")} problem={problemIn("url")}>
               <input
                 {...text}
                 inputMode="url"
@@ -123,7 +125,7 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
             </Field>
           ) : (
             <>
-              <Field label="Command" problem={problemIn("command")}>
+              <Field label={t("Command")} problem={problemIn("command")}>
                 <input
                   {...text}
                   className="pj-command"
@@ -133,7 +135,7 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
                   onChange={(e) => edit({ command: e.target.value })}
                 />
               </Field>
-              <Field label="Arguments, one per line" problem={problemIn("args")}>
+              <Field label={t("Arguments, one per line")} problem={problemIn("args")}>
                 <textarea
                   className="pref-prose pj-command"
                   rows={3}
@@ -147,27 +149,28 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
           <div
             className="mcp-values"
             role="group"
-            aria-label={http ? "Headers" : "Environment variables"}
+            aria-label={http ? t("Headers") : t("Environment variables")}
           >
             <div>
-              <span className="pj-picker-label">{http ? "Headers" : "Environment variables"}</span>
+              <span className="pj-picker-label">{http ? t("Headers") : t("Environment variables")}</span>
               <button
                 type="button"
                 className="pref-action"
                 onClick={() => edit({ values: [...draft.values, newValue()] })}
               >
                 <Plus />
-                Add {noun}
+                {http ? t("Add header") : t("Add variable")}
               </button>
             </div>
             {draft.values.map((value, index) => {
               const kept = value.saved !== undefined && !value.value;
               const wrong = problem?.field === "value" && problem.index === index;
+              const at = { n: index + 1 };
               return (
                 <div key={value.key} className="mcp-value">
                   <input
                     {...text}
-                    aria-label={`Name of ${noun} ${index + 1}`}
+                    aria-label={http ? t("Name of header {n}", at) : t("Name of variable {n}", at)}
                     placeholder={http ? "Authorization" : "API_KEY"}
                     aria-invalid={wrong}
                     value={value.name}
@@ -178,15 +181,19 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
                     type={value.sensitive ? "password" : "text"}
                     // Browsers offer saved logins for "off", but not for a new password.
                     autoComplete={value.sensitive ? "new-password" : "off"}
-                    aria-label={`Value of ${noun} ${index + 1}`}
+                    aria-label={http ? t("Value of header {n}", at) : t("Value of variable {n}", at)}
                     placeholder={
-                      kept ? "Saved. Type to replace it." : found ? "Enter this value again" : "Value"
+                      kept
+                        ? t("Saved. Type to replace it.")
+                        : found
+                          ? t("Enter this value again")
+                          : t("Value")
                     }
                     aria-invalid={wrong}
                     value={value.value}
                     onChange={(e) => editValue(value.key, { value: e.target.value })}
                   />
-                  <label data-tip="Kept in the credential store and never shown again">
+                  <label data-tip={t("Kept in the credential store and never shown again")}>
                     <input
                       type="checkbox"
                       checked={value.sensitive}
@@ -194,44 +201,48 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
                       disabled={kept}
                       onChange={(e) => editValue(value.key, { sensitive: e.target.checked })}
                     />
-                    Secret
+                    {t("Secret")}
                   </label>
                   <button
                     type="button"
                     data-tip
-                    aria-label={`Remove ${noun} ${index + 1}`}
+                    aria-label={http ? t("Remove header {n}", at) : t("Remove variable {n}", at)}
                     onClick={() => edit({ values: draft.values.filter(({ key }) => key !== value.key) })}
                   >
                     <X />
                   </button>
-                  {wrong && <p role="alert">{problem.message}</p>}
+                  {wrong && <p role="alert">{t(problem.message)}</p>}
                 </div>
               );
             })}
             <small>
-              Write <code>{"${NAME}"}</code> to use a variable of the environment W Code Bun runs in, or
-              a 1Password reference like <code>op://vault/item/field</code>.
+              {rich(
+                "Write {code} to use a variable of the environment W Code Bun runs in, or a 1Password reference like {reference}.",
+                { code: <code>{"${NAME}"}</code>, reference: <code>op://vault/item/field</code> },
+              )}
             </small>
           </div>
           {http && (
             <div className="pj-picker-field">
-              <span className="pj-picker-label">Client registration</span>
+              <span className="pj-picker-label">{t("Client registration")}</span>
               <Choice
-                title="Client registration"
+                title={t("Client registration")}
                 value={client ? "manual" : "automatic"}
-                options={{ automatic: "Automatic", manual: "Manual" }}
+                options={{ automatic: t("Automatic"), manual: t("Manual") }}
                 select={(value) => edit({ client: value === "manual" ? newClient() : undefined })}
               />
               <small className="mcp-hint">
                 {client
-                  ? "Use a client you registered with the provider, for servers such as Google's that don't let W Code Bun register one. Its redirect address is http://127.0.0.1 with any port and the path /callback."
-                  : "If the server wants a sign-in, W Code Bun registers a client itself."}
+                  ? t(
+                      "Use a client you registered with the provider, for servers such as Google's that don't let W Code Bun register one. Its redirect address is http://127.0.0.1 with any port and the path /callback.",
+                    )
+                  : t("If the server wants a sign-in, W Code Bun registers a client itself.")}
               </small>
             </div>
           )}
           {http && client && (
             <>
-              <Field label="Client ID" problem={problemIn("client")}>
+              <Field label={t("Client ID")} problem={problemIn("client")}>
                 <input
                   {...text}
                   aria-invalid={problem?.field === "client"}
@@ -239,13 +250,15 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
                   onChange={(e) => edit({ client: { ...client, id: e.target.value } })}
                 />
               </Field>
-              <Field label="Client secret" problem={problemIn("secret")}>
+              <Field label={t("Client secret")} problem={problemIn("secret")}>
                 <input
                   {...text}
                   type="password"
                   autoComplete="new-password"
                   placeholder={
-                    client.secret.saved ? "Saved. Type to replace it." : "Only if the client has one"
+                    client.secret.saved
+                      ? t("Saved. Type to replace it.")
+                      : t("Only if the client has one")
                   }
                   aria-invalid={problem?.field === "secret"}
                   value={client.secret.value}
@@ -254,7 +267,10 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
                   }
                 />
               </Field>
-              <Field label="Provider, if not the server's own address" problem={problemIn("issuer")}>
+              <Field
+                label={t("Provider, if not the server's own address")}
+                problem={problemIn("issuer")}
+              >
                 <input
                   {...text}
                   inputMode="url"
@@ -269,19 +285,21 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
           )}
           {!!found?.dropped.length && (
             <small className="mcp-hint">
-              W Code Bun doesn't take these settings along: {found.dropped.join(", ")}.
+              {t("W Code Bun doesn't take these settings along: {list}.", {
+                list: found.dropped.join(", "),
+              })}
             </small>
           )}
           <div className="pj-picker-field">
-            <span className="pj-picker-label">Available in</span>
+            <span className="pj-picker-label">{t("Available in")}</span>
             <Choice
-              title="Available in"
+              title={t("Available in")}
               value={project ?? ""}
               options={{
-                "": "All projects",
+                "": t("All projects"),
                 ...Object.fromEntries(projects.map((item) => [item.id, item.name])),
                 ...(project !== undefined && !projects.some((item) => item.id === project)
-                  ? { [project]: project + " (not in your list)" }
+                  ? { [project]: t("{project} (not in your list)", { project }) }
                   : {}),
               }}
               select={(value) => edit({ project: value || undefined })}
@@ -291,10 +309,10 @@ export function McpServerDialog({ server, found, taken, projects, save, close }:
         </div>
         <div className="wc-confirm-actions" aria-busy={saving}>
           <button type="button" onClick={close}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button className="wc-primary" aria-disabled={saving}>
-            {server ? "Save server" : "Add server"}
+            {server ? t("Save server") : t("Add server")}
           </button>
         </div>
       </form>

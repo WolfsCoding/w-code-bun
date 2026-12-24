@@ -15,6 +15,7 @@ The desktop and browser entry points share a web client and a Bun host. All runt
 | packages/browser | The pages of the [built-in browser](browser.md), their picture and input, and the tools agents use on them |
 | packages/mcp | The MCP server model and its validation, shared by the page and the host |
 | packages/editor | File buffers, text input, syntax, commands, search, undo and group state |
+| packages/policy | What an administrator decided: reading, checking and applying it |
 | packages/themes | Theme library, color derivation, and theme file import and export |
 | packages/extensions | Bundled contributions and validation of local prompt manifests |
 | packages/snapshots | SnapShots: shared types and prompt text, and the Windows helper that takes the pictures |
@@ -40,6 +41,24 @@ Preferences are device values plus overrides per project. `preferences(scope, pa
 The workbench keeps what belongs to a thread keyed by thread: its panel, search request and results, open diff, editor groups and terminals. Buffers, undo history, the language service and Git status are keyed by workspace root, so threads in the same folder share a file's text and threads in different folders never do. Panels of threads you have visited stay mounted while hidden, which is how a search or an expanded tree is still there when you return.
 
 `savedSessions()` lists the conversations in the folders of Claude Code and Codex, without the sessions of W Code's own turns, and `readSession(provider, id)` turns one into messages. Both only read. A thread with `forkSession` names a session of another conversation in `sessionId`. Its next run copies that session, with `--fork-session` or `codex exec fork`, and the session event then replaces both fields. The copy takes the thread's permissions. A copied Codex session goes on counting from the original's total, so the original's total is what its first turn is measured against. `bun scripts/import-cli.ts` checks this with the installed CLIs and a fake model. A side chat is a thread with `side` and a `parent`, and its first run copies the parent's session the same way, which works while the parent is in the middle of a turn.
+
+## First start and languages
+
+The `setup` table holds one mark. A database without a single table is a new profile and starts as not done. Any other one was used before and starts as done, so an update never shows the page. `init` reports it as `setup`, and `finishSetup()` or the first project ends it. `agentStatus()` asks `codex login status` and `claude auth status`. Only installed and signed in or not leaves the reader, never an account.
+
+The English text of the interface is its own key. `t("Check again")` looks it up in `dist/i18n/<language>.json` and shows the English when there is no translation, so a new text needs no key file. `counted` picks a plural form and `rich` puts elements into a sentence. All three read the language of the moment and must be called while rendering. Tables such as the settings catalog and the command titles stay English and are translated where they are shown, and a settings search matches both. `bun scripts/i18n.ts` reads the source and those tables and lists what each translation lacks. The setup page and Settings are translated. `bun scripts/languages.ts` opens every page of Settings with each text in brackets, which shows a text that nobody passed to `t`.
+
+## Updates
+
+Updates are off until [the release settings](../apps/desktop/release.ts) name a feed and a public key. The app then looks for `<channel>-<platform>-<arch>-release.json` in the feed. This file is W Code's own: an Ed25519 signature over the version, the build and the digest of its archive. Electrobun compares downloads only with a checksum from the same server, so it does the download and the swap but does not decide what is trusted. A release that is unsigned, older, or for another app is dropped before the download. After it, the digest of what Electrobun unpacked must be the signed one, and it is compared again right before the install.
+
+`updateState()`, `checkForUpdate()` and `installUpdate()` are the host's calls. An install is refused while any agent works, and one that starts in the last moment stops the quit. A downloaded update that was not installed goes in at the next start, before a window opens. One failed try is not repeated by itself. `update.json` in the profile remembers both.
+
+To publish, build with `electrobun build --env=stable`, run `bun scripts/release.ts sign artifacts <private key>` and upload `artifacts/`. `bun scripts/release.ts key <file>` makes the key pair. A lost private key means that installed apps can never update again, and a stolen one that someone else can update them.
+
+## Managed policy
+
+[A policy](managed-policy.md) comes from the registry or a file only administrators can write. The shell reads it with `readPolicy()` before it takes the profile and passes it to every host as `policy`. A policy it cannot use ends the start, because an app that ignores it would only look managed. The host refuses turns beyond the limits and writes to locked settings. The workbench gets the policy with `init` and only shows it. Saved settings are never rewritten: `resolvePreferences` puts the policy's values over them each time they are read.
 
 ## Frontend protocol
 

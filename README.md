@@ -2,6 +2,8 @@
 
 W Midnight is the default theme. **Settings → Appearance** has the theme library, with separate choices for light and dark. Themes you create or import (W Code, T3 Code or VS Code theme JSON) are saved on this device.
 
+A theme of your own can carry **Custom CSS**, set in the theme editor. After saving you see it for 15 seconds and choose whether to keep it. Otherwise it turns off by itself. **Ctrl+Alt+Shift+C** turns it off from anywhere, even when nothing on the page is visible. The colors are variables on `.workbench`, such as `--bg`, `--fg` and `--button`, and need `!important` to be replaced. The CSS cannot load files from the internet. Class names can change between versions.
+
 A local coding workbench built with Bun, Electrobun, React and a custom code editor. One window holds all your projects. Each thread belongs to a project and is a workspace of its own, with its files, search, changes, tabs, terminals, draft and provider session.
 
 ![W Code Bun in the native Windows WebView2 window](docs/desktop.png)
@@ -18,6 +20,22 @@ bun run start
 The app opens with the projects you added before. Pass a folder to add it and start there, for example `bun run start "C:\code\orbit"`. `bun run build` puts a Windows development build in `build/dev-win-x64/WCodeBun-dev`. Keep its `bin` and `Resources` directories together.
 
 For browser development, `bun run web` starts the same workbench with a loopback-only host and separate storage. It takes the same optional folder. Open the private URL printed in your terminal. Anyone who obtains that URL can run commands as your user. Use one browser tab at a time. This mode is for local use.
+
+## First start
+
+A new profile opens on a setup page. It shows whether Codex and Claude Code are installed and signed in, with the command for the step that is missing, and adds your first project. One agent is enough, and you can start without any. The page checks again when you come back from a terminal. A profile you already used never opens on it. Find it again under **Settings → About → Welcome page**.
+
+## Languages
+
+The setup page and Settings are shown in the language of your system: English, German, Spanish, French, Japanese, Korean, Polish, Portuguese, Russian, Swedish or Chinese. **Settings → General → Language** picks another one. The rest of the workbench is still in English.
+
+## Updates
+
+A released copy looks for a new version every hour, downloads it and tells you. It installs when you choose **Restart now** or start the app the next time, and never while an agent works. **Settings → About** shows the state, checks at once and turns the automatic download off. This repository names no update server, so a copy you build yourself does not look for updates.
+
+## Managed computers
+
+An administrator can set defaults, lock settings, choose the agents that run, cap their permission mode and turn off W Connect or updates for every user of a computer. [Managed policy](docs/managed-policy.md) has the format and the places it is read from.
 
 ## Projects and threads
 

@@ -39,16 +39,14 @@ try {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   page.setDefaultTimeout(5000);
-  async function openTerminal() {
-    await page.locator(".we-input").first().waitFor();
-    await page
-      .getByRole("navigation", { name: "Thread Tools" })
-      .getByRole("button", { name: "Thread Terminal", exact: true })
-      .click();
-    await page.locator(".term-session .xterm-rows").filter({ hasText: "orbit>" }).waitFor();
-  }
+  const prompt = page.locator(".term-session .xterm-rows").filter({ hasText: "orbit>" });
   await page.goto(host.url);
-  await openTerminal();
+  await page.locator(".we-input").first().waitFor();
+  await page
+    .getByRole("navigation", { name: "Thread Tools" })
+    .getByRole("button", { name: "Thread Terminal", exact: true })
+    .click();
+  await prompt.waitFor();
 
   const settings = page.getByRole("dialog", { name: "Settings" });
   const button = (name: string) => settings.getByRole("button", { name, exact: true });
@@ -221,7 +219,8 @@ try {
 
   await closeSettings();
   await page.reload();
-  await openTerminal();
+  // The shell and its open panel outlive the page.
+  await prompt.waitFor();
   await painted(surfacesOf(ocean.colors));
   await page.emulateMedia({ colorScheme: "dark" });
   await painted(harbor);

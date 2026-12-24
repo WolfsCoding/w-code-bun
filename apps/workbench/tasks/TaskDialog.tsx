@@ -14,9 +14,12 @@ import {
 } from "../../../packages/tasks";
 import { nextRun, type TimeOfDay } from "../../../packages/tasks/schedule";
 import { defaultWebhookPrompt } from "../../../packages/tasks/template";
-import { accountLabel, findAccount, useAccounts } from "../accounts";
+import { allowsAccess, allowsProvider } from "../../../packages/policy";
+import { accountLabel, findAccount, useAccounts, type ShownAccount } from "../accounts";
 import { permissionLabels, permissionOptions } from "../chat/permissions";
+import { usePolicy } from "../policy/Managed";
 import { Modal } from "../dialogs";
+import { t } from "../i18n";
 import { models } from "../settings/Controls";
 import { clock, type TimeFormat } from "../time";
 import { Select, SuggestInput } from "../ui/Select";
@@ -40,40 +43,38 @@ import { WebhookAddress, type ReadWebhook } from "./Webhook";
 
 const numbered = (count: number, first: number, label: (value: number) => string = String) =>
   Array.from({ length: count }, (_, i) => [String(first + i), label(first + i)] as const);
-const kinds = [
-  ["daily", "Every day"],
-  ["weekly", "On chosen days"],
-  ["interval", "At an interval"],
-  ["once", "Once"],
-  ["webhook", "On webhook"],
-] as const;
-const workflowKinds = [["manual", "Only by hand"], ...kinds] as const;
-const destinations = [
-  ["new", "New thread each run"],
-  ["one", "One thread, continuing the conversation"],
-] as const;
+const kinds = () =>
+  [
+    ["daily", t("Every day")],
+    ["weekly", t("On chosen days")],
+    ["interval", t("At an interval")],
+    ["once", t("Once")],
+    ["webhook", t("On webhook")],
+  ] as const;
+const workflowKinds = () => [["manual", t("Only by hand")], ...kinds()] as const;
 
 type Agent = Pick<TaskSettings, "provider" | "account" | "model" | "access">;
-const requestHint =
-  "{{body}} is the body of the request and {{body.action}} a field in it. {{headers.x-github-event}} and {{query.name}} work too.";
-const outside = " The text of a request comes from outside and can try to give the agent orders.";
-/** What a permission mode means for a run that nobody watches. */
 type NoteProps = Pick<Agent, "provider" | "access"> & { webhook: boolean };
+/** What a permission mode means for a run that nobody watches. */
 function AccessNote({ provider, access, webhook }: NoteProps) {
+  const mode = permissionOptions(provider).find((item) => item.mode === access);
+  const outside =
+    webhook && " " + t("The text of a request comes from outside and can try to give the agent orders.");
   return access === "full-access" ? (
     <p className="st-warning" role="note">
       <TriangleAlert />
       <span>
-        Full access runs commands and changes files without asking. Nobody is watching when a scheduled
-        run starts, so only use it for a prompt you would run unattended. The run also gets the MCP
-        servers that are on for this project.{webhook && outside}
+        {t(
+          "Full access runs commands and changes files without asking. Nobody is watching when a scheduled run starts, so only use it for a prompt you would run unattended. The run also gets the MCP servers that are on for this project.",
+        )}
+        {outside}
       </span>
     </p>
   ) : (
     <p className="st-note">
-      {permissionOptions(provider).find((item) => item.mode === access)?.description}
-      {provider !== "codex" && " A run that has to ask waits in its thread until you answer."}
-      {webhook && outside}
+      {mode && t(mode.description)}
+      {provider !== "codex" && " " + t("A run that has to ask waits in its thread until you answer.")}
+      {outside}
     </p>
   );
 }
@@ -84,26 +85,32 @@ type AgentProps = {
 };
 function AgentFields({ value, webhook, change }: AgentProps) {
   const accounts = useAccounts();
+  const policy = usePolicy();
   const { provider, model, access } = value;
+  // What the task has already stays listed, so the dialog never shows another value than it saves.
+  const modes = permissionOptions(provider).filter(
+    ({ mode }) => allowsAccess(policy, mode) || mode === access,
+  );
+  function label(account: ShownAccount) {
+    const agent = accountName(account);
+    if (account.ready) return agent;
+    return account.enabled ? t("{agent} (not installed)", { agent }) : t("{agent} (off)", { agent });
+  }
   return (
     <>
       <div className="st-pair">
         <div className="st-field">
-          <span className="pj-picker-label">Provider</span>
+          <span className="pj-picker-label">{t("Provider")}</span>
           <Select
-            label="Provider"
+            label={t("Provider")}
             value={accountId(value)}
             options={[
               ...accounts
-                .filter(({ id, enabled }) => enabled || id === accountId(value))
-                .map(
-                  (account) =>
-                    [
-                      account.id,
-                      accountName(account) +
-                        (account.ready ? "" : account.enabled ? " (not installed)" : " (off)"),
-                    ] as const,
-                ),
+                .filter(
+                  ({ id, provider, enabled }) =>
+                    (enabled && allowsProvider(policy, provider)) || id === accountId(value),
+                )
+                .map((account) => [account.id, label(account)] as const),
               ...(findAccount(accounts, value)
                 ? []
                 : [[accountId(value), accountLabel(accounts, value)] as const]),
@@ -122,11 +129,11 @@ function AgentFields({ value, webhook, change }: AgentProps) {
           />
         </div>
         <div className="st-field">
-          <span className="pj-picker-label">Model</span>
+          <span className="pj-picker-label">{t("Model")}</span>
           <SuggestInput
             type="text"
-            label="Model"
-            placeholder="CLI default"
+            label={t("Model")}
+            placeholder={t("CLI default")}
             maxLength={200}
             value={model}
             suggestions={isTextProvider(provider) ? models[provider] : []}
@@ -135,11 +142,11 @@ function AgentFields({ value, webhook, change }: AgentProps) {
         </div>
       </div>
       <div className="st-field">
-        <span className="pj-picker-label">Permission mode</span>
+        <span className="pj-picker-label">{t("Permission mode")}</span>
         <Select
-          label="Permission mode"
+          label={t("Permission mode")}
           value={access}
-          options={permissionOptions(provider).map((item) => [item.mode, item.label] as const)}
+          options={modes.map((item) => [item.mode, t(item.label)] as const)}
           onChange={(access) => change({ access })}
         />
         <AccessNote {...{ provider, access, webhook }} />
@@ -152,9 +159,9 @@ function PromptField({ value, hint, change }: PromptProps) {
   return (
     <div className="st-field">
       <label className="st-field">
-        <span className="pj-picker-label">Prompt</span>
+        <span className="pj-picker-label">{t("Prompt")}</span>
         <textarea
-          placeholder="What the agent should do on every run"
+          placeholder={t("What the agent should do on every run")}
           rows={4}
           maxLength={maxTaskPrompt}
           value={value}
@@ -167,13 +174,18 @@ function PromptField({ value, hint, change }: PromptProps) {
 }
 type StepProps = { number: number; remove?: () => void; children: ReactNode };
 function Step({ number, remove, children }: StepProps) {
-  const name = "Step " + number;
+  const name = t("Step {n}", { n: number });
   return (
     <div className="st-step" role="group" aria-label={name}>
       <div className="st-step-head">
         <h3>{name}</h3>
         {remove && (
-          <button type="button" data-tip aria-label={"Remove step " + number} onClick={remove}>
+          <button
+            type="button"
+            data-tip
+            aria-label={t("Remove step {n}", { n: number })}
+            onClick={remove}
+          >
             <Trash2 />
           </button>
         )}
@@ -189,15 +201,15 @@ function TimeField({ value, format, change }: TimeProps) {
     clock(Date.UTC(2000, 0, 1, at), format, { hour: "numeric", timeZone: "UTC" });
   return (
     <>
-      <span>at</span>
+      <span>{t("at")}</span>
       <Select
-        label="Hour"
+        label={t("Hour")}
         value={String(value.hour)}
         options={numbered(24, 0, hour)}
         onChange={(next) => change({ ...value, hour: +next })}
       />
       <Select
-        label="Minute"
+        label={t("Minute")}
         value={String(value.minute)}
         options={numbered(60, 0, (minute) => String(minute).padStart(2, "0"))}
         onChange={(next) => change({ ...value, minute: +next })}
@@ -214,19 +226,19 @@ function DateField({ value, year, change }: { value: Day; year: number; change: 
   return (
     <>
       <Select
-        label="Month"
+        label={t("Month")}
         value={String(value.month)}
-        options={numbered(12, 1, (month) => months[month - 1])}
+        options={months().map((name, i) => [String(i + 1), name] as const)}
         onChange={(month) => set({ month: +month })}
       />
       <Select
-        label="Day"
+        label={t("Day")}
         value={String(value.day)}
         options={numbered(daysIn(value), 1)}
         onChange={(day) => set({ day: +day })}
       />
       <Select
-        label="Year"
+        label={t("Year")}
         value={String(value.year)}
         options={numbered(year + 6 - first, first)}
         onChange={(next) => set({ year: +next })}
@@ -268,8 +280,20 @@ export function TaskDialog(props: Props) {
   const [follows, follow] = useState(!task);
   const [problem, setProblem] = useState<string>();
   const [saving, setSaving] = useState(false);
-  const what = steps ? "workflow" : "task";
-  const title = (task ? "Edit " : "Add ") + (steps ? "workflow" : "scheduled task");
+  const title = steps
+    ? task
+      ? t("Edit workflow")
+      : t("Add workflow")
+    : task
+      ? t("Edit scheduled task")
+      : t("Add scheduled task");
+  const submitLabel = steps
+    ? task
+      ? t("Save workflow")
+      : t("Add workflow")
+    : task
+      ? t("Save task")
+      : t("Add task");
   function edit(patch: Partial<Draft>) {
     setDraft({ ...draft, ...patch });
     setProblem(undefined);
@@ -288,7 +312,7 @@ export function TaskDialog(props: Props) {
       }
       close();
     } catch (error) {
-      setProblem(error instanceof Error ? error.message : String(error));
+      setProblem(error instanceof Error ? t(error.message) : String(error));
       setSaving(false);
     }
   }
@@ -298,14 +322,22 @@ export function TaskDialog(props: Props) {
     typeof schedule === "string"
       ? schedule
       : schedule.kind === "interval"
-        ? "The first run comes one interval after you save. Runs missed while W Code is closed are not made up."
+        ? t(
+            "The first run comes one interval after you save. Runs missed while W Code is closed are not made up.",
+          )
         : schedule.kind === "webhook"
-          ? `Requests run one after the other. Only programs on this computer reach the address, while W Code is open. Whoever has it can start this ${what}.`
+          ? t(
+              "Requests run one after the other. Only programs on this computer reach the address, while W Code is open. Whoever has it can start these runs.",
+            )
           : schedule.kind === "manual"
-            ? "It runs when you start it on the Workflows page."
+            ? t("It runs when you start it on the Workflows page.")
             : next === null
-              ? "This time has passed."
-              : `Next run ${whenLabel(next, zone, format)} (${relativeLabel(next, now)}). Times are in ${zone}.`;
+              ? t("This time has passed.")
+              : t("Next run {when} ({relative}). Times are in {zone}.", {
+                  when: whenLabel(next, zone, format),
+                  relative: relativeLabel(next, now),
+                  zone,
+                });
   // A run in a thread that is already there takes the thread's provider, model and mode.
   const bound = draft.thread ? threads.find((item) => item.id === draft.thread) : undefined;
   const webhook = draft.kind === "webhook";
@@ -317,7 +349,13 @@ export function TaskDialog(props: Props) {
   const prompt = (
     <PromptField
       value={draft.prompt}
-      hint={webhook ? requestHint : undefined}
+      hint={
+        webhook
+          ? t(
+              "{{body}} is the body of the request and {{body.action}} a field in it. {{headers.x-github-event}} and {{query.name}} work too.",
+            )
+          : undefined
+      }
       change={(prompt) => edit({ prompt })}
     />
   );
@@ -338,17 +376,17 @@ export function TaskDialog(props: Props) {
           <h2>{title}</h2>
           <p>
             {steps
-              ? "Each step gives an agent a prompt in a new thread, once the step before it is done."
-              : "Each run sends the prompt to an agent in the project, while W Code is open."}
+              ? t("Each step gives an agent a prompt in a new thread, once the step before it is done.")
+              : t("Each run sends the prompt to an agent in the project, while W Code is open.")}
           </p>
         </div>
         <div className="pj-picker-body">
           <label className="st-field">
-            <span className="pj-picker-label">Name</span>
+            <span className="pj-picker-label">{t("Name")}</span>
             <input
               type="text"
               data-initial-focus
-              placeholder="Morning review"
+              placeholder={t("Morning review")}
               autoComplete="off"
               maxLength={maxTaskName}
               value={draft.name}
@@ -357,11 +395,11 @@ export function TaskDialog(props: Props) {
           </label>
           {!steps && prompt}
           <div className="st-field">
-            <span className="pj-picker-label">Project</span>
+            <span className="pj-picker-label">{t("Project")}</span>
             <Select
-              label="Project"
+              label={t("Project")}
               value={draft.project}
-              options={known ? projects : [...projects, [draft.project, "Removed project"] as const]}
+              options={known ? projects : [...projects, [draft.project, t("Removed project")] as const]}
               onChange={(project) => {
                 const start = defaults(project);
                 edit({
@@ -378,22 +416,29 @@ export function TaskDialog(props: Props) {
           </div>
           {!steps && (
             <div className="st-field">
-              <span className="pj-picker-label">Destination</span>
+              <span className="pj-picker-label">{t("Destination")}</span>
               <div className="st-pair">
                 <Select
-                  label="Destination"
+                  label={t("Destination")}
                   value={draft.thread === undefined ? "new" : "one"}
-                  options={destinations}
+                  options={
+                    [
+                      ["new", t("New thread each run")],
+                      ["one", t("One thread, continuing the conversation")],
+                    ] as const
+                  }
                   onChange={(kind) => edit({ thread: kind === "one" ? null : undefined })}
                 />
                 {draft.thread !== undefined && (
                   <Select
-                    label="Thread"
+                    label={t("Thread")}
                     value={draft.thread ?? ""}
                     options={[
-                      ["", "Start one on the first run"],
+                      ["", t("Start one on the first run")],
                       ...listed,
-                      ...(missing ? [[draft.thread!, bound?.title ?? "Removed thread"] as const] : []),
+                      ...(missing
+                        ? [[draft.thread!, bound?.title ?? t("Removed thread")] as const]
+                        : []),
                     ]}
                     onChange={(id) => edit({ thread: id || null })}
                   />
@@ -401,11 +446,16 @@ export function TaskDialog(props: Props) {
               </div>
               <p className="st-note">
                 {draft.thread === undefined
-                  ? "Each run starts a new thread."
+                  ? t("Each run starts a new thread.")
                   : (draft.thread
-                      ? "Each run continues this conversation, in its workspace and with its current model."
-                      : "The first run starts a thread. Later runs continue that conversation.") +
-                    " A run waits while the thread is busy. Deleting the thread also deletes this task."}
+                      ? t(
+                          "Each run continues this conversation, in its workspace and with its current model.",
+                        )
+                      : t("The first run starts a thread. Later runs continue that conversation.")) +
+                    " " +
+                    t(
+                      "A run waits while the thread is busy. Deleting the thread also deletes this task.",
+                    )}
               </p>
             </div>
           )}
@@ -427,7 +477,9 @@ export function TaskDialog(props: Props) {
                 >
                   <PromptField
                     value={step.prompt}
-                    hint="{{previous}} is the last message of the step before, and {{steps.1}} that of step 1."
+                    hint={t(
+                      "{{previous}} is the last message of the step before, and {{steps.1}} that of step 1.",
+                    )}
                     change={(prompt) => changeStep(i, { prompt })}
                   />
                   <AgentFields
@@ -447,16 +499,18 @@ export function TaskDialog(props: Props) {
                   onClick={() => edit({ steps: [...steps, nextStep(steps.at(-1)!)] })}
                 >
                   <Plus />
-                  Add step
+                  {t("Add step")}
                 </button>
               )}
             </>
           ) : bound ? (
             <div className="st-field">
-              <span className="pj-picker-label">Permission mode</span>
+              <span className="pj-picker-label">{t("Permission mode")}</span>
               <p className="st-note">
-                {permissionLabels[bound.access]}, with {accountLabel(accounts, bound)}, as set in the
-                thread.
+                {t("{mode}, with {agent}, as set in the thread.", {
+                  mode: t(permissionLabels[bound.access]),
+                  agent: accountLabel(accounts, bound),
+                })}
               </p>
               <AccessNote provider={bound.provider} access={bound.access} webhook={webhook} />
             </div>
@@ -464,12 +518,12 @@ export function TaskDialog(props: Props) {
             agent
           )}
           <div className="st-field">
-            <span className="pj-picker-label">Schedule</span>
-            <div className="st-when" role="group" aria-label="Schedule">
+            <span className="pj-picker-label">{t("Schedule")}</span>
+            <div className="st-when" role="group" aria-label={t("Schedule")}>
               <Select
-                label="Repeat"
+                label={t("Repeat")}
                 value={draft.kind}
-                options={steps ? workflowKinds : kinds}
+                options={steps ? workflowKinds() : kinds()}
                 onChange={(kind) =>
                   edit({
                     kind,
@@ -479,34 +533,34 @@ export function TaskDialog(props: Props) {
               />
               {draft.kind === "webhook" ? (
                 <>
-                  <span>up to</span>
+                  <span>{t("up to")}</span>
                   <input
                     type="text"
                     inputMode="numeric"
-                    aria-label="Runs an hour"
+                    aria-label={t("Runs an hour")}
                     maxLength={2}
                     value={draft.perHour}
                     onChange={(e) => edit({ perHour: e.target.value })}
                   />
-                  <span>runs an hour</span>
+                  <span>{t("runs an hour")}</span>
                 </>
               ) : draft.kind === "interval" ? (
                 <>
-                  <span>every</span>
+                  <span>{t("every")}</span>
                   <input
                     type="text"
                     inputMode="numeric"
-                    aria-label="Interval"
+                    aria-label={t("Interval")}
                     maxLength={6}
                     value={draft.every}
                     onChange={(e) => edit({ every: e.target.value })}
                   />
                   <Select
-                    label="Interval unit"
+                    label={t("Interval unit")}
                     value={draft.unit}
                     options={[
-                      ["minutes", "minutes"],
-                      ["hours", "hours"],
+                      ["minutes", t("minutes")],
+                      ["hours", t("hours")],
                     ]}
                     onChange={(unit) => edit({ unit })}
                   />
@@ -525,8 +579,8 @@ export function TaskDialog(props: Props) {
               )}
             </div>
             {draft.kind === "weekly" && (
-              <div className="st-days" role="group" aria-label="Days">
-                {weekdays.map((name, day) => (
+              <div className="st-days" role="group" aria-label={t("Days")}>
+                {weekdays().map((name, day) => (
                   <button
                     key={name}
                     type="button"
@@ -549,11 +603,11 @@ export function TaskDialog(props: Props) {
           {webhook && (
             <>
               <div className="st-field">
-                <span className="pj-picker-label">Only when (optional)</span>
+                <span className="pj-picker-label">{t("Only when (optional)")}</span>
                 <div className="st-pair">
                   <input
                     type="text"
-                    aria-label="Condition field"
+                    aria-label={t("Condition field")}
                     placeholder="body.action"
                     maxLength={200}
                     value={draft.only}
@@ -561,7 +615,7 @@ export function TaskDialog(props: Props) {
                   />
                   <input
                     type="text"
-                    aria-label="Condition values"
+                    aria-label={t("Condition values")}
                     placeholder="opened, reopened"
                     maxLength={2000}
                     value={draft.values}
@@ -569,15 +623,15 @@ export function TaskDialog(props: Props) {
                   />
                 </div>
                 <p className="st-note">
-                  Requests where this field has none of these values start nothing.
+                  {t("Requests where this field has none of these values start nothing.")}
                 </p>
               </div>
               <div className="st-field">
-                <span className="pj-picker-label">Webhook URL</span>
+                <span className="pj-picker-label">{t("Webhook URL")}</span>
                 {props.webhook ? (
                   <WebhookAddress read={props.webhook} />
                 ) : (
-                  <p className="st-note">The URL appears after you save.</p>
+                  <p className="st-note">{t("The URL appears after you save.")}</p>
                 )}
               </div>
             </>
@@ -586,10 +640,10 @@ export function TaskDialog(props: Props) {
         </div>
         <div className="wc-confirm-actions">
           <button type="button" onClick={close}>
-            Cancel
+            {t("Cancel")}
           </button>
           <button className="wc-primary" aria-disabled={saving}>
-            {(task ? "Save " : "Add ") + what}
+            {submitLabel}
           </button>
         </div>
       </form>

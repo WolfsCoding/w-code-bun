@@ -3,6 +3,8 @@ import { Check, X, ArrowUp, ArrowDown, Pencil, Play, SendHorizontal } from "luci
 import { editQueued, moveQueued, queueNotice, removeQueued, steerBlock } from "./queue";
 import type { AgentRequest } from "../../../packages/agents";
 import type { Thread, Provider } from "../../../packages/protocol";
+import { allowsAccess } from "../../../packages/policy";
+import { notAllowed, usePolicy } from "../policy/Managed";
 import { SecretRequest } from "./SecretRequest";
 import type { RequestAnswer } from "./useChatRuns";
 import { names } from "./models";
@@ -45,7 +47,12 @@ export function Permissions({ t, patch, close }: Control) {
   const modes = useRef<HTMLDivElement>(null);
   // Hover or keyboard focus previews a mode's name and description before a pick.
   const [preview, setPreview] = useState<Thread["access"]>();
-  const options = permissionOptions(t.provider);
+  const policy = usePolicy();
+  const options = permissionOptions(t.provider).map((option) =>
+    allowsAccess(policy, option.mode)
+      ? { ...option, refused: false }
+      : { ...option, refused: true, description: notAllowed(policy!) },
+  );
   const shown = options.find((option) => option.mode === (preview ?? t.access))!;
   useEffect(() => {
     modes.current?.querySelector<HTMLElement>('[aria-checked="true"]')?.focus();
@@ -69,12 +76,13 @@ export function Permissions({ t, patch, close }: Control) {
           next?.focus();
         }}
       >
-        {options.map(({ mode, label, icon: Icon }) => (
+        {options.map(({ mode, label, icon: Icon, refused }) => (
           <button
             key={mode}
             role="menuitemradio"
             aria-checked={mode === t.access}
             aria-label={label}
+            aria-disabled={refused || undefined}
             aria-describedby={id + mode}
             tabIndex={mode === t.access ? 0 : -1}
             onPointerEnter={() => setPreview(mode)}
@@ -82,6 +90,7 @@ export function Permissions({ t, patch, close }: Control) {
             onFocus={() => setPreview(mode)}
             onBlur={() => setPreview(undefined)}
             onClick={() => {
+              if (refused) return;
               // A provider session keeps the permissions it started with. One that is still to be
               // copied gets the thread's.
               if (mode !== t.access)

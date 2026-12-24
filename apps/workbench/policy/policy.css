@@ -1,0 +1,26 @@
+.policy-held {
+  display: contents;
+}
+.policy-held > * {
+  opacity: 0.6;
+}
+.workbench .policy-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  color: var(--muted);
+}
+.workbench .policy-note svg.lucide {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+}
+.chat-permission-modes button[aria-disabled] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.workbench .policy-banner {
+  margin: 0;
+  padding: 0 16px;
+}

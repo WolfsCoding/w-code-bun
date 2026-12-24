@@ -16,6 +16,7 @@ async function build() {
       "dist/inter.woff2",
     ),
     cp("apps/workbench/style.css", "dist/style.css"),
+    cp("apps/workbench/i18n/translations", "dist/i18n", { recursive: true }),
     cp("apps/account/index.html", "dist/account/index.html"),
     cp("apps/account/account.css", "dist/account/account.css"),
     cp("apps/account/callback.js", "dist/account/callback.js"),

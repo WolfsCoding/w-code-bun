@@ -16,7 +16,7 @@ export type PopoutView = {
   /** Files with unsaved edits in the main window. */
   unsaved: string[];
   scratch?: string;
-  info: Pick<Info, "providers" | "desktop" | "scratch">;
+  info: Pick<Info, "providers" | "desktop" | "scratch" | "policy">;
   accounts: ShownAccount[];
   suggestion?: string;
   stash: Stashed[];

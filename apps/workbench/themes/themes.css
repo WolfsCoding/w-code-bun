@@ -132,6 +132,9 @@
   width: 14px;
   height: 14px;
 }
+.theme-library + .pref-group {
+  margin-top: 8px;
+}
 .theme-library {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
@@ -484,4 +487,37 @@
   .theme-heading p:empty {
     display: none;
   }
+}
+
+.theme-css summary {
+  cursor: pointer;
+}
+.workbench .theme-css textarea {
+  width: 100%;
+  margin: 8px 0;
+  padding: 8px;
+  border: 1px solid var(--input-edge);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 4%, var(--bg));
+  color: var(--fg);
+  font:
+    12px/18px Consolas,
+    monospace;
+  resize: vertical;
+}
+/* The page behind it is what the user judges, so Settings steps aside. */
+.workbench:has(.theme-trial[open]) .pref-modal {
+  visibility: hidden;
+}
+.workbench:has(.theme-trial[open]) .pref-modal::backdrop {
+  background: none;
+  backdrop-filter: none;
+}
+.wc-modal.theme-trial[open] {
+  margin-bottom: 48px;
+  width: min(380px, 100vw - 32px);
+  height: fit-content;
+}
+.wc-modal.theme-trial::backdrop {
+  background: none;
 }

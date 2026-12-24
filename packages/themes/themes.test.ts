@@ -12,6 +12,7 @@ import {
   library,
   maxCustomThemes,
   parseColor,
+  maxThemeCss,
   resolveLook,
   roles,
   withColors,
@@ -151,7 +152,7 @@ test("new IDs avoid built-in and saved themes", () => {
   expect(freeId("日本", {})).toBe("theme");
 });
 
-test("windows save custom themes one by one, and the host refuses anything but plain colors", () => {
+test("windows save custom themes one by one, and the host refuses anything but plain colors and a style sheet", () => {
   using db = new Database(":memory:");
   const first = preferenceStore(db, (root) => root);
   const second = preferenceStore(db, (root) => root);
@@ -166,7 +167,8 @@ test("windows save custom themes one by one, and the host refuses anything but p
   for (const theme of [
     { ...night, dark: { colors: painted } },
     { ...night, id: "other" },
-    { ...night, css: "" },
+    { ...night, script: "" },
+    { ...night, css: ["a{}"] },
     { id: "night", name: "Night" },
   ])
     expect(() => first.update("device", { customThemes: { night: theme as ThemeEntry } })).toThrow(
@@ -180,4 +182,19 @@ test("windows save custom themes one by one, and the host refuses anything but p
   );
   expect(() => first.update("device", { customThemes: many })).toThrow("up to 100");
   expect(first.read().device.customThemes).toEqual({ night });
+});
+
+test("a theme file carries its CSS but not the user's consent to it", () => {
+  const theme = { ...rosewood, css: ".composer { color: red; }", cssOn: true };
+  expect(isCustomTheme(theme)).toBe(true);
+  const text = serializeTheme(theme);
+  expect(text).not.toContain("cssOn");
+  const claimed = JSON.stringify({ ...JSON.parse(text), cssOn: true });
+  const read = parseTheme(claimed);
+  expect(read.css).toBe(theme.css);
+  expect(read).not.toHaveProperty("cssOn");
+  const big = "a".repeat(maxThemeCss + 1);
+  expect(() => parseTheme(JSON.stringify({ ...JSON.parse(text), css: big }))).toThrow("64 KB");
+  expect(isCustomTheme({ ...theme, css: big })).toBe(false);
+  expect(isCustomTheme({ ...theme, css: 1 })).toBe(false);
 });

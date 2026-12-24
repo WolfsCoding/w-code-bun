@@ -1,6 +1,7 @@
 // Follows W Code's keybindingConditions, which adapts T3 Code's when expression builder.
 import type { ReactNode } from "react";
 import { Minus, Plus } from "lucide-react";
+import { t } from "../i18n";
 import { conditions } from "../../../packages/preferences/keymap";
 import { parseWhen, whenText, type When } from "../../../packages/preferences/when";
 import { Popover } from "../popover";
@@ -26,10 +27,10 @@ function AddButtons({ add, type = "or" }: { add: (node: When) => void; type?: "a
   return (
     <>
       <button type="button" onClick={() => add(condition())}>
-        <Plus /> Condition
+        <Plus /> {t("Condition")}
       </button>
       <button type="button" onClick={() => add(group(type))}>
-        <Plus /> Group
+        <Plus /> {t("Group")}
       </button>
     </>
   );
@@ -52,7 +53,7 @@ function Node({
     const list = known.includes(name) ? known : [name, ...known];
     line = (
       <Select
-        label="Condition"
+        label={t("Condition")}
         value={name}
         options={list.map((item) => [item, item] as const)}
         onChange={(next) => {
@@ -61,7 +62,7 @@ function Node({
         }}
       />
     );
-    children = isKnown(name) && <p>{conditions[name]}</p>;
+    children = isKnown(name) && <p>{t(conditions[name])}</p>;
   } else if (node.type === "not")
     children = <Node node={node.node} update={(next) => update({ type: "not", node: next })} />;
   else if (node.type !== "identifier") {
@@ -70,11 +71,11 @@ function Node({
     line = (
       <>
         <Select
-          label="Operator"
+          label={t("Operator")}
           value={type}
           options={[
-            ["and", "All of these"],
-            ["or", "Any of these"],
+            ["and", t("All of these")],
+            ["or", t("Any of these")],
           ]}
           onChange={(next) => update(combine(next, nodes))}
         />
@@ -99,11 +100,11 @@ function Node({
         <button
           type="button"
           aria-pressed={node.type === "not"}
-          aria-label="Not"
-          data-tip="Apply when this does not hold"
+          aria-label={t("Not")}
+          data-tip={t("Apply when this does not hold")}
           onClick={() => update(node.type === "not" ? node.node : { type: "not", node })}
         >
-          Not
+          {t("Not")}
         </button>
         {line}
         {remove && (
@@ -111,7 +112,7 @@ function Node({
             type="button"
             className="key-remove"
             data-tip
-            aria-label="Remove condition"
+            aria-label={t("Remove condition")}
             onClick={remove}
           >
             <Minus />
@@ -141,16 +142,16 @@ export function WhenEditor({
   );
   const add = (next: When) => change(whenText(node ? { type: "and", left: node, right: next } : next));
   return (
-    <Popover anchor={anchor} align="start" label="When" className="key-when-editor" onClose={close}>
+    <Popover anchor={anchor} align="start" label={t("When")} className="key-when-editor" onClose={close}>
       <div className="key-line">
-        <strong>When</strong>
+        <strong>{t("When")}</strong>
         {valid && <AddButtons add={add} />}
       </div>
       <input
         type="text"
-        aria-label="When expression"
+        aria-label={t("When expression")}
         aria-invalid={!valid}
-        placeholder="Always"
+        placeholder={t("Always")}
         spellCheck={false}
         autoComplete="off"
         value={value}
@@ -163,11 +164,13 @@ export function WhenEditor({
       />
       {!valid && (
         <p role="alert">
-          Use conditions with !, &&, || and parentheses. Limit the expression to 256 characters.
+          {t("Use conditions with !, &&, || and parentheses. Limit the expression to 256 characters.")}
         </p>
       )}
       {valid && unknown.length > 0 && (
-        <p role="status">Unknown conditions never hold: {unknown.join(", ")}.</p>
+        <p role="status">
+          {t("Unknown conditions never hold: {names}.", { names: unknown.join(", ") })}
+        </p>
       )}
       {node && valid && (
         <Node node={node} update={(next) => change(whenText(next))} remove={() => change("")} />

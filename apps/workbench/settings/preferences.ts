@@ -5,31 +5,34 @@ import {
   resolvePreferences,
   type StoredPreferences,
   type PreferencePatch,
+  type Preferences,
   type Scope,
 } from "../../../packages/preferences";
-import { resolveLook, type Look } from "../../../packages/themes";
+import { isLocked, type Policy } from "../../../packages/policy";
+import { resolveLook, themeFor, type Look } from "../../../packages/themes";
 import { call } from "../api";
+import { t } from "../i18n";
 import type { Page } from "./catalog";
 
 export function withLegacyDefaults(
   preferences: PreferenceSnapshot | undefined,
   state: State,
+  policy?: Policy,
 ): PreferenceSnapshot {
   const device = preferences?.device ?? {};
   // Until a theme is chosen here, keep the one an older build saved with the project.
   const chosen = ["mode", "lightTheme", "darkTheme"].some((key) => Object.hasOwn(device, key));
-  return {
-    device: {
-      ...(!chosen && {
-        mode: state.theme === "light" ? "light" : "dark",
-        darkTheme: state.theme === "dark" ? "dark" : "midnight",
-      }),
-      fontSize: state.fontSize,
-      wordWrap: state.wordWrap,
-      ...device,
-    },
-    projects: preferences?.projects ?? {},
+  const legacy: Partial<Preferences> = {
+    ...(!chosen && {
+      mode: state.theme === "light" ? "light" : "dark",
+      darkTheme: state.theme === "dark" ? "dark" : "midnight",
+    }),
+    fontSize: state.fontSize,
+    wordWrap: state.wordWrap,
   };
+  // Nobody chose these here, so a default from the administrator goes first.
+  for (const key of Object.keys(policy?.settings ?? {}) as (keyof Preferences)[]) delete legacy[key];
+  return { device: { ...legacy, ...device }, projects: preferences?.projects ?? {} };
 }
 
 type Write = { scope: Scope; patch: PreferencePatch; project?: string };
@@ -40,10 +43,11 @@ function applyWrite(snapshot: PreferenceSnapshot, { scope, patch, project }: Wri
   const next = applyPatch(pair(snapshot, project), scope, patch).project;
   return { ...snapshot, projects: { ...snapshot.projects, [project]: next } };
 }
-function pair(snapshot: PreferenceSnapshot, project?: string): StoredPreferences {
+function pair(snapshot: PreferenceSnapshot, project?: string, policy?: Policy): StoredPreferences {
   return {
     device: snapshot.device,
     project: (project !== undefined && snapshot.projects[project]) || {},
+    policy,
   };
 }
 
@@ -56,7 +60,8 @@ export function useSettings(
   report: (error: unknown) => void,
   project?: string,
 ) {
-  const [snapshot, setSnapshot] = useState(() => withLegacyDefaults(info.preferences, state));
+  const { policy } = info;
+  const [snapshot, setSnapshot] = useState(() => withLegacyDefaults(info.preferences, state, policy));
   const saved = useRef(snapshot);
   const pending = useRef<Write[]>([]);
   const [failure, setFailure] = useState("");
@@ -66,8 +71,11 @@ export function useSettings(
   // The project the settings dialog edits. It starts as the selected thread's project.
   const [chosen, choose] = useState<string>();
   const edited = chosen ?? project;
-  const stored = useMemo(() => pair(snapshot, edited), [snapshot, edited]);
-  const preferences = useMemo(() => resolvePreferences(pair(snapshot, project)), [snapshot, project]);
+  const stored = useMemo(() => pair(snapshot, edited, policy), [snapshot, edited]);
+  const preferences = useMemo(
+    () => resolvePreferences(pair(snapshot, project, policy)),
+    [snapshot, project],
+  );
   const [preview, setPreview] = useState<Look | null>(null);
   const { mode, customThemes } = preferences;
   const appearance = mode === "system" ? (light ? "light" : "dark") : mode;
@@ -76,6 +84,8 @@ export function useSettings(
     () => resolveLook(themeId, appearance, customThemes),
     [themeId, appearance, customThemes],
   );
+  /** The theme whose style sheet is shown until the user keeps it or time runs out. */
+  const [cssTrial, tryCss] = useState<string>();
   const look = preview ?? resolved;
   const theme = look.base;
   useEffect(() => {
@@ -87,7 +97,7 @@ export function useSettings(
       try {
         const latest = await call("preferences");
         if (!active || before !== saved.current || pending.current.length) return;
-        saved.current = withLegacyDefaults(latest, state);
+        saved.current = withLegacyDefaults(latest, state, policy);
         setSnapshot(saved.current);
       } catch (error) {
         if (active) report(error);
@@ -116,6 +126,11 @@ export function useSettings(
   function write(scope: Scope, patch: PreferencePatch) {
     if (scope === "project" && edited === undefined) return;
     setFailure("");
+    // A theme, for example, is saved even when the policy decides which one is used.
+    const open = Object.entries(patch).filter(([key]) => !isLocked(policy, key as keyof Preferences));
+    if (policy && !open.length && Object.keys(patch).length)
+      return report(Error(t("Managed by {organization}", { organization: policy.organization })));
+    patch = Object.fromEntries(open);
     const item: Write = { scope, patch, project: scope === "project" ? edited : undefined };
     setSnapshot((current) => applyWrite(current, item));
     const queue = pending.current;
@@ -131,7 +146,7 @@ export function useSettings(
         const result = await (project === undefined
           ? call("preferences", scope, patch)
           : call("preferences", scope, patch, project));
-        saved.current = withLegacyDefaults(result, state);
+        saved.current = withLegacyDefaults(result, state, policy);
       } catch (error) {
         setFailure("Could not save settings. " + String(error));
         report(error);
@@ -159,9 +174,12 @@ export function useSettings(
      * holds for a project adopted in the same event.
      */
     preferencesOf: (id?: string) =>
-      resolvePreferences(pair(pending.current.reduce(applyWrite, saved.current), id)),
+      resolvePreferences(pair(pending.current.reduce(applyWrite, saved.current), id, policy)),
     appearance,
     look,
+    activeTheme: themeFor(themeId, appearance, customThemes),
+    cssTrial,
+    tryCss,
     setPreview,
     write,
     open,

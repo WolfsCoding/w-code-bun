@@ -48,6 +48,8 @@ export const commands = {
   changes: app("Source control", "Ctrl+Shift+G"),
   extensions: app("Extensions", "Ctrl+Shift+X"),
   usage: app("Usage", "Ctrl+U"),
+  // Without a condition, so it works wherever a broken style sheet leaves the focus.
+  customCss: app("Turn custom CSS on or off", { key: "Ctrl+Alt+Shift+C" }),
   conversation: app("Conversation"),
   pulls: app("Pull requests"),
   issues: app("Issues"),

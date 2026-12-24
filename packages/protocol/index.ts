@@ -4,9 +4,11 @@ import type { Project, ProjectAction, ProjectConfig, ProjectIcon, ProjectPatch }
 import type { Repository } from "./repository";
 import type { CleanupReport, RemovedWorktree, WorktreeLoss, WorktreeRemoval } from "./worktree";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
-import type { StoredPreferences, Scope, PreferencePatch } from "../preferences";
+import type { StoredPreferences, Scope, PreferencePatch, TextProvider } from "../preferences";
 import type { TaskList, TaskSettings, TaskWebhook } from "../tasks";
 import type { DeviceMethods } from "../devices";
+import type { Policy } from "../policy";
+import type { UpdateState } from "./update";
 import type {
   Access,
   RunAccess,
@@ -391,6 +393,8 @@ export type AddedProject = {
   recovery?: State["recovery"];
   activeTurns?: ActiveTurn[];
 };
+/** What an agent CLI says about itself. `signedIn` is left out when it did not say. */
+export type AgentStatus = { installed: boolean; signedIn?: boolean };
 export type Info = {
   activeTurns?: ActiveTurn[];
   /** The threads whose last turn the last close cut short, and which should now go on. */
@@ -410,6 +414,12 @@ export type Info = {
   providers: Found;
   /** Every account, the first one of each provider included. */
   accounts?: AccountEntry[];
+  /** A new profile whose setup page was not finished. */
+  setup?: boolean;
+  /** What the administrator of this computer decided. */
+  policy?: Policy;
+  /** This copy of the app can install its own updates. */
+  updates?: boolean;
   windows: boolean;
   /** This window can take SnapShots. */
   snapShots?: boolean;
@@ -784,6 +794,16 @@ export type Methods = {
   /** Runs the cleanup rules now, or only returns the last result. Null when none ran yet. */
   cleanWorktrees: (run?: boolean) => CleanupReport | null;
   checkProviders: () => Info["providers"];
+  /** Asks the CLIs the setup page shows whether they are signed in. No model is called. */
+  agentStatus: () => Record<TextProvider, AgentStatus>;
+  /** Never shows the setup page by itself again. */
+  finishSetup: () => boolean;
+  /** Null when this copy of the app cannot update itself. */
+  updateState: () => UpdateState | null;
+  /** Looks for a release and downloads it. Nothing is installed. */
+  checkForUpdate: () => UpdateState | null;
+  /** Restarts the app into the downloaded release. Refused while an agent works. */
+  installUpdate: () => boolean;
   /** Every turn's recorded usage, including turns of threads that are no longer listed. */
   usage: () => UsageRecord[];
   /** The saved threads of archived projects, which no other call loads. */

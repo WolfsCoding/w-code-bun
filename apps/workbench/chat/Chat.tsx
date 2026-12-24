@@ -75,6 +75,8 @@ import { tokenBefore } from "./mentions";
 import { useMentions } from "./useMentions";
 import { SecretDialog, type SecretDraft } from "./SecretDialog";
 import { ariaKey, commandOf } from "../../../packages/preferences/keys";
+import { allowsProvider } from "../../../packages/policy";
+import { notAllowed } from "../policy/Managed";
 import { usePreferences } from "../settings/context";
 import type { RequestAnswer, SendMode } from "./useChatRuns";
 import type { ModelPick } from "../threads/severalModels";
@@ -82,7 +84,7 @@ import { sideQuestion } from "../threads/sideChats";
 import "./chat.css";
 
 type ChatProps = {
-  info: Pick<Info, "providers" | "desktop" | "scratch" | "remote">;
+  info: Pick<Info, "providers" | "desktop" | "scratch" | "remote" | "policy">;
   thread: Thread;
   /** Every thread a message can mention. */
   threads: Thread[];
@@ -318,7 +320,9 @@ export function Chat(props: ChatProps) {
     !t.side && t.project !== props.projects.scratch && (draft || preferences.composerContext);
   const queued = !!busy || !!t.queue?.length;
   const accounts = useAccounts();
-  const trouble = accountTrouble(accounts, t);
+  const trouble = allowsProvider(info.policy, t.provider)
+    ? accountTrouble(accounts, t)
+    : accountLabel(accounts, t) + ": " + notAllowed(info.policy!);
   const valid = !!t.draft.trim() && !trouble && !reading && !starting;
   const attachments = t.attachments ?? [];
   const note = pathNote(attachments, t.provider);

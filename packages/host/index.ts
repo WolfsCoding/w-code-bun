@@ -56,7 +56,11 @@ import {
   suggestionPrompt,
   titlePrompt,
 } from "../agents/textPrompts";
+import { readStatus } from "../agents/status";
 import { textWriter } from "./texts";
+import { setupMark } from "./setup";
+import { allowsProvider, refusal, type Policy } from "../policy";
+import type { Updater } from "../update";
 import { pullGuides } from "./guides";
 import { usageLedger } from "./usage";
 import { mcpStore, noSecrets, type McpSecrets } from "./mcp";
@@ -78,6 +82,7 @@ import { deviceTools } from "../devices/tools";
 import type {
   ActiveTurn,
   AddedProject,
+  AgentStatus,
   Job,
   Methods,
   Project,
@@ -150,6 +155,12 @@ export type HostOptions = {
     restore: () => void;
   };
   setTitle?: (title: string) => void;
+  /** Installs new versions of the app. Without it the app never looks for one. */
+  updates?: Updater;
+  /** What the administrator of this computer decided. The shell reads it before it starts a host. */
+  policy?: Policy;
+  /** Asks the CLIs whether they are signed in. A host with its own `run` asks none unless it passes this. */
+  agentStatus?: typeof readStatus;
   /** Present when the shell can capture windows and the screen. */
   snapShots?: import("../snapshots").SnapShotHost;
   /** Windows that each show one thread of the main window. `path` is the page's, on this host. */
@@ -275,8 +286,11 @@ export function startHost(options: HostOptions) {
   assetPath(assets, "index.html");
   const unlock = lockDatabase(options.database);
   const db = new Database(options.database, { create: true });
+  const setup = options.frontend === undefined ? setupMark(db) : undefined;
   const store = projectStore(db, options.frontend);
-  const preferences = preferenceStore(db, store.scope, options.frontend);
+  const { policy } = options;
+  const allows = (provider: Thread["provider"]) => allowsProvider(policy, provider);
+  const preferences = preferenceStore(db, store.scope, options.frontend, policy);
   const ledger = usageLedger(db, options.frontend);
   const frames = frameStore(db);
   const secrets = secretFiles(join(dirname(options.database), "secrets"));
@@ -294,6 +308,7 @@ export function startHost(options: HostOptions) {
     options.mcpSecrets ?? noSecrets,
     join(resolve(dirname(options.database)), "accounts"),
     (account) => [...jobs.values()].some((job) => accountId(job.account) === accountId(account)),
+    allows,
   );
   // Each read starts the CLIs. A minute covers the app start, the dialog and its tabs.
   const limits = cachedLimits(
@@ -580,10 +595,11 @@ export function startHost(options: HostOptions) {
         "INSERT OR IGNORE INTO connect_routes SELECT ?,route,data FROM connect_routes WHERE workspace=?",
         [connectKey, root],
       );
+  const connect = policy?.limits.connect === false ? undefined : options.connect;
   const connections =
-    options.connect &&
+    connect &&
     createConnect(db, connectKey, {
-      ...options.connect,
+      ...connect,
       activity: () => jobs.size,
     });
   const accountOrigin = options.connect?.account?.origin;
@@ -967,7 +983,9 @@ export function startHost(options: HostOptions) {
   }
   // A host with its own `run` has no CLI to look for.
   const found = async () =>
-    options.run ? { codex: true, claude: true } : accounts.found(await availableProviders());
+    options.run
+      ? { codex: allows("codex"), claude: allows("claude") }
+      : accounts.found(await availableProviders());
   const configs = projectConfigs(db);
   function projectRoot(id: string) {
     const project = store.find(id);
@@ -1112,6 +1130,8 @@ export function startHost(options: HostOptions) {
       };
     },
     async connect(action) {
+      if (policy?.limits.connect === false)
+        throw Error(policy.organization + " does not allow W Connect.");
       if (!connections) throw Error("W Connect is unavailable in this frontend.");
       return connections.connect(action);
     },
@@ -1127,6 +1147,25 @@ export function startHost(options: HostOptions) {
       return preferenceSnapshot();
     },
     checkProviders: readyProviders,
+    async agentStatus() {
+      if (!options.run || options.agentStatus) return (options.agentStatus ?? readStatus)(allows);
+      return { codex: { installed: allows("codex") }, claude: { installed: allows("claude") } };
+    },
+    async finishSetup() {
+      setup?.finish();
+      return !!setup;
+    },
+    async updateState() {
+      return options.updates?.state() ?? null;
+    },
+    async checkForUpdate() {
+      await options.updates?.check();
+      return options.updates?.state() ?? null;
+    },
+    async installUpdate() {
+      await options.updates?.install();
+      return !!options.updates;
+    },
     accounts: async () => shownAccounts(),
     async saveAccount(account) {
       requireBuiltin();
@@ -1177,7 +1216,7 @@ export function startHost(options: HostOptions) {
       return limits(fresh === true);
     },
     async redeemReset(provider, option, account) {
-      if (!isLimitProvider(provider)) throw Error("Invalid provider");
+      if (!isLimitProvider(provider) || !allows(provider)) throw Error("Invalid provider");
       if (option != null && typeof option !== "string") throw Error("Invalid reset");
       const outcome = await redeem(
         provider,
@@ -1415,6 +1454,8 @@ export function startHost(options: HostOptions) {
       if (scratch && store.find(scratch)) ensureFolder(scratch);
       const state = store.read();
       const projects = store.list();
+      // Started on a folder, a new profile is in use and has nothing left to set up.
+      if (projects.length) setup?.finish();
       if (this.page) sync?.join(this.page);
       const activeTurns = await restore(store.open(), state.threads);
       const cutShort: string[] = [];
@@ -1435,6 +1476,10 @@ export function startHost(options: HostOptions) {
         startProject: started,
         providers,
         accounts: shownAccounts(),
+        // Both are about this computer, where a paired device cannot sign in or restart anything.
+        setup: !!setup?.pending && !this.device,
+        updates: !!options.updates && !this.device,
+        policy,
         desktop: !!options.chooseFolder && !this.device,
         ...(remote ? { remote: { host: remote.label(), device: this.device?.name } } : {}),
         popouts: builtin && !!options.popouts && !this.device,
@@ -1560,6 +1605,8 @@ export function startHost(options: HostOptions) {
       (folders && !(Array.isArray(folders) && folders.every((folder) => isAbsolute(folder))))
     )
       throw Error("Invalid job");
+    const refused = refusal(policy, body);
+    if (refused) throw Error(refused);
     const account = { provider, account: body.account };
     accounts.find(account);
     attachments.check(body.images);
@@ -2014,6 +2061,7 @@ export function startHost(options: HostOptions) {
       }
     },
   });
+  const stopUpdates = options.updates?.start(() => resolvePreferences(preferences.read()).autoUpdate);
   const origin = "http://127.0.0.1:" + server.port;
   // The `w-code` command reaches the running host through this.
   const commands =
@@ -2040,6 +2088,10 @@ export function startHost(options: HostOptions) {
       },
     });
   const self = {
+    /** How many agents are working. */
+    get running() {
+      return jobs.size;
+    },
     origin,
     url: origin + "/#" + token,
     browser,
@@ -2048,6 +2100,7 @@ export function startHost(options: HostOptions) {
     close() {
       if (stopping) return stopping;
       commands?.remove();
+      stopUpdates?.();
       void remote?.close();
       sync?.close();
       connections?.close();

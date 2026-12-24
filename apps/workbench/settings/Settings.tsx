@@ -1,14 +1,17 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { Monitor, Undo2, X } from "lucide-react";
 import {
+  baseline,
   defaults,
   resolvePreferences,
   sameValue,
   type Scope,
   type Preferences,
 } from "../../../packages/preferences";
+import { rich, t } from "../i18n";
 import type { Info, State } from "../../../packages/protocol";
 import type { ProjectActions } from "../workspace";
+import { PolicyBanner } from "../policy/Managed";
 import { Appearance } from "./Appearance";
 import { Advanced, Choice, FieldControl, fieldKeys, Group } from "./Controls";
 import { Hotkeys } from "./Hotkeys";
@@ -46,6 +49,7 @@ type Props = {
   restore: (id: string) => void;
   remove: (id: string) => Promise<void>;
   setFolders: (folders: boolean) => void;
+  openSetup: () => void;
   /** Changes whenever scheduled tasks or their runs changed. */
   taskVersion: number;
   /** Why the SnapShot shortcuts do not work. */
@@ -76,14 +80,16 @@ export function Settings({
   if (panel !== undefined && ![...projects.list, ...projects.archived].some((item) => item.id === panel))
     openPanel(undefined);
   const device = resolvePreferences(controller.stored, "device");
-  const changed = restorable.filter((key) => !sameValue(device[key], defaults[key]));
+  // A locked setting always equals its baseline.
+  const base = baseline(info.policy);
+  const changed = restorable.filter((key) => !sameValue(device[key], base[key]));
   const changedTitles = [
     ...(changed.some((key) => ["mode", "lightTheme", "darkTheme"].includes(key))
-      ? ["Colors & themes"]
+      ? [t("Colors & themes")]
       : []),
     ...allFields
       .filter((field) => fieldKeys(field).some((key) => changed.includes(key)))
-      .map((field) => field.title),
+      .map((field) => t(field.title)),
   ];
   function close() {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
@@ -136,7 +142,7 @@ export function Settings({
     <dialog
       ref={dialog}
       className="pref-modal"
-      aria-label="Settings"
+      aria-label={t("Settings")}
       onCancel={(e) => {
         e.preventDefault();
         if (!confirm) close();
@@ -166,56 +172,61 @@ export function Settings({
         <Navigation page={page} context={context} go={go} />
         <div className="pref-main">
           <div className="pref-header">
-            <div className="pref-crumb" aria-label="Settings breadcrumb">
-              <span>Settings</span>/<strong className="clip">{page}</strong>
+            <div className="pref-crumb" aria-label={t("Settings breadcrumb")}>
+              <span>{t("Settings")}</span>/<strong className="clip">{t(page)}</strong>
             </div>
             {page === "General" && (
               <button
                 disabled={!changed.length}
-                aria-label="Restore defaults"
+                aria-label={t("Restore defaults")}
                 onClick={() => setConfirm(true)}
               >
                 <Undo2 />
-                <span>Restore defaults</span>
+                <span>{t("Restore defaults")}</span>
               </button>
             )}
-            <button data-tip aria-label="Close" aria-keyshortcuts="Escape" onClick={close}>
+            <button data-tip aria-label={t("Close")} aria-keyshortcuts="Escape" onClick={close}>
               <X />
             </button>
           </div>
           {controller.failure && <p role="alert">{controller.failure}</p>}
-          <div className="scroll pref-scroll" ref={content} aria-label="Settings content">
+          <div className="scroll pref-scroll" ref={content} aria-label={t("Settings content")}>
             <div className="pref-page" key={page + selected + sectionKey}>
+              {(page === "General" || page === "About") && <PolicyBanner />}
               {showScope && (
                 <div className="pref-scope">
-                  Applying settings for{" "}
-                  <Choice
-                    title="Project scope"
-                    options={{
-                      device: "All projects",
-                      ...Object.fromEntries(projects.list.map((item) => [item.id, item.name])),
-                    }}
-                    value={selected === "project" && project ? project.id : "device"}
-                    select={(value) => {
-                      if (value !== "device") controller.choose(value);
-                      setScope(value === "device" ? "device" : "project");
-                    }}
-                  />
-                  on{" "}
-                  <span>
-                    <Monitor /> Local
-                  </span>
+                  {rich("Applying settings for {project} on {machine}", {
+                    project: (
+                      <Choice
+                        title={t("Project scope")}
+                        options={{
+                          device: t("All projects"),
+                          ...Object.fromEntries(projects.list.map((item) => [item.id, item.name])),
+                        }}
+                        value={selected === "project" && project ? project.id : "device"}
+                        select={(value) => {
+                          if (value !== "device") controller.choose(value);
+                          setScope(value === "device" ? "device" : "project");
+                        }}
+                      />
+                    ),
+                    machine: (
+                      <span>
+                        <Monitor /> {t("Local")}
+                      </span>
+                    ),
+                  })}
                 </div>
               )}
               {page === "Appearance" && (
                 <section className="pref-colors">
-                  <h2 className="pref-hidden">Colors & themes</h2>
+                  <h2 className="pref-hidden">{t("Colors & themes")}</h2>
                   <Appearance controller={controller} desktop={info.desktop} />
                 </section>
               )}
               {page === "SnapShots" && snapShotProblem && <p role="alert">{snapShotProblem}</p>}
               {page === "SnapShots" && !info.snapShots && (
-                <p>SnapShots are available in the W Code desktop app on Windows.</p>
+                <p>{t("SnapShots are available in the W Code desktop app on Windows.")}</p>
               )}
               {pages[page]?.map(({ title, hideTitle, fields, advanced = [] }) => {
                 const shown = fields.filter((field) => applies(field, context));
@@ -225,7 +236,7 @@ export function Settings({
                 );
                 return (
                   shown.length + more.length > 0 && (
-                    <Group key={title} {...{ title, hideTitle }}>
+                    <Group key={title} title={t(title)} hideTitle={hideTitle}>
                       {shown.map(row)}
                       {more.length > 0 && (
                         <Advanced open={more.some((field) => field.id === target.id)}>
@@ -266,6 +277,10 @@ export function Settings({
               )}
               <LocalPages
                 {...{ controller, info, project, projects, state, page, go, ...actions }}
+                openSetup={() => {
+                  close();
+                  actions.openSetup();
+                }}
                 target={target.id}
                 scope={selected}
               />
@@ -275,29 +290,28 @@ export function Settings({
       </div>
       {confirm && (
         <div className="pref-confirm">
-          <div role="alertdialog" aria-modal="true" aria-label="Restore defaults">
+          <div role="alertdialog" aria-modal="true" aria-label={t("Restore defaults")}>
             <div className="wc-confirm-copy">
-              <h2>Restore defaults?</h2>
+              <h2>{t("Restore defaults?")}</h2>
               <p>
-                This resets {changedTitles.join(", ")}. Your project overrides, new thread defaults and
-                hotkeys stay the same.
+                {t(
+                  "This resets {list}. Your project overrides, new thread defaults and hotkeys stay the same.",
+                  { list: changedTitles.join(", ") },
+                )}
               </p>
             </div>
             <div className="wc-confirm-actions">
               <button autoFocus onClick={() => setConfirm(false)}>
-                Cancel
+                {t("Cancel")}
               </button>
               <button
                 className="wc-primary"
                 onClick={() => {
-                  controller.write(
-                    "device",
-                    Object.fromEntries(changed.map((key) => [key, defaults[key]])),
-                  );
+                  controller.write("device", Object.fromEntries(changed.map((key) => [key, base[key]])));
                   setConfirm(false);
                 }}
               >
-                Restore defaults
+                {t("Restore defaults")}
               </button>
             </div>
           </div>

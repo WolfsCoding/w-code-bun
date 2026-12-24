@@ -8,6 +8,7 @@ import {
   validShellPath,
   type CustomShell,
 } from "../../../packages/preferences/shells";
+import { t } from "../i18n";
 import { shellNames } from "../terminal/profiles";
 import { Choice, TextInput } from "./Controls";
 
@@ -22,9 +23,9 @@ export function DefaultShell({ found, prefs, update }: Props) {
   const names = shellNames(found, prefs);
   return (
     <Choice
-      title="Default shell"
+      title={t("Default shell")}
       options={{
-        "": found.length ? `Automatic (${found[0]})` : "Automatic",
+        "": found.length ? t("Automatic ({shell})", { shell: found[0] }) : t("Automatic"),
         ...Object.fromEntries(names.map((name) => [name, name])),
       }}
       value={names.includes(prefs.terminalShell) ? prefs.terminalShell : ""}
@@ -57,40 +58,46 @@ export function ShellEditor({ found, prefs, update }: Props) {
   return (
     <div className="pref-snooze pref-shells">
       {rows.map((shell, i) => {
-        const label = shell.name || "New shell";
+        const label = shell.name || t("New shell");
         const taken = [...found, ...shells.filter((other) => other !== shell).map(({ name }) => name)];
         return (
           <div role="group" aria-label={label} className="pref-control" key={i}>
             <TextInput
-              label="Shell name"
-              placeholder="Name"
+              label={t("Shell name")}
+              placeholder={t("Name")}
               value={shell.name}
               check={(name) =>
                 !validShellName(name)
-                  ? "Enter a name of up to 40 characters."
+                  ? t("Enter a name of up to 40 characters.")
                   : taken.includes(name)
-                    ? "This name is taken."
+                    ? t("This name is taken.")
                     : undefined
               }
               save={(name) => change(i, { ...shell, name })}
             />
             <TextInput
-              label="Shell path"
-              placeholder="Full path of the program"
+              label={t("Shell path")}
+              placeholder={t("Full path of the program")}
               value={shell.path}
               check={(path) =>
-                validShellPath(path) ? undefined : "Enter the full path of the program, without quotes."
+                validShellPath(path)
+                  ? undefined
+                  : t("Enter the full path of the program, without quotes.")
               }
               save={(path) => change(i, { ...shell, path })}
             />
             <TextInput
-              label="Shell arguments"
-              placeholder="Arguments"
+              label={t("Shell arguments")}
+              placeholder={t("Arguments")}
               value={shell.args}
-              check={(args) => (splitArgs(args) ? undefined : "Close the open quote.")}
+              check={(args) => (splitArgs(args) ? undefined : t("Close the open quote."))}
               save={(args) => change(i, { ...shell, args })}
             />
-            <button aria-label={"Remove " + label} data-tip="Remove" onClick={() => remove(i)}>
+            <button
+              aria-label={t("Remove {name}", { name: label })}
+              data-tip={t("Remove")}
+              onClick={() => remove(i)}
+            >
               <X />
             </button>
           </div>
@@ -99,7 +106,7 @@ export function ShellEditor({ found, prefs, update }: Props) {
       {!draft && shells.length < maxCustomShells && (
         <button className="pref-action" onClick={() => setDraft({ name: "", path: "", args: "" })}>
           <Plus />
-          Add shell
+          {t("Add shell")}
         </button>
       )}
     </div>

@@ -2,8 +2,10 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent
 import { Check, ChevronUp, Search, Star } from "lucide-react";
 import { accountId, accountName, refOf } from "../../../packages/agents/accounts";
 import { heldAccess } from "../../../packages/agents/providers";
+import { allowsProvider } from "../../../packages/policy";
 import type { Thread } from "../../../packages/protocol";
 import { useAccounts } from "../accounts";
+import { notAllowed, usePolicy } from "../policy/Managed";
 import { Logo, Permissions } from "./Controls";
 import {
   effortLabel,
@@ -42,6 +44,7 @@ export function ModelPicker(props: {
   setSeveral?: (picks: ModelPick[]) => void;
 }) {
   const { t, patch } = props;
+  const policy = usePolicy();
   // An account that is off is only listed while a thread still uses it.
   const accounts = useAccounts().filter((account) => account.enabled || account.id === accountId(t));
   const id = useId();
@@ -267,15 +270,16 @@ export function ModelPicker(props: {
             {accounts.map((account) => {
               const { id, provider, enabled, ready } = account;
               const name = accountName(account);
+              const missing = !allowsProvider(policy, provider)
+                ? notAllowed(policy!)
+                : enabled
+                  ? "Not ready. CLI not found."
+                  : "Turned off in Settings.";
               return (
                 <button
                   key={id}
                   data-tip
-                  aria-label={
-                    ready
-                      ? name
-                      : name + (enabled ? ": Not ready. CLI not found." : ": Turned off in Settings.")
-                  }
+                  aria-label={ready ? name : name + ": " + missing}
                   aria-pressed={tab === id}
                   // A disabled button shows no tooltip, so this one only ignores the press.
                   aria-disabled={!ready || undefined}

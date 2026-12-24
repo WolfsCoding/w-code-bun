@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { providerNames } from "../../../packages/agents/providers";
 import { resolvePreferences, type Scope } from "../../../packages/preferences";
 import type { Skill } from "../../../packages/protocol";
+import { t } from "../i18n";
 import { call } from "../api";
 import type { ProjectActions } from "../workspace";
 import { Group, Row, Switch, TextInput } from "./Controls";
@@ -42,32 +43,34 @@ export function Skills({
     providerNames[agent] +
     " · " +
     (project === undefined
-      ? "Your skills"
+      ? t("Your skills")
       : (projects.list.find((item) => item.id === project)?.name ?? project));
   return (
     <>
       {failure && <p role="alert">{failure}</p>}
-      <Group title="Skills">
+      <Group title={t("Skills")}>
         <Row
           id="disabledSkills"
-          title="Hide a skill"
-          description="Agents don't see a hidden skill and can't start it by themselves. Its files stay as they are. For one that isn't listed here, such as a plugin's, enter its exact name."
+          title={t("Hide a skill")}
+          description={t(
+            "Agents don't see a hidden skill and can't start it by themselves. Its files stay as they are. For one that isn't listed here, such as a plugin's, enter its exact name.",
+          )}
           reset={overridden ? () => controller.write("project", { disabledSkills: null }) : undefined}
         >
           <TextInput
             key={hidden.length}
-            label="Name of a skill to hide"
+            label={t("Name of a skill to hide")}
             value=""
             placeholder="plugin:skill"
-            check={(name) => (hidden.includes(name) ? "This skill is already hidden." : undefined)}
+            check={(name) => (hidden.includes(name) ? t("This skill is already hidden.") : undefined)}
             save={(name) => save([...hidden, name])}
           />
         </Row>
         {others.map((name) => (
-          <Row key={name} id={"skill-" + name} title={name} description="Hidden.">
+          <Row key={name} id={"skill-" + name} title={name} description={t("Hidden.")}>
             <button
               data-tip
-              aria-label={"Show " + name + " again"}
+              aria-label={t("Show {name} again", { name })}
               onClick={() => save(hidden.filter((item) => item !== name))}
             >
               <X />
@@ -90,7 +93,7 @@ export function Skills({
               }
             >
               <Switch
-                title={"Use " + name}
+                title={t("Use {name}", { name })}
                 value={!names.some((item) => hidden.includes(item))}
                 update={(on) =>
                   save(
@@ -106,8 +109,10 @@ export function Skills({
         {shown?.length === 0 && (
           <Row
             id="skills-empty"
-            title="No skills found"
-            description="Skills are folders with a SKILL.md, in .agents/skills or .claude/skills of a project, or in your agents' own folders."
+            title={t("No skills found")}
+            description={t(
+              "Skills are folders with a SKILL.md, in .agents/skills or .claude/skills of a project, or in your agents' own folders.",
+            )}
           />
         )}
       </Group>

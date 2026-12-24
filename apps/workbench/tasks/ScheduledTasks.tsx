@@ -5,6 +5,7 @@ import type { Thread } from "../../../packages/protocol";
 import type { ScheduledTask, StepRun, TaskList, TaskRun, TaskSettings } from "../../../packages/tasks";
 import { call } from "../api";
 import { ConfirmDialog } from "../dialogs";
+import { t } from "../i18n";
 import { Group, Row, Switch } from "../settings/Controls";
 import type { SettingsController } from "../settings/preferences";
 import type { ProjectActions } from "../workspace";
@@ -25,32 +26,32 @@ function StepRow({ run, number, step, open }: StepProps) {
   async function toggle() {
     if (shown) return setResult(undefined);
     try {
-      setResult((await call("stepResult", run, number)) || "This step ended without a message.");
+      setResult((await call("stepResult", run, number)) || t("This step ended without a message."));
     } catch (error) {
-      setResult(error instanceof Error ? error.message : String(error));
+      setResult(error instanceof Error ? t(error.message) : String(error));
     }
   }
   return (
     <>
       <li data-outcome={step.outcome}>
-        <span>Step {number}</span>
+        <span>{t("Step {n}", { n: number })}</span>
         <span className="st-outcome">{runLabel(step)}</span>
         {step.outcome === "completed" && (
           <button
             className="pref-action"
-            aria-label={"Result of step " + number}
+            aria-label={t("Result of step {n}", { n: number })}
             aria-expanded={shown}
             onClick={toggle}
           >
-            {shown ? "Hide result" : "Show result"}
+            {shown ? t("Hide result") : t("Show result")}
           </button>
         )}
         {open ? (
           <button className="pref-action" onClick={open}>
-            Open thread
+            {t("Open thread")}
           </button>
         ) : (
-          <span className="st-gone">Thread removed</span>
+          <span className="st-gone">{t("Thread removed")}</span>
         )}
       </li>
       {shown && (
@@ -64,22 +65,36 @@ function StepRow({ run, number, step, open }: StepProps) {
 
 const texts = {
   tasks: {
-    title: "Scheduled tasks",
-    what: "task",
-    pause: "Pause all scheduled tasks",
     icon: CalendarClock,
-    empty: "No scheduled tasks",
-    about: "A task sends a prompt to a new thread, or on to the same one, at the times you choose.",
-    add: "A prompt, the project it runs in, and when. Runs show in the sidebar as threads.",
+    title: () => t("Scheduled tasks"),
+    pause: () => t("Pause all scheduled tasks"),
+    paused: () =>
+      t(
+        "Nothing starts on a schedule or a webhook while this is on. Run now still works. Tasks only run while W Code is open.",
+      ),
+    empty: () => t("No scheduled tasks"),
+    about: () =>
+      t("A task sends a prompt to a new thread, or on to the same one, at the times you choose."),
+    addOne: () => t("Add a task"),
+    hint: () => t("A prompt, the project it runs in, and when. Runs show in the sidebar as threads."),
+    add: () => t("Add task"),
+    remove: () => t("Remove task"),
   },
   workflows: {
-    title: "Workflows",
-    what: "workflow",
-    pause: "Pause all schedules",
     icon: Workflow,
-    empty: "No workflows",
-    about: "A workflow gives several agents a prompt each, one after the other.",
-    add: "Up to 10 steps, each with its own agent. A step can use what the steps before it answered.",
+    title: () => t("Workflows"),
+    pause: () => t("Pause all schedules"),
+    paused: () =>
+      t(
+        "Nothing starts on a schedule or a webhook while this is on, scheduled tasks included. Run now still works. Tasks only run while W Code is open.",
+      ),
+    empty: () => t("No workflows"),
+    about: () => t("A workflow gives several agents a prompt each, one after the other."),
+    addOne: () => t("Add a workflow"),
+    hint: () =>
+      t("Up to 10 steps, each with its own agent. A step can use what the steps before it answered."),
+    add: () => t("Add workflow"),
+    remove: () => t("Remove workflow"),
   },
 };
 
@@ -106,7 +121,7 @@ export function ScheduledTasks(props: Props) {
     let live = true;
     call("tasks").then(
       (next) => live && show(next),
-      (error) => live && setFailure(error.message),
+      (error) => live && setFailure(t(error.message)),
     );
     return () => {
       live = false;
@@ -126,7 +141,7 @@ export function ScheduledTasks(props: Props) {
     try {
       show(await request);
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error));
+      setFailure(error instanceof Error ? t(error.message) : String(error));
     }
   }
   const format = controller.preferences.timeFormat;
@@ -141,42 +156,42 @@ export function ScheduledTasks(props: Props) {
     const { kind } = task.schedule;
     const next =
       kind === "manual"
-        ? "Runs when you start it"
+        ? t("Runs when you start it")
         : !task.enabled
-          ? "Off"
+          ? t("Off")
           : task.next === null && kind !== "webhook"
-            ? "No run left"
+            ? t("No run left")
             : paused
-              ? "Paused"
+              ? t("Paused")
               : task.next === null
-                ? "Runs when its URL gets a request"
-                : `Next run ${whenLabel(task.next, zone, format)} (${relativeLabel(task.next, now)})`;
-    return last ? `${next} · Last run ${relativeLabel(last.started, now)}: ${runLabel(last)}` : next;
+                ? t("Runs when its URL gets a request")
+                : t("Next run {when} ({relative})", {
+                    when: whenLabel(task.next, zone, format),
+                    relative: relativeLabel(task.next, now),
+                  });
+    if (!last) return next;
+    const relative = relativeLabel(last.started, now);
+    return next + " · " + t("Last run {relative}: {outcome}", { relative, outcome: runLabel(last) });
   }
-  const under = (task: ScheduledTask) =>
-    task.steps
-      ? ` · ${task.steps.length + 1} steps`
-      : task.thread === undefined
-        ? ""
-        : " · Continues " +
-          (task.thread ? "“" + (titles.get(task.thread) ?? "a thread") + "”" : "its first thread");
+  function under(task: ScheduledTask) {
+    if (task.steps) return " · " + t("{n} steps", { n: task.steps.length + 1 });
+    if (task.thread === undefined) return "";
+    if (!task.thread) return " · " + t("Continues its first thread");
+    return " · " + t("Continues “{title}”", { title: titles.get(task.thread) ?? t("a thread") });
+  }
   const active = ({ outcome }: TaskRun) => outcome === "running" || outcome === "waiting";
   const opener = (thread: string) => (titles.has(thread) ? () => open(thread) : undefined);
   return (
     <>
       {failure && <p role="alert">{failure}</p>}
-      <Group title={text.title} hideTitle>
+      <Group title={text.title()} hideTitle>
         <Row
           id={workflows ? "workflows-pause" : "tasks-pause"}
-          title={text.pause}
-          description={
-            "Nothing starts on a schedule or a webhook while this is on" +
-            (workflows ? ", scheduled tasks included" : "") +
-            ". Run now still works. Tasks only run while W Code is open."
-          }
+          title={text.pause()}
+          description={text.paused()}
         >
           <Switch
-            title={text.pause}
+            title={text.pause()}
             value={paused}
             update={(value) => apply(call("pauseTasks", value))}
           />
@@ -187,7 +202,7 @@ export function ScheduledTasks(props: Props) {
               <h3>{task.name}</h3>
               <p>
                 {scheduleLabel(task.schedule, zone, format)} ·{" "}
-                {names.get(task.project) ?? "Removed project"}
+                {names.get(task.project) ?? t("Removed project")}
                 {under(task)}
               </p>
               <p className="st-status">{status(task)}</p>
@@ -195,15 +210,15 @@ export function ScheduledTasks(props: Props) {
             <div className="pref-control pj-controls">
               {task.schedule.kind !== "manual" && (
                 <Switch
-                  title={"Run " + task.name + " on its schedule"}
+                  title={t("Run {name} on its schedule", { name: task.name })}
                   value={task.enabled}
                   update={(enabled) => apply(call("saveTask", { ...settings(task), enabled }, task.id))}
                 />
               )}
               {task.runs.some(active) ? (
                 <button
-                  data-tip="Stop the run"
-                  aria-label={"Stop " + task.name}
+                  data-tip={t("Stop the run")}
+                  aria-label={t("Stop {name}", { name: task.name })}
                   onClick={() => apply(call("stopTask", task.id))}
                 >
                   <Square />
@@ -211,18 +226,26 @@ export function ScheduledTasks(props: Props) {
               ) : (
                 task.schedule.kind !== "webhook" && (
                   <button
-                    data-tip="Run now"
-                    aria-label={"Run " + task.name + " now"}
+                    data-tip={t("Run now")}
+                    aria-label={t("Run {name} now", { name: task.name })}
                     onClick={() => apply(call("runTask", task.id))}
                   >
                     <Play />
                   </button>
                 )
               )}
-              <button data-tip aria-label={"Edit " + task.name} onClick={() => edit({ task })}>
+              <button
+                data-tip
+                aria-label={t("Edit {name}", { name: task.name })}
+                onClick={() => edit({ task })}
+              >
                 <Pencil />
               </button>
-              <button data-tip aria-label={"Remove " + task.name} onClick={() => confirm(task)}>
+              <button
+                data-tip
+                aria-label={t("Remove {name}", { name: task.name })}
+                onClick={() => confirm(task)}
+              >
                 <Trash2 />
               </button>
             </div>
@@ -230,30 +253,35 @@ export function ScheduledTasks(props: Props) {
               <details className="pref-licenses st-runs" open={workflows}>
                 <summary>
                   <ChevronRight />
-                  Recent runs
+                  {t("Recent runs")}
                 </summary>
-                <ul aria-label={"Recent runs of " + task.name}>
+                <ul aria-label={t("Recent runs of {name}", { name: task.name })}>
                   {task.runs.map((run) => (
                     <Fragment key={run.id}>
                       <li data-outcome={run.outcome}>
                         <span>{whenLabel(run.started, zone, format)}</span>
                         <span className="st-outcome">
-                          {run.slot === undefined && (run.webhook ? "On webhook. " : "Run by hand. ")}
+                          {run.slot === undefined &&
+                            (run.webhook ? t("On webhook.") : t("Run by hand.")) + " "}
                           {runLabel(run)}
                         </span>
                         {"thread" in run &&
                           !run.steps &&
                           (titles.has(run.thread) ? (
                             <button className="pref-action" onClick={() => open(run.thread)}>
-                              Open thread
+                              {t("Open thread")}
                             </button>
                           ) : (
-                            <span className="st-gone">Thread removed</span>
+                            <span className="st-gone">{t("Thread removed")}</span>
                           ))}
                       </li>
                       {"steps" in run && run.steps && (
                         <li className="st-steps">
-                          <ol aria-label={"Steps of the run on " + whenLabel(run.started, zone, format)}>
+                          <ol
+                            aria-label={t("Steps of the run on {when}", {
+                              when: whenLabel(run.started, zone, format),
+                            })}
+                          >
                             {run.steps.map((step, i) => (
                               <StepRow
                                 key={i}
@@ -276,14 +304,14 @@ export function ScheduledTasks(props: Props) {
         {tasks.length === 0 && (
           <div className="pref-empty">
             <text.icon />
-            <h3>{text.empty}</h3>
-            <p>{text.about}</p>
+            <h3>{text.empty()}</h3>
+            <p>{text.about()}</p>
           </div>
         )}
-        <Row id={workflows ? "workflows" : "tasks"} title={"Add a " + text.what} description={text.add}>
+        <Row id={workflows ? "workflows" : "tasks"} title={text.addOne()} description={text.hint()}>
           <button className="pref-action" disabled={!projects.list.length} onClick={() => edit({})}>
             <Plus />
-            Add {text.what}
+            {text.add()}
           </button>
         </Row>
       </Group>
@@ -293,7 +321,9 @@ export function ScheduledTasks(props: Props) {
           workflow={workflows}
           projects={[
             ...projects.list.map((item) => [item.id, item.name] as const),
-            ...projects.archived.map((item) => [item.id, item.name + " (archived)"] as const),
+            ...projects.archived.map(
+              (item) => [item.id, t("{name} (archived)", { name: item.name })] as const,
+            ),
           ]}
           threads={threads}
           defaults={(project) =>
@@ -319,10 +349,11 @@ export function ScheduledTasks(props: Props) {
         <ConfirmDialog
           close={() => confirm(undefined)}
           dialog={{
-            title: `Remove “${removing.name}”?`,
-            description:
+            title: t("Remove “{name}”?", { name: removing.name }),
+            description: t(
               "It stops running and its list of runs is removed. The threads it created stay.",
-            confirmLabel: "Remove " + text.what,
+            ),
+            confirmLabel: text.remove(),
             destructive: true,
             onConfirm: () => apply(call("removeTask", removing.id)),
           }}

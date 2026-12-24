@@ -25,6 +25,10 @@ const methods: (keyof Methods)[] = [
   "showMainWindow",
   // Links that were opened on this computer. Whoever takes them first has them.
   "takePromptLinks",
+  // The first start and new versions of the app on this computer.
+  "finishSetup",
+  "checkForUpdate",
+  "installUpdate",
   // Pictures of this computer's screen.
   "snapShots",
   "pauseSnapShots",

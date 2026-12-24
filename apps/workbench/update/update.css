@@ -1,0 +1,19 @@
+.workbench .update-notice {
+  position: fixed;
+  bottom: 34px;
+  left: 52px;
+  width: 292px;
+  padding: 14px;
+}
+.update-notice p {
+  margin: 6px 0 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.update-notice .row {
+  justify-content: flex-end;
+  gap: 8px;
+}
+.update-notice button {
+  padding: 5px 12px;
+}
