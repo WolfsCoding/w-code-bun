@@ -139,6 +139,8 @@ export type Thread = {
   project: string;
   /** A checkout of the project that this thread works in instead of the project folder. */
   worktree?: string;
+  /** The branch of the project folder when the thread last ran there. */
+  branch?: string;
   /** Set when it came from another folder. The turns before `at` are recorded under the folders in `from`. */
   moved?: { at: number; from: string[] };
   title: string;

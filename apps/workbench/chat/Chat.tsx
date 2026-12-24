@@ -54,6 +54,7 @@ import {
 } from "./rewind";
 import { Timeline } from "./Timeline";
 import { Banner } from "./Banner";
+import { BranchNotice } from "./BranchNotice";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
 import { ConnectionNotice } from "./ConnectionNotice";
 import { LimitNotice } from "./LimitNotice";
@@ -668,6 +669,12 @@ export function Chat(props: ChatProps) {
           />
           {error && (
             <Banner tone="error" icon={<CircleAlert />} title={error} dismiss={() => warn("")} />
+          )}
+          {!busy && (
+            <BranchNotice
+              {...{ thread: t, branch: props.branch, unsaved: props.unsaved }}
+              restored={props.onFilesRestored}
+            />
           )}
           {t.fresh && (
             <Banner

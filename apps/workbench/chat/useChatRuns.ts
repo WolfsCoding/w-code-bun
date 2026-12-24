@@ -47,7 +47,8 @@ export function useChatRuns(
   patch: Patch,
   /** The root of a thread's workspace. Undefined once its project has left the list. */
   rootOf: (thread: Thread) => string | undefined,
-  refresh: (root: string) => void,
+  /** Called with a thread whose turn ended, to read what it changed in its workspace. */
+  refresh: (root: string, id: string) => void,
   report: (error: unknown) => void,
   alert: (id: string, message: string, news: ThreadNews) => void,
   /** Called with a thread that got its first title from the message that started it. */
@@ -379,7 +380,7 @@ export function useChatRuns(
         if (!timing?.stoppedByUser) alert(id, thread.title + outcome, failure ? "failed" : "done");
       }
       working("");
-      refresh(workspace);
+      refresh(workspace, id);
       const later = next.current.get(id);
       next.current.delete(id);
       if (later && later.id !== turnId) follow([later], [thread]);

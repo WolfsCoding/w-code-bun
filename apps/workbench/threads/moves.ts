@@ -9,6 +9,7 @@ export function movedTo(thread: Thread, project: string, from: string): Partial<
   return {
     project,
     worktree: undefined,
+    branch: undefined,
     sessionId: undefined,
     forkSession: undefined,
     resumeSessionAt: undefined,

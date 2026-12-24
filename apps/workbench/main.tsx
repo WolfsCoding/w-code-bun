@@ -701,13 +701,15 @@ export function Workbench({ info }: { info: Info }) {
       change({ projectScope: [...projectScope, opener.project] });
   }
   const gitRequest = useRef<Record<string, number>>({});
-  const refresh = async (root: string) => {
+  const refresh = async (root: string, ran?: string) => {
     const request = (gitRequest.current[root] = (gitRequest.current[root] ?? 0) + 1);
     rev((old) => ({ ...old, [root]: (old[root] ?? 0) + 1 }));
     projectFilesChanged();
     try {
       const current = await callIn(root, "git");
       if (request === gitRequest.current[root]) setRepos((old) => ({ ...old, [root]: current }));
+      const branch = current.branch === "(detached)" ? undefined : current.branch || undefined;
+      if (ran) patch((thread) => ({ branch: thread.worktree ? undefined : branch }), ran);
     } catch (error) {
       if (request === gitRequest.current[root]) report(error);
     }
@@ -814,7 +816,7 @@ export function Workbench({ info }: { info: Info }) {
     set,
     patch,
     rootOf,
-    (root) => void refresh(root),
+    (root, id) => void refresh(root, id),
     report,
     (id, message, news) => {
       const { preferences, shown } = activeThread.current;
