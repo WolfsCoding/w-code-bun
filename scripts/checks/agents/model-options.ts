@@ -191,6 +191,14 @@ try {
   await trigger.click();
   await option("Next 6").waitFor();
   await option("Opus 4.6").waitFor({ state: "detached" });
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      response
+        .request()
+        .postDataJSON()[0]
+        .threads.some((t: { model: string }) => t.model === "claude-next-6"),
+  );
   await pick("Next 6");
   assert.deepEqual(await speeds.allTextContents(), ["Standard", "Fast"], "It is like Fable 5.2");
   await speed("Fast").click();
@@ -200,6 +208,7 @@ try {
   assert.match(await send("next"), /--model claude-next-6 .*\|settings=\{"fastMode":true\}/);
 
   // The host keeps both, and a removed model leaves the picker with its star.
+  await saved;
   await page.reload();
   await trigger.click();
   await option("Next 6").waitFor();
