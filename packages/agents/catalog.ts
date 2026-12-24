@@ -20,6 +20,10 @@ export type Model = {
   ultracode?: boolean;
   /** An older model, listed after the current ones. */
   legacy?: boolean;
+  /** Added by the user. The CLI does not list it. */
+  custom?: boolean;
+  /** Hidden by the user. No picker lists it. */
+  hidden?: boolean;
 };
 
 export const EFFORT = /^[a-z]{1,16}$/;

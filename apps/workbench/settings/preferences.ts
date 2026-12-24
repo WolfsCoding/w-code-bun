@@ -11,6 +11,7 @@ import {
 import { isLocked, type Policy } from "../../../packages/policy";
 import { resolveLook, themeFor, type Look } from "../../../packages/themes";
 import { call } from "../app/api";
+import { reloadModels } from "../chat/useModels";
 import { t } from "../i18n";
 import type { Page } from "./catalog";
 
@@ -76,6 +77,16 @@ export function useSettings(
     () => resolvePreferences(pair(snapshot, project, policy)),
     [snapshot, project],
   );
+  /** Takes what the host has saved. It lists the models by these settings too. */
+  function take(latest: PreferenceSnapshot) {
+    const models = () => {
+      const { customModels, hiddenModels } = saved.current.device;
+      return JSON.stringify([customModels, hiddenModels]);
+    };
+    const before = models();
+    saved.current = withLegacyDefaults(latest, state, policy);
+    if (models() !== before) reloadModels();
+  }
   const [preview, setPreview] = useState<Look | null>(null);
   const { mode, customThemes } = preferences;
   const appearance = mode === "system" ? (light ? "light" : "dark") : mode;
@@ -97,7 +108,7 @@ export function useSettings(
       try {
         const latest = await call("preferences");
         if (!active || before !== saved.current || pending.current.length) return;
-        saved.current = withLegacyDefaults(latest, state, policy);
+        take(latest);
         setSnapshot(saved.current);
       } catch (error) {
         if (active) report(error);
@@ -146,7 +157,7 @@ export function useSettings(
         const result = await (project === undefined
           ? call("preferences", scope, patch)
           : call("preferences", scope, patch, project));
-        saved.current = withLegacyDefaults(result, state, policy);
+        take(result);
       } catch (error) {
         setFailure("Could not save settings. " + String(error));
         report(error);

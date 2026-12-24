@@ -1,5 +1,6 @@
 import type { Model } from "../agents/catalog";
 import { findModel, optionsFor } from "../agents/modelOptions";
+import { firstModel, withOwnModels } from "../agents/ownModels";
 import { isProvider } from "../agents/providers";
 import { createReplies } from "./agents/agentReplies";
 import { Database } from "bun:sqlite";
@@ -1056,7 +1057,7 @@ export function startHost(options: HostOptions) {
       if (!workspace) return;
       // The model and level the composer would send.
       const models = await methods.models(thread.provider, thread.account);
-      const model = thread.model || models[0]?.id || "";
+      const model = thread.model || firstModel(models)?.id || "";
       const known = findModel(models, model);
       const levels = known?.efforts;
       const offered = !levels || levels.some((level) => level.id === thread.effort);
@@ -1076,7 +1077,7 @@ export function startHost(options: HostOptions) {
       addProject: (path) => store.add(fullPath(path)),
       updateProject: (id, patch) => store.update(id, patch)!,
       providers: found,
-      models: (provider) => methods.models(provider),
+      models: async (provider) => (await methods.models(provider)).filter((model) => !model.hidden),
       steer: async (id, message) => (await jobs.get(id)?.steer?.(message)) ?? false,
       cancel: (id) => jobs.get(id)?.stop.abort(),
       activity: (id) =>
@@ -1347,7 +1348,7 @@ export function startHost(options: HostOptions) {
           .catch(() => []);
         catalog.set(id, models);
       }
-      return models;
+      return withOwnModels(await models, ref, resolvePreferences(preferences.read()));
     },
     async snapShots(seen) {
       if (!options.snapShots) throw Error("SnapShots are unavailable here.");

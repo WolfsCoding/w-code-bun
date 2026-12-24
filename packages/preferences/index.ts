@@ -1,3 +1,4 @@
+import type { CustomModel } from "../agents/ownModels";
 import { heldAccess } from "../agents/providers";
 import type { Thread } from "../protocol";
 import { managedValues, withinLimits, type Policy } from "../policy";
@@ -86,6 +87,9 @@ export type Preferences = {
   effort: "" | "low" | "medium" | "high";
   /** Models starred in the model picker, as `provider:model` or `provider@account:model`. */
   favoriteModels: string[];
+  /** Models the CLIs do not list, and listed ones the pickers leave out, by the same keys. */
+  customModels: CustomModel[];
+  hiddenModels: string[];
   reuseModel: boolean;
   reuseTabs: boolean;
   snoozePresets: SnoozePreset[];
@@ -199,6 +203,8 @@ export const defaults: Preferences = {
   claudeModel: "",
   effort: "",
   favoriteModels: [],
+  customModels: [],
+  hiddenModels: [],
   reuseModel: true,
   reuseTabs: false,
   snoozePresets: [

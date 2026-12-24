@@ -1080,8 +1080,18 @@ export const searchItems: Result[] = [
     title: "Themes",
     terms: "color palette midnight dark light create edit import export vs code",
   },
-  { page: "Providers", id: "codexModel", title: "Codex", terms: "openai model CLI default" },
-  { page: "Providers", id: "claudeModel", title: "Claude Code", terms: "anthropic model CLI default" },
+  {
+    page: "Providers",
+    id: "codexModel",
+    title: "Codex",
+    terms: "openai model CLI default custom hidden",
+  },
+  {
+    page: "Providers",
+    id: "claudeModel",
+    title: "Claude Code",
+    terms: "anthropic model CLI default custom hidden",
+  },
   {
     page: "Providers",
     id: "account-add",

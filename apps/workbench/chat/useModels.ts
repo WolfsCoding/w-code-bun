@@ -4,22 +4,28 @@ import { call } from "../app/api";
 import type { Live } from "./models";
 
 let live: Live = {};
-const asked = new Set<string>();
+const asked = new Map<string, AccountRef>();
 const listeners = new Set<() => void>();
 function show(next: Live) {
   live = next;
   for (const notify of listeners) notify();
 }
 
-/** Asks an account's CLI for its models once. The host keeps the answer. */
-export function loadModels({ provider, account }: AccountRef) {
+function ask({ provider, account }: AccountRef) {
   const id = accountId({ provider, account });
-  if (asked.has(id)) return;
-  asked.add(id);
+  asked.set(id, { provider, account });
   call("models", provider, account).then(
-    (models) => models.length && show({ ...live, [id]: models }),
+    (models) => show({ ...live, [id]: models.length ? models : undefined }),
     () => asked.delete(id),
   );
+}
+/** Asks an account's CLI for its models once. The host keeps the answer. */
+export function loadModels(ref: AccountRef) {
+  if (!asked.has(accountId(ref))) ask(ref);
+}
+/** The host adds the custom and hidden models of the settings, which have changed. */
+export function reloadModels() {
+  for (const ref of [...asked.values()]) ask(ref);
 }
 /** An account that is started another way can have other models. */
 export function forgetModels(id: string) {

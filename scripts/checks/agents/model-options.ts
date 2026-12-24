@@ -6,7 +6,7 @@ import { codexCache } from "../../../packages/agents/fixtures/fake-options";
 import { fakeProgram } from "../../../packages/agents/fixtures/program";
 import { startHost } from "../../../packages/host";
 import { fixture } from "../../fixtures/fixture";
-import { tip } from "../../fixtures/ui";
+import { choose, tip } from "../../fixtures/ui";
 
 // Run after build:web. The real host starts fake CLIs from the PATH, which list their models as the
 // real ones do and repeat what a turn sent them. The folders of the real CLIs are never read.
@@ -146,6 +146,74 @@ try {
   await speed("Standard").click();
   await ultracode.click();
   assert.doesNotMatch(await send("four"), /settings=/);
+
+  // Settings → Providers → Models…: hide a listed model, and add one that the CLI does not list.
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  const models = page.getByRole("dialog", { name: "Claude Code models", exact: true });
+  const form = models.getByRole("form");
+  const button = (name: string) => models.getByRole("button", { name, exact: true });
+  async function openModels() {
+    await tip(page, "Settings").click();
+    await settings.getByRole("button", { name: "Providers", exact: true }).click();
+    await settings.getByRole("button", { name: "Models… Claude Code" }).click();
+  }
+  async function closeModels() {
+    await button("Close").click();
+    await page.keyboard.press("Escape");
+    await settings.waitFor({ state: "detached" });
+  }
+  await openModels();
+  await models.getByRole("switch", { name: "Show Opus 4.6 in the model picker" }).click();
+  await button("Add custom model").click();
+  await form.getByLabel("Model ID").fill("claude-fable-5-2");
+  await form.getByRole("button", { name: "Add" }).click();
+  await form.getByText("The CLI already lists this model.").waitFor();
+  await form.getByLabel("Model ID").fill("claude next");
+  await form.getByRole("button", { name: "Add" }).click();
+  await form.getByText("Use only letters").waitFor();
+  await form.getByLabel("Model ID").fill("claude-next-6");
+  await choose(form.getByRole("combobox", { name: "Reasoning levels" }), "claude-fable-5-2");
+  await shot("07-add-model");
+  await page.setViewportSize({ width: 520, height: 800 });
+  await shot("08-add-model-narrow");
+  await page.setViewportSize({ width: 1550, height: 900 });
+  await form.getByRole("button", { name: "Add" }).click();
+  await button("Edit claude-next-6").click();
+  await form.getByLabel("Name").fill("Next 6");
+  await page.keyboard.press("Enter");
+  await button("Edit Next 6").waitFor();
+  await theme("light");
+  await shot("09-models-light");
+  await theme("midnight");
+  await shot("10-models");
+  await closeModels();
+
+  await trigger.click();
+  await option("Next 6").waitFor();
+  await option("Opus 4.6").waitFor({ state: "detached" });
+  await pick("Next 6");
+  assert.deepEqual(await speeds.allTextContents(), ["Standard", "Fast"], "It is like Fable 5.2");
+  await speed("Fast").click();
+  await ultracode.waitFor();
+  await tip(picker, "Add to favorites").last().click();
+  await shot("11-custom-model");
+  assert.match(await send("next"), /--model claude-next-6 .*\|settings=\{"fastMode":true\}/);
+
+  // The host keeps both, and a removed model leaves the picker with its star.
+  await page.reload();
+  await trigger.click();
+  await option("Next 6").waitFor();
+  assert.equal(await option("Opus 4.6").count(), 0);
+  await page.keyboard.press("Escape");
+  await openModels();
+  await button("Remove Next 6").click();
+  await models.getByRole("switch", { name: "Show Opus 4.6 in the model picker" }).click();
+  await closeModels();
+  await trigger.click();
+  await rail("Claude Code").click();
+  await option("Opus 4.6").waitFor();
+  assert.equal(await option("Next 6").count(), 0);
+  assert.match((await trigger.textContent())!, /^claude-next-6/, "The thread keeps its model");
 
   assert.deepEqual(errors, []);
   console.log("Model options OK");

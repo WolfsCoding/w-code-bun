@@ -1,10 +1,11 @@
 import { accountId, type AccountRef } from "../../../packages/agents/accounts";
 import type { EffortLevel, Model } from "../../../packages/agents/catalog";
 import { findModel } from "../../../packages/agents/modelOptions";
+import { firstModel, modelKey } from "../../../packages/agents/ownModels";
 import { providerNames as names } from "../../../packages/agents/providers";
 import type { Provider, Thread } from "../../../packages/protocol";
 
-export { names };
+export { modelKey, names };
 type Runs = Pick<Thread, "provider" | "account" | "model">;
 
 /** What the CLI of each account reported, by account ID, for those that have answered. */
@@ -30,14 +31,15 @@ const listed: Partial<Record<Provider, Model[]>> = {
 };
 const unlisted: Model[] = [{ id: "default", name: "Default model", efforts: [] }];
 
-export const modelKey = ({ provider, account }: AccountRef, id: string) =>
-  provider + (account === undefined ? "" : "@" + account) + ":" + id;
-export const modelsOf = (live: Live, ref: AccountRef) =>
-  live[accountId(ref)] ?? listed[ref.provider] ?? unlisted;
+export function modelsOf(live: Live, ref: AccountRef) {
+  const own = live[accountId(ref)] ?? [];
+  if (own.some((model) => !model.custom)) return own;
+  return [...(listed[ref.provider] ?? unlisted), ...own];
+}
 
 /** The model a thread runs: its own, or the one its CLI reports first. */
 export function threadModel(thread: Runs, live: Live) {
-  const id = thread.model || live[accountId(thread)]?.[0]?.id || "";
+  const id = thread.model || firstModel(live[accountId(thread)] ?? [])?.id || "";
   return { id, model: findModel(modelsOf(live, thread), id) };
 }
 

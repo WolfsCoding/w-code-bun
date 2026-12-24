@@ -65,7 +65,8 @@ export function ModelPicker(props: {
       ({ id, provider }) => provider === account.provider && id !== account.id,
     );
     const source = several ? { source: accountName(account) } : {};
-    return modelsOf(live, ref).map((model) => ({ ...model, ...ref, ...source }));
+    const models = modelsOf(live, ref).filter((model) => !model.hidden);
+    return models.map((model) => ({ ...model, ...ref, ...source }));
   });
   const keyOf = (choice: Choice) => modelKey(choice, choice.id);
   const active = threadModel(t, live);

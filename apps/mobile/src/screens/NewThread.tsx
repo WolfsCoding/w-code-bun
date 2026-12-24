@@ -8,6 +8,8 @@ import {
   View as Box,
 } from "react-native";
 import { accountId, refOf } from "../../../../packages/agents/accounts";
+import { findModel } from "../../../../packages/agents/modelOptions";
+import { firstModel } from "../../../../packages/agents/ownModels";
 import { heldAccess } from "../../../../packages/agents/providers";
 import { effortLabel, effortsOf, modelsOf, threadEffort } from "../../../workbench/chat/models";
 import { accessChoices, agentChoices } from "../core/modes";
@@ -26,8 +28,10 @@ export function NewThread({ phone, session, view }: ScreenProps) {
   const [text, setText] = useState("");
   const { busy, problem, run } = useWork();
   const { provider, access } = choice;
-  const models = modelsOf(view.models, choice);
-  const model = models.find(({ id }) => id === choice.model) ?? models[0];
+  const all = modelsOf(view.models, choice);
+  const chosen = findModel(all, choice.model);
+  const model = chosen ?? firstModel(all) ?? all[0];
+  const models = all.filter((item) => !item.hidden || item === model);
   const effort = threadEffort(model, choice.effort);
   const change = (part: Partial<typeof choice>) => setChoice({ ...choice, ...part });
   return (
@@ -95,7 +99,8 @@ export function NewThread({ phone, session, view }: ScreenProps) {
           disabled={busy || !text.trim() || view.phase !== "ready"}
           onPress={() =>
             run(async () => {
-              const id = await session.start({ ...choice, model: model.id, effort, text: text.trim() });
+              const picked = chosen ? choice.model : model.id;
+              const id = await session.start({ ...choice, model: picked, effort, text: text.trim() });
               phone.swap({ name: "thread", id });
             })
           }

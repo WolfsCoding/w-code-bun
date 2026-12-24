@@ -51,6 +51,23 @@ const choices: { [K in keyof Preferences]?: readonly Preferences[K][] } = {
 const text = (value: unknown, limit: number): value is string =>
   typeof value === "string" && value.length <= limit && !/[\0-\x1f\x7f]/.test(value);
 
+const isModelKey = (key: unknown) =>
+  typeof key === "string" &&
+  // A model of an added account names the account after its provider.
+  isProvider(/^(\w+)(?:@[\w-]{1,40})?:/.exec(key)?.[1]) &&
+  modelPattern.test(key.slice(key.indexOf(":") + 1));
+function isCustomModel(value: unknown) {
+  if (!value || typeof value !== "object") return false;
+  const { key, name, like, ...rest } = value as Record<string, unknown>;
+  return (
+    isModelKey(key) &&
+    text(name, 100) &&
+    name.trim() !== "" &&
+    (like === undefined || (typeof like === "string" && modelPattern.test(like))) &&
+    !Object.keys(rest).length
+  );
+}
+
 export function validPreference(key: keyof Preferences, value: unknown) {
   if (key === "customThemes")
     return (
@@ -81,17 +98,11 @@ export function validPreference(key: keyof Preferences, value: unknown) {
         value.every((name) => text(name, 200) && name.trim() !== "")
       );
     case "favoriteModels":
-      return (
-        Array.isArray(value) &&
-        value.length <= 200 &&
-        value.every(
-          (key) =>
-            typeof key === "string" &&
-            // A model of an added account names the account after its provider.
-            isProvider(/^(\w+)(?:@[\w-]{1,40})?:/.exec(key)?.[1]) &&
-            modelPattern.test(key.slice(key.indexOf(":") + 1)),
-        )
-      );
+      return Array.isArray(value) && value.length <= 200 && value.every(isModelKey);
+    case "hiddenModels":
+      return Array.isArray(value) && value.length <= 500 && value.every(isModelKey);
+    case "customModels":
+      return Array.isArray(value) && value.length <= 100 && value.every(isCustomModel);
     case "lightTheme":
     case "darkTheme":
       return isThemeId(value);
