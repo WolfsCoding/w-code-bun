@@ -39,6 +39,8 @@ export type Preferences = {
   wordWrap: boolean;
   notifications: boolean;
   notificationMode: "off" | "notifications" | "sound" | "notifications-and-sound";
+  /** Sounds also play while W Code has the focus. */
+  soundInFront: boolean;
   hiddenNavigationEntries: string[];
   showHiddenFiles: boolean;
   projectGrouping: boolean;
@@ -157,6 +159,7 @@ export const defaults: Preferences = {
   fontSmoothing: true,
   wordWrap: false,
   notificationMode: "off",
+  soundInFront: false,
   hiddenNavigationEntries: [],
   showHiddenFiles: true,
   projectGrouping: true,

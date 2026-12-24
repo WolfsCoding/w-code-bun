@@ -13,5 +13,7 @@ export default {
     mainProcess: "bun",
     bun: { entrypoint: "apps/desktop/main.ts" },
     copy: { dist: "web", "packages/snapshots/windows": "snapshots" },
+    // Each start serves the page from another port, so WebView2 would ask again every time.
+    win: { autoGrantPermissions: ["notifications"] },
   },
 } satisfies ElectrobunConfig;

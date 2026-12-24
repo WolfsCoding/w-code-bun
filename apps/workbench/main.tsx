@@ -133,7 +133,7 @@ import { loadLanguage, useLanguage } from "./i18n";
 import { PreferencesContext } from "./settings/context";
 import { useSettings } from "./settings/preferences";
 import { paletteVars } from "./themes/palette";
-import { threadAlert } from "./settings/notifications";
+import { playAlert, threadAlert } from "./settings/notifications";
 import { freshThreadDefaults, resolvePreferences } from "../../packages/preferences";
 import { PolicyContext } from "./policy/Managed";
 import { chord, type Command as CommandId } from "../../packages/preferences/keymap";
@@ -278,7 +278,12 @@ export function Workbench({ info }: { info: Info }) {
   }
   const sides = useSideChats(state, set, patch);
   const side = sides.shown(at);
-  const activeThread = useRef({ shown: [at], preferences, open: select });
+  const activeThread = useRef({
+    shown: [at],
+    preferences,
+    open: select,
+    own: (_id: string): boolean => false,
+  });
   function view(name: Panel, replace = false, id = at) {
     if (name === "Settings") {
       show(null);
@@ -812,17 +817,19 @@ export function Workbench({ info }: { info: Info }) {
     (root) => void refresh(root),
     report,
     (id, message, news) => {
-      const current = activeThread.current;
-      if (popouts.focused(id)) return;
-      if (document.hasFocus()) {
-        if (current.preferences.notifications && !current.shown.includes(id))
-          notices.tell(id, message, news);
+      const { preferences, shown } = activeThread.current;
+      const watched = popouts.focused(id);
+      const front = watched || document.hasFocus();
+      void playAlert(preferences, news, front);
+      if (watched) return;
+      if (front) {
+        if (preferences.notifications && !shown.includes(id)) notices.tell(id, message, news);
       } else {
-        try {
-          threadAlert(current.preferences, message, id, () => activeThread.current.open(id));
-        } catch (error) {
-          report(error);
-        }
+        threadAlert(preferences, { id, message, news }, () => {
+          const { open, own } = activeThread.current;
+          open(id);
+          if (info.popouts && !own(id)) void call("showMainWindow").catch(report);
+        }).catch(report);
       }
     },
     (thread, message) => {
@@ -1321,7 +1328,7 @@ export function Workbench({ info }: { info: Info }) {
   // A thread in its own window is only a placeholder here.
   const shown = [at, side?.id ?? ""].filter((id) => !popouts.has(id));
   const openThread = (id: string) => (popouts.has(id) ? popOut(id) : select(id));
-  activeThread.current = { shown, preferences, open: openThread };
+  activeThread.current = { shown, preferences, open: openThread, own: popouts.has };
   const hasWorktrees = !!s && info.worktrees && !!s.repo.branch;
   const page = s && isPage(panel) ? panel : undefined;
   const statusPath = s && (s.review ? reviewPath(s.review) : (s.file || s.rendered) && s.active);

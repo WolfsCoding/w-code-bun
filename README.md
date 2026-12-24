@@ -29,6 +29,10 @@ A new profile opens on a setup page. It shows whether Codex and Claude Code are 
 
 The setup page and Settings are shown in the language of your system: English, German, Spanish, French, Japanese, Korean, Polish, Portuguese, Russian, Swedish or Chinese. **Settings → General → Language** picks another one. The rest of the workbench is still in English.
 
+## Alerts
+
+**Settings → General → Notifications** turns on system alerts and sounds for threads that finish, fail or need you while W Code is in the background. One sound means done, the other means a thread needs you. On Windows the taskbar button counts the threads with news until you are back. Both sounds can also play while you use W Code, and **In-app notifications** shows a notice with **Open thread** then.
+
 ## Updates
 
 A released copy looks for a new version every hour, downloads it and tells you. It installs when you choose **Restart now** or start the app the next time, and never while an agent works. **Settings → About** shows the state, checks at once and turns the automatic download off. This repository names no update server, so a copy you build yourself does not look for updates.

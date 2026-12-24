@@ -97,6 +97,7 @@ async function windowDemo(name: string, via: "palette" | "menu") {
         projectImage: null,
         projectConfig: { actions: [], ignored: [] },
         takePromptLinks: [],
+        cliInfo: { version: "1.0.0", actions: [], signedIn: true },
         usageLimits: [],
         access: {
           label: name,

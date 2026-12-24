@@ -193,6 +193,8 @@ export function useChatRuns(
       );
     }
     const providerStatuses: ProviderStatus[] = [];
+    const asking = new Set<string>();
+    const told = new Set<string>();
     let failure = "";
     let refused = false;
     let limit: Message["limit"];
@@ -274,13 +276,18 @@ export function useChatRuns(
           if (event.type === "approval" || event.type === "input") {
             working(event.type === "approval" ? "Needs approval" : "Waiting for input");
             updateRequests((prev) => ({ ...prev, [id]: [...(prev[id] ?? []), event.value] }));
-            alert(
-              id,
-              thread.title + (event.type === "approval" ? " needs approval" : " is waiting for input"),
-              "asks",
-            );
+            const request = event.value.id;
+            const wants = event.type === "approval" ? " needs approval" : " is waiting for input";
+            asking.add(request);
+            // A replayed turn brings its answered requests again, each with its answer behind it.
+            setTimeout(() => {
+              if (!asking.has(request) || told.has(request)) return;
+              told.add(request);
+              alert(id, thread.title + wants, "asks");
+            }, 250);
           }
           if (event.type === "resolved") {
+            asking.delete(event.value);
             updateRequests((prev) => ({
               ...prev,
               [id]: prev[id]?.filter((item) => item.id !== event.value) ?? [],
@@ -292,6 +299,7 @@ export function useChatRuns(
         // The connection dropped, and the whole turn comes again.
         () => {
           reply(() => assistant);
+          asking.clear();
           updateRequests((prev) => ({ ...prev, [id]: [] }));
           providerStatuses.length = 0;
           limit = undefined;
@@ -360,6 +368,7 @@ export function useChatRuns(
           id,
         );
       active.current.delete(id);
+      asking.clear();
       updateRequests((prev) => ({ ...prev, [id]: [] }));
       if (!refused) {
         set((s) => ({
