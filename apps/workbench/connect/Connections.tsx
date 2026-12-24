@@ -16,6 +16,7 @@ import {
 import type { ConnectAction, ConnectSnapshot, Machine } from "../../../packages/connect/types";
 import { RemoteAccess } from "./Access";
 import { GuestLinks } from "./Guests";
+import { OutsideAgents } from "./OutsideAgents";
 import { EnvironmentMap, jobs, statusLabel } from "./EnvironmentMap";
 import { AddMachine, Machines } from "./Machines";
 import { ConnectAccount } from "./SignIn";
@@ -391,6 +392,7 @@ export function Sharing({ data, go, run }: Context) {
       </section>
       <RemoteAccess tick={data} />
       <GuestLinks />
+      <OutsideAgents />
       <section>
         <h2>Windows on this desktop</h2>
         <div className="wc-rows">

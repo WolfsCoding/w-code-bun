@@ -9,6 +9,7 @@ const methods: (keyof Methods)[] = [
   "access",
   "connect",
   "guests",
+  "outsideAgents",
   "machines",
   "moveThread",
   // Windows and dialogs that would open on this computer's screen.

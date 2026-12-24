@@ -77,6 +77,7 @@ import {
 } from "./app/state";
 import { moveThread } from "./connect/moveThread";
 import { ShareThread } from "./connect/Guests";
+import { OutsideSignIn } from "./connect/OutsideAgents";
 import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
 import { delegatesOf } from "./chat/delegates";
@@ -2351,6 +2352,7 @@ export function Workbench({ info }: { info: Info }) {
             notify={notify}
           />
         )}
+        {info.remote && !info.remote.device && <OutsideSignIn />}
         {shared && <ShareThread thread={shared} close={() => shareThread(undefined)} />}
         {usageOpen && (
           <UsageDialog

@@ -65,7 +65,7 @@ import {
 import { readStatus } from "../agents/status";
 import { textWriter } from "./texts/texts";
 import { setupMark } from "./projects/setup";
-import { allowsProvider, refusal, type Policy } from "../policy";
+import { allowsAccess, allowsProvider, refusal, type Policy } from "../policy";
 import type { Updater } from "../update";
 import { pullGuides } from "./texts/guides";
 import { usageLedger } from "./usage/usage";
@@ -85,6 +85,7 @@ import { lastEvent, scheduledTasks, type TaskClock } from "./tasks/tasks";
 import { agentApp } from "./agents/agentApp";
 import { agentTool, type AgentTool } from "./agents/agentServer";
 import { browserAgentTools } from "./agents/browserAgentTools";
+import { outsideServer } from "./agents/outsideTools";
 import { htmlRender } from "./pages/htmlRender";
 import type { Outcome } from "./agents/delegatedTasks";
 import { within, worktreeCleanup } from "./projects/worktreeCleanup";
@@ -1066,6 +1067,7 @@ export function startHost(options: HostOptions) {
     stop: (thread) => jobs.get(thread)?.stop.abort(),
   });
   const forThreads = {
+    cancel: (id: string) => jobs.get(id)?.stop.abort(),
     // A host with its own `run` has no CLI to look for.
     accounts: () =>
       accounts
@@ -1101,7 +1103,6 @@ export function startHost(options: HostOptions) {
       addProject: (path) => store.add(fullPath(path)),
       updateProject: (id, patch) => store.update(id, patch)!,
       steer: async (id, message) => (await jobs.get(id)?.steer?.(message)) ?? false,
-      cancel: (id) => jobs.get(id)?.stop.abort(),
       workspace: async (root) => (await checkout(root)).workspace,
       pulls: pullProvider,
       issues: issueProvider,
@@ -1119,7 +1120,7 @@ export function startHost(options: HostOptions) {
     agents.delivered(threads);
     for (const at of checkouts.values()) at.journal.acknowledge(threads);
   }
-  /** The threads for someone outside the app: the `w-code thread` command. */
+  /** The threads for someone outside the app: the `w-code thread` command, or an agent that signed in. */
   const threadsFor = (sender: Sender) =>
     threadCommands(
       {
@@ -1178,6 +1179,12 @@ export function startHost(options: HostOptions) {
     async guests(action) {
       if (!remote) throw Error("Guest links are unavailable in this window.");
       return remote.guests(action);
+    },
+    async outsideAgents(action) {
+      if (!remote) throw Error("Outside agents are unavailable in this window.");
+      if (action?.type === "turn" && action.on && policy?.limits.connect === false)
+        throw Error(policy.organization + " does not allow connections to W Code.");
+      return remote.outside(action);
     },
     async machines(action) {
       if (!remote) throw Error("Other machines are unavailable in this window.");
@@ -2054,6 +2061,11 @@ export function startHost(options: HostOptions) {
             },
             title: (id) => sync?.thread(id)?.title,
             changed: () => sync?.changed(),
+          },
+          outside: {
+            serve: outsideServer({ ...forThreads, threads: threadsFor, projects: store.list }),
+            allows: (access) => allowsAccess(policy, access),
+            blocked: policy?.limits.connect === false,
           },
           call: answer,
           left: terminals.closeDevice,

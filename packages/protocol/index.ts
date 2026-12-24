@@ -771,6 +771,9 @@ export type Methods = {
   };
   /** Links that show one thread to a guest. Never answered for a paired device. */
   guests: (action: import("../remote/types").GuestAction) => import("../remote/types").GuestReply;
+  outsideAgents: (
+    action: import("../remote/types").OutsideAction,
+  ) => import("../remote/types").OutsideReply;
   /** This computer's connections to W Code on other ones. Never answered for a paired device. */
   machines: (action: import("../remote/types").MachineAction) => import("../remote/types").MachineReply;
   /** Continues a saved thread on another machine. Never answered for a paired device. */

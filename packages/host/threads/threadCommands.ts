@@ -17,6 +17,7 @@ import { titleSeed } from "../../protocol/transcript";
 import type { agentThreads } from "../agents/agentThreads";
 import { endingOf, type Outcome } from "../agents/delegatedTasks";
 import { within } from "../projects/worktreeCleanup";
+import { isAbsolute, resolve } from "node:path";
 
 export type ThreadStatus = Outcome | "working" | "needs input" | "idle";
 /** Who works on a thread. `provider` is the id of an account, which is the provider's name for its first one. */
@@ -30,10 +31,15 @@ export type ThreadStart = {
   /** The branch a new worktree starts from. Without one it works in the project's folder. */
   worktree?: string;
 } & Partial<ThreadModel>;
-export type ThreadRow = { id: string; title: string; status: ThreadStatus; updated: number };
+export type ThreadRow = {
+  id: string;
+  project: string;
+  title: string;
+  status: ThreadStatus;
+  updated: number;
+};
 export type ThreadView = ThreadRow &
   ThreadModel & {
-    project: string;
     access: Access;
     worktree?: string;
     error?: string;
@@ -66,6 +72,7 @@ type Deps = {
   activity: (thread: string) => "working" | "waiting for the user" | "idle";
   /** What the thread's agent asked and waits for. */
   asks: (thread: string) => AgentRequest[];
+  cancel: (thread: string) => void;
   respond: (thread: string, request: string, reply: AgentReply) => boolean;
   /** The id of the running turn, and the events of any turn until it ends. */
   turnOf: (thread: Thread) => string | undefined;
@@ -85,7 +92,8 @@ const folded = (path: string) => (process.platform === "win32" ? path.toLowerCas
 
 /** Starts, messages, reads and sets up threads for someone outside the app. */
 export function threadCommands(deps: Deps, { name, most }: Sender) {
-  function projectAt(wanted: string) {
+  function projectAt(place: string) {
+    const wanted = isAbsolute(place) ? resolve(place) : place;
     const open = deps.projects().filter((project) => !project.archived);
     const found =
       open.find((project) => project.id === wanted) ??
@@ -148,6 +156,7 @@ export function threadCommands(deps: Deps, { name, most }: Sender) {
   }
   const row = (thread: Thread): ThreadRow => ({
     id: thread.id,
+    project: thread.project,
     title: thread.title,
     status: statusOf(thread),
     updated: thread.updated,
@@ -223,8 +232,10 @@ export function threadCommands(deps: Deps, { name, most }: Sender) {
         throw Error("This thread works and takes no message now. Try again when it is done.");
       return { thread: id, turn: running, answered: false };
     },
-    async threadWait(id: string, turn: string, signal?: AbortSignal): Promise<ThreadReply> {
+    async threadWait(id: string, wanted?: string, signal?: AbortSignal): Promise<ThreadReply> {
       const before = await find(id);
+      const turn = wanted ?? deps.turnOf(before) ?? lastTurn(before);
+      if (!turn) throw Error("This thread has no turn to wait for.");
       const events = deps.follow(before, turn).getReader();
       const stop = () => void events.cancel().catch(() => {});
       const timer = setTimeout(stop, SLICE);
@@ -241,12 +252,12 @@ export function threadCommands(deps: Deps, { name, most }: Sender) {
       const { outcome, text, error } = endingOf(await find(id), turn, Infinity);
       return { thread: id, turn, status: outcome, reply: text, ...(error && { error }) };
     },
-    async threadList(place: string) {
-      const project = projectAt(place);
+    async threadList(place?: string) {
+      const project = place === undefined ? undefined : projectAt(place);
       return (await deps.read())
         .filter(
           (thread) =>
-            thread.project === project.id &&
+            (!project || thread.project === project.id) &&
             !thread.archivedAt &&
             thread.agent !== "delegate" &&
             (thread.messages.length > 0 || deps.activity(thread.id) !== "idle"),
@@ -261,7 +272,6 @@ export function threadCommands(deps: Deps, { name, most }: Sender) {
       return {
         ...row(thread),
         ...setup(thread),
-        project: thread.project,
         access: thread.access,
         ...(thread.worktree ? { worktree: thread.worktree } : {}),
         ...(error ? { error } : {}),
@@ -270,6 +280,12 @@ export function threadCommands(deps: Deps, { name, most }: Sender) {
           .slice(count ? -count : Infinity)
           .map(({ role, text }) => ({ role, text })),
       };
+    },
+    async threadStop(id: string) {
+      await usable(id);
+      const works = deps.activity(id) !== "idle";
+      if (works) deps.cancel(id);
+      return { thread: id, stopped: works };
     },
     async threadConfigure(id: string, { provider, model, effort }: Partial<ThreadModel>) {
       const thread = await usable(id);

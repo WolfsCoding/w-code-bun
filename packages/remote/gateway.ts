@@ -20,6 +20,8 @@ export type GatewayDeps = {
   left: (device: string) => void;
   /** Answers a guest's request, or nothing when the path is none of its routes. */
   guest?: (request: Request, path: string, who: string) => Promise<Response> | undefined;
+  /** Answers an agent outside W Code, or nothing when the request is not from one. */
+  outside?: (request: Request, path: string, who: string) => Promise<Response> | undefined;
   websocket: Bun.WebSocketHandler<SocketData>;
   tailnetName: () => string | undefined;
   /** Where the network modes listen. Tests stay on loopback. */
@@ -45,14 +47,17 @@ export const refusal = (error: unknown) =>
       });
 
 /** Reads a body no one has signed in for. */
-export async function smallJson(request: Request, limit = SMALL_BODY): Promise<Record<string, unknown>> {
+export async function smallText(request: Request, limit = SMALL_BODY) {
   let text = "";
   const decoder = new TextDecoder();
   for await (const chunk of request.body ?? []) {
     text += decoder.decode(chunk as Uint8Array, { stream: true });
     if (text.length > limit) throw new Refused(403, "This request is too large.");
   }
-  const value: unknown = JSON.parse(text);
+  return text;
+}
+export async function smallJson(request: Request, limit?: number): Promise<Record<string, unknown>> {
+  const value: unknown = JSON.parse(await smallText(request, limit));
   if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("Bad request");
   return value as Record<string, unknown>;
 }
@@ -125,6 +130,11 @@ export function createGateway(deps: GatewayDeps) {
     if (!isOwnHost(host, ownNames(deps.tailnetName()))) return new Response(null, { status: 403 });
     const path = new URL(request.url).pathname;
     try {
+      const outside = deps.outside?.(request, path, peer);
+      if (outside) {
+        server.timeout(request, 0);
+        return await outside;
+      }
       if (request.headers.get("upgrade")?.toLowerCase() === "websocket") {
         if (isForeign(request, host)) throw new Refused(403, "Wrong origin");
         const device = signedIn(socketToken(request));

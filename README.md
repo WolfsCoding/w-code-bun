@@ -215,6 +215,8 @@ Right-click a tab to pin it or use More Editor Actions to join split groups. Eac
 
 ## Automate
 
+An agent in a terminal, such as Claude Code or Codex, can start, read and message threads [once you let it in](docs/remote-access.md#let-agents-in-a-terminal-use-w-code). Scripts do the same with [`w-code thread`](docs/command-line.md#threads-from-scripts).
+
 **Settings → Scheduled tasks** runs a prompt in a project on a schedule, while W Code is open. Each run starts a new thread, or continues one thread you choose, after the turn and queued prompts it is working on. Runs missed while the app is closed are not made up.
 
 With **On webhook**, a program on this computer starts the task by sending a POST request to its private URL. Save the task and open it again to copy the URL. The prompt can use the request, for example `{{body.title}}`, and a condition such as `body.action` is `opened` ignores the others. Set how many runs an hour are allowed. The text comes from outside, so give such a task no more access than it needs.

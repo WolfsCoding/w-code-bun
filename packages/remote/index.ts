@@ -6,6 +6,7 @@ import { createGateway, type GatewayDeps } from "./gateway";
 import type { HostKind } from "./control";
 import { guestLinks } from "./guests";
 import { machineStore } from "./machines";
+import { outsideAgents } from "./outsideAgents";
 import { exec, tailscaleServe, tailscaleStatus, type Exec } from "./network";
 import { hold, runtimeOf, type Hold, type Runtime } from "./reach";
 import { remoteStore } from "./store";
@@ -15,6 +16,8 @@ import type {
   AccessSnapshot,
   GuestAction,
   GuestReply,
+  OutsideAction,
+  OutsideReply,
   PairingCode,
   TailscaleStatus,
 } from "./types";
@@ -42,6 +45,7 @@ export type RemoteOptions = {
 type Deps = Pick<GatewayDeps, "asset" | "call" | "left" | "upgrade" | "websocket"> & {
   assets: string;
   guests: Pick<Parameters<typeof guestLinks>[1], "thread" | "title" | "changed">;
+  outside: Pick<Parameters<typeof outsideAgents>[1], "serve" | "allows" | "blocked">;
 };
 
 function checkedPort(port: number) {
@@ -64,9 +68,16 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
     send: options.push ?? expoPush(),
   });
   const guests = guestLinks(db, { ...deps.guests, now: options.now });
+  const outside = outsideAgents(db, {
+    ...deps.outside,
+    store,
+    changed: deps.guests.changed,
+    now: options.now,
+  });
   const gateway = createGateway({
     ...deps,
     guest: guests.answer,
+    outside: outside.answer,
     store,
     tailnetName: () => tailscale.name,
     bind: options.bind,
@@ -92,7 +103,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
     joinRelay(relay, { publicKey: store.publicKey, privateKey: store.privateKey }, () =>
       gateway.ensure(),
     );
-  const needed = () => !!store.settings().tailscaleServe || !!store.settings().relay;
+  const needed = () => !!store.settings().tailscaleServe || !!store.settings().relay || outside.isOn();
   const started = (async () => {
     const { network, relay } = store.settings();
     if (network === "off" && !needed()) return;
@@ -214,6 +225,18 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
         }),
       };
     },
+    /** Agents on this computer that use W Code from outside. */
+    async outside(action: OutsideAction): Promise<OutsideReply> {
+      await started;
+      outside.act(action);
+      if (action.type === "turn" && action.on) gateway.ensure();
+      if (action.type === "turn" && !action.on && store.settings().network === "off" && !needed())
+        await gateway.set("off", false);
+      return {
+        ...outside.state(),
+        ...(outside.isOn() && { url: `http://127.0.0.1:${gateway.port}/mcp` }),
+      };
+    },
     alerts,
     label: () => store.label,
     /** The gateway's loopback port. It starts the gateway when none runs. */
@@ -229,6 +252,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
     askMachine: machines.ask,
     async close() {
       closed = true;
+      outside.close();
       relayed?.close();
       machines.close();
       await gateway.stop();
