@@ -629,6 +629,17 @@
 .workbench .pr-line > .pr-text-button + .pr-text-button {
   margin-inline-start: 0;
 }
+.pr-failed {
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.pr-failed summary {
+  cursor: pointer;
+}
+.pr-elsewhere {
+  color: var(--blue);
+}
 .pr-reactions {
   display: flex;
   flex-wrap: wrap;

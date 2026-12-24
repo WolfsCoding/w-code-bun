@@ -21,6 +21,7 @@ import type {
   ViewedFiles,
 } from "./model";
 import { mergeMethods, stackThrough, verdicts } from "./model";
+import { checkFilters, qualifiers } from "./filters";
 import { readBehind, waitingRuns } from "./githubBranch";
 import { readStack } from "./githubStack";
 
@@ -34,7 +35,7 @@ const listing = `query WorkspacePulls($q: String!, $after: String) {
   search(query: $q, type: ISSUE, first: 30, after: $after) {
     issueCount pageInfo { endCursor hasNextPage }
     nodes { ... on PullRequest {
-      ${fields}
+      ${fields} createdAt comments { totalCount }
       commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
     } }
   }
@@ -102,6 +103,8 @@ type Row<T = Rollup> = {
   isDraft: boolean;
   author: Actor | null;
   updatedAt: string;
+  createdAt?: string;
+  comments?: { totalCount: number };
   additions: number;
   deletions: number;
   reviewDecision: string | null;
@@ -186,8 +189,11 @@ function row(item: Row): PullRow {
     url: "https://github.com/" + repository + "/pull/" + item.number,
     state: item.state === "MERGED" ? "merged" : item.state === "CLOSED" ? "closed" : "open",
     draft: item.isDraft && item.state === "OPEN",
-    author: item.author?.login ?? "Deleted user",
+    author: item.author?.login
+      ? item.author.login + (item.author.__typename === "Bot" ? "[bot]" : "")
+      : "Deleted user",
     updatedAt: item.updatedAt,
+    ...(item.createdAt && { createdAt: item.createdAt, comments: item.comments?.totalCount }),
     labels: item.labels.nodes,
     additions: item.additions,
     deletions: item.deletions,
@@ -210,15 +216,8 @@ export async function pulls(
   filters: PullFilters,
   after: string | null,
 ): Promise<PullPage> {
-  if (
-    !filters ||
-    typeof filters.search !== "string" ||
-    filters.search.length > 256 ||
-    !Object.hasOwn(states, filters.state) ||
-    !Object.hasOwn(involvement, filters.involvement) ||
-    !Object.hasOwn(sort, filters.sort) ||
-    (after !== null && (typeof after !== "string" || after.length > 1024))
-  )
+  checkFilters(filters);
+  if (after !== null && (typeof after !== "string" || after.length > 1024))
     throw Error("Invalid pull request filters.");
   const search = filters.search.trim().replace(/^#(?=\d+$)/, "");
   if (
@@ -231,6 +230,7 @@ export async function pulls(
     "is:pr",
     states[filters.state],
     involvement[filters.involvement],
+    ...qualifiers(filters),
     "sort:" + sort[filters.sort],
     search,
   ]

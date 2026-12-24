@@ -268,6 +268,8 @@ function Watch({ item, thread, patch }: { item: PullDetail } & Pick<PullProps, "
 
 type Props = PullProps & {
   target: PullRef;
+  /** It belongs to another project than the selected thread, which then cannot watch it. */
+  elsewhere: boolean;
   revision: number;
   loaded: (item: PullDetail) => void;
   back: () => void;
@@ -379,7 +381,7 @@ export function PullInspector(props: Props) {
             >
               {copy || <Link />}
             </button>
-            <Watch item={item} thread={props.thread} patch={props.patch} />
+            {!props.elsewhere && <Watch item={item} thread={props.thread} patch={props.patch} />}
             <ThreadActions item={item} props={props} />
           </>
         )}
@@ -398,6 +400,16 @@ export function PullInspector(props: Props) {
             message={(item ? "Showing previously loaded details. " : "") + error}
             retry={reload}
           />
+        )}
+        {error && !item && !target.host && (
+          <a
+            className="pr-elsewhere"
+            href={`https://github.com/${target.repository}/pull/${target.number}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Open on GitHub
+          </a>
         )}
         {loading && !item && <div className="pr-status">Loading pull request…</div>}
         {item && (

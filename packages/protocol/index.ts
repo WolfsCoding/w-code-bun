@@ -245,6 +245,8 @@ export type State = {
     expanded?: Record<string, boolean>;
   };
   pullViews?: { name: string; filters: PullFilters }[];
+  /** Lists the pull requests of all projects. */
+  pullsEverywhere?: boolean;
   /** Each project's todos, by project id. They stay when the project is removed, as its threads do. */
   todos?: Record<string, Todo[]>;
   /** Drafts put aside, the newest first. */

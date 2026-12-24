@@ -1221,7 +1221,10 @@ export function Workbench({ info }: { info: Info }) {
       start({
         ...createThread(thread.provider, thread),
         account: thread.account,
-        access: heldAccess(thread.provider, settings.preferencesOf(thread.project).defaultAccess),
+        access: heldAccess(
+          thread.provider,
+          settings.preferencesOf(change?.project ?? thread.project).defaultAccess,
+        ),
         model: thread.model,
         effort: thread.effort,
         tabs: thread.tabs,
@@ -1884,6 +1887,7 @@ export function Workbench({ info }: { info: Info }) {
               {page === "Pull Requests" && (
                 <PullRequests
                   key={s.ws.root}
+                  projects={projects.filter((project) => project.id !== scratch)}
                   target={pullTarget}
                   choose={showPulls}
                   {...{ state, change, select, patch, thread: s.thread, sidebar }}

@@ -6,7 +6,6 @@ import {
   CalendarArrowUp,
   Check,
   Clock,
-  ListFilter,
   LoaderCircle,
   MessagesSquare,
   MessageSquare,
@@ -25,20 +24,29 @@ import {
   type PullDetail,
   type PullFilters,
   type PullLink,
-  type PullPage,
   type PullRef,
   type PullRow,
 } from "../../../packages/pulls/model";
-import type { State, Thread } from "../../../packages/protocol";
-import { useWorkspace } from "../app/workspace";
-import { Select } from "../ui/Select";
+import type { Project, State, Thread } from "../../../packages/protocol";
+import { useWorkspace, WorkspaceContext, workspaceIn } from "../app/workspace";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./Controls";
+import { countFilters, PullFilterMenu } from "./Filters";
 import type { Task } from "./findings";
 import { PullInspector } from "./Inspector";
+import { merge, partOf, readMore, readPlaces, type Listing } from "./places";
 import { withoutWatch } from "./usePullWatches";
 import "./pulls.css";
 
+/** A thread there has none of the files and folders of the selected one. */
+const newIn = (project: Project): Partial<Thread> => ({
+  project: project.id,
+  worktree: undefined,
+  tabs: [],
+  active: "",
+});
+
 export type PullProps = {
+  projects: Project[];
   target: PullRef | null;
   choose: (target: PullRef | null | undefined) => void;
   thread: Thread;
@@ -60,7 +68,7 @@ const sorts = [
 
 export function PullRequests(props: PullProps) {
   const ws = useWorkspace();
-  const { target, choose, thread, state, change, sidebar } = props;
+  const { projects, target, choose, thread, state, change, sidebar } = props;
   useEffect(() => {
     const narrow = matchMedia("(max-width: 850px)");
     function collapse() {
@@ -71,24 +79,46 @@ export function PullRequests(props: PullProps) {
     return () => narrow.removeEventListener("change", collapse);
   }, [sidebar]);
   const [filters, setFilters] = useState(defaults);
-  const [page, setPage] = useState<PullPage>();
+  const everywhere = !!state.pullsEverywhere && projects.length > 1;
+  const [listing, setListing] = useState<Listing>();
   const [loading, busy] = useState(true);
   const [failure, fail] = useState("");
-  const [request, load] = useState<{ after: string | null }>({ after: null });
+  /** With `more` it continues that list. */
+  const [request, load] = useState<{ more?: Listing }>({});
   const [revision, refresh] = useState(0);
   const search = useRef<HTMLInputElement>(null);
+  /** Where a number alone belongs, also while the list is read again. */
   const shown = useRef<Omit<PullRef, "number"> | undefined>(target ?? undefined);
+
   const list = useRef<HTMLDivElement>(null);
   const selected = useRef<HTMLButtonElement>(null);
   const [width, resize] = useState(50);
-  const count = Number(filters.state !== "open") + Number(filters.involvement !== "all");
+  const rows = listing && merge(listing, filters.sort);
+  const only = everywhere ? undefined : listing?.parts[0]?.page;
+  const total = listing?.parts.reduce<number | null>(
+    (sum, { page }) => (sum === null || page.total === null ? null : sum + page.total),
+    0,
+  );
+  const next = listing?.parts.some(({ page }) => page.next);
+  // A link names no project, so the lists tell which one has it.
+  const home = target && (target.project ?? partOf(listing, target)?.place.project ?? thread.project);
+  const elsewhere =
+    home !== thread.project ? projects.find((project) => project.id === home) : undefined;
   const views = state.pullViews ?? [];
   const linked = thread.pullRequests ?? [];
-  function update(patch: Partial<PullFilters>) {
-    setFilters({ ...filters, ...patch });
-    setPage(undefined);
-    load({ after: null });
+  function restart() {
+    setListing(undefined);
+    load({});
     choose(null);
+  }
+  function filter(next: PullFilters) {
+    setFilters(next);
+    restart();
+  }
+  const update = (patch: Partial<PullFilters>) => filter({ ...filters, ...patch });
+  function setEverywhere(pullsEverywhere: boolean) {
+    change({ pullsEverywhere });
+    restart();
   }
   function back() {
     choose(null);
@@ -98,13 +128,22 @@ export function PullRequests(props: PullProps) {
   // merges the rows of its other layers.
   const loaded = useCallback((item: PullDetail) => {
     function current(row: PullRow): PullRow {
-      if (samePull(row, item)) return item;
+      if (samePull(row, item)) return { ...row, ...item };
       const layer = item.stack?.layers.find(({ number }) =>
         samePull(row, { repository: item.repository, number }),
       );
       return layer ? { ...row, state: layer.state, draft: layer.draft } : row;
     }
-    setPage((prev) => prev && { ...prev, rows: prev.rows.map(current) });
+    setListing(
+      (prev) =>
+        prev && {
+          ...prev,
+          parts: prev.parts.map(({ place, page }) => ({
+            place,
+            page: { ...page, rows: page.rows.map(current) },
+          })),
+        },
+    );
   }, []);
   useEffect(() => {
     let current = true;
@@ -112,17 +151,15 @@ export function PullRequests(props: PullProps) {
     fail("");
     const timer = setTimeout(
       () => {
-        ws.call("pulls", filters, request.after)
+        // Of two checkouts of a repository the first one stands for both.
+        const others = projects.filter((project) => project.id !== ws.project);
+        const places = everywhere ? [ws, ...others.map((project) => workspaceIn(project))] : [ws];
+        (request.more ? readMore(request.more, filters) : readPlaces(places, filters))
           .then((next) => {
             if (!current) return;
-            shown.current = next;
-            if (!request.after && list.current) list.current.scrollTop = 0;
-            setPage((prev) => {
-              if (!request.after || !prev || prev.repository !== next.repository) return next;
-              const rows = new Map(prev.rows.map((row) => [row.number, row]));
-              for (const row of next.rows) rows.set(row.number, row);
-              return { ...next, rows: [...rows.values()] };
-            });
+            if (!request.more && list.current) list.current.scrollTop = 0;
+            shown.current = everywhere ? undefined : next.parts[0]?.page;
+            setListing(next);
           })
           .catch((e) => {
             if (current) fail(e.message);
@@ -131,13 +168,13 @@ export function PullRequests(props: PullProps) {
             if (current) busy(false);
           });
       },
-      filters.search && !request.after ? 280 : 0,
+      filters.search && !request.more ? 280 : 0,
     );
     return () => {
       current = false;
       clearTimeout(timer);
     };
-  }, [filters, request]);
+  }, [filters, request, everywhere]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (e.defaultPrevented || document.querySelector(".overlay, :popover-open")) return;
@@ -156,7 +193,7 @@ export function PullRequests(props: PullProps) {
       <section className="pr-list" style={target ? { flexBasis: width + "%" } : undefined}>
         <div className="pr-bar">
           <h1>Pull requests</h1>
-          <small>{page?.total?.toLocaleString()}</small>
+          <small>{total?.toLocaleString()}</small>
           <span className="fill" />
           <Menu
             title="Linked pull requests"
@@ -252,44 +289,12 @@ export function PullRequests(props: PullProps) {
                   </button>
                 ))}
               </Menu>
-              <Menu
-                title="Filter pull requests"
-                button={
-                  <>
-                    <ListFilter />
-                    Filters{count > 0 && " " + count}
-                  </>
-                }
-              >
-                <label>
-                  State
-                  <Select
-                    label="State"
-                    value={filters.state}
-                    onChange={(state) => update({ state })}
-                    options={[
-                      ["open", "Open"],
-                      ["closed", "Closed"],
-                      ["merged", "Merged"],
-                      ["all", "All"],
-                    ]}
-                  />
-                </label>
-                <label>
-                  Involvement
-                  <Select
-                    label="Involvement"
-                    value={filters.involvement}
-                    onChange={(involvement) => update({ involvement })}
-                    options={[
-                      ["all", "Everyone"],
-                      ["authored", "Opened by me"],
-                      ["reviewing", "Review requested"],
-                    ]}
-                  />
-                </label>
-                <button onClick={() => update(defaults)}>Reset Filters</button>
-              </Menu>
+              <PullFilterMenu
+                {...{ filters, update, setEverywhere }}
+                reset={() => filter(defaults)}
+                rows={rows ?? []}
+                everywhere={projects.length > 1 ? everywhere : undefined}
+              />
               <Menu
                 title="Saved views"
                 button={
@@ -301,7 +306,7 @@ export function PullRequests(props: PullProps) {
               >
                 {views.map((v) => (
                   <div key={v.name} className="row">
-                    <button className="item" onClick={() => update(v.filters)}>
+                    <button className="item" onClick={() => filter(v.filters)}>
                       <Bookmark />
                       {v.name}
                     </button>
@@ -336,13 +341,15 @@ export function PullRequests(props: PullProps) {
                 </form>
               </Menu>
               <Menu title="Connected Hosts" iconOnly button={<Plug2 />}>
-                <div className="pr-caption">
-                  {page
-                    ? [page.service, page.host, page.repository].filter(Boolean).join(" · ")
-                    : failure
-                      ? "Unavailable"
-                      : "Connecting…"}
-                </div>
+                {listing ? (
+                  listing.parts.map(({ place, page }) => (
+                    <div key={place.project} className="pr-caption">
+                      {[page.service, page.host, page.repository].filter(Boolean).join(" · ")}
+                    </div>
+                  ))
+                ) : (
+                  <div className="pr-caption">{failure ? "Unavailable" : "Connecting…"}</div>
+                )}
               </Menu>
               <button
                 className="pr-icon"
@@ -350,14 +357,14 @@ export function PullRequests(props: PullProps) {
                 aria-label="Refresh pull requests"
                 disabled={loading}
                 onClick={() => {
-                  load({ after: null });
+                  load({});
                   refresh((n) => n + 1);
                 }}
               >
                 <RefreshCw />
               </button>
             </div>
-            {page?.rows.map((item) => {
+            {rows?.map((item) => {
               const signal = rowStatus(item);
               const current = !!target && samePull(target, item);
               return (
@@ -400,23 +407,39 @@ export function PullRequests(props: PullProps) {
               </div>
             ) : failure ? (
               <Failure
-                message={(page ? "Showing the last pull requests loaded. " : "") + failure}
+                message={(listing ? "Showing the last pull requests loaded. " : "") + failure}
                 retry={() => load({ ...request })}
               />
-            ) : page && !page.rows.length ? (
+            ) : rows && !rows.length ? (
               <div className="pr-status" role="status">
-                {page.total ? "No matches in this repository." : "No pull requests match these filters."}
-                {(count > 0 || filters.search) && (
-                  <button onClick={() => update(defaults)}>Reset Filters</button>
+                {only?.total
+                  ? "No matches in this repository."
+                  : "No pull requests match these filters."}
+                {(countFilters(filters) > 0 || filters.search) && (
+                  <button onClick={() => filter(defaults)}>Reset Filters</button>
                 )}
               </div>
-            ) : page && !page.next && (page.total ?? 0) > page.rows.length ? (
+            ) : rows && !next && (total ?? 0) > rows.length ? (
               <div className="pr-status">Narrow your search to see more results.</div>
             ) : null}
-            {!loading && !failure && page?.next && (
-              <button className="pr-more" onClick={() => load({ after: page.next })}>
+            {!loading && !failure && next && (
+              <button className="pr-more" onClick={() => load({ more: listing })}>
                 Load More
               </button>
+            )}
+            {!!listing?.failed.length && (
+              <details className="pr-failed">
+                <summary>
+                  {listing.failed.length === 1
+                    ? "1 project is not in this list"
+                    : listing.failed.length + " projects are not in this list"}
+                </summary>
+                {listing.failed.map(({ name, reason }) => (
+                  <p key={name}>
+                    <strong>{name}</strong> {reason}
+                  </p>
+                ))}
+              </details>
             )}
           </div>
         </div>
@@ -432,14 +455,20 @@ export function PullRequests(props: PullProps) {
               resize(Math.min(65, Math.max(35, (100 * (e.clientX - rect.left)) / rect.width)));
             }}
           />
-          <PullInspector
-            key={target.host + target.repository + "#" + target.number}
-            {...props}
-            target={target}
-            revision={revision}
-            loaded={loaded}
-            back={back}
-          />
+          <WorkspaceContext value={elsewhere ? workspaceIn(elsewhere) : ws}>
+            <PullInspector
+              key={target.host + target.repository + "#" + target.number + "@" + elsewhere?.id}
+              {...props}
+              draft={(link, prompt, change) =>
+                props.draft(link, prompt, { ...(elsewhere && newIn(elsewhere)), ...change })
+              }
+              elsewhere={!!elsewhere}
+              target={target}
+              revision={revision}
+              loaded={loaded}
+              back={back}
+            />
+          </WorkspaceContext>
         </>
       )}
     </section>

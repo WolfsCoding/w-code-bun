@@ -8,10 +8,11 @@ import type {
   PullRow,
   PullThread,
 } from "../pulls/model";
+import { checkFilters } from "../pulls/filters";
 import { count } from "./patch";
 
 /** A filter as the services take it: the words, and the labels or number typed among them. */
-export type PullSearch = Omit<PullFilters, "search"> & {
+export type PullSearch = Pick<PullFilters, "state" | "involvement" | "sort"> & {
   text: string;
   labels: string[];
   number?: number;
@@ -64,24 +65,10 @@ export type PullService = {
   url(number: number): string;
 };
 
-const choices = {
-  state: ["open", "closed", "merged", "all"],
-  involvement: ["all", "authored", "reviewing"],
-  sort: ["updated", "newest", "oldest", "comments"],
-} as const;
-
 function read(filters: PullFilters): PullSearch {
-  if (
-    !filters ||
-    typeof filters.search !== "string" ||
-    filters.search.length > 256 ||
-    Object.entries(choices).some(
-      ([key, values]) => !(values as readonly string[]).includes(filters[key as keyof typeof choices]),
-    )
-  )
-    throw Error("Invalid pull request filters.");
-  const { search, state, involvement, sort } = filters;
-  const labels: string[] = [];
+  checkFilters(filters);
+  const { search, state, involvement, sort, label } = filters;
+  const labels: string[] = label ? [label] : [];
   const text = search
     .replace(/(^|\s)label:(?:"([^"]+)"|(\S+))/gi, (_, space, quoted, word) => {
       labels.push(quoted ?? word);
@@ -150,12 +137,23 @@ export function pullsOf(service: PullService): PullProvider {
     async list(filters, after) {
       if (after !== null && (typeof after !== "string" || after.length > 4096))
         throw Error("Invalid pull request filters.");
-      const { rows, ...page } = await service.list(read(filters), after);
+      const search = read(filters);
+      const { author, drafts, review, checks } = filters;
+      if (review || checks)
+        throw Error(`${service.service} does not filter its list by reviews or checks.`);
+      const { rows, total, next } = await service.list(search, after);
+      const wanted = rows.filter(
+        (row) =>
+          (!author || row.author.toLowerCase() === author.toLowerCase()) &&
+          (!drafts || row.draft === (drafts === "only")),
+      );
       return {
-        ...page,
+        next,
         ...known,
         service: service.service,
-        rows: rows.map((row) => ({ ...row, ...known })),
+        // The service counted those that were left out here too.
+        total: author || drafts ? null : total,
+        rows: wanted.map((row) => ({ ...row, ...known })),
       };
     },
     async detail(ref) {

@@ -5,6 +5,11 @@ export type PullFilters = {
   state: "open" | "closed" | "merged" | "all";
   involvement: "all" | "authored" | "reviewing";
   sort: "updated" | "newest" | "oldest" | "comments";
+  author?: string;
+  label?: string;
+  drafts?: "only" | "hide";
+  review?: "approved" | "changes_requested" | "required" | "none";
+  checks?: "success" | "failure";
 };
 export const defaults: PullFilters = { search: "", state: "open", involvement: "all", sort: "updated" };
 export type PullRef = {
@@ -12,6 +17,8 @@ export type PullRef = {
   number: number;
   /** The server that has it, such as `gitlab.com`. Left out for GitHub. */
   host?: string;
+  /** The project it was listed in. Only the page knows it. */
+  project?: string;
 };
 export type PullLink = PullRef & {
   title: string;
@@ -175,6 +182,9 @@ export type PullRow = PullLink &
   Partial<Stats> & {
     author: string;
     updatedAt: string;
+    /** These two are only in lists, for sorting, and only where the service tells them. */
+    createdAt?: string;
+    comments?: number;
     labels: { name: string; color: string }[];
     review: string | null;
     checks: string | null;

@@ -128,7 +128,11 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
       repository: { nameWithOwner: repository },
       state: pull.state,
       isDraft: pull.isDraft,
-      author: { login: pull.author },
+      author: {
+        __typename: pull.author.endsWith("[bot]") ? "Bot" : "User",
+        login: pull.author.replace("[bot]", ""),
+      },
+      createdAt: pull.updatedAt,
       updatedAt: pull.updatedAt,
       additions: 86,
       deletions: 21,
@@ -335,8 +339,14 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
     }
     if (name === "WorkspacePulls") {
       const { q } = variables as { q: string };
+      const wanted = (name: string) => new RegExp(` ${name}:"?([^" ]+)`).exec(q)?.[1];
+      const state = (pull: FakePull) => rollup(pull)?.state.toLowerCase();
       const listed = pulls.filter(
         (pull) =>
+          [undefined, pull.author.replace(/^(.+)\[bot\]$/, "app/$1")].includes(wanted("author")) &&
+          (!wanted("label") || pull.labels.includes(wanted("label")!)) &&
+          [undefined, String(pull.isDraft)].includes(wanted("draft")) &&
+          [undefined, state(pull)].includes(wanted("status")) &&
           (!q.includes("is:open") || pull.state === "OPEN") &&
           (!q.includes("is:merged") || pull.state === "MERGED") &&
           (!q.includes("is:closed") || pull.state === "CLOSED"),
