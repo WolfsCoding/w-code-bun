@@ -1,6 +1,8 @@
+import { diffLines } from "diff";
 import { tmpdir } from "node:os";
 import type { RunAccess } from "./access";
 import { clip, LONGEST, tasksOf, type Change, type ToolStep } from "./activity";
+import type { LineCounts } from "./lineCounts";
 import { connect, type Json } from "./appServer";
 import { EFFORT, type Model } from "./catalog";
 import type { CliSetup } from "./clis";
@@ -113,13 +115,27 @@ const textOf = (content: ToolCall["content"]) =>
 const outputOf = ({ content, rawOutput }: ToolCall) =>
   textOf(content) || (typeof rawOutput === "string" ? rawOutput : undefined);
 
+/** The lines a file gained and lost. Texts too different to compare soon go uncounted. */
+function textCounts(before: string, after: string): LineCounts {
+  const parts = diffLines(before, after, { timeout: 200 }) ?? [];
+  const sum = (key: "added" | "removed") =>
+    parts.reduce((total, part) => total + (part[key] ? part.count : 0), 0);
+  return parts.length ? { added: sum("added"), removed: sum("removed") } : {};
+}
+
 export function acpStep(call: ToolCall): ToolStep | undefined {
   if (!call.toolCallId) return;
   const { kind, status, title } = call;
   const done = status === "completed";
   const changes = (call.content ?? []).flatMap((item): Change[] =>
     item.type === "diff" && item.path
-      ? [{ path: item.path, kind: item.oldText == null ? "add" : "update" }]
+      ? [
+          {
+            path: item.path,
+            kind: item.oldText == null ? "add" : "update",
+            ...(done && item.newText != null && textCounts(item.oldText ?? "", item.newText)),
+          },
+        ]
       : [],
   );
   const detail = commandOf(call) ?? (pathsOf(call).join(", ") || title || undefined);

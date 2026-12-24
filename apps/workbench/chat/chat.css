@@ -422,6 +422,16 @@
   padding: 6px 12px;
   font-family: var(--font-mono, Consolas, monospace);
 }
+.chat-changes .chat-counts {
+  margin-inline-start: auto;
+}
+.chat-log button.chat-step {
+  width: 100%;
+  text-align: start;
+}
+.chat-log button.chat-step:hover {
+  color: var(--fg);
+}
 .chat-log .chat-changes small {
   color: var(--positive);
 }
@@ -615,6 +625,20 @@
   margin-inline-start: 6px;
   color: var(--muted);
   font-size: inherit;
+}
+.chat-goal .chat-notice-text {
+  max-height: 96px;
+  overflow: auto;
+}
+.chat-counts {
+  flex: none;
+  display: inline-flex;
+  gap: 4px;
+  font-variant-numeric: tabular-nums;
+  color: var(--positive);
+}
+.chat-counts > :last-child {
+  color: var(--negative);
 }
 .chat-notice-actions {
   flex: none;

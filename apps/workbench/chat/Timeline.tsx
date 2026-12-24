@@ -29,6 +29,7 @@ import type { ToolStep } from "../../../packages/agents";
 import { usePreferences } from "../settings/context";
 import { promptLink } from "../threads/promptLinks";
 import { upcoming } from "../usage/LimitsTab";
+import { ChangeCounts } from "./ChangeCounts";
 import { CommandOutput, TurnContext } from "./CommandOutput";
 import { limitReset } from "./limitStop";
 import { MentionText } from "./MentionText";
@@ -137,6 +138,7 @@ function StepLabel({ step, live }: StepProps) {
         <WorkIcon name={icon} />
         <span>{verb}</span>
         <span className="clip fill">{detail}</span>
+        {step.changes && <ChangeCounts changes={step.changes} />}
       </>
     );
   }
@@ -176,6 +178,19 @@ function Step(props: StepProps) {
         </summary>
         <SubagentWork work={step.subagent} open={turn && (() => turn.openSubagent(step.id))} />
       </details>
+    );
+  const [changed] = (step.status === "completed" && step.changes) || [];
+  const openDiff = changed && turn?.diffOf(changed.path);
+  if (openDiff)
+    return (
+      <button
+        className={"chat-step " + rowClass}
+        data-status={step.status}
+        data-tip="Open diff"
+        onClick={openDiff}
+      >
+        {label}
+      </button>
     );
   if (!details)
     return (
@@ -370,6 +385,7 @@ const Row = memo(function Row({
   rewindable,
   readOnly,
   openSubagent,
+  openDiff,
   actions,
   reuse,
 }: {
@@ -382,6 +398,7 @@ const Row = memo(function Row({
   rewindable: boolean;
   readOnly?: boolean;
   openSubagent: (step: string) => void;
+  openDiff?: (turnId: string, path: string) => void;
   actions: Actions;
   reuse: (text: string, before?: number) => void;
 }) {
@@ -390,20 +407,28 @@ const Row = memo(function Row({
   const { toolCalls } = preferences;
   const m = streamedMessage(message, busy, preferences);
   const [expand, toggle] = useState(false);
-  const changes = new Map(
-    m.steps
-      ?.filter((s) => s.status === "completed")
-      .flatMap((s) => s.changes ?? [])
-      .map((c) => [c.path, c.kind]),
+  const changes = Map.groupBy(
+    m.steps?.flatMap((s) => (s.status === "completed" && s.changes) || []) ?? [],
+    (change) => change.path,
   );
-  const opener = useRef(openSubagent);
-  opener.current = openSubagent;
+  const latest = useRef({ openSubagent, openDiff });
+  latest.current = { openSubagent, openDiff };
+  const { turnId } = message;
+  const reviewable = !!openDiff && !!message.finishedAt;
   const recorded = useMemo(
     () =>
-      rewindable && message.turnId
-        ? { id: thread, turnId: message.turnId, openSubagent: (step: string) => opener.current(step) }
+      rewindable && turnId
+        ? {
+            id: thread,
+            turnId,
+            openSubagent: (step: string) => latest.current.openSubagent(step),
+            diffOf(path: string) {
+              const relative = reviewable && projectPath(path, root);
+              return relative ? () => latest.current.openDiff?.(turnId, relative) : undefined;
+            },
+          }
         : undefined,
-    [rewindable, thread, message.turnId],
+    [rewindable, thread, turnId, reviewable, root],
   );
   // The files of a turn sent elsewhere are recorded with the other thread or folder.
   const review =
@@ -505,8 +530,9 @@ const Row = memo(function Row({
             {changes.size} file{changes.size !== 1 ? "s" : ""} changed
             <ChevronRight />
           </summary>
-          {Array.from(changes, ([path, kind]) => {
+          {Array.from(changes, ([path, list]) => {
             const relative = projectPath(path, root);
+            const { kind } = list.at(-1)!;
             return (
               <button
                 key={path}
@@ -514,6 +540,7 @@ const Row = memo(function Row({
                 onClick={() => (relative && kind !== "delete" ? open(relative) : review?.())}
               >
                 <span className="clip">{relative || path}</span>
+                <ChangeCounts changes={list} />
                 <small>{kind}</small>
               </button>
             );
@@ -586,6 +613,7 @@ export function Timeline({
   actions,
   reuse,
   openSubagent,
+  openDiff,
   readOnly,
   children,
 }: {
@@ -594,6 +622,7 @@ export function Timeline({
   actions: Actions;
   reuse: (text: string, before?: number) => void;
   openSubagent: (step: string) => void;
+  openDiff?: (turnId: string, path: string) => void;
   /** Set for a subagent's timeline, which has no turns of its own to go back to. */
   readOnly?: boolean;
   /** Lies over the conversation, which keeps its place meanwhile. */
@@ -705,6 +734,7 @@ export function Timeline({
                 rewindable={sentHere(thread, row.m)}
                 readOnly={readOnly}
                 openSubagent={openSubagent}
+                openDiff={openDiff}
                 actions={actions}
                 reuse={reuse}
               />

@@ -12,6 +12,10 @@ import type { TokenUsage } from "./usage";
 export type ContextUsage = { used: number; window?: number };
 /** The allowance that ran out, where the provider names it, and when it is back. */
 export type LimitHit = { window?: string; resetsAt?: number };
+export type AgentGoal = {
+  objective: string;
+  status: "active" | "paused" | "blocked" | "usageLimited" | "budgetLimited" | "complete";
+};
 /** An agent that the thread's agent started. Its steps and text carry its `id` as `agent`. */
 export type Subagent = {
   id: string;
@@ -40,6 +44,8 @@ export type AgentEvent =
   | { type: "context"; value: ContextUsage }
   /** The agent's whole task list, whenever it changes. */
   | { type: "tasks"; value: AgentTask[] }
+  /** What Codex works towards over several turns, whenever that changes. Null once it is cleared. */
+  | { type: "goal"; value: AgentGoal | null }
   /** The turn stopped at a usage limit. It fails right after. */
   | { type: "limit"; value: LimitHit }
   /** Sent again whenever something about the subagent changes. */

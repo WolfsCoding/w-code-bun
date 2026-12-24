@@ -158,7 +158,13 @@ describe("codex", () => {
     expect(text).toStartWith("Goal set: ship it\n\nargs=");
     expect(text).toEndWith("|prompt=ship it\n\nGoal reached");
     expect(of("status").filter((event) => event.value === "done")).toHaveLength(1);
-    expect((await run("codex", "ok", { prompt: "/goal", sessionId: "s" })).text).toBe("No goal set");
+    expect(of("goal").map((event) => event.value)).toEqual([
+      { objective: "ship it", status: "active" },
+      { objective: "ship it", status: "complete" },
+    ]);
+    const none = await run("codex", "ok", { prompt: "/goal", sessionId: "s" });
+    expect(none.text).toBe("No goal set");
+    expect(none.of("goal")).toEqual([{ type: "goal", value: null }]);
   });
 
   test("a forked session goes on in a copy, and only an existing one can be forked", async () => {

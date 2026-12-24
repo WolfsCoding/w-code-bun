@@ -55,6 +55,7 @@ import {
 import { Timeline } from "./Timeline";
 import { Banner } from "./Banner";
 import { EffortGlyph, Logo, Permissions, Queue, Request } from "./Controls";
+import { GoalNotice } from "./GoalNotice";
 import { LimitNotice } from "./LimitNotice";
 import { Subagents, type DelegateActions } from "./Subagents";
 import { SubagentView, useOpenSubagent } from "./SubagentView";
@@ -108,8 +109,10 @@ type ChatProps = {
   sendToModels?: (picks: ModelPick[]) => Promise<ModelPick[]>;
   /** Starts a queued follow-up now: the first one, or the one with this id. */
   sendQueued: (item?: string) => void;
-  /** Goes on with a turn that a usage limit cut short. */
-  resume: () => void;
+  /** Goes on with a turn that a usage limit cut short, or with what `prompt` says. */
+  resume: (prompt?: string) => void;
+  /** Shows what a finished turn changed in a file. */
+  openDiff?: (turnId: string, path: string) => void;
   cancel: () => void;
   fork: (through?: number) => void;
   /** Absent while the thread is not on the list. It joins the list with its first change. */
@@ -614,8 +617,11 @@ export function Chat(props: ChatProps) {
         <Timeline
           {...{ thread: t, busy: shownStatus, actions, reuse }}
           openSubagent={(step) => subagent.show([step])}
+          openDiff={props.openDiff}
         >
-          {subagent.path.length > 0 && <SubagentView {...{ thread: t, ...subagent, actions, reuse }} />}
+          {subagent.path.length > 0 && (
+            <SubagentView {...{ thread: t, ...subagent, actions, reuse }} openDiff={props.openDiff} />
+          )}
         </Timeline>
       )}
       {info.remote && !info.remote.device && (
@@ -682,7 +688,8 @@ export function Chat(props: ChatProps) {
               }}
             />
           )}
-          {!busy && !trouble && <LimitNotice thread={t} patch={patch} resume={props.resume} />}
+          {!busy && !trouble && <LimitNotice thread={t} patch={patch} resume={() => props.resume()} />}
+          <GoalNotice thread={t} busy={!!busy} send={props.resume} />
           <Tasks thread={t} busy={!!busy} />
           <Subagents
             {...{ thread: t, status, delegates: props.delegates }}

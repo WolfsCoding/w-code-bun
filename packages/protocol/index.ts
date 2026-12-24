@@ -16,6 +16,7 @@ import type {
   AgentCommand,
   AgentEvent,
   AgentReply,
+  AgentGoal,
   AgentTask,
   ContextUsage,
   LimitHit,
@@ -80,6 +81,8 @@ export type Message = {
   createdAt?: number;
   finishedAt?: number;
   steps?: ToolStep[];
+  /** Codex's goal, when this turn changed it. Null once it was cleared. */
+  goal?: AgentGoal | null;
   /** The agent's task list, as it last was in this turn. */
   tasks?: AgentTask[];
   /** Distinct steps first seen before the last answer began, including preparation. */

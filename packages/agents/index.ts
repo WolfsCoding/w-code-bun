@@ -19,6 +19,7 @@ export type {
   LimitHit,
   RunInput,
   Steer,
+  AgentGoal,
   Subagent,
 } from "./provider";
 export type { Provider };

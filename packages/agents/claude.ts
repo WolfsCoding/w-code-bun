@@ -1,4 +1,5 @@
 import { claudeStep, clip, LONGEST, tasksOf, type AgentTask, type ToolStep } from "./activity";
+import { claudeCounts } from "./lineCounts";
 import { followOutput, outputRoot, printedBy } from "./claudeOutput";
 import { savedTasks, TASK_TOOLS } from "./claudeTasks";
 import type { RunAccess } from "./access";
@@ -205,6 +206,11 @@ function reader(send: Emit, printsTo: string, home?: string) {
         commands.get(value.id)?.abort();
         commands.delete(value.id);
         if (printed) value.output = clip(printed);
+        if (value.changes && blocks.length === 1)
+          value.changes = value.changes.map((change) => ({
+            ...change,
+            ...claudeCounts(frame.tool_use_result),
+          }));
         if (printed && printed.length > LONGEST)
           send({ type: "output", step: value.id, value: printed, whole: true });
         if (session && TASK_TOOLS.includes(value.name)) list(savedTasks(home, session));

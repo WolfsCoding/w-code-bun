@@ -134,7 +134,8 @@ export function Popout({ id }: { id: string }) {
               setFavoriteModels={(models) => ask("favorites", models)}
               send={(how) => ask("send", how)}
               sendQueued={(item) => ask("sendQueued", item)}
-              resume={() => ask("resume")}
+              resume={(prompt) => ask("resume", prompt)}
+              openDiff={(turn, path) => ask("review", turn, path)}
               cancel={() => ask("cancel")}
               fork={(through) => ask("fork", through)}
               openParent={() => ask("openParent")}

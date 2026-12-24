@@ -1,6 +1,13 @@
 import type { AppLink } from "../protocol/frame";
+import { codexCounts } from "./lineCounts";
 
-export type Change = { path: string; kind: string };
+export type Change = {
+  path: string;
+  kind: string;
+  /** Its lines, where the agent tells enough to count them. */
+  added?: number;
+  removed?: number;
+};
 export type ToolStep = {
   id: string;
   name: string;
@@ -131,7 +138,11 @@ export function codexStep(item: CodexItem, completed: boolean): ToolStep | undef
     status: failed ? "failed" : completed ? "completed" : "running",
     changes:
       completed && !failed
-        ? item.changes?.map(({ path, kind }) => ({ path, kind: kind.type }))
+        ? item.changes?.map(({ path, kind, diff }) => ({
+            path,
+            kind: kind.type,
+            ...codexCounts(kind.type, diff),
+          }))
         : undefined,
   };
 }

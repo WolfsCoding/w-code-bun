@@ -230,6 +230,19 @@ test("a request shows the whole command, and a step says what the call does", ()
     status: "running",
     detail: "bun test",
   });
+  const edit = {
+    toolCallId: "2",
+    kind: "edit",
+    content: [
+      { type: "diff", path: "a.ts", oldText: "a\nb\n", newText: "a\nc\nd\n" },
+      { type: "diff", path: "b.ts", newText: "new\n" },
+    ],
+  };
+  expect(acpStep({ ...edit, status: "completed" })?.changes).toEqual([
+    { path: "a.ts", kind: "update", added: 2, removed: 1 },
+    { path: "b.ts", kind: "add", added: 1, removed: 0 },
+  ]);
+  expect(acpStep({ ...edit, status: "in_progress" })?.changes).toBeUndefined();
   expect(acpDetail({ title: "Send mail", rawInput: { to: "sam" } })).toContain('"to": "sam"');
 });
 

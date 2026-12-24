@@ -441,6 +441,7 @@ test("recovers a first turn before the first state write, including tool status 
   turn.append({ type: "session", value: "write-session" });
   turn.append({ type: "tool", value: { id: "edit", name: "edit", status: "running" } });
   turn.append({ type: "usage", value: { input: 4, output: 2 } });
+  turn.append({ type: "goal", value: { objective: "Ship it", status: "paused" } });
   turn.append({ type: "tasks", value: [{ text: "Fix it", status: "running" }] });
   expect(log.activeTurns()[0].id).toBe(job.turnId!);
   log.close();
@@ -455,6 +456,7 @@ test("recovers a first turn before the first state write, including tool status 
   expect(recovered.sessionId).toBeUndefined();
   expect(recovered.messages[1].steps?.[0].status).toBe("interrupted");
   expect(recovered.messages[1].usage?.output).toBe(2);
+  expect(recovered.messages[1].goal).toEqual({ objective: "Ship it", status: "paused" });
   expect(recovered.messages[1].tasks).toEqual([{ text: "Fix it", status: "running" }]);
 });
 test("rebuilds the review from a durable baseline after a workspace crash", async () => {

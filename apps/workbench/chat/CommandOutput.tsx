@@ -15,11 +15,18 @@ import { readAnsi, type AnsiStyle } from "./ansi";
 import { grown } from "./reply/grown";
 
 /**
- * Where the host keeps what the commands and subagents below did. Absent for a turn recorded
+ * Where the host keeps what the steps below did. Absent for a turn recorded
  * elsewhere.
  */
 export const TurnContext = createContext<
-  { id: string; turnId: string; openSubagent: (step: string) => void } | undefined
+  | {
+      id: string;
+      turnId: string;
+      openSubagent: (step: string) => void;
+      /** Shows the diff of a file of the project, once the turn is over. */
+      diffOf: (path: string) => (() => void) | undefined;
+    }
+  | undefined
 >(undefined);
 
 /** Follows the output of a command that runs, or loads one that is longer than its step shows. */

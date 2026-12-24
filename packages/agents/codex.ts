@@ -1,5 +1,5 @@
 import type { RunAccess } from "./access";
-import { codexStep, LONGEST, tasksOf, type CodexItem } from "./activity";
+import { clip, codexStep, LONGEST, tasksOf, type CodexItem } from "./activity";
 import { connect, type Json } from "./appServer";
 import { codexModels } from "./catalog";
 import { codexCli } from "./clis";
@@ -9,7 +9,15 @@ import { checkImages, isUrl } from "./media";
 import { prepareServers } from "./mcp";
 import { commandLine, envOf, type Launch } from "./launch";
 import { checkTokens, startCli } from "./process";
-import type { AgentCommand, AgentProvider, CommandScope, Emit, RunInput, Subagent } from "./provider";
+import type {
+  AgentCommand,
+  AgentGoal as Goal,
+  AgentProvider,
+  CommandScope,
+  Emit,
+  RunInput,
+  Subagent,
+} from "./provider";
 import type { AgentQuestion } from "./requests";
 import { codexTotal, type TokenUsage } from "./usage";
 
@@ -130,7 +138,6 @@ export function approvalForm(schema: unknown) {
 
 type Item = CodexItem & { phase?: string; receiverThreadIds?: string[]; prompt?: string | null };
 type TurnError = { message: string; codexErrorInfo?: unknown };
-type Goal = { objective: string; status: string };
 type Params = Json & {
   threadId?: string;
   itemId?: string;
@@ -165,6 +172,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
   let thread = input.sessionId ?? "";
   let turn: string | undefined;
   let goal: Goal | undefined;
+  let told: Goal | null | undefined;
   let error: TurnError | undefined;
   let usage: TokenUsage | undefined;
   let said = false;
@@ -189,6 +197,11 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     said = true;
   };
   const notice = (text: string) => say(text, { startsMessage: true });
+  const tellGoal = () => {
+    const next = goal ? { objective: clip(goal.objective)!, status: goal.status } : null;
+    if (JSON.stringify(next) !== JSON.stringify(told)) emit({ type: "goal", value: next });
+    told = next;
+  };
   const agent = (id: string, changes: Partial<Subagent>) => {
     const known = agents.get(id);
     const next: Subagent = { id, status: "running", ...known, ...changes };
@@ -323,6 +336,8 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
         case "thread/goal/cleared":
           if (!mine) return;
           goal = params.goal as Goal | undefined;
+          // Pausing it while a turn is prepared is no news.
+          if (started && !starting) tellGoal();
           return settle();
         case "mcpServer/startupStatus/updated":
           if (params.status === "failed") mcp?.failed(String(params.name), params.error);
@@ -508,6 +523,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
       await begin(text, extra);
       if (!error && goal?.status === "paused") await setGoal({ status: "active" });
       starting = false;
+      tellGoal();
       settle();
       return over.promise;
     };
@@ -535,16 +551,24 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
       started = true;
       await call("thread/compact/start", { threadId: thread });
       await over.promise;
+      if (goal) tellGoal();
       return notice("Compacted the conversation.");
     }
     if (command === "goal") {
       const word = rest.toLowerCase();
-      if (!goal && ["", "clear", "pause", "resume"].includes(word)) return notice("No goal set");
-      if (goal && !word) return notice(goalText(goal));
-      if (goal && word === "pause") return notice(`Goal paused: ${goal.objective}`);
+      if (!goal && ["", "clear", "pause", "resume"].includes(word)) {
+        tellGoal();
+        return notice("No goal set");
+      }
+      if (goal && (!word || word === "pause")) {
+        tellGoal();
+        return notice(word ? `Goal paused: ${goal.objective}` : goalText(goal));
+      }
       if (goal && word === "clear") {
         const { objective } = goal;
         await call("thread/goal/clear", { threadId: thread });
+        goal = undefined;
+        tellGoal();
         return notice(`Goal cleared: ${objective}`);
       }
       const again = word === "resume" && goal;

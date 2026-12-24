@@ -206,7 +206,9 @@ export function Workbench({ info }: { info: Info }) {
     draft?: string;
   }>();
   const [notice, notify] = useState("");
-  const [historyId, reviewTurn] = useState<string>();
+  const [reviewed, setReviewed] = useState<{ turn: string; path?: string }>();
+  const reviewTurn = (turn?: string, path?: string) =>
+    setReviewed(turn === undefined ? undefined : { turn, path });
   const [conflict, compare] = useState<{ thread: string; conflict: Conflict }>();
   const [worktreesOpen, showWorktrees] = useState<boolean | "new">(false);
   const [usageOpen, showUsage] = useState(false);
@@ -1289,7 +1291,7 @@ export function Workbench({ info }: { info: Info }) {
         patch: (change) => patch(change, id),
         send: (how) => send(thread, how),
         sendQueued: (item) => sendQueued(thread, item),
-        resume: () => resume(thread),
+        resume: (prompt) => resume(thread, prompt),
         cancel: () => void call("cancel", id).catch(report),
         dismissSuggestion: () => nextPrompt.dismiss(id),
         stash: (stash) => change({ stash }),
@@ -1306,9 +1308,9 @@ export function Workbench({ info }: { info: Info }) {
           showHere();
           own.open(path, line);
         },
-        review(turn) {
+        review(turn, path) {
           showHere();
-          reviewTurn(turn);
+          reviewTurn(turn, path);
         },
         restored: own.checkpointChanged,
         favorites: (favoriteModels) => settings.write("device", { favoriteModels }),
@@ -2002,7 +2004,8 @@ export function Workbench({ info }: { info: Info }) {
                       : send(chatThread, how)
                   }
                   sendQueued={(item) => sendQueued(chatThread, item)}
-                  resume={() => resume(chatThread)}
+                  resume={(prompt) => resume(chatThread, prompt)}
+                  openDiff={reviewTurn}
                   editorText={s?.file?.text}
                   branch={(listed && s?.repo.branch) || ""}
                   menu={s && threadMenu}
@@ -2166,7 +2169,7 @@ export function Workbench({ info }: { info: Info }) {
                 respond={(id, answer) => respond(side.id, id, answer)}
                 send={(how) => send(side, how)}
                 sendQueued={(item) => sendQueued(side, item)}
-                resume={() => resume(side)}
+                resume={(prompt) => resume(side, prompt)}
                 editorText={s.file?.text}
                 branch=""
                 onFilesRestored={s.checkpointChanged}
@@ -2253,10 +2256,11 @@ export function Workbench({ info }: { info: Info }) {
           )}
         </footer>
         {s && <Announcer key={s.thread.id} busy={activity ?? ""} messages={s.thread.messages} />}
-        {s && historyId !== undefined && (
+        {s && reviewed && (
           <TurnReview
             thread={s.thread.id}
-            selected={historyId}
+            selected={reviewed.turn}
+            path={reviewed.path}
             close={() => reviewTurn(undefined)}
             dirty={(path) =>
               Object.keys(s.files).some((open) => s.pathKey(open) === s.pathKey(path) && s.dirty(open))
