@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { ChevronLeft, ChevronRight, Download, FolderOpen } from "lucide-react";
+import { ChevronLeft, ChevronRight, Download, FolderOpen, Pencil } from "lucide-react";
 import type { Attachment, PreviewFile } from "../../../packages/protocol";
 import { call } from "../app/api";
 import { FileView, sizeOf, useText } from "../previews/FilePreview";
 import { previewOf } from "../previews/kinds";
 import { CodeBlock } from "../previews/MarkdownPreview";
+import { redrawn } from "./files";
+import { ImageDrawing } from "./ImageDrawing";
 import { Copy } from "./reply/Copy";
 import { Viewer } from "./reply/images";
 import { SnapShotView } from "./SnapShotChip";
@@ -12,7 +14,7 @@ import { useAttachmentFile, type LoadedFile } from "./useAttachmentFile";
 import "./attachments.css";
 
 /** Attachments of one message, and the one that is open. */
-export type Viewed = { items: Attachment[]; index: number };
+export type Viewed = { items: Attachment[]; index: number; unsent?: boolean };
 
 /** A folder is only a path, and a secret stays closed. */
 export const isViewable = ({ folder, secret }: Attachment) => !folder && !secret;
@@ -89,8 +91,14 @@ export function AttachmentViewer({
   items: all,
   index: start,
   desktop,
+  replace,
   close,
-}: Viewed & { desktop: boolean; close: () => void }) {
+}: Omit<Viewed, "unsent"> & {
+  desktop: boolean;
+  /** Changes an attachment of the unsent message. A sent one stays as it is. */
+  replace?: (item: Attachment, next: Attachment) => void;
+  close: () => void;
+}) {
   // A SnapShot opens in a view of its own.
   const items = all[start].source ? [all[start]] : all.filter((a) => isViewable(a) && !a.source);
   const [index, setIndex] = useState(items.indexOf(all[start]));
@@ -98,12 +106,27 @@ export function AttachmentViewer({
   const { file, error } = useAttachmentFile(item);
   const { name, image, text, comment } = item;
   const [failed, fail] = useState<string>();
+  const [drawing, draw] = useState(false);
   const move = (by: number) => {
     fail(undefined);
     setIndex((index + by + items.length) % items.length);
   };
-  if (item.source) return <SnapShotView file={item} source={item.source} close={close} />;
   const picture = !!image && !error;
+  if (drawing && replace && file)
+    return (
+      <ImageDrawing
+        src={file.url}
+        name={name}
+        save={async (drawn) => replace(item, await redrawn(item, drawn))}
+        close={() => draw(false)}
+      />
+    );
+  const pencil = replace && picture && file && (
+    <button data-tip aria-label="Draw on image" onClick={() => draw(true)}>
+      <Pencil />
+    </button>
+  );
+  if (item.source) return <SnapShotView file={item} source={item.source} tools={pencil} close={close} />;
   const tools = (
     <>
       <small>{attachmentSize(item)}</small>
@@ -120,6 +143,7 @@ export function AttachmentViewer({
           </button>
         </>
       )}
+      {pencil}
       {text !== undefined && <Copy text={text} title="Copy text" />}
       {!desktop && comment === undefined && (file || !item.file) && (
         <button

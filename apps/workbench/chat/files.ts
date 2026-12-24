@@ -57,6 +57,23 @@ async function readImage(file: File, resize: boolean) {
     image.close();
   }
 }
+/** The attachment with another picture, of which the host gets a copy. */
+async function withPicture(attachment: Attachment, picture: File, resize: boolean) {
+  const image = await readImage(picture, resize);
+  if (!image) return;
+  const file = await copyToHost(image.sent, () => {});
+  return { ...attachment, image: image.preview, file, size: image.sent.size };
+}
+/** Puts a drawn picture in the place of the one it was drawn on. */
+export async function redrawn(attachment: Attachment, picture: File): Promise<Attachment> {
+  const name = attachment.name.replace(/\.gif$/i, ".png");
+  // A drawing can make a file too large for the providers that was not before.
+  const changed =
+    (await withPicture({ ...attachment, name }, picture, false)) ??
+    (await withPicture({ ...attachment, name }, picture, true));
+  if (!changed) throw Error("The drawing is too large.");
+  return changed;
+}
 /**
  * Puts a picture made in the app on the host like an attached one, so what is saved with the thread
  * stays small. Without a copy the attachment holds the whole picture itself.
@@ -67,10 +84,8 @@ export async function copyPicture(attachment: Attachment): Promise<Attachment> {
   try {
     const bytes = Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0));
     const name = attachment.name.replace(/\.(png|jpe?g|webp)$/i, "") + "." + type;
-    const image = await readImage(new File([bytes], name, { type: "image/" + type }), false);
-    if (!image) return attachment;
-    const file = await copyToHost(image.sent, () => {});
-    return { ...attachment, image: image.preview, file, size: image.sent.size };
+    const picture = new File([bytes], name, { type: "image/" + type });
+    return (await withPicture(attachment, picture, false)) ?? attachment;
   } catch {
     return attachment;
   }

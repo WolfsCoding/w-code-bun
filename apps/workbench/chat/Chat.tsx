@@ -492,6 +492,13 @@ export function Chat(props: ChatProps) {
     warn("");
     close();
   }
+  /** Changes an attachment in the unsent message and where it is open. */
+  function replaceViewed(item: Attachment, next: Attachment) {
+    const swap = (items: Attachment[] = []) =>
+      items.map((other) => (other.file === item.file && other.image === item.image ? next : other));
+    latest.current.patch((thread) => ({ attachments: swap(thread.attachments) }), t.id);
+    setViewed((open) => open && { ...open, items: swap(open.items) });
+  }
   /** Copying a large file takes a while, so the thread is named and another one may be open then. */
   async function upload(picked: File[]) {
     if (reading || !picked.length) return;
@@ -845,7 +852,7 @@ export function Chat(props: ChatProps) {
               <DraftAttachments
                 items={attachments}
                 disabled={reading}
-                view={actions.view}
+                view={(items, index) => setViewed({ items, index, unsent: true })}
                 remove={(i) => patch({ attachments: attachments.filter((_, idx) => idx !== i) })}
               >
                 {reading && (
@@ -1145,7 +1152,13 @@ export function Chat(props: ChatProps) {
         <SecretDialog secret={secret} save={saveSecret} asText={pasteAsText} close={closeSecret} />
       )}
       {viewed && (
-        <AttachmentViewer {...viewed} desktop={info.desktop} close={() => setViewed(undefined)} />
+        <AttachmentViewer
+          items={viewed.items}
+          index={viewed.index}
+          desktop={info.desktop}
+          replace={viewed.unsent ? replaceViewed : undefined}
+          close={() => setViewed(undefined)}
+        />
       )}
       {dialog && (
         <Palette

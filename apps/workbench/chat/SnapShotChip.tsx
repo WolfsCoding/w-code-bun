@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { X } from "lucide-react";
 import type { Attachment } from "../../../packages/protocol";
 import { snapShotName, type SnapShotNode, type SnapShotSource } from "../../../packages/snapshots";
@@ -42,13 +43,19 @@ export function SnapShotChip({
   );
 }
 
-export function SnapShotView({ file, source, close }: SnapShotProps & { close: () => void }) {
+export function SnapShotView({
+  file,
+  source,
+  tools,
+  close,
+}: SnapShotProps & { tools?: ReactNode; close: () => void }) {
   const whole = useAttachmentFile(file).file;
   const name = snapShotName(source);
   return (
     <Modal label={"SnapShot of " + name} className="chat-snapshot-view" close={close}>
       <div className="row">
         <h2 className="clip fill">{name}</h2>
+        {tools}
         <button data-tip aria-label="Close" onClick={close}>
           <X />
         </button>

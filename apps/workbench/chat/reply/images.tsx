@@ -101,6 +101,8 @@ export function Viewer({
   tools,
   children,
   zoom = true,
+  dismissable,
+  closeLabel = "Close",
   close,
 }: {
   title: string;
@@ -108,14 +110,17 @@ export function Viewer({
   children: ReactNode;
   close: () => void;
   zoom?: boolean;
+  /** Whether a click outside closes it. */
+  dismissable?: boolean;
+  closeLabel?: string;
 }) {
   const [full, setFull] = useState(false);
   return (
-    <Modal label={title} className="chat-viewer" close={close}>
+    <Modal label={title} className="chat-viewer" {...{ close, dismissable }}>
       <header className="row">
         <span className="fill clip">{title}</span>
         {tools}
-        <button data-tip aria-label="Close" onClick={close}>
+        <button data-tip aria-label={closeLabel} onClick={close}>
           <X />
         </button>
       </header>
