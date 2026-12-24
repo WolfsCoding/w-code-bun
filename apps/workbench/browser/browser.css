@@ -28,6 +28,48 @@
 .wb-bar form {
   margin: 0 6px;
 }
+.workbench .wb-bar .wb-zoom {
+  flex: none;
+  width: auto;
+  padding: 0 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.wb-find {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: min(340px, calc(100% - 20px));
+  padding: 4px;
+}
+.workbench .wb-find input {
+  flex: 1;
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  background: none;
+  color: var(--fg);
+  outline: none;
+  user-select: text;
+}
+.wb-find [role="status"] {
+  flex: none;
+  min-width: 34px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+.wb-find [data-none] {
+  color: var(--negative);
+}
+.wb-find button {
+  flex: none;
+}
 .wb-loading {
   animation: wb-turn 1s linear infinite;
 }

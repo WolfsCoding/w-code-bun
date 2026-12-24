@@ -19,6 +19,7 @@ import {
   sourceOf,
   watchTitle,
 } from "./scripts";
+import { findText } from "./find";
 import { outline, type AxNode } from "./outline";
 
 export type PageState = {
@@ -102,11 +103,23 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     chromium.send(method, params, session);
   const quiet = (method: string, params?: Record<string, unknown>) =>
     void send(method, params).catch(() => {});
+  /** The room the page is shown in, and the pixels it lays itself out in, which are fewer zoomed in. */
+  let room = defaultSize;
+  let zoom = 1;
   let size = defaultSize;
   const { scale } = chromium;
   let casting = false;
-  let frames = 0;
-  let settling: Timer | undefined;
+  /** Until when, and for how many pictures, the page is kept drawing. */
+  let drawUntil = 0;
+  let captures = 0;
+  let drawing: Promise<void> | undefined;
+  /** The picker has the overlay to itself. */
+  let overlayTaken = false;
+  /**
+   * Pictures and size changes take turns. Chromium changes the size for a picture and then puts
+   * back the one before, so two at once leave a wrong one. The pointer of a zoomed page waits too.
+   */
+  let turns: Promise<unknown> = Promise.resolve();
   /** Counts documents, so a reference read from one page never points into the next. */
   let documents = 0;
   let dialog: PageDialog | undefined;
@@ -171,68 +184,108 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       ...(title ? { title: clip(title, 300) } : {}),
     });
   }
-  const metrics = () =>
-    send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: scale, mobile: false });
+  async function metrics() {
+    await send("Emulation.setDeviceMetricsOverride", {
+      ...size,
+      scale: zoom,
+      deviceScaleFactor: scale * zoom,
+      mobile: false,
+      dontSetVisibleSize: true,
+    });
+    // Frames have the size of the view, which would otherwise shrink with the layout.
+    await send("Emulation.setVisibleSize", room);
+  }
+  async function shape(nextRoom: Size, nextZoom: number) {
+    if (nextRoom.width === room.width && nextRoom.height === room.height && nextZoom === zoom) return;
+    room = nextRoom;
+    zoom = nextZoom;
+    size = { width: Math.round(room.width / zoom), height: Math.round(room.height / zoom) };
+    await resized();
+  }
   function startCast() {
     quiet("Page.startScreencast", { format: "jpeg", quality: 85, everyNthFrame: 1 });
   }
-  function frame(image: Buffer, ack = () => {}) {
+  function frame(image: Buffer, ack: () => void) {
     // Right after a resize Chromium still sends the old surface, scaled. The next frame may be long.
     const drawn = jpegSize(image);
-    const fits = (edge: number, wanted: number) => Math.abs(edge - wanted * scale) <= 2;
-    if (!casting || !drawn || !fits(drawn.width, size.width) || !fits(drawn.height, size.height))
+    // A zoomed page is laid out in whole pixels, each of which is several of a frame.
+    const fits = (edge: number, wanted: number) =>
+      Math.abs(edge - wanted * scale) <= 2 + (zoom === 1 ? 0 : zoom * scale);
+    if (!casting || !drawn || !fits(drawn.width, room.width) || !fits(drawn.height, room.height))
       return ack();
-    frames++;
     on.frame(image, ack);
   }
+  function turn<T>(work: () => Promise<T>): Promise<T> {
+    const done = turns.then(work);
+    turns = done.catch(() => {});
+    return done;
+  }
+  /**
+   * Chromium draws a page at rest once a second, which holds up its frames and pictures. A clear
+   * overlay that keeps moving makes it draw right away, and the page cannot tell.
+   */
+  function draw(ms = 0) {
+    drawUntil = Math.max(drawUntil, performance.now() + ms);
+    drawing ??= keepDrawing()
+      .catch(() => {})
+      .finally(() => (drawing = undefined));
+  }
+  async function keepDrawing() {
+    const color = { r: 0, g: 0, b: 0, a: 0 };
+    for (let x = 0; !overlayTaken && (captures || performance.now() < drawUntil); x = 1 - x) {
+      await send("Overlay.highlightRect", { x, y: 0, width: 1, height: 1, color });
+      await Bun.sleep(16);
+    }
+    await send("Overlay.hideHighlight");
+  }
   async function capture(params: Record<string, unknown>): Promise<string> {
-    const before = size;
+    captures++;
+    if (!overlayTaken) draw();
     try {
       return (await within(send("Page.captureScreenshot", params), 10_000)).data;
     } finally {
-      // Chromium ends a capture by restoring the page size it began with.
-      if (size !== before) await resized();
+      captures--;
     }
   }
-  /** Applies the size. A page at rest sends no frame for seconds, so a picture fills in. */
   async function resized() {
-    await metrics();
-    if (!casting) return;
-    clearTimeout(settling);
-    settling = setTimeout(() => void fillIn().catch(() => {}), 150);
-  }
-  async function fillIn() {
-    const seen = frames;
-    const data = await capture({ format: "jpeg", quality: 85, optimizeForSpeed: true });
-    if (frames === seen) frame(Buffer.from(data, "base64"));
+    await turn(metrics);
+    if (casting && !overlayTaken) draw(200);
   }
   async function setPicking(next: boolean) {
-    await send("Overlay.setInspectMode", {
-      mode: next ? "searchForNode" : "none",
-      highlightConfig: {
-        showInfo: true,
-        contentColor: { r: 53, g: 116, b: 204, a: 0.25 },
-        borderColor: { r: 117, g: 170, b: 255, a: 1 },
-      },
-    });
-    // Only now does a click pick and no longer reach the page.
-    picking = next;
-    on.change({ picking });
+    overlayTaken = true;
+    try {
+      await drawing;
+      await send("Overlay.setInspectMode", {
+        mode: next ? "searchForNode" : "none",
+        highlightConfig: {
+          showInfo: true,
+          contentColor: { r: 53, g: 116, b: 204, a: 0.25 },
+          borderColor: { r: 117, g: 170, b: 255, a: 1 },
+        },
+      });
+      // Only now does a click pick and no longer reach the page.
+      picking = next;
+      on.change({ picking });
+    } finally {
+      overlayTaken = picking;
+    }
   }
-  async function screenshot(format: "png" | "jpeg", area?: { x: number; y: number } & Size) {
+  const screenshot = (format: "png" | "jpeg", area?: { x: number; y: number } & Size) =>
+    turn(() => picture(format, area));
+  async function picture(format: "png" | "jpeg", area?: { x: number; y: number } & Size) {
     if (!casting) await within(send("Page.bringToFront"));
     const options = { format, ...(format === "jpeg" ? { quality: 80 } : {}) };
     // What an agent gets is at most 1280 pixels wide, however large the page is shown.
-    const shrink = Math.min(1, 1280 / (size.width * scale));
-    const picture = async (params: object) =>
+    const shrink = Math.min(1, 1280 / (room.width * scale));
+    const take = async (params: object) =>
       `data:image/${format};base64,${await capture({ ...options, ...params })}`;
-    if (!area && shrink === 1) return picture({});
+    if (!area && shrink === 1) return take({});
     const { cssVisualViewport: view } = await within(send("Page.getLayoutMetrics"));
     const { x, y, ...box } = area ?? { x: 0, y: 0, width: view.clientWidth, height: view.clientHeight };
     // A clipped picture changes what the page paints, and the stream would show that.
     if (casting) await send("Page.stopScreencast");
     try {
-      return await picture({
+      return await take({
         clip: { ...box, x: x + view.pageX, y: y + view.pageY, scale: area ? 1 : shrink },
       });
     } finally {
@@ -402,7 +455,8 @@ export function createPage(chromium: Chromium, session: string, target: string, 
   }
 
   function mouse(type: string, x: number, y: number, extra: Record<string, unknown> = {}) {
-    return send("Input.dispatchMouseEvent", { type, x, y, ...extra });
+    // Places are in the page's pixels everywhere but here, where Chromium wants the view's.
+    return send("Input.dispatchMouseEvent", { type, x: x * zoom, y: y * zoom, ...extra });
   }
   // The popup of a select is drawn outside the page, where no frame shows it. The workbench
   // draws the list instead and the press never reaches the page.
@@ -413,6 +467,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     return guarded;
   }
   async function input(event: PageInput) {
+    if (zoom !== 1) await turns;
     switch (event.type) {
       case "mouse": {
         const { x, y, modifiers, button, buttons, clicks } = event;
@@ -490,6 +545,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
     }
   }
   async function pressAt(x: number, y: number) {
+    if (zoom !== 1) await turns;
     on.pointer(x, y, false);
     await within(mouse("mouseMoved", x, y));
     on.pointer(x, y, true);
@@ -542,12 +598,13 @@ export function createPage(chromium: Chromium, session: string, target: string, 
           .slice(0, 80);
       });
     },
-    async resize(next: Size) {
-      if (next.width === size.width && next.height === size.height) return;
-      size = next;
-      await resized();
+    /** How a panel draws the page: its layout, the zoom, and the pixels of a frame for one of it. */
+    get drawn() {
+      return { ...size, zoom, scale: scale * zoom };
     },
-    scale,
+    resize: (next: Size) => shape(next, zoom),
+    zoom: (next: number) => shape(room, next),
+    find: (query: string, step: -1 | 0 | 1) => run(findText, query, step),
     scheme: (scheme: Scheme) =>
       send("Emulation.setEmulatedMedia", {
         features: [{ name: "prefers-color-scheme", value: scheme === "system" ? "" : scheme }],
@@ -573,7 +630,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       const entry = entries[currentIndex + delta];
       if (entry) await send("Page.navigateToHistoryEntry", { entryId: entry.id });
     },
-    reload: () => send("Page.reload"),
+    reload: (ignoreCache = false) => send("Page.reload", { ignoreCache }),
     stop: () => send("Page.stopLoading"),
     /** Starts over for a new viewer, since the first frame is only sent on a start. */
     async cast(show: boolean) {
@@ -582,7 +639,7 @@ export function createPage(chromium: Chromium, session: string, target: string, 
       if (!show) return;
       await send("Page.bringToFront");
       startCast();
-      void fillIn().catch(() => {});
+      if (!overlayTaken) draw(200);
     },
     input(event: PageInput) {
       queue = queue.then(() => input(event)).catch(() => {});

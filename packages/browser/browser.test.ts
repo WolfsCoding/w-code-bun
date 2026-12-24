@@ -38,6 +38,18 @@ const pages: Record<string, string> = {
   "/scheme": `<script>const dark=matchMedia('(prefers-color-scheme: dark)');
     const tell=()=>document.title=innerWidth+(dark.matches?' dark':' light');
     onresize=dark.onchange=tell;tell()</script>`,
+  "/zoom": `<!doctype html><style>html{overflow:hidden}button{position:fixed;right:0;bottom:60px}</style>
+    <textarea autofocus></textarea><button onclick="document.title='Corner'">Corner</button><script>
+    const tell=()=>document.title=innerWidth+' x '+innerHeight+' at '+Math.round(devicePixelRatio*100)/100;
+    onresize=tell;tell();onmousedown=(e)=>document.title='Clicked '+e.clientX+', '+e.clientY</script>`,
+  "/words": `<!doctype html><title>Words</title><p>Orb<b>it
+      maps</b> (a+b)*</p><div id="host"></div><p hidden>secret</p><script>/* secret */</script>
+    <p id="state">nothing selected</p><p>two</p><p>boxes</p>
+    <div style="height:100px;overflow:auto"><p style="margin-top:3000px" id="far">ORBIT&nbsp;MAPS</p></div>
+    <p>${"eeeeeeeeee ".repeat(120)}</p>
+    <script>document.getElementById('host').attachShadow({mode:'open'}).innerHTML='<i>orbit maps</i>';
+    onselectionchange=()=>state.textContent='selected';
+    new IntersectionObserver(([x])=>x.isIntersecting&&(document.title='Seen')).observe(far)</script>`,
   "/upload": `<title>Upload</title><button onclick="ask(true)">One</button><button onclick="ask(false)">Hidden</button>
     <input type="file" id="one" accept=".txt" hidden><script>
     async function show({target:{files}}){document.title=files.length>1?files.length+' files':files[0].name+' '+await files[0].text()}
@@ -250,6 +262,64 @@ describe.skipIf(!findChromium())("the built-in browser", () => {
     await client.until(() => client.active("sizes")?.title === "800 dark");
     client.send({ type: "scheme", tab, scheme: "light" });
     await client.until(() => client.active("sizes")?.title === "800 light");
+  });
+
+  test("a zoomed page lays itself out anew and is drawn as sharp as before", async () => {
+    const { id: tab } = await open("zoom", "/zoom");
+    const zoomed = async (title: string, zoom: number) => {
+      await client.until(() => client.active("zoom")?.title === title);
+      await client.until(() => {
+        const event = client.events.findLast((event) => event.type === "viewing");
+        return event?.type === "viewing" && event.tab === tab && event.zoom === zoom;
+      });
+      const before = client.frames();
+      // A capture must not leave the page at another size.
+      await use("browser_screenshot", {}, context("zoom"));
+      client.send({ type: "input", tab, input: { type: "text", text: "x" } });
+      await client.until(() => client.frames() > before + 1);
+      const { width, height } = jpegSize(client.picture()!)!;
+      expect(Math.abs(width - 800)).toBeLessThanOrEqual(2);
+      expect(Math.abs(height - 600)).toBeLessThanOrEqual(2);
+      expect(client.active("zoom")).toMatchObject({ title, zoom });
+    };
+    for (let times = 0; times < 3; times++) client.send({ type: "zoom", tab, step: 1 });
+    await zoomed("533 x 400 at 1.5", 1.5);
+    // Places are given in the page's own pixels, whatever the zoom.
+    const at = context("zoom");
+    await use("browser_click", { x: 500, y: 390 }, at);
+    await client.until(() => client.active("zoom")?.title === "Clicked 500, 390");
+    expect((await use("browser_click", { x: 600, y: 10 }, at)).text).toContain("533 × 400");
+    expect((await use("browser_click", { ref: await refOf("Corner", at) }, at)).isError).toBeFalse();
+    await client.until(() => client.active("zoom")?.title === "Corner");
+    client.send({ type: "zoom", tab, step: 0 });
+    await zoomed("800 x 600 at 1", 1);
+    for (let times = 0; times < 5; times++) client.send({ type: "zoom", tab, step: -1 });
+    await zoomed("1600 x 1200 at 0.5", 0.5);
+  });
+
+  test("find marks text across elements and leaves the page alone", async () => {
+    const { id: tab } = await open("find", "/words");
+    const find = async (query: string, step: -1 | 0 | 1 = 0) => {
+      const before = client.events.length;
+      client.send({ type: "find", tab, query, step });
+      const event = await client.until(() =>
+        client.events.slice(before).find((event) => event.type === "found"),
+      );
+      return event.type === "found" && [event.active, event.total];
+    };
+    // Split by a tag and a line break, in a shadow root and in a scroller, but not where hidden.
+    expect(await find("orbit maps")).toEqual([1, 3]);
+    expect(await find("orbit maps", 1)).toEqual([2, 3]);
+    expect(await find("orbit maps", 1)).toEqual([3, 3]);
+    await client.until(() => client.active("find")?.title === "Seen");
+    expect(await find("orbit maps", 1)).toEqual([1, 3]);
+    expect(await find("orbit maps", -1)).toEqual([3, 3]);
+    expect(await find("(a+b)*")).toEqual([1, 1]);
+    expect(await find("secret")).toEqual([0, 0]);
+    expect(await find("two boxes")).toEqual([0, 0]);
+    expect(await find("e")).toEqual([1, 1000]);
+    expect(await find("")).toEqual([0, 0]);
+    expect((await use("browser_read", {}, context("find"))).text).toContain("nothing selected");
   });
 
   test("a recording is written as it arrives and kept when the window goes", async () => {

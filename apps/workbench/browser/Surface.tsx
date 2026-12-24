@@ -39,13 +39,15 @@ export function Surface({
   const cut = useRef<PageInput>(null);
   const press = useRef({ at: 0, x: 0, y: 0, count: 0 });
   const [room, measure] = useState<Size>();
-  const [page, setPage] = useState<Size & { scale: number }>();
+  const turned = useRef(0);
+  const [page, setPage] = useState<Size & { scale: number; zoom: number }>();
   const [frame, setFrame] = useState<Size>();
   const [cursor, setCursor] = useState("default");
   const [menu, setMenu] = useState<SelectMenu | null>(null);
   const [agent, setAgent] = useState<{ x: number; y: number; press: number }>();
   const send = (input: PageInput) => browser.send({ type: "input", tab: id, input });
-  const fit = room && page ? Math.min(1, room.width / page.width, room.height / page.height) : 1;
+  /** Pixels of the window for one of the page. */
+  const fit = room && page ? Math.min(page.zoom, room.width / page.width, room.height / page.height) : 1;
 
   useEffect(() => {
     const node = space.current!;
@@ -81,8 +83,7 @@ export function Surface({
   }, []);
   useEffect(() => {
     return browser.listen((event) => {
-      if (event.type === "viewing" && event.tab === id)
-        setPage({ width: event.width, height: event.height, scale: event.scale });
+      if (event.type === "viewing" && event.tab === id) setPage(event);
       if (event.type === "cursor") setCursor(event.cursor);
       if (event.type === "options" && event.tab === id) setMenu(event.menu);
       if (event.type === "pointer" && event.tab === id)
@@ -149,7 +150,16 @@ export function Surface({
   }
   const wheel = useEffectEvent((e: WheelEvent) => {
     e.preventDefault();
-    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? (room?.height ?? 800) : 1;
+    const lines = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? (room?.height ?? 800) : 1;
+    if (e.ctrlKey || e.metaKey) {
+      // One notch of a wheel is about 100. A touchpad sends many small ones for the same way.
+      turned.current += e.deltaY * lines;
+      if (Math.abs(turned.current) < 50) return;
+      browser.send({ type: "zoom", tab: id, step: turned.current < 0 ? 1 : -1 });
+      turned.current = 0;
+      return;
+    }
+    const unit = lines / (page?.zoom ?? 1);
     send({ type: "wheel", ...point(e), modifiers: held(e), dx: e.deltaX * unit, dy: e.deltaY * unit });
   });
   useEffect(() => {

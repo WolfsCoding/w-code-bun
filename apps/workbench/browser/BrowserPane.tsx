@@ -13,10 +13,12 @@ import {
 } from "lucide-react";
 import type { Attachment } from "../../../packages/protocol";
 import { addressOf, type BrowserTab, type LocalServer } from "../../../packages/browser/types";
+import { commandOf } from "../../../packages/preferences/keys";
 import { call } from "../app/api";
 import { browser, useBrowserState } from "./client";
 import { AgentBar } from "./AgentBar";
 import { ChooseFiles, Downloads } from "./Files";
+import { FindBar } from "./FindBar";
 import { canRecord } from "./recording";
 import { SavedRecording } from "./SavedRecording";
 import { ConsoleDrawer, PageTools, SizeBar } from "./PageTools";
@@ -26,6 +28,7 @@ import "./browser.css";
 
 const siteName = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 const nameOf = (tab: BrowserTab) => tab.title || siteName(tab.url) || "New tab";
+const percent = (zoom: number) => Math.round(zoom * 100) + "%";
 
 export function BrowserPane({
   thread,
@@ -47,6 +50,10 @@ export function BrowserPane({
   const [logs, showLogs] = useState(false);
   const [recording, record] = useState(false);
   const [signIns, showSignIns] = useState(false);
+  /** Counts how often find was asked for. 0 is closed. */
+  const [finding, find] = useState(0);
+  const pane = useRef<HTMLElement>(null);
+  const [width, measure] = useState(1000);
   const newTab = () => {
     browser.send({ type: "new", thread });
     address.current?.focus();
@@ -60,21 +67,39 @@ export function BrowserPane({
   function keys(e: KeyboardEvent) {
     if (e.defaultPrevented) return;
     const key = e.key.toLowerCase();
-    const mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey;
+    const command = (e.ctrlKey || e.metaKey) && !e.altKey;
+    const mod = command && !e.shiftKey;
     if (mod && key === "l") address.current?.select();
     else if (mod && key === "t") newTab();
     else if (mod && key === "w") tab ? browser.send({ type: "close", tab: tab.id }) : close();
-    else if ((mod && key === "r") || key === "f5") tab && browser.send({ type: "reload", tab: tab.id });
-    else if (tab && e.altKey && key === "arrowleft")
-      browser.send({ type: "history", tab: tab.id, delta: -1 });
-    else if (tab && e.altKey && key === "arrowright")
-      browser.send({ type: "history", tab: tab.id, delta: 1 });
+    else if ((command && key === "r") || key === "f5")
+      tab &&
+        browser.send({ type: "reload", tab: tab.id, hard: e.shiftKey || (command && key === "f5") });
+    else if (tab && e.altKey && key === "arrowleft") step(-1);
+    else if (tab && e.altKey && key === "arrowright") step(1);
+    else if (tab?.url && commandOf(e) === "find") find((n) => n + 1);
+    // The plus needs Shift on some keyboards and shares its key with = there.
+    else if (tab?.url && command && (key === "+" || key === "=")) zoom(1);
+    else if (tab?.url && mod && key === "-") zoom(-1);
+    else if (tab?.url && mod && key === "0") zoom(0);
     else return;
     e.preventDefault();
     e.stopPropagation();
   }
+  const step = (delta: -1 | 1) => browser.send({ type: "history", tab: tab!.id, delta });
+  const zoom = (step: -1 | 0 | 1) => browser.send({ type: "zoom", tab: tab!.id, step });
+  const pick = () => browser.send({ type: "pick", tab: tab!.id, on: !tab!.picking });
+  const openOutside = () =>
+    desktop ? void call("openLink", tab!.url) : void window.open(tab!.url, "_blank", "noopener");
+  useEffect(() => {
+    const observer = new ResizeObserver(([{ contentRect }]) => measure(contentRect.width));
+    observer.observe(pane.current!);
+    return () => observer.disconnect();
+  }, []);
+  const narrow = width < 400;
+  const tiny = width < 260;
   return (
-    <section className="pane fill wb-browser" aria-label="Browser" onKeyDownCapture={keys}>
+    <section className="pane fill wb-browser" aria-label="Browser" ref={pane} onKeyDownCapture={keys}>
       <div className="tabs">
         <div className="row tab-strip fill" role="tablist" aria-label="Browser tabs">
           {tabs.map((item) => (
@@ -107,42 +132,55 @@ export function BrowserPane({
         </button>
       </div>
       <div className="wb-bar">
-        <button
-          data-tip
-          aria-label="Back"
-          disabled={!tab?.back}
-          onClick={() => browser.send({ type: "history", tab: tab!.id, delta: -1 })}
-        >
-          <ArrowLeft />
-        </button>
-        <button
-          data-tip
-          aria-label="Forward"
-          disabled={!tab?.forward}
-          onClick={() => browser.send({ type: "history", tab: tab!.id, delta: 1 })}
-        >
-          <ArrowRight />
-        </button>
+        {!tiny && (
+          <>
+            <button data-tip aria-label="Back" disabled={!tab?.back} onClick={() => step(-1)}>
+              <ArrowLeft />
+            </button>
+            <button data-tip aria-label="Forward" disabled={!tab?.forward} onClick={() => step(1)}>
+              <ArrowRight />
+            </button>
+          </>
+        )}
         <button
           data-tip
           aria-label={tab?.loading ? "Stop loading" : "Reload"}
           disabled={!tab?.url}
-          onClick={() => browser.send({ type: tab!.loading ? "stop" : "reload", tab: tab!.id })}
+          onClick={(e) =>
+            browser.send(
+              tab!.loading
+                ? { type: "stop", tab: tab!.id }
+                : { type: "reload", tab: tab!.id, hard: e.shiftKey },
+            )
+          }
         >
           {tab?.loading ? <X /> : <RotateCw />}
         </button>
         <Address key={tab?.id} url={tab?.url ?? ""} input={address} go={go} />
-        <button
-          data-tip={tab?.picking ? "Stop picking" : "Pick an element for the agent"}
-          aria-label="Pick an element"
-          aria-pressed={!!tab?.picking}
-          className={tab?.picking ? "selected" : ""}
-          disabled={!tab?.url || !!tab.error}
-          onClick={() => browser.send({ type: "pick", tab: tab!.id, on: !tab!.picking })}
-        >
-          <SquareMousePointer />
-        </button>
-        {canRecord && (
+        {tab?.url && tab.zoom !== 1 && !tiny && (
+          <button
+            className="wb-zoom"
+            data-tip="Back to actual size"
+            aria-label={`Zoom ${percent(tab.zoom)}`}
+            onClick={() => browser.send({ type: "zoom", tab: tab.id, step: 0 })}
+          >
+            {percent(tab.zoom)}
+          </button>
+        )}
+        {!narrow && (
+          <button
+            data-tip={tab?.picking ? "Stop picking" : "Pick an element for the agent"}
+            aria-label="Pick an element"
+            aria-pressed={!!tab?.picking}
+            className={tab?.picking ? "selected" : ""}
+            disabled={!tab?.url || !!tab.error}
+            onClick={pick}
+          >
+            <SquareMousePointer />
+          </button>
+        )}
+        {/* A recording that runs always shows, since it has to be stopped here. */}
+        {canRecord && (!narrow || recording) && (
           <button
             data-tip={recording ? "Stop recording" : "Record a video of the page"}
             aria-label="Record"
@@ -154,15 +192,50 @@ export function BrowserPane({
             <Video />
           </button>
         )}
-        <PageTools tab={tab} console={logs} toggleConsole={() => showLogs(!logs)} />
-        {tab?.url && (
-          <button
-            data-tip
-            aria-label="Open in your browser"
-            onClick={() =>
-              desktop ? void call("openLink", tab.url) : void window.open(tab.url, "_blank", "noopener")
-            }
-          >
+        <PageTools
+          tab={tab}
+          console={logs}
+          toggleConsole={() => showLogs(!logs)}
+          find={() => find((n) => n + 1)}
+          narrow={narrow}
+          hidden={[
+            ...(tiny
+              ? [
+                  {
+                    label: "Back",
+                    icon: <ArrowLeft />,
+                    disabled: !tab?.back,
+                    action: () => step(-1),
+                  },
+                  {
+                    label: "Forward",
+                    icon: <ArrowRight />,
+                    disabled: !tab?.forward,
+                    action: () => step(1),
+                  },
+                ]
+              : []),
+            ...(narrow
+              ? [
+                  { label: "Open in your browser", icon: <ExternalLink />, action: openOutside },
+                  {
+                    label: tab?.picking ? "Stop picking" : "Pick an element",
+                    icon: <SquareMousePointer />,
+                    disabled: !!tab?.error,
+                    action: pick,
+                  },
+                  {
+                    label: "Record a video",
+                    icon: <Video />,
+                    disabled: !canRecord || recording || !!tab?.error,
+                    action: () => record(true),
+                  },
+                ]
+              : []),
+          ]}
+        />
+        {tab?.url && !narrow && (
+          <button data-tip aria-label="Open in your browser" onClick={openOutside}>
             <ExternalLink />
           </button>
         )}
@@ -191,6 +264,18 @@ export function BrowserPane({
               recording={recording}
               recorded={() => record(false)}
             />
+            {finding > 0 && !tab.error && (
+              <FindBar
+                key={tab.id + "-find"}
+                tab={tab}
+                asked={finding}
+                tiny={tiny}
+                close={() => {
+                  find(0);
+                  focusPage((n) => n + 1);
+                }}
+              />
+            )}
             {tab.error && (
               <div className="welcome wb-error" role="alert">
                 <strong>This page did not open</strong>

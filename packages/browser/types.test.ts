@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { addressOf, pageActionRule, pickPrompt } from "./types";
+import { addressOf, nextZoom, pageActionRule, pickPrompt } from "./types";
 import { listeningPorts } from "./servers";
 import { outline } from "./outline";
 
@@ -24,6 +24,11 @@ test("the address bar reads addresses, local ports and searches", () => {
   };
   for (const [typed, url] of Object.entries(cases))
     expect([typed, addressOf(typed)]).toEqual([typed, url]);
+});
+
+test("zoom moves from one level to the next and stops at the ends", () => {
+  expect([nextZoom(1, 1), nextZoom(1, -1), nextZoom(3, 0)]).toEqual([1.1, 0.9, 1]);
+  expect([nextZoom(5, 1), nextZoom(0.25, -1)]).toEqual([5, 0.25]);
 });
 
 test("a thread's permission mode decides what an agent may do on a page", () => {

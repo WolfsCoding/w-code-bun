@@ -9,6 +9,7 @@ import { localServers } from "./servers";
 import { signInCookies, signInProfiles, signInSites } from "./signIns";
 import {
   addressOf,
+  nextZoom,
   pageActionRule,
   siteOf,
   validSize,
@@ -48,7 +49,7 @@ type Thread = {
   queue: Promise<unknown>;
 };
 type Saved = Pick<ThreadBrowser, "active"> & {
-  tabs: Pick<BrowserTab, "id" | "url" | "title" | "viewport" | "scheme">[];
+  tabs: Pick<BrowserTab, "id" | "url" | "title" | "viewport" | "zoom" | "scheme">[];
 };
 type Session = {
   timer?: Timer;
@@ -128,6 +129,7 @@ export function browserService(options: {
         loading: false,
         back: false,
         forward: false,
+        zoom: 1,
         scheme: "system",
         picking: false,
         errors: 0,
@@ -172,11 +174,12 @@ export function browserService(options: {
           id,
           JSON.stringify({
             active,
-            tabs: tabs.map(({ state: { id, url, title, viewport, scheme } }) => ({
+            tabs: tabs.map(({ state: { id, url, title, viewport, zoom, scheme } }) => ({
               id,
               url,
               title,
               viewport,
+              zoom,
               scheme,
             })),
           } satisfies Saved),
@@ -309,6 +312,7 @@ export function browserService(options: {
     }
     const tab = newTab(from.thread, {
       viewport: from.state.viewport,
+      zoom: from.state.zoom,
       scheme: from.state.scheme,
       loading: true,
     });
@@ -359,6 +363,7 @@ export function browserService(options: {
     if (tab.state.scheme !== "system") void page.scheme(tab.state.scheme).catch(() => {});
     void chromium.send("Runtime.runIfWaitingForDebugger", {}, session).catch(() => {});
     await ready;
+    await page.zoom(tab.state.zoom);
     if (tab.state.viewport) await page.resize(tab.state.viewport);
     return page;
   }
@@ -462,7 +467,7 @@ export function browserService(options: {
     if (ws.data.view !== view) return;
     await page.resize(tab.state.viewport ?? view.size);
     if (ws.data.view !== view) return;
-    send(ws, { type: "viewing", tab: view.tab, ...page.size, scale: page.scale });
+    send(ws, { type: "viewing", tab: view.tab, ...page.drawn });
     if (page.casting && before?.tab === view.tab) return;
     for (const ack of tab.waitingFrames.splice(0)) ack();
     await page.cast(true);
@@ -510,7 +515,20 @@ export function browserService(options: {
         // After a failure the page itself is not at the address on show.
         if (tab.state.error || !tab.page) return go(tab, tab.state.url);
         update(tab, { notice: undefined });
-        return void (await (await tab.page).reload());
+        return void (await (await tab.page).reload(message.hard));
+      }
+      case "zoom": {
+        const tab = find(message.tab);
+        update(tab, { zoom: nextZoom(tab.state.zoom, message.step) });
+        await (await tab.page)?.zoom(tab.state.zoom);
+        return resized(tab);
+      }
+      case "find": {
+        const { tab, query, step } = message;
+        const page = await find(tab).page;
+        if (page)
+          send(ws, { type: "found", tab, query, ...(await page.find(query.slice(0, 200), step)) });
+        return;
       }
       case "stop":
         return void (await (await live(find(message.tab))).stop());
@@ -629,8 +647,7 @@ export function browserService(options: {
     const [viewer] = viewers(tab);
     const size = tab.state.viewport ?? viewer?.data.view?.size ?? defaultSize;
     await page.resize(size);
-    for (const ws of viewers(tab))
-      send(ws, { type: "viewing", tab: tab.state.id, ...size, scale: page.scale });
+    for (const ws of viewers(tab)) send(ws, { type: "viewing", tab: tab.state.id, ...page.drawn });
   }
 
   const websocket: WebSocketHandler<Session> = {

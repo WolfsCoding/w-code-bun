@@ -1,5 +1,19 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { MonitorSmartphone, RotateCw, ScrollText, SunMoon, Trash2, X } from "lucide-react";
+import {
+  EllipsisVertical,
+  MonitorSmartphone,
+  Percent,
+  RefreshCw,
+  RotateCw,
+  ScrollText,
+  Search,
+  SunMoon,
+  Trash2,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import { shownKey } from "../../../packages/preferences/keys";
 import {
   presets,
   validSize,
@@ -9,6 +23,7 @@ import {
   type Size,
 } from "../../../packages/browser/types";
 import { ActionMenu, type MenuItem } from "../ui/popover";
+import { shortcutText } from "../ui/shortcut";
 import { browser } from "./client";
 
 const schemes: Record<Scheme, string> = { system: "System", light: "Light", dark: "Dark" };
@@ -16,18 +31,65 @@ const same = (a: Size, b?: Size) => a.width === b?.width && a.height === b?.heig
 const setSize = (tab: BrowserTab, size: Size | null) =>
   browser.send({ type: "viewport", tab: tab.id, size });
 
-/** Page size, colors and console of a tab. */
+/**
+ * Page size, colors and console of a tab, and a menu with the rest. In a narrow panel the menu
+ * holds everything, after `hidden`, which are the buttons the panel had no room for.
+ */
 export function PageTools({
   tab,
   console: shown,
   toggleConsole,
+  find,
+  narrow,
+  hidden,
 }: {
   tab?: BrowserTab;
   console: boolean;
   toggleConsole: () => void;
+  find: () => void;
+  narrow: boolean;
+  hidden: MenuItem[];
 }) {
   const [menu, open] = useState<{ anchor: HTMLElement; label: string; items: MenuItem[] }>();
   const disabled = !tab?.url;
+  const zoom = (step: -1 | 0 | 1) => () => browser.send({ type: "zoom", tab: tab!.id, step });
+  const more = (): MenuItem[] => [
+    ...hidden,
+    ...(narrow
+      ? [
+          { label: "Page size", icon: <MonitorSmartphone />, children: sizes() },
+          { label: "Page appearance", icon: <SunMoon />, children: looks() },
+          {
+            label: shown ? "Hide console" : "Console",
+            icon: <ScrollText />,
+            action: toggleConsole,
+          },
+        ]
+      : []),
+    {
+      label: "Find on page",
+      icon: <Search />,
+      hint: shortcutText(shownKey("find")),
+      action: find,
+      separatorBefore: true,
+    },
+    { label: "Zoom in", icon: <ZoomIn />, hint: shortcutText("Ctrl++"), action: zoom(1) },
+    { label: "Zoom out", icon: <ZoomOut />, hint: shortcutText("Ctrl+-"), action: zoom(-1) },
+    {
+      label: "Actual size",
+      icon: <Percent />,
+      hint: shortcutText("Ctrl+0"),
+      disabled: tab!.zoom === 1,
+      action: zoom(0),
+    },
+    {
+      label: "Hard reload",
+      icon: <RefreshCw />,
+      hint: shortcutText("Ctrl+Shift+R"),
+      separatorBefore: true,
+      action: () => browser.send({ type: "reload", tab: tab!.id, hard: true }),
+    },
+  ];
   const sizes = (): MenuItem[] => [
     { label: "Fit the panel", checked: !tab!.viewport, action: () => setSize(tab!, null) },
     ...Object.entries(presets).map(([label, size], index) => ({
@@ -45,38 +107,53 @@ export function PageTools({
     }));
   return (
     <>
+      {!narrow && (
+        <>
+          <button
+            data-tip
+            aria-label="Page size"
+            aria-haspopup="menu"
+            className={tab?.viewport ? "selected" : ""}
+            disabled={disabled}
+            onClick={(e) => open({ anchor: e.currentTarget, label: "Page size", items: sizes() })}
+          >
+            <MonitorSmartphone />
+          </button>
+          <button
+            data-tip
+            aria-label="Page appearance"
+            aria-haspopup="menu"
+            className={tab && tab.scheme !== "system" ? "selected" : ""}
+            disabled={disabled}
+            onClick={(e) => open({ anchor: e.currentTarget, label: "Page appearance", items: looks() })}
+          >
+            <SunMoon />
+          </button>
+          <button
+            data-tip={
+              tab?.errors
+                ? `Console · ${tab.errors} ${tab.errors === 1 ? "error" : "errors"}`
+                : "Console"
+            }
+            aria-label="Console"
+            aria-pressed={shown}
+            className={shown ? "selected" : ""}
+            disabled={disabled}
+            onClick={toggleConsole}
+          >
+            <ScrollText />
+            {!!tab?.errors && <span className="wb-errors">{tab.errors > 99 ? "99+" : tab.errors}</span>}
+          </button>
+        </>
+      )}
       <button
         data-tip
-        aria-label="Page size"
+        aria-label="More"
         aria-haspopup="menu"
-        className={tab?.viewport ? "selected" : ""}
         disabled={disabled}
-        onClick={(e) => open({ anchor: e.currentTarget, label: "Page size", items: sizes() })}
+        onClick={(e) => open({ anchor: e.currentTarget, label: "More", items: more() })}
       >
-        <MonitorSmartphone />
-      </button>
-      <button
-        data-tip
-        aria-label="Page appearance"
-        aria-haspopup="menu"
-        className={tab && tab.scheme !== "system" ? "selected" : ""}
-        disabled={disabled}
-        onClick={(e) => open({ anchor: e.currentTarget, label: "Page appearance", items: looks() })}
-      >
-        <SunMoon />
-      </button>
-      <button
-        data-tip={
-          tab?.errors ? `Console · ${tab.errors} ${tab.errors === 1 ? "error" : "errors"}` : "Console"
-        }
-        aria-label="Console"
-        aria-pressed={shown}
-        className={shown ? "selected" : ""}
-        disabled={disabled}
-        onClick={toggleConsole}
-      >
-        <ScrollText />
-        {!!tab?.errors && <span className="wb-errors">{tab.errors > 99 ? "99+" : tab.errors}</span>}
+        <EllipsisVertical />
       </button>
       {menu && <ActionMenu {...menu} align="end" onClose={() => open(undefined)} />}
     </>

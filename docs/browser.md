@@ -2,13 +2,16 @@
 
 Use the globe in the rail or **Ctrl+Shift+J** to open web pages beside a thread's conversation. Each thread has its own tabs, and they come back after a restart. The start page lists the dev servers that run on this computer. It needs Microsoft Edge, Google Chrome or Chromium installed.
 
-| Action             | Windows             |
-| ------------------ | ------------------- |
-| Show or hide       | Ctrl+Shift+J        |
-| New tab, close tab | Ctrl+T, Ctrl+W      |
-| Address            | Ctrl+L              |
-| Reload             | Ctrl+R or F5        |
-| Back, forward      | Alt+Left, Alt+Right |
+| Action                         | Windows                              |
+| ------------------------------ | ------------------------------------ |
+| Show or hide                   | Ctrl+Shift+J                         |
+| New tab, close tab             | Ctrl+T, Ctrl+W                       |
+| Address                        | Ctrl+L                               |
+| Reload, without the cache      | Ctrl+R or F5, Ctrl+Shift+R           |
+| Back, forward                  | Alt+Left, Alt+Right                  |
+| Find on page                   | Ctrl+F                               |
+| Next, previous match           | Enter, Shift+Enter                   |
+| Zoom in, zoom out, actual size | Ctrl++, Ctrl+-, Ctrl+0 or Ctrl+wheel |
 
 **Settings → Open links in** chooses where links of the conversation open. Ctrl-click uses the other place.
 
@@ -43,7 +46,7 @@ Pages are untrusted. The host starts the installed browser without a window, wit
 
 Electrobun's own page views are not used. In version 2.0.8 on Windows they run with web security turned off, expose native objects to every page, and cannot be covered by menus and dialogs.
 
-There is no zoom or find in page. The outline an agent reads leaves out frames of other sites.
+Find and the outline an agent reads leave out frames inside a page.
 
 ## Verification
 

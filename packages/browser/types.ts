@@ -35,6 +35,7 @@ export type BrowserTab = {
   files?: FileRequest;
   /** A fixed page size. Without one the page fills the panel. */
   viewport?: Size;
+  zoom: number;
   scheme: Scheme;
   picking: boolean;
   /** Errors in the console since it was last cleared. */
@@ -73,6 +74,8 @@ export type Pick = {
   source?: string;
   image?: string;
 };
+/** Which match is on show, from 1, and how many there are. It stops counting at 1000. */
+export type Found = { active: number; total: number };
 export type SignInProfile = { id: string; name: string };
 export type SignInSite = { site: string; cookies: number };
 export type LocalServer = { port: number; url: string; title: string };
@@ -112,7 +115,13 @@ export type BrowserRequest =
   | { type: "select"; tab: string }
   | { type: "go"; tab: string; url: string }
   | { type: "history"; tab: string; delta: -1 | 1 }
-  | { type: "reload" | "stop" | "copy" | "clearConsole"; tab: string }
+  /** `hard` loads everything anew, past the browser's cache. */
+  | { type: "reload"; tab: string; hard?: boolean }
+  | { type: "stop" | "copy" | "clearConsole"; tab: string }
+  /** 0 goes back to the actual size. */
+  | { type: "zoom"; tab: string; step: -1 | 0 | 1 }
+  /** 0 starts a search, 1 and -1 go to the next and the one before. No query ends it. */
+  | { type: "find"; tab: string; query: string; step: -1 | 0 | 1 }
   | { type: "input"; tab: string; input: PageInput }
   | { type: "pick"; tab: string; on: boolean }
   | { type: "dialog"; tab: string; accept: boolean; value?: string }
@@ -136,7 +145,8 @@ export type BrowserEvent =
   | { type: "ready"; available: boolean; threads: Record<string, ThreadBrowser> }
   | { type: "thread"; thread: string; state: ThreadBrowser }
   /** The binary frames that follow show this tab. */
-  | ({ type: "viewing"; tab: string; scale: number } & Size)
+  | ({ type: "viewing"; tab: string; scale: number; zoom: number } & Size)
+  | ({ type: "found"; tab: string; query: string } & Found)
   /** An agent opened a page or needs an answer, so the browser should be on screen. */
   | { type: "show"; thread: string }
   | { type: "picked"; thread: string; pick: Pick }
@@ -158,6 +168,12 @@ export const presets: Record<string, Size> = {
   "Laptop · 1280 × 800": { width: 1280, height: 800 },
   "Desktop · 1920 × 1080": { width: 1920, height: 1080 },
 };
+export const zooms = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
+export function nextZoom(zoom: number, step: -1 | 0 | 1) {
+  if (!step) return 1;
+  const next = step > 0 ? zooms.find((level) => level > zoom) : zooms.findLast((level) => level < zoom);
+  return next ?? zoom;
+}
 export const validSize = ({ width, height }: Size) =>
   [width, height].every((n) => Number.isInteger(n) && n >= 200 && n <= 4096);
 
