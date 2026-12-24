@@ -6,7 +6,8 @@ import { connect } from "node:net";
 import { join } from "node:path";
 import type { DeviceAction, DeviceDetail, DeviceKey, DevicePermission, TextSize } from ".";
 import { need, reason, type Driver, type Found, type Listing, type Machine } from "./run";
-import { openScrcpy, shareScrcpy } from "./scrcpy";
+import { openScrcpy } from "./scrcpy";
+import { drag, shareSession } from "./session";
 
 export type Host = {
   env: Record<string, string | undefined>;
@@ -132,7 +133,7 @@ export function readTree(xml: string, width: number, height: number) {
 function driver({ machine, scrcpy }: Host, adb: string, serial: string, emulator: boolean): Driver {
   const { run } = machine;
   let size: { width: number; height: number } | undefined;
-  const live = shareScrcpy(async () => {
+  const live = shareSession(async () => {
     if (!scrcpy) throw Error("This copy of W Code has no video helper.");
     const session = await openScrcpy(machine, [adb, "-s", serial], scrcpy);
     // The device can be turned meanwhile, and nobody looks at pictures then.
@@ -189,15 +190,15 @@ function driver({ machine, scrcpy }: Host, adb: string, serial: string, emulator
         if (!session) throw Error("The live picture ended. Try again.");
         return session.touch(action.phase, action.x, action.y);
       case "tap":
-        if (session) return session.drag(action, action, 50);
+        if (session) return drag(session.touch, action, action, 50);
         return shell("input", "tap", ...(await point(action.x, action.y)));
       case "longPress": {
-        if (session) return session.drag(action, action, 700);
+        if (session) return drag(session.touch, action, action, 700);
         const at = await point(action.x, action.y);
         return shell("input", "swipe", ...at, ...at, "700");
       }
       case "swipe": {
-        if (session) return session.drag(action, { x: action.toX, y: action.toY }, action.ms);
+        if (session) return drag(session.touch, action, { x: action.toX, y: action.toY }, action.ms);
         const from = await point(action.x, action.y);
         const to = await point(action.toX, action.toY);
         return shell("input", "swipe", ...from, ...to, String(Math.round(action.ms)));
@@ -206,7 +207,7 @@ function driver({ machine, scrcpy }: Host, adb: string, serial: string, emulator
         if (session) return session.text(action.text);
         if (/^[\x20-\x7e\n]*$/.test(action.text)) return line(typing(action.text));
         // `adb shell input text` crashes on anything else.
-        return typeLive(action.text);
+        return live.during((session) => session.text(action.text));
       case "key":
         if (session) return session.key(keyCodes[action.key]);
         return shell("input", "keyevent", String(keyCodes[action.key]));
@@ -256,14 +257,6 @@ function driver({ machine, scrcpy }: Host, adb: string, serial: string, emulator
         return shell("am", "force-stop", action.app);
     }
   }
-  async function typeLive(text: string) {
-    const { session, release } = await live.use();
-    try {
-      await session.text(text);
-    } finally {
-      release();
-    }
-  }
   async function detail(): Promise<DeviceDetail> {
     const [night, font, animator, wifi, focus] = await Promise.all([
       read("cmd", "uimode", "night"),
@@ -287,19 +280,7 @@ function driver({ machine, scrcpy }: Host, adb: string, serial: string, emulator
   }
   return {
     screenshot,
-    async watch(viewer) {
-      const { session, release } = await live.use();
-      try {
-        const leave = session.watch(viewer);
-        return () => {
-          leave();
-          release();
-        };
-      } catch (error) {
-        release();
-        throw error;
-      }
-    },
+    watch: live.watch,
     act,
     detail,
     async tree() {
@@ -373,6 +354,7 @@ export function android(host: Host, log: string) {
       name: name?.replaceAll("_", " ") || serial,
       version: version ? "Android " + version : "Android",
       physical: !emulator,
+      usable: true,
       driver: drive(adb, serial, emulator),
       ...(ready
         ? { state: "running" }
@@ -415,6 +397,7 @@ export function android(host: Host, log: string) {
             name: name.replaceAll("_", " "),
             version: "Android",
             physical: false,
+            usable: true,
             state: "stopped",
           });
       return { devices, ...(devices.length ? {} : { missing: elsewhere }) };

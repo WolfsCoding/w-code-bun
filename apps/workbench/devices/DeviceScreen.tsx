@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import {
   maxDeviceText,
-  touches,
   type Device,
   type DeviceAction,
   type DeviceKey,
@@ -69,7 +68,7 @@ export function DeviceScreen({
   send: (action: DeviceAction) => void;
   onShape?: (wide: boolean) => void;
 }) {
-  const { id, name, platform } = device;
+  const { id, name, platform, usable } = device;
   const canvas = useRef<HTMLCanvasElement>(null);
   const typed = useRef<HTMLTextAreaElement>(null);
   const [problem, setProblem] = useState("");
@@ -78,7 +77,6 @@ export function DeviceScreen({
   const filming = useRef(false);
   const press = useRef<{ x: number; y: number; at: number; live: boolean } | null>(null);
   const wheel = useRef({ delta: 0, timer: 0 });
-  const usable = touches(platform);
 
   useEffect(() => {
     if (!visible) return;
@@ -92,14 +90,19 @@ export function DeviceScreen({
         if (!document.hidden) return resolve();
         document.addEventListener("visibilitychange", () => resolve(), { once: true });
       });
-    function paint(picture: CanvasImageSource, width: number, height: number) {
+    /** Paints the picture after `turns` quarter turns clockwise. */
+    function paint(picture: CanvasImageSource, w: number, h: number, turns = 0) {
       const to = canvas.current;
       if (!live || !to) return;
+      const [width, height] = turns % 2 ? [h, w] : [w, h];
       if (to.width !== width || to.height !== height) {
         to.width = width;
         to.height = height;
       }
-      to.getContext("2d")!.drawImage(picture, 0, 0, width, height);
+      const context = to.getContext("2d")!;
+      context.setTransform(1, 0, 0, 1, width / 2, height / 2);
+      context.rotate((turns * Math.PI) / 2);
+      context.drawImage(picture, -w / 2, -h / 2, w, h);
       setLoaded(true);
       setProblem("");
       onShape?.(width > height);
@@ -109,9 +112,9 @@ export function DeviceScreen({
       end = () => void reader.cancel().catch(() => {});
       if (!live || document.hidden) end();
       try {
-        return await playVideo(reader, (frame) => {
+        return await playVideo(reader, (frame, turns) => {
           filming.current = true;
-          paint(frame, frame.displayWidth, frame.displayHeight);
+          paint(frame, frame.displayWidth, frame.displayHeight, turns);
         });
       } finally {
         filming.current = false;
@@ -212,7 +215,10 @@ export function DeviceScreen({
       className="device-screen"
       role="application"
       aria-label={
-        "Screen of " + name + (usable ? ". Click, drag and type to use it. Escape goes back." : "")
+        "Screen of " +
+        name +
+        (usable ? ". Click, drag and type to use it." : "") +
+        (usable && platform === "android" ? " Escape goes back." : "")
       }
     >
       {usable && (

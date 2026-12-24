@@ -116,7 +116,7 @@ export function createDevices(options: {
       return driver ? driver.stop({ leaving: true }) : kill();
     });
     ours.clear();
-    return Promise.allSettled([...ends, android.close()]);
+    return Promise.allSettled([...ends, android.close(), ios.close()]);
   }
   function running(id: string) {
     requireEnabled();

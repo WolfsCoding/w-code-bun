@@ -6,6 +6,8 @@ export type Device = {
   name: string;
   version: string;
   physical: boolean;
+  /** Whether it takes touches and typing. */
+  usable: boolean;
   state: "running" | "starting" | "stopping" | "stopped" | "unavailable";
   /** Why the device is unavailable. */
   note?: string;
@@ -16,7 +18,7 @@ export type DeviceState = {
   /** The first look for devices is over. */
   listed: boolean;
   devices: Device[];
-  /** Why a platform has no devices here. A platform that works is left out. */
+  /** Why a platform has no devices here, or what it lacks. A platform that works is left out. */
   missing: { platform: DevicePlatform; reason: string }[];
   open: Record<string, OpenDevices>;
 };
@@ -56,11 +58,12 @@ export const permissions = {
 };
 export type DevicePermission = keyof typeof permissions;
 
+export type TouchPhase = "down" | "move" | "up";
 /** Positions are thousandths of the screen's width and height, so no picture size matters. */
 export type DeviceAction =
   | { type: "tap" | "longPress"; x: number; y: number }
   /** One moment of a finger on a live picture. */
-  | { type: "touch"; phase: "down" | "move" | "up"; x: number; y: number }
+  | { type: "touch"; phase: TouchPhase; x: number; y: number }
   | { type: "swipe"; x: number; y: number; toX: number; toY: number; ms: number }
   | { type: "text"; text: string }
   | { type: "key"; key: DeviceKey }
@@ -101,9 +104,11 @@ export type DeviceMethods = {
   deviceDetail: (id: string) => DeviceDetail;
 };
 
-export const touches = (platform: DevicePlatform) => platform === "android";
-/** What a part of live video is: H.264 with start codes that goes on or begins anew. */
-export const videoChunks = { delta: 0, key: 1 } as const;
+/**
+ * What a part of live video is: H.264 with start codes that goes on or begins anew, or one byte with
+ * the quarter turns clockwise that put the pictures after it upright.
+ */
+export const videoChunks = { delta: 0, key: 1, turns: 2 } as const;
 export const maxDeviceText = 2000;
 const appId = /^[A-Za-z][\w-]*(\.[\w-]+)+$/;
 const link = /^[A-Za-z][A-Za-z0-9+.-]*:[^\s\0-\x1f\x7f]+$/;

@@ -94,8 +94,8 @@ export type Driver = {
   /** The elements on the screen as text. */
   tree: () => Promise<string>;
   stop: (options?: RunOptions) => Promise<unknown>;
-  /** Ends what W Code runs on the device. */
-  close?: () => void;
+  /** Ends what W Code runs on or for the device. Its commands start before the first wait. */
+  close?: () => unknown;
 };
 /** A listed device. One that is off has no driver. */
 export type Found = import(".").Device & { driver?: Driver };

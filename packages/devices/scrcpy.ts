@@ -2,6 +2,7 @@
 // It is made for one version of its client, so the file in scrcpy/ and this one change together.
 // See NOTICE.md.
 import { connect, type Socket } from "node:net";
+import type { TouchPhase } from ".";
 import { need, type Machine, type Viewer } from "./run";
 
 export const scrcpyVersion = "5.0.1";
@@ -13,9 +14,7 @@ const maxSize = 1280;
 const typable =
   /^[\x20-\x7eÀÈÌÒÙàèìòùǸǹẀẁỲỳÁÉÍÓÚÝáéíóúýĆćĹĺŃńŔŕŚśŹźǴǵḈḉḰḱḾḿṔṕẂẃÂÊÎÔÛâêîôûĈĉĜĝĤĥĴĵŜŝŴŵŶŷẐẑÃÑÕãñõĨĩŨũẼẽỸỹÄËÏÖÜäëïöüÿŸḦḧẄẅẌẍẗ]*$/;
 
-const phases = { down: 0, up: 1, move: 2 } as const;
-export type TouchPhase = keyof typeof phases;
-export type Scrcpy = Awaited<ReturnType<typeof openScrcpy>>;
+const phases = { down: 0, up: 1, move: 2 } satisfies Record<TouchPhase, number>;
 
 /** Reads a socket in pieces of a chosen size. It throws where the socket ends. */
 function reader(socket: Socket) {
@@ -114,17 +113,6 @@ export async function openScrcpy(machine: Machine, adb: string[], server: string
     touch(phase: TouchPhase, x: number, y: number) {
       if (closed) throw Error("The connection to the device ended. Try again.");
       touch(phase, x, y);
-    },
-    /** A finger that goes down, moves in a straight line and goes up after `ms`. */
-    async drag(from: { x: number; y: number }, to: { x: number; y: number }, ms: number) {
-      session.touch("down", from.x, from.y);
-      const steps = Math.max(1, Math.round(ms / 16));
-      for (let step = 1; step <= steps; step++) {
-        await Bun.sleep(ms / steps);
-        const at = (a: number, b: number) => a + ((b - a) * step) / steps;
-        session.touch("move", at(from.x, to.x), at(from.y, to.y));
-      }
-      session.touch("up", to.x, to.y);
     },
     async text(text: string) {
       if (text.split("\n").every((line) => typable.test(line))) {
@@ -229,42 +217,4 @@ export async function openScrcpy(machine: Machine, adb: string[], server: string
     forget();
   }
   return session;
-}
-
-/** One server for everyone who uses a device at the same time. It ends with the last of them. */
-export function shareScrcpy(open: () => Promise<Scrcpy>) {
-  type Shared = { session: Promise<Scrcpy>; users: number };
-  let shared: Shared | undefined;
-  function drop(one: Shared) {
-    if (shared === one) shared = undefined;
-  }
-  return {
-    async use() {
-      const mine = (shared ??= { session: open(), users: 0 });
-      mine.users++;
-      let released = false;
-      function release() {
-        if (released) return;
-        released = true;
-        if (--mine.users) return;
-        drop(mine);
-        void mine.session.then(
-          (session) => session.close(),
-          () => {},
-        );
-      }
-      try {
-        const session = await mine.session;
-        void session.ended.then(() => drop(mine));
-        return { session, release };
-      } catch (error) {
-        drop(mine);
-        release();
-        throw error;
-      }
-    },
-    /** The server that runs or starts, if one does. */
-    current: async () => shared?.session.catch(() => undefined),
-    close: () => void shared?.session.then((session) => session.close()).catch(() => {}),
-  };
 }

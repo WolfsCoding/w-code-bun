@@ -15,7 +15,7 @@ import {
   Square,
   X,
 } from "lucide-react";
-import { touches, type Device, type DevicePlatform } from "../../../packages/devices";
+import type { Device, DevicePlatform } from "../../../packages/devices";
 import { call } from "../app/api";
 import { usePreferences } from "../settings/context";
 import { DeviceScreen, screenshot, useDeviceInput } from "./DeviceScreen";
@@ -65,7 +65,8 @@ function View({
   const [wide, setWide] = useState(false);
   const [problem, setProblem] = useState("");
   const send = useDeviceInput(device.id, setProblem);
-  const usable = touches(device.platform);
+  const { usable } = device;
+  const android = device.platform === "android";
   const running = device.state === "running";
   return (
     <>
@@ -87,14 +88,16 @@ function View({
       <div className="device-bar row" role="toolbar" aria-label="Device controls">
         {usable && (
           <>
-            <button
-              data-tip
-              aria-label="Back"
-              disabled={!running}
-              onClick={() => send({ type: "key", key: "back" })}
-            >
-              <ChevronLeft />
-            </button>
+            {android && (
+              <button
+                data-tip
+                aria-label="Back"
+                disabled={!running}
+                onClick={() => send({ type: "key", key: "back" })}
+              >
+                <ChevronLeft />
+              </button>
+            )}
             <button
               data-tip
               aria-label="Home"
@@ -103,14 +106,16 @@ function View({
             >
               <House />
             </button>
-            <button
-              data-tip
-              aria-label="Recents"
-              disabled={!running}
-              onClick={() => send({ type: "key", key: "recents" })}
-            >
-              <Square />
-            </button>
+            {android && (
+              <button
+                data-tip
+                aria-label="Recents"
+                disabled={!running}
+                onClick={() => send({ type: "key", key: "recents" })}
+              >
+                <Square />
+              </button>
+            )}
             <button
               data-tip
               aria-label="Rotate device"

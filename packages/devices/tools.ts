@@ -1,12 +1,5 @@
 // Tool names and wording follow T3 Code's device toolkit. See NOTICE.md.
-import {
-  deviceKeys,
-  orientations,
-  touches,
-  type DeviceAction,
-  type DeviceKey,
-  type Orientation,
-} from ".";
+import { deviceKeys, orientations, type DeviceAction, type DeviceKey, type Orientation } from ".";
 import type { Devices } from "./host";
 
 type Field = { description?: string } & (
@@ -151,7 +144,7 @@ export function deviceTools(devices: Devices): DeviceTool[] {
     {
       name: "device_act",
       description:
-        "Use an open device. Positions are thousandths of the screen: 0,0 is the top left and 1000,1000 the bottom right, as device_snapshot gives them. iOS simulators take no touches, text or keys.",
+        "Use an open device. Positions are thousandths of the screen: 0,0 is the top left and 1000,1000 the bottom right, as device_snapshot gives them. A device that is not `usable` takes no touches, text, keys or turns.",
       fields: {
         device,
         action: { type: "string", enum: actions },
@@ -171,13 +164,6 @@ export function deviceTools(devices: Devices): DeviceTool[] {
       async run(args, caller, signal) {
         const id = opened(args, caller);
         const action = toAction(args);
-        const platform = devices.find(id)?.platform;
-        if (
-          platform &&
-          !touches(platform) &&
-          ["tap", "longPress", "swipe", "text", "key"].includes(action.type)
-        )
-          throw Error("Xcode's tools send no touches or keys to a simulator.");
         signal.throwIfAborted();
         await devices.act(id, action);
         return "Done.";

@@ -29,24 +29,34 @@ function codecOf(data: Uint8Array) {
       );
 }
 
-/** Shows live video until it ends. Answers whether there was a picture. */
+/**
+ * Shows live video until it ends, each frame with the quarter turns clockwise that put it upright.
+ * Answers whether there was a picture.
+ */
 export async function playVideo(
   reader: ReadableStreamDefaultReader<Uint8Array>,
-  show: (frame: VideoFrame) => void,
+  show: (frame: VideoFrame, turns: number) => void,
 ) {
-  let shown = false;
+  /** The last picture, which a turn shows again. */
+  let shown: VideoFrame | undefined;
+  let turns = 0;
   let codec: string | undefined;
   let count = 0;
   const decoder = new VideoDecoder({
     output(frame) {
-      shown = true;
-      show(frame);
-      frame.close();
+      shown?.close();
+      shown = frame;
+      show(frame, turns);
     },
     error: () => void reader.cancel().catch(() => {}),
   });
   try {
     for await (const { kind, data } of parts(reader)) {
+      if (kind === videoChunks.turns) {
+        turns = data[0];
+        if (shown) show(shown, turns);
+        continue;
+      }
       const key = kind === videoChunks.key;
       const next = key ? codecOf(data) : undefined;
       if (next && next !== codec) decoder.configure({ codec: (codec = next), optimizeForLatency: true });
@@ -59,6 +69,7 @@ export async function playVideo(
   } finally {
     void reader.cancel().catch(() => {});
     if (decoder.state !== "closed") decoder.close();
+    shown?.close();
   }
-  return shown;
+  return !!shown;
 }

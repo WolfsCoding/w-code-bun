@@ -5,7 +5,6 @@ import {
   orientations,
   permissions,
   textSizes,
-  touches,
   type Device,
   type DeviceAction,
   type DeviceDetail,
@@ -68,7 +67,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 
 export function DeviceTools({ device, close }: { device: Device; close: () => void }) {
   const { id, platform, physical } = device;
-  const android = touches(platform);
+  const android = platform === "android";
   const [detail, setDetail] = useState<DeviceDetail>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");

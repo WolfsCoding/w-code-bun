@@ -384,7 +384,9 @@ test("simulators are listed, shown and set up with Xcode's tools on a Mac", asyn
   ]);
   await mac.act("ios:A-1", { type: "openLink", url: "https://example.com" });
   expect(commands).toContain("xcrun simctl openurl A-1 https://example.com");
-  await expect(mac.act("ios:A-1", { type: "tap", x: 1, y: 1 })).rejects.toThrow("Simulator app");
+  expect(mac.state().devices[0].usable).toBe(false);
+  expect(mac.state().missing.at(-1)?.reason).toContain("npm install -g serve-sim");
+  await expect(mac.act("ios:A-1", { type: "tap", x: 1, y: 1 })).rejects.toThrow("install serve-sim");
   await mac.frame("ios:A-1");
   expect(commands).toContain("xcrun simctl io A-1 screenshot --type=png -");
   // It has no window, so it ends with W Code.

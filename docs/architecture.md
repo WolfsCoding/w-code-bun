@@ -19,7 +19,7 @@ The desktop and browser entry points share a web client and a Bun host. All runt
 | packages/themes | Theme library, color derivation, and theme file import and export |
 | packages/extensions | Bundled contributions and validation of local prompt manifests |
 | packages/snapshots | SnapShots: shared types and prompt text, and the Windows helper that takes the pictures |
-| packages/devices | Android emulators and phones through adb, iOS simulators through simctl, and the device tools for agents |
+| packages/devices | Android emulators and phones through adb, iOS simulators through simctl and serve-sim, and the device tools for agents |
 | scripts | Build, start and release commands. `web.ts` is the local browser entry point without the desktop shell |
 | scripts/checks | Runs of the built app in a real browser or window, one folder per area. Start them from the repository root |
 | scripts/fixtures | Made-up projects, services and agents for the checks and tests |
@@ -172,6 +172,8 @@ A picture stays in memory until the page takes it with `snapShots(seen)`, a long
 The host keeps which devices each thread has open and which one it shows, so every window and the agent agree on it until the host ends. Only the shown one is filmed.
 
 The screen of an Android device is live video. While a view is visible, `deviceVideo(id)` answers with a stream of H.264 that the page decodes with WebCodecs. `scrcpy.ts` copies the server of scrcpy to the device over adb and speaks its protocol over a forwarded loopback port. The same connection takes the finger as it moves, and text: letters the device's keyboard has are typed, and everything else is pasted, which replaces the device's clipboard. Everyone who watches a device shares one server. It deletes its file and ends with the last of them. `scrcpy.ts` is made for the one version in `packages/devices/scrcpy`, so both change together.
+
+An iOS simulator is filmed and touched through `serve-sim`, a program for the Mac that the user installs. Without it the device is not `usable`: it is shown in still pictures and takes only what `simctl` can do. `serveSim.ts` starts it for one simulator with the first use and ends it with W Code, unless it ran before. It films the display as it is built, so the stream also says how many quarter turns put the picture upright, and positions are turned back before they are sent. Text a US keyboard has is typed, and everything else is pasted, which replaces the simulator's clipboard. Each input waits until `serve-sim` confirms the one before.
 
 Where there is no video, because the device cannot encode it or the page has no WebCodecs (which browsers offer only over HTTPS and on localhost), the page asks for still pictures with `deviceFrame(id)`, each after the last one arrived, and a gesture is sent once it is over.
 

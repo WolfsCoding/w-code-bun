@@ -47,6 +47,9 @@
   & > .row {
     gap: 8px;
   }
+  & p + .devices-item {
+    margin-top: 8px;
+  }
 }
 .devices-item {
   gap: 10px;

@@ -20,7 +20,7 @@ export function shellWords(command: string) {
 }
 
 /** Draws rectangles, later ones on top. */
-function png({ width, height, boxes }: Scene) {
+export function png({ width, height, boxes }: Scene) {
   const rows = Buffer.alloc((width * 3 + 1) * height);
   for (const [left, top, w, h, rgb] of boxes)
     for (let y = Math.max(0, top); y < Math.min(height, top + h); y++)
