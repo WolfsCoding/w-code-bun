@@ -1,6 +1,7 @@
 // Run after build:web. The app closes while a thread waits for two delegated tasks, one of which is
-// done. After the restart the other one goes on and the thread gets both results, once.
-// The agent is scripted, so no CLI and no model is asked.
+// done. After the restart the other one goes on and the thread gets both results, once. Then a
+// thread that is not in Full access hands a task to an agent the user added, which asks first.
+// The agents are scripted, so no CLI and no model is asked.
 import { chromium, type Browser } from "playwright";
 import { mkdir, rm } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -8,8 +9,11 @@ import { Database } from "bun:sqlite";
 import assert from "node:assert/strict";
 import { fixture } from "../../fixtures/fixture";
 import { scriptedAgent } from "../../fixtures/agentFixture";
+import type { AccountEntry } from "../../../packages/agents/accounts";
 import { tip } from "../../fixtures/ui";
 import { startHost, type HostOptions } from "../../../packages/host";
+import { runAgent } from "../../../packages/agents";
+import { fakeProgram } from "../../../packages/agents/fixtures/program";
 import { CONTINUE_PROMPT } from "../../../packages/protocol/transcript";
 
 const shots = resolve(process.argv[2] ?? "artifacts/delegated-tasks");
@@ -23,13 +27,16 @@ const project = await fixture();
   db.run("UPDATE projects SET data=? WHERE root=?", [JSON.stringify(state), row.root]);
 }
 const agent = scriptedAgent();
+const added = await fakeProgram(join(project.profile, "tools"), "opencode", "acp", "account");
 const run: HostOptions["run"] = (input, emit) =>
-  agent.run(
-    input.prompt === CONTINUE_PROMPT
-      ? { ...input, prompt: "HOLD tests\nSAY All 40 tests pass." }
-      : input,
-    emit,
-  );
+  input.provider === "acp"
+    ? runAgent(input, emit, { command: [added], args: ["acp"], env: {}, secrets: [] })
+    : agent.run(
+        input.prompt === CONTINUE_PROMPT
+          ? { ...input, prompt: "HOLD tests\nSAY All 40 tests pass." }
+          : input,
+        emit,
+      );
 const open = () => startHost({ ...project, assets: resolve("dist"), run });
 let host = open();
 const errors: string[] = [];
@@ -83,13 +90,52 @@ try {
 
   // Another restart finds nothing left to hand over.
   const turns = agent.inputs.length;
-  await rows("Improve project search").locator(".tb-open").click();
   await host.close();
   host = open();
   await page.goto(host.url);
+  await rows("Improve project search").locator(".tb-open").click();
   await report.waitFor();
   assert.equal(await report.count(), 1);
   assert.equal(agent.inputs.length, turns);
+
+  // An agent nothing can hold to a mode gets a task only after a yes.
+  const accounts: AccountEntry[] = await page.evaluate(
+    async ({ token, account }) => {
+      const response = await fetch("/api/saveAccount", {
+        method: "POST",
+        headers: { authorization: "Bearer " + token },
+        body: JSON.stringify([account]),
+      });
+      return response.json();
+    },
+    {
+      token: new URL(host.url).hash.slice(1),
+      account: {
+        ...{ provider: "acp", name: "OpenCode", enabled: true, binary: added },
+        ...{ args: ["acp"], env: [], home: "" },
+      },
+    },
+  );
+  const { id } = accounts.find((account) => account.name === "OpenCode")!;
+  await page.reload();
+  await rows("Refine dark mode").locator(".tb-open").click();
+  await page.keyboard.press("Control+Shift+A");
+  await page.getByRole("menuitemradio", { name: "Auto", exact: true }).click();
+  await input.fill(
+    `CALL delegate_task ${JSON.stringify({ title: "Second opinion", task: "Look at it", account: id })}`,
+  );
+  await tip(page, "Send message").click();
+  const card = page.getByRole("group", { name: "Approval required" });
+  await card.getByText("Second opinion").waitFor();
+  assert.equal(await rows("Second opinion").count(), 0);
+  await capture("asks");
+  await card.getByRole("button", { name: "Approve" }).click();
+  await rows("Second opinion").locator('[data-status="Done"]').waitFor();
+  const opinion = chat.getByText("The delegated task is done.");
+  await opinion.waitFor();
+  assert.match((await opinion.textContent())!, /new with model large/);
+  await rows("Refine dark mode").locator('[data-status="Working"]').waitFor({ state: "detached" });
+  await capture("other-agent");
   assert.deepEqual(errors, []);
   console.log("Delegated tasks verified. Screenshots in " + shots);
 } catch (error) {

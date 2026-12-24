@@ -2,7 +2,8 @@
 // toolkits. See NOTICE.md.
 import { modelPattern } from "../../preferences";
 import type { Provider } from "../../agents";
-import { cliProviders, heldAccess, providerNames, type Found } from "../../agents/providers";
+import type { AccountEntry, AccountRef } from "../../agents/accounts";
+import { heldAccess } from "../../agents/providers";
 import { accessModes, isAccess, type Access } from "../../agents/access";
 import type { Model } from "../../agents/catalog";
 import { EFFORT } from "../../agents/catalog";
@@ -18,6 +19,7 @@ import type { Workspace } from "../../workspace";
 import { agentTool, within, type AgentTool, type Caller } from "./agentServer";
 import type { agentThreads } from "./agentThreads";
 import { describe, type Delegate } from "./delegatedTasks";
+import { leavesControl, listTargets, pickTarget, targetFields } from "./runTargets";
 
 type Deps = {
   threads: ReturnType<typeof agentThreads>;
@@ -27,8 +29,8 @@ type Deps = {
   cancel: (thread: string) => void;
   projects: () => Project[];
   rootOf: (thread: Thread) => string | undefined;
-  providers: () => Promise<Found>;
-  models: (provider: Provider) => Promise<Model[]>;
+  accounts: () => AccountEntry[];
+  models: (account: AccountRef) => Promise<Model[]>;
   /** The checked files of a workspace root this host serves. */
   workspace: (root: string) => Promise<Workspace>;
   /** The service that hosts the origin of a workspace root. */
@@ -54,7 +56,7 @@ const runFields = {
     maxLength: 100,
     description: "A short title. Without one, the prompt's first line.",
   },
-  provider: { type: "string", enum: cliProviders, description: "Default: the same as yours." },
+  ...targetFields,
   model: { type: "string", maxLength: 200, description: "A model ID from list_models." },
   effort: { type: "string", maxLength: 20, description: "A reasoning level the model lists." },
   access: {
@@ -71,6 +73,7 @@ const runFields = {
 type RunArgs = {
   title?: string;
   provider?: Provider;
+  account?: string;
   model?: string;
   effort?: string;
   access?: Access;
@@ -109,14 +112,11 @@ export function agentTools(deps: Deps): AgentTool[] {
     project: Project,
     agent: NonNullable<Thread["agent"]>,
   ): Promise<Thread> {
-    const provider = args.provider ?? caller.provider;
-    const same = provider === caller.provider;
-    const model = args.model ?? (same ? (caller.model ?? "") : "");
-    const effort = args.effort ?? (same && args.model === undefined ? caller.effort : undefined);
+    const { provider, account, inherits } = pickTarget(args, caller, deps.accounts());
+    const model = args.model ?? (inherits ? (caller.model ?? "") : "");
+    const effort = args.effort ?? (inherits && args.model === undefined ? caller.effort : undefined);
     if (model && !modelPattern.test(model)) throw Error("Give a model ID from list_models.");
     if (effort && !EFFORT.test(effort)) throw Error("Give a reasoning level from list_models.");
-    if (!same && !(await deps.providers())[provider])
-      throw Error(providerNames[provider] + " is not installed.");
     if (!isAccess(caller.access)) throw Error("A read-only turn starts no threads.");
     const access = heldAccess(provider, allowed(args.access ?? caller.access, caller));
     const id = crypto.randomUUID();
@@ -129,7 +129,7 @@ export function agentTools(deps: Deps): AgentTool[] {
       ...(root === project.root ? {} : { worktree: root }),
       title: titleSeed(args.title ?? prompt),
       provider,
-      ...(same && caller.account !== undefined ? { account: caller.account } : {}),
+      ...(account === undefined ? {} : { account }),
       model,
       effort,
       access,
@@ -155,6 +155,7 @@ export function agentTools(deps: Deps): AgentTool[] {
     ...(thread.worktree ? { worktree: thread.worktree } : {}),
     state: deps.activity(thread.id),
     provider: thread.provider,
+    ...(thread.account === undefined ? {} : { account: thread.account }),
     ...(thread.model ? { model: thread.model } : {}),
     access: thread.access,
     ...(thread.agent === "delegate" ? { delegatedBy: thread.parent } : {}),
@@ -178,6 +179,7 @@ export function agentTools(deps: Deps): AgentTool[] {
     });
   }
   const notDelegate = (caller: Caller) => !caller.delegate;
+  const loose = (args: RunArgs, caller: Caller) => leavesControl(args, caller, deps.accounts());
 
   return [
     agentTool({
@@ -244,7 +246,8 @@ export function agentTools(deps: Deps): AgentTool[] {
       name: "start_thread",
       description:
         "Start a new, separate thread for the user. Only when the user asked for a thread. To get a result back, use delegate_task.",
-      effect: (args, caller) => (elsewhere(args.project, caller) ? "outside" : "app"),
+      effect: (args, caller) =>
+        elsewhere(args.project, caller) || loose(args, caller) ? "outside" : "app",
       fields: {
         prompt: { type: "string", description: "The first message. The thread sees nothing else." },
         project: { type: "string", description: "A project id. Default: yours." },
@@ -292,7 +295,7 @@ export function agentTools(deps: Deps): AgentTool[] {
       name: "delegate_task",
       description:
         "Hand a task to another agent and go on. It sees only `task`, not this conversation, so give it the goal, the context and what to answer with. Returns a task id for wait_for_tasks and cancel_task. Never put a secret in `task`.",
-      effect: "app",
+      effect: (args, caller) => (loose(args, caller) ? "outside" : "app"),
       always: true,
       fields: {
         task: { type: "string", description: "What the other agent should do and report." },
@@ -351,16 +354,11 @@ export function agentTools(deps: Deps): AgentTool[] {
     }),
     agentTool({
       name: "list_models",
-      description: "List the installed agents, their models and the reasoning levels of each.",
+      description:
+        "List the accounts threads and tasks can run on, with their models and the reasoning levels of each.",
       effect: "read",
-      fields: { provider: { type: "string", enum: cliProviders } },
-      async run({ provider }) {
-        const installed = await deps.providers();
-        const wanted = cliProviders.filter((item) => installed[item] && (provider ?? item) === item);
-        return Object.fromEntries(
-          await Promise.all(wanted.map(async (item) => [item, await deps.models(item)])),
-        );
-      },
+      fields: { provider: targetFields.provider, account: { type: "string", maxLength: 60 } },
+      run: (args) => listTargets(args, deps.accounts(), deps.models),
     }),
     agentTool({
       name: "list_projects",

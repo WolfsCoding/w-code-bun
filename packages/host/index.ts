@@ -1072,8 +1072,12 @@ export function startHost(options: HostOptions) {
       projects: store.list,
       addProject: (path) => store.add(fullPath(path)),
       updateProject: (id, patch) => store.update(id, patch)!,
-      providers: found,
-      models: (provider) => methods.models(provider),
+      // A host with its own `run` has no CLI to look for.
+      accounts: () =>
+        accounts
+          .entries()
+          .map((entry) => (options.run ? { ...entry, installed: allows(entry.provider) } : entry)),
+      models: ({ provider, account }) => methods.models(provider, account),
       steer: async (id, message) => (await jobs.get(id)?.steer?.(message)) ?? false,
       cancel: (id) => jobs.get(id)?.stop.abort(),
       activity: (id) =>

@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { scriptedAgent } from "../../../scripts/fixtures/agentFixture";
 import { fixture } from "../../../scripts/fixtures/fixture";
 import type { AgentEvent, RunInput } from "../../agents";
+import type { AccountEntry } from "../../agents/accounts";
 import type { AgentEvents, Info } from "../../protocol";
 import { CONTINUE_PROMPT } from "../../protocol/transcript";
 import { startHost } from "../index";
@@ -150,4 +151,50 @@ test("a task that waited for the user is reported as ended", async () => {
   const report = await runWith("The delegated task is done.");
   expect(report.prompt).toContain("It failed: Interrupted");
   expect(arrivals).toHaveLength(1);
+});
+
+const account = (provider: string, name: string, more: object = {}) => ({
+  ...{ provider, name, enabled: true, binary: "", args: [], env: [], home: "", ...more },
+});
+test("a task goes to another account or an agent the user added", async () => {
+  await api("saveAccount", account("claude", "Work"));
+  await api("saveAccount", account("codex", "Old", { enabled: false }));
+  const accounts = await api<AccountEntry[]>(
+    "saveAccount",
+    account("acp", "OpenCode", { binary: "opencode" }),
+  );
+  const id = (name: string) => accounts.find((item) => item.name === name)!.id;
+  const to = (args: object) => "CALL delegate_task " + JSON.stringify({ task: "SAY Done.", ...args });
+  await send(
+    "parent",
+    [
+      "CALL list_models",
+      to({ account: id("Work") }),
+      to({ account: id("OpenCode") }),
+      to({ provider: "codex" }),
+      to({ account: id("Old") }),
+      to({ account: "nobody" }),
+      to({ account: id("Work"), provider: "codex" }),
+    ].join("\n"),
+    { model: "claude-x", effort: "high" },
+  );
+  const [models, , , , ...refused] = agent.answers;
+  expect(JSON.parse(models.text).map((item: { name: string }) => item.name)).toEqual([
+    ...["Codex", "Claude Code", "Work", "OpenCode"],
+  ]);
+  expect(refused.map(({ text }) => text)).toEqual([
+    "Old is turned off.",
+    "Unknown account. Use one from list_models.",
+    "Unknown account. Use one from list_models.",
+  ]);
+  const tasks = (await threadsNow()).filter((thread) => thread.parent === "parent");
+  expect(
+    tasks.map(({ provider, account, model, effort }) => [provider, account, model, effort]).sort(),
+  ).toEqual(
+    [
+      ["claude", id("Work"), "claude-x", "high"],
+      ["acp", id("OpenCode"), "", undefined],
+      ["codex", undefined, "", undefined],
+    ].sort(),
+  );
 });
