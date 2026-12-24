@@ -91,6 +91,8 @@ export type Message = {
   files?: string[];
   /** Set on the message that `/clear` made the first of a new session. */
   fresh?: true;
+  /** What a user's message ran on. An empty model is the CLI's own choice. */
+  ran?: Pick<Thread, "provider" | "account" | "model">;
   /** The host's copies of those files. A copy stays as long as something saved names it. */
   copies?: string[];
   usage?: TokenUsage;
@@ -154,6 +156,10 @@ export type Thread = {
   forkSession?: boolean;
   /** Set by a rewind. The next Claude request resumes the session after this assistant message. */
   resumeSessionAt?: string;
+  /** The session of the account the user switched from, while `turn` is still the last one. */
+  left?: Pick<Thread, "provider" | "account" | "sessionId" | "forkSession" | "resumeSessionAt"> & {
+    turn?: string;
+  };
   /** Set by `/clear`. The next message starts a session that knows nothing of the earlier ones. */
   fresh?: true;
   parent?: string;

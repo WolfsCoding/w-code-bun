@@ -21,6 +21,7 @@ import {
   type Tab,
 } from "./models";
 import { permissionOptions } from "./permissions";
+import { switchTo } from "./switches";
 import { loadModels, useLiveModels } from "./useModels";
 import type { ModelPick } from "../threads/severalModels";
 
@@ -131,8 +132,7 @@ export function ModelPicker(props: {
       account: choice.account,
       model: choice.id,
       access: heldAccess(choice.provider, t.access),
-      // A session belongs to the account that started it.
-      ...(accountId(choice) !== accountId(t) && { sessionId: undefined }),
+      ...switchTo(t, choice),
       ...(t.effort &&
         !effortsOf(choice).some((level) => level.id === t.effort) && { effort: undefined }),
     });

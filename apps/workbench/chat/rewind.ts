@@ -121,7 +121,7 @@ export function rewindCopy(
         ? "This removes the selected turn and all later turns from the conversation and provider history. External actions and separate provider memory remain."
         : `This removes the selected turn and all later turns from the conversation. ${
             target.index
-              ? "The next request starts a new provider session with up to 24,000 characters of the kept conversation."
+              ? "The next request starts a new provider session with the kept conversation as text, shortened when it is long."
               : "The next request starts a new provider session."
           } External actions and separate provider memory remain.`,
       edit &&

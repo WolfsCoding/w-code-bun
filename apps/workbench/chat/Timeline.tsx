@@ -20,6 +20,7 @@ import { usePreferences } from "../settings/context";
 import { promptLink } from "../threads/promptLinks";
 import { upcoming } from "../usage/LimitsTab";
 import { limitReset } from "./limitStop";
+import { Handoff } from "./Handoff";
 import { MentionText } from "./MentionText";
 import { clock } from "../app/time";
 import { isPending, shownWork, streamedMessage } from "./display";
@@ -32,6 +33,7 @@ import { QuoteSelection } from "./reply/QuoteSelection";
 import { ReplyMarkdown } from "./reply/ReplyMarkdown";
 import { sentHere } from "./rewind";
 import { SubagentWork } from "./Subagents";
+import { handoffs } from "./switches";
 import {
   completedSections,
   groupSteps,
@@ -578,6 +580,7 @@ export function Timeline({
     sent.current = prompts;
   }, [prompts]);
   const visible = transcriptRows(thread.messages, start);
+  const { at: handedOver, pending } = handoffs(thread);
   function updatePosition(el: HTMLDivElement) {
     top.current = el.scrollTop;
     pinned.current = el.scrollHeight - el.clientHeight - el.scrollTop < 36;
@@ -649,6 +652,7 @@ export function Timeline({
                 New session
               </div>
             )}
+            {handedOver.has(row.index) && <Handoff from={handedOver.get(row.index)!} to={row.m.ran!} />}
             {row.m.role === "user" && row.m.text === CONTINUE_PROMPT ? (
               <div className="chat-divider" role="separator">
                 <Redo2 />
@@ -665,6 +669,7 @@ export function Timeline({
             )}
           </Fragment>
         ))}
+        {pending && <Handoff from={pending} to={thread} pending />}
       </div>
       <Find
         log={log}

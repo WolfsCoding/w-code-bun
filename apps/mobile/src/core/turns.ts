@@ -36,6 +36,8 @@ export function beginTurn(
 ): Thread {
   const both = { turnId: id, createdAt: now };
   const sessionId = thread.fresh ? undefined : thread.sessionId;
+  const { provider, account, model } = thread;
+  const ran = { provider, account, model };
   return {
     ...thread,
     fresh: undefined,
@@ -49,7 +51,7 @@ export function beginTurn(
     resumeSessionAt: sessionId ? thread.resumeSessionAt : undefined,
     messages: [
       ...thread.messages.filter((message) => message.turnId !== id),
-      { role: "user", text, ...(thread.fresh ? { fresh: true } : {}), ...both },
+      { role: "user", text, ran, ...(thread.fresh ? { fresh: true } : {}), ...both },
       { role: "assistant", text: "", ...both },
     ],
   };

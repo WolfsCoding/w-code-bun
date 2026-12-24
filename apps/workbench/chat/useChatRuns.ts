@@ -114,7 +114,9 @@ export function useChatRuns(
             state.threads.find((t) => t.id === thread.parent),
           )
         : own;
-    const prompt = promptFor({ ...thread, sessionId, messages }, draftPrompt(draft));
+    // A side chat without a session sends its parent's messages first.
+    const source = (thread.side && thread.parent) || id;
+    const prompt = promptFor({ ...thread, id: source, sessionId, messages }, draftPrompt(draft));
     const attached = [...new Set([...(thread.folders ?? []), ...attachedFolders(draft)])];
     const folders = attached.length ? attached : undefined;
     const now = resume?.started ?? Date.now();
@@ -124,6 +126,7 @@ export function useChatRuns(
       files: draft.attachments?.map(attachmentLabel),
       ...(thread.fresh ? { fresh: true } : {}),
       ...copies(draft),
+      ran: { provider, account, model },
       turnId,
       createdAt: now,
     };
@@ -172,6 +175,7 @@ export function useChatRuns(
           messages: [...t.messages.filter((m) => m.turnId !== turnId), user, assistant],
           folders,
           fresh: undefined,
+          left: undefined,
           sessionId,
           forkSession: sessionId ? forkSession : undefined,
           // A rewind point belongs to the session it was recorded in.

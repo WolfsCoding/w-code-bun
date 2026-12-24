@@ -126,7 +126,8 @@ test("a rewind without a kept message starts a new session from the kept transcr
     expect(kept.resumeSessionAt).toBeUndefined();
     expect(args(kept, "Next").join(" ")).not.toContain("--resume");
     const prompt = promptFor(kept, "Next");
-    expect(prompt).toStartWith("Earlier conversation for context:\nuser: Inherited");
+    expect(prompt).toStartWith("Earlier conversation for context:\n");
+    expect(prompt).toContain("\n\nuser: Inherited");
     expect(prompt).not.toContain("Reply " + index);
   }
   // An ACP agent cannot rewind, even when the host knows a point.
@@ -195,7 +196,7 @@ test("the confirmation names the turns, the draft and the files it would restore
   );
   // Without a point to resume at, the second paragraph says what the provider gets instead.
   expect(rewindCopy(thread, target, false, 0, "orbit", false).description.split("\n\n")[1]).toBe(
-    "This removes the selected turn and all later turns from the conversation. The next request starts a new provider session with up to 24,000 characters of the kept conversation. External actions and separate provider memory remain.",
+    "This removes the selected turn and all later turns from the conversation. The next request starts a new provider session with the kept conversation as text, shortened when it is long. External actions and separate provider memory remain.",
   );
   const first = { ...thread, messages: thread.messages.slice(1) };
   expect(

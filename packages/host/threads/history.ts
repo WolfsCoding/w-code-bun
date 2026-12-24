@@ -465,6 +465,7 @@ export function history(db: Database, scope: string, workspace: Workspace) {
           role: "user",
           turnId: turn.id,
           text: turn.userText,
+          ran: { provider: turn.provider, ...accountOf(turn), model: thread.model },
           ...(fresh ? { fresh } : {}),
         });
         delete thread.fresh;

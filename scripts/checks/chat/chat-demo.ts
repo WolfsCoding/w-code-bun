@@ -2169,7 +2169,7 @@ try {
       "This removes the selected turn and all later turns from the conversation and provider history. External actions and separate provider memory remain.";
     // Shown instead when the provider has no message to resume its session at.
     const restarts =
-      "This removes the selected turn and all later turns from the conversation. The next request starts a new provider session with up to 24,000 characters of the kept conversation. External actions and separate provider memory remain.";
+      "This removes the selected turn and all later turns from the conversation. The next request starts a new provider session with the kept conversation as text, shortened when it is long. External actions and separate provider memory remain.";
     // The resume arguments of a request, by default the latest one.
     const resumeArgs = (request = rewindArgs.length) => {
       const args = rewindArgs[request - 1];
@@ -2451,7 +2451,8 @@ try {
     await title("Close history").click();
     await rewindSend(numberSteps);
     assert.deepEqual(resumeArgs(), []);
-    assert(rewindSent.at(-1)!.startsWith("Earlier conversation for context:\nuser: " + outline));
+    assert(rewindSent.at(-1)!.startsWith("Earlier conversation for context:\n"));
+    assert(rewindSent.at(-1)!.includes("\n\nuser: " + outline));
     assert(rewindSent.at(-1)!.includes(listReply) && !rewindSent.at(-1)!.includes(numberReply));
 
     // The newest kept turn has no recorded message. The session is dropped, never resumed whole.
@@ -2470,7 +2471,7 @@ try {
     await rewindDialog.waitFor({ state: "detached" });
     await rewindSend(summarize);
     assert.deepEqual(resumeArgs(), []);
-    assert(rewindSent.at(-1)!.includes("user: " + rewindLegacy + "\nassistant: " + legacyReply));
+    assert(rewindSent.at(-1)!.includes("user: " + rewindLegacy + "\n\nassistant: " + legacyReply));
     assert(!rewindSent.at(-1)!.includes(nextReply));
 
     // The newest kept turn failed during a tool call. Its last message is no safe place
