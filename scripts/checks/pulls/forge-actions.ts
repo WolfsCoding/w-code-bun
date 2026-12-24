@@ -3,7 +3,10 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
-import { fakeNetwork, memoryStore, type Fake } from "../../../packages/forges/fixtures";
+import { basic, fakeNetwork, memoryStore, type Fake } from "../../../packages/forges/fixtures";
+import { fakeAzure } from "../../../packages/forges/fixtures/azure";
+import { fakeBitbucket } from "../../../packages/forges/fixtures/bitbucket";
+import { fakeForgejo } from "../../../packages/forges/fixtures/forgejo";
 import { fakeGitlab } from "../../../packages/forges/fixtures/gitlab";
 import type { SignIn } from "../../../packages/forges/services";
 import { startHost } from "../../../packages/host";
@@ -20,6 +23,12 @@ type Service = {
   origin: string;
   /** What the service lacks, which the page then must not offer. */
   lacks: ("Reply" | "Resolve" | "Convert to draft" | "Reopen" | "Edit labels")[];
+  /** What it says about the pull request that cannot be merged. */
+  blocked: string;
+  /** It can wait for something, so auto-merge is offered. */
+  autoMerge?: true;
+  /** Of the diff: one with a conversation, one that was removed and one that did not change. */
+  lines?: { talk: number; removed: number; kept: number };
 };
 const services: Service[] = [
   {
@@ -28,6 +37,34 @@ const services: Service[] = [
     server: ["https://git.acme.com", "Bearer glpat-1", fakeGitlab("team/web/orbit")],
     origin: "https://git.acme.com/team/web/orbit.git",
     lacks: [],
+    blocked: "It has conflicts with the base branch.",
+  },
+  {
+    name: "Forgejo",
+    signIn: { service: "forgejo", address: "https://code.acme.com", token: "f-1" },
+    server: ["https://code.acme.com", "token f-1", fakeForgejo("team/orbit")],
+    origin: "https://code.acme.com/team/orbit.git",
+    lacks: ["Reply", "Resolve"],
+    blocked: "It may have conflicts with the base branch.",
+    autoMerge: true,
+  },
+  {
+    name: "Bitbucket",
+    signIn: { service: "bitbucket", email: "sam@acme.com", token: "b-1" },
+    server: ["https://api.bitbucket.org", basic("sam@acme.com", "b-1"), fakeBitbucket("team/orbit")],
+    origin: "https://bitbucket.org/team/orbit.git",
+    lacks: ["Convert to draft", "Reopen", "Edit labels"],
+    blocked: "It has conflicts with the base branch.",
+  },
+  {
+    name: "Azure DevOps",
+    signIn: { service: "azure", address: "acme", token: "a-1" },
+    server: ["https://dev.azure.com", basic("", "a-1"), fakeAzure("Web Shop", "orbit")],
+    origin: "https://acme@dev.azure.com/acme/Web%20Shop/_git/orbit",
+    lacks: ["Edit labels"],
+    blocked: "It has conflicts with the base branch.",
+    autoMerge: true,
+    lines: { talk: 3, removed: 2, kept: 5 },
   },
 ];
 
@@ -37,7 +74,8 @@ const browser = await chromium.launch();
 const clis = await mkdtemp(join(tmpdir(), "wcb-clis-"));
 await standIns(clis);
 
-async function prove({ name, signIn, server, origin, lacks }: Service) {
+async function prove({ name, signIn, server, origin, lacks, blocked, autoMerge, lines }: Service) {
+  const { talk: talkedAbout, removed, kept } = lines ?? { talk: 8, removed: 7, kept: 9 };
   const project = await fixture();
   const git = (...args: string[]) =>
     assert.equal(Bun.spawnSync(["git", ...args], { cwd: project.root }).exitCode, 0, args.join(" "));
@@ -82,8 +120,12 @@ async function prove({ name, signIn, server, origin, lacks }: Service) {
       await tip(actions, title).click();
       await page.locator(".pr-menu:popover-open").getByText(item, { exact: true }).click();
     };
-    const show = async (title: string) => {
-      await page.locator(".pr-row").filter({ hasText: title }).click();
+    const show = async (title: string | RegExp) => {
+      const row = page.locator(".pr-row").filter({ hasText: title });
+      const more = page.getByRole("button", { name: "Load More", exact: true });
+      await row.or(more).first().waitFor();
+      if (!(await row.count())) await more.click();
+      await row.click();
       await detail.locator("h2").filter({ hasText: title }).waitFor();
     };
     const question = page.getByRole("alertdialog");
@@ -114,8 +156,18 @@ async function prove({ name, signIn, server, origin, lacks }: Service) {
       .click();
     const title = "Match tags in project search";
     await show(title);
-    await button("Squash and merge").or(button("Create a merge commit")).first().waitFor();
+    const merges = button("Create a merge commit").or(button("Auto-merge"));
+    await merges.waitFor();
     await shot("detail");
+    if (autoMerge) {
+      if (await button("Auto-merge").count()) await button("Auto-merge").click();
+      else await menu("Merge options", "Turn on auto-merge…");
+      await answer("Turn on auto-merge");
+      await actions.getByText("Auto-merge is on").waitFor();
+      await shot("auto-merge");
+      await button("Turn off auto-merge").click();
+      await merges.waitFor();
+    }
 
     // Comment, and answer the conversation on a line.
     await tab("Timeline");
@@ -123,8 +175,8 @@ async function prove({ name, signIn, server, origin, lacks }: Service) {
     await press("Comment");
     await detail.locator(".pr-markdown strong", { hasText: "today" }).waitFor();
     assert.equal(await field("Leave a comment").inputValue(), "");
-    const talk = detail.getByRole("region", { name: "Conversation on src/search.ts:8" });
-    await talk.getByRole("button", { name: /^Resolved · 1/ }).click();
+    const talk = detail.getByRole("region", { name: "Conversation on src/search.ts:" + talkedAbout });
+    await talk.getByRole("button", { name: /^Resolved · \d/ }).click();
     if (offers("Reply")) {
       await talk.getByRole("button", { name: "Reply" }).click();
       await field("Reply to this conversation").fill("Empty input is covered now.");
@@ -141,21 +193,21 @@ async function prove({ name, signIn, server, origin, lacks }: Service) {
 
     // A review with a comment on either side of the diff.
     await tab("Code");
-    await detail.getByRole("button", { name: "Comment on removed line 7" }).click();
-    await field("Comment on line 7").fill("Keep the old name.");
+    await detail.getByRole("button", { name: "Comment on removed line " + removed }).click();
+    await field("Comment on line " + removed).fill("Keep the old name.");
     await press("Add to review");
-    await detail.getByRole("button", { name: "Comment on line 9", exact: true }).click();
-    await field("Comment on line 9").fill("This can be null.");
+    await detail.getByRole("button", { name: "Comment on line " + kept, exact: true }).click();
+    await field("Comment on line " + kept).fill("This can be null.");
     await press("Add to review");
-    await detail.getByRole("region", { name: "Pending comment on src/search.ts:9" }).waitFor();
+    await detail.getByRole("region", { name: "Pending comment on src/search.ts:" + kept }).waitFor();
     await button("Review · 2").click();
     await field("Review summary").fill("Good work.");
     await page.getByRole("radio", { name: "Approve" }).check();
     await shot("review");
     await press("Submit review");
     await page.getByRole("dialog", { name: "Review #41" }).waitFor({ state: "detached" });
-    await detail.getByRole("region", { name: "Conversation on src/search.ts:7" }).waitFor();
-    await detail.getByRole("region", { name: "Conversation on src/search.ts:9" }).waitFor();
+    for (const line of [removed, kept])
+      await detail.getByRole("region", { name: "Conversation on src/search.ts:" + line }).waitFor();
     await button("Review").waitFor();
     await shot("reviewed");
     await tab("Timeline");
@@ -196,15 +248,15 @@ async function prove({ name, signIn, server, origin, lacks }: Service) {
       await button("Reopen").click();
       await button("Reopen").waitFor({ state: "detached" });
     } else {
-      await question.getByText("cannot be reopened", { exact: false }).waitFor();
+      await question.getByText(name + " cannot reopen it", { exact: false }).waitFor();
       await answer("Cancel");
     }
     await page.emulateMedia({ colorScheme: "dark" });
     await page.setViewportSize({ width: 1550, height: 900 });
 
     // The service's own reason for a refusal stays in the dialog. Then a merge that works.
-    await show("Rename the activity feed");
-    await detail.getByText("It has conflicts with the base branch.").waitFor();
+    await show(/^Rename the "?activity"? feed/);
+    await detail.getByText(blocked, { exact: false }).waitFor();
     await menu("Merge options", "Squash and merge");
     await button("Squash and merge").click();
     await answer("Merge");
