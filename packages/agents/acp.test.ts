@@ -245,3 +245,15 @@ test("Settings reads the sign-in from the CLIs that tell it", () => {
   expect(fx.read('{"auth":"missing"}', 0)).toEqual({ signedIn: false });
   expect(fx.read('{"auth":"chatgpt"}', 0)).toEqual({ signedIn: true });
 });
+
+test("a running command prints without repeating its step", async () => {
+  const { events, promise } = run("kiro", "run it");
+  await promise;
+  const step = { id: "run-1", name: "Command", detail: "ls" };
+  expect(events.filter((event) => event.type === "output" || event.type === "tool")).toEqual([
+    { type: "tool", value: { ...step, status: "running" } },
+    { type: "output", step: "run-1", value: "one\n", whole: true },
+    { type: "output", step: "run-1", value: "one\ntwo\n", whole: true },
+    { type: "tool", value: { ...step, status: "completed", output: "one\ntwo\nthree\n" } },
+  ]);
+});

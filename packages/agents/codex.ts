@@ -1,5 +1,5 @@
 import type { RunAccess } from "./access";
-import { codexStep, type CodexItem } from "./activity";
+import { codexStep, LONGEST, type CodexItem } from "./activity";
 import { connect, type Json } from "./appServer";
 import { codexModels } from "./catalog";
 import { codexCli } from "./clis";
@@ -237,6 +237,9 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
     const value = codexStep(item, completed);
     if (!value) return;
     if (!child && !completed) emit({ type: "status", value: item.type! });
+    const printed = item.type === "commandExecution" && completed ? item.aggregatedOutput : "";
+    if (printed && printed.length > LONGEST)
+      emit({ type: "output", step: value.id, value: printed, whole: true });
     emit({ type: "tool", value: child ? { ...value, agent: child } : value });
   }
 
@@ -284,6 +287,9 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
         case "item/completed":
           step(params, true);
           return mcp?.completed(params.item!);
+        case "item/commandExecution/outputDelta":
+          if (!params.delta || !params.itemId) return;
+          return emit({ type: "output", step: params.itemId, value: params.delta });
         case "item/agentMessage/delta": {
           if (!mine || !params.delta || !params.itemId) return;
           const first = !spoken.has(params.itemId);

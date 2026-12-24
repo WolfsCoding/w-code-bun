@@ -6,6 +6,8 @@ export type ToolStep = {
   name: string;
   detail?: string;
   output?: string;
+  /** The host keeps more of the output than `output` holds. */
+  more?: true;
   exitCode?: number;
   status: "running" | "completed" | "failed" | "interrupted";
   changes?: Change[];
@@ -55,9 +57,11 @@ type ClaudeBlock = {
   is_error?: boolean;
 };
 
-function clip(value: unknown) {
+/** More of an output than this is not part of a step. */
+export const LONGEST = 12000;
+export function clip(value: unknown) {
   if (typeof value !== "string") return undefined;
-  return value.length > 12000 ? value.slice(0, 6000) + "\n…\n" + value.slice(-6000) : value;
+  return value.length > LONGEST ? value.slice(0, 6000) + "\n…\n" + value.slice(-6000) : value;
 }
 function output(content: unknown) {
   if (!Array.isArray(content)) return clip(content);

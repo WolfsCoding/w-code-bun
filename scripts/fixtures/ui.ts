@@ -18,3 +18,16 @@ export async function choose(select: Locator, value: string) {
 /** The draft in the message box, as the Markdown the agent would get. */
 export const draftOf = (composer: Locator) =>
   composer.evaluate((node) => (node as unknown as { value: string }).value);
+
+/** Switches the app to its light look, which a reload shows. */
+export async function lightMode(page: Page) {
+  await page.evaluate(() =>
+    fetch("/api/preferences", {
+      method: "POST",
+      headers: { authorization: "Bearer " + sessionStorage.getItem("session") },
+      body: JSON.stringify(["device", { mode: "light" }]),
+    }),
+  );
+  await page.reload();
+  await page.locator('.workbench[data-theme="light"]').waitFor();
+}

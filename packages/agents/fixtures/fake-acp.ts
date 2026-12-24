@@ -78,7 +78,18 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
     }
     if (text.includes("only for good")) await edit(["allow_always", "reject_once"]);
     else if (text.includes("change")) await edit(["allow_always", "allow_once", "reject_once"]);
-    else if (text.includes("crash")) {
+    else if (text.includes("run it")) {
+      const call = { toolCallId: "run-1", title: "Run", kind: "execute" };
+      const print = (text: string, status = "in_progress") =>
+        update({
+          ...{ sessionUpdate: "tool_call_update", toolCallId: "run-1", status },
+          content: [{ type: "content", content: { type: "text", text } }],
+        });
+      update({ sessionUpdate: "tool_call", ...call, status: "pending", rawInput: { command: "ls" } });
+      print("one\n");
+      print("one\ntwo\n");
+      print("one\ntwo\nthree\n", "completed");
+    } else if (text.includes("crash")) {
       console.error(`boom with ${process.env.GATEWAY_KEY}`);
       process.exit(3);
     } else if (text.includes("too long")) return "max_tokens";

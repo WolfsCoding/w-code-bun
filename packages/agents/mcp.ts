@@ -196,7 +196,23 @@ export function redactEvents(hidden: Hidden, emit: (event: AgentEvent) => void) 
     if (held) emit(held);
     held = undefined;
   };
+  // The same for the output of each running command.
+  const printed = new Map<string, string>();
+  const print = (event: Extract<AgentEvent, { type: "output" }>) => {
+    const before = event.whole ? "" : (printed.get(event.step) ?? "");
+    const value = redact(before + event.value);
+    const cut = startOfSecret(value, hidden);
+    printed.set(event.step, value.slice(cut));
+    if (cut || event.whole) emit({ ...event, value: value.slice(0, cut) });
+  };
   const send = (event: AgentEvent) => {
+    if (event.type === "output") return print(event);
+    if (event.type === "tool" && event.value.status !== "running") {
+      const { id } = event.value;
+      const rest = printed.get(id);
+      if (rest) emit({ type: "output", step: id, value: rest });
+      printed.delete(id);
+    }
     if (event.type !== "text" || event.startsMessage) end();
     if (event.type !== "text") return emit(JSON.parse(redact(JSON.stringify(event))));
     const next = { ...event, ...held, value: redact((held?.value ?? "") + event.value) };

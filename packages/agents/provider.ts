@@ -30,6 +30,11 @@ export type AgentEvent =
   | { type: "status" | "session" | "resolved" | "cursor"; value: string }
   /** A step of a subagent has `agent` set. */
   | { type: "tool"; value: ToolStep }
+  /**
+   * What a running command printed since the last one, or with `whole` all of it so far. Only
+   * pages that show the command get it. It is no part of the turn.
+   */
+  | { type: "output"; step: string; value: string; whole?: true }
   | { type: "approval" | "input"; value: AgentRequest }
   | { type: "usage"; value: TokenUsage }
   | { type: "context"; value: ContextUsage }

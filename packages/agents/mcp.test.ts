@@ -270,6 +270,27 @@ describe("reports", () => {
       expect(read(text.match(RegExp(`.{1,${size}}`, "g"))!)).toBe(clean);
   });
 
+  test("a secret that a running command prints in pieces is replaced", () => {
+    const text = "token http-secret, then http-s";
+    const read = (size: number, whole?: true) => {
+      let shown = "";
+      const events = redactEvents(mcp, (event) => {
+        if (event.type === "output") shown = event.whole ? event.value : shown + event.value;
+      });
+      for (let end = size; end < text.length + size; end += size) {
+        const value = whole ? text.slice(0, end) : text.slice(end - size, end);
+        events.send({ type: "output", step: "run", value, ...(whole && { whole }) });
+        expect(shown).not.toContain("http-secret");
+      }
+      events.send({ type: "tool", value: { id: "run", name: "Command", status: "completed" } });
+      return shown;
+    };
+    for (let size = 1; size <= text.length; size++) {
+      expect(read(size)).toBe("token ••••, then http-s");
+      expect(read(size, true)).toBe("token ••••, then http-s");
+    }
+  });
+
   test("claude's configuration is deleted before a tool can run, and its errors are kept", async () => {
     const reports: McpReport[] = [];
     const given = { servers: [notes, tracker], report: (items: McpReport[]) => reports.push(...items) };

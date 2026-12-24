@@ -1,5 +1,5 @@
 import "./insecure";
-import type { Job, Methods, WireEvent, WorkspaceMethods } from "../../../packages/protocol";
+import type { Job, Methods, OutputFrame, WireEvent, WorkspaceMethods } from "../../../packages/protocol";
 import type { TerminalRequest, TerminalSize } from "../../../packages/protocol/terminal";
 import { serveProjectFiles } from "../../../packages/editor/language/services";
 
@@ -116,11 +116,12 @@ export function connectBrowser() {
   return socket;
 }
 const post = (name: string, data: unknown) => request(name, JSON.stringify(data), "application/json");
-async function request(name: string, body: BodyInit, type: string) {
+async function request(name: string, body: BodyInit, type: string, signal?: AbortSignal) {
   const res = await fetch("/api/" + name, {
     method: "POST",
     headers: { authorization: "Bearer " + token, "Content-Type": type, "x-w-code-page": page },
     body,
+    signal,
   });
   if (res.status === 401) signedOut();
   if (res.status === 409) location.reload();
@@ -162,18 +163,30 @@ export async function run(job: Job, emit: (event: WireEvent) => void, reconnect 
   const response = reconnect
     ? await post("follow", { workspace: job.workspace, id: job.id, turnId: job.turnId })
     : await post("run", job);
+  for await (const event of lines<WireEvent>(response)) {
+    if (event.type === "end" || event.type === "error") return event;
+    emit(event);
+  }
+  throw Error("Agent connection closed");
+}
+async function* lines<Line>(response: Response) {
   const reader = response.body!.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";
   while (true) {
     const { done, value } = await reader.read();
-    if (done) throw Error("Agent connection closed");
+    if (done) return;
     buffer += value;
     const lines = buffer.split("\n");
     buffer = lines.pop()!;
-    for (const line of lines) {
-      const event = JSON.parse(line) as WireEvent;
-      if (event.type === "end" || event.type === "error") return event;
-      emit(event);
-    }
+    for (const line of lines) yield JSON.parse(line) as Line;
   }
+}
+/** Follows what a command prints, until it ends or `signal` stops it. */
+export async function followOutput(
+  command: { workspace: string; id: string; turnId: string; step: string },
+  show: (frame: OutputFrame) => void,
+  signal: AbortSignal,
+) {
+  const response = await request("commandOutput", JSON.stringify(command), "application/json", signal);
+  for await (const frame of lines<OutputFrame>(response)) show(frame);
 }

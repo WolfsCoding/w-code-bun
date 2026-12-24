@@ -1,4 +1,13 @@
-import { Fragment, memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  memo,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   Bot,
   ChevronRight,
@@ -19,6 +28,7 @@ import type { ToolStep } from "../../../packages/agents";
 import { usePreferences } from "../settings/context";
 import { promptLink } from "../threads/promptLinks";
 import { upcoming } from "../usage/LimitsTab";
+import { CommandOutput, TurnContext } from "./CommandOutput";
 import { limitReset } from "./limitStop";
 import { MentionText } from "./MentionText";
 import { clock } from "../app/time";
@@ -144,8 +154,8 @@ function Step(props: StepProps) {
   const [showOutput, setShowOutput] = useState(false);
   const failed = step.status === "failed";
   const command = !isPreparation(step) && toolKind(step) === "command";
-  const output =
-    command && step.detail && (failed || step.status === "completed") ? step.output : undefined;
+  const running = step.status === "running";
+  const output = command && step.detail && (running || step.output);
   // The path or query is already in the label. Only offer a disclosure for
   // additional data, retaining the original shell input for commands.
   const details = output
@@ -177,7 +187,8 @@ function Step(props: StepProps) {
       className="chat-step"
       data-status={step.status}
       onToggle={(event) => {
-        if (!event.currentTarget.open) setShowOutput(false);
+        // Whoever opens a running command wants to see what it does.
+        setShowOutput(event.currentTarget.open && running);
       }}
     >
       <summary className={rowClass} data-tip={title}>
@@ -202,7 +213,7 @@ function Step(props: StepProps) {
           <WorkIcon name="command" />
         </button>
       )}
-      {output && showOutput && <pre>{output}</pre>}
+      {output && showOutput && <CommandOutput step={step} />}
     </details>
   );
 }
@@ -349,6 +360,7 @@ function Work({
 }
 const Row = memo(function Row({
   m: message,
+  thread,
   index,
   busy,
   fold,
@@ -358,6 +370,7 @@ const Row = memo(function Row({
   reuse,
 }: {
   m: Message;
+  thread: string;
   index: number;
   busy?: string;
   fold: boolean;
@@ -376,6 +389,10 @@ const Row = memo(function Row({
       ?.filter((s) => s.status === "completed")
       .flatMap((s) => s.changes ?? [])
       .map((c) => [c.path, c.kind]),
+  );
+  const recorded = useMemo(
+    () => (rewindable && message.turnId ? { id: thread, turnId: message.turnId } : undefined),
+    [rewindable, thread, message.turnId],
   );
   // The files of a turn sent elsewhere are recorded with the other thread or folder.
   const review =
@@ -431,15 +448,17 @@ const Row = memo(function Row({
   return (
     <article className={user ? "chat-user" : stepsOnly ? "chat-agent chat-steps-only" : "chat-agent"}>
       {!user && (
-        <Work
-          actions={actions}
-          items={items}
-          message={m}
-          busy={busy}
-          liveIds={liveIds}
-          fold={fold}
-          stop={stopped && notice}
-        />
+        <TurnContext value={recorded}>
+          <Work
+            actions={actions}
+            items={items}
+            message={m}
+            busy={busy}
+            liveIds={liveIds}
+            fold={fold}
+            stop={stopped && notice}
+          />
+        </TurnContext>
       )}
       <Visuals steps={message.steps} addToDraft={reuse} />
       {!stopped && notice}
@@ -657,6 +676,7 @@ export function Timeline({
             ) : (
               <Row
                 {...row}
+                thread={thread.id}
                 busy={row.index === thread.messages.length - 1 ? busy : undefined}
                 rewindable={sentHere(thread, row.m)}
                 actions={actions}

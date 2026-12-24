@@ -1,6 +1,6 @@
 import { tmpdir } from "node:os";
 import type { RunAccess } from "./access";
-import type { Change, ToolStep } from "./activity";
+import { clip, LONGEST, type Change, type ToolStep } from "./activity";
 import { connect, type Json } from "./appServer";
 import { EFFORT, type Model } from "./catalog";
 import type { CliSetup } from "./clis";
@@ -96,8 +96,6 @@ const kindNames: Record<string, string | undefined> = {
   search: "Search files",
   fetch: "Fetch",
 };
-const clip = (text: string) =>
-  text.length > 12000 ? text.slice(0, 6000) + "\n…\n" + text.slice(-6000) : text;
 const isRecord = (value: unknown): value is Json => !!value && typeof value === "object";
 /** The command a tool call runs, where the agent says. */
 function commandOf({ rawInput }: ToolCall) {
@@ -111,6 +109,8 @@ const pathsOf = ({ locations, content }: ToolCall) => [
 ];
 const textOf = (content: ToolCall["content"]) =>
   (content ?? []).flatMap((item) => item.content?.text ?? []).join("\n");
+const outputOf = ({ content, rawOutput }: ToolCall) =>
+  textOf(content) || (typeof rawOutput === "string" ? rawOutput : undefined);
 
 export function acpStep(call: ToolCall): ToolStep | undefined {
   if (!call.toolCallId) return;
@@ -122,8 +122,7 @@ export function acpStep(call: ToolCall): ToolStep | undefined {
       : [],
   );
   const detail = commandOf(call) ?? (pathsOf(call).join(", ") || title || undefined);
-  const output =
-    textOf(call.content) || (typeof call.rawOutput === "string" ? call.rawOutput : undefined);
+  const output = outputOf(call);
   return {
     id: call.toolCallId,
     name: kindNames[kind ?? ""] ?? (title || "Tool"),
@@ -341,6 +340,7 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
   checkImages(images);
   const kill = new AbortController();
   const calls = new Map<string, ToolCall>();
+  const told = new Map<string, string>();
   const changed = Promise.withResolvers<never>();
   changed.promise.catch(() => {});
   let live = false;
@@ -368,8 +368,20 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
       emit({ type: "text", value: text, ...(starts && { startsMessage: true }) });
     } else if (type === "tool_call" || type === "tool_call_update") {
       fresh = true;
-      const step = acpStep(merge(event));
-      if (step) emit({ type: "tool", value: step });
+      const call = merge(event);
+      const step = acpStep(call);
+      if (!step) return;
+      const running = step.status === "running";
+      if (call.kind === "execute") {
+        const printed = outputOf(call) ?? "";
+        if (printed.length > (running ? 0 : LONGEST))
+          emit({ type: "output", step: step.id, value: printed, whole: true });
+        if (running) delete step.output;
+      }
+      // An agent that only prints more says nothing new about the call itself.
+      const state = JSON.stringify(step);
+      if (told.get(step.id) !== state) emit({ type: "tool", value: step });
+      told.set(step.id, state);
     } else if (type === "usage_update" && typeof event.used === "number")
       emit({
         type: "context",

@@ -258,6 +258,45 @@ test("a subagent's steps and text carry its ID, and the run waits for its report
   }
 });
 
+test("a command reports what it prints while it runs, and its whole output when that is long", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "wcb-turns-"));
+  const events: AgentEvent[] = [];
+  const more = "more\n".repeat(4000);
+  try {
+    const { of } = await run("codex", "output");
+    expect(of("output").map((event) => event.value)).toEqual([
+      "\u001b[32mone\u001b[0m\n",
+      "two\n",
+      "one\ntwo\n" + more,
+    ]);
+    await runAgentWith(
+      {
+        provider: "claude",
+        cwd: folder,
+        prompt: "hi",
+        access: "full-access",
+        signal: AbortSignal.timeout(20000),
+      },
+      (event) => {
+        events.push(event);
+        if (event.type === "output" && !event.whole) void Bun.write(join(folder, "go"), "");
+      },
+      { command: [process.execPath, fake, "claude", "output"], env: { CLAUDE_CODE_TMPDIR: folder } },
+    );
+  } finally {
+    await rm(folder, { recursive: true, force: true, maxRetries: 5 });
+  }
+  const green = "\u001b[32mone\u001b[0m\n";
+  expect(events.filter((event) => event.type === "output")).toEqual([
+    { type: "output", step: "work", value: green },
+    { type: "output", step: "work", value: green + more, whole: true },
+  ]);
+  const last = events.findLast((event) => event.type === "tool")!.value;
+  expect(last).toMatchObject({ id: "work", status: "completed" });
+  expect(last.output).toStartWith(green);
+  expect(last.output!.length).toBeLessThan(13000);
+});
+
 test("a run reports how full the context window is", async () => {
   const codex = await run("codex", "usage");
   expect(codex.of("context").at(-1)?.value).toEqual({ used: 1000, window: 272000 });

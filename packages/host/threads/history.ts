@@ -12,6 +12,7 @@ import type { Database } from "bun:sqlite";
 import type {
   Job,
   Message,
+  OutputFrame,
   Thread,
   TurnEvent,
   TurnChange,
@@ -63,6 +64,9 @@ function createTables(db: Database) {
     CREATE TABLE IF NOT EXISTS turnCursors(
       scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,cursor TEXT NOT NULL,
       PRIMARY KEY(scope,thread,id));
+    CREATE TABLE IF NOT EXISTS commandOutputs(
+      scope TEXT NOT NULL,thread TEXT NOT NULL,id TEXT NOT NULL,step TEXT NOT NULL,output TEXT NOT NULL,
+      PRIMARY KEY(scope,thread,id,step));
   `);
   // Profiles from before a provider could have several accounts.
   if (!db.query("SELECT 1 FROM pragma_table_info('turns') WHERE name='account'").get())
@@ -81,6 +85,7 @@ export function forgetTurns(db: Database, scope: string, thread: string) {
       "restoreIntents",
       "checkpointModes",
       "turnCursors",
+      "commandOutputs",
       "turns",
     ])
       db.run(`DELETE FROM ${table} WHERE scope=? AND thread=?`, [scope, thread]);
@@ -368,6 +373,13 @@ export function history(db: Database, scope: string, workspace: Workspace) {
       append(event: WireEvent) {
         if (active.get(job.id) === id) append(job.id, id, event);
       },
+      /** Keeps the output of a command that is too long for its step. */
+      keepOutput(step: string, output: OutputFrame) {
+        if (active.get(job.id) === id)
+          db.run("INSERT OR REPLACE INTO commandOutputs VALUES(?,?,?,?,?)", [
+            ...[scope, job.id, id, step, JSON.stringify(output)],
+          ]);
+      },
       finish(event: WireEvent, status: TurnSummary["status"], coverage: string, files: TurnChange[]) {
         if (active.get(job.id) !== id) return;
         db.transaction(() => {
@@ -601,6 +613,14 @@ export function history(db: Database, scope: string, workspace: Workspace) {
     turnEvents,
     hasTurn,
     follow,
+    keptOutput(thread: string, id: string, step: string): OutputFrame | undefined {
+      const kept = db
+        .query<{ output: string }, [string, string, string, string]>(
+          "SELECT output FROM commandOutputs WHERE scope=? AND thread=? AND id=? AND step=?",
+        )
+        .get(scope, thread, id, step);
+      return kept ? JSON.parse(kept.output) : undefined;
+    },
     /** The turns that ended with the app, until a saved state holds them. */
     cutShort(): CutTurn[] {
       return pending.all(scope).flatMap((turn) => {

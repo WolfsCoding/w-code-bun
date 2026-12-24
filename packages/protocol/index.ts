@@ -511,6 +511,8 @@ export type TurnSummary = {
   status: "running" | "completed" | "interrupted" | "failed" | "rolled_back";
   coverage: string;
 };
+/** A piece of a command's output. `whole` replaces what came before, and `cut` says its start is gone. */
+export type OutputFrame = { value: string; whole?: boolean; cut?: true };
 export type TurnEvent = { sequence: number; time: number; event: WireEvent };
 export type TurnChange = {
   path: string;

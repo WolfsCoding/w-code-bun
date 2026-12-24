@@ -1,4 +1,5 @@
-import { claudeStep, type ToolStep } from "./activity";
+import { claudeStep, clip, LONGEST, type ToolStep } from "./activity";
+import { followOutput, outputRoot, printedBy } from "./claudeOutput";
 import type { RunAccess } from "./access";
 import { claudeModels } from "./catalog";
 import { initialize, modeHook, POLICY_FLAGS, projectSetup, type ProjectSetup } from "./claudeSetup";
@@ -144,12 +145,16 @@ type Frame = {
   prompt?: string;
   summary?: string;
   tasks?: { task_id: string; task_type?: string }[];
+  // Of `user` frames that answer a tool call.
+  tool_use_result?: unknown;
   rate_limit_info?: RateLimit;
 };
 
 /** Turns Claude's frames into events, and keeps what the run has to know at its end. */
-function reader(send: Emit) {
+function reader(send: Emit, printsTo: string) {
   const tools = new Map<string, ToolStep>();
+  /** Stops following the output of each running command. */
+  const commands = new Map<string, AbortController>();
   const agents = new Map<string, Subagent>();
   const background = new Set<string>();
   const limits = new Map<string, LimitHit>();
@@ -185,6 +190,14 @@ function reader(send: Emit) {
     let first = true;
     for (const block of blocks) {
       const value = claudeStep(block, tools, child);
+      const printed = value && blocks.length === 1 ? printedBy(frame.tool_use_result) : undefined;
+      if (value && value.status !== "running") {
+        commands.get(value.id)?.abort();
+        commands.delete(value.id);
+        if (printed) value.output = clip(printed);
+        if (printed && printed.length > LONGEST)
+          send({ type: "output", step: value.id, value: printed, whole: true });
+      }
       if (value) {
         const started = [...agents.values()].find(
           (item) => item.step === value.id && item.status === "running",
@@ -240,6 +253,17 @@ function reader(send: Emit) {
         return;
       }
       case "task_started": {
+        const { session_id: session, task_id: task, tool_use_id: step } = frame;
+        if (frame.task_type === "local_bash" && !frame.is_backgrounded && session && task && step) {
+          const done = new AbortController();
+          commands.set(step, done);
+          // The end brings the output as well, so a file that cannot be read costs nothing more.
+          followOutput(
+            { root: printsTo, session, task },
+            (value) => send({ type: "output", step, value }),
+            done.signal,
+          ).catch(() => {});
+        }
         if (frame.task_type !== "local_agent" || !frame.task_id) return;
         if (frame.is_backgrounded) background.add(frame.task_id);
         const parent = tools.get(frame.tool_use_id ?? "")?.agent;
@@ -293,6 +317,9 @@ function reader(send: Emit) {
   }
 
   return Object.assign(known, {
+    close() {
+      for (const command of commands.values()) command.abort();
+    },
     read(frame: Frame) {
       if (frame.type === "system") return system(frame);
       if (frame.type === "assistant" || frame.type === "user") return message(frame);
@@ -330,7 +357,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
       env: { ...launch.env, ...mcp?.env },
       signal: input.signal,
     });
-    const claude = reader(emit);
+    const claude = reader(emit, outputRoot({ ...envOf(launch), ...mcp?.env }, input.cwd));
     // Whether Claude still reads messages, and whether it finished the last one it has.
     let reading = true;
     let resting = false;
@@ -443,6 +470,7 @@ async function run(input: RunInput, emit: Emit, launch: Launch) {
       clearTimeout(grace);
       reading = false;
       input.steering?.();
+      claude.close();
       cli.close();
     }
   } finally {
