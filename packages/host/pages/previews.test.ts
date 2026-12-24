@@ -65,6 +65,24 @@ test("stays inside the workspace and ends with it", async () => {
   expect((await fetch(url)).status).toBe(404);
 });
 
+test("serves the copy of an attached file, and nothing else of the profile", async () => {
+  const upload = crypto.randomUUID();
+  const sent = await fetch(
+    `${host.origin}/api/attach?${new URLSearchParams({ upload, name: "a b.txt", offset: "0" })}`,
+    {
+      method: "POST",
+      headers: { origin: host.origin, authorization: "Bearer " + new URL(host.url).hash.slice(1) },
+      body: "attached",
+    },
+  );
+  const path: string = await sent.json();
+  const file: PreviewFile = await (await api("attachmentFile", path)).json();
+  expect(file.size).toBe(8);
+  expect(await (await fetch(file.url)).text()).toBe("attached");
+  expect((await api("attachmentFile", project.database)).ok).toBeFalse();
+  expect((await fetch(file.url.replace("a%20b.txt", "..%2F..%2Fstate.sqlite"))).status).toBe(404);
+});
+
 test("limits what each kind of file may do in the page", async () => {
   const headersOf = async (path: string) => (await fetch((await preview(path)).url)).headers;
   const page = await headersOf("docs/a page.html");

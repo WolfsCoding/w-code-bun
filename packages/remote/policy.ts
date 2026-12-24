@@ -24,6 +24,7 @@ const methods: (keyof Methods)[] = [
   "popIn",
   "showMainWindow",
   "saveDiagnostics",
+  "revealAttachment",
   // Links that were opened on this computer. Whoever takes them first has them.
   "takePromptLinks",
   // The first start and new versions of the app on this computer.

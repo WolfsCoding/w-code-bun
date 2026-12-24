@@ -171,10 +171,10 @@ try {
   const many = await Promise.all(Array.from({ length: 101 }, (_, i) => write(`many ${i}.txt`, "x")));
   await attach(...many);
   await chat.getByText("Attach up to 100 files to one message.").waitFor();
-  assert.equal(await chat.locator(".chat-files button").count(), 0);
+  assert.equal(await chat.locator(".chat-file").count(), 0);
   await attach(...many.slice(0, 100));
   await chip("many 99.txt").waitFor();
-  assert.equal(await chat.locator(".chat-files button").count(), 100);
+  assert.equal(await chat.locator(".chat-file").count(), 100);
   await shot("hundred");
   await box.press("Enter");
   await chat.getByText("Done with turn 2.", { exact: true }).waitFor();
@@ -238,7 +238,10 @@ try {
   // Claude may use the folder of copies in every turn, so a steer can bring files too.
   await tip(chat, "Select agent and model").click();
   const picker = page.getByRole("dialog", { name: "Choose model" });
-  await picker.getByRole("toolbar", { name: "Providers" }).getByRole("button", { name: /Claude/ }).click();
+  await picker
+    .getByRole("toolbar", { name: "Providers" })
+    .getByRole("button", { name: /Claude/ })
+    .click();
   await picker.getByRole("option").first().click();
   await page.keyboard.press("Escape");
   await box.fill("Wait for me");
@@ -262,7 +265,10 @@ try {
   console.log("Attachment checks passed.");
 } catch (error) {
   if (errors.length) console.error("Page errors:", errors);
-  await browser.contexts()[0]?.pages()[0]?.screenshot({ path: join(shots, "failed.png") });
+  await browser
+    .contexts()[0]
+    ?.pages()[0]
+    ?.screenshot({ path: join(shots, "failed.png") });
   throw error;
 } finally {
   release();

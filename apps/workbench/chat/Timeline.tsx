@@ -20,6 +20,7 @@ import { usePreferences } from "../settings/context";
 import { promptLink } from "../threads/promptLinks";
 import { upcoming } from "../usage/LimitsTab";
 import { limitReset } from "./limitStop";
+import { SentAttachments, type View } from "./AttachmentChips";
 import { MentionText } from "./MentionText";
 import { clock } from "../app/time";
 import { isPending, shownWork, streamedMessage } from "./display";
@@ -59,6 +60,7 @@ type Actions = {
   open: (path: string, line?: number) => void;
   fork: (through?: number) => void;
   root: string;
+  view: View;
   onReviewTurn?: (turnId: string) => void;
   rewind?: (index: number, edit: boolean) => void;
 };
@@ -295,6 +297,7 @@ function Work({
         {groupSteps(items, !busy && !fold).map((batch, i) =>
           !Array.isArray(batch) && batch.steer ? (
             <div className="chat-steer" key={"message-" + i}>
+              {batch.attachments && <SentAttachments items={batch.attachments} view={actions.view} />}
               <div className="chat-bubble">
                 <small className="row" data-tip="Steered the running turn">
                   <Redo2 />
@@ -443,8 +446,9 @@ const Row = memo(function Row({
       )}
       <Visuals steps={message.steps} addToDraft={reuse} />
       {!stopped && notice}
+      {user && m.attachments && <SentAttachments items={m.attachments} view={actions.view} />}
       {user ? (
-        <div className="chat-bubble">
+        <div className="chat-bubble" hidden={!m.text && !m.files?.length && m.from === undefined}>
           {m.from !== undefined && (
             <div className="row">
               <Bot />

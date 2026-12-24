@@ -64,7 +64,8 @@ export type Attachment = {
   /** What the user wrote about the lines of a diff. `name` says which, and `text` quotes them. */
   comment?: string;
 };
-export type FollowUp = { id: string; text: string; attachments?: Attachment[] };
+type FollowUpContent = { text: string; attachments?: Attachment[] };
+export type FollowUp = FollowUpContent & { id: string };
 /** A draft put aside, for any thread. */
 export type Stashed = FollowUp & { at: number };
 export type ProviderStatus = "running" | "done" | "reasoning";
@@ -85,14 +86,22 @@ export type Message = {
    * Progress messages and earlier answers, anchored before the next distinct tool. A steer
    * is what the user sent into the running turn at that point.
    */
-  workMessages?: { stepIndex: number; text: string; commentary?: true; steer?: true }[];
+  workMessages?: {
+    stepIndex: number;
+    text: string;
+    commentary?: true;
+    steer?: true;
+    /** What the steer brought along. */
+    attachments?: Attachment[];
+  }[];
   /** Work messages preceding the answer when later commentary shares its step index. */
   answerWorkIndex?: number;
+  /** What the user sent along. The host's copies stay as long as something saved names them. */
+  attachments?: Attachment[];
+  /** Only the names, in messages saved by older versions. */
   files?: string[];
   /** Set on the message that `/clear` made the first of a new session. */
   fresh?: true;
-  /** The host's copies of those files. A copy stays as long as something saved names it. */
-  copies?: string[];
   usage?: TokenUsage;
   /** How full the model's context window was after this turn. */
   context?: ContextUsage;
@@ -486,12 +495,12 @@ export type Job = Pick<
   /** Data URLs, or paths of the host's copies. */
   images?: string[];
 };
-/** What the user sends into a running turn. Only `text` is recorded in the turn's journal. */
-export type SteerMessage = { text: string; prompt: string; images?: string[] };
+/** What the user sends into a running turn. Its journal records `text` and `attachments`. */
+export type SteerMessage = FollowUpContent & { prompt: string; images?: string[] };
 export type WireEvent =
   | AgentEvent
   /** The user's message, at the point the running turn was sent it. */
-  | { type: "steer"; value: string }
+  | { type: "steer"; value: string; attachments?: Attachment[] }
   | {
       type: "error" | "end";
       value: string;
@@ -936,6 +945,10 @@ export type Methods = {
   respond: (id: string, requestId: string, reply: AgentReply) => boolean;
   /** Answers a request for secrets by name. The agent gets a private file for each. */
   respondSecret: (id: string, requestId: string, values: Record<string, string>) => boolean;
+  /** Where the page loads the host's copy of an attached file from. */
+  attachmentFile: (path: string) => PreviewFile;
+  /** Shows that copy in the file manager. Desktop only. */
+  revealAttachment: (path: string) => boolean;
   /**
    * Sends a message into the turn this thread is running. False when no turn runs, it has
    * ended its last reply, or its provider reads nothing mid-turn: the message was not sent.

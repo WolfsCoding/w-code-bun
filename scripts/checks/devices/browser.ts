@@ -213,7 +213,7 @@ async function tabsCheck(page: Page) {
   await canvas.hover({ position: { x: 90, y: 324 } });
   await shot("picking");
   await canvas.click({ position: { x: 90, y: 325 } });
-  await page.locator(".chat-files").getByRole("button", { name: "button · Remove Atlas" }).waitFor();
+  await page.locator(".chat-file", { hasText: "button · Remove Atlas" }).waitFor();
   await shot("picked");
   await shows(400, 20, header);
 
@@ -385,7 +385,7 @@ async function recordCheck(page: Page) {
   assert.ok(seen.pixels[0] < 40 && seen.pixels.at(-1)! > 180, "Colors " + seen.pixels.join());
   console.log(`Recorded ${name}, ${seen.width} × ${seen.height}, ${seen.seconds.toFixed(1)} s`);
   await saved.getByRole("button", { name: "Add to message" }).click();
-  await page.locator(".chat-files").getByRole("button", { name }).waitFor();
+  await page.locator(".chat-files").getByRole("button", { name, exact: true }).waitFor();
   await saved.waitFor({ state: "detached" });
 
   // Another tab ends a recording too.

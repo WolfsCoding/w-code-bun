@@ -34,6 +34,13 @@ test("a folder is attached once and a secret replaces the one with its name", ()
   expect(addAttachments([file], [file])).toEqual([file, file]);
 });
 
+test("an element with a picture on the host still says what it is", () => {
+  const picked = { name: "button · Save", text: "<button>", image: "data:", file: "C:\\copies\\a.png" };
+  expect(attachmentPrompt(picked)).toBe(
+    '[Attached image "button · Save" is saved at: C:\\copies\\a.png]\nAttached file "button · Save":\n<button>',
+  );
+});
+
 test("a paste that is one API key is a secret, and other text is not", () => {
   const github = "ghp_" + "aB3dEFgh".repeat(4) + "aB3d";
   expect(detectSecret(github)).toEqual({ name: "GITHUB_TOKEN", value: github });

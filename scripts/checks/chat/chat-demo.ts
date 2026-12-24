@@ -736,8 +736,11 @@ try {
       ["GITHUB_TOKEN", secrets[1]],
     ],
   );
-  await chat.getByText(shared + " (folder)", { exact: true }).waitFor();
-  await chat.getByText("DEPLOY_KEY (secret)", { exact: true }).waitFor();
+  await chat.locator(".chat-sent-more").click();
+  await chat
+    .locator(`.chat-sent-file[data-tip=${JSON.stringify(shared)}]`, { hasText: "Folder" })
+    .waitFor();
+  await chat.locator('.chat-sent-file[data-tip="DEPLOY_KEY"]', { hasText: "Secret" }).waitFor();
   await capture("sent-attachments");
   await input.fill("Check the search tests");
   await input.press("Enter");

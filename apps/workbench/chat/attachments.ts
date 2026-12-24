@@ -8,11 +8,16 @@ export function attachmentPrompt(attachment: Attachment) {
   if (source) return snapShotPrompt(source);
   if (comment !== undefined) return ["Comment on " + name, text, comment].join("\n");
   // The wording of T3 Code's attachmentPrompt.ts.
-  if (file) return `[Attached ${image ? "image" : "file"} ${JSON.stringify(name)} is saved at: ${file}]`;
+  const quoted = text === undefined ? [] : ["Attached file " + JSON.stringify(name) + ":\n" + text];
+  if (file)
+    return [
+      `[Attached ${image ? "image" : "file"} ${JSON.stringify(name)} is saved at: ${file}]`,
+      ...quoted,
+    ].join("\n");
   if (folder) return "Attached folder: `" + name + "`";
   // The wording of T3 Code's pastedSecretReference.
   if (secret) return `${name} (saved in \`${secret}\`; read it inside commands and never print it)`;
-  if (text !== undefined) return "Attached file " + JSON.stringify(name) + ":\n" + text;
+  return quoted[0];
 }
 
 /** What the sent message lists. */

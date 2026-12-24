@@ -81,7 +81,7 @@ import { Chat, type ChatHandle } from "./chat/Chat";
 import { Announcer } from "./chat/Announcer";
 import { delegatesOf } from "./chat/delegates";
 import { addAttachments } from "./chat/attachments";
-import { checkAttachments } from "./chat/files";
+import { checkAttachments, copyPicture } from "./chat/files";
 import { isPending } from "./chat/display";
 import { useChatRuns } from "./chat/useChatRuns";
 import { holdDraft } from "./chat/queue";
@@ -249,7 +249,8 @@ export function Workbench({ info }: { info: Info }) {
     thread: at,
     linkTarget: preferences.browserLinkTarget,
     reveal: () => page && view("Threads"),
-    picked(id, attachment) {
+    async picked(id, picked) {
+      const attachment = await copyPicture(picked);
       const thread = latestState.current.threads.find((x) => x.id === id);
       if (!thread) return;
       try {
@@ -867,7 +868,8 @@ export function Workbench({ info }: { info: Info }) {
   useAgentEvents({ threads: state.threads, status, rootOf, set, follow, projects: relist });
   const attachSnapShot = ({ image, source }: SnapShot) =>
     attachPicture({ name: snapShotName(source), image, source });
-  function attachPicture(file: Attachment) {
+  async function attachPicture(picture: Attachment) {
+    const file = await copyPicture(picture);
     const thread = latestState.current.threads.find((x) => x.id === at);
     try {
       if (thread && !thread.settled)

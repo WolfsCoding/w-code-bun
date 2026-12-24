@@ -16,7 +16,7 @@ import { threadBusy } from "../../../packages/tasks";
 import { call, run } from "../app/api";
 import { isClosed, promptFor, titleSeed } from "../app/state";
 import { sidePrompt, sideRun } from "../threads/sideChats";
-import { attachedFolders, attachmentLabel, attachmentPrompt } from "./attachments";
+import { attachedFolders, attachmentPrompt } from "./attachments";
 import { expandMentions } from "./mentions";
 import { completedText } from "./work";
 import { afterLimit, resumeTime, type LimitRules } from "./limitStop";
@@ -35,10 +35,6 @@ export type RequestAnswer = AgentReply | { secrets: Record<string, string> };
 
 const images = (draft: FollowUp) =>
   draft.attachments?.flatMap((a) => (a.image ? [a.file ?? a.image] : []));
-const copies = (draft: FollowUp) => {
-  const files = draft.attachments?.flatMap((a) => a.file ?? []);
-  return files?.length ? { copies: files } : {};
-};
 
 export function useChatRuns(
   state: State,
@@ -122,9 +118,8 @@ export function useChatRuns(
     const user: Message = {
       role: "user",
       text: draft.text,
-      files: draft.attachments?.map(attachmentLabel),
+      ...(draft.attachments?.length ? { attachments: draft.attachments } : {}),
       ...(thread.fresh ? { fresh: true } : {}),
-      ...copies(draft),
       turnId,
       createdAt: now,
     };
@@ -253,7 +248,8 @@ export function useChatRuns(
             working("Streaming…");
             reply((m) => ({ ...m, ...appendReplyText(m, event) }));
           }
-          if (event.type === "steer") reply((m) => ({ ...m, ...appendSteer(m, event.value) }));
+          if (event.type === "steer")
+            reply((m) => ({ ...m, ...appendSteer(m, event.value, undefined, event.attachments) }));
           if (event.type === "usage") reply((m) => ({ ...m, usage: event.value }));
           // A subagent's steps stay in the journal and out of the thread's own work.
           if (event.type === "tool" && !event.value.agent) {
@@ -416,24 +412,12 @@ export function useChatRuns(
         // The running turn already has the conversation.
         prompt: draftPrompt(draft),
         images: images(draft),
+        attachments: draft.attachments,
       });
     } catch (error) {
       report(error);
     }
-    if (sent) {
-      // The steer itself is in the journal without its files, so the turn's message names them.
-      const added = copies(draft).copies;
-      if (added)
-        patch((t) => {
-          const last = t.messages.findLastIndex((m) => m.role === "user");
-          return {
-            messages: t.messages.map((m, i) =>
-              i === last ? { ...m, copies: [...(m.copies ?? []), ...added] } : m,
-            ),
-          };
-        }, id);
-      return;
-    }
+    if (sent) return;
     // The turn ended first, so nothing was sent. The message is next in line instead, and
     // starts now when that turn is already over here too.
     if (!active.current.has(id)) advance.current.add(id);

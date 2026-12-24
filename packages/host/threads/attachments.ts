@@ -1,6 +1,6 @@
-import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { mkdirSync, readdirSync, realpathSync, rmSync, statSync } from "node:fs";
 import { appendFile, mkdir, stat } from "node:fs/promises";
-import { join, resolve, sep } from "node:path";
+import { basename, dirname, join, resolve, sep } from "node:path";
 import { attachLimits } from "../../protocol/attachments";
 
 const UNUSED = 24 * 60 * 60 * 1000;
@@ -56,6 +56,8 @@ export function attachmentFiles(dir: string, saved: () => string[]) {
     }
   }, 5000);
   timer.unref();
+  const holds = (folder: string) =>
+    dirname(resolve(folder)) === resolve(dir) && isUpload.test(basename(folder));
   return {
     sweep,
     /** Appends one part of an upload, which starts at offset 0. Returns the path of the copy. */
@@ -71,6 +73,21 @@ export function attachmentFiles(dir: string, saved: () => string[]) {
         throw Error("The upload was interrupted. Attach the file again.");
       await appendFile(path, new Uint8Array(part), { mode: 0o600, flag: offset ? "a" : "wx" });
       return path;
+    },
+    /** Whether a folder is the one of a single upload. */
+    holds,
+    /** The full path of a copy. Anything else on the disk is refused, also through a link. */
+    find(path: unknown) {
+      if (typeof path !== "string" || !holds(dirname(path))) throw Error("Invalid attachment");
+      let file: string;
+      try {
+        file = realpathSync(path);
+      } catch {
+        throw Error("This file is gone. Its copy was deleted.");
+      }
+      if (dirname(dirname(file)) !== realpathSync(dir) || !statSync(file).isFile())
+        throw Error("Invalid attachment");
+      return resolve(path);
     },
     /** The folder Claude's file tools may use in every turn, so a steer can bring a file too. */
     folder() {

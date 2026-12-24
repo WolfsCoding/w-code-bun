@@ -100,12 +100,14 @@ export function Viewer({
   title,
   tools,
   children,
+  zoom = true,
   close,
 }: {
   title: string;
   tools?: ReactNode;
   children: ReactNode;
   close: () => void;
+  zoom?: boolean;
 }) {
   const [full, setFull] = useState(false);
   return (
@@ -117,14 +119,18 @@ export function Viewer({
           <X />
         </button>
       </header>
-      <button
-        data-initial-focus
-        className={full ? "scroll full" : "scroll"}
-        aria-label={full ? "Fit to window" : "Actual size"}
-        onClick={() => setFull(!full)}
-      >
-        {children}
-      </button>
+      {zoom ? (
+        <button
+          data-initial-focus
+          className={full ? "scroll full" : "scroll"}
+          aria-label={full ? "Fit to window" : "Actual size"}
+          onClick={() => setFull(!full)}
+        >
+          {children}
+        </button>
+      ) : (
+        <div className="chat-viewer-file">{children}</div>
+      )}
     </Modal>
   );
 }

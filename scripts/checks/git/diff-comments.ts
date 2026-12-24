@@ -102,7 +102,7 @@ try {
   await button("Add to Message").click();
 
   await rail("Conversation").click();
-  const chips = page.locator(".chat-files button");
+  const chips = page.locator(".chat-file");
   assert.deepEqual(await chips.allInnerTexts(), [
     "src/search.ts:12 (removed)",
     "src/search.ts:12-13",
@@ -145,7 +145,11 @@ try {
         .replace(/[.*+?^${}()|[\]\\]/g, "\\$&"),
     ),
   );
-  await page.getByText("src/search.ts:12-13: Read the limit from the settings.").waitFor();
+  await page.getByRole("button", { name: "Open src/search.ts:12-13" }).click();
+  const viewer = page.locator(".chat-viewer");
+  await viewer.getByText("Read the limit from the settings.").waitFor();
+  await shot("opened");
+  await viewer.getByLabel("Close").click();
   await shot("sent");
   assert.deepEqual(errors, []);
   console.log("Verified comments on removed lines, ranges and commits, and what the agent reads.");

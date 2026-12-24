@@ -23,13 +23,11 @@ import {
   GitBranch,
   GitFork,
   KeyRound,
-  MessageSquare,
   ListPlus,
   Monitor,
   Paperclip,
   Redo2,
   Square,
-  X,
 } from "lucide-react";
 import type { Info, Thread, Attachment, Stashed, WireEvent } from "../../../packages/protocol";
 import type { AgentRequest } from "../../../packages/agents";
@@ -60,7 +58,8 @@ import { Subagents, type DelegateActions } from "./Subagents";
 import { Watching } from "./Watching";
 import { ModelPicker } from "./ModelPicker";
 import { effortGlyph, effortLabel, effortsOf, modelName, threadEffort, threadModel } from "./models";
-import { SnapShotChip } from "./SnapShotChip";
+import { DraftAttachments } from "./AttachmentChips";
+import { AttachmentViewer, type Viewed } from "./AttachmentViewer";
 import { loadModels, useLiveModels } from "./useModels";
 import { permissionModes } from "./permissions";
 import { enterIntent, followUpAction, otherShortcut, sendLabel, steerBlock } from "./queue";
@@ -175,6 +174,7 @@ export function Chat(props: ChatProps) {
   const latest = useRef(props);
   latest.current = props;
   const [dialog, show] = useState<WorkbenchDialog>();
+  const [viewed, setViewed] = useState<Viewed>();
   const working = () => {
     const { status, requests, thread } = latest.current;
     if (status[thread.id] || requests.length)
@@ -280,6 +280,7 @@ export function Chat(props: ChatProps) {
       root: ws.root,
       open: (path: string, line?: number) => latest.current.open(path, line),
       fork: (through?: number) => latest.current.fork(through),
+      view: (items: Attachment[], index: number) => setViewed({ items, index }),
       onReviewTurn: props.onReviewTurn ? (id: string) => latest.current.onReviewTurn?.(id) : undefined,
       rewind: isClosed(t) ? undefined : (index: number, edit: boolean) => void rewind(index, edit),
     }),
@@ -734,45 +735,12 @@ export function Chat(props: ChatProps) {
               </div>
             )}
             {(attachments.length > 0 || reading) && (
-              <div className="chat-files scroll">
-                {attachments.map((file, i) => {
-                  const remove = () => patch({ attachments: attachments.filter((_, idx) => idx !== i) });
-                  if (file.source)
-                    return (
-                      <SnapShotChip
-                        key={i}
-                        {...{ file, remove }}
-                        source={file.source}
-                        disabled={reading}
-                      />
-                    );
-                  return (
-                    <button
-                      data-tip={
-                        file.comment === undefined
-                          ? "Remove attachment · " + file.name
-                          : "Remove comment · " + file.comment
-                      }
-                      key={i}
-                      disabled={reading}
-                      onClick={remove}
-                    >
-                      {file.image ? (
-                        <img src={file.image} alt="" />
-                      ) : file.folder ? (
-                        <Folder />
-                      ) : file.comment !== undefined ? (
-                        <MessageSquare />
-                      ) : file.secret ? (
-                        <KeyRound />
-                      ) : (
-                        <FileCode />
-                      )}
-                      <span className="clip">{file.name}</span>
-                      <X />
-                    </button>
-                  );
-                })}
+              <DraftAttachments
+                items={attachments}
+                disabled={reading}
+                view={actions.view}
+                remove={(i) => patch({ attachments: attachments.filter((_, idx) => idx !== i) })}
+              >
                 {reading && (
                   <small role="status">
                     Attaching…
@@ -781,7 +749,7 @@ export function Chat(props: ChatProps) {
                       : ""}
                   </small>
                 )}
-              </div>
+              </DraftAttachments>
             )}
             {note && <p className="chat-file-note">{note}</p>}
             {starting && (
@@ -1079,6 +1047,9 @@ export function Chat(props: ChatProps) {
       )}
       {secret && (
         <SecretDialog secret={secret} save={saveSecret} asText={pasteAsText} close={closeSecret} />
+      )}
+      {viewed && (
+        <AttachmentViewer {...viewed} desktop={info.desktop} close={() => setViewed(undefined)} />
       )}
       {dialog && (
         <Palette

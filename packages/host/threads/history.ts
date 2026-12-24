@@ -437,7 +437,8 @@ export function history(db: Database, scope: string, workspace: Workspace) {
             statuses.push(event.value);
           cursor = sequence;
           if (event.type === "text") answer = appendReplyText(answer, event, steps.size);
-          if (event.type === "steer") answer = appendSteer(answer, event.value, steps.size);
+          if (event.type === "steer")
+            answer = appendSteer(answer, event.value, steps.size, event.attachments);
           if (event.type === "error") {
             error = event.value;
             stoppedByUser =

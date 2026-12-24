@@ -354,7 +354,12 @@ test("a steer reaches the running Claude turn, is journaled where it was sent an
       ]),
   });
   const key = { workspace: root, id: "steered", turnId: "turn-1" };
-  const first = { text: "Use tabs", prompt: 'Use tabs\n\nAttached file "notes.md":\nfour wide' };
+  const attachments = [{ name: "notes.md", text: "four wide" }];
+  const first = {
+    text: "Use tabs",
+    prompt: 'Use tabs\n\nAttached file "notes.md":\nfour wide',
+    attachments,
+  };
   const second = { text: "Then lint", prompt: "Then lint" };
   expect(await (await api("steer", ["steered", first])).json()).toBeFalse();
   expect((await api("steer", ["steered", { text: " ", prompt: "x" }])).status).toBe(400);
@@ -373,10 +378,10 @@ test("a steer reaches the running Claude turn, is journaled where it was sent an
   const kinds = turn.seen.flatMap((event) =>
     event.type === "text" || event.type === "steer" || event.type === "usage" ? [event] : [],
   );
-  // The provider read the attached file. The journal keeps the typed text only.
+  // The provider read the attached file. The journal keeps the typed text and the file apart.
   expect(kinds).toEqual([
     { type: "text", value: "Answer to hi", startsMessage: true },
-    { type: "steer", value: "Use tabs" },
+    { type: "steer", value: "Use tabs", attachments },
     { type: "usage", value: { input: 10, output: 5 } },
     { type: "steer", value: "Then lint" },
     {

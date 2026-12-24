@@ -105,7 +105,7 @@ try {
   await panel.getByRole("button", { name: "Show Changes server.ts" }).dblclick();
   await crumbs.getByText("api", { exact: true }).waitFor();
   await rail("Conversation").click();
-  assert.deepEqual(await page.locator(".chat-files button").allInnerTexts(), ["packages/web/page.ts:1"]);
+  assert.deepEqual(await page.locator(".chat-file").allInnerTexts(), ["packages/web/page.ts:1"]);
   await shot("composer");
 
   // Left out in the project's own config file.

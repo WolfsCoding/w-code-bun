@@ -26,8 +26,9 @@ export type PreviewProps = {
   /** Tells that the user works in this preview. */
   activate: () => void;
 };
+type ViewProps = Pick<PreviewProps, "path" | "text" | "open" | "activate">;
 
-const sizeOf = (bytes: number) =>
+export const sizeOf = (bytes: number) =>
   bytes < 1024
     ? bytes + " B"
     : bytes < 1024 * 1024
@@ -68,7 +69,7 @@ function ImagePreview({ file, path }: { file: PreviewFile; path: string }) {
   );
 }
 
-function FramePreview({ file, path, activate }: { file: PreviewFile } & PreviewProps) {
+function FramePreview({ file, path, activate }: { file: PreviewFile } & ViewProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const activated = useRef(activate);
   activated.current = activate;
@@ -95,7 +96,10 @@ function FramePreview({ file, path, activate }: { file: PreviewFile } & PreviewP
 }
 
 /** Reads the start of a file for a preview, when the editor does not hold it. */
-function useText(file: PreviewFile, held?: string): { text?: string; error?: string } | undefined {
+export function useText(
+  file: PreviewFile,
+  held?: string,
+): { text?: string; error?: string } | undefined {
   const [read, set] = useState<{ text?: string; error?: string }>();
   const skip = held !== undefined;
   useEffect(() => {
@@ -117,7 +121,10 @@ function useText(file: PreviewFile, held?: string): { text?: string; error?: str
   return skip ? { text: held } : read;
 }
 
-function TextPreview({ file, ...props }: { file: PreviewFile } & PreviewProps) {
+/** Whether the preview is drawn from the text, which the editor may hold. */
+const showsText = (path: string) => /^(?:markdown|table|notebook)$/.test(previewOf(path) ?? "");
+
+function TextPreview({ file, ...props }: { file: PreviewFile } & ViewProps) {
   const { path, open } = props;
   const read = useText(file, props.text);
   if (!read) return <Message>Opening preview…</Message>;
@@ -160,24 +167,24 @@ export function FilePreview(props: PreviewProps) {
   }, [workspace, path, revision]);
   if (error) return <Message>{error}</Message>;
   if (!file) return <Message>Opening preview…</Message>;
-  const kind = previewOf(path);
-  const live = kind === "markdown" || kind === "table" || kind === "notebook";
   return (
     <div className="preview">
-      {dirty && !live && hasSource(path) && (
+      {dirty && !showsText(path) && hasSource(path) && (
         <div className="preview-bar">This preview shows the saved file.</div>
       )}
-      {live ? (
-        <TextPreview file={file} {...props} />
-      ) : kind === "image" ? (
-        <ImagePreview {...{ file, path }} />
-      ) : kind === "audio" || kind === "video" ? (
-        <MediaPreview key={file.url} {...{ file, path, kind }} />
-      ) : kind === "font" ? (
-        <FontPreview key={file.url} file={file} />
-      ) : (
-        <FramePreview file={file} {...props} />
-      )}
+      <FileView file={file} {...props} />
     </div>
   );
+}
+
+/** Shows a file the host gave an address for. Its name says how. */
+export function FileView({ file, ...props }: { file: PreviewFile } & ViewProps) {
+  const { path } = props;
+  const kind = previewOf(path);
+  if (showsText(path)) return <TextPreview file={file} {...props} />;
+  if (kind === "image") return <ImagePreview {...{ file, path }} />;
+  if (kind === "audio" || kind === "video")
+    return <MediaPreview key={file.url} {...{ file, path, kind }} />;
+  if (kind === "font") return <FontPreview key={file.url} file={file} />;
+  return <FramePreview file={file} {...props} />;
 }

@@ -664,6 +664,7 @@ export function startHost(options: HostOptions) {
   const previews = previewServer(
     () => "http://127.0.0.1:" + server.port,
     (root, path) => {
+      if (attachments.holds(root)) return attachments.find(join(root, path));
       const open = checkouts.get(root);
       if (!open) throw Error("This project is closed.");
       return open.workspace.existingFile(path);
@@ -1614,10 +1615,20 @@ export function startHost(options: HostOptions) {
       for (const [name, value] of Object.entries(values ?? {})) found[name] = await typed(value);
       return replies.get(id)?.respondSecret(requestId, found, secrets.save) ?? false;
     },
+    async attachmentFile(path) {
+      if (this.device) throw Error("Files open only in W Code on the computer itself.");
+      const file = attachments.find(path);
+      return previews.file(dirname(file), basename(file));
+    },
+    async revealAttachment(path) {
+      if (!options.revealEntry) throw Error("Reveal is only available on desktop");
+      options.revealEntry(attachments.find(path));
+      return true;
+    },
     async steer(id, message) {
       if (
         typeof message?.text !== "string" ||
-        !message.text.trim() ||
+        (!message.text.trim() && !message.attachments?.length) ||
         typeof message.prompt !== "string" ||
         !message.prompt.trim()
       )
@@ -1878,9 +1889,13 @@ export function startHost(options: HostOptions) {
                 steering(steer) {
                   running.steer =
                     steer &&
-                    (async ({ text, prompt, images }) => {
+                    (async ({ text, prompt, images, attachments }) => {
                       if (!(await steer(prompt, images))) return false;
-                      emit({ type: "steer", value: text });
+                      emit({
+                        type: "steer",
+                        value: text,
+                        ...(attachments?.length ? { attachments } : {}),
+                      });
                       return true;
                     });
                 },

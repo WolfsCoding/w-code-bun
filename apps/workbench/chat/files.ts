@@ -57,6 +57,24 @@ async function readImage(file: File, resize: boolean) {
     image.close();
   }
 }
+/**
+ * Puts a picture made in the app on the host like an attached one, so what is saved with the thread
+ * stays small. Without a copy the attachment holds the whole picture itself.
+ */
+export async function copyPicture(attachment: Attachment): Promise<Attachment> {
+  const [, type, data] = /^data:image\/(\w+);base64,(.+)$/.exec(attachment.image ?? "") ?? [];
+  if (!data) return attachment;
+  try {
+    const bytes = Uint8Array.from(atob(data), (letter) => letter.charCodeAt(0));
+    const name = attachment.name.replace(/\.(png|jpe?g|webp)$/i, "") + "." + type;
+    const image = await readImage(new File([bytes], name, { type: "image/" + type }), false);
+    if (!image) return attachment;
+    const file = await copyToHost(image.sent, () => {});
+    return { ...attachment, image: image.preview, file, size: image.sent.size };
+  } catch {
+    return attachment;
+  }
+}
 async function readText(file: File) {
   try {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());

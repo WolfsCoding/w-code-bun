@@ -1,4 +1,4 @@
-import type { AgentEvent, Message, Thread } from "./index";
+import type { AgentEvent, Attachment, Message, Thread } from "./index";
 import type { ToolStep } from "../agents";
 import { plainMentions } from "./mentions";
 
@@ -15,6 +15,10 @@ export function titleSeed(value: string) {
 export const CONTINUE_PROMPT =
   "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
 
+/** Stands for the text of a message that holds only attachments. */
+export const attachedNames = (attachments: Attachment[] = []) =>
+  attachments.map(({ name }) => name).join(", ");
+
 /** A thread without a provider session sends its conversation along. */
 export function promptFor(thread: Pick<Thread, "sessionId" | "messages" | "fresh">, prompt: string) {
   if (thread.sessionId || thread.fresh || !thread.messages.length) return prompt;
@@ -22,7 +26,7 @@ export function promptFor(thread: Pick<Thread, "sessionId" | "messages" | "fresh
   const prior = thread.messages
     .slice(Math.max(0, cleared))
     .filter((m) => m.role !== "error")
-    .map((m) => m.role + ": " + m.text)
+    .map((m) => m.role + ": " + (m.text || attachedNames(m.attachments)))
     .join("\n")
     .slice(-24000);
   return "Earlier conversation for context:\n" + prior + "\n\nCurrent request:\n" + prompt;
@@ -80,12 +84,13 @@ export function appendSteer(
   message: ReplyText & Pick<Message, "steps">,
   text: string,
   stepCount = message.steps?.length ?? 0,
+  attachments?: Attachment[],
 ): ReplyText {
   const { answerStepIndex } = message;
   const workMessages = message.workMessages?.slice() ?? [];
   const answerWorkIndex =
     answerStepIndex === undefined ? undefined : (message.answerWorkIndex ?? workMessages.length);
-  workMessages.push({ stepIndex: stepCount, text, steer: true });
+  workMessages.push({ stepIndex: stepCount, text, steer: true, ...(attachments && { attachments }) });
   return { text: message.text, answerStepIndex, workMessages, answerWorkIndex };
 }
 
