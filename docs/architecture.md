@@ -169,13 +169,15 @@ A picture stays in memory until the page takes it with `snapShots(seen)`, a long
 
 `packages/devices` runs the `adb`, `emulator` and `xcrun simctl` it finds, and only after devices are turned on and a panel or an agent asks for them. The page follows the list with `devices(seen)`, a long poll like that of SnapShots. Positions are thousandths of the screen, so they hold for a picture of any size.
 
+The host keeps which devices each thread has open and which one it shows, so every window and the agent agree on it until the host ends. Only the shown one is filmed.
+
 The screen of an Android device is live video. While a view is visible, `deviceVideo(id)` answers with a stream of H.264 that the page decodes with WebCodecs. `scrcpy.ts` copies the server of scrcpy to the device over adb and speaks its protocol over a forwarded loopback port. The same connection takes the finger as it moves, and text: letters the device's keyboard has are typed, and everything else is pasted, which replaces the device's clipboard. Everyone who watches a device shares one server. It deletes its file and ends with the last of them. `scrcpy.ts` is made for the one version in `packages/devices/scrcpy`, so both change together.
 
 Where there is no video, because the device cannot encode it or the page has no WebCodecs (which browsers offer only over HTTPS and on localhost), the page asks for still pictures with `deviceFrame(id)`, each after the last one arrived, and a gesture is sent once it is over.
 
 Emulators that W Code starts have no window of their own. They are turned off when devices are turned off or the app closes, and the adb server too if W Code started it. What was running before stays. The app can exit right after its window closed, so these last commands are started at once and detached.
 
-`deviceTools(devices)` returns the tools for agents. They are offered only with **Agents can use devices** on, and each works only on the device its own thread shows. Acting on an emulator has the effect `app`, and acting on a phone `outside`, because it holds someone's own data and accounts. A phone is never turned off.
+`deviceTools(devices)` returns the tools for agents. They are offered only with **Agents can use devices** on, and each works only on the devices its own thread has open. Acting on an emulator has the effect `app`, and acting on a phone `outside`, because it holds someone's own data and accounts. A phone is never turned off.
 ## Remote access
 
 The host the desktop app starts listens on loopback, with a token only its own window gets. Remote access adds a second listener, the gateway. It is off until the user turns it on or connects over SSH, WSL or a relay, and it never accepts the window's token. Whoever holds a device session can run commands as the user, because a device has the terminal and the agents. The rules below exist to decide who gets one.

@@ -18,9 +18,10 @@ export type DeviceState = {
   devices: Device[];
   /** Why a platform has no devices here. A platform that works is left out. */
   missing: { platform: DevicePlatform; reason: string }[];
-  /** The device each thread shows, and whether its agent opened it. */
-  open: Record<string, { id: string; agent: boolean }>;
+  open: Record<string, OpenDevices>;
 };
+/** The devices a thread has open. Without a `shown` one it shows the list, to open another. */
+export type OpenDevices = { tabs: { id: string; agent: boolean }[]; shown?: string };
 
 export const deviceKeys = [
   "home",
@@ -90,8 +91,10 @@ export type DeviceMethods = {
   refreshDevices: () => boolean;
   /** Shows the device in the thread, and starts it first when it is off. */
   openDevice: (thread: string, id: string) => boolean;
-  /** Takes the device out of the thread. It stays on. */
-  closeDevice: (thread: string) => boolean;
+  /** Shows the list in the thread. What it has open stays open. */
+  listDevices: (thread: string) => boolean;
+  /** Takes the device out of the thread, or all of them. They stay on. */
+  closeDevice: (thread: string, id?: string) => boolean;
   /** Turns emulators and simulators off. */
   stopDevices: (ids: string[]) => boolean;
   deviceAction: (id: string, action: DeviceAction) => boolean;

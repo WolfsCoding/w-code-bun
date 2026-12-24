@@ -5,6 +5,7 @@ import {
   type DeviceAction,
   type DeviceMethods,
   type DeviceState,
+  type OpenDevices,
 } from ".";
 import { android as androidTools } from "./android";
 import { ios as iosTools } from "./ios";
@@ -41,7 +42,7 @@ export function createDevices(options: {
   let closed = false;
   /** Looks, starts and stops of the tools, one after another. */
   let work: Promise<unknown> = Promise.resolve();
-  const open = new Map<string, { id: string; agent: boolean }>();
+  const open = new Map<string, OpenDevices>();
   const starting = new Map<string, Promise<void>>();
   const stopping = new Set<string>();
   /** What W Code started. It has no window, so none may stay behind unseen. */
@@ -71,6 +72,13 @@ export function createDevices(options: {
     open: Object.fromEntries(open),
   });
   const find = (id: string) => found.find((device) => device.id === id);
+  /** Takes the device out of the thread, which then shows `next`, or the list without one. */
+  function drop(thread: string, id: string, next?: string) {
+    const { tabs, shown } = open.get(thread) ?? { tabs: [] };
+    const left = tabs.filter((tab) => tab.id !== id);
+    if (left.length) open.set(thread, { tabs: left, shown: shown === id ? next : shown });
+    else open.delete(thread);
+  }
 
   function look() {
     const next = work.then(async () => {
@@ -90,11 +98,12 @@ export function createDevices(options: {
         ...(simulators.missing ? [{ platform: "ios" as const, reason: simulators.missing }] : []),
       ];
       listed = true;
-      for (const [thread, { id }] of open) {
-        const device = find(id);
-        const now = device && publicDevice(device).state;
-        if (now !== "running" && now !== "starting") open.delete(thread);
-      }
+      for (const [thread, { tabs }] of open)
+        for (const { id } of tabs) {
+          const device = find(id);
+          const now = device && publicDevice(device).state;
+          if (now !== "running" && now !== "starting") drop(thread, id);
+        }
       if (JSON.stringify(state()) !== before) changed();
     });
     work = next;
@@ -160,9 +169,9 @@ export function createDevices(options: {
     if (!device) throw Error("Unknown device. Refresh the list.");
     if (device.state === "unavailable") throw Error(device.note);
     if (stopping.has(id)) throw Error(device.name + " is turning off.");
-    const shown = open.get(thread);
-    const entry = shown?.id === id ? shown : { id, agent };
-    open.set(thread, entry);
+    const tabs = open.get(thread)?.tabs ?? [];
+    const entry = tabs.find((tab) => tab.id === id) ?? { id, agent };
+    open.set(thread, { tabs: tabs.includes(entry) ? tabs : [...tabs, entry], shown: id });
     if (device.state !== "running" && !starting.has(id))
       starting.set(
         id,
@@ -175,7 +184,7 @@ export function createDevices(options: {
     try {
       await starting.get(id);
     } catch (error) {
-      if (open.get(thread) === entry) open.delete(thread);
+      if (open.get(thread)?.tabs.includes(entry)) drop(thread, id);
       changed();
       throw error;
     }
@@ -232,8 +241,21 @@ export function createDevices(options: {
       await openDevice(thread, id);
       return true;
     },
-    async closeDevice(thread) {
-      if (open.delete(thread)) changed();
+    async listDevices(thread) {
+      const { tabs, shown } = open.get(thread) ?? { tabs: [] };
+      if (!shown) return true;
+      open.set(thread, { tabs });
+      changed();
+      return true;
+    },
+    async closeDevice(thread, id) {
+      const tabs = open.get(thread)?.tabs;
+      if (!tabs) return true;
+      if (id) {
+        const at = tabs.findIndex((tab) => tab.id === id);
+        drop(thread, id, (tabs[at + 1] ?? tabs[at - 1])?.id);
+      } else open.delete(thread);
+      changed();
       return true;
     },
     async stopDevices(ids) {

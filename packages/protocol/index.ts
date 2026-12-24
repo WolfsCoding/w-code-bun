@@ -922,6 +922,7 @@ export type Methods = {
   devices: DeviceMethods["devices"];
   refreshDevices: DeviceMethods["refreshDevices"];
   openDevice: DeviceMethods["openDevice"];
+  listDevices: DeviceMethods["listDevices"];
   closeDevice: DeviceMethods["closeDevice"];
   stopDevices: DeviceMethods["stopDevices"];
   deviceAction: DeviceMethods["deviceAction"];

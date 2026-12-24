@@ -2,17 +2,18 @@
 // NOTICE.md.
 import { useEffect, useState } from "react";
 import {
-  ArrowLeft,
   Camera,
   ChevronLeft,
   House,
   LoaderCircle,
   PictureInPicture2,
+  Plus,
   Power,
   RotateCcw,
   SlidersHorizontal,
   Smartphone,
   Square,
+  X,
 } from "lucide-react";
 import { touches, type Device, type DevicePlatform } from "../../../packages/devices";
 import { call } from "../app/api";
@@ -53,13 +54,11 @@ function View({
   device,
   visible,
   controls,
-  back,
   stop,
 }: {
   device: Device;
   visible: boolean;
   controls: DeviceControls;
-  back: () => void;
   stop: () => void;
 }) {
   const [tools, showTools] = useState(false);
@@ -70,21 +69,6 @@ function View({
   const running = device.state === "running";
   return (
     <>
-      <div className="panel-title row">
-        <button data-tip aria-label="All devices" onClick={back}>
-          <ArrowLeft />
-        </button>
-        <span className="clip">{device.name}</span>
-        <small className="clip fill">{device.version}</small>
-        <button
-          data-tip
-          aria-label="Float device over chat"
-          disabled={!running}
-          onClick={controls.float}
-        >
-          <PictureInPicture2 />
-        </button>
-      </div>
       {running ? (
         <DeviceScreen device={device} visible={visible} send={send} onShape={setWide} />
       ) : (
@@ -179,7 +163,59 @@ function heading(platform: DevicePlatform, devices: Device[]) {
   return devices.some((device) => device.physical) ? "Android Devices" : "Android Emulators";
 }
 
-/** The devices of this computer, or the one this thread shows. */
+function Tabs({
+  devices,
+  shown,
+  show,
+  close,
+  list,
+  float,
+}: {
+  devices: Device[];
+  shown?: Device;
+  show: (device: Device) => void;
+  close: (device: Device) => void;
+  list: () => void;
+  float: () => void;
+}) {
+  return (
+    <div className="tabs device-tabs">
+      <div className="row tab-strip fill" role="tablist" aria-label="Open devices">
+        {devices.map((device) => (
+          <div className={"row tab" + (device === shown ? " active" : "")} key={device.id}>
+            <button
+              role="tab"
+              aria-selected={device === shown}
+              className="fill"
+              data-tip={device.version}
+              onClick={() => show(device)}
+              onAuxClick={(e) => e.button === 1 && close(device)}
+            >
+              <Smartphone />
+              <span className="clip">{device.name}</span>
+            </button>
+            <button aria-label={"Close " + device.name} onClick={() => close(device)}>
+              <X />
+            </button>
+          </div>
+        ))}
+        <button data-tip aria-label="Open another device" aria-pressed={!shown} onClick={list}>
+          <Plus />
+        </button>
+      </div>
+      <button
+        data-tip
+        aria-label="Float device over chat"
+        disabled={shown?.state !== "running"}
+        onClick={float}
+      >
+        <PictureInPicture2 />
+      </button>
+    </div>
+  );
+}
+
+/** The devices of this computer, and in tabs the ones this thread has open. */
 export function DevicesPanel({
   thread,
   visible,
@@ -210,7 +246,9 @@ export function DevicesPanel({
   useEffect(() => {
     if (ready) void refresh();
   }, [ready]);
-  const shown = state?.devices.find((device) => device.id === state.open[thread]?.id);
+  const { tabs = [], shown: shownId } = state?.open[thread] ?? {};
+  const open = tabs.flatMap(({ id }) => state?.devices.find((device) => device.id === id) ?? []);
+  const shown = open.find((device) => device.id === shownId);
   const stop = (devices: Device[]) =>
     run(
       call(
@@ -218,25 +256,33 @@ export function DevicesPanel({
         devices.map((device) => device.id),
       ),
     );
-  if (enabled && shown)
-    return (
-      <View
-        key={shown.id}
-        device={shown}
-        visible={visible}
-        controls={controls}
-        back={() => void run(call("closeDevice", thread))}
-        stop={() => void stop([shown])}
-      />
-    );
   const stoppable = state?.devices.filter((device) => device.state === "running" && !device.physical);
   return (
     <>
-      <div className="panel-title row">
-        Devices
-        <span className="fill" />
-      </div>
-      {!enabled ? (
+      {enabled && open.length ? (
+        <Tabs
+          devices={open}
+          shown={shown}
+          show={(device) => void run(call("openDevice", thread, device.id))}
+          close={(device) => void run(call("closeDevice", thread, device.id))}
+          list={() => void run(call("listDevices", thread))}
+          float={controls.float}
+        />
+      ) : (
+        <div className="panel-title row">
+          Devices
+          <span className="fill" />
+        </div>
+      )}
+      {enabled && shown ? (
+        <View
+          key={shown.id}
+          device={shown}
+          visible={visible}
+          controls={controls}
+          stop={() => void stop([shown])}
+        />
+      ) : !enabled ? (
         <Setup enable={controls.enable} />
       ) : (
         <div className="scroll panel-body devices-list">

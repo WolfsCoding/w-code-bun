@@ -883,11 +883,12 @@ export function Workbench({ info }: { info: Info }) {
   }
   const snapShotProblem = useSnapShots(info.snapShots, attachSnapShot, notify);
   const deviceState = useDevices(preferences.devices);
-  const openDevice = deviceState?.open[at];
-  const device = openDevice && deviceState.devices.find((item) => item.id === openDevice.id);
-  const floatKey = at + "\0" + openDevice?.id;
+  const openDevices = deviceState?.open[at];
+  const device = deviceState?.devices.find((item) => item.id === openDevices?.shown);
+  const floatKey = at + "\0" + device?.id;
   // A device an agent opened shows over the chat until the user puts it elsewhere.
-  const deviceFloats = floats[floatKey] ?? openDevice?.agent;
+  const deviceFloats =
+    floats[floatKey] ?? openDevices?.tabs.find((item) => item.id === device?.id)?.agent;
   const floatDevice = (on: boolean) => {
     setFloats((old) => ({ ...old, [floatKey]: on }));
     if (on) view("Threads");

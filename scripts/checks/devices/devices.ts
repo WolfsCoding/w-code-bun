@@ -279,7 +279,42 @@ try {
     const phone = page.getByRole("application", { name: "Screen of SM-S911B" }).locator("canvas");
     await phone.waitFor();
     assert.equal(await page.getByRole("button", { name: "Power off" }).count(), 0);
-    await page.getByRole("button", { name: "All devices" }).click();
+
+    // Each device has its tab, and only the one that shows is filmed.
+    const tab = (name: string) => page.getByRole("tab", { name });
+    const add = page.getByLabel("Open another device");
+    await page.getByRole("tab", { name: "SM-S911B", selected: true }).waitFor();
+    await tab("Pixel 9").click();
+    await picture.waitFor();
+    await until("The hidden tab is not filmed", () => sent().includes("R58M12ABC ended"));
+    await shot("tabs");
+    await page.setViewportSize({ width: 900, height: 700 });
+    await shot("tabs-narrow");
+    await page.setViewportSize({ width: 1550, height: 900 });
+
+    // The tabs are the thread's, so they outlive the page.
+    await page.evaluate(() =>
+      fetch("/api/preferences", {
+        method: "POST",
+        headers: { authorization: "Bearer " + sessionStorage.getItem("session") },
+        body: JSON.stringify(["device", { mode: "light" }]),
+      }).then(() => {}),
+    );
+    await page.reload();
+    await tip(rail, "Devices").click();
+    await page.getByRole("tab", { name: "Pixel 9", selected: true }).waitFor();
+    await picture.waitFor();
+    await shot("tabs-light");
+    await add.click();
+    await page.getByLabel("Start Broken AVD").waitFor();
+    assert.equal(
+      await page
+        .getByRole("tab")
+        .filter({ hasText: /Pixel|SM-/ })
+        .count(),
+      2,
+    );
+    await shot("tabs-list");
 
     // A device that cannot send video is shown in pictures.
     fake.set("noVideo", "1");
@@ -291,10 +326,18 @@ try {
     await until("A click taps", () => sent().some((command) => command.includes("shell input tap")));
     await shot("pictures");
     fake.set("noVideo", "");
-    await page.getByRole("button", { name: "All devices" }).click();
 
+    // Turned off from the list, a device loses its tab and the list stays.
+    await add.click();
     await page.getByLabel("Stop Pixel 9").click();
+    await tab("Pixel 9").waitFor({ state: "detached" });
     await page.getByLabel("Start Pixel 9").click();
+    await picture.waitFor();
+    await page.getByLabel("Close Pixel 9").click();
+    await page.getByRole("tab", { name: "SM-S911B", selected: true }).waitFor();
+    assert.equal(fake.get("running"), "Pixel_9", "A closed device stays on");
+    await tab("SM-S911B").click({ button: "middle" });
+    await page.getByLabel("Open Pixel 9").click();
     await picture.waitFor();
     await page.getByRole("button", { name: "Power off" }).click();
     await page.getByLabel("Start Pixel 9").waitFor();

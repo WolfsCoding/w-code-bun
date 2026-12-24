@@ -270,6 +270,34 @@ test("turning an emulator off takes it out of the threads that show it", async (
   );
 });
 
+test("a thread has several devices open and shows one of them, or the list", async () => {
+  devices.configure(on);
+  const { openDevice, closeDevice, listDevices, stopDevices } = devices.methods;
+  const second = "phone:" + phone;
+  const open = () => {
+    const { tabs = [], shown } = devices.state().open.a ?? {};
+    return [tabs.map((tab) => tab.id), shown];
+  };
+  await openDevice("a", pixel);
+  await openDevice("a", second);
+  expect(open()).toEqual([[pixel, second], second]);
+  await openDevice("a", pixel);
+  expect(open()).toEqual([[pixel, second], pixel]);
+  await closeDevice("a", pixel);
+  expect(open()).toEqual([[second], second]);
+  await openDevice("a", pixel);
+  await closeDevice("a", second);
+  expect(open()).toEqual([[pixel], pixel]);
+  await openDevice("a", second);
+  await listDevices("a");
+  expect(open()).toEqual([[pixel, second], undefined]);
+  await openDevice("a", pixel);
+  await stopDevices([pixel]);
+  expect(open()).toEqual([[second], undefined]);
+  await closeDevice("a");
+  expect(open()).toEqual([[], undefined]);
+});
+
 test("turning devices off stops the adb server W Code started, and only what it started", async () => {
   devices.configure(on);
   await devices.openDevice("a", pixel);
@@ -283,17 +311,22 @@ test("turning devices off stops the adb server W Code started, and only what it 
   expect(commands.some((command) => command.includes("emu kill"))).toBe(false);
 });
 
-test("agents work on the device their own thread shows", async () => {
+test("agents work on the devices their own thread has open", async () => {
   const tools = new Map(deviceTools(devices).map((tool) => [tool.name, tool]));
   const call = (name: string, args = {}, thread = "a") =>
     tools.get(name)!.run(args, { thread }, signal) as Promise<never>;
   expect(tools.get("device_list")!.offered()).toBe(false);
   devices.configure(on);
   expect(tools.get("device_list")!.offered()).toBe(true);
-  expect(await call("device_list")).toMatchObject({ open: null });
+  expect(await call("device_list")).toMatchObject({ open: [], shown: null });
   await expect(call("device_screenshot", { device: pixel })).rejects.toThrow("Call device_open first");
   await call("device_open", { device: pixel });
-  expect(devices.state().open).toEqual({ a: { id: pixel, agent: true } });
+  expect(devices.state().open).toEqual({ a: { tabs: [{ id: pixel, agent: true }], shown: pixel } });
+  await call("device_open", { device: "phone:" + phone });
+  expect(await call("device_list")).toMatchObject({
+    open: [pixel, "phone:" + phone],
+    shown: "phone:" + phone,
+  });
   await expect(call("device_act", { device: pixel, action: "key", text: "home" }, "b")).rejects.toThrow(
     "not open in your thread",
   );
@@ -312,7 +345,7 @@ test("agents work on the device their own thread shows", async () => {
   };
   expect(Buffer.from(picture.content[0].data, "base64").subarray(1, 4).toString()).toBe("PNG");
   await call("device_close", { device: pixel });
-  expect(devices.state().open).toEqual({});
+  expect(await call("device_list")).toMatchObject({ open: ["phone:" + phone] });
 });
 
 test("a phone needs a yes in every mode but Full access", () => {
