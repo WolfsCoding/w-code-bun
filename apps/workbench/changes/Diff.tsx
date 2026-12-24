@@ -78,6 +78,8 @@ export type Review = {
   scope: GitScope;
   /** Compares these files of two commits instead, or of a commit and the disk. Nothing can be staged. */
   range?: GitRange & { title: string; files: GitEntry[] };
+  /** Shows what a turn recorded instead. Empty for the latest turn. */
+  turn?: string;
   /** The repository inside the workspace the files belong to, when it is not the workspace's own. */
   repository?: Repository;
   path?: string;
@@ -106,6 +108,17 @@ type Whitespace = {
 };
 /** Something said about a line, shown under it. */
 export type DiffNote = { id: string; at: Anchor; view: ReactNode };
+/** Files and patches that do not come from the repository. Nothing can be staged. */
+type GivenDiff = {
+  title: string;
+  /** Names the diff to the agent in a comment. */
+  source: string;
+  files: GitEntry[];
+  patches: ReadonlyMap<string, string>;
+  /** What to say without files. */
+  empty: string;
+  aside?: (path: string) => ReactNode;
+};
 const clean = () => false;
 type LineControl = {
   selection?: Selection;
@@ -114,6 +127,7 @@ type LineControl = {
 };
 type Props = {
   review: Review;
+  given?: GivenDiff;
   repo: Repo;
   revision: number;
   open: (path: string, line?: number) => void;
@@ -848,7 +862,9 @@ export function FilePatch({
       </div>
       {!collapsed && (
         <>
-          {dirty(path) && !head && <p className="muted">Unsaved editor changes are excluded.</p>}
+          {dirty(path) && !head && given === undefined && (
+            <p className="muted">Unsaved editor changes are excluded.</p>
+          )}
           {!rows.length ? (
             <p className="muted">
               {projected
@@ -962,6 +978,7 @@ export function ChangesDiff(props: Props) {
 
 function Comparison({
   review,
+  given,
   repo,
   revision,
   open,
@@ -1051,7 +1068,9 @@ function Comparison({
       setPending(false);
     }
   };
-  const files = (range?.files ?? repo.checkout?.[scope])?.filter((f) => !path || f.path === path) ?? [];
+  const files =
+    (given?.files ?? range?.files ?? repo.checkout?.[scope])?.filter((f) => !path || f.path === path) ??
+    [];
   // FilePatch remounts on every refresh, so the folds live here.
   const all = useDiffFiles(
     list,
@@ -1071,7 +1090,7 @@ function Comparison({
     else if (column) onPositionChange?.(null);
   }, [line, column, selected, onPositionChange]);
   useLayoutEffect(() => () => onPositionChange?.(null), [onPositionChange]);
-  const title = range?.title ?? (scope === "staged" ? "Staged Changes" : "Working Tree");
+  const title = given?.title ?? range?.title ?? (scope === "staged" ? "Staged Changes" : "Working Tree");
   const toolbar = (
     <>
       {layout.tools}
@@ -1095,18 +1114,26 @@ function Comparison({
       {(!path || !files.length) && (
         <div className="row patch-title">
           <FileDiff />
-          <strong className="clip fill">{title}</strong>
+          <strong className="clip fill" data-tip={title || undefined}>
+            {title}
+          </strong>
           {toolbar}
         </div>
       )}
       <div className="diff-body fill">
         <div className="diff-list">
           <div className="scroll fill" ref={list}>
-            {!files.length && <p className="muted">No remaining changes in this comparison.</p>}
+            {!files.length && (
+              <p className="muted">{given?.empty ?? "No remaining changes in this comparison."}</p>
+            )}
             {!path && all.onlyTests}
             {shown.map((entry) => (
               <FilePatch
-                key={JSON.stringify([revision, repo.checkout?.revision, entry.path])}
+                key={
+                  given ? entry.path : JSON.stringify([revision, repo.checkout?.revision, entry.path])
+                }
+                given={given?.patches.get(entry.path)}
+                aside={given?.aside?.(entry.path)}
                 {...{ entry, scope, range, split, wrapOriginal, wrapModified, open, dirty, pending }}
                 collapsed={all.folded(entry.path)}
                 collapse={(value) => all.fold(entry.path, value)}
@@ -1118,8 +1145,8 @@ function Comparison({
                 onMetadataChange={path ? onMetadataChange : undefined}
                 toolbar={path ? toolbar : undefined}
                 whitespace={whitespace}
-                title={range?.title ?? (scope === "staged" ? "Index" : "Working Tree")}
-                apply={range || checkout?.readOnly ? undefined : apply}
+                title={given?.source ?? range?.title ?? (scope === "staged" ? "Index" : "Working Tree")}
+                apply={given || range || checkout?.readOnly ? undefined : apply}
               />
             ))}
           </div>

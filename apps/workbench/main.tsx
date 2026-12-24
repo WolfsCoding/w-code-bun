@@ -146,7 +146,7 @@ import { UsageDialog } from "./usage/UsageDialog";
 import { useLimits } from "./usage/limits";
 import { ring } from "./usage/model";
 import { fileDialog } from "./navigation/fileDialog";
-import { TurnReview, SaveConflict, type Conflict } from "./changes/Review";
+import { SaveConflict, type Conflict } from "./changes/Review";
 import { shortcutText } from "./ui/shortcut";
 import { Tooltip } from "./ui/Tooltip";
 import { PullRequests } from "./pulls";
@@ -206,7 +206,6 @@ export function Workbench({ info }: { info: Info }) {
     draft?: string;
   }>();
   const [notice, notify] = useState("");
-  const [historyId, reviewTurn] = useState<string>();
   const [conflict, compare] = useState<{ thread: string; conflict: Conflict }>();
   const [worktreesOpen, showWorktrees] = useState<boolean | "new">(false);
   const [usageOpen, showUsage] = useState(false);
@@ -323,7 +322,6 @@ export function Workbench({ info }: { info: Info }) {
         id,
       );
     }
-    reviewTurn(undefined);
     showUsage(false);
     change({ current: id });
     // Selecting the open thread again shows its conversation. Coming back to another thread
@@ -982,6 +980,11 @@ export function Workbench({ info }: { info: Info }) {
       if (next) browser.show(false, id);
       setReviews((old) => ({ ...old, [id]: next }));
     };
+    const reviewTurn = (turn: string) => {
+      // A page would cover the editor.
+      if (isPage(panels[id])) view("Threads", false, id);
+      setReview({ scope: "unstaged", turn, refresh: () => refresh(root), error: report });
+    };
     const reveal = () => setReveals((old) => ({ ...old, [id]: (old[id] ?? 0) + 1 }));
     const release = (path: string) => closeFile(path, root);
     function dispatch(action: GroupAction) {
@@ -1228,6 +1231,7 @@ export function Workbench({ info }: { info: Info }) {
       active,
       review,
       setReview,
+      reviewTurn,
       ...stateAt(root),
       stateAt,
       dirty,
@@ -1308,7 +1312,7 @@ export function Workbench({ info }: { info: Info }) {
         },
         review(turn) {
           showHere();
-          reviewTurn(turn);
+          own.reviewTurn(turn);
         },
         restored: own.checkpointChanged,
         favorites: (favoriteModels) => settings.write("device", { favoriteModels }),
@@ -1417,7 +1421,7 @@ export function Workbench({ info }: { info: Info }) {
           ? [["Share with a guest…", () => void save().then(() => shareThread(t), report)] as Action]
           : []),
         ["Link pull request…", () => showPulls(null)],
-        ["Turn history", () => reviewTurn("")],
+        ["Turn history", () => s.reviewTurn("")],
         ...(t.pullRequests ?? []).map(
           (link) => ["#" + link.number + " " + link.title, () => showPulls(link), "Linked"] as Action,
         ),
@@ -1611,7 +1615,7 @@ export function Workbench({ info }: { info: Info }) {
       items.push(
         ["New File…", s.newFile, undefined, <FilePlus2 />],
         ["Show Pull Requests", () => showPulls(null), undefined, <GitPullRequest />],
-        ["Turn history", () => reviewTurn(""), undefined, <History />],
+        ["Turn history", () => s.reviewTurn(""), undefined, <History />],
         [
           "Rewind, Fork or Start a Side Chat",
           () => (chat.current ? chat.current.forks() : notify("Open an active conversation first.")),
@@ -1778,7 +1782,9 @@ export function Workbench({ info }: { info: Info }) {
   }
   const chatThread = s?.thread ?? opener;
   const fullChat =
-    panel === "Threads" && !browser.shown && (s ? right && !s.thread.tabs.length : !!opener);
+    panel === "Threads" &&
+    !browser.shown &&
+    (s ? right && !s.thread.tabs.length && !s.review : !!opener);
   // The side pane holds the conversation and the panels. It stays mounted while hidden, so
   // every thread finds its search, files and changes as it left them.
   const sideShown = fullChat || (right && !page && (!!s || !needsThread(panel)));
@@ -1884,7 +1890,13 @@ export function Workbench({ info }: { info: Info }) {
                         review={s.review}
                         stateAt={s.stateAt}
                         open={s.open}
-                        dirty={s.dirty}
+                        dirty={(path) =>
+                          Object.keys(s.files).some(
+                            (open) => s.pathKey(open) === s.pathKey(path) && s.dirty(open),
+                          )
+                        }
+                        thread={s.thread.id}
+                        restored={s.checkpointChanged}
                         preferences={preferences}
                         save={(patch) => settings.write("device", patch)}
                         onPositionChange={setReviewPosition}
@@ -2017,7 +2029,7 @@ export function Workbench({ info }: { info: Info }) {
                         }
                       : undefined
                   }
-                  onReviewTurn={reviewTurn}
+                  onReviewTurn={(turn) => s?.reviewTurn(turn)}
                   unsaved={(path) =>
                     !!s &&
                     Object.keys(s.files).some(
@@ -2254,17 +2266,6 @@ export function Workbench({ info }: { info: Info }) {
           )}
         </footer>
         {s && <Announcer key={s.thread.id} busy={activity ?? ""} messages={s.thread.messages} />}
-        {s && historyId !== undefined && (
-          <TurnReview
-            thread={s.thread.id}
-            selected={historyId}
-            close={() => reviewTurn(undefined)}
-            dirty={(path) =>
-              Object.keys(s.files).some((open) => s.pathKey(open) === s.pathKey(path) && s.dirty(open))
-            }
-            refreshed={s.checkpointChanged}
-          />
-        )}
         {s && unsaved && (
           <SaveConflict
             conflict={unsaved}

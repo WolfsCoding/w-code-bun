@@ -1,0 +1,43 @@
+.turn-diff > .changes-preview {
+  position: relative;
+  inset: auto;
+  flex: 1;
+  min-height: 0;
+}
+.turn-head {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px 2px 14px;
+}
+.turn-head > .fill {
+  min-width: 160px;
+}
+.turn-diff > p {
+  margin: 0;
+  padding: 4px 14px;
+  color: var(--muted);
+}
+.turn-diff > p[role="alert"] {
+  color: var(--negative);
+}
+.turn-state {
+  color: var(--muted);
+}
+.turn-activity {
+  flex: none;
+  max-height: 30%;
+  padding: 6px 14px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border-top: 1px solid var(--edge);
+}
+.turn-activity summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.turn-activity time {
+  display: inline-block;
+  min-width: 90px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}

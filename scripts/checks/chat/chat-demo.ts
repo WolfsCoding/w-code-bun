@@ -2384,7 +2384,7 @@ try {
     assert.deepEqual(resumeArgs(), ["--resume", "rewind-session"]);
 
     // A rewound turn offers Undo for the files the rewind put back, and no Restore.
-    const turnHistory = page.getByRole("dialog", { name: "Turn history" });
+    const turnHistory = page.getByRole("region", { name: "Turn history" });
     const turnPicker = turnHistory.getByLabel("Select turn");
     async function pickTurn(text: string) {
       if (!(await turnHistory.count())) {
@@ -2399,13 +2399,13 @@ try {
     }
     assert.match(await pickTurn(tagType), / · rewound$/);
     await turnHistory.getByText(/^claude · rewound · /).waitFor();
-    await turnHistory.getByRole("button", { name: "Undo restore", exact: true }).waitFor();
+    await turnHistory.getByRole("button", { name: "Undo restore", exact: true }).first().waitFor();
     await turnHistory.getByRole("button", { name: "Undo all restores" }).waitFor();
     assert.equal(await turnHistory.getByRole("button", { name: /^Restore/ }).count(), 0);
     await capture("rewind-turn-history");
     assert.doesNotMatch(await pickTurn(numberSteps), /rewound/);
     await turnHistory.getByRole("button", { name: "Restore file", exact: true }).waitFor();
-    await title("Close history").click();
+    await title("Close diff").click();
 
     // A later edit refuses the restore with nothing changed. Keeping files still rewinds.
     await Bun.write(join(project.root, "notes.md"), "edited by hand");
@@ -2448,7 +2448,7 @@ try {
       .getByText("This turn was rewound with its files kept. Restore is no longer offered.")
       .waitFor();
     assert.equal(await turnHistory.getByRole("button", { name: /Restore|Undo/i }).count(), 0);
-    await title("Close history").click();
+    await title("Close diff").click();
     await rewindSend(numberSteps);
     assert.deepEqual(resumeArgs(), []);
     assert(rewindSent.at(-1)!.startsWith("Earlier conversation for context:\nuser: " + outline));

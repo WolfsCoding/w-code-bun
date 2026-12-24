@@ -14,8 +14,7 @@
 .turn-review .review-heading button {
   margin-left: auto;
 }
-.turn-review p,
-.turn-review time {
+.turn-review p {
   color: var(--muted);
 }
 .turn-review .review-actions {
@@ -31,21 +30,6 @@
 }
 .turn-review .review-actions button:not(.primary):hover {
   background: var(--hover);
-}
-.turn-review details {
-  margin-top: 12px;
-  max-height: 30vh;
-  overflow: auto;
-  overflow-wrap: anywhere;
-}
-.turn-review summary {
-  cursor: pointer;
-  color: var(--blue);
-}
-.turn-review time {
-  display: inline-block;
-  min-width: 90px;
-  font-variant-numeric: tabular-nums;
 }
 .review-comparison {
   display: grid;
