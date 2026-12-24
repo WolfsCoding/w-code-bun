@@ -1908,7 +1908,9 @@ export function startHost(options: HostOptions) {
                   });
               },
             };
-            if (process)
+            if (process) {
+              // The turn also takes what came since it began.
+              kept.news = undefined;
               await process.run(
                 {
                   ...message,
@@ -1917,7 +1919,7 @@ export function startHost(options: HostOptions) {
                 },
                 send,
               );
-            else
+            } else
               await (options.run ?? runAgent)(
                 {
                   ...message,

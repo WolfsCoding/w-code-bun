@@ -177,13 +177,14 @@ export const waitTool = (left: ReturnType<typeof leftCommands>) =>
       "Say that your turn waits for commands you run in the background, such as a build, a test run or a sign-in. Call it with their IDs, then end your message: the thread stays at work, and you go on when one ends. Do not call it for a dev server or anything else that is meant to keep running. Those stay when your turn ends, and the user sees them and can stop them. waiting: false takes it back.",
     effect: "read",
     always: true,
-    offered: (caller) => caller.provider === "claude",
+    offered: ({ provider }) => provider === "claude" || provider === "codex",
     fields: {
       ids: {
         type: "array",
         items: { type: "string" },
         maxItems: 20,
-        description: "The IDs the commands got when they went to the background.",
+        description:
+          "The IDs the commands got when they went to the background. In Codex, their session_id.",
       },
       waiting: { type: "boolean", description: "Whether to wait. True unless you say otherwise." },
       needs_user: {
