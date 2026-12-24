@@ -6,3 +6,23 @@
 .term-output {
   display: contents;
 }
+.workbench .term-latest {
+  position: absolute;
+  right: 18px;
+  bottom: 10px;
+  z-index: 12;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  background: var(--raised);
+  border: 1px solid var(--edge);
+  border-radius: 50%;
+  box-shadow: 0 4px 16px var(--shadow);
+}
+/* The shell has ended, and the line that says so is at the bottom. */
+.workbench .term-session:has(> .term-exit) .term-latest {
+  bottom: 42px;
+}

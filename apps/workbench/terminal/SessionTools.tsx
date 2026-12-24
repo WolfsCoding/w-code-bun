@@ -1,5 +1,6 @@
-import { useState, type MouseEvent, type ReactNode } from "react";
-import { shownKey } from "../../../packages/preferences/keys";
+import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
+import { ArrowDown } from "lucide-react";
+import { ariaKey, shownKey } from "../../../packages/preferences/keys";
 import type { Attachment } from "../../../packages/protocol";
 import { copyToHost } from "../app/api";
 import { inlineText } from "../chat/files";
@@ -21,17 +22,53 @@ async function outputAttachment(label: string, output: Output): Promise<Attachme
   return { name, file: await copyToHost(file, () => {}), size: file.size };
 }
 
+/** Goes back to the newest output. It shows while the terminal is scrolled up. */
+function Latest({ terminal, shown, start }: Pick<Tab, "terminal"> & { shown: boolean; start: unknown }) {
+  const [above, setAbove] = useState(false);
+  useEffect(() => {
+    const term = terminal.current;
+    if (!shown || !term) return;
+    const update = () => {
+      const { viewportY, baseY } = term.buffer.active;
+      setAbove(viewportY < baseY);
+    };
+    update();
+    const drawn = term.onRender(update);
+    return () => drawn.dispose();
+  }, [shown, start]);
+  if (!above) return null;
+  return (
+    <button
+      className="term-latest"
+      data-tip
+      aria-label="Jump to latest output"
+      aria-keyshortcuts={ariaKey("scrollTerminalBottom")}
+      onClick={() => {
+        terminal.current?.scrollToBottom();
+        terminal.current?.focus();
+      }}
+    >
+      <ArrowDown />
+    </button>
+  );
+}
+
 /** The screen of a terminal, with what helps to read its output and pass it on. */
 export function SessionTools({
   tab,
   thread,
   addToChat,
+  shown,
+  start,
   children,
 }: {
   tab: Tab;
   thread: string;
   /** Missing while the thread takes no messages. */
   addToChat?: AddToChat;
+  shown: boolean;
+  /** Changes when the tab gets a new terminal. */
+  start: unknown;
   children: ReactNode;
 }) {
   const [opened, open] = useState(0);
@@ -84,6 +121,7 @@ export function SessionTools({
       <div className="term-output" onContextMenu={context}>
         {children}
       </div>
+      <Latest terminal={tab.terminal} {...{ shown, start }} />
       {opened > 0 && <FindBar terminal={tab.terminal} opened={opened} close={() => open(0)} />}
       {menu && (
         <Popup

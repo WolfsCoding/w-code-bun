@@ -137,7 +137,7 @@ export function Session({
   }, [fontFamily, fontSize]);
   return (
     <div className="term-session" hidden={!selected} onFocus={activate}>
-      <SessionTools {...{ tab, thread, addToChat }}>
+      <SessionTools {...{ tab, thread, addToChat, shown, start }}>
         <div className="term-screen" ref={view} />
       </SessionTools>
       {closed && (

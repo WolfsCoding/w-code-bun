@@ -1,5 +1,5 @@
-// Run after build:web. The output of a terminal: finding text in it and adding it to the chat. No
-// agent CLI is started. Screenshots go to WCB_TERMINAL_SHOTS.
+// Run after build:web. The output of a terminal: finding text in it, adding it to the chat and
+// going back to the latest. No agent CLI is started. Screenshots go to WCB_TERMINAL_SHOTS.
 import { chromium } from "playwright";
 import { fixture } from "../../fixtures/fixture";
 import { terminalPage } from "../../fixtures/terminalPage";
@@ -189,6 +189,37 @@ try {
   await press("Escape");
   await focused();
 
+  // The arrow shows only while the output is scrolled up, which new output does not change.
+  const latest = page.getByRole("button", { name: "Jump to latest output" });
+  await command(
+    'Clear-Host; 1..200 | % { "row $_" }; Start-Sleep -Milliseconds 1500; 201..300 | % { "row $_" }',
+  );
+  await output("row 200\n");
+  assert.equal(await latest.count(), 0);
+  await page.locator(".term-session:visible .xterm-screen").hover();
+  await page.mouse.wheel(0, -600);
+  await latest.waitFor();
+  // The scrollbar moves up as output is added below.
+  const slider = page.locator(".term-session:visible .scrollbar.vertical .slider");
+  const top = (await slider.boundingBox())!.y;
+  await page.waitForFunction((top) => {
+    const slider = document.querySelector(".term-session .scrollbar.vertical .slider")!;
+    return slider.getBoundingClientRect().top < top - 10;
+  }, top);
+  assert.ok(!(await screens())[0].includes("row 300"));
+  await shot("latest");
+  await theme("light");
+  await shot("latest-light");
+  await theme("dark");
+  await latest.click();
+  await output("row 300\n");
+  await latest.waitFor({ state: "detached" });
+  await focused();
+  await press("Control+Shift+Home");
+  await latest.waitFor();
+  await (await menu("row 1", "Jump to Latest")).click();
+  await latest.waitFor({ state: "detached" });
+
   // Without a selection there is nothing to add or copy.
   await command("Clear-Host; 'FAIL src/search.ts'; '  expected 3'; '  received 2'; 'Ran 1 test'");
   await output("Ran 1 test\n");
@@ -269,6 +300,31 @@ try {
   await page.keyboard.up("Shift");
   await page.getByRole("menuitem", { name: "Paste" }).waitFor();
   await press("Escape");
+
+  // A settled thread takes no messages. Its terminal still finds and scrolls.
+  await page.locator(".threadbar").getByRole("button", { name: "Refine dark mode" }).click();
+  await page.locator(".threadbar").getByRole("button", { name: "Refine dark mode" }).press("Control+j");
+  await output("orbit");
+  await focused();
+  await command("function prompt { 'PS> ' }; Clear-Host; 1..60 | % { \"row $_\" }");
+  await output("row 60\n");
+  await chat.getByLabel("Message agent").click();
+  await press("Control+Shift+s");
+  await page.locator(".term-session:visible .xterm-screen").click();
+  await focused();
+  await press("Control+Shift+a");
+  assert.ok(await (await menu("row 60", "Add to Chat")).isDisabled());
+  await page.getByRole("menuitem", { name: "Copy" }).click();
+  // Once the shell has ended, its output can still be read.
+  await command("exit");
+  await page.getByText("Process exited with code 0").waitFor();
+  await press("Control+Shift+Home");
+  await latest.waitFor();
+  await shot("latest-exited");
+  await press("Control+Shift+f");
+  await query.fill("row 60");
+  await count("1/1");
+  await latest.waitFor({ state: "detached" });
 
   assert.deepEqual(errors, []);
   console.log("Verified find, the menu of the output and adding it to the chat");
