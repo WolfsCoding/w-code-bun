@@ -364,7 +364,7 @@ try {
   await button("Show Source").click();
   await page.locator(".we-input").last().waitFor();
 
-  // Large files. The editor refuses one of them, and its preview still works.
+  // Large files. One of them opens read-only, and its preview still works.
   await open("docs/long.md");
   await page.waitForFunction(() => {
     const inputs = document.querySelectorAll<HTMLTextAreaElement>(".we-input");
@@ -378,7 +378,7 @@ try {
   });
   const big = await stall(async () => {
     await open("docs/big.csv");
-    await page.getByText("File too large").waitFor();
+    await page.getByRole("region", { name: "Text of big.csv" }).waitFor();
     await button("Show Preview").click();
     await table.getByText("This is its first part").waitFor();
   });

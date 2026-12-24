@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { PreviewFile } from "../../../packages/protocol";
-import { callIn } from "../app/api";
 import { nameOf } from "../app/state";
 import { hasSource, previewOf } from "./kinds";
 import { MarkdownPreview } from "./MarkdownPreview";
 import { FontPreview, MediaPreview } from "./MediaPreview";
 import { NotebookPreview } from "./NotebookPreview";
+import { sizeOf, usePreviewFile } from "./previewFile";
 import { TablePreview } from "./TablePreview";
+import { decodeText } from "./text";
 import "./previews.css";
 
 /** What a preview reads of a file that the editor does not hold. */
@@ -27,12 +28,6 @@ export type PreviewProps = {
   activate: () => void;
 };
 
-const sizeOf = (bytes: number) =>
-  bytes < 1024
-    ? bytes + " B"
-    : bytes < 1024 * 1024
-      ? Math.round(bytes / 1024) + " KB"
-      : (bytes / 1024 / 1024).toFixed(1) + " MB";
 const Message = ({ children }: { children: React.ReactNode }) => (
   <div className="welcome">{children}</div>
 );
@@ -105,9 +100,9 @@ function useText(file: PreviewFile, held?: string): { text?: string; error?: str
     fetch(file.url, { headers: range, signal: stop.signal })
       .then(async (response) => {
         if (!response.ok) throw Error("This file could not be read.");
-        const text = await response.text();
-        if (text.slice(0, 10_000).includes("\0")) throw Error("This file is not text.");
-        set({ text });
+        const read = decodeText(new Uint8Array(await response.arrayBuffer()));
+        if (!read) throw Error("This file is not text.");
+        set({ text: read.text });
       })
       .catch((error) => {
         if (!stop.signal.aborted) set({ error: error.message });
@@ -142,22 +137,7 @@ function TextPreview({ file, ...props }: { file: PreviewFile } & PreviewProps) {
 /** Shows a file as what it is instead of its text. Give it the path as its key. */
 export function FilePreview(props: PreviewProps) {
   const { path, workspace, revision, dirty } = props;
-  const [file, setFile] = useState<PreviewFile>();
-  const [error, setError] = useState("");
-  useEffect(() => {
-    let alive = true;
-    callIn(workspace, "previewFile", path).then(
-      (next) => {
-        if (!alive) return;
-        setError("");
-        setFile((old) => (old?.url === next.url ? old : next));
-      },
-      (error) => alive && setError(error.message),
-    );
-    return () => {
-      alive = false;
-    };
-  }, [workspace, path, revision]);
+  const { file, error } = usePreviewFile(workspace, path, revision);
   if (error) return <Message>{error}</Message>;
   if (!file) return <Message>Opening preview…</Message>;
   const kind = previewOf(path);

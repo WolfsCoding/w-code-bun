@@ -17,6 +17,7 @@ import { commandOf } from "../../../packages/preferences/keys";
 import type { Thread, State, Repo } from "../../../packages/protocol";
 import { FileIcon } from "../panels";
 import { FilePreview } from "../previews/FilePreview";
+import { TextFile } from "../previews/TextFile";
 import { hasSource, previewOf, showsPreview } from "../previews/kinds";
 import { OpenInButton, placeIn } from "../app/openIn";
 import { nameOf, positionLabel } from "../app/state";
@@ -321,6 +322,15 @@ function GroupView({
             theme={state.theme}
             fontSize={state.fontSize}
             wordWrap={state.wordWrap}
+          />
+        ) : failed && /^(File too large|Binary file)/.test(failed) ? (
+          <TextFile
+            key={active}
+            path={active}
+            {...{ workspace, revision }}
+            active={focused}
+            theme={state.theme}
+            fontSize={state.fontSize}
           />
         ) : active ? (
           <div className="welcome">

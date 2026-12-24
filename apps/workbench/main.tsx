@@ -1010,7 +1010,8 @@ export function Workbench({ info }: { info: Info }) {
     }
     function open(path: string, line?: number, column?: number, length?: number) {
       reveal();
-      if (line && path === active && file && !rendered && id === at) revealLine(line, column, length);
+      if (line && path === active && (file || errors[path]) && !rendered && id === at)
+        revealLine(line, column, length);
       else requestedLine.current = line ? { thread: id, path, line, column, length } : null;
       dispatch({ type: "open", path });
       // Only the source has lines.
@@ -1352,8 +1353,8 @@ export function Workbench({ info }: { info: Info }) {
         ]
       : [],
   );
+  useEffect(() => readError({}), [at]);
   useEffect(() => {
-    readError({});
     if (!s) return;
     const { root } = s.ws;
     let alive = true;
@@ -1363,6 +1364,7 @@ export function Workbench({ info }: { info: Info }) {
         .call("read", path)
         .then((data) => {
           if (!alive) return;
+          readError((errors) => (errors[path] ? { ...errors, [path]: "" } : errors));
           confirmEditorRead(path, data.text, root);
           s.update((b) => {
             const old = Object.hasOwn(b, path) ? b[path] : undefined;
@@ -1382,13 +1384,14 @@ export function Workbench({ info }: { info: Info }) {
       alive = false;
     };
   }, [visibleFiles, s?.revision, at]);
+  const shown = !!s && (!!s.file || !!errors[s.active]);
   useEffect(() => {
     const target = requestedLine.current;
-    if (target && s?.file && !s.rendered && target.thread === at && target.path === s.active) {
+    if (target && shown && !s.rendered && target.thread === at && target.path === s.active) {
       requestedLine.current = null;
       requestAnimationFrame(() => revealLine(target.line, target.column, target.length));
     }
-  }, [s?.active, s?.thread.activeGroup, !!s?.file, s?.rendered, at]);
+  }, [s?.active, s?.thread.activeGroup, shown, s?.rendered, at]);
   function confirmAction(ask: boolean, title: string, action: () => void) {
     if (ask)
       show({

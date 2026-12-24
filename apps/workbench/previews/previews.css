@@ -258,3 +258,44 @@ div.preview-code {
     12px var(--font-ui, Inter),
     sans-serif;
 }
+
+.preview-text {
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.preview-text > .we-editor {
+  flex: 1;
+  height: auto;
+  overflow: auto;
+  outline: none;
+  tab-size: 4;
+}
+.preview-text > .we-editor > div {
+  overflow: clip;
+}
+.preview-line {
+  height: 1lh;
+  white-space: pre;
+}
+.preview-line[data-target] {
+  background: var(--we-line);
+}
+.preview-line > span {
+  position: sticky;
+  left: 0;
+  display: inline-block;
+  height: 1lh;
+  padding-right: 26px;
+  text-align: right;
+  color: var(--we-number);
+  background: var(--we-bg);
+}
+/* Drawn by the style sheet, so that a copy leaves the numbers out. */
+.preview-line > span::before {
+  content: attr(data-line);
+}
+.preview-text [data-all="true"] .preview-line {
+  background: var(--we-select);
+}
