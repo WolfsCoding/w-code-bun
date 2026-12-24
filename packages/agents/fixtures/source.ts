@@ -2,16 +2,20 @@ import { delimiter } from "node:path";
 import { agents } from "../index";
 import { cliProviders } from "../providers";
 import { shim } from "./program";
+import { fakeRegistry } from "./registry";
 
 /** Serves installers that write a fake CLI where the real ones would, and the newest version. */
 export function fakeSource() {
   const asked: string[] = [];
+  const registry = fakeRegistry();
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
-    fetch(request) {
-      const { pathname } = new URL(request.url);
+    async fetch(request) {
+      const { pathname, origin } = new URL(request.url);
       asked.push(pathname);
+      const listed = await registry.answer(decodeURIComponent(pathname), origin);
+      if (listed) return listed;
       if (pathname.endsWith("/latest"))
         return pathname.includes("npmjs")
           ? Response.json({ version: "2.0.0" })
@@ -63,6 +67,8 @@ chmod +x "${bin}/${command}"
   });
   return {
     asked,
+    /** The ACP Registry. Its `version` is the newest one of the agent Parrot. */
+    registry: registry.state,
     redirect: (url: string) => url.replace("https://", server.url.href),
     stop: () => server.stop(true),
   };

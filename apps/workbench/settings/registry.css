@@ -1,0 +1,70 @@
+.registry-dialog[open] {
+  width: min(640px, 92vw);
+}
+.registry-dialog .wc-confirm-copy {
+  flex: none;
+  padding-bottom: 12px;
+}
+.registry-dialog .wc-command-input {
+  flex: none;
+  padding: 0 24px;
+  border-block: 1px solid var(--edge);
+}
+.registry-list {
+  height: 420px;
+  min-height: 120px;
+  margin: 0;
+  padding: 8px 24px;
+  overflow: auto;
+  list-style: none;
+}
+.registry-list > li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+}
+.registry-list > li[role="status"] {
+  justify-content: center;
+  padding-block: 48px;
+  color: var(--muted);
+}
+.registry-list > li > :is(img, svg.lucide) {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+/* The registry only takes icons in one color, which an image shows in black. */
+.workbench:not([data-theme="light"]) .registry-list img {
+  filter: invert(1);
+}
+.registry-list > li > div {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.registry-list small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.workbench .registry-list > li > a {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  color: var(--muted);
+}
+.workbench .registry-list > li > a:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.registry-list > li > a svg.lucide {
+  width: 14px;
+  height: 14px;
+}
+.registry-list .pref-action {
+  flex: none;
+}

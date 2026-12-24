@@ -49,6 +49,7 @@ export function CliDialog({ account, info, ended, close }: Props) {
                 From {source}
                 {folder && `, with ${folder}`}
                 {kind === "update" &&
+                  !account.registry &&
                   `. It updates ${providerInfo[account.provider].name} for every account. Close it in your terminals first.`}
               </small>
             </section>

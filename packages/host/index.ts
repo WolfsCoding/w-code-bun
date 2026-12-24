@@ -51,6 +51,7 @@ import { accountId, type AccountRef } from "../agents/accounts";
 import { cachedLimits, isLimitProvider, type ProviderLimits } from "../agents/limits";
 import { accountLimits, accountReset, accountStore } from "./agents/accounts";
 import { cliTools, requireCli, useCli } from "./agents/clis";
+import { agentRegistry, installedAgent } from "./agents/registry";
 import { modelPrices } from "./usage/prices";
 import { generateText, TextError } from "../agents/textGeneration";
 import {
@@ -328,12 +329,14 @@ export function startHost(options: HostOptions) {
     typeof value === "string" ? vault.reveal(value, true) : value;
   const attachments = attachmentFiles(join(dirname(options.database), "attachments"), store.texts);
   const limitsStop = new AbortController();
+  const agentsFolder = join(resolve(dirname(options.database)), "agents");
   const accounts = accountStore(
     db,
     options.mcpSecrets ?? noSecrets,
     join(resolve(dirname(options.database)), "accounts"),
     (account) => [...jobs.values()].some((job) => accountId(job.account) === accountId(account)),
     allows,
+    (agent) => installedAgent(agentsFolder, agent),
   );
   // Each read starts the CLIs. A minute covers the app start, the dialog and its tabs.
   const limits = cachedLimits(
@@ -395,10 +398,24 @@ export function startHost(options: HostOptions) {
     return accounts.ready(onPath);
   }
   // These start programs on this computer, so a custom frontend cannot ask for them.
+  const registry =
+    builtin && !options.run
+      ? agentRegistry({
+          accounts,
+          root: agentsFolder,
+          allowed: () => allows("acp"),
+          source: options.cliSource,
+        })
+      : undefined;
+  function registryAgents() {
+    if (!registry) throw Error("This requires the built-in workbench.");
+    return registry;
+  }
   const clis =
     builtin && !options.run
       ? cliTools({
           accounts,
+          registry,
           source: options.cliSource,
           changed: (provider) => {
             for (const account of accounts.entries())
@@ -1225,7 +1242,13 @@ export function startHost(options: HostOptions) {
       requireBuiltin();
       await accounts.remove(id);
       for (const thread of store.read().threads) if (accountId(thread) === id) endKept(thread.id);
+      void registry?.prune();
       catalog.delete(id);
+      return shownAccounts();
+    },
+    registryAgents: async () => registryAgents().list(),
+    async addRegistryAgent(id) {
+      await registryAgents().add(id);
       return shownAccounts();
     },
     cliInfo: async (account) => cliRuns().info(account),
@@ -2206,6 +2229,7 @@ export function startHost(options: HostOptions) {
       void previews.close();
       limitsStop.abort();
       clis?.close();
+      registry?.close();
       clearInterval(logTimer);
       logs?.close();
       health?.log.close();

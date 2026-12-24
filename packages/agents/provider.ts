@@ -109,6 +109,10 @@ export type AgentProvider = {
   models(launch: Launch): Promise<Model[]>;
   /** The agent's own commands and skills in a folder. Starts no turn, hook or MCP server. */
   commands?(scope: CommandScope, launch: Launch): Promise<AgentCommand[]>;
+  /** The sign-ins the agent itself names, for one whose commands are not known. */
+  signIns?(launch: Launch, signal: AbortSignal): Promise<{ id: string; name: string }[]>;
+  /** Goes through one of them. The agent opens the browser, and `heard` gets what it says. */
+  signIn?(launch: Launch, id: string, signal: AbortSignal, heard: (text: string) => void): Promise<void>;
   /** Set when `usage` holds what the whole session used so far, not what the turn used. */
   sessionUsage?: true;
 };

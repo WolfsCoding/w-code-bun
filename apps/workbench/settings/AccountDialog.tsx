@@ -55,6 +55,7 @@ export function AccountDialog({ account, others, save, close }: Props) {
     args: takesArgs(provider) ? draft.args.split("\n").filter((arg) => arg.trim()) : [],
     env: inputValues(draft.values),
     home: draft.home.trim(),
+    registry: account?.registry,
   };
   const problem = attempted ? accountProblem(input, others) : undefined;
   const problemIn = (field: string) => (problem?.field === field ? problem.message : undefined);
@@ -119,16 +120,24 @@ export function AccountDialog({ account, others, save, close }: Props) {
             label="Program"
             problem={problemIn("binary")}
             note={
-              custom
-                ? "The agent decides what it asks you about, in Supervised too. W Code Bun can't hold it to a permission mode, so only add one you trust."
-                : draft.binary.trim() &&
-                  `W Code Bun can't check this program. Permission modes only hold if it is a real ${providerName} CLI.`
+              account?.registry && !draft.binary.trim()
+                ? "W Code Bun installed it from the ACP Registry. Name another program to use that one instead, with the arguments it needs."
+                : custom
+                  ? "The agent decides what it asks you about, in Supervised too. W Code Bun can't hold it to a permission mode, so only add one you trust."
+                  : draft.binary.trim() &&
+                    `W Code Bun can't check this program. Permission modes only hold if it is a real ${providerName} CLI.`
             }
           >
             <input
               {...text}
               className="pj-command"
-              placeholder={custom ? "opencode" : `Finds ${providerName} on this computer`}
+              placeholder={
+                account?.registry
+                  ? "The installed one"
+                  : custom
+                    ? "opencode"
+                    : `Finds ${providerName} on this computer`
+              }
               aria-invalid={problem?.field === "binary"}
               value={draft.binary}
               onChange={(e) => edit({ binary: e.target.value })}
@@ -159,16 +168,18 @@ export function AccountDialog({ account, others, save, close }: Props) {
               label="Launch arguments, one per line"
               problem={problemIn("args")}
               note={
-                custom
-                  ? "What makes the program speak ACP, as its documentation says."
-                  : "Added to every thread of this account. Arguments that could loosen a permission mode are refused."
+                account?.registry && !draft.binary.trim()
+                  ? "Added to the ones the ACP Registry names."
+                  : custom
+                    ? "What makes the program speak ACP, as its documentation says."
+                    : "Added to every thread of this account. Arguments that could loosen a permission mode are refused."
               }
             >
               <textarea
                 className="pref-prose pj-command"
                 rows={2}
                 spellCheck={false}
-                placeholder={custom ? "acp" : undefined}
+                placeholder={custom && !account?.registry ? "acp" : undefined}
                 aria-invalid={problem?.field === "args"}
                 value={draft.args}
                 onChange={(e) => edit({ args: e.target.value })}

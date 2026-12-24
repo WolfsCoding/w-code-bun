@@ -27,6 +27,7 @@ import { providerIds, providerInfo, type Found, type Provider } from "../../agen
 import type { McpValue } from "../../mcp";
 import { requireCli } from "./clis";
 import type { McpSecrets } from "../mcp/mcp";
+import type { InstalledAgent } from "./registry";
 
 const fromHome = (path: string) => (/^~[\\/]/.test(path) ? join(homedir(), path.slice(2)) : path);
 
@@ -42,6 +43,8 @@ export function accountStore(
   busy: (account: AccountRef) => boolean,
   /** What the policy of this computer says. No CLI of a refused provider is started for a thread. */
   allows: (provider: Provider) => boolean = () => true,
+  /** An agent that was installed from the ACP Registry. */
+  installed: (agent: string) => InstalledAgent | undefined = () => undefined,
 ) {
   db.run("CREATE TABLE IF NOT EXISTS accounts(id TEXT PRIMARY KEY, data TEXT NOT NULL)");
   const rows = db.query<{ data: string }, []>("SELECT data FROM accounts ORDER BY rowid");
@@ -60,7 +63,8 @@ export function accountStore(
   }
   const homeOf = ({ id, provider, home }: Account) =>
     home ? fromHome(home) : id === provider ? undefined : join(folder, id);
-  function program({ provider, binary }: Account, env: Env) {
+  function program({ provider, binary, registry }: Account, env: Env) {
+    if (registry && !binary) return installed(registry)?.path ?? null;
     const all = withEnv(env);
     const PATH = Object.entries(all).find(([name]) => name.toUpperCase() === "PATH")?.[1];
     return binary ? Bun.which(fromHome(binary), { PATH }) : findCli(provider, PATH);
@@ -127,10 +131,14 @@ export function accountStore(
         if (account.id === account.provider && !account.enabled) result[account.provider] = false;
       return result;
     },
-    save: (input: unknown) =>
+    /** `agent` is the one of the ACP Registry a new account is made from. It stays with the account. */
+    save: (given: unknown, agent?: string) =>
       change(async () => {
-        if (!isAccountInput(input)) throw Error("Invalid account");
+        if (!isAccountInput(given)) throw Error("Invalid account");
         const all = list();
+        const registry =
+          given.id === undefined ? agent : all.find(({ id }) => id === given.id)?.registry;
+        const input = { ...given, registry };
         const before = all.find(({ id, provider }) => id === input.id && provider === input.provider);
         if (input.id !== undefined && !before) throw Error("This account no longer exists.");
         const about = providerInfo[input.provider];
@@ -162,7 +170,10 @@ export function accountStore(
           }
           const { provider, name, enabled, binary, args, home } = input;
           const id = before?.id ?? crypto.randomUUID().slice(0, 8);
-          const account: Account = { id, provider, name, enabled, binary, args, env, home };
+          const account: Account = {
+            ...{ id, provider, name, enabled, binary, args, env, home },
+            ...(registry && { registry }),
+          };
           write.run(id, JSON.stringify(account));
           const kept = keysOf(account);
           await forget([...saved].filter((key) => !kept.includes(key)));
@@ -220,6 +231,14 @@ export function accountStore(
             ? `${accountName(account)} was not found at ${account.binary}. Check Settings → Providers.`
             : `${accountName(account)} is not installed.`,
         );
+      const agent = account.registry && !account.binary ? installed(account.registry) : undefined;
+      if (agent)
+        return {
+          command: agent.command,
+          args: [...agent.args, ...account.args],
+          env: { ...agent.env, ...env },
+          secrets: hidden,
+        };
       return { command: [binary], args: account.args, env, secrets: hidden };
     },
   };

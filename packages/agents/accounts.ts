@@ -14,6 +14,8 @@ type Shape<Value> = {
   env: Value[];
   /** The folder of the CLI's sign-in and settings. Empty leaves it to the CLI. */
   home: string;
+  /** The agent of the ACP Registry it was made from, which has its program and arguments. */
+  registry?: string;
 };
 /**
  * One sign-in of a provider, with its own way to start the CLI. The first account of a provider
@@ -113,7 +115,7 @@ export function accountProblem(
   input: AccountInput,
   others: readonly Account[],
 ): AccountProblem | undefined {
-  const { provider, id, name, binary, args, env, home } = input;
+  const { provider, id, name, binary, args, env, home, registry } = input;
   const { homeVariable, custom } = providerInfo[provider];
   if (id !== provider && !name)
     return { field: "name", message: `Enter a name for this ${custom ? "agent" : "account"}.` };
@@ -124,7 +126,7 @@ export function accountProblem(
   const named = others.filter((other) => other.enabled || !providerInfo[other.provider].optional);
   if (named.some((other) => accountName(other).toLowerCase() === shown))
     return { field: "name", message: "Another account already has this name." };
-  if (custom && !binary)
+  if (custom && !binary && !registry)
     return { field: "binary", message: "Enter the command that starts the agent, such as opencode." };
   if (binary.length > 1000 || control.test(binary))
     return { field: "binary", message: "Use a shorter path on one line." };

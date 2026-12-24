@@ -88,7 +88,7 @@ type Setup = {
 type Initialized = {
   _meta?: { modelState?: Setup["models"] } | null;
   protocolVersion?: number;
-  authMethods?: { id?: string }[];
+  authMethods?: { id?: string; name?: string; type?: string }[];
   agentCapabilities?: {
     loadSession?: boolean;
     promptCapabilities?: { image?: boolean };
@@ -285,7 +285,7 @@ type Handlers = {
 async function start(
   agent: AcpAgent,
   launch: Launch,
-  scope: { cwd: string; signal: AbortSignal; access?: RunAccess },
+  scope: { cwd: string; signal: AbortSignal; access?: RunAccess; heard?: (text: string) => void },
   handlers: Partial<Handlers> = {},
 ) {
   const { name } = providerInfo[agent.provider];
@@ -332,7 +332,7 @@ async function start(
       const code = error instanceof Error && isRecord(error.cause) ? error.cause.code : undefined;
       if (code === -32000)
         throw Error(
-          `${name} is not signed in. Sign in ${agent.cli.signIn.length ? "under Settings → Providers" : "with its own command in a terminal"}.`,
+          `${name} is not signed in. Sign in ${agent.cli.signIn.length ? "under Settings → Providers" : agent.command ? "with its own command in a terminal" : "under Settings → Providers or with its own command in a terminal"}.`,
           { cause: error },
         );
       throw error;
@@ -788,5 +788,26 @@ export function acpProvider(agent: AcpAgent): AgentProvider {
             : [],
         );
       }),
+    ...(!agent.command && {
+      async signIns(launch, signal) {
+        const server = await start(agent, launch, { cwd: tmpdir(), signal });
+        await server.close();
+        // The other types need a terminal or a key in the agent's variables.
+        return (server.about.authMethods ?? []).flatMap(({ id, name, type = "agent" }) =>
+          id && type === "agent" ? [{ id, name: name || id }] : [],
+        );
+      },
+      async signIn(launch, id, signal, heard) {
+        let over = false;
+        const during = (text: string) => over || heard(text);
+        const server = await start(agent, launch, { cwd: tmpdir(), signal, heard: during });
+        try {
+          await server.call("authenticate", { methodId: id });
+        } finally {
+          over = true;
+          await server.close();
+        }
+      },
+    }),
   };
 }

@@ -1,6 +1,16 @@
 // A fake ACP agent: one session, no model. The prompt picks the script, and `mode` what is wrong
 // with the agent. It keeps nothing on disk, so it takes every session ID for one of its own.
+import { existsSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
 type Json = Record<string, any>;
+// Where an agent of the fake registry keeps its sign-in.
+const signInFile = () =>
+  join(
+    process.env[process.platform === "win32" ? "USERPROFILE" : "HOME"] ?? homedir(),
+    "example-sign-in",
+  );
 
 const select = (id: string, category: string | undefined, values: string[], currentValue: string) => ({
   id,
@@ -302,6 +312,12 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
       asks = !!params.clientCapabilities.elicitation?.form;
       return {
         protocolVersion: mode === "future" ? 9 : params.protocolVersion,
+        ...(mode === "registry" && {
+          authMethods: [
+            { id: "browser", name: "Sign in with Example" },
+            { id: "key", name: "Use a key", type: "env_var" },
+          ],
+        }),
         ...(provider === "antigravity" && { authMethods: [{ id: "oauth-personal" }] }),
         ...(provider === "grok" && {
           authMethods: [{ id: "cached_token" }, { id: "xai.api_key" }],
@@ -315,12 +331,19 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
         },
       };
     }
+    if (method === "authenticate" && mode === "registry") {
+      console.error("Opened https://agents.example/login");
+      writeFileSync(signInFile(), "");
+      return {};
+    }
     if (method === "authenticate") {
       const key = process.env.XAI_API_KEY ? "xai.api_key" : "cached_token";
       signedIn = params.methodId === (provider === "grok" ? key : "oauth-personal");
       return {};
     }
     if (["session/new", "session/load", "session/resume"].includes(method)) {
+      if (mode === "registry" && !existsSync(signInFile()))
+        throw { code: -32000, message: "Authentication required" };
       if (mode === "signed-out" || (["antigravity", "grok"].includes(provider) && !signedIn))
         throw { code: -32000, message: "Authentication required" };
       opened = method.replace("session/", "");
