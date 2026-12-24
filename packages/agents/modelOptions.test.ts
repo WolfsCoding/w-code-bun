@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { catalogEntries, claudeModels, codexModels } from "./catalog";
 import { claudeOptionModels, codexCache } from "./fixtures/fake-options";
 import { runAgentWith, type Provider, type RunInput } from "./index";
-import { optionsFor, STANDARD, threadSpeed } from "./modelOptions";
+import { findModel, optionsFor, STANDARD, threadSpeed, windowsOf } from "./modelOptions";
 
 const fake = join(import.meta.dir, "fixtures", "fake-cli.ts");
 const command = (provider: Provider, mode: string) => [process.execPath, fake, provider, mode];
@@ -93,6 +93,24 @@ test("Ultracode reaches Claude in Full access only, and its workflows run to the
   );
   expect(await sent("claude", { ...chosen, access: "auto" })).not.toContain("settings=");
   expect(await sent("claude", chosen, "workflow")).toBe("The workflow runs\n\nThe workflow found it");
+});
+
+test("a model with two context windows is listed once and found by both IDs", () => {
+  const entry = (value: string, displayName: string) => ({ value, displayName });
+  const models = catalogEntries("claude", [
+    entry("claude-sonnet-4-6[1m]", "Sonnet 4.6 (1M context)"),
+    entry("claude-sonnet-4-6", "Sonnet 4.6"),
+    entry("claude-opus-5-6", "Opus 5.6"),
+  ]);
+  expect(models.map(({ name }) => name)).toEqual(["Sonnet 4.6", "Opus 5.6"]);
+  expect(findModel(models, "claude-sonnet-4-6")).toBe(models[0]);
+  expect(findModel(models, "claude-sonnet-4-6[1m]")).toBe(models[0]);
+  expect(findModel(models, "claude-opus-4-6")).toBeUndefined();
+  expect(windowsOf("claude-opus-4-6").map(({ id }) => id)).toEqual([
+    "claude-opus-4-6",
+    "claude-opus-4-6[1m]",
+  ]);
+  expect(windowsOf("claude-opus-5-6")).toEqual([]);
 });
 
 test("the speed reaches the CLI in every permission mode", async () => {

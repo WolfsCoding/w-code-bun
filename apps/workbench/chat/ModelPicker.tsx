@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Check, ChevronUp, Search, Star } from "lucide-react";
 import { accountId, accountName, refOf } from "../../../packages/agents/accounts";
-import { optionsFor } from "../../../packages/agents/modelOptions";
+import { findModel, optionsFor } from "../../../packages/agents/modelOptions";
 import { heldAccess } from "../../../packages/agents/providers";
 import { allowsProvider } from "../../../packages/policy";
 import type { Thread } from "../../../packages/protocol";
@@ -21,7 +21,7 @@ import {
   type Choice,
   type Tab,
 } from "./models";
-import { SpeedControl, UltracodeControl } from "./ModelTraits";
+import { SpeedControl, UltracodeControl, WindowControl } from "./ModelTraits";
 import { permissionOptions } from "./permissions";
 import { loadModels, useLiveModels } from "./useModels";
 import type { ModelPick } from "../threads/severalModels";
@@ -69,13 +69,16 @@ export function ModelPicker(props: {
   });
   const keyOf = (choice: Choice) => modelKey(choice, choice.id);
   const active = threadModel(t, live);
-  const activeKey = active.id ? modelKey(t, active.id) : undefined;
+  // The ID of a run can name the other window of the listed model.
+  const pickKey = (pick: ModelPick) =>
+    modelKey(pick, findModel(modelsOf(live, pick), pick.model)?.id ?? pick.model);
+  const activeKey = active.id ? pickKey({ ...t, model: active.id }) : undefined;
   const picks = props.several.length
     ? props.several
     : active.id
       ? [{ provider: t.provider, account: t.account, model: active.id }]
       : [];
-  const picked = picks.map((pick) => modelKey(pick, pick.model));
+  const picked = picks.map(pickKey);
   const [tab, setTab] = useState<Tab>(() =>
     all.some((choice) => favorites.has(keyOf(choice))) ? FAVORITES : accountId(t),
   );
@@ -110,7 +113,7 @@ export function ModelPicker(props: {
   }, []);
 
   function focusEffort() {
-    const column = root.current?.querySelector(".chat-model-effort");
+    const column = root.current?.querySelector(".chat-model-levels");
     (
       column?.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ??
       column?.querySelector<HTMLElement>('[role="radio"]')
@@ -124,9 +127,11 @@ export function ModelPicker(props: {
         ? picks.filter((_, i) => picked[i] !== key)
         : [...picks, { provider: choice.provider, account: choice.account, model: choice.id }];
       if (next.length > 1) return props.setSeveral(next);
-      const last = next[0] && modelKey(next[0], next[0].model);
+      const last = next[0] && pickKey(next[0]);
       choice = all.find((item) => keyOf(item) === last) ?? choice;
     }
+    // Another press on the thread's model keeps its window.
+    if (keyOf(choice) === activeKey) choice = { ...choice, id: active.id };
     props.setSeveral?.([]);
     const access = heldAccess(choice.provider, t.access);
     patch({
@@ -413,6 +418,7 @@ export function ModelPicker(props: {
             ))}
             {!levels.length && <p>No effort levels</p>}
           </div>
+          <WindowControl id={active.id} patch={patch} />
         </div>
       </div>
       <div className="chat-model-footer">

@@ -1514,6 +1514,15 @@ a.chat-mention:hover {
   padding: 0 8px;
   color: var(--muted);
 }
+.chat-model-windows {
+  flex: none;
+  padding-top: 0;
+}
+.chat-model-windows small {
+  padding: 6px 8px 4px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .chat-model-footer {
   position: relative;
   display: flex;

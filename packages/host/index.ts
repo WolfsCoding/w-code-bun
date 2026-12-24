@@ -1,5 +1,5 @@
 import type { Model } from "../agents/catalog";
-import { optionsFor } from "../agents/modelOptions";
+import { findModel, optionsFor } from "../agents/modelOptions";
 import { isProvider } from "../agents/providers";
 import { createReplies } from "./agents/agentReplies";
 import { Database } from "bun:sqlite";
@@ -1057,7 +1057,7 @@ export function startHost(options: HostOptions) {
       // The model and level the composer would send.
       const models = await methods.models(thread.provider, thread.account);
       const model = thread.model || models[0]?.id || "";
-      const known = models.find((item) => item.id === model);
+      const known = findModel(models, model);
       const levels = known?.efforts;
       const offered = !levels || levels.some((level) => level.id === thread.effort);
       const effort = offered ? thread.effort : undefined;

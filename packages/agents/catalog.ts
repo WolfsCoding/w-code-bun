@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { commandLine, envOf, type Launch } from "./launch";
-import { SPEED, STANDARD, type Speed } from "./modelOptions";
+import { SPEED, STANDARD, windowsOf, type Speed } from "./modelOptions";
 import type { Provider } from "./providers";
 
 export type EffortLevel = { id: string; description?: string };
@@ -91,7 +91,9 @@ export function catalogEntries(provider: Provider, entries: unknown, account: Ac
       typeof name !== "string" ||
       !name ||
       name.length >= 160 ||
-      (alias && (!entry.resolvedModel || found.has(id)))
+      (alias && (!entry.resolvedModel || found.has(id))) ||
+      // One entry stands for both windows of a model.
+      windowsOf(id).some((window) => window.id !== id && found.has(window.id))
     )
       continue;
     const efforts = effortLevels(
@@ -111,7 +113,7 @@ export function catalogEntries(provider: Provider, entries: unknown, account: Ac
     // Setting a known ID again keeps its place, so the default model stays first.
     found.set(id, {
       id,
-      name,
+      name: windowsOf(id).length ? name.replace(/ \([^)]*\b1M\b[^)]*\)$/, "") : name,
       ...(efforts && { efforts }),
       ...(typeof effort === "string" && EFFORT.test(effort) && { effort }),
       ...(speeds.length && { speeds }),

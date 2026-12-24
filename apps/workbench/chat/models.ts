@@ -1,5 +1,6 @@
 import { accountId, type AccountRef } from "../../../packages/agents/accounts";
 import type { EffortLevel, Model } from "../../../packages/agents/catalog";
+import { findModel } from "../../../packages/agents/modelOptions";
 import { providerNames as names } from "../../../packages/agents/providers";
 import type { Provider, Thread } from "../../../packages/protocol";
 
@@ -37,7 +38,7 @@ export const modelsOf = (live: Live, ref: AccountRef) =>
 /** The model a thread runs: its own, or the one its CLI reports first. */
 export function threadModel(thread: Runs, live: Live) {
   const id = thread.model || live[accountId(thread)]?.[0]?.id || "";
-  return { id, model: modelsOf(live, thread).find((model) => model.id === id) };
+  return { id, model: findModel(modelsOf(live, thread), id) };
 }
 
 export function modelName(thread: Runs, live: Live) {

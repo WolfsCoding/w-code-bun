@@ -1,6 +1,12 @@
-import { Workflow, Zap } from "lucide-react";
+import { Check, Workflow, Zap } from "lucide-react";
 import type { Model } from "../../../packages/agents/catalog";
-import { optionsFor, speedsOf, STANDARD, threadSpeed } from "../../../packages/agents/modelOptions";
+import {
+  optionsFor,
+  speedsOf,
+  STANDARD,
+  threadSpeed,
+  windowsOf,
+} from "../../../packages/agents/modelOptions";
 import type { Thread } from "../../../packages/protocol";
 
 type Props = { t: Thread; model: Model | undefined; patch: (change: Partial<Thread>) => void };
@@ -14,9 +20,10 @@ function Bolt({ speed }: { speed: string }) {
   );
 }
 
-/** What the model button shows after the reasoning level. */
-export function TraitIcons({ t, model }: Omit<Props, "patch">) {
+/** What the model button shows after the reasoning level. `id` is the model the thread runs. */
+export function TraitIcons({ t, model, id }: Omit<Props, "patch"> & { id: string }) {
   const speed = threadSpeed(model, t.speed);
+  const window = windowsOf(id).find((window) => window.id === id);
   return (
     <>
       {speed && speed.id !== STANDARD && (
@@ -29,7 +36,32 @@ export function TraitIcons({ t, model }: Omit<Props, "patch">) {
           <Workflow className="chat-ultracode" aria-hidden="true" />
         </span>
       )}
+      {window && <span className="chat-effort">{window.name}</span>}
     </>
+  );
+}
+
+/** The sizes of the context window, below the reasoning levels. The arrow keys go through both. */
+export function WindowControl({ id, patch }: { id: string } & Pick<Props, "patch">) {
+  const windows = windowsOf(id);
+  if (!windows.length) return null;
+  return (
+    <div className="chat-model-levels chat-model-windows" role="radiogroup" aria-label="Context window">
+      <small aria-hidden="true">Context window</small>
+      {windows.map((window) => (
+        <button
+          key={window.id}
+          role="radio"
+          aria-checked={window.id === id}
+          tabIndex={window.id === id ? 0 : -1}
+          data-tip={window.id.endsWith("]") ? "Some plans need usage credits for it" : undefined}
+          onClick={() => patch({ model: window.id })}
+        >
+          <span className="clip fill">{window.name}</span>
+          {window.id === id && <Check aria-hidden="true" />}
+        </button>
+      ))}
+    </div>
   );
 }
 

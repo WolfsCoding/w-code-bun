@@ -32,3 +32,22 @@ export const optionsFor = (
   speed: speedsOf(model).some(({ id }) => id === speed) ? speed : undefined,
   ultracode: (ultracode && model?.ultracode && access === "full-access") || undefined,
 });
+
+/** Claude's name for the model with the bigger window. The other names have only one size. */
+const LONG = "[1m]";
+const TWO_WINDOWS = /^claude-(opus|sonnet)-4-6(-\d{8})?(\[1m\])?$/;
+
+/** The sizes of the context window to choose from. Each is a model ID of its own to the CLI. */
+export function windowsOf(id: string | undefined): { id: string; name: string }[] {
+  if (!id || !TWO_WINDOWS.test(id)) return [];
+  const model = id.replace(LONG, "");
+  return [
+    { id: model, name: "200K" },
+    { id: model + LONG, name: "1M" },
+  ];
+}
+
+/** The listed model with this ID, or with the ID of its other window. */
+export const findModel = <M extends Model>(models: readonly M[], id: string) =>
+  models.find((model) => model.id === id) ??
+  models.find((model) => windowsOf(model.id).some((window) => window.id === id));

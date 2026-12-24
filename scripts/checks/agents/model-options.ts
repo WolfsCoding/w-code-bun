@@ -34,6 +34,11 @@ try {
   const rail = (name: string) =>
     picker.getByRole("toolbar", { name: "Providers" }).getByRole("button", { name, exact: true });
   const option = (name: string) => picker.getByRole("option").filter({ hasText: name });
+  /** Chooses a model and waits for the picker to move the focus to its levels, a frame later. */
+  const pick = async (name: string) => {
+    await option(name).click();
+    await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
+  };
   const speeds = picker.getByRole("radiogroup", { name: "Speed" }).getByRole("radio");
   const speed = (name: string) => speeds.filter({ hasText: new RegExp("^" + name + "$") });
   const icon = (name: string) => trigger.getByRole("img", { name });
@@ -71,22 +76,20 @@ try {
   await shot("01-codex-speed");
   assert.match(await send("one"), /"serviceTier":"ultrafast"/);
   await trigger.click();
-  await option("GPT-6-Luna").click();
+  await pick("GPT-6-Luna");
   await speeds.first().waitFor({ state: "detached" });
   await icon("Ultrafast mode on").waitFor({ state: "detached" });
-  await option("GPT-6.3-Astra").click();
+  await pick("GPT-6.3-Astra");
   assert.deepEqual(await checked(), ["Standard"], "The dearer speed does not come back by itself");
   assert.doesNotMatch(await send("two"), /serviceTier/);
 
   // Claude: Fast mode, only for the model that has it. The arrow keys move between the speeds.
   await trigger.click();
   await rail("Claude Code").click();
-  await option("Opus 5.6").click();
+  await pick("Opus 5.6");
   await speeds.first().waitFor({ state: "detached" });
-  await option("Fable 5.2").click();
+  await pick("Fable 5.2");
   assert.deepEqual(await speeds.allTextContents(), ["Standard", "Fast"]);
-  // The picker moves the focus to the levels of a model it was given.
-  await page.waitForFunction(() => document.activeElement?.closest(".chat-model-effort"));
   await speed("Standard").focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("Enter");
@@ -117,9 +120,20 @@ try {
   await icon("Ultracode on").waitFor();
   assert.match(await send("ultra"), /settings=\{"fastMode":true,"ultracode":true\}/);
   await trigger.click();
-  await option("Opus 4.6").click();
+  await pick("Opus 4.6");
   await ultracode.waitFor({ state: "detached" });
-  await option("Fable 5.2").click();
+  // The size of the context window is a model of its own to the CLI. The arrow keys reach it.
+  const windows = picker.getByRole("radiogroup", { name: "Context window" }).getByRole("radio");
+  assert.deepEqual(await windows.allTextContents(), ["200K", "1M"]);
+  for (const key of ["ArrowDown", "ArrowDown", "ArrowDown", "Enter"]) await page.keyboard.press(key);
+  assert.equal(await windows.nth(1).getAttribute("aria-checked"), "true");
+  assert.match((await trigger.textContent())!, /^Opus 4\.6.*1M$/);
+  await pick("Opus 4.6");
+  assert.equal(await windows.nth(1).getAttribute("aria-checked"), "true", "It keeps its window");
+  await shot("06-window");
+  assert.match(await send("long"), /--model claude-opus-4-6\[1m\]/);
+  await trigger.click();
+  await pick("Fable 5.2");
   assert.equal(await ultracode.getAttribute("aria-pressed"), "false");
   await ultracode.click();
   await speed("Fast").click();
