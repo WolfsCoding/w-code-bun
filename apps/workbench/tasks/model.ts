@@ -9,6 +9,7 @@ import {
   type TaskRun,
   type TaskSettings,
   type TaskStep,
+  type WebhookOutcome,
 } from "../../../packages/tasks";
 import {
   maxIntervalMinutes,
@@ -18,8 +19,9 @@ import {
   wallTime,
   type Schedule,
   type TimeOfDay,
+  type WebhookSignature,
 } from "../../../packages/tasks/schedule";
-import { parseFilter } from "../../../packages/tasks/template";
+import { isKey, parseFilter, type WebhookFilter } from "../../../packages/tasks/template";
 import { counted, formatLocale, t, textLocale } from "../i18n";
 import { clock, type TimeFormat } from "../app/time";
 
@@ -35,6 +37,8 @@ export type Day = { year: number; month: number; day: number };
 export const daysIn = ({ year, month }: Omit<Day, "day">) =>
   new Date(Date.UTC(year, month, 0)).getUTCDate();
 
+/** A filter as it is edited. Several values have commas between them. */
+export type FilterDraft = { path: string; op: WebhookFilter["op"]; value: string };
 /** What the dialog edits. Every kind of schedule keeps its fields, so switching kinds loses nothing. */
 export type Draft = Omit<TaskSettings, "schedule"> & {
   kind: Schedule["kind"];
@@ -44,9 +48,11 @@ export type Draft = Omit<TaskSettings, "schedule"> & {
   days: number[];
   date: Day;
   perHour: string;
-  /** The condition of a webhook: a path in the request and its values, with commas between them. */
-  only: string;
-  values: string;
+  filters: FilterDraft[];
+  signature?: WebhookSignature;
+  /** A new signing secret. A saved one is never shown. */
+  secret: string;
+  duplicateKey: string;
 };
 export type Start = Pick<TaskSettings, "project" | "provider" | "account" | "model" | "access">;
 
@@ -77,8 +83,9 @@ export function newDraft(start: Start, now: number, zone: string): Draft {
     days: [1, 2, 3, 4, 5],
     date: { year, month, day },
     perHour: "10",
-    only: "",
-    values: "",
+    filters: [],
+    secret: "",
+    duplicateKey: "",
   };
 }
 /** The step to add after `last`: the same agent, with what that one answered. */
@@ -99,8 +106,15 @@ export function draftOf(task: TaskSettings, now: number, zone: string): Draft {
     return { ...draft, date: { year, month, day }, time: { hour, minute } };
   }
   if (schedule.kind === "webhook") {
-    const { path = "", values = [] } = schedule.only ?? {};
-    return { ...draft, perHour: String(schedule.perHour), only: path, values: values.join(", ") };
+    const { perHour, filters = [], signature, duplicateKey = "" } = schedule;
+    return {
+      ...{ ...draft, perHour: String(perHour), signature, duplicateKey },
+      filters: filters.map((filter) => ({
+        ...{ path: filter.path, op: filter.op },
+        value:
+          filter.op === "in" ? filter.values.join(", ") : filter.op === "exists" ? "" : filter.value,
+      })),
+    };
   }
   if (schedule.kind === "manual") return draft;
   return {
@@ -134,13 +148,26 @@ export function scheduleOf(draft: Draft, zone: string): Schedule | string {
       const perHour = /^\d+$/.test(draft.perHour.trim()) ? +draft.perHour : 0;
       if (perHour < 1 || perHour > maxPerHour)
         return t("Enter how many runs an hour are allowed, 1 to {max}.", { max: maxPerHour });
-      const path = draft.only.trim();
-      const values = draft.values.split(",").flatMap((item) => item.trim() || []);
-      if (!path && !values.length) return { kind: "webhook", perHour };
-      const only = parseFilter({ path, values });
-      return only
-        ? { kind: "webhook", perHour, only }
-        : t("Enter a condition as a path such as body.action and up to 20 values.");
+      const filters: WebhookFilter[] = [];
+      for (const [i, { path, op, value }] of draft.filters.entries()) {
+        const values = value.split(",").flatMap((item) => item.trim() || []);
+        const filter = parseFilter({ path: path.trim(), op, value: value.trim(), values });
+        if (!filter)
+          return t("Enter a path such as body.action and a value for filter {n}.", { n: i + 1 });
+        filters.push(filter);
+      }
+      const duplicateKey = draft.duplicateKey.trim();
+      if (duplicateKey && !isKey(duplicateKey))
+        return t("Enter a duplicate key that names a part of the request, such as {{body.id}}.");
+      const { signature } = draft;
+      if (signature && !/^[\w-]+$/.test(signature.header.trim()))
+        return t("Enter the header that has the signature.");
+      return {
+        ...{ kind: "webhook", perHour },
+        ...(filters.length && { filters }),
+        ...(signature && { signature: { ...signature, header: signature.header.trim() } }),
+        ...(duplicateKey && { duplicateKey }),
+      };
     }
   }
 }
@@ -230,6 +257,15 @@ export function runLabel(run: TaskRun | StepRun) {
     return t("Running step {n}", { n: run.steps.length });
   return t(outcomes[run.outcome]) + (run.reason ? ": " + t(run.reason) : "");
 }
+
+export const deliveryLabels: Record<WebhookOutcome, string> = {
+  accepted: "Accepted",
+  filtered: "Filtered",
+  duplicate: "Duplicate",
+  unsigned: "Bad signature",
+  off: "Task off",
+  refused: "Refused",
+};
 
 export type TaskEvents = ReturnType<Methods["taskEvents"]>;
 /**

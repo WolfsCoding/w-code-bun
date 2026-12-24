@@ -8,18 +8,46 @@ export type WebhookRequest = {
   query: string;
   body: string;
 };
-/** Runs only the requests whose value at `path` is one of `values`. */
-export type WebhookFilter = { path: string; values: string[] };
+/** What the value at `path` of a request has to be. Without a value there only `notEquals` holds. */
+export type WebhookFilter = { path: string } & (
+  | { op: "equals" | "notEquals" | "startsWith"; value: string }
+  | { op: "in"; values: string[] }
+  | { op: "exists" }
+);
 
 export const maxFilledPrompt = 100000;
+export const maxFilters = 16;
 export const defaultWebhookPrompt = "Handle this webhook:\n{{body}}";
 const path = /^(body|headers|query)\.\S+$/;
-export function parseFilter(value: unknown): WebhookFilter | undefined {
-  const input = (value ?? {}) as Partial<Record<keyof WebhookFilter, unknown>>;
-  if (typeof input.path !== "string" || input.path.length > 200 || !path.test(input.path)) return;
-  if (!Array.isArray(input.values) || !input.values.length || input.values.length > 20) return;
-  if (!input.values.every((item) => typeof item === "string" && item && item.length <= 200)) return;
-  return { path: input.path, values: input.values };
+const short = (value: unknown): value is string =>
+  typeof value === "string" && !!value && value.length <= 200;
+export function parseFilter(input: unknown): WebhookFilter | undefined {
+  // A filter saved before there were several has no `op`.
+  const { path: at, op = "in", value, values } = (input ?? {}) as Record<string, unknown>;
+  if (!short(at) || !path.test(at)) return;
+  if (op === "exists") return { path: at, op };
+  if (op === "equals" || op === "notEquals" || op === "startsWith")
+    return short(value) ? { path: at, op, value } : undefined;
+  if (op !== "in" || !Array.isArray(values) || !values.length || values.length > 20) return;
+  return values.every(short) ? { path: at, op, values } : undefined;
+}
+const placeholders = /\{\{([^{}]*)\}\}/g;
+const named = /^(body|headers|query)(\.|$)/;
+/** Whether a template names a part of the request, so that requests can differ in it. */
+export function isKey(template: string) {
+  const names = [...template.matchAll(placeholders)].map(([, inside]) => inside.trim());
+  return template.length <= 500 && !!names.length && names.every((name) => named.test(name));
+}
+/** What tells a request from others. Undefined when a part the template names is missing. */
+export function fillKey(template: string, request: WebhookRequest) {
+  const read = webhookValues(request);
+  let missing = false;
+  const key = template.replace(placeholders, (_, inside: string) => {
+    const value = read(inside.trim());
+    if (!value) missing = true;
+    return JSON.stringify(value ?? "");
+  });
+  return missing ? undefined : key;
 }
 
 // An integer that a double cannot hold, such as a 64-bit ID, keeps its digits as text.
@@ -56,9 +84,18 @@ export function webhookValues({ headers, query, body }: WebhookRequest) {
     return typeof value === "object" ? JSON.stringify(value, null, 2) : String(value);
   };
 }
-export function passes(filter: WebhookFilter | undefined, request: WebhookRequest) {
-  const value = filter && webhookValues(request)(filter.path);
-  return !filter || (value !== undefined && filter.values.includes(value));
+/** The first filter a request does not pass, counted from 1. */
+export function failedFilter(filters: WebhookFilter[], request: WebhookRequest) {
+  const read = webhookValues(request);
+  const failed = filters.findIndex((filter) => {
+    const value = read(filter.path);
+    if (filter.op === "notEquals") return value === filter.value;
+    if (value === undefined) return true;
+    if (filter.op === "equals") return value !== filter.value;
+    if (filter.op === "startsWith") return !value.startsWith(filter.value);
+    return filter.op === "in" && !filter.values.includes(value);
+  });
+  return failed < 0 ? undefined : failed + 1;
 }
 
 // What a CLI could read as a skill, a file, a command or the end of the frame. A word joiner after
@@ -89,15 +126,14 @@ export function fillPrompt(
     used.add(tag);
     return `<${tag}>${text}</${tag}>`;
   };
-  const filled = prompt.replace(/\{\{([^{}]*)\}\}/g, (placeholder, inside: string) => {
+  const filled = prompt.replace(placeholders, (placeholder, inside: string) => {
     const expression = inside.trim();
     const step =
       expression === "previous" ? results.length : +(/^steps\.(\d+)$/.exec(expression)?.[1] ?? 0);
     const answer = results[step - 1];
     // An agent can repeat what a request told it.
     if (answer !== undefined) return frame(result, request ? defuse(answer) : answer);
-    if (values && /^(body|headers|query)(\.|$)/.test(expression))
-      return frame(data, defuse(values(expression) ?? ""));
+    if (values && named.test(expression)) return frame(data, defuse(values(expression) ?? ""));
     return placeholder;
   });
   const notes = [

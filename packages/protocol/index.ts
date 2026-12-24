@@ -5,7 +5,7 @@ import type { Repository } from "./repository";
 import type { CleanupReport, RemovedWorktree, WorktreeLoss, WorktreeRemoval } from "./worktree";
 import type { IssueLink, IssueMethods, IssuePreferences } from "../issues/types";
 import type { StoredPreferences, Scope, PreferencePatch, TextProvider } from "../preferences";
-import type { TaskList, TaskSettings, TaskWebhook } from "../tasks";
+import type { TaskList, TaskSettings, TaskWebhook, WebhookDelivery, WebhookDetails } from "../tasks";
 import type { DeviceMethods } from "../devices";
 import type { Policy } from "../policy";
 import type { UpdateState } from "./update";
@@ -892,8 +892,11 @@ export type Methods = {
   ) => { result: object } | { ask: string };
   readAppResource: (id: string, uri: string) => object;
   tasks: () => TaskList;
-  /** Saves a new scheduled task, or the one with this id. */
-  saveTask: (task: TaskSettings, id?: string) => TaskList;
+  /**
+   * Saves a new scheduled task, or the one with this id. `signingSecret` is what its webhook checks
+   * signatures with. Without one the saved secret stays.
+   */
+  saveTask: (task: TaskSettings, id?: string, signingSecret?: string) => TaskList;
   removeTask: (id: string) => TaskList;
   /** Runs a task once, now, whether or not it is on. Its schedule stays as it is. */
   runTask: (id: string) => TaskList;
@@ -904,6 +907,9 @@ export type Methods = {
   pauseTasks: (paused: boolean) => TaskList;
   /** The address of a task's webhook, with its secret. `replace` makes a new secret first. */
   taskWebhook: (id: string, replace?: boolean) => TaskWebhook;
+  /** The latest requests to a task's webhook, newest first, and one of them in full. */
+  webhookDeliveries: (id: string) => WebhookDelivery[];
+  webhookDelivery: (id: number) => WebhookDetails;
   /**
    * Answers once tasks or their runs changed after version `seen`, with the threads that runs
    * created and no saved state holds yet. `continued` has the turns they started in other threads

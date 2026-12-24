@@ -63,7 +63,15 @@ test("every schedule survives the dialog", () => {
     { kind: "interval", minutes: 180 },
     { kind: "once", at: at("2026-11-01T15:30:00Z") },
     { kind: "webhook", perHour: 5 },
-    { kind: "webhook", perHour: 60, only: { path: "body.action", values: ["opened", "reopened"] } },
+    {
+      ...{ kind: "webhook", perHour: 60, duplicateKey: "{{headers.x-github-delivery}}" },
+      filters: [
+        { path: "body.action", op: "in", values: ["opened", "reopened"] },
+        { path: "body.ref", op: "startsWith", value: "refs/heads/" },
+        { path: "body.issue", op: "exists" },
+      ],
+      signature: { header: "x-hub-signature-256", encoding: "hex", prefix: "sha256=" },
+    },
   ];
   for (const schedule of schedules)
     expect(settingsOf(draftOf(task(schedule), now, "America/New_York"), "America/New_York")).toEqual(
@@ -114,8 +122,14 @@ test("a draft says what is missing before it is saved", () => {
     expect(settingsOf({ ...webhook, perHour }, "UTC")).toBe(
       "Enter how many runs an hour are allowed, 1 to 60.",
     );
-  for (const half of [{ only: "body.action" }, { values: "opened" }, { only: "action", values: "a" }])
-    expect(settingsOf({ ...webhook, ...half }, "UTC")).toStartWith("Enter a condition");
+  const filter = { path: "body.action", op: "in" as const, value: "opened" };
+  for (const half of [{ value: " , " }, { path: "" }, { path: "action" }])
+    expect(settingsOf({ ...webhook, filters: [filter, { ...filter, ...half }] }, "UTC")).toBe(
+      "Enter a path such as body.action and a value for filter 2.",
+    );
+  expect(settingsOf({ ...webhook, duplicateKey: "delivery" }, "UTC")).toStartWith("Enter a duplicate");
+  const signature = { header: " ", encoding: "hex" as const, prefix: "" };
+  expect(settingsOf({ ...webhook, signature }, "UTC")).toBe("Enter the header that has the signature.");
 });
 
 test("a workflow keeps its steps in the dialog, and each needs a prompt", () => {

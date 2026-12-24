@@ -1063,6 +1063,7 @@ export function startHost(options: HostOptions) {
     },
     busy: (thread) => jobs.has(thread),
     stop: (thread) => jobs.get(thread)?.stop.abort(),
+    secrets: options.mcpSecrets ?? noSecrets,
     place: (project, options, signal) =>
       runPlace(project, options, signal, {
         open: async (project, request) =>

@@ -10,18 +10,21 @@ import {
   type TaskRun,
   type TaskSettings,
   type TaskStep,
+  type WebhookOutcome,
 } from "../../tasks";
-import { due, nextRun, sameSchedule, wallClock } from "../../tasks/schedule";
+import { due, nextRun, parseSchedule, sameSchedule, wallClock } from "../../tasks/schedule";
 import {
+  failedFilter,
   fillPrompt,
   maxFilledPrompt,
-  passes,
   type Filling,
   type WebhookRequest,
 } from "../../tasks/template";
+import type { McpSecrets } from "../mcp/mcp";
 import type { RunPlace } from "./runPlace";
 import { runScript } from "./scripts";
 import { taskSteps } from "./taskSteps";
+import { webhookLog } from "./webhookLog";
 import { webhooks, type Answer } from "./webhooks";
 
 export type TaskClock = {
@@ -57,6 +60,8 @@ type Deps = {
   busy: (thread: string) => boolean;
   /** Stops the turn that runs in this thread. */
   stop: (thread: string) => void;
+  /** Where the signing secrets of webhooks are kept. */
+  secrets: McpSecrets;
   /** Makes a worktree for a run of `task` and sets it up. `day` goes into the name of its branch. */
   place: (
     project: Project,
@@ -133,6 +138,8 @@ const unavailable = {
     stepResult: refuse,
     pauseTasks: refuse,
     taskWebhook: refuse,
+    webhookDeliveries: refuse,
+    webhookDelivery: refuse,
   },
   webhook: async (_: Request) => new Response(null, { status: 404 }),
   until: refuse,
@@ -235,7 +242,10 @@ export function scheduledTasks(db: Database, deps: Deps) {
   const pauseRow = db.query<{ paused: number }, []>("SELECT paused FROM scheduledPause");
   const paused = () => !!pauseRow.get()?.paused;
 
-  const decode = ({ id, data, cursor }: TaskRow): Task => ({ ...JSON.parse(data), id, cursor });
+  function decode({ id, data, cursor }: TaskRow): Task {
+    const task: TaskSettings = JSON.parse(data);
+    return { ...task, schedule: parseSchedule(task.schedule) ?? task.schedule, id, cursor };
+  }
   const all = () => rows.all().map(decode);
   function read(id: unknown) {
     const found = typeof id === "string" ? row.get(id) : null;
@@ -265,9 +275,11 @@ export function scheduledTasks(db: Database, deps: Deps) {
       return Number(added.lastInsertRowid);
     },
   );
+  const log = webhookLog(db, clock.now);
   const remove = db.transaction((task: string) => {
     dropRow.run(task);
     dropRuns.run(task);
+    log.forget(task);
     steps.prune();
   });
   function skip(task: Task, cause: Cause | undefined, reason: string, run?: number) {
@@ -281,7 +293,18 @@ export function scheduledTasks(db: Database, deps: Deps) {
       moveCursor.run(at.cursor, task.id);
     else record(task.id, cause, run, "skipped", reason);
   }
-  const hooks = webhooks(db, clock.now, deliver);
+  const signatureOf = ({ schedule }: TaskSettings) =>
+    schedule.kind === "webhook" ? schedule.signature : undefined;
+  const hooks = webhooks(
+    db,
+    clock.now,
+    deps.secrets,
+    (id) => {
+      const task = read(id);
+      return task && signatureOf(task);
+    },
+    deliver,
+  );
   const syncHooks = () =>
     hooks.sync(all().flatMap((task) => (task.schedule.kind === "webhook" ? [task.id] : [])));
 
@@ -594,21 +617,34 @@ export function scheduledTasks(db: Database, deps: Deps) {
     }
   }
   /** Turns a request to a task's webhook into a run, one at a time and in order. */
-  function deliver(id: string, request: WebhookRequest): Answer {
+  function deliver(id: string, request: WebhookRequest, unsigned?: string): Answer {
     const task = read(id);
     if (closed || task?.schedule.kind !== "webhook") return { status: 404, message: "Not found." };
+    const { perHour, filters = [], duplicateKey } = task.schedule;
+    function ignore(outcome: WebhookOutcome, answer: Answer) {
+      log.note(id, request, outcome, answer.message);
+      changed();
+      return answer;
+    }
+    if (unsigned) return ignore("unsigned", { status: 401, message: unsigned });
     if (!task.enabled || paused())
-      return { status: 409, message: "This task is off or scheduled tasks are paused." };
-    if (!passes(task.schedule.only, request))
-      return { status: 200, message: "Ignored. The request does not match the task's condition." };
-    /** Notes why a request started nothing. Requests refused for the same reason share a row. */
-    const refuse = (status: number, message: string, retryAfter?: number): Answer => {
+      return ignore("off", { status: 409, message: "This task is off or scheduled tasks are paused." });
+    const failed = failedFilter(filters, request);
+    if (failed) {
+      const message = `Ignored. Filter ${failed} (${filters[failed - 1].path}) did not match.`;
+      return ignore("filtered", { status: 200, message });
+    }
+    if (log.repeated(id, duplicateKey, request))
+      return ignore("duplicate", {
+        status: 200,
+        message: "Ignored. A request with the same key already started a run.",
+      });
+    /** Notes in the runs why a request started nothing. Refusals for the same reason share a row. */
+    const refuse = (status: number, message: string, retryAfter?: number) => {
       if (!repeatSkip.run(clock.now(), id, message).changes)
         record(id, { request }, undefined, "skipped", message);
-      changed();
-      return { status, message, retryAfter };
+      return ignore("refused", { status, message, retryAfter });
     };
-    const { perHour } = task.schedule;
     const { runs, first } = hookRuns.get(id, clock.now() - HOUR)!;
     if (runs >= perHour) {
       const limit = `The limit of ${perHour} ${perHour === 1 ? "run" : "runs"} an hour was reached.`;
@@ -621,11 +657,17 @@ export function scheduledTasks(db: Database, deps: Deps) {
       return refuse(413, "The request makes the prompt longer than 100,000 characters.");
     if (!prompt.trim()) return refuse(422, "The request leaves the prompt empty.");
     const cause = { request };
-    const run = record(id, cause, undefined, "waiting", "It starts after the runs before it.");
+    const message = "Accepted.";
+    const run = db.transaction(() => {
+      const run = record(id, cause, undefined, "waiting", "It starts after the runs before it.");
+      log.remember(id, duplicateKey, request, run);
+      log.note(id, request, "accepted", message, run);
+      return run;
+    })();
     waiting.set(run, { task: id, cause });
     changed();
     pump();
-    return { status: 202, message: "Accepted." };
+    return { status: 202, message };
   }
   function tick() {
     cancel = undefined;
@@ -683,7 +725,7 @@ export function scheduledTasks(db: Database, deps: Deps) {
       async tasks() {
         return list();
       },
-      async saveTask(input: unknown, id?: string | null) {
+      async saveTask(input: unknown, id?: string | null, signingSecret?: unknown) {
         const settings = parseTask(input);
         const previous = read(id);
         if (id != null && !previous) throw Error("This task no longer exists.");
@@ -707,17 +749,25 @@ export function scheduledTasks(db: Database, deps: Deps) {
         const { kind } = settings.schedule;
         if (kind === "once" && restart && settings.enabled && settings.schedule.at <= now)
           throw Error("The run time has passed. Pick a time in the future.");
-        saveRow.run(
-          previous?.id ?? crypto.randomUUID(),
-          JSON.stringify(settings),
-          restart ? now : previous.cursor,
-        );
+        const task = previous?.id ?? crypto.randomUUID();
+        const signature = signatureOf(settings);
+        // The secret is in the credential store before the task that needs it is saved.
+        const signing =
+          signature && (signingSecret || !hooks.signs(task)) && (await hooks.keep(signingSecret));
+        saveRow.run(task, JSON.stringify(settings), restart ? now : previous.cursor);
         syncHooks();
+        if (signing || !signature) hooks.sign(task, signing || null);
         changed();
         return list();
       },
       async taskWebhook(id: string, replace?: boolean) {
         return hooks.address(id, replace === true);
+      },
+      async webhookDeliveries(id: string) {
+        return log.list(id);
+      },
+      async webhookDelivery(id: number) {
+        return log.read(id);
       },
       async removeTask(id: string) {
         remove(id);

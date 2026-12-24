@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Job, Project, Thread, WireEvent } from "../../protocol";
 import type { TaskSettings } from "../../tasks";
+import { noSecrets } from "../mcp/mcp";
 import { scheduledTasks } from "./tasks";
 
 const at = (iso: string) => Date.parse(iso);
@@ -88,6 +89,7 @@ function session(db = new Database(":memory:"), time = start) {
       return thread && project && { thread, workspace: thread.worktree ?? project.root };
     },
     busy: (thread) => world.busy.has(thread),
+    secrets: noSecrets,
     async place(project, options, signal) {
       const made = Promise.withResolvers<void>();
       signal.addEventListener("abort", () => made.reject(Error("Stopped")), { once: true });
@@ -953,6 +955,7 @@ test("a custom frontend has no scheduled tasks", async () => {
     thread: async () => undefined,
     busy: () => false,
     stop() {},
+    secrets: noSecrets,
     place: () => Promise.reject(Error("unused")),
   });
   expect(tasks.methods.tasks()).rejects.toThrow("Scheduled tasks need the built-in workbench.");

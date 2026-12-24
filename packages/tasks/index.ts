@@ -75,6 +75,25 @@ export type TaskList = {
   tasks: ScheduledTask[];
 };
 
+/** What became of a request to a webhook. `accepted` ones wait for their run or have started it. */
+export type WebhookOutcome = "accepted" | "filtered" | "duplicate" | "unsigned" | "off" | "refused";
+export type WebhookDelivery = {
+  id: number;
+  received: number;
+  outcome: WebhookOutcome;
+  /** What its sender was answered. */
+  message: string;
+  /** The size of its body. */
+  bytes: number;
+  /** The thread of the run it started. */
+  thread?: string;
+};
+/** A request as it is kept: without the values of credentials, and with the start of a long body. */
+export type WebhookDetails = WebhookDelivery & {
+  headers: [name: string, value: string][];
+  query: string;
+  body: string;
+};
 /** The address requests to a task go to, and why it will not last when it will not. */
 export type TaskWebhook = { url: string; note?: string };
 

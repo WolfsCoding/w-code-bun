@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
 import { fixture } from "./fixture";
 import { movableClock } from "./movableClock";
+import { memorySecrets, type SecretStore } from "../../packages/connect/secrets";
 import { startHost } from "../../packages/host";
 import type { RunInput } from "../../packages/agents";
 
@@ -21,10 +22,16 @@ async function open(name: string) {
   const world = movableClock(start, "Europe/Berlin");
   const turns: Turn[] = [];
   const arrivals = new Set<() => void>();
+  const secrets = new Map<string, SecretStore>();
   const host = startHost({
     database: project.database,
     assets: resolve("dist"),
     clock: world.clock,
+    mcpSecrets(key) {
+      const store = secrets.get(key) ?? memorySecrets();
+      secrets.set(key, store);
+      return store;
+    },
     async run(input, emit) {
       const answered = Promise.withResolvers<string>();
       turns.push({ input, answer: (text = "Answer to: " + asked(input)) => answered.resolve(text) });

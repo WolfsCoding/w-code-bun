@@ -296,6 +296,10 @@ The listener takes POST requests, up to 60 a minute and 1 MiB per webhook. The s
 
 The payload is untrusted. The prompt names the parts it wants as `{{body.title}}`, `{{headers.name}}` or `{{query.name}}`. Each value is framed by tags with a random name, characters that a CLI could read as a file, skill or command are defused, and the agent is told that the text is data. This lowers the risk of injected instructions and does not remove it, so the dialog warns about it next to the permission mode.
 
+A webhook can also ask for a signature: the HMAC-SHA256 of the raw body in a header the user names. The signing secret is in the credential store under a random name, and neither the page nor `saveTask` returns it. A request passes only if every filter does, then its duplicate key is compared. That key is a template such as `{{headers.x-github-delivery}}`. Its hash is kept for seven days with the run it started, and a run that never started frees it, so the sender can deliver again.
+
+`packages/host/tasks/webhookLog.ts` keeps the last 30 requests that started a run and the last 30 that did not, for each task whose URL they knew. Credentials in headers and the query are replaced before they are saved. A body is kept as sent, cut at 64 KB, so it can hold sensitive text. Removing the task removes them.
+
 `startHost` returns `webhook(request)`, which answers a request that reached this computer another way. It runs the same checks as the listener. Whatever carries requests from outside should pass them there, keep the path and leave the listener on loopback. `address` in `webhooks.ts` is the one place that writes the origin of an address.
 
 ### Workflows

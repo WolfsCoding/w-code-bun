@@ -41,6 +41,7 @@ import {
 } from "./model";
 import { GateField, PlaceField, type ReadBranches } from "./PlaceField";
 import { WebhookAddress, type ReadWebhook } from "./Webhook";
+import { WebhookFields } from "./WebhookFields";
 
 const numbered = (count: number, first: number, label: (value: number) => string = String) =>
   Array.from({ length: count }, (_, i) => [String(first + i), label(first + i)] as const);
@@ -265,7 +266,7 @@ type Props = {
   format: TimeFormat;
   /** Reads the address of the task's webhook, or replaces it. Absent until it is saved with one. */
   webhook?: ReadWebhook;
-  save: (task: TaskSettings) => Promise<unknown>;
+  save: (task: TaskSettings, signingSecret?: string) => Promise<unknown>;
   close: () => void;
 };
 export function TaskDialog(props: Props) {
@@ -305,12 +306,15 @@ export function TaskDialog(props: Props) {
     if (saving) return;
     const settings = settingsOf(draft, zone);
     if (typeof settings === "string") return setProblem(settings);
+    const secret = draft.secret.trim() || undefined;
+    if (webhook && draft.signature && !signed && !secret)
+      return setProblem(t("Enter the signing secret."));
     setSaving(true);
     try {
-      if (!bound) await save(settings);
+      if (!bound) await save(settings, secret);
       else {
         const { provider, account, model, access } = bound;
-        await save({ ...settings, provider, account, model, access });
+        await save({ ...settings, provider, account, model, access }, secret);
       }
       close();
     } catch (error) {
@@ -343,6 +347,7 @@ export function TaskDialog(props: Props) {
   // A run in a thread that is already there takes the thread's provider, model and mode.
   const bound = draft.thread ? threads.find((item) => item.id === draft.thread) : undefined;
   const webhook = draft.kind === "webhook";
+  const signed = task?.schedule.kind === "webhook" && !!task.schedule.signature;
   const known = projects.some(([id]) => id === draft.project);
   const listed = continuable(threads, draft.project).map((item) => [item.id, item.title] as const);
   const missing = draft.thread && !listed.some(([id]) => id === draft.thread);
@@ -624,30 +629,7 @@ export function TaskDialog(props: Props) {
           {onClock(draft) && <GateField value={draft.gate ?? ""} change={(gate) => edit({ gate })} />}
           {webhook && (
             <>
-              <div className="st-field">
-                <span className="pj-picker-label">{t("Only when (optional)")}</span>
-                <div className="st-pair">
-                  <input
-                    type="text"
-                    aria-label={t("Condition field")}
-                    placeholder="body.action"
-                    maxLength={200}
-                    value={draft.only}
-                    onChange={(e) => edit({ only: e.target.value })}
-                  />
-                  <input
-                    type="text"
-                    aria-label={t("Condition values")}
-                    placeholder="opened, reopened"
-                    maxLength={2000}
-                    value={draft.values}
-                    onChange={(e) => edit({ values: e.target.value })}
-                  />
-                </div>
-                <p className="st-note">
-                  {t("Requests where this field has none of these values start nothing.")}
-                </p>
-              </div>
+              <WebhookFields draft={draft} signed={signed} change={edit} />
               <div className="st-field">
                 <span className="pj-picker-label">{t("Webhook URL")}</span>
                 {props.webhook ? (

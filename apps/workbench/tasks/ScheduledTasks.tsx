@@ -1,6 +1,16 @@
 // The page follows T3 Code's ScheduledTasksSettings.
 import { Fragment, useEffect, useState } from "react";
-import { CalendarClock, ChevronRight, Pencil, Play, Plus, Square, Trash2, Workflow } from "lucide-react";
+import {
+  CalendarClock,
+  ChevronRight,
+  Inbox,
+  Pencil,
+  Play,
+  Plus,
+  Square,
+  Trash2,
+  Workflow,
+} from "lucide-react";
 import type { Thread } from "../../../packages/protocol";
 import type { ScheduledTask, StepRun, TaskList, TaskRun, TaskSettings } from "../../../packages/tasks";
 import { call, callIn } from "../app/api";
@@ -9,6 +19,7 @@ import { t } from "../i18n";
 import { Group, Row, Switch } from "../settings/Controls";
 import type { SettingsController } from "../settings/preferences";
 import type { ProjectActions } from "../app/workspace";
+import { Deliveries } from "./Deliveries";
 import { relativeLabel, runLabel, scheduleLabel, taskDefaults, whenLabel } from "./model";
 import { TaskDialog } from "./TaskDialog";
 import "./tasks.css";
@@ -116,6 +127,7 @@ export function ScheduledTasks(props: Props) {
   const [failure, setFailure] = useState("");
   const [editing, edit] = useState<{ task?: ScheduledTask }>();
   const [removing, confirm] = useState<ScheduledTask>();
+  const [inbox, inspect] = useState<ScheduledTask>();
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
     let live = true;
@@ -238,6 +250,15 @@ export function ScheduledTasks(props: Props) {
                   </button>
                 )
               )}
+              {task.schedule.kind === "webhook" && (
+                <button
+                  data-tip={t("Requests")}
+                  aria-label={t("Requests to {name}", { name: task.name })}
+                  onClick={() => inspect(task)}
+                >
+                  <Inbox />
+                </button>
+              )}
               <button
                 data-tip
                 aria-label={t("Edit {name}", { name: task.name })}
@@ -344,13 +365,17 @@ export function ScheduledTasks(props: Props) {
               ? (replace) => call("taskWebhook", editing.task!.id, replace)
               : undefined
           }
-          save={async (task) => {
-            const next = await (editing.task
-              ? call("saveTask", task, editing.task.id)
-              : call("saveTask", task));
-            show(next);
-          }}
+          save={async (task, secret) => show(await call("saveTask", task, editing.task?.id, secret))}
           close={() => edit(undefined)}
+        />
+      )}
+      {inbox && (
+        <Deliveries
+          task={inbox}
+          version={version}
+          when={(time) => whenLabel(time, zone, format)}
+          opener={opener}
+          close={() => inspect(undefined)}
         />
       )}
       {removing && (
