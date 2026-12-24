@@ -286,6 +286,7 @@
   opacity: 0.7;
 }
 @container (max-width:460px) {
+  .agent-chat .chat-context .wt-place .lucide-chevron-down,
   .wt-from {
     display: none;
   }

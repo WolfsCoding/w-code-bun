@@ -125,6 +125,7 @@ try {
   assert.ok(!existsSync(join(cwd, "web")));
 
   await blank();
+  await context.getByRole("button", { name: "Start from main", exact: true }).waitFor();
   await page.evaluate(() => document.querySelector(".workbench")!.setAttribute("data-theme", "light"));
   await page.keyboard.press("Control+b");
   await page.setViewportSize({ width: 520, height: 800 });

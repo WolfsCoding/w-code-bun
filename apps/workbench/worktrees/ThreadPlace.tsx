@@ -43,7 +43,9 @@ export function ThreadPlace({
   const ws = useWorkspace();
   const preferences = usePreferences();
   const movable = head !== undefined && canMove(thread);
-  const [start, setStart] = useState<WorktreeStart | null>(null);
+  const [read, setRead] = useState<{ ws: typeof ws; start: WorktreeStart | null }>();
+  // Another folder has another branch to start from.
+  const start = read?.ws === ws ? read.start : null;
   const [menu, open] = useState<{ kind: "place" | "base"; anchor: HTMLElement }>();
   const opened = menu?.kind;
   const chosen = startsInWorktree(thread, preferences);
@@ -53,8 +55,8 @@ export function ThreadPlace({
     if (!needed) return;
     let stale = false;
     ws.call("worktreeStart").then(
-      (found) => !stale && setStart(found),
-      () => !stale && setStart(null),
+      (start) => !stale && setRead({ ws, start }),
+      () => !stale && setRead({ ws, start: null }),
     );
     return () => {
       stale = true;
