@@ -6,10 +6,12 @@ import {
   type PullFile,
   type ViewedFiles,
 } from "../../../packages/pulls/model";
+import { commentRange } from "../changes/comments";
 import { parsePatch, type Line } from "../changes/patch";
 import type { Act } from "./Actions";
 import { Changes, Failure } from "./Controls";
 import { addLine, draftKey, usePending } from "./drafts";
+import { useHandoff } from "./Handoff";
 import { Composer, PendingLine, reason, Refused, ThreadCard } from "./Review";
 import { usePreferences } from "../settings/context";
 import { useWorkspace } from "../app/workspace";
@@ -39,6 +41,7 @@ export const Diff = memo(function Diff({
   act: Act;
 }) {
   const draft = draftKey(item);
+  const handoff = useHandoff();
   const [writing, write] = useState("");
   const { rows } = useMemo(() => parsePatch(patch, false), [patch]);
   const threads = item.threads.filter((thread) => thread.path === path);
@@ -91,6 +94,14 @@ export const Diff = memo(function Diff({
                 label={"Comment on line " + at.line}
                 submit="Add to review"
                 send={(body) => addLine(draft, item.sha, { path, ...at, body })}
+                chat={
+                  handoff &&
+                  ((text) => {
+                    const anchor = { side: at.side === "left" ? "old" : "new", line: at.line } as const;
+                    const range = commentRange(rows, anchor, anchor, false);
+                    if (range) handoff.lines({ path, ...range, text });
+                  })
+                }
                 cancel={() => write("")}
               />
             )}

@@ -6,6 +6,8 @@ import {
   ExternalLink,
   Eye,
   FileDiff,
+  GitMergeConflict,
+  Hammer,
   Link,
   MessagesSquare,
   RefreshCw,
@@ -20,6 +22,8 @@ import { Files } from "./Code";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./Controls";
 import { Heading, Picker } from "./Edit";
 import { Guide } from "./Guide";
+import { fixAllTask, conflictTask, findingsOf, isFailed } from "./findings";
+import { FixButton, HandoffProvider, useHandoff } from "./Handoff";
 import { Content, Timeline } from "./Review";
 import { StackMenu } from "./Stack";
 import { startWatch } from "../../../packages/pulls/watch";
@@ -96,6 +100,8 @@ function Summary({ item, act }: { item: PullDetail; act: Act }) {
             ) : (
               <span className="clip">{run.name}</span>
             )}
+            <span className="fill" />
+            {isFailed(run) && <FixButton finding={{ kind: "run", run }} />}
             <Signal value={run.state} run />
           </div>
         ))}
@@ -109,6 +115,8 @@ function Summary({ item, act }: { item: PullDetail; act: Act }) {
 
 function ThreadActions({ item, props }: { item: PullDetail; props: PullProps }) {
   const { thread, state, patch, select, draft } = props;
+  const handoff = useHandoff();
+  const findings = findingsOf(item).length;
   const [search, filter] = useState("");
   const linked = state.threads.filter((t) => t.pullRequests?.some((link) => samePull(link, item)));
   const choices = [thread, ...state.threads.filter((t) => t !== thread && !t.side)].filter((t) =>
@@ -171,6 +179,23 @@ function ThreadActions({ item, props }: { item: PullDetail; props: PullProps }) 
           {t.title}
         </button>
       ))}
+      {handoff && item.state === "open" && (findings > 0 || item.conflicts) && (
+        <>
+          <div className="pr-caption">{handoff.here ? "Fix in this thread" : "Fix in new thread"}</div>
+          {findings > 0 && (
+            <button className="item" onClick={() => handoff.start(fixAllTask(item))}>
+              <Hammer />
+              {findings === 1 ? "Fix the open finding" : `Fix all ${findings} findings`}
+            </button>
+          )}
+          {item.conflicts && (
+            <button className="item" onClick={() => handoff.start(conflictTask(item))}>
+              <GitMergeConflict />
+              Resolve conflicts
+            </button>
+          )}
+        </>
+      )}
       <div className="pr-caption">Draft in new thread</div>
       {actions.map(([label, action]) => (
         <button
@@ -300,7 +325,7 @@ export function PullInspector(props: Props) {
     },
     [ws, target.repository, target.number],
   );
-  return (
+  const page = (
     <section className="pr-detail fill" aria-label="Pull request detail" aria-busy={loading}>
       <div className="pr-bar">
         <button data-tip aria-label="Back to List" ref={close} onClick={back}>
@@ -417,5 +442,10 @@ export function PullInspector(props: Props) {
         )}
       </article>
     </section>
+  );
+  return (
+    <HandoffProvider item={item} props={props}>
+      {page}
+    </HandoffProvider>
   );
 }

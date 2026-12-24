@@ -649,6 +649,9 @@
 .workbench .pr-text-button:not(:disabled):hover {
   color: var(--fg);
 }
+.workbench .pr-line > .pr-text-button + .pr-text-button {
+  margin-inline-start: 0;
+}
 .workbench .pr-text-button.pr-reply {
   margin: 0 6px 10px;
 }

@@ -33,6 +33,7 @@ import type { State, Thread } from "../../../packages/protocol";
 import { useWorkspace } from "../app/workspace";
 import { Select } from "../ui/Select";
 import { Changes, Failure, Glyph, Labels, Menu, Person, Signal, Time } from "./Controls";
+import type { Task } from "./findings";
 import { PullInspector } from "./Inspector";
 import { withoutWatch } from "./usePullWatches";
 import "./pulls.css";
@@ -46,7 +47,9 @@ export type PullProps = {
   sidebar: (open: boolean) => void;
   patch: (change: (thread: Thread) => Partial<Thread>, id?: string) => void;
   change: (patch: Partial<State>) => void;
-  draft: (link: PullLink, prompt: string) => void;
+  draft: (link: PullLink, prompt: string, change?: Partial<Thread>) => void;
+  /** Adds to the message being written in the selected thread, and goes there with `show`. */
+  addTask: (task: Task, show?: boolean) => void;
 };
 const sorts = [
   ["updated", "Recently updated", Clock],

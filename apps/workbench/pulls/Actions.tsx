@@ -5,6 +5,7 @@ import {
   CircleX,
   Ellipsis,
   GitMerge,
+  GitMergeConflict,
   GitPullRequest,
   GitPullRequestDraft,
   Layers,
@@ -19,6 +20,8 @@ import {
 } from "../../../packages/pulls/model";
 import { ConfirmDialog, type Confirmation } from "../ui/dialogs";
 import { Menu } from "./Controls";
+import { conflictTask } from "./findings";
+import { useHandoff } from "./Handoff";
 import { Refused, ReviewButton } from "./Review";
 import { headsOf, listed } from "./Stack";
 
@@ -35,6 +38,7 @@ type Immediate = "ready" | "draft" | "reopen" | "cancelAutoMerge" | "stack";
 /** Merging and closing ask first. The other changes are easy to take back and happen at once. */
 export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
   const { merge, service, can, number, base, head } = item;
+  const handoff = useHandoff();
   const [picked, pick] = useState<MergeMethod>();
   const [dialog, ask] = useState<Confirmation>();
   const [busy, setBusy] = useState<Immediate>();
@@ -174,6 +178,12 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
           )}
         {offers("ready") && button("ready", "Ready for review", GitPullRequest)}
         {offers("reopen") && button("reopen", "Reopen", GitPullRequest)}
+        {item.conflicts && item.state === "open" && handoff && (
+          <button className="pr-button" onClick={() => handoff.start(conflictTask(item))}>
+            <GitMergeConflict />
+            Resolve conflicts
+          </button>
+        )}
         <ReviewButton item={item} act={act} />
         {(offers("draft") || offers("close") || offers("stack")) && (
           <Menu title="More pull request actions" button={<Ellipsis />} iconOnly>

@@ -5,6 +5,7 @@ import type { PullComment, PullDetail, PullThread, ReviewVerdict } from "../../.
 import type { Act } from "./Actions";
 import { Modal } from "../ui/dialogs";
 import { Person, Signal, Time } from "./Controls";
+import { RemarkTools } from "./Handoff";
 import {
   clearReview,
   draftKey,
@@ -57,6 +58,7 @@ export function Composer({
   label,
   submit,
   send,
+  chat,
   cancel,
 }: {
   draft: string;
@@ -65,6 +67,8 @@ export function Composer({
   label: string;
   submit: string;
   send: (body: string) => unknown;
+  /** Adds it to the message in the selected thread instead. */
+  chat?: (body: string) => void;
   /** Given when it was opened by a click, which also focuses it. */
   cancel?: () => void;
 }) {
@@ -119,6 +123,20 @@ export function Composer({
         {cancel && (
           <button type="button" className="pr-button" onClick={cancel}>
             Cancel
+          </button>
+        )}
+        {chat && (
+          <button
+            type="button"
+            className="pr-button"
+            disabled={busy || !text.trim()}
+            onClick={() => {
+              chat(text.trim());
+              writeDraft(draft, name, "");
+              cancel?.();
+            }}
+          >
+            Add to chat
           </button>
         )}
         <button type="submit" className="pr-button pr-primary" disabled={busy || !text.trim()}>
@@ -193,6 +211,7 @@ export function ThreadCard({
         {located && <Place {...thread} />}
         {thread.outdated && <span>Outdated</span>}
         <span className="fill" />
+        <RemarkTools finding={{ kind: "thread", thread }} />
         {thread.canResolve && (
           <button className="pr-text-button" disabled={busy} onClick={resolve}>
             {resolved ? "Unresolve" : "Resolve"}
@@ -265,7 +284,11 @@ export function Timeline({ item, act }: { item: PullDetail; act: Act }) {
         date: event.date,
         view: (
           <div className="pr-comment" key={event.id}>
-            <Remark item={event}>{event.state && <Signal value={event.state} />}</Remark>
+            <Remark item={event}>
+              {event.state && <Signal value={event.state} />}
+              <span className="fill" />
+              {event.body.trim() && <RemarkTools finding={{ kind: "remark", remark: event }} />}
+            </Remark>
           </div>
         ),
       })),

@@ -150,6 +150,7 @@ import { TurnReview, SaveConflict, type Conflict } from "./changes/Review";
 import { shortcutText } from "./ui/shortcut";
 import { Tooltip } from "./ui/Tooltip";
 import { PullRequests } from "./pulls";
+import { addTask, type Task } from "./pulls/findings";
 import { samePull, type PullLink, type PullRef } from "../../packages/pulls/model";
 import { WorkspaceContext, workspaceOf, type ProjectActions, type Workspace } from "./app/workspace";
 import type { RemovedWorktree } from "../../packages/protocol/worktree";
@@ -1191,7 +1192,18 @@ export function Workbench({ info }: { info: Info }) {
       reveal();
       return refresh(root);
     }
-    function pullDraft(link: PullLink, draft: string) {
+    function addPullTask(task: Task, show = false) {
+      try {
+        const added = addTask(thread, task);
+        checkAttachments(added.attachments);
+        patch((t) => addTask(t, task), id);
+      } catch (error) {
+        return report(error);
+      }
+      if (show) view("Threads", false, id);
+      else notify(`Added to the message in “${thread.title}”.`);
+    }
+    function pullDraft(link: PullLink, draft: string, change?: Partial<Thread>) {
       start({
         ...createThread(thread.provider, thread),
         account: thread.account,
@@ -1203,6 +1215,7 @@ export function Workbench({ info }: { info: Info }) {
         title: "#" + link.number + " " + link.title,
         pullRequests: [link],
         draft,
+        ...change,
       });
     }
     const explorer = explorerActions({
@@ -1246,6 +1259,7 @@ export function Workbench({ info }: { info: Info }) {
       activate,
       checkpointChanged,
       pullDraft,
+      addPullTask,
       explorer,
       reveal,
     };
@@ -1860,6 +1874,7 @@ export function Workbench({ info }: { info: Info }) {
                   choose={showPulls}
                   {...{ state, change, select, patch, thread: s.thread, sidebar }}
                   draft={s.pullDraft}
+                  addTask={s.addPullTask}
                 />
               )}
               {browser.shown && !page && (
