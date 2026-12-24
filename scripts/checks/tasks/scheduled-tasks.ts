@@ -195,7 +195,6 @@ try {
   await advance(30);
   await rows("Morning digest").getByLabel("Started by a schedule").waitFor();
   assert.equal(await rows("Morning digest").locator(".tb-heading > .clip").textContent(), "comet");
-  assert.deepEqual(turns, [{ prompt, cwd: comet, access: "auto-accept-edits", provider: "codex" }]);
   await rows("Morning digest").click();
   await page.locator(".chat-user, .message").filter({ hasText: prompt }).first().waitFor();
   await page
@@ -204,6 +203,7 @@ try {
     .waitFor();
   await page.locator('[aria-label="Permissions: Auto-accept edits"]').waitFor();
   await shot("03-thread-dark");
+  assert.deepEqual(turns, [{ prompt, cwd: comet, access: "auto-accept-edits", provider: "codex" }]);
 
   // The page tells the next run and the last one, and links the run to its thread.
   await tasksPage();
