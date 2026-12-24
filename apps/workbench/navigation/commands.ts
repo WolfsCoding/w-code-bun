@@ -16,7 +16,10 @@ import {
   Hash,
   Import,
   Keyboard,
+  Maximize,
   MessagesSquare,
+  Minimize,
+  Palette,
   PanelLeft,
   PanelRight,
   PanelTop,
@@ -28,8 +31,10 @@ import {
   Server,
   Settings,
   Smartphone,
+  SquareDashed,
   SquarePen,
   SquareTerminal,
+  SunMoon,
   TextSelect,
   Undo2,
   X,
@@ -74,6 +79,12 @@ type Options = {
   toggleRight: () => void;
   history: ReturnType<typeof useHistory>;
   reopenTab?: () => void;
+  maximized: boolean;
+  maximizePanel: () => void;
+  changeTheme: () => void;
+  switchAppearance: () => void;
+  /** Starts a thread that belongs to no project. */
+  withoutProject?: () => void;
   commands: () => void;
   shortcuts: () => void;
 };
@@ -89,6 +100,13 @@ export function navigationMenus(o: Options): Menu[] {
       FolderPen,
       "New Thread in…",
       () => o.pick("New thread in project", (p) => projects.newThread(p.id)),
+    ]);
+  if (o.withoutProject)
+    threads.push([
+      SquareDashed,
+      "New Thread without a Project",
+      o.withoutProject,
+      shownKey("newThreadWithoutProject"),
     ]);
   threads.push([Import, "Import Conversations…", o.importThreads]);
   const file: Action[] = [[FolderPlus, "Add Project…", projects.add, shownKey("addProject")]];
@@ -167,8 +185,18 @@ export function navigationMenus(o: Options): Menu[] {
       [
         [PanelLeft, "Toggle Thread Sidebar", o.toggleLeft, shownKey("sidebar")],
         [PanelRight, "Toggle Side Panel", o.toggleRight, shownKey("panel")],
+        [
+          o.maximized ? Minimize : Maximize,
+          o.maximized ? "Restore Side Panel" : "Maximize Side Panel",
+          o.maximizePanel,
+          shownKey("maximizePanel"),
+        ],
       ],
       panels,
+      [
+        [Palette, "Change Theme…", o.changeTheme, shownKey("theme")],
+        [SunMoon, "Switch Appearance", o.switchAppearance, shownKey("cycleAppearance")],
+      ],
       ...(frontend.length ? [frontend] : []),
     ],
   });

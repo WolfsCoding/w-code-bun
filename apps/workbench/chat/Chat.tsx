@@ -60,6 +60,7 @@ import { Subagents, type DelegateActions } from "./Subagents";
 import { Watching } from "./Watching";
 import { ModelPicker } from "./ModelPicker";
 import { effortGlyph, effortLabel, effortsOf, modelName, threadEffort, threadModel } from "./models";
+import { stepEffort } from "./models";
 import { SnapShotChip } from "./SnapShotChip";
 import { loadModels, useLiveModels } from "./useModels";
 import { permissionModes } from "./permissions";
@@ -83,6 +84,7 @@ import { usePreferences } from "../settings/context";
 import type { RequestAnswer, SendMode } from "./useChatRuns";
 import type { ModelPick } from "../threads/severalModels";
 import { sideQuestion } from "../threads/sideChats";
+import { stops } from "./stopKey";
 import "./chat.css";
 
 type ChatProps = {
@@ -555,12 +557,15 @@ export function Chat(props: ChatProps) {
     function keys(e: KeyboardEvent) {
       // With a side chat open there are two composers. The keys are for the one in use.
       if (pending || !!document.activeElement?.closest(".side-chat") !== !!t.side) return;
+      const command = commandOf(e);
       if (e.key === "Escape" && (picker || token || stashIndex !== undefined)) {
         e.preventDefault();
         close();
         openStash(undefined);
+      } else if (command === "stopThread" && stops(e)) {
+        e.preventDefault();
+        cancel();
       }
-      const command = commandOf(e);
       if (command === "stash") {
         e.preventDefault();
         if (!e.repeat && !picker) stashDraft();
@@ -568,6 +573,11 @@ export function Chat(props: ChatProps) {
       if ((command === "model" || command === "permissions") && !queued && !isClosed(t)) {
         e.preventDefault();
         pick(command);
+      }
+      if ((command === "effortUp" || command === "effortDown") && !queued && !isClosed(t)) {
+        e.preventDefault();
+        const next = stepEffort(model, effort, command === "effortUp" ? 1 : -1);
+        if (next) patch({ effort: next });
       }
     }
     window.addEventListener("keydown", keys);
@@ -949,7 +959,13 @@ export function Chat(props: ChatProps) {
                 </button>
               )}
               {busy && !pending && (
-                <button className="submit" data-tip aria-label="Stop agent" onClick={cancel}>
+                <button
+                  className="submit"
+                  data-tip
+                  aria-label="Stop agent"
+                  aria-keyshortcuts={ariaKey("stopThread")}
+                  onClick={cancel}
+                >
                   <Square fill="currentColor" />
                 </button>
               )}

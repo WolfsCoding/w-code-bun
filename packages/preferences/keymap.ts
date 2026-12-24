@@ -58,8 +58,15 @@ export const commands = {
   connect: app("W Connect"),
   devices: app("Devices"),
   copyIssueLink: app("Copy issue link", "Ctrl+Shift+C"),
+  // Some browsers keep F6 for their own toolbars.
+  nextArea: app("Focus next area", { key: "F6" }, { key: "Ctrl+F6" }),
+  previousArea: app("Focus previous area", { key: "Shift+F6" }, { key: "Ctrl+Shift+F6" }),
+  maximizePanel: app("Maximize or restore side panel", "Ctrl+Alt+Shift+B"),
+  theme: app("Change theme", "Ctrl+Alt+A"),
+  cycleAppearance: app("Switch between system, light and dark", "Ctrl+Alt+Shift+A"),
 
   newThread: thread("New thread", "Ctrl+N", "Ctrl+Shift+O"),
+  newThreadWithoutProject: thread("New thread without a project", "Ctrl+Alt+N"),
   addProject: thread("Add project", "Ctrl+O"),
   worktrees: thread("Manage worktrees", {
     key: "Ctrl+Shift+L",
@@ -80,6 +87,11 @@ export const commands = {
   nextTurn: thread("Next turn"),
   settleThread: thread("Settle or restore thread", "Ctrl+Shift+S"),
   pinThread: thread("Pin or unpin thread", "Ctrl+Alt+Shift+P"),
+  toggleRead: thread("Mark thread read or unread"),
+  stopThread: thread("Stop agent", {
+    key: "Escape",
+    when: "threadRunning && !terminalFocus && (!inputFocus || composerEmpty)",
+  }),
   undoThread: thread("Undo last thread change", { key: "Ctrl+Z", when: "!inputFocus" }),
   thread1: jump(1),
   thread2: jump(2),
@@ -91,6 +103,8 @@ export const commands = {
   thread8: jump(8),
   thread9: jump(9),
   model: entry("Composer", "Choose model", outsideTerminal, "Ctrl+Shift+M"),
+  effortDown: entry("Composer", "Lower effort", outsideTerminal, "Ctrl+Shift+,"),
+  effortUp: entry("Composer", "Raise effort", outsideTerminal, "Ctrl+Shift+."),
   permissions: entry("Composer", "Choose permissions", outsideTerminal, "Ctrl+Shift+A"),
   stash: entry("Composer", "Stash prompt, or restore it when empty", "composerFocus", "Ctrl+S"),
 
@@ -185,10 +199,12 @@ export const conditions = {
   editorFocus: "The code editor or its find box has focus",
   editorPaneFocus: "The editor area, with its tabs, has focus",
   composerFocus: "The message box has focus",
+  composerEmpty: "The message box has focus and holds no text",
   terminalFocus: "The terminal has focus",
   terminalSelection: "Text is selected in the focused terminal",
   terminalOpen: "The terminal is open",
   threadOpen: "A thread is selected",
+  threadRunning: "The agent of the thread is working",
   editorOpen: "A file is open",
   diffOpen: "A diff is open",
   isDesktop: "W Code runs as the desktop app",
@@ -249,7 +265,10 @@ export function chord({ key, ctrlKey, metaKey, altKey, shiftKey }: Press) {
     .join("+");
 }
 
-const places: Record<string, string> = { Backquote: "`", BracketLeft: "[", BracketRight: "]" };
+const places: Record<string, string> = {
+  ...{ Backquote: "`", BracketLeft: "[", BracketRight: "]" },
+  ...{ Comma: ",", Period: "." },
+};
 /** The ways a key press can be meant, best first. Layouts move or hide the US punctuation keys. */
 export function pressed(event: Press) {
   // Spreading an event copies nothing, as its fields are getters.
@@ -278,7 +297,7 @@ function applies(when: string | undefined, context: KeyContext) {
   return !!node && holds(node, context);
 }
 /** Whether a shortcut types text, so that text fields keep it. */
-export const isPlain = (key: string) => !/^(Ctrl|Alt)\+|^(Shift\+)?F\d+( |$)/.test(key);
+export const isPlain = (key: string) => !/^(Ctrl|Alt)\+|^(Shift\+)?(F\d+|Escape)( |$)/.test(key);
 
 export type Match = { command: Command } | { prefix: string };
 /**

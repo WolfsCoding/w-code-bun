@@ -41,6 +41,7 @@ import {
 } from "lucide-react";
 import { defaults } from "../../../packages/preferences";
 import { commandOf, shownKey } from "../../../packages/preferences/keys";
+import { focusedThread, listKeys } from "./listKeys";
 import { snoozeForever, snoozeOptions } from "../../../packages/preferences/snooze";
 import type { Info, Project, State, Thread, ThreadGroup } from "../../../packages/protocol";
 import { ConfirmDialog } from "../ui/dialogs";
@@ -630,7 +631,11 @@ export function Sidebar({
         const id = visible[Number(jump[1]) - 1];
         if (id) select(id);
       } else if (t && command === "settleThread") move([t.id], t.settled ? "Active" : "Settled");
-      else if (notice && command === "undoThread") commit(notice.previous);
+      else if (command === "toggleRead") {
+        const target = byId.get(focusedThread() ?? current ?? "");
+        if (!target) return;
+        edit([target.id], { unread: !target.unread }, target.unread ? "Mark as Read" : "Mark as Unread");
+      } else if (notice && command === "undoThread") commit(notice.previous);
       else return;
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -921,23 +926,7 @@ export function Sidebar({
           start={startThread}
         />
       </div>
-      <div
-        ref={list}
-        className="tb-list scroll fill"
-        onKeyDown={(e) => {
-          const all = buttons();
-          const i = all.indexOf(e.target as HTMLButtonElement);
-          if (i < 0 || !["Home", "End", "ArrowUp", "ArrowDown"].includes(e.key)) return;
-          e.preventDefault();
-          all[
-            e.key === "Home"
-              ? 0
-              : e.key === "End"
-                ? all.length - 1
-                : i + (e.key === "ArrowDown" ? 1 : -1)
-          ]?.focus();
-        }}
-      >
+      <div ref={list} className="tb-list scroll fill" onKeyDown={(e) => listKeys(e, renaming, rename)}>
         {searching && !sections.some((s) => rows(s).length) && (
           <p className="muted tb-hint">No matching threads</p>
         )}

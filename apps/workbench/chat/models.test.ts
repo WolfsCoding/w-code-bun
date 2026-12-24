@@ -6,6 +6,7 @@ import {
   modelName,
   pickerRows,
   searchModels,
+  stepEffort,
   threadEffort,
   threadModel,
   type Choice,
@@ -124,4 +125,14 @@ test("search spans every provider and ranks names before providers", () => {
   expect(pickerRows({ all, tab: "codex", query: "5.5", favorites: none, expanded: new Set() })).toEqual({
     models: all.filter((model) => model.name.endsWith("5.5")),
   });
+});
+
+test("effort goes one level at a time and stops at both ends", () => {
+  const [model, plain] = live.codex!;
+  expect(stepEffort(model, "low", 1)).toBe("medium");
+  expect(stepEffort(model, "low", -1)).toBeUndefined();
+  expect(stepEffort(model, "ultra", 1)).toBeUndefined();
+  expect(stepEffort(undefined, undefined, 1)).toBe("high");
+  expect(stepEffort(undefined, undefined, -1)).toBe("low");
+  expect(stepEffort(plain, undefined, 1)).toBeUndefined();
 });

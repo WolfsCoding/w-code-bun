@@ -147,6 +147,9 @@ import { useRecentThreads } from "./navigation/recentThreads";
 import { RecentThreadSwitcher } from "./navigation/RecentThreadSwitcher";
 import { navigationMenus, type NavigationTools } from "./navigation/commands";
 import { useHistory } from "./navigation/history";
+import { useMaximized } from "./navigation/useMaximized";
+import { installAreas } from "./navigation/areas";
+import { cycleAppearance, themeItems } from "./themes/commands";
 import { UsageDialog } from "./usage/UsageDialog";
 import { useLimits } from "./usage/limits";
 import { ring } from "./usage/model";
@@ -1377,6 +1380,10 @@ export function Workbench({ info }: { info: Info }) {
   const popIn = (id: string) => void call("popIn", id).catch(report);
   const hasWorktrees = !!s && info.worktrees && !!s.repo.branch;
   const page = s && isPage(panel) ? panel : undefined;
+  const [maximized, maximize] = useMaximized([
+    ...[at, page, browser.shown, reveals[at]],
+    ...[s?.thread.active, s?.review],
+  ]);
   const statusPath = s && (s.review ? reviewPath(s.review) : (s.file || s.rendered) && s.active);
   const metadata = s
     ? s.review
@@ -1572,6 +1579,14 @@ export function Workbench({ info }: { info: Info }) {
   }
   const toggleLeft = () => sidebar(!left);
   const toggleRight = () => rightPane(!right);
+  function maximizePanel() {
+    if (page || fullChat) return;
+    if (!right) rightPane(true);
+    if (right || !maximized) maximize();
+  }
+  const changeTheme = () => show({ title: "Change theme", items: themeItems(settings) });
+  const switchAppearance = () => notify(cycleAppearance(settings));
+  const withoutProject = scratch ? () => void newThread({ project: scratch }) : undefined;
   const switchThread = () =>
     show({
       title: "Switch thread",
@@ -1607,6 +1622,7 @@ export function Workbench({ info }: { info: Info }) {
     terminalOpen: terminal.drawer.open,
     terminalSelection: terminal.current?.terminal.current?.hasSelection(),
     threadOpen: !!s,
+    threadRunning: !!status[(document.activeElement?.closest(".side-chat") && side?.id) || at],
     editorOpen: !!s?.file && !s.review,
     diffOpen: !!s?.review,
   }));
@@ -1622,6 +1638,7 @@ export function Workbench({ info }: { info: Info }) {
     switchThread,
     toggleLeft,
     toggleRight,
+    ...{ maximized, maximizePanel, changeTheme, switchAppearance, withoutProject },
     files: listed,
     thread: s && {
       menu: threadMenu,
@@ -1779,6 +1796,10 @@ export function Workbench({ info }: { info: Info }) {
         devices: () => view("Devices"),
         settings: () => view("Settings"),
         newThread: () => void newThread(),
+        newThreadWithoutProject: withoutProject,
+        maximizePanel,
+        theme: changeTheme,
+        cycleAppearance: () => !e.repeat && switchAppearance(),
         addProject,
         worktrees: hasWorktrees && !dialog ? () => showWorktrees(true) : undefined,
         switchThread,
@@ -1841,6 +1862,7 @@ export function Workbench({ info }: { info: Info }) {
   // The side pane holds the conversation and the panels. It stays mounted while hidden, so
   // every thread finds its search, files and changes as it left them.
   const sideShown = fullChat || (right && !page && (!!s || !needsThread(panel)));
+  const fills = fullChat || (maximized && sideShown);
   const mounted = Object.entries(visited).flatMap(([id, names]) => {
     const thread = state.threads.find((x) => x.id === id);
     const ws = thread && workspaceOf(thread, projects);
@@ -1921,7 +1943,7 @@ export function Workbench({ info }: { info: Info }) {
                   draft={s.pullDraft}
                 />
               )}
-              {browser.shown && !page && (
+              {browser.shown && !page && !fills && (
                 <BrowserPane
                   thread={at}
                   desktop={info.desktop}
@@ -1932,7 +1954,7 @@ export function Workbench({ info }: { info: Info }) {
               )}
               {!fullChat && (
                 <EditorGroups
-                  covered={!!page || browser.shown}
+                  covered={!!page || browser.shown || fills}
                   onGoToLine={(prompt) => show({ title: "Go to line", items: [], ...prompt })}
                   onFindOptionChange={(key, enabled) =>
                     set((old) => ({ ...old, findOptions: { ...old.findOptions, [key]: enabled } }))
@@ -2003,7 +2025,7 @@ export function Workbench({ info }: { info: Info }) {
                 </EditorGroups>
               )}
             </>
-          ) : fullChat ? null : (
+          ) : fills ? null : (
             <section className="pane editor-pane fill" aria-label="No thread selected">
               <div className="welcome fill">
                 <img src="/mark.svg" alt="W Code" />
@@ -2021,10 +2043,10 @@ export function Workbench({ info }: { info: Info }) {
               </div>
             </section>
           )}
-          {sideShown && !fullChat && divider(1)}
+          {sideShown && !fills && divider(1)}
           <aside
-            className={fullChat ? "pane right full-chat" : "pane right"}
-            style={sideShown ? (fullChat ? undefined : { width: panelWidth }) : { display: "none" }}
+            className={fills ? "pane right full-chat" : "pane right"}
+            style={sideShown ? (fills ? undefined : { width: panelWidth }) : { display: "none" }}
           >
             {sideShown && panel === "Threads" && popouts.has(at) && (
               <PoppedOut show={() => popOut(at)} bringBack={() => popIn(at)} />
@@ -2462,6 +2484,7 @@ const container = document.getElementById("root")!;
 // A hot update runs this file again with the workbench already in place.
 if (!container.firstChild) {
   installKeymap();
+  installAreas();
   noteProblems();
   const root = createRoot(container);
   const poppedOut = new URLSearchParams(location.search).get("thread");

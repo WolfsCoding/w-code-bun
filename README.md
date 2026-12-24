@@ -64,6 +64,8 @@ The **Projects** button beside the sidebar search opens the same list and sets t
 
 **Go → Switch Thread…** lists threads by your last visit. To switch without the list, give **Recent threads: next** and **Recent threads: previous** shortcuts under **Settings → Hotkeys**, such as **Ctrl+Tab**. A tap goes back to the thread you were in before. Hold **Ctrl** to see the list, press **Tab** to move, and let go to open. **Escape** cancels.
 
+In the thread list **Up** and **Down** move, **Left** and **Right** fold a group and **F2** renames the thread. **Mark thread read or unread** has no shortcut until you give it one.
+
 **File → Import Conversations…** lists what you started in Claude Code or Codex outside W Code, by folder. An imported conversation becomes a thread of that folder's project, which is added when it is not listed yet. Your first message copies the saved session with its full history and continues in the copy, so the original stays as it was. The import only reads `~/.claude` and `~/.codex`. Command output is left out, and a very long conversation shows its first message and the latest ones.
 
 Press **Ctrl+J** to open the [integrated terminal](docs/terminal.md). It starts in the folder of the selected thread. The agent's permission mode does not restrict your terminal commands. Actions can be shared with everyone who opens the project in a [w.json](docs/project-config.md).
@@ -165,6 +167,12 @@ For files with unsaved edits, Replace updates the editor buffer. Use Undo in eac
 | Ctrl+Shift+E / F / X    | Explorer / search / extensions                                |
 | Ctrl+[ / Ctrl+]         | Back / forward through threads, issues and pull requests      |
 | Ctrl+Shift+T            | Reopen the last closed file or browser tab                    |
+| F6 / Shift+F6           | Next / previous area of the window                            |
+| Ctrl+Alt+Shift+B        | Maximize or restore the side panel                            |
+| Ctrl+Alt+N              | New thread without a project                                  |
+| Escape                  | Stop the agent from an empty message box                      |
+| Ctrl+Shift+, / .        | Lower / raise the effort                                      |
+| Ctrl+Alt+A              | Change the theme, with Shift the appearance                   |
 | Ctrl+Alt+H              | Show or hide files and folders whose name starts with a dot   |
 | Ctrl+Shift+H            | Replace in files                                              |
 | Ctrl+S                  | Save                                                          |
