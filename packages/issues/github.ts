@@ -153,11 +153,12 @@ function eventText(event: Timeline) {
   }
 }
 export function githubIssues(client: GitHub): IssueProvider {
-  const { repository } = client;
+  const { repository, host } = client;
+  const at = host && { host };
   const [owner, name] = repository.split("/");
   const target = { owner, name };
   return {
-    scope: { repository },
+    scope: { ...at, repository },
     async list(filters, cursor) {
       const page = await client.query<{
         repository: { hasIssuesEnabled: boolean };
@@ -172,10 +173,11 @@ export function githubIssues(client: GitHub): IssueProvider {
       return {
         service: "GitHub",
         creates: false,
+        ...at,
         repository,
         rows: nodes
           .filter((i) => i?.repository?.nameWithOwner.toLowerCase() === repository.toLowerCase())
-          .map(row),
+          .map((item) => ({ ...row(item), ...at })),
         next: pageInfo.hasNextPage ? pageInfo.endCursor : null,
       };
     },
@@ -188,12 +190,14 @@ export function githubIssues(client: GitHub): IssueProvider {
       if (!item) throw Error("Issue not found. Check the number and your access.");
       return {
         ...row(item),
+        ...at,
         ...comments(item.comments),
         service: "GitHub",
         body: item.body,
         writable: false,
         pulls: item.closedByPullRequestsReferences.nodes.map((p) => ({
           ...p,
+          ...at,
           repository: p.repository.nameWithOwner,
         })),
         events: item.timelineItems.nodes.filter(Boolean).map((e) => ({

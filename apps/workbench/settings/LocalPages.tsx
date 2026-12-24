@@ -11,6 +11,7 @@ import {
 import { t } from "../i18n";
 import { version } from "../../../package.json";
 import { resolvePreferences } from "../../../packages/preferences";
+import type { GitHubHost } from "../../../packages/github/accounts";
 import type { Info, Project, SourceControlStatus, State, Thread } from "../../../packages/protocol";
 import codeOss from "../../../licenses/code-oss.txt" with { type: "text" };
 import codicons from "../../../licenses/codicons.txt" with { type: "text" };
@@ -26,6 +27,7 @@ import { checkAccounts } from "../agents/accounts";
 import { Advanced, FieldControl, Group, Row, Switch, type ControlProps } from "./Controls";
 import { AppHealth } from "./Diagnostics";
 import { Forges } from "./Forges";
+import { EnterpriseHosts, GithubAccount } from "./GithubAccounts";
 import { Providers } from "./Providers";
 import { QuotaSources } from "./QuotaSources";
 import { StorageUse } from "./Storage";
@@ -44,15 +46,17 @@ const licenses = {
 
 function SourceControl() {
   const [status, setStatus] = useState<SourceControlStatus>();
+  const [hosts, setHosts] = useState<GitHubHost[]>([]);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   useEffect(() => {
     if (!busy) return;
     let active = true;
-    call("sourceControl")
-      .then((next) => {
+    Promise.all([call("sourceControl"), call("githubHosts")])
+      .then(([next, found]) => {
         if (!active) return;
         setStatus(next);
+        setHosts(found);
         setError("");
       })
       .catch((e) => active && setError(String(e)))
@@ -72,6 +76,7 @@ function SourceControl() {
       <RefreshCw className={busy ? "spin" : ""} />
     </button>
   );
+  const rescanned = () => setBusy(true);
   const found = (text?: string) => <span className={text ? "pref-found" : ""}>{text}</span>;
   return (
     <>
@@ -108,7 +113,10 @@ function SourceControl() {
                       version: status.gh,
                     })
           }
-        />
+        >
+          <GithubAccount item={hosts.find(({ host }) => host === "github.com")} changed={rescanned} />
+        </Row>
+        <EnterpriseHosts hosts={hosts.filter(({ host }) => host !== "github.com")} changed={rescanned} />
         <Forges group="code" />
         <Row
           id="cursor-origin"

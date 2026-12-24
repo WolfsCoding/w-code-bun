@@ -1,5 +1,6 @@
 import { strict as assert } from "node:assert";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { basic, fakeNetwork, memoryStore, type Fake } from "../../../packages/forges/fixtures";
@@ -15,6 +16,7 @@ import { fakeTanstack } from "../../../packages/forges/fixtures/tanstack";
 import type { SignIn } from "../../../packages/forges/services";
 import { startHost } from "../../../packages/host";
 import { fixture } from "../../fixtures/fixture";
+import { standIns } from "../../fixtures/standIns";
 import { tip } from "../../fixtures/ui";
 
 // Run after build:web, with a folder for screenshots and the names of services to limit it to. The
@@ -156,6 +158,8 @@ const [shots, ...names] = process.argv.slice(2);
 if (shots) await mkdir(shots, { recursive: true });
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("GIT_")));
 const browser = await chromium.launch();
+const clis = await mkdtemp(join(tmpdir(), "wcb-clis-"));
+await standIns(clis);
 
 async function prove({ name, signIn, server, cli, origin, pull, issue }: Service) {
   const project = await fixture();
@@ -349,6 +353,7 @@ await Promise.all(
   }),
 );
 await browser.close();
+await rm(clis, { recursive: true, force: true }).catch(console.warn);
 if (failures.length) {
   console.error(...failures);
   process.exit(1);

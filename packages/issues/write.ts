@@ -16,7 +16,7 @@ function limited(text: string, name: string, max: number) {
 /** Writes to the issues of the repository a checkout's origin names. */
 export function issueWriter(
   root: string,
-  connect: (root: string) => Promise<{ repository: string }> = github,
+  connect: (root: string) => Promise<{ repository: string; host?: string }> = github,
   write = writeIssue,
 ) {
   return {
@@ -26,26 +26,33 @@ export function issueWriter(
         body: body.trim() && limited(body, "description", 65536),
         labels,
       };
-      const { repository } = await connect(root);
-      const issue = await write<RestIssue>(repository, "POST", "", data);
+      const { repository, host } = await connect(root);
+      const issue = await write<RestIssue>(repository, "POST", "", data, host);
       if (!Number.isSafeInteger(issue.number) || issue.number < 1)
         throw Error("GitHub gave no issue number. Check GitHub before you retry.");
-      return { repository, number: issue.number, title: issue.title, url: issue.html_url };
+      return {
+        ...(host && { host }),
+        repository,
+        number: issue.number,
+        title: issue.title,
+        url: issue.html_url,
+      };
     },
     async comment(number: number, body: string) {
       const data = { body: limited(body, "comment", 65536) };
-      const { repository } = await connect(root);
+      const { repository, host } = await connect(root);
       const comment = await write<{ html_url: string }>(
         repository,
         "POST",
         `/${checked(number)}/comments`,
         data,
+        host,
       );
       return { url: comment.html_url };
     },
     async setState(number: number, state: "open" | "closed") {
-      const { repository } = await connect(root);
-      const issue = await write<RestIssue>(repository, "PATCH", "/" + checked(number), { state });
+      const { repository, host } = await connect(root);
+      const issue = await write<RestIssue>(repository, "PATCH", "/" + checked(number), { state }, host);
       return { number: issue.number, state: issue.state, url: issue.html_url };
     },
   };

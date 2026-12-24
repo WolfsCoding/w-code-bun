@@ -2,8 +2,8 @@ import type { PullRef } from "../pulls/model";
 import { serviceAt } from "./remote";
 import { originHost } from "./services";
 
-/** The pull request a web address of a service names. GitHub's own are not read here. */
-export function pullAddress(text: string): PullRef | null {
+/** The pull request a web address of a service names. Those on github.com are not read here. */
+export function pullAddress(text: string, shown?: string): PullRef | null {
   const url = URL.canParse(text) ? new URL(text) : undefined;
   if (url?.protocol !== "https:" || url.username) return null;
   let path: string;
@@ -41,7 +41,9 @@ export function pullAddress(text: string): PullRef | null {
       return read(/^\/([^/]+)\/([^/]+)\/pulls?\/([1-9]\d*)(?:\/|$)/);
     case "tanstack":
       return read(/^\/@?([^/]+)\/([^/]+)\/pull\/([1-9]\d*)(?:\/|$)/);
+    // A GitHub Enterprise server can have any name, so others count only while they are shown.
     default:
-      return null;
+      if (host !== shown && !/(^|\.)github\.|\.ghe\.com$/.test(host)) return null;
+      return read(/^\/([\w.-]+)\/([\w.-]+)\/pull\/([1-9]\d*)(?:\/|$)/);
   }
 }

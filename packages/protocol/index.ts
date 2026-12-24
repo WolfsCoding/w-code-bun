@@ -31,6 +31,7 @@ import type { Storage, StoragePart } from "../host/system/storage";
 import type { ModelPrice } from "../host/usage/prices";
 import type { FoundServer, McpServerEntry, McpServerInput } from "../mcp";
 import type { ForgeAccount, SignIn } from "../forges/services";
+import type { GitHubHost } from "../github/accounts";
 import type {
   NewPull,
   PullAction,
@@ -859,6 +860,10 @@ export type Methods = {
   /** The list prices of these models. A model without a known price is left out. */
   modelPrices: (models: string[]) => Record<string, ModelPrice>;
   sourceControl: () => SourceControlStatus;
+  /** The GitHub servers and accounts that gh is signed in to. */
+  githubHosts: () => GitHubHost[];
+  /** Picks the account for a server. Null goes back to the one gh itself uses. */
+  useGithubAccount: (host: string, login: string | null) => GitHubHost[];
   /** The services besides GitHub the user signed in to. Never a token. */
   forgeAccounts: () => ForgeAccount[];
   /** Asks the service who the token belongs to, then saves it. Replaces a sign-in for the same address. */

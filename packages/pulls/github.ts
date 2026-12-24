@@ -236,7 +236,7 @@ export async function pulls(
 function validate(client: GitHub, ref: PullRef) {
   if (
     typeof ref?.repository !== "string" ||
-    ref.host !== undefined ||
+    ref.host !== client.host ||
     ref.repository.toLowerCase() !== client.repository.toLowerCase()
   )
     throw Error("This pull request belongs to a different repository.");

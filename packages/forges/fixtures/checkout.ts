@@ -25,7 +25,11 @@ export async function checkout(
   Bun.spawnSync(["git", "remote", "add", "origin", origin], { cwd: root });
   const { request, sent } = fakeNetwork(servers);
   const { secrets } = memoryStore();
-  return { root, store: forges(new Database(":memory:"), { secrets, request, ...options }), sent };
+  return {
+    root,
+    store: forges(new Database(":memory:"), { secrets, request, github: async () => false, ...options }),
+    sent,
+  };
 }
 
 /** A checkout with this origin, signed in to the service that `servers` stands in for. */

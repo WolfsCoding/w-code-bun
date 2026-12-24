@@ -1,8 +1,12 @@
+import { parseRemote } from "../forges/remote";
 import type { RepositoryInfo, SourceControlStatus } from "../protocol";
+import { accountEnv, chosenAccount, dotCom, onGitHub, withheld } from "./accounts";
 
 // Host-only transport. Repository paths and GraphQL documents come from server code,
 // never from the browser. The CLI keeps credentials out of the webview and app state.
 export type GitHub = {
+  /** The GitHub Enterprise server that has it. Left out for github.com. */
+  host?: string;
   repository: string;
   get<T>(path: string, query?: Record<string, string>): Promise<T>;
   query<T>(document: string, variables: Record<string, string | number | null>): Promise<T>;
@@ -62,7 +66,13 @@ export function refusal(output: string, problem: string) {
   return reason && !/^(?:validation failed|not found)$/i.test(reason) ? Error(reason) : general;
 }
 
-async function execute(
+/** gh acts as the account picked for the server a call is for. */
+async function identity([command, ...args]: string[]) {
+  const at = args.indexOf("--hostname");
+  const host = at < 0 ? dotCom : args[at + 1];
+  return command === "api" || command === "repo" ? accountEnv(host) : withheld(host);
+}
+export async function execute(
   command: "git" | "gh",
   args: string[],
   cwd?: string,
@@ -73,6 +83,10 @@ async function execute(
   const env = { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", LC_ALL: "C" };
   for (const key of ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"])
     delete (env as NodeJS.ProcessEnv)[key];
+  if (command === "gh")
+    for (const [key, value] of Object.entries(await identity(args)))
+      if (value === undefined) delete (env as NodeJS.ProcessEnv)[key];
+      else (env as NodeJS.ProcessEnv)[key] = value;
   const exe = Bun.which(command, { PATH: process.env.PATH });
   if (!exe)
     throw Error(
@@ -100,10 +114,15 @@ async function execute(
   return out;
 }
 
-async function api<T>(args: string[], input?: string, refused?: typeof refusal): Promise<T> {
+async function api<T>(
+  args: string[],
+  input?: string,
+  refused?: typeof refusal,
+  host = dotCom,
+): Promise<T> {
   const raw = await execute(
     "gh",
-    ["api", "--hostname", "github.com", ...args],
+    ["api", "--hostname", host, ...args],
     undefined,
     input,
     undefined,
@@ -124,10 +143,13 @@ export function writeIssue<T>(
   method: "POST" | "PATCH",
   path: string,
   data: Record<string, string | string[]>,
+  host?: string,
 ) {
   return api<T>(
     ["--method", method, `repos/${repository}/issues${path}`, "--input", "-"],
     JSON.stringify(data),
+    undefined,
+    host,
   );
 }
 
@@ -141,7 +163,7 @@ export async function sourceControl(): Promise<SourceControlStatus> {
   return {
     git: git.match(/version (\S+)/)?.[1],
     gh: gh.match(/version (\S+)/)?.[1],
-    account: auth.match(/github\.com account ([a-z0-9-]+)/i)?.[1],
+    account: chosenAccount(dotCom) ?? auth.match(/github\.com account ([a-z0-9-]+)/i)?.[1],
   };
 }
 
@@ -203,10 +225,27 @@ export async function publishRepository(root: string, name: string) {
 export const originRepository = async (root: string) =>
   githubRepository(await execute("git", ["remote", "get-url", "origin"], root));
 
+/** The repository of an origin on a GitHub Enterprise server that gh is signed in to. */
+async function enterprise(root: string) {
+  const remote = parseRemote(await execute("git", ["remote", "get-url", "origin"], root));
+  return remote &&
+    /^[a-z0-9][a-z0-9_-]*\/[a-z0-9_.-]+$/i.test(remote.path) &&
+    (await onGitHub(remote.host))
+    ? remote
+    : null;
+}
+
 export async function github(root: string): Promise<GitHub> {
-  const repository = await originRepository(root);
-  if (!repository) throw Error("Issues and pull requests require a github.com origin.");
+  const own = await originRepository(root);
+  const other = own ? null : await enterprise(root);
+  const repository = own ?? other?.path;
+  if (!repository)
+    throw Error(
+      "Issues and pull requests require an origin on github.com, or on a GitHub Enterprise server that gh is signed in to.",
+    );
+  const host = other?.host;
   return {
+    ...(host && { host }),
     repository,
     get<T>(path: string, query?: Record<string, string>) {
       if (
@@ -216,7 +255,7 @@ export async function github(root: string): Promise<GitHub> {
         throw Error("Invalid GitHub repository path.");
       const params = new URLSearchParams(query).toString();
       const url = "repos/" + repository + (path ? "/" + path : "") + (params ? "?" + params : "");
-      return api<T>(["--method", "GET", url]);
+      return api<T>(["--method", "GET", url], undefined, undefined, host);
     },
     async query<T>(document: string, variables: Record<string, string | number | null>) {
       if (!/^\s*query\b/.test(document) || /\b(mutation|subscription)\b/i.test(document))
@@ -224,6 +263,8 @@ export async function github(root: string): Promise<GitHub> {
       const result = await api<{ data: T; errors?: unknown[] }>(
         ["graphql", "--input", "-"],
         JSON.stringify({ query: document, variables }),
+        undefined,
+        host,
       );
       if (!result.data || result.errors?.length) throw failure(JSON.stringify(result.errors ?? []));
       return result.data;
@@ -235,6 +276,7 @@ export async function github(root: string): Promise<GitHub> {
         ["--method", method, ["repos", repository, ...parts].join("/"), "--input", "-"],
         JSON.stringify(data),
         refusal,
+        host,
       );
     },
     async mutate<T>(document: string, variables: object) {
@@ -244,6 +286,7 @@ export async function github(root: string): Promise<GitHub> {
         ["graphql", "--input", "-"],
         body,
         refusal,
+        host,
       );
       if (!result.data || result.errors?.length) throw refusal(JSON.stringify(result), "");
       return result.data;
