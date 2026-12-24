@@ -3,6 +3,7 @@ import { providerNames } from "../../../packages/agents/providers";
 import type { Attachment, Provider } from "../../../packages/protocol";
 import { attachLimits, fitClaude } from "../../../packages/protocol/attachments";
 import { copyToHost } from "../app/api";
+import { convertedName, openPicture, sentType } from "./pictureFormats";
 
 /** Shorter text goes into the message itself, up to a total. The rest is a file the agent reads. */
 export const inlineText = 32 * 1024;
@@ -42,15 +43,18 @@ const dataUrl = (blob: Blob) =>
   });
 /** What a provider can see, with a preview. Nothing for other files and for what will not open. */
 async function readImage(file: File, resize: boolean) {
-  if (!/^image\/(jpeg|png|gif|webp)$/.test(file.type)) return;
-  const image = await createImageBitmap(file).catch(() => undefined);
+  const type = sentType(file);
+  const image = type && (await openPicture(file));
   if (!image) return;
   try {
+    const converted = type !== file.type;
     // A canvas would drop the animation of a GIF.
-    const large = resize && file.type !== "image/gif" && Math.max(image.width, image.height) > 2000;
-    const sent = large
-      ? new File([await draw(image, 2000, file.type)], file.name, { type: file.type })
-      : file;
+    const large = resize && type !== "image/gif" && Math.max(image.width, image.height) > 2000;
+    const name = converted ? convertedName(file.name, type) : file.name;
+    const sent =
+      converted || large
+        ? new File([await draw(image, resize ? 2000 : Infinity, type)], name, { type })
+        : file;
     if (sent.size > attachLimits.image) return;
     return { sent, preview: await dataUrl(await draw(image, 160, "image/webp")) };
   } finally {
@@ -159,7 +163,7 @@ export async function attachFiles(
         if (image && image.sent.size <= imageRoom) {
           const { sent, preview } = image;
           imageRoom -= sent.size;
-          added.push({ name, image: preview, file: await copy(sent), size: sent.size });
+          added.push({ name: sent.name, image: preview, file: await copy(sent), size: sent.size });
           continue;
         }
         const text = size <= Math.min(inlineText, room) ? await readText(file) : undefined;
