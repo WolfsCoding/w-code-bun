@@ -9,11 +9,17 @@ import {
   GitPullRequest,
   GitPullRequestDraft,
   Layers,
+  Play,
+  RefreshCw,
+  Trash2,
+  Undo2,
+  UserPen,
   type LucideIcon,
 } from "lucide-react";
 import {
   stackThrough,
   type MergeMethod,
+  type UpdateMethod,
   type PullAction,
   type PullDetail,
   type PullStack,
@@ -34,6 +40,10 @@ const methodLabels: Record<MergeMethod, string> = {
   rebase: "Rebase and merge",
 };
 type Immediate = "ready" | "draft" | "reopen" | "cancelAutoMerge" | "stack";
+const updateLabels: Record<UpdateMethod, string> = {
+  merge: "Merge the base branch in",
+  rebase: "Rebase onto the base branch",
+};
 
 /** Merging and closing ask first. The other changes are easy to take back and happen at once. */
 export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
@@ -41,15 +51,18 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
   const handoff = useHandoff();
   const [picked, pick] = useState<MergeMethod>();
   const [dialog, ask] = useState<Confirmation>();
-  const [busy, setBusy] = useState<Immediate>();
+  const [busy, setBusy] = useState<PullAction["kind"]>();
   const [refused, refuse] = useState("");
   const method = picked && merge.methods.includes(picked) ? picked : merge.preferred;
   const offers = (kind: PullAction["kind"]) => can.includes(kind);
   async function run(kind: Immediate) {
-    setBusy(kind);
+    return perform({ kind });
+  }
+  async function perform(action: PullAction) {
+    setBusy(action.kind);
     refuse("");
     try {
-      await act({ kind });
+      await act(action);
     } catch (error) {
       refuse(error instanceof Error ? error.message : String(error));
     } finally {
@@ -106,6 +119,40 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
       destructive: true,
       initialFocus: "cancel",
       onConfirm: () => act({ kind: "close" }),
+    });
+  const update = (method: UpdateMethod) => {
+    const action = { kind: "update", method, sha: item.sha } as const;
+    if (method === "merge") return perform(action);
+    confirm({
+      title: `Rebase ${head} onto ${base}?`,
+      description: `${service} writes its commits again on top of ${base} and replaces the branch. Everyone who has the branch checked out has to fetch it again.`,
+      confirmLabel: "Rebase branch",
+      onConfirm: () => act(action),
+    });
+  };
+  const askDelete = () =>
+    confirm({
+      title: `Delete the branch ${head}?`,
+      description: `It is deleted on ${service}. Branches and worktrees on this computer stay.`,
+      confirmLabel: "Delete branch",
+      destructive: true,
+      initialFocus: "cancel",
+      onConfirm: () => act({ kind: "deleteBranch", branch: head, sha: item.sha }),
+    });
+  const askRevert = () =>
+    confirm({
+      title: `Revert #${number}?`,
+      description: `${service} opens a new pull request that takes these changes back. Nothing changes in ${base} until that one is merged.`,
+      confirmLabel: "Open revert",
+      onConfirm: () => act({ kind: "revert" }),
+    });
+  const { waitingRuns = 0, behind, maintainerEdits } = item;
+  const askApprove = () =>
+    confirm({
+      title: `Run ${waitingRuns === 1 ? "1 workflow" : waitingRuns + " workflows"} for #${number}?`,
+      description: `They wait because this code comes from ${item.author}. They run it as it is in commit ${item.sha.slice(0, 7)}. Read the changes first, above all those to workflows and build scripts.`,
+      confirmLabel: "Approve and run",
+      onConfirm: () => act({ kind: "approveRuns", sha: item.sha }),
     });
   const button = (kind: Immediate, label: string, Icon?: LucideIcon) => (
     <button className="pr-button" disabled={!!busy} onClick={() => run(kind)}>
@@ -178,6 +225,37 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
           )}
         {offers("ready") && button("ready", "Ready for review", GitPullRequest)}
         {offers("reopen") && button("reopen", "Reopen", GitPullRequest)}
+        {offers("update") && (
+          <span className="pr-split">
+            <button
+              className="pr-button"
+              disabled={!!busy}
+              data-tip={
+                behind
+                  ? `${behind} ${behind === 1 ? "commit" : "commits"} behind ${base}`
+                  : `Behind ${base}`
+              }
+              onClick={() => update("merge")}
+            >
+              <RefreshCw className={busy === "update" ? "spin" : ""} />
+              Update branch
+            </button>
+            <Menu title="Update options" button={<ChevronDown />} className="pr-button">
+              {(["merge", "rebase"] as const).map((method) => (
+                <button className="item" key={method} onClick={() => update(method)}>
+                  {updateLabels[method]}
+                  {method === "rebase" && "…"}
+                </button>
+              ))}
+            </Menu>
+          </span>
+        )}
+        {offers("approveRuns") && (
+          <button className="pr-button" disabled={!!busy} onClick={askApprove}>
+            <Play />
+            Approve {waitingRuns === 1 ? "workflow" : waitingRuns + " workflows"}
+          </button>
+        )}
         {item.conflicts && item.state === "open" && handoff && (
           <button className="pr-button" onClick={() => handoff.start(conflictTask(item))}>
             <GitMergeConflict />
@@ -185,7 +263,9 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
           </button>
         )}
         <ReviewButton item={item} act={act} />
-        {(offers("draft") || offers("close") || offers("stack")) && (
+        {(["draft", "close", "stack", "maintainerEdits", "revert", "deleteBranch"] as const).some(
+          offers,
+        ) && (
           <Menu title="More pull request actions" button={<Ellipsis />} iconOnly>
             {offers("stack") && (
               <button className="item" onClick={() => run("stack")}>
@@ -197,6 +277,32 @@ export function PullActions({ item, act }: { item: PullDetail; act: Act }) {
               <button className="item" onClick={() => run("draft")}>
                 <GitPullRequestDraft />
                 Convert to draft
+              </button>
+            )}
+            {offers("maintainerEdits") && (
+              <button
+                className="item"
+                role="menuitemcheckbox"
+                aria-checked={!!maintainerEdits}
+                data-tip="They can push to this branch. If your fork has workflows, this can also give access to its secrets."
+                onClick={() => perform({ kind: "maintainerEdits", allow: !maintainerEdits })}
+              >
+                <UserPen />
+                Allow edits from maintainers
+                <span className="fill" />
+                {maintainerEdits && <Check />}
+              </button>
+            )}
+            {offers("revert") && (
+              <button className="item" onClick={askRevert}>
+                <Undo2 />
+                Revert changes…
+              </button>
+            )}
+            {offers("deleteBranch") && (
+              <button className="item pr-bad" onClick={askDelete}>
+                <Trash2 />
+                Delete branch…
               </button>
             )}
             {offers("close") && (

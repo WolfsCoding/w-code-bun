@@ -38,7 +38,8 @@ await pullPage(pulls, async (view) => {
     name: "mergePullRequest",
     input: { pullRequestId: "PR_284", expectedHeadOid: sha("b"), mergeMethod: "REBASE" },
   });
-  assert.equal(await actions.getByRole("button").count(), 0);
+  // What is left is in the menu: its branch and a revert.
+  assert.equal(await actions.getByRole("button").count(), 1);
 
   // With a check in the way auto-merge is offered first. Merging now shows GitHub's reason.
   await open(283);

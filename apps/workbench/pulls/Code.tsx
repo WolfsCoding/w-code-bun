@@ -94,13 +94,18 @@ export const Diff = memo(function Diff({
                 label={"Comment on line " + at.line}
                 submit="Add to review"
                 send={(body) => addLine(draft, item.sha, { path, ...at, body })}
-                chat={
-                  handoff &&
-                  ((text) => {
-                    const anchor = { side: at.side === "left" ? "old" : "new", line: at.line } as const;
-                    const range = commentRange(rows, anchor, anchor, false);
-                    if (range) handoff.lines({ path, ...range, text });
-                  })
+                also={
+                  handoff && {
+                    label: "Add to chat",
+                    run(text) {
+                      const anchor = {
+                        side: at.side === "left" ? "old" : "new",
+                        line: at.line,
+                      } as const;
+                      const range = commentRange(rows, anchor, anchor, false);
+                      if (range) handoff.lines({ path, ...range, text });
+                    },
+                  }
                 }
                 cancel={() => write("")}
               />

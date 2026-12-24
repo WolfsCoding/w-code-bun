@@ -21,12 +21,13 @@ import type {
   ViewedFiles,
 } from "./model";
 import { mergeMethods, stackThrough, verdicts } from "./model";
+import { readBehind, waitingRuns } from "./githubBranch";
 import { readStack } from "./githubStack";
 
 // W Code desktop github.ts listing fields, plus T3's per-context checks on the head commit.
 const fields = `
   repository { nameWithOwner }
-  number title state isDraft updatedAt author { login }
+  number title state isDraft updatedAt author { __typename login }
   additions deletions mergeable reviewDecision labels(first: 100) { nodes { name color } }
 `;
 const listing = `query WorkspacePulls($q: String!, $after: String) {
@@ -46,6 +47,9 @@ const detail = `query WorkspacePull($owner: String!, $name: String!, $number: In
     pullRequest(number: $number) {
       ${fields}
       mergeStateStatus isInMergeQueue isMergeQueueEnabled autoMergeRequest { mergeMethod }
+      id isCrossRepository maintainerCanModify viewerCanUpdateBranch
+      headRef { target { oid } }
+      headRepository { viewerPermission defaultBranchRef { name } }
       viewerCanUpdate viewerCanClose viewerCanReopen
       viewerCanEnableAutoMerge viewerCanDisableAutoMerge
       baseRef {
@@ -60,11 +64,15 @@ const detail = `query WorkspacePull($owner: String!, $name: String!, $number: In
         ... on User { login } ... on Bot { login } ... on Team { combinedSlug }
       } } }
       locked viewerDidAuthor
-      reviews(last: 50) { totalCount nodes { id author { login } createdAt body state } }
-      comments(last: 50) { totalCount nodes { id author { login } createdAt body } }
+      reviews(last: 50) { totalCount nodes { id author { login } createdAt body viewerCanUpdate state } }
+      comments(last: 50) { totalCount nodes {
+        id author { login } createdAt body viewerCanUpdate viewerCanDelete
+      } }
       reviewThreads(last: 100) { totalCount nodes {
         id path line diffSide isResolved isOutdated viewerCanReply viewerCanResolve viewerCanUnresolve
-        comments(last: 50) { totalCount nodes { id author { login } createdAt body } }
+        comments(last: 50) { totalCount nodes {
+          id author { login } createdAt body viewerCanUpdate viewerCanDelete
+        } }
       } }
       commits(last: 1) { nodes { commit { statusCheckRollup {
         state contexts(first: 100) {
@@ -80,7 +88,7 @@ const detail = `query WorkspacePull($owner: String!, $name: String!, $number: In
 
 type Nodes<T> = { nodes: T[] };
 type Page<T> = Nodes<T> & { totalCount: number };
-type Actor = { login: string };
+type Actor = { login: string; __typename?: string };
 type Context = { isRequired: boolean } & (
   | { name: string; status: string; conclusion: string | null; detailsUrl: string | null }
   | { context: string; state: string; targetUrl: string | null }
@@ -101,7 +109,14 @@ type Row<T = Rollup> = {
   labels: Nodes<PullRow["labels"][number]>;
   commits: Nodes<{ commit: { statusCheckRollup: T | null } }>;
 };
-type Comment = { id: string; author: Actor | null; createdAt: string; body: string };
+type Comment = {
+  id: string;
+  author: Actor | null;
+  createdAt: string;
+  body: string;
+  viewerCanUpdate?: boolean;
+  viewerCanDelete?: boolean;
+};
 type Thread = {
   id: string;
   path: string;
@@ -141,6 +156,13 @@ type Standing = {
 };
 type Detail = Standing &
   Row<Rollup & { contexts: Page<Context> }> & {
+    id: string;
+    isCrossRepository: boolean;
+    maintainerCanModify: boolean;
+    viewerCanUpdateBranch: boolean;
+    headRef: { target: { oid: string } | null } | null;
+    /** Null once a fork was deleted. */
+    headRepository: Pick<RepositoryRules, "viewerPermission" | "defaultBranchRef"> | null;
     body: string;
     headRefName: string;
     baseRefName: string;
@@ -295,7 +317,7 @@ function allowedActions(
   const landing = stack ? stackThrough(stack, item.number) : [];
   const whole = (layers: StackLayer[]) =>
     !!layers.length && layers.every((layer) => layer.state === "open" && layer.sha);
-  const writer = ["ADMIN", "MAINTAIN", "WRITE"].includes(repository.viewerPermission ?? "");
+  const writer = canWrite(repository);
   const triager = writer || repository.viewerPermission === "TRIAGE";
   const speaker = !item.locked || writer;
   const mergeable = open && writer && !item.isDraft && !merge.waiting && !!merge.methods.length;
@@ -312,7 +334,23 @@ function allowedActions(
     reopen: item.state === "CLOSED" && item.viewerCanReopen,
     ready: open && item.isDraft && item.viewerCanUpdate,
     draft: open && !item.isDraft && item.viewerCanUpdate,
+    // In a stack this would pull its layers apart. Rebasing the stack does it for all of them.
+    update:
+      open && item.viewerCanUpdateBranch && item.mergeable !== "CONFLICTING" && stack === undefined,
+    deleteBranch:
+      !open &&
+      stack === undefined &&
+      canWrite(item.headRepository) &&
+      item.headRef?.target?.oid === item.headRefOid &&
+      item.headRefName !== item.baseRefName &&
+      item.headRefName !== item.headRepository?.defaultBranchRef?.name,
+    revert: item.state === "MERGED" && writer,
+    approveRuns: mayWait(item) && writer,
+    maintainerEdits: open && item.isCrossRepository && item.viewerDidAuthor,
     comment: speaker,
+    editComment: true,
+    deleteComment: true,
+    react: true,
     review: speaker,
     reply: item.reviewThreads.nodes.some((thread) => thread.viewerCanReply),
     resolve: item.reviewThreads.nodes.some(resolvable),
@@ -324,13 +362,20 @@ function allowedActions(
   };
   return (Object.keys(offers) as PullAction["kind"][]).filter((kind) => offers[kind]);
 }
+const canWrite = (repository: Pick<RepositoryRules, "viewerPermission"> | null) =>
+  ["ADMIN", "MAINTAIN", "WRITE"].includes(repository?.viewerPermission ?? "");
+/** GitHub holds back workflows for code of a fork and of some apps. */
+const mayWait = (item: Detail) =>
+  item.state === "OPEN" && (item.isCrossRepository || item.author?.__typename === "Bot");
 const resolvable = (thread: Thread) =>
   thread.isResolved ? thread.viewerCanUnresolve : thread.viewerCanResolve;
-const remark = ({ id, author, createdAt, body }: Comment): PullComment => ({
-  id,
-  author: author?.login ?? "Deleted user",
-  date: createdAt,
-  body,
+const remark = (comment: Comment): PullComment => ({
+  id: comment.id,
+  author: comment.author?.login ?? "Deleted user",
+  date: comment.createdAt,
+  body: comment.body,
+  ...(comment.viewerCanUpdate && { canEdit: true }),
+  ...(comment.viewerCanDelete && { canDelete: true }),
 });
 const newest = (a: PullComment, b: PullComment) => b.date.localeCompare(a.date);
 
@@ -352,6 +397,14 @@ export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
     throw Error("Pull request unavailable. Check the number and repository access.");
   const repository = result.repository!;
   const merge = mergeState(repository, item);
+  const allowed = allowedActions(repository, item, merge, stack);
+  // Few pull requests need these. The page works without them.
+  const [behind, waiting] = await Promise.all([
+    allowed.includes("update") ? readBehind(client, target(client, ref)).catch(() => undefined) : 0,
+    allowed.includes("approveRuns")
+      ? waitingRuns(client, ref.number, item.headRefOid).catch(() => [])
+      : [],
+  ]);
   const contexts = item.commits.nodes[0]?.commit.statusCheckRollup?.contexts;
   const events = [
     // The account's own review that it has not submitted yet stays on GitHub.
@@ -379,7 +432,11 @@ export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
     ...row(item),
     service: "GitHub",
     viewer: result.viewer.login,
-    can: allowedActions(repository, item, merge, stack),
+    id: item.id,
+    can: allowed.filter((kind) => kind !== "approveRuns" || waiting.length),
+    ...(behind && { behind }),
+    ...(waiting.length && { waitingRuns: waiting.length }),
+    ...(allowed.includes("maintainerEdits") && { maintainerEdits: item.maintainerCanModify }),
     merge,
     stack,
     body: item.body,

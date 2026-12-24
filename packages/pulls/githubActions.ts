@@ -1,6 +1,8 @@
 import type { GitHub } from "../github";
 import type { StackRebase } from "../workspace/restack";
 import { target } from "./github";
+import { approveRuns, deleteBranch, revert } from "./githubBranch";
+import { deleteRemark, editRemark, react } from "./githubRemarks";
 import { linkStack, mergeStack, rebaseStack } from "./githubStack";
 import {
   mergeMethods,
@@ -29,6 +31,7 @@ const mutations = {
   unresolve: mutation("unresolveReviewThread", "UnresolveReviewThreadInput"),
   review: mutation("addPullRequestReview", "AddPullRequestReviewInput"),
   edit: mutation("updatePullRequest", "UpdatePullRequestInput"),
+  update: mutation("updatePullRequestBranch", "UpdatePullRequestBranchInput"),
   viewed: mutation("markFileAsViewed", "MarkFileAsViewedInput"),
   unviewed: mutation("unmarkFileAsViewed", "UnmarkFileAsViewedInput"),
 };
@@ -84,7 +87,7 @@ export async function act(
   ref: PullRef,
   action: PullAction,
   rebase: StackRebase,
-): Promise<void> {
+): Promise<PullRef | void> {
   const variables = target(client, ref);
   // The ID is read here, so a page can only name pull requests of this repository.
   async function find() {
@@ -138,11 +141,56 @@ export async function act(
       return;
     }
     case "close":
-    case "reopen":
+    case "reopen": {
+      const body = action.comment === undefined ? undefined : written(action.comment);
+      const { id } = await find();
+      if (body) await client.mutate(mutations.comment, { input: { subjectId: id, body } });
+      try {
+        await client.mutate(mutations[action.kind], { input: { pullRequestId: id } });
+      } catch (error) {
+        if (!body) throw error;
+        throw Error(
+          `Your comment was posted, but it could not ${action.kind}. ${(error as Error).message}`,
+        );
+      }
+      return;
+    }
     case "ready":
     case "draft":
       await client.mutate(mutations[action.kind], { input: { pullRequestId: (await find()).id } });
       return;
+    case "update": {
+      const { method, sha } = action;
+      if (!["merge", "rebase"].includes(method) || !commit.test(sha)) throw Error("Invalid update.");
+      const { id } = await find();
+      await client.mutate(mutations.update, {
+        input: { pullRequestId: id, expectedHeadOid: sha, updateMethod: method.toUpperCase() },
+      });
+      return;
+    }
+    case "deleteBranch":
+      return deleteBranch(client, variables, action);
+    case "revert":
+      return revert(client, (await find()).id);
+    case "approveRuns": {
+      if ((await find()).headRefOid !== action.sha)
+        throw Error("There are newer commits. Refresh the pull request to see them first.");
+      return approveRuns(client, ref.number, action.sha);
+    }
+    case "maintainerEdits": {
+      if (typeof action.allow !== "boolean") throw Error("Invalid choice.");
+      const { id } = await find();
+      await client.mutate(mutations.edit, {
+        input: { pullRequestId: id, maintainerCanModify: action.allow },
+      });
+      return;
+    }
+    case "editComment":
+      return editRemark(client, ref, action);
+    case "deleteComment":
+      return deleteRemark(client, ref, action.comment);
+    case "react":
+      return react(client, ref, action);
     case "comment": {
       const body = written(action.body);
       await client.mutate(mutations.comment, { input: { subjectId: (await find()).id, body } });

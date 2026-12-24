@@ -952,9 +952,9 @@ export function startHost(options: HostOptions) {
     pullViewed: async (at, ref) => (await pullProvider(at.root)).viewed(ref),
     pullOptions: async (at, search) => (await pullProvider(at.root)).options(search),
     async pullAction(at, ref, action) {
-      await (await pullProvider(at.root)).act(ref, action);
-      return true;
+      return (await (await pullProvider(at.root)).act(ref, action)) ?? null;
     },
+    pullReactions: async (at, ref, ids) => (await pullProvider(at.root)).reactions(ref, ids),
     pullGuide: async (_, url) => guides.read(url),
     writePullGuide: async (at, thread, provider, pull, account) =>
       guides.write(await pullProvider(at.root), pull, {

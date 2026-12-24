@@ -55,8 +55,25 @@ export type PullAction =
   | { kind: "autoMerge"; method: MergeMethod; sha: string }
   /** Also leaves the merge queue. */
   | { kind: "cancelAutoMerge" }
-  | { kind: "close" | "reopen" | "ready" | "draft" }
+  /** The comment goes first. */
+  | { kind: "close" | "reopen"; comment?: string }
+  | { kind: "ready" | "draft" }
+  /** Brings the commits of the base branch into its branch. */
+  | { kind: "update"; method: UpdateMethod; sha: string }
+  /** Only once it is merged or closed, and while the branch is still at `sha`. */
+  | { kind: "deleteBranch"; branch: string; sha: string }
+  /** Opens a pull request that takes a merged one back. */
+  | { kind: "revert" }
+  /** Lets the workflows of this commit start that wait for someone to look at the code. */
+  | { kind: "approveRuns"; sha: string }
+  /** Whether people with write access may push to the branch, which is in a fork. */
+  | { kind: "maintainerEdits"; allow: boolean }
   | { kind: "comment"; body: string }
+  /** `from` is the text the edit started from, as with `edit`. */
+  | { kind: "editComment"; comment: string; body: string; from: string }
+  | { kind: "deleteComment"; comment: string }
+  /** On the description, a comment or a review, by ID. */
+  | { kind: "react"; subject: string; reaction: Reaction; on: boolean }
   | { kind: "reply"; thread: string; body: string }
   | { kind: "resolve"; thread: string; resolved: boolean }
   | { kind: "review"; sha: string; verdict: ReviewVerdict; body: string; comments: LineComment[] }
@@ -72,6 +89,23 @@ export type PullAction =
   | { kind: "rebaseStack"; stack: number; heads: StackHead[] }
   /** Stacks it on the open pull request whose branch it is based on. */
   | { kind: "stack" };
+export type UpdateMethod = "merge" | "rebase";
+export const reactions = [
+  "thumbs up",
+  "thumbs down",
+  "laugh",
+  "hooray",
+  "confused",
+  "heart",
+  "rocket",
+  "eyes",
+] as const;
+export type Reaction = (typeof reactions)[number];
+/** By the ID of what they are on. `people` names the first few. */
+export type PullReactions = Record<
+  string,
+  { can: boolean; given: { name: Reaction; count: number; mine: boolean; people: string[] }[] }
+>;
 export type StackHead = { number: number; sha: string };
 export type StackLayer = Pick<PullLink, "number" | "title" | "state" | "draft"> & {
   head: string;
@@ -102,7 +136,14 @@ export const verdicts = ["comment", "approve", "request changes"] as const;
 export type ReviewVerdict = (typeof verdicts)[number];
 /** A line of the diff. Removed lines are on the left, added and unchanged ones on the right. */
 export type LineComment = { path: string; line: number; side: "left" | "right"; body: string };
-export type PullComment = { id: string; author: string; date: string; body: string };
+export type PullComment = {
+  id: string;
+  author: string;
+  date: string;
+  body: string;
+  canEdit?: boolean;
+  canDelete?: boolean;
+};
 export type PullThread = {
   id: string;
   path: string;
@@ -150,6 +191,8 @@ export type PullPage = {
   next: string | null;
 };
 export type PullDetail = PullRow & {
+  /** Names the description where reactions can be put on it. */
+  id?: string;
   /** The name of the service, such as "GitHub". */
   service: string;
   /** The account that is signed in. */
@@ -175,6 +218,12 @@ export type PullDetail = PullRow & {
   /** A required one has to pass before the merge. */
   runs: { name: string; state: string; url?: string; required?: boolean }[];
   partialChecks: boolean;
+  /** Commits of the base branch that its branch lacks, when that is known and can be changed. */
+  behind?: number;
+  /** Workflow runs that wait until someone lets them start. */
+  waitingRuns?: number;
+  /** Set when this account decides whether maintainers may push to its branch. */
+  maintainerEdits?: boolean;
   /** The stack it belongs to, or null when that could not be read. */
   stack?: PullStack | null;
 };

@@ -24,6 +24,7 @@ import { Heading, Picker } from "./Edit";
 import { Guide } from "./Guide";
 import { fixAllTask, conflictTask, findingsOf, isFailed } from "./findings";
 import { FixButton, HandoffProvider, useHandoff } from "./Handoff";
+import { ReactionBar, ReactionsProvider } from "./Reactions";
 import { Content, Timeline } from "./Review";
 import { StackMenu } from "./Stack";
 import { startWatch } from "../../../packages/pulls/watch";
@@ -86,6 +87,7 @@ function Summary({ item, act }: { item: PullDetail; act: Act }) {
       )}
       <Section title="Description">
         {item.body ? <Content text={item.body} /> : <small>No description provided.</small>}
+        <ReactionBar subject={item.id} />
       </Section>
       <Section title={"Checks" + (item.runs.length ? " · " + item.runs.length : "")}>
         {!item.runs.length && (
@@ -317,9 +319,14 @@ export function PullInspector(props: Props) {
     return () => clearTimeout(timer);
   }, [copy]);
   const reload = () => refresh((n) => n + 1);
+  const latest = useRef(props.choose);
+  useEffect(() => {
+    latest.current = props.choose;
+  });
   const act = useCallback<Act>(
     async (action) => {
-      await ws.call("pullAction", pullRef(target), action);
+      const opened = await ws.call("pullAction", pullRef(target), action);
+      if (opened) return latest.current(opened);
       if (["merge", "mergeStack", "close"].includes(action.kind)) ended.current = true;
       refresh((n) => n + 1);
     },
@@ -445,7 +452,7 @@ export function PullInspector(props: Props) {
   );
   return (
     <HandoffProvider item={item} props={props}>
-      {page}
+      <ReactionsProvider item={item}>{page}</ReactionsProvider>
     </HandoffProvider>
   );
 }

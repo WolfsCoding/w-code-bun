@@ -9,6 +9,7 @@ import type {
   PullLink,
   PullOptions,
   PullPage,
+  PullReactions,
   PullRef,
   ViewedFiles,
 } from "./model";
@@ -31,11 +32,14 @@ export type PullProvider = {
   /** Pages count from 1. A page with fewer than 30 files is the last one. */
   files(ref: PullRef, page: number): Promise<PullFile[]>;
   viewed(ref: PullRef): Promise<ViewedFiles>;
+  /** The reactions on the description and the comments with these IDs. */
+  reactions(ref: PullRef, ids: string[]): Promise<PullReactions>;
   /**
    * Every write to an existing pull request. It runs only after the user asked for it, and when
-   * the service refuses it throws the service's own reason, which the page shows.
+   * the service refuses it throws the service's own reason, which the page shows. It answers with
+   * the pull request it opened, if any.
    */
-  act(ref: PullRef, action: PullAction): Promise<void>;
+  act(ref: PullRef, action: PullAction): Promise<PullRef | void>;
   /** The labels and people that match a search, or the first ones without one. */
   options(search: string): Promise<PullOptions>;
   /** What a pull request from the checked out branch would hold. Changes nothing. */

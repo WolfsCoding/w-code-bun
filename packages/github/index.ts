@@ -5,7 +5,7 @@ import type { RepositoryInfo, SourceControlStatus } from "../protocol";
 export type GitHub = {
   repository: string;
   get<T>(path: string, query?: Record<string, string>): Promise<T>;
-  query<T>(document: string, variables: Record<string, string | number | null>): Promise<T>;
+  query<T>(document: string, variables: Record<string, string | number | null | string[]>): Promise<T>;
   /**
    * Writes below `repos/<repository>`. Each part of `path` is one segment and is escaped here.
    * This and `mutate` are the only writes, and a refusal throws GitHub's own reason.
@@ -218,7 +218,7 @@ export async function github(root: string): Promise<GitHub> {
       const url = "repos/" + repository + (path ? "/" + path : "") + (params ? "?" + params : "");
       return api<T>(["--method", "GET", url]);
     },
-    async query<T>(document: string, variables: Record<string, string | number | null>) {
+    async query<T>(document: string, variables: Record<string, string | number | null | string[]>) {
       if (!/^\s*query\b/.test(document) || /\b(mutation|subscription)\b/i.test(document))
         throw Error("Only read-only GitHub queries are supported.");
       const result = await api<{ data: T; errors?: unknown[] }>(

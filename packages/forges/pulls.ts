@@ -175,6 +175,10 @@ export function pullsOf(service: PullService): PullProvider {
       numberOf(ref);
       return {};
     },
+    async reactions(ref) {
+      numberOf(ref);
+      return {};
+    },
     async options() {
       return { labels: [], people: [], more: { labels: false, people: false } };
     },

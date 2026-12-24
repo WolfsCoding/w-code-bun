@@ -41,6 +41,7 @@ import type {
   PullLink,
   PullOptions,
   PullPage,
+  PullReactions,
   PullRef,
   ViewedFiles,
 } from "../pulls/model";
@@ -644,7 +645,9 @@ export type WorkspaceMethods = IssueMethods & {
   pullFiles: (ref: PullRef, page: number) => PullFile[];
   pullViewed: (ref: PullRef) => ViewedFiles;
   /** Writes to a pull request. When the service refuses, the error is its own reason. */
-  pullAction: (ref: PullRef, action: PullAction) => boolean;
+  pullAction: (ref: PullRef, action: PullAction) => PullRef | null;
+  /** The reactions on the description and the comments with these IDs. */
+  pullReactions: (ref: PullRef, ids: string[]) => PullReactions;
   /** The guide last written for the pull request at this address. */
   pullGuide: (url: string) => ReviewGuide | null;
   /** Writes a guide with a one-shot model call and keeps it on this computer. */
