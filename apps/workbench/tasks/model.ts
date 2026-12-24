@@ -13,6 +13,7 @@ import {
 import {
   maxIntervalMinutes,
   maxPerHour,
+  onClock,
   wallClock,
   wallTime,
   type Schedule,
@@ -146,6 +147,7 @@ export function scheduleOf(draft: Draft, zone: string): Schedule | string {
 /** The task a draft asks for, or why it cannot be saved yet. */
 export function settingsOf(draft: Draft, zone: string): TaskSettings | string {
   const { name, prompt, project, provider, account, model, access, enabled, thread, steps } = draft;
+  const { fresh, start, gate } = draft;
   if (!name.trim()) return t("Enter a name.");
   if (!prompt.trim()) return t("Enter a prompt.");
   if (!project) return t("Choose a project.");
@@ -155,7 +157,9 @@ export function settingsOf(draft: Draft, zone: string): TaskSettings | string {
   if (empty >= 0) return t("Enter a prompt for step {n}.", { n: empty + 2 });
   return {
     ...{ name, prompt, project, provider, account, model: model.trim(), access, enabled, schedule },
-    ...(thread === undefined ? {} : { thread }),
+    ...(thread === undefined ? {} : { thread, ...(fresh && { fresh }) }),
+    ...(start && { start }),
+    ...(gate?.trim() && onClock(schedule) && { gate }),
     ...(steps && { steps: steps.map((step) => ({ ...step, model: step.model.trim() })) }),
   };
 }

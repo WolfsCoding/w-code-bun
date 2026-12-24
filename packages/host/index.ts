@@ -81,6 +81,7 @@ import { findServers } from "./mcp/mcpImport";
 import { findSkills } from "./agents/skills";
 import { forges as forgeStore, type ForgeOptions } from "../forges";
 import { threadBusy } from "../tasks";
+import { runPlace } from "./tasks/runPlace";
 import { lastEvent, scheduledTasks, type TaskClock } from "./tasks/tasks";
 import { agentApp } from "./agents/agentApp";
 import { agentTool, type AgentTool } from "./agents/agentServer";
@@ -1062,6 +1063,16 @@ export function startHost(options: HostOptions) {
     },
     busy: (thread) => jobs.has(thread),
     stop: (thread) => jobs.get(thread)?.stop.abort(),
+    place: (project, options, signal) =>
+      runPlace(project, options, signal, {
+        open: async (project, request) =>
+          (await scoped.openWorktree(await checkout(project.root), request)).root,
+        prefix: (project) => resolvePreferences(preferences.read(project.root)).branchPrefix,
+        actions: (project) => [
+          ...(project.actions ?? []),
+          ...configs.read(project.root).actions.filter((action) => action.allowed),
+        ],
+      }),
   });
   const agents = agentApp(
     db,

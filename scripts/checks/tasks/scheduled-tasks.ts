@@ -195,13 +195,13 @@ try {
   await advance(30);
   await rows("Morning digest").getByLabel("Started by a schedule").waitFor();
   assert.equal(await rows("Morning digest").locator(".tb-heading > .clip").textContent(), "comet");
-  assert.deepEqual(turns, [{ prompt, cwd: comet, access: "auto-accept-edits", provider: "codex" }]);
   await rows("Morning digest").click();
   await page.locator(".chat-user, .message").filter({ hasText: prompt }).first().waitFor();
   await page
     .locator(".answer")
     .filter({ hasText: "prompt=" + prompt })
     .waitFor();
+  assert.deepEqual(turns, [{ prompt, cwd: comet, access: "auto-accept-edits", provider: "codex" }]);
   await page.locator('[aria-label="Permissions: Auto-accept edits"]').waitFor();
   await shot("03-thread-dark");
 

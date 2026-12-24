@@ -75,6 +75,20 @@ test("every schedule survives the dialog", () => {
   });
 });
 
+test("a task keeps its worktree, fresh sessions and gate script in the dialog", () => {
+  const saved: TaskSettings = {
+    ...task({ kind: "interval", minutes: 5 }),
+    thread: null,
+    fresh: true,
+    start: { kind: "worktree", base: "main" },
+    gate: "git diff --quiet",
+  };
+  const draft = draftOf(saved, now, "UTC");
+  expect(settingsOf(draft, "UTC")).toMatchObject(saved);
+  // Only the clock asks a gate script.
+  expect(settingsOf({ ...draft, kind: "webhook" }, "UTC")).not.toHaveProperty("gate");
+});
+
 test("a one-off is the wall-clock time in the scheduler's time zone", () => {
   const draft = { ...newDraft(start, now, "UTC"), kind: "once" as const };
   const day = { ...draft, date: { year: 2026, month: 3, day: 8 }, time: { hour: 9, minute: 30 } };

@@ -163,6 +163,10 @@
 .st-dialog input[type="text"] {
   height: 32px;
 }
+.st-dialog input.st-code {
+  font-family: var(--font-mono, Consolas, monospace);
+  font-size: 12px;
+}
 .st-dialog textarea {
   display: block;
   min-height: 84px;

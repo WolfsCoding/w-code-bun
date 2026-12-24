@@ -384,6 +384,8 @@ export type ActiveTurn = Pick<
 > & {
   thread: string;
   workspace: string;
+  /** It began a session that knows nothing of the earlier ones. */
+  fresh?: true;
 };
 /** A turn an agent started. `from` is the title of the thread that agent works in. */
 export type AgentTurn = ActiveTurn & { from: string };

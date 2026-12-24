@@ -42,6 +42,7 @@ function session(db = new Database(":memory:")) {
     },
     busy: (thread) => world.busy.has(thread),
     stop() {},
+    place: () => Promise.reject(Error("unused")),
   });
   open.push(tasks);
   return {

@@ -282,6 +282,12 @@ A task starts a new thread for each run, or continues one thread. A continuing r
 
 One thread never runs two turns. A run that finds its thread working waits, and starts after that turn and the prompts the user has queued there. Only one run of a task waits: a later slot is skipped until it has started. A waiting run does not survive a restart. A run is skipped when its thread is archived, and a settled or snoozed thread becomes active again. Deleting a thread deletes the tasks that continue it. A thread that was switched to Full access after the task was saved gets no run until the task is saved again, with the warning shown.
 
+A task can work in a worktree. `packages/host/tasks/runPlace.ts` makes one for each run, or for the thread the first run starts, on a new branch named after the task and the day. The run is recorded as waiting first, so a restart does not make a second one. Setup actions of the project then run in it without a window. Those a message would wait for have to succeed, and the others end with the run. A worktree whose run never started is taken back. All steps of a workflow run share one.
+
+With **fresh** a task posts in one thread and starts a new provider session for every run, as `/clear` does.
+
+A gate script is one command line that `scripts.ts` runs before a run on the clock, in Command Prompt on Windows and `/bin/sh` elsewhere, for at most a minute. Any exit code but 0 skips the run. Consecutive skips share one row, so they do not push real runs off the list. Run now does not ask it.
+
 ### Webhooks
 
 A task can start on a webhook in place of a clock. `packages/host/tasks/webhooks.ts` gives each such task a random secret of 32 bytes, and its address is `/hooks/<task>/<secret>` on a listener of its own. That listener is apart from the workbench's server, is bound to `127.0.0.1` and is open only while a task has a webhook. Its port is kept in the profile, so an address outlives a restart. If another program holds the port, the listener uses a different one until the next start and the dialog says so. `taskWebhook(id, replace?)` reads the address or makes a new secret. No other answer carries it.

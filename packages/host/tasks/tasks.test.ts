@@ -47,6 +47,14 @@ function session(db = new Database(":memory:"), time = start) {
     busy: new Set<string>(),
     /** Turns that are asked for hang before anything is saved, as when the app dies there. */
     stuck: false,
+    /** The worktrees that were asked for. Each is made when the test calls its `make`. */
+    places: [] as {
+      base?: string;
+      task: string;
+      day: string;
+      make: (problem?: string) => void;
+      state: "made" | "released" | "discarded" | undefined;
+    }[],
   };
   let wake: (() => void) | undefined;
   const endings = new Map<string, (event: Ending) => void>();
@@ -77,9 +85,25 @@ function session(db = new Database(":memory:"), time = start) {
     async thread(id) {
       const thread = [...world.threads, ...tasks.unsaved(world.projects)].find((t) => t.id === id);
       const project = world.projects.find((item) => item.id === thread?.project && !item.archived);
-      return thread && project && { thread, workspace: project.root };
+      return thread && project && { thread, workspace: thread.worktree ?? project.root };
     },
     busy: (thread) => world.busy.has(thread),
+    async place(project, options, signal) {
+      const made = Promise.withResolvers<void>();
+      signal.addEventListener("abort", () => made.reject(Error("Stopped")), { once: true });
+      const make = (problem?: string) => (problem ? made.reject(Error(problem)) : made.resolve());
+      const place: (typeof world.places)[number] = { ...options, make, state: undefined };
+      world.places.push(place);
+      await made.promise;
+      place.state = "made";
+      const root = join(folder, "tree-" + world.places.length);
+      await mkdir(root);
+      return {
+        root,
+        release: () => void (place.state = "released"),
+        discard: async () => void (place.state = "discarded"),
+      };
+    },
     stop(thread) {
       world.stopped.push(thread);
       endings.get(thread)?.({ type: "error", value: "Stopped", stoppedByUser: true });
@@ -115,6 +139,11 @@ function session(db = new Database(":memory:"), time = start) {
     /** Waits for the scheduler to report changes until `done` holds. */
     async settled(done: () => boolean) {
       for (let version = -1; !done();) version = await tasks.until(version);
+    },
+    /** Waits until the latest run of the only task was given up. */
+    async skipped() {
+      for (let version = -1; ; version = await tasks.until(version))
+        if ((await this.only()).runs[0].outcome === "skipped") return;
     },
     /** The latest run of the only task, once it has ended. */
     async ended() {
@@ -671,6 +700,96 @@ const workflow = (patch: Partial<TaskSettings> = {}) =>
   task({ name: "Release", steps: review, ...patch });
 const answered = (result: string): Ending => ({ type: "end", value: "", result });
 
+test("a run gets its own worktree, and gives it back when it cannot start", async () => {
+  const s = session();
+  await s.saveTask(task({ start: { kind: "worktree", base: "main" } }));
+  await s.advance(start + 30 * MINUTE);
+  const [first] = s.world.places;
+  expect(first).toMatchObject({ base: "main", task: "Morning review", day: "2026-07-01" });
+  expect((await s.only()).runs).toMatchObject([
+    { outcome: "waiting", reason: "Its worktree is being prepared.", slot: start + 30 * MINUTE },
+  ]);
+  first.make();
+  await s.settled(() => s.world.started.length === 1);
+  const [job] = s.world.started;
+  expect(job.workspace).toBe(join(folder, "tree-1"));
+  expect(s.scheduler.unsaved([orbit])).toMatchObject([{ id: job.id, worktree: job.workspace }]);
+  await s.finish(job);
+  expect(first.state).toBe("released");
+  expect((await s.only()).runs).toMatchObject([{ outcome: "completed" }]);
+
+  // One that cannot be made, one that is stopped and one of a task that was switched off.
+  await s.advance(start + 60 * MINUTE);
+  s.world.places[1].make("There is no branch main anymore.");
+  await s.skipped();
+  await s.advance(start + 90 * MINUTE);
+  await s.stopTask((await s.only()).id);
+  await s.skipped();
+  await s.advance(start + 120 * MINUTE);
+  await s.saveTask({ ...task({ start: { kind: "worktree" } }), enabled: false }, (await s.only()).id);
+  s.world.places[3].make();
+  await s.skipped();
+  expect(s.world.places[3].state).toBe("discarded");
+  expect((await s.only()).runs).toMatchObject([
+    { outcome: "skipped", reason: "The task was off or paused when this run could start." },
+    { outcome: "skipped", reason: "Stopped before it started." },
+    { outcome: "skipped", reason: "There is no branch main anymore." },
+    { outcome: "completed" },
+  ]);
+  expect(s.world.started.length).toBe(1);
+});
+
+test("one thread keeps the worktree of its first run, with a new session for each run", async () => {
+  const s = session();
+  await s.saveTask(task({ start: { kind: "worktree" }, thread: null, fresh: true }));
+  await s.advance(start + 30 * MINUTE, () => s.world.places.length === 1);
+  s.world.places[0].make();
+  await s.settled(() => s.world.started.length === 1);
+  const [first] = s.world.started;
+  expect(first.fresh).toBeUndefined();
+  const [thread] = s.scheduler.unsaved([orbit]);
+  s.world.threads = [
+    {
+      ...thread,
+      sessionId: "session-1",
+      messages: [{ role: "user", text: first.userText!, turnId: first.turnId }],
+    },
+  ];
+  await s.finish(first);
+  await s.advance(start + 60 * MINUTE);
+  const second = s.world.started[1];
+  expect(second).toMatchObject({ id: first.id, workspace: first.workspace, fresh: true });
+  expect(second.sessionId).toBeUndefined();
+  expect(second.prompt).toBe("Review the open pull requests.");
+  expect(s.scheduler.continued()).toMatchObject([{ thread: first.id, fresh: true }]);
+  expect(s.world.places.length).toBe(1);
+});
+
+test("a gate script decides about runs on the schedule only, and leaves one line behind", async () => {
+  const s = session();
+  await s.saveTask(task({ gate: "cd open-the-gate" }));
+  await s.advance(start + 30 * MINUTE);
+  await s.advance(start + 60 * MINUTE);
+  expect((await s.only()).runs).toEqual([
+    {
+      id: expect.any(Number),
+      slot: start + 60 * MINUTE,
+      started: start + 60 * MINUTE,
+      outcome: "skipped",
+      reason: "The gate script did not let it start.",
+    },
+  ]);
+  expect((await s.only()).next).toBe(start + 90 * MINUTE);
+  // It runs in the project's folder.
+  await mkdir(join(orbit.root, "open-the-gate"));
+  await s.advance(start + 90 * MINUTE);
+  expect(s.world.started.length).toBe(1);
+  await s.finish(s.world.started[0]);
+  await rm(join(orbit.root, "open-the-gate"), { recursive: true });
+  await s.runTask((await s.only()).id);
+  expect(s.world.started.length).toBe(2);
+});
+
 test("a workflow runs its steps in order, each with its own agent and the results before it", async () => {
   const s = session();
   const { id } = (await s.saveTask(workflow({ schedule: { kind: "manual" } }))).tasks[0];
@@ -834,6 +953,7 @@ test("a custom frontend has no scheduled tasks", async () => {
     thread: async () => undefined,
     busy: () => false,
     stop() {},
+    place: () => Promise.reject(Error("unused")),
   });
   expect(tasks.methods.tasks()).rejects.toThrow("Scheduled tasks need the built-in workbench.");
   expect(tasks.unsaved([orbit])).toEqual([]);

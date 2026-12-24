@@ -51,6 +51,8 @@ export function parseSchedule(value: unknown): Schedule | undefined {
   if (!days.every((day) => whole(day, 0, 6))) return;
   return { kind, time: parsed, days: [...new Set<number>(days)].sort((a, b) => a - b) };
 }
+/** Whether time starts its runs, rather than the user or something that happened. */
+export const onClock = ({ kind }: Pick<Schedule, "kind">) => kind !== "webhook" && kind !== "manual";
 /** Whether two parsed schedules ask for the same runs. */
 export const sameSchedule = (a: Schedule, b: Schedule) => JSON.stringify(a) === JSON.stringify(b);
 

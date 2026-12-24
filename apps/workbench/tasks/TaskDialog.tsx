@@ -12,7 +12,7 @@ import {
   type TaskSettings,
   type TaskStep,
 } from "../../../packages/tasks";
-import { nextRun, type TimeOfDay } from "../../../packages/tasks/schedule";
+import { nextRun, onClock, type TimeOfDay } from "../../../packages/tasks/schedule";
 import { defaultWebhookPrompt } from "../../../packages/tasks/template";
 import { allowsAccess, allowsProvider } from "../../../packages/policy";
 import { accountLabel, findAccount, useAccounts, type ShownAccount } from "../agents/accounts";
@@ -39,6 +39,7 @@ import {
   type Draft,
   type Start,
 } from "./model";
+import { GateField, PlaceField, type ReadBranches } from "./PlaceField";
 import { WebhookAddress, type ReadWebhook } from "./Webhook";
 
 const numbered = (count: number, first: number, label: (value: number) => string = String) =>
@@ -254,6 +255,7 @@ type Props = {
   workflow: boolean;
   /** Every project a task can run in, by id. */
   projects: (readonly [id: string, name: string])[];
+  branches: ReadBranches;
   /** The threads the workbench holds, which a task can continue. */
   threads: Thread[];
   /** What a new task in this project starts with. */
@@ -420,14 +422,20 @@ export function TaskDialog(props: Props) {
               <div className="st-pair">
                 <Select
                   label={t("Destination")}
-                  value={draft.thread === undefined ? "new" : "one"}
+                  value={draft.thread === undefined ? "new" : draft.fresh ? "fresh" : "one"}
                   options={
                     [
                       ["new", t("New thread each run")],
                       ["one", t("One thread, continuing the conversation")],
+                      ["fresh", t("One thread, fresh session each run")],
                     ] as const
                   }
-                  onChange={(kind) => edit({ thread: kind === "one" ? null : undefined })}
+                  onChange={(kind) =>
+                    edit({
+                      thread: kind === "new" ? undefined : (draft.thread ?? null),
+                      fresh: kind === "fresh" || undefined,
+                    })
+                  }
                 />
                 {draft.thread !== undefined && (
                   <Select
@@ -447,17 +455,30 @@ export function TaskDialog(props: Props) {
               <p className="st-note">
                 {draft.thread === undefined
                   ? t("Each run starts a new thread.")
-                  : (draft.thread
+                  : (draft.fresh
                       ? t(
-                          "Each run continues this conversation, in its workspace and with its current model.",
+                          "All runs post in one thread. Each starts a session that knows nothing of the runs before it.",
                         )
-                      : t("The first run starts a thread. Later runs continue that conversation.")) +
+                      : draft.thread
+                        ? t(
+                            "Each run continues this conversation, in its workspace and with its current model.",
+                          )
+                        : t("The first run starts a thread. Later runs continue that conversation.")) +
                     " " +
                     t(
                       "A run waits while the thread is busy. Deleting the thread also deletes this task.",
                     )}
               </p>
             </div>
+          )}
+          {!draft.thread && (
+            <PlaceField
+              project={draft.project}
+              value={draft.start}
+              use={steps ? "steps" : draft.thread === null ? "thread" : "run"}
+              branches={props.branches}
+              change={(start) => edit({ start })}
+            />
           )}
           {steps ? (
             <>
@@ -600,6 +621,7 @@ export function TaskDialog(props: Props) {
             )}
             <p className="st-note">{preview}</p>
           </div>
+          {onClock(draft) && <GateField value={draft.gate ?? ""} change={(gate) => edit({ gate })} />}
           {webhook && (
             <>
               <div className="st-field">

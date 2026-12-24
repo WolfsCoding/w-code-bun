@@ -3,7 +3,7 @@ import { Fragment, useEffect, useState } from "react";
 import { CalendarClock, ChevronRight, Pencil, Play, Plus, Square, Trash2, Workflow } from "lucide-react";
 import type { Thread } from "../../../packages/protocol";
 import type { ScheduledTask, StepRun, TaskList, TaskRun, TaskSettings } from "../../../packages/tasks";
-import { call } from "../app/api";
+import { call, callIn } from "../app/api";
 import { ConfirmDialog } from "../ui/dialogs";
 import { t } from "../i18n";
 import { Group, Row, Switch } from "../settings/Controls";
@@ -174,10 +174,14 @@ export function ScheduledTasks(props: Props) {
     return next + " · " + t("Last run {relative}: {outcome}", { relative, outcome: runLabel(last) });
   }
   function under(task: ScheduledTask) {
-    if (task.steps) return " · " + t("{n} steps", { n: task.steps.length + 1 });
-    if (task.thread === undefined) return "";
-    if (!task.thread) return " · " + t("Continues its first thread");
-    return " · " + t("Continues “{title}”", { title: titles.get(task.thread) ?? t("a thread") });
+    const place = task.start && !task.thread ? " · " + t("New worktree") : "";
+    if (task.steps) return " · " + t("{n} steps", { n: task.steps.length + 1 }) + place;
+    if (task.thread === undefined) return place;
+    if (!task.thread) return " · " + t("Continues its first thread") + place;
+    const title = titles.get(task.thread) ?? t("a thread");
+    return (
+      " · " + (task.fresh ? t("Posts in “{title}”", { title }) : t("Continues “{title}”", { title }))
+    );
   }
   const active = ({ outcome }: TaskRun) => outcome === "running" || outcome === "waiting";
   const opener = (thread: string) => (titles.has(thread) ? () => open(thread) : undefined);
@@ -326,6 +330,10 @@ export function ScheduledTasks(props: Props) {
             ),
           ]}
           threads={threads}
+          branches={async (project) => {
+            const { root } = [...projects.list, ...projects.archived].find(({ id }) => id === project)!;
+            return (await callIn(root, "branches")).local.map(({ name }) => name);
+          }}
           defaults={(project) =>
             taskDefaults(project, controller.preferencesOf(project), threads[0] ?? { provider: "codex" })
           }

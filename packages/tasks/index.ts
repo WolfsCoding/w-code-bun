@@ -2,7 +2,7 @@
 import { isAccess, type Access } from "../agents/access";
 import { isProvider, type Provider } from "../agents/providers";
 import { modelPattern } from "../preferences";
-import { parseSchedule, type Schedule } from "./schedule";
+import { onClock, parseSchedule, type Schedule } from "./schedule";
 
 /** One prompt and the agent that gets it. */
 export type TaskStep = {
@@ -32,6 +32,15 @@ export type TaskSettings = TaskStep & {
    * thread. `access` is then the most it may run with: Full access only when the user saw that here.
    */
   thread?: string | null;
+  /** Each run in that one thread starts a session that knows nothing of the runs before it. */
+  fresh?: true;
+  /**
+   * A new worktree of the project for each run, or for the thread that the first run starts. Without
+   * a `base` it starts from the branch the project folder has checked out.
+   */
+  start?: { kind: "worktree"; base?: string };
+  /** A command that decides whether a run on the schedule starts. Only exit code 0 lets it. */
+  gate?: string;
 };
 type Started = "running" | "completed" | "failed" | "stopped" | "interrupted";
 /** A step that a run of a workflow has started. */
@@ -76,6 +85,7 @@ export const tasksUnavailable = "Scheduled tasks need the built-in workbench.";
 export const maxTaskName = 100;
 export const maxTaskPrompt = 20000;
 export const maxSteps = 10;
+export const maxGate = 4096;
 
 const fields = (value: unknown) =>
   (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
@@ -92,12 +102,21 @@ function parseStep(value: unknown): TaskStep {
   if (!isAccess(access)) throw Error("Choose a permission mode.");
   return { prompt, provider, ...(account === undefined ? {} : { account }), model, access };
 }
+function parseStart(value: unknown): TaskSettings["start"] {
+  const { kind, base } = fields(value);
+  if (value === undefined || kind === "checkout") return;
+  if (kind !== "worktree" || (base !== undefined && (typeof base !== "string" || base.length > 250)))
+    throw Error("Choose where the task runs.");
+  return { kind, ...(base?.trim() && { base: base.trim() }) };
+}
 /** The task in `value`. Throws what to tell the user when it is incomplete. */
 export function parseTask(value: unknown): TaskSettings {
   const input = fields(value);
   const name = typeof input.name === "string" ? input.name.trim() : "";
   const { project, enabled, thread, steps } = input;
   const schedule = parseSchedule(input.schedule);
+  const start = parseStart(input.start);
+  const gate = typeof input.gate === "string" ? input.gate.trim() : "";
   if (!name) throw Error("Enter a name.");
   if (name.length > maxTaskName) throw Error("Enter a shorter name.");
   if (typeof project !== "string" || !project) throw Error("Choose a project.");
@@ -107,9 +126,12 @@ export function parseTask(value: unknown): TaskSettings {
   if (steps !== undefined && (!Array.isArray(steps) || !steps.length || steps.length >= maxSteps))
     throw Error(`A workflow has 2 to ${maxSteps} steps.`);
   if (steps && thread !== undefined) throw Error("Each step of a workflow has a thread of its own.");
+  if (gate.length > maxGate || /\p{Cc}/u.test(gate)) throw Error("Enter a gate script of one line.");
   return {
     ...{ name, project, ...parseStep(input), schedule, enabled: enabled !== false },
-    ...(thread === undefined ? {} : { thread }),
+    ...(thread === undefined ? {} : { thread, ...(input.fresh === true && { fresh: true }) }),
+    ...(start && { start }),
+    ...(gate && onClock(schedule) && { gate }),
     ...(steps && { steps: steps.map(parseStep) }),
   };
 }
