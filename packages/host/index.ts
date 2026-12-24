@@ -36,6 +36,7 @@ import { mcpApps } from "./mcp/apps";
 import { framePath, frameStore } from "./pages/frames";
 import { parseProjectActions, parseProjectIcon } from "../protocol/project";
 import { findRepository, github, originRepository, publishRepository, sourceControl } from "../github";
+import { signedUpload } from "../github/media";
 import { githubPulls } from "../pulls";
 import {
   agentCommands,
@@ -955,6 +956,7 @@ export function startHost(options: HostOptions) {
       return (await (await pullProvider(at.root)).act(ref, action)) ?? null;
     },
     pullReactions: async (at, ref, ids) => (await pullProvider(at.root)).reactions(ref, ids),
+    signedUpload: async (at, url) => signedUpload((await originRepository(at.root)) ?? "", url),
     pullGuide: async (_, url) => guides.read(url),
     writePullGuide: async (at, thread, provider, pull, account) =>
       guides.write(await pullProvider(at.root), pull, {

@@ -10,6 +10,9 @@ export type Gallery = { images: Shown[]; index: number };
 /** Opens the images of a reply in the larger view. Null where an image already is in a link. */
 export const GalleryContext = createContext<((gallery: Gallery) => void) | null>(null);
 
+/** Finds the address that shows an image its site keeps behind a sign-in. */
+export const SignedContext = createContext<((src: string) => Promise<string>) | null>(null);
+
 const isRemote = (src: string) => /^https?:\/\//i.test(src);
 
 /** The file an image names, undecoded when it is a file URL. */
@@ -29,6 +32,7 @@ export const showsImage = (src: string) =>
 export function ReplyImage({ src, alt }: Shown) {
   const { call } = useWorkspace();
   const open = use(GalleryContext);
+  const signed = use(SignedContext);
   const local = !isRemote(src) && !/^data:/i.test(src);
   const [url, setUrl] = useState(local ? undefined : src);
   const [failed, setFailed] = useState(false);
@@ -53,6 +57,7 @@ export function ReplyImage({ src, alt }: Shown) {
         data-tip="Try again"
         onClick={() => {
           setFailed(false);
+          setUrl(local ? undefined : src);
           setAttempt(attempt + 1);
         }}
       >
@@ -70,7 +75,10 @@ export function ReplyImage({ src, alt }: Shown) {
       decoding="async"
       referrerPolicy="no-referrer"
       onLoad={(e) => grown(e.currentTarget)}
-      onError={() => setFailed(true)}
+      onError={() => {
+        if (signed && url === src) signed(src).then(setUrl, () => setFailed(true));
+        else setFailed(true);
+      }}
     />
   );
   if (!open) return image;

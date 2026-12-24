@@ -86,7 +86,21 @@ function Summary({ item, act }: { item: PullDetail; act: Act }) {
         </div>
       )}
       <Section title="Description">
-        {item.body ? <Content text={item.body} /> : <small>No description provided.</small>}
+        {item.body ? (
+          <Content
+            text={item.body}
+            save={
+              item.can.includes("edit")
+                ? (body) => {
+                    const { title } = item;
+                    return act({ kind: "edit", title, body, from: { title, body: item.body } });
+                  }
+                : undefined
+            }
+          />
+        ) : (
+          <small>No description provided.</small>
+        )}
         <ReactionBar subject={item.id} />
       </Section>
       <Section title={"Checks" + (item.runs.length ? " · " + item.runs.length : "")}>

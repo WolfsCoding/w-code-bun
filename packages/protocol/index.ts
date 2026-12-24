@@ -648,6 +648,8 @@ export type WorkspaceMethods = IssueMethods & {
   pullAction: (ref: PullRef, action: PullAction) => PullRef | null;
   /** The reactions on the description and the comments with these IDs. */
   pullReactions: (ref: PullRef, ids: string[]) => PullReactions;
+  /** An address that shows an image uploaded to a private repository for a few minutes. */
+  signedUpload: (url: string) => string;
   /** The guide last written for the pull request at this address. */
   pullGuide: (url: string) => ReviewGuide | null;
   /** Writes a guide with a one-shot model call and keeps it on this computer. */

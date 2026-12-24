@@ -493,6 +493,12 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
     return {};
   }
 
+  /** An upload to a private repository gets an address that is signed for a while. */
+  const rendered = (text: string) => {
+    const id = /assets\/([\w-]+)/.exec(text)![1];
+    const signed = `https://private-user-images.githubusercontent.com/1/${id}.png?a=1&amp;jwt=token`;
+    return `<p dir="auto"><a href="${signed}"><img src="${signed}" alt="" /></a></p>`;
+  };
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -504,6 +510,8 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
       const [, , , first, method, path] = args;
       let answer: Answer;
       try {
+        if (path === "markdown")
+          return Response.json({ stdout: rendered(JSON.parse(input).text), stderr: "", code: 0 });
         answer =
           first === "graphql"
             ? graphql(JSON.parse(input))

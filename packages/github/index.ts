@@ -118,6 +118,15 @@ async function api<T>(args: string[], input?: string, refused?: typeof refusal):
   }
 }
 
+/** The HTML that GitHub makes of a comment in this repository. */
+export const renderMarkdown = (repository: string, text: string) =>
+  execute(
+    "gh",
+    ["api", "--hostname", "github.com", "--method", "POST", "markdown", "--input", "-"],
+    undefined,
+    JSON.stringify({ text, mode: "gfm", context: repository }),
+  );
+
 /** Creates an issue or a comment, or changes an issue. `path` comes from server code only. */
 export function writeIssue<T>(
   repository: string,

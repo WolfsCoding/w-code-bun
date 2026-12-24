@@ -1,9 +1,10 @@
 import { useState, type FormEvent, type ReactNode } from "react";
-import Markdown from "react-markdown";
+
 import { CircleCheck, CircleDashed, Ellipsis, MessageSquareDiff, Pencil, Trash2, X } from "lucide-react";
 import type { PullComment, PullDetail, PullThread, ReviewVerdict } from "../../../packages/pulls/model";
 import type { Act } from "./Actions";
 import { ConfirmDialog, Modal } from "../ui/dialogs";
+import { RemoteMarkdown } from "../ui/RemoteMarkdown";
 import { Menu, Person, Signal, Time } from "./Controls";
 import { RemarkTools } from "./Handoff";
 import { ReactionBar } from "./Reactions";
@@ -20,28 +21,9 @@ import {
 
 export const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export function Content({ text }: { text: string }) {
-  return (
-    <div className="pr-markdown">
-      <Markdown
-        skipHtml
-        components={{
-          img: ({ alt }) => <span>{alt}</span>,
-          a: ({ href, children }) =>
-            href?.startsWith("https://") ? (
-              <a href={href} target="_blank" rel="noreferrer">
-                {children}
-              </a>
-            ) : (
-              <span>{children}</span>
-            ),
-        }}
-      >
-        {text}
-      </Markdown>
-    </div>
-  );
-}
+export const Content = (props: { text: string; save?: (text: string) => Promise<unknown> }) => (
+  <RemoteMarkdown className="pr-markdown" {...props} />
+);
 export function Refused({ children }: { children: string }) {
   return (
     children && (
@@ -206,7 +188,16 @@ function Remark({
           }}
         />
       ) : (
-        item.body && <Content text={item.body} />
+        item.body && (
+          <Content
+            text={item.body}
+            save={
+              item.canEdit
+                ? (body) => act({ kind: "editComment", comment: item.id, body, from: item.body })
+                : undefined
+            }
+          />
+        )
       )}
       <ReactionBar subject={item.id} />
       {asking && (

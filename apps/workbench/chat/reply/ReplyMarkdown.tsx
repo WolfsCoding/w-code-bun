@@ -19,7 +19,7 @@ import "./reply.css";
 export type ReplyActions = { root: string; open: (path: string, line?: number) => void };
 const ActionsContext = createContext<ReplyActions>({ root: "", open: () => {} });
 /** The Markdown a block was read from. */
-const SourceContext = createContext("");
+export const SourceContext = createContext("");
 
 type Tag<Name extends keyof React.JSX.IntrinsicElements> = ComponentProps<Name> & ExtraProps;
 
@@ -158,7 +158,7 @@ function LinkTarget({ children, href = "", id }: Tag<"a">) {
   );
 }
 
-const components: Components = {
+export const components: Components = {
   pre: Pre,
   code: Code,
   table: Table,
@@ -181,7 +181,7 @@ function remarkBreaks() {
     }) as RootContent[] as typeof parent.children;
   };
 }
-const plugins = [remarkGfm, remarkMath, remarkBreaks];
+export const plugins = [remarkGfm, remarkMath, remarkBreaks];
 
 // react-markdown drops drive paths as unknown protocols. Link and Image take addresses they know only.
 const keepUrl = (url: string) => url;
