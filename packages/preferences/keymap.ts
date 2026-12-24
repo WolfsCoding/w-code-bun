@@ -73,6 +73,8 @@ export const commands = {
     key: "Ctrl+Shift+Tab",
     when: "isDesktop && !terminalFocus",
   }),
+  previousTurn: thread("Previous turn"),
+  nextTurn: thread("Next turn"),
   settleThread: thread("Settle or restore thread", "Ctrl+Shift+S"),
   pinThread: thread("Pin or unpin thread", "Ctrl+Alt+Shift+P"),
   undoThread: thread("Undo last thread change", { key: "Ctrl+Z", when: "!inputFocus" }),

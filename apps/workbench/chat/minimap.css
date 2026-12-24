@@ -1,0 +1,122 @@
+.chat-minimap {
+  position: absolute;
+  inset: 0;
+  container-type: size;
+  pointer-events: none;
+}
+.chat-minimap[data-wide="false"] {
+  opacity: 0;
+  transition: opacity 150ms;
+}
+.chat-minimap[data-wide="false"]:is(:hover, :focus-within) {
+  opacity: 1;
+}
+@media (pointer: coarse) {
+  .chat-minimap[data-wide="false"] {
+    display: none;
+  }
+}
+.chat-minimap-rail {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: auto;
+}
+.chat-minimap-rail > button:not(.chat-minimap-marks) {
+  position: absolute;
+  left: 4px;
+  bottom: calc(100% + 6px);
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  transform: translateX(-50%);
+  border-radius: 5px;
+  opacity: 0;
+  transition: opacity 150ms;
+}
+.chat-minimap-marks ~ button:not(.chat-minimap-marks) {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+.chat-minimap-rail:hover > button,
+.chat-minimap-rail > button:focus-visible {
+  opacity: 1;
+}
+.chat-minimap-rail:hover > button:disabled {
+  opacity: 0.4;
+}
+.chat-minimap-rail > button svg {
+  width: 14px;
+  height: 14px;
+}
+.workbench .chat-minimap .chat-minimap-marks:is(*, :hover, :active) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-height: 0;
+  padding: 0;
+  border-radius: 3px;
+  background: none;
+  cursor: pointer;
+}
+/* The ends and the way to the buttons can be hit too. */
+.chat-minimap-marks::before {
+  content: "";
+  position: absolute;
+  inset: -6px 0;
+}
+.chat-minimap-marks > span {
+  position: absolute;
+  left: 0;
+  width: 24px;
+  height: 2px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--fg) 22%, transparent);
+  transform: translateY(-50%) scaleX(0.333);
+  transform-origin: left;
+  transition: transform 150ms;
+}
+.chat-minimap-marks > span[data-seen="true"] {
+  background: color-mix(in srgb, var(--fg) 65%, transparent);
+}
+.chat-minimap-marks > span[data-near="2"] {
+  transform: translateY(-50%) scaleX(0.417);
+}
+.chat-minimap-marks > span[data-near="1"] {
+  transform: translateY(-50%) scaleX(0.667);
+}
+.chat-minimap-marks > span[data-near="0"] {
+  background: var(--fg);
+  transform: translateY(-50%) scaleX(1);
+}
+.chat-minimap .chat-minimap-preview {
+  position: absolute;
+  left: 32px;
+  width: min(320px, 100cqw - 48px);
+  padding: 10px 12px;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.chat-minimap-preview strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 500;
+}
+.chat-minimap-preview p {
+  display: -webkit-box;
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 20px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-minimap,
+  .chat-minimap * {
+    transition: none;
+  }
+}

@@ -15,7 +15,7 @@ function written({ role, text, workMessages = [] }: Message) {
   return role === "error" ? "" : [...workMessages.map((item) => item.text), text].join("\0");
 }
 /** Roughly the text Markdown shows, for messages that are not rendered yet. */
-const plain = (markdown: string) =>
+export const plain = (markdown: string) =>
   markdown.replace(/!?\[([^\]\n]*)\]\([^)\n]*\)/g, "$1").replace(/\*\*|~~|`+|^#{1,6} /gm, "");
 
 const texts = new WeakMap<Message, string>();
