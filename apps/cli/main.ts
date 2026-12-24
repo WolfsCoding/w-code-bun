@@ -24,6 +24,8 @@ const help = `w-code: W Code without its window, and access from other devices
                                    Choose who may reach this computer. Off at first
   w-code network relay <address>|off
                                    Let paired devices come in through a relay
+  w-code network dev-servers on|off
+                                   Let paired devices use the browser and local ports here. Off at first
   w-code pair                     Show a code that lets one device in
   w-code devices                   List paired devices
   w-code revoke <id>|--all         End a device's access
@@ -49,6 +51,7 @@ const { values, positionals } = parseArgs({
     json: { type: "boolean" },
     all: { type: "boolean" },
     pair: { type: "boolean" },
+    "dev-servers": { type: "boolean" },
     service: { type: "boolean" },
     help: { type: "boolean", short: "h" },
   },
@@ -118,6 +121,7 @@ function showAccess(state: AccessSnapshot) {
   say("Network   " + modeNames[state.network]);
   for (const { url } of state.endpoints) say("          " + url);
   if (state.problem) say("          " + state.problem);
+  if (state.devServers) say("Servers   Paired devices can use the browser and local ports here.");
   if (state.relay) say(`Relay     ${state.relay.url} ${state.relay.error ?? state.relay.state}`);
 }
 function showDevices(devices: AccessSnapshot["devices"]) {
@@ -188,8 +192,12 @@ const commands: Record<string, () => Promise<unknown>> = {
       const key = process.env.WCB_RELAY_KEY || prompt("Access key:") || "";
       return showAccess(await control(profile, "access", { type: "relay", url, key }));
     }
+    if (name === "dev-servers" && (url === "on" || url === "off"))
+      return showAccess(await control(profile, "access", { type: "devServers", on: url === "on" }));
     if (!Object.hasOwn(modes, name))
-      throw Error("Use: w-code network off|tailscale|lan, or w-code network relay <address>|off");
+      throw Error(
+        "Use: w-code network off|tailscale|lan, w-code network relay <address>|off, or w-code network dev-servers on|off",
+      );
     const port = values.port === undefined ? undefined : Number(values.port);
     showAccess(await control(profile, "access", { type: "network", mode: modes[name], port }));
   },
@@ -216,6 +224,7 @@ const commands: Record<string, () => Promise<unknown>> = {
       "gateway",
       values.port === undefined ? undefined : Number(values.port),
     );
+    if (values["dev-servers"]) await control(profile, "access", { type: "devServers", on: true });
     const code = values.pair
       ? (await control(profile, "access", { type: "code" })).code?.code
       : undefined;

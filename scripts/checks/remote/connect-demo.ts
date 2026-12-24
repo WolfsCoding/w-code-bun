@@ -106,9 +106,10 @@ async function windowDemo(name: string, via: "palette" | "menu") {
           tailscale: { state: "missing" },
           tailscaleServe: false,
           alerts: "off",
+          devServers: false,
           devices: [],
         } satisfies AccessSnapshot,
-        machines: { machines: [], distros: [] } satisfies MachineReply,
+        machines: { machines: [], distros: [], forwards: [] } satisfies MachineReply,
         guests: { links: [] } satisfies GuestReply,
       };
       const key = path.slice(5);

@@ -14,7 +14,9 @@ import {
   type Hold,
   type Runtime,
 } from "./reach";
+import { portForwards } from "./ports";
 import { cleanName } from "./store";
+import type { LocalServer } from "../browser/types";
 import type { HostDescriptor, Machine, MachineAction, MachineReply, PairReply } from "./types";
 import { readRelayLink, relayForward } from "./viaRelay";
 
@@ -135,11 +137,18 @@ export function machineStore(db: Database, deps: MachineDeps) {
       throw error;
     }
   }
+  function shellOf(kind: "ssh" | "wsl", target: string) {
+    return {
+      shell: kind === "ssh" ? sshShell(run, target) : wslShell(run, target),
+      problem: (stderr: string) =>
+        kind === "ssh"
+          ? sshProblem(target, stderr)
+          : `Could not start ${target}. ${stderr.trim()}`.trim(),
+    };
+  }
   /** SSH and WSL: starts the host over there and opens a way to its gateway. */
   async function connectThrough(kind: "ssh" | "wsl", target: string) {
-    const shell = kind === "ssh" ? sshShell(run, target) : wslShell(run, target);
-    const problem = (stderr: string) =>
-      kind === "ssh" ? sshProblem(target, stderr) : `Could not start ${target}. ${stderr.trim()}`.trim();
+    const { shell, problem } = shellOf(kind, target);
     const runtime = await deps.runtime();
     const known = rows.all().find((row) => row.kind === kind && row.target === target);
     const session = known && (await deps.secrets(known.id).get());
@@ -198,10 +207,40 @@ export function machineStore(db: Database, deps: MachineDeps) {
     return promise;
   }
 
+  /** Calls a method of another machine. It opens the way there first. */
+  async function ask(id: string, method: string, args: unknown[]): Promise<unknown> {
+    const { address } = await connect(find(id));
+    const token = await deps.secrets(id).get();
+    const response = await fetch(address + "/api/" + method, {
+      method: "POST",
+      redirect: "error",
+      headers: { authorization: "Bearer " + token },
+      body: JSON.stringify(args),
+      signal: AbortSignal.timeout(300_000),
+    }).catch(() => {
+      throw Error("The connection to that machine ended. Try again.");
+    });
+    if (response.ok) return response.json();
+    const problem = await response.text();
+    throw Error(
+      problem === "Unknown method"
+        ? "Update W Code on that machine first."
+        : problem || "That machine refused.",
+    );
+  }
+  const forwards = portForwards(async (id) => {
+    const { address } = await connect(find(id));
+    const token = await deps.secrets(id).get();
+    if (!token) throw Error("Pair with that machine again.");
+    return { address, token };
+  });
+  const serversOf = (id: string) => ask(id, "devServers", []) as Promise<LocalServer[] | null>;
+
   return {
     async machines(action: MachineAction): Promise<MachineReply> {
       let url: string | undefined;
       let show: { id: string; address: string } | undefined;
+      let servers: LocalServer[] | null | undefined;
       switch (action?.type) {
         case "list":
           break;
@@ -238,7 +277,27 @@ export function machineStore(db: Database, deps: MachineDeps) {
           show = await connect(find(action.id));
           break;
         case "disconnect":
+          forwards.end(action.id);
           disconnect(action.id);
+          break;
+        case "servers":
+          servers = await serversOf(action.id);
+          break;
+        case "shareServers": {
+          const { kind, target } = find(action.id);
+          if (kind !== "ssh" && kind !== "wsl") throw Error("Turn this on at that machine.");
+          const { shell, problem } = shellOf(kind, target);
+          await startThere(shell, await deps.runtime(), { pair: false, devServers: true, problem });
+          servers = await serversOf(action.id);
+          break;
+        }
+        case "forward":
+          find(action.id);
+          if (!(await serversOf(action.id))) throw Error("That machine does not share its dev servers.");
+          await forwards.start(action.id, action.port);
+          break;
+        case "stopForward":
+          forwards.stop(action.id, action.port);
           break;
         case "forget": {
           const row = find(action.id);
@@ -260,6 +319,7 @@ export function machineStore(db: Database, deps: MachineDeps) {
               headers: { authorization: "Bearer " + token },
               signal: AbortSignal.timeout(5000),
             }).catch(() => {});
+          forwards.end(row.id);
           await secret.delete();
           drop.run(row.id);
           disconnect(row.id);
@@ -279,33 +339,16 @@ export function machineStore(db: Database, deps: MachineDeps) {
       return {
         machines: rows.all().map((row) => ({ ...row, connected: ways.has(row.id) })),
         distros: await wslDistros(run),
+        forwards: forwards.list(),
+        ...(servers !== undefined ? { servers } : {}),
         ...(url ? { url } : {}),
       };
     },
     label: (id: string) => find(id).label,
-    /** Calls a method of another machine. It opens the way there first. */
-    async ask(id: string, method: string, args: unknown[]): Promise<unknown> {
-      const { address } = await connect(find(id));
-      const token = await deps.secrets(id).get();
-      const response = await fetch(address + "/api/" + method, {
-        method: "POST",
-        redirect: "error",
-        headers: { authorization: "Bearer " + token },
-        body: JSON.stringify(args),
-        signal: AbortSignal.timeout(300_000),
-      }).catch(() => {
-        throw Error("The connection to that machine ended. Try again.");
-      });
-      if (response.ok) return response.json();
-      const problem = await response.text();
-      throw Error(
-        problem === "Unknown method"
-          ? "Update W Code on that machine first."
-          : problem || "That machine refused.",
-      );
-    },
+    ask,
     close() {
       closed = true;
+      forwards.end();
       for (const id of [...ways.keys()]) disconnect(id);
     },
   };

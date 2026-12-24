@@ -68,6 +68,7 @@ export type Settings = {
   tailscaleServe?: boolean;
   relay?: { url: string; key: string };
   alerts?: AlertMode;
+  devServers?: boolean;
   label?: string;
 };
 type DeviceRow = { id: string; name: string; kind: string; created: number; seen: number };
@@ -136,6 +137,7 @@ export function remoteStore(db: Database, now: () => number = Date.now) {
       tailscaleServe: row.tailscaleServe,
       relay: row.relay,
       alerts: row.alerts,
+      devServers: row.devServers,
       label: row.label,
     }),
     save(patch: Partial<Settings>) {

@@ -16,6 +16,7 @@ import { terminalServer } from "./terminal/terminal";
 import { previewServer } from "./pages/previews";
 import { socketRouter } from "./system/sockets";
 import { browserService } from "../browser";
+import { localServers } from "../browser/servers";
 import { webAddress } from "../browser/types";
 import { keepAwake } from "./system/awake";
 import { previewReady } from "./pages/preview";
@@ -119,7 +120,7 @@ export type CustomFrontend =
 import { liveSockets } from "./system/live";
 import { stateSync, UnknownPage } from "./threads/sync";
 import { threadMoves } from "../remote/move";
-import { createRemote, type RemoteOptions } from "../remote";
+import { createRemote, type Remote, type RemoteOptions } from "../remote";
 import type { AlertEvent } from "../remote/alerts";
 import { announceHost } from "../remote/control";
 import { protocolHeader, socketToken, type SocketData } from "../remote/gateway";
@@ -669,12 +670,13 @@ export function startHost(options: HostOptions) {
       return open.workspace.existingFile(path);
     },
   );
+  const ownPorts = (): number[] => [server.port!, ...(remote?.port() ? [remote.port()] : [])];
   const browser = options.browser
     ? browserService({
         db,
         folder: options.browser,
         token,
-        ports: (): number[] => [server.port!],
+        ports: ownPorts,
         reveal: options.revealEntry,
       })
     : undefined;
@@ -1143,6 +1145,9 @@ export function startHost(options: HostOptions) {
       if (!remote) throw Error("Other machines are unavailable in this window.");
       return remote.machines(action);
     },
+    async devServers() {
+      return this.device && !remote?.devServers ? null : localServers(ownPorts());
+    },
     async taskEvents(seen) {
       const version = await tasks.until(seen);
       requireOpen();
@@ -1551,7 +1556,7 @@ export function startHost(options: HostOptions) {
         worktrees: worktreeSupport,
         terminalProfiles: options.terminal ? terminals.profiles() : [],
         terminals: options.terminal ? terminals.state() : undefined,
-        browser: !!browser && !this.device,
+        browser: !!browser && (!this.device || !!remote?.devServers),
         snapShots: !!options.snapShots && !this.device,
         windows: !!options.windows && !this.device,
         frontend:
@@ -1995,7 +2000,7 @@ export function startHost(options: HostOptions) {
       sources,
   });
   const live = { "sec-websocket-protocol": protocolHeader };
-  const remote =
+  const remote: Remote | undefined =
     options.remote && builtin
       ? createRemote(db, options.remote, {
           assets,
@@ -2012,6 +2017,7 @@ export function startHost(options: HostOptions) {
             changed: () => sync?.changed(),
           },
           call: answer,
+          ownPorts: () => [server.port!],
           left: terminals.closeDevice,
           // The bundled workbench, never a custom frontend: that one was trusted for this window.
           asset(path, host) {
@@ -2038,8 +2044,10 @@ export function startHost(options: HostOptions) {
               return new Response(null, { status: 404 });
             }
           },
-          upgrade(req, path, device, accept) {
+          upgrade(req, path, device, accept): boolean {
             if (path === "/api/live") return accept(req, { page: pageOf(req) }, live);
+            if (path === "/api/browser")
+              return !!browser && !!remote?.devServers && accept(req, { service: "browser" }, live);
             return (
               path === "/api/terminal" &&
               !!options.terminal &&

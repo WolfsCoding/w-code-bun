@@ -1,3 +1,4 @@
+import type { LocalServer } from "../browser/types";
 import type { Message, Thread } from "../protocol";
 
 /** Tailscale listens on the tailnet address, and lan on every private one. */
@@ -41,6 +42,8 @@ export type AccessSnapshot = {
   tailscaleServe: boolean;
   relay?: RelayState;
   alerts: AlertMode;
+  /** Whether paired devices may use the built-in browser and reach local ports. */
+  devServers: boolean;
   devices: (Device & { online: boolean })[];
   /** Why the gateway is not reachable the way it was asked to be. */
   problem?: string;
@@ -53,6 +56,7 @@ export type AccessAction =
   | { type: "relay"; url: string; key: string }
   | { type: "relayOff" }
   | { type: "alerts"; mode: AlertMode }
+  | { type: "devServers"; on: boolean }
   | { type: "code" }
   | { type: "revoke"; id: string }
   | { type: "revokeAll" };
@@ -68,17 +72,25 @@ export type Machine = {
   /** Whether an SSH, WSL or relay connection is open. */
   connected: boolean;
 };
+/** A port of another machine that this computer has at `localhost` too. */
+export type Forward = { machine: string; port: number; local: number };
 /** Only the app on this computer sends these. */
 export type MachineAction =
   | { type: "list" }
   | { type: "add"; link: string }
   | { type: "ssh"; target: string }
   | { type: "wsl"; distro: string }
-  | { type: "open" | "disconnect" | "forget"; id: string };
+  | { type: "open" | "disconnect" | "forget"; id: string }
+  /** Lists its dev servers. `shareServers` turns them on there, over SSH or WSL. */
+  | { type: "servers" | "shareServers"; id: string }
+  | { type: "forward" | "stopForward"; id: string; port: number };
 export type MachineReply = {
   machines: Machine[];
   /** WSL distributions on this computer. */
   distros: string[];
+  forwards: Forward[];
+  /** The dev servers of the machine that was asked. None at all when it does not share them. */
+  servers?: LocalServer[] | null;
   /** The machine's workbench with its session, when the page has to open it itself. */
   url?: string;
 };

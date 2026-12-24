@@ -1,0 +1,30 @@
+.workbench .wc-connect .wc-ports {
+  border-top: 1px solid var(--divider);
+  background: color-mix(in srgb, var(--fg) 3%, transparent);
+  & .wc-row,
+  & .wc-hint,
+  & form {
+    padding: 8px 16px;
+  }
+  & form {
+    margin: 0;
+    border-top: 1px solid var(--divider);
+  }
+  & form:first-child {
+    border-top: 0;
+  }
+  & a.wc-action {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    border-radius: 6px;
+    color: inherit;
+    text-decoration: none;
+  }
+  & a.wc-action:hover {
+    background: var(--hover);
+  }
+}
+.workbench .wc-connect .wc-ports + .wc-row {
+  border-top: 1px solid var(--divider);
+}

@@ -109,7 +109,7 @@ export function connectTerminal(
 }
 /** The token goes in the first message, where no log or address keeps it. */
 export function connectBrowser() {
-  const socket = new WebSocket("/api/browser");
+  const socket = new WebSocket("/api/browser", protocols);
   socket.binaryType = "arraybuffer";
   socket.onopen = () =>
     socket.send(JSON.stringify({ type: "open", token: token ?? "", scale: devicePixelRatio }));

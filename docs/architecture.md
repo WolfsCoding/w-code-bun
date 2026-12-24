@@ -182,10 +182,19 @@ The host the desktop app starts listens on loopback, with a token only its own w
 | --- | --- | --- |
 | The app's own window | A token made at start, in the URL fragment. Loopback listener only | Everything |
 | The `w-code` command | A token in `host.json` in the profile, readable by the user only, gone when the host stops. Loopback listener only, and never from a web page | Status, codes, devices, network, opening a project, stopping the host. `window` returns the window's address, so this token is worth as much as the window's |
-| A paired device: a browser, the mobile app, or W Code on another machine | A device session from a one-time code | Everything the workbench does, terminals included. It cannot create codes, list or revoke other devices, change network access, share threads, or use this computer's connections to other machines. Methods in `localOnly` in `packages/remote/policy.ts` are refused, and native dialogs never open for it |
+| A paired device: a browser, the mobile app, or W Code on another machine | A device session from a one-time code | Everything the workbench does, terminals included. It uses the built-in browser and local ports only while **Dev servers** is on. It cannot create codes, list or revoke other devices, change network access, share threads, or use this computer's connections to other machines. Methods in `localOnly` in `packages/remote/policy.ts` are refused, and native dialogs never open for it |
 | A guest | A guest session from a link for one thread | Read that thread. With **Allow messages**, propose a message, which runs only when the owner sends it. A guest session is not a device session: it is checked by other code, and no `/api/` route accepts it |
 
 A new protocol method is open to devices unless it is added to `localOnly`. That is safe because a device already has a shell. It is never open to guests, whose routes are written out by hand.
+
+### Dev servers
+
+**Dev servers** is off at first, and only the window and the `w-code` command can turn it on. While it is off, the gateway answers neither of the two routes below. Turning it off ends the open ones and reloads the pages of paired devices.
+
+- `/api/browser` is the socket of the built-in browser. A device uses the pages of every thread as the window does. It cannot read sign-ins of other browsers, remove cookies or open a folder on the computer's screen: `hostOnly` in `packages/browser/index.ts` lists those requests.
+- `/tunnel/<port>` carries one TCP connection to a port on this computer's loopback, in one WebSocket. It dials nothing but loopback and refuses the host's and the gateway's own ports. A device with a shell could do the same, and the route saves it from doing so. `packages/remote/ports.ts` holds both ends. Each end sends up to 1 MiB before the other reported that it passed it on, so a slow reader fills no memory.
+
+The other end listens on 127.0.0.1 only. It takes the same port when nothing answers there, and any free one otherwise. Before that it asks the machine for a port only this computer listens on. If that works, both share one loopback, as WSL with mirrored networking does, and a forward would lead back to itself.
 
 ### Pairing and removal
 

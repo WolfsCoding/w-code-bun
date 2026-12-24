@@ -773,6 +773,8 @@ export type Methods = {
   guests: (action: import("../remote/types").GuestAction) => import("../remote/types").GuestReply;
   /** This computer's connections to W Code on other ones. Never answered for a paired device. */
   machines: (action: import("../remote/types").MachineAction) => import("../remote/types").MachineReply;
+  /** Web servers that run on this host. Null for a paired device while they are not shared. */
+  devServers: () => import("../browser/types").LocalServer[] | null;
   /** Continues a saved thread on another machine. Never answered for a paired device. */
   moveThread: (id: string, machine: string) => import("../remote/types").MovedTo;
   /** The two requests a machine sends to move a thread here. */

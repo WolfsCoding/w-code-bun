@@ -36,10 +36,11 @@ export type RemoteOptions = {
   /** Ends the process, for a host that is one. */
   stop?: () => void;
   bind?: GatewayDeps["bind"];
+  loopback?: GatewayDeps["loopback"];
   /** Sends alerts to phones. Expo's service unless told. */
   push?: PushSender;
 };
-type Deps = Pick<GatewayDeps, "asset" | "call" | "left" | "upgrade" | "websocket"> & {
+type Deps = Pick<GatewayDeps, "asset" | "call" | "left" | "ownPorts" | "upgrade" | "websocket"> & {
   assets: string;
   guests: Pick<Parameters<typeof guestLinks>[1], "thread" | "title" | "changed">;
 };
@@ -70,6 +71,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
     store,
     tailnetName: () => tailscale.name,
     bind: options.bind,
+    loopback: options.loopback,
   });
   const secrets = options.machineSecrets ?? ((id) => osSecrets(options.profile, "machine-" + id));
   let runtime: Promise<Runtime> | undefined;
@@ -112,6 +114,7 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
       tailscaleServe,
       ...(relayed && { relay: relayed.state }),
       alerts: store.settings().alerts ?? "off",
+      devServers: !!store.settings().devServers,
       devices: store.devices().map((device) => ({ ...device, online: gateway.online(device.id) })),
       problem: gateway.problem,
     };
@@ -178,6 +181,11 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
         if (!["off", "private", "named"].includes(action.mode)) throw Error("Unknown alerts");
         store.save({ alerts: action.mode });
         break;
+      case "devServers":
+        if (typeof action.on !== "boolean") throw Error("Unknown request");
+        store.save({ devServers: action.on });
+        gateway.reload();
+        break;
       case "code":
         await checkTailscale();
         if (!gateway.running) gateway.ensure();
@@ -215,6 +223,11 @@ export function createRemote(db: Database, options: RemoteOptions, deps: Deps) {
       };
     },
     alerts,
+    /** Whether paired devices may use the built-in browser and reach local ports. */
+    get devServers() {
+      return !!store.settings().devServers;
+    },
+    port: () => gateway.port,
     label: () => store.label,
     /** The gateway's loopback port. It starts the gateway when none runs. */
     async gatewayPort(wanted?: number) {

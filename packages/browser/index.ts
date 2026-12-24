@@ -50,6 +50,8 @@ type Saved = Pick<ThreadBrowser, "active"> & {
   tabs: Pick<BrowserTab, "id" | "url" | "title" | "viewport" | "scheme">[];
 };
 type Session = {
+  /** Set for a paired device, which the gateway signed in before it opened the socket. */
+  device?: string;
   timer?: Timer;
   view?: { tab: string; size: Size };
   console?: string;
@@ -57,6 +59,14 @@ type Session = {
 };
 export type BrowserSocket = ServerWebSocket<Session>;
 export type AgentContext = { thread: string; access: RunAccess; signal?: AbortSignal };
+/** What reads other browsers of this computer, or opens something on its screen. */
+const hostOnly = new Set<BrowserRequest["type"]>([
+  "signIns",
+  "signInSites",
+  "importSignIns",
+  "clearSignIns",
+  "revealRecording",
+]);
 const maxTabs = 20;
 const maxLogs = 200;
 
@@ -437,6 +447,8 @@ export function browserService(options: {
     await page.cast(true);
   }
   async function request(ws: BrowserSocket, message: BrowserRequest) {
+    if (ws.data.device !== undefined && hostOnly.has(message.type))
+      throw Error("Only W Code on that computer can do this.");
     switch (message.type) {
       case "ack": {
         const { view } = ws.data;
@@ -616,12 +628,15 @@ export function browserService(options: {
       }
       if (!sockets.has(ws)) {
         // The token travels in the first message, so it is in no address or log.
-        if (message.type !== "open" || message.token !== token) return ws.close(1008, "Not signed in");
+        const { device } = ws.data;
+        if (message.type !== "open" || (device === undefined && message.token !== token))
+          return ws.close(1008, "Not signed in");
         clearTimeout(ws.data.timer);
         sockets.add(ws);
         if (message.scale > 1) scale = Math.min(3, message.scale);
         return send(ws, {
           type: "ready",
+          device: ws.data.device !== undefined,
           available: !!program,
           threads: Object.fromEntries([...threads].map(([id, thread]) => [id, stateOf(thread)])),
         });

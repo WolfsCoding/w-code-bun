@@ -245,6 +245,11 @@ test.skipIf(!sh)(
     const sent = calls.filter(({ args }) => args.at(-1)!.includes("tar -xzf"));
     expect(sent).toHaveLength(1);
 
+    // Whoever has a shell there may share its dev servers, and nobody did before.
+    expect((await machines({ type: "servers", id: list[0].id })).servers).toBeNull();
+    expect((await machines({ type: "shareServers", id: list[0].id })).servers).toBeArray();
+    expect(await control(join(away, ".w-code-bun"), "status")).toMatchObject({ devServers: true });
+
     await machines({ type: "disconnect", id: list[0].id });
     expect(held[0].stopped).toBeTrue();
     await expect(session(url!)).rejects.toThrow();

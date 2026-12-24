@@ -179,7 +179,11 @@ export function GlobalPanel(props: GlobalProps) {
   const { panel, info } = props;
   const policy = usePolicy();
   if (panel === "W Connect" && policy?.limits.connect !== false)
-    return info.remote?.device ? <PairedDevice remote={info.remote} /> : <ConnectPanel />;
+    return info.remote?.device ? (
+      <PairedDevice remote={info.remote} browser={!!info.browser} />
+    ) : (
+      <ConnectPanel />
+    );
   return (
     <>
       <div className="panel-title row">

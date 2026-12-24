@@ -344,6 +344,21 @@ export function RemoteAccess({ tick }: { tick: ConnectSnapshot }) {
             ))}
           </span>
         </div>
+        <Row
+          title="Dev servers"
+          detail={
+            data.devServers
+              ? "Paired devices can use the built-in browser and reach the local ports of this computer. That includes databases and other programs that ask for no password."
+              : "Let paired devices open the dev servers that run on this computer, in the built-in browser or through a forwarded port."
+          }
+        >
+          <button
+            role="switch"
+            aria-label="Dev servers"
+            aria-checked={data.devServers}
+            onClick={() => act({ type: "devServers", on: !data.devServers })}
+          />
+        </Row>
         {devices.map((device) => {
           const Icon = icons[device.kind];
           return (
@@ -408,7 +423,13 @@ export function RemoteAccess({ tick }: { tick: ConnectSnapshot }) {
 }
 
 /** What a paired device sees in place of W Connect, which belongs to the host's own computer. */
-export function PairedDevice({ remote }: { remote: NonNullable<Info["remote"]> }) {
+export function PairedDevice({
+  remote,
+  browser,
+}: {
+  remote: NonNullable<Info["remote"]>;
+  browser: boolean;
+}) {
   const [error, setError] = useState("");
   return (
     <div className="wc-connect wc-compact">
@@ -436,6 +457,14 @@ export function PairedDevice({ remote }: { remote: NonNullable<Info["remote"]> }
                   Sign out
                 </button>
               </Row>
+              <Row
+                title="Dev servers"
+                detail={
+                  browser
+                    ? "The built-in browser shows pages of " + remote.host + ", localhost included."
+                    : "Not shared. To open its dev servers here, turn on Dev servers there, under W Connect → Sharing & access, or run w-code network dev-servers on."
+                }
+              />
               {error && (
                 <p className="wc-hint wc-danger" role="alert">
                   {error}

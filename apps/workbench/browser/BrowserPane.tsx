@@ -12,7 +12,12 @@ import {
   X,
 } from "lucide-react";
 import type { Attachment } from "../../../packages/protocol";
-import { addressOf, type BrowserTab, type LocalServer } from "../../../packages/browser/types";
+import {
+  addressOf,
+  isLoopback,
+  type BrowserTab,
+  type LocalServer,
+} from "../../../packages/browser/types";
 import { call } from "../app/api";
 import { browser, useBrowserState } from "./client";
 import { AgentBar } from "./AgentBar";
@@ -37,7 +42,7 @@ export function BrowserPane({
   attach: (thread: string, attachment: Attachment) => void;
   close: () => void;
 }) {
-  const { ready, available, threads } = useBrowserState(true);
+  const { ready, device, available, threads } = useBrowserState(true);
   const state = threads[thread];
   const tabs = state?.tabs ?? [];
   const tab = tabs.find((tab) => tab.id === state.active);
@@ -154,7 +159,7 @@ export function BrowserPane({
           </button>
         )}
         <PageTools tab={tab} console={logs} toggleConsole={() => showLogs(!logs)} />
-        {tab?.url && (
+        {tab?.url && !(device && isLoopback(new URL(tab.url).hostname)) && (
           <button
             data-tip
             aria-label="Open in your browser"
@@ -302,9 +307,11 @@ function StartPage({
           <p>Enter an address above, or run a dev script. Local servers show up here.</p>
         </>
       )}
-      <button className="wb-import" disabled={!ready} onClick={signIn}>
-        Import sign-ins…
-      </button>
+      {!browser.read().device && (
+        <button className="wb-import" disabled={!ready} onClick={signIn}>
+          Import sign-ins…
+        </button>
+      )}
     </div>
   );
 }

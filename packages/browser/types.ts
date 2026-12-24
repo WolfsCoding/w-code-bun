@@ -116,7 +116,8 @@ export type BrowserRequest =
   | { type: "answer"; thread: string; id: string; allow: boolean; always?: boolean }
   | { type: "agent"; thread: string; stopped: boolean };
 export type BrowserEvent =
-  | { type: "ready"; available: boolean; threads: Record<string, ThreadBrowser> }
+  /** `device` is true for a paired device, whose `localhost` is not this computer's. */
+  | { type: "ready"; device: boolean; available: boolean; threads: Record<string, ThreadBrowser> }
   | { type: "thread"; thread: string; state: ThreadBrowser }
   /** The binary frames that follow show this tab. */
   | ({ type: "viewing"; tab: string; scale: number } & Size)

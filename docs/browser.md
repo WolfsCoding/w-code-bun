@@ -31,6 +31,10 @@ An agent can open, read, click, type, wait and take pictures in its thread's tab
 
 The browser has its own cookies, shared by all threads. **Import sign-ins…** on the start page copies the cookies of sites you choose from a Firefox or Zen profile. The other browser has to be closed. Its file is read into memory, so it is neither changed nor copied to disk. Containers and private windows are left out. Chrome and Edge lock their cookies to themselves, and the app does not get around that. An imported site is open to agents as described above. **Remove all cookies** in the same dialog takes everything back.
 
+## From another device
+
+A paired device gets the browser once **Dev servers** is on, as [Remote access](remote-access.md#open-a-dev-server-on-another-machine) describes. The pages still run on this computer, so `localhost` is this computer there too. **Import sign-ins…** stays with the window here.
+
 ## What a page can reach
 
 Pages are untrusted. The host starts the installed browser without a window, with its own profile folder and no debugging port, and controls it through inherited pipes. The workbench only gets pictures of the page over a socket that needs the window's token, and sends the pointer and keys back. So no page runs inside the app's window, near its token or Electrobun's bridge. Only `http` and `https` addresses open. Downloads, and permissions such as camera, location and notifications, are refused. Requests to the host from a page fail its Host, Origin and token checks.
