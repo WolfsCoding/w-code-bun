@@ -1,6 +1,6 @@
 import { path, ServiceError, utc, type Api } from "./http";
 import type { ServiceContext } from "./index";
-import { openOrClosed, pageOf, type IssueService, type ServiceIssue } from "./issues";
+import { allowed, idsOf, openOrClosed, pageOf, type IssueService, type ServiceIssue } from "./issues";
 import { splitPatch } from "./patch";
 import type { PullEvent, PullService } from "./pulls";
 
@@ -19,6 +19,7 @@ type Issue = {
   created_at: string;
   updated_at: string;
   closed_at: string | null;
+  is_locked?: boolean;
   repository?: { full_name: string } | null;
   pull_request?: { merged: boolean; draft?: boolean } | null;
 };
@@ -390,8 +391,10 @@ export function forgejoIssues({ api, site, host, repository, login }: ServiceCon
     async detail(number) {
       const issue = root + path`/issues/${number}`;
       const none = () => Error("Issue not found. Check the number and your access.");
-      const [item, page_, timeline, given] = await Promise.all([
+      type Access = { archived?: boolean; permissions?: { push?: boolean } };
+      const [item, { archived, permissions }, page_, timeline, given] = await Promise.all([
         api.get<Issue>(issue),
+        api.get<Access>(root),
         comments(number),
         // An entry the server cannot show is null.
         page<Entry | null>(api, issue + "/timeline", 1),
@@ -418,11 +421,21 @@ export function forgejoIssues({ api, site, host, repository, login }: ServiceCon
             ]
           : [],
       );
+      const writer = !!permissions?.push;
+      const author = item.user?.login === login;
       return {
         ...row(item),
         ...page_,
         body: item.body ?? "",
-        can: [],
+        can: archived
+          ? []
+          : allowed({
+              status: writer || author,
+              edit: writer || author,
+              comment: writer || !item.is_locked,
+              labels: writer,
+              assignees: writer,
+            }),
         ...openOrClosed(row(item).state),
         pulls: pulls.filter((pull, at) => pulls.findIndex(({ url }) => url === pull.url) === at),
         events: entries.flatMap((entry) => {
@@ -462,6 +475,21 @@ export function forgejoIssues({ api, site, host, repository, login }: ServiceCon
         return match.id;
       });
       return (await api.post<{ number: number }>(root + "/issues", { title, body, labels: ids })).number;
+    },
+    async change(number, change) {
+      const issue = root + path`/issues/${number}`;
+      if ("comment" in change) return api.write("POST", issue + "/comments", { body: change.comment });
+      if ("labels" in change) {
+        const [item, known] = await Promise.all([api.get<Issue>(issue), labels()]);
+        const none = (name: string) => `Forgejo has no label "${name}" for this repository.`;
+        const ids = idsOf(change.labels, item.labels ?? [], known.rows, ({ name }) => name, none);
+        return api.write("PUT", issue + "/labels", { labels: ids });
+      }
+      await api.write(
+        "PATCH",
+        issue,
+        "status" in change ? { state: change.status.state.toLowerCase() } : change,
+      );
     },
   };
 }

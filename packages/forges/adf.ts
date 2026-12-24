@@ -1,7 +1,7 @@
 import { fromMarkdown } from "mdast-util-from-markdown";
 import type { Definition, Nodes, PhrasingContent } from "mdast";
 
-// Adapted from T3 Code's packages/issue-tracker-jira/src/server/adf.ts, without its editing half:
+// Adapted from T3 Code's packages/issue-tracker-jira/src/server/adf.ts, without its merge of an edit:
 // Jira's rich text (Atlassian Document Format) becomes Markdown to read, and a new issue's Markdown
 // becomes only nodes that Jira accepts in that place. Jira refuses a whole document over one bad node.
 export type AdfNode = {
@@ -153,6 +153,19 @@ export function adfToMarkdown(document: unknown): string {
   if (typeof document === "string") return document;
   return isNode(document) ? blocks(children(document)) : "";
 }
+
+const written = new Set(
+  "doc paragraph heading bulletList orderedList listItem codeBlock blockquote rule text hardBreak".split(
+    " ",
+  ),
+);
+const markedAs = new Set(["link", "code", "strong", "em"]);
+/** Whether `markdownToAdf` can write all of a document again, so that an edit loses nothing. */
+export const keepsAsMarkdown = (document: unknown): boolean =>
+  !isNode(document) ||
+  (written.has(document.type) &&
+    (document.marks ?? []).every(({ type }) => markedAs.has(type)) &&
+    children(document).every(keepsAsMarkdown));
 
 /** Jira takes one mark of a type, and next to code only a link. */
 function text(value: string, marks: Mark[]): AdfNode[] {

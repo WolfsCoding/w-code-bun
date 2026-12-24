@@ -25,6 +25,8 @@ export const openOrClosed = (state: IssueRow["state"]) => ({
 });
 /** For services that do not say what an account may do. They give their reason for a refusal. */
 export const everything: IssueAction["kind"][] = ["status", "edit", "comment", "labels", "assignees"];
+export const allowed = (rights: Record<IssueAction["kind"], boolean | undefined>) =>
+  everything.filter((kind) => rights[kind]);
 
 /** The one item with this name. A name that two people share picks neither. */
 export function named<T>(items: T[], name: string, nameOf: (item: T) => string, none: string): T {
@@ -33,6 +35,18 @@ export function named<T>(items: T[], name: string, nameOf: (item: T) => string, 
   if (!found.length) throw Error(none);
   return found[0];
 }
+/** The ids of a complete list of names. What the issue already has keeps its id, offered or not. */
+export const idsOf = <T extends { id: string | number }>(
+  names: string[],
+  has: T[],
+  offered: T[],
+  nameOf: (item: T) => string,
+  none: (name: string) => string,
+): T["id"][] =>
+  names.map(
+    (name) => (has.find((item) => nameOf(item) === name) ?? named(offered, name, nameOf, none(name))).id,
+  );
+
 /**
  * What a service has to answer for its issues, each for the one repository, team or project it is
  * bound to. `issuesOf` turns it into the `IssueProvider` the page uses.

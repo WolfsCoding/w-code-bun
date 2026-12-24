@@ -1,7 +1,7 @@
 import { linear } from "./connect";
 import { path, type Api } from "./http";
 import type { ServiceContext } from "./index";
-import { keyOf, type IssueService, type ServiceIssue } from "./issues";
+import { everything, idsOf, keyOf, type IssueService, type ServiceIssue } from "./issues";
 import { pullReference } from "../pulls/model";
 
 type Nodes<T> = { nodes: T[] };
@@ -10,6 +10,8 @@ type User = { displayName: string } | null;
 type Bot = { name: string | null; userDisplayName: string | null } | null;
 type Label = { id: string; name: string; color: string };
 type State = { name: string; type: string } | null;
+type Step = NonNullable<State> & { id: string; position: number };
+type Member = NonNullable<User> & { id: string };
 type Issue = {
   number: number;
   title: string;
@@ -46,7 +48,8 @@ type Entry = {
   toTitle: string | null;
 };
 type Detail = Issue & {
-  team: { key: string };
+  state: { id: string };
+  team: { key: string; states: Nodes<Step> };
   description: string | null;
   reactions: { emoji: string }[];
   comments: Comments;
@@ -56,7 +59,7 @@ type Detail = Issue & {
 
 const bot = "botActor { name userDisplayName }";
 const fields = `
-  number title createdAt updatedAt completedAt canceledAt state { name type }
+  number title createdAt updatedAt completedAt canceledAt state { id name type }
   creator { displayName } ${bot} assignee { displayName } labels { nodes { id name color } }
 `;
 const thread = `(first: 50, after: $after, orderBy: createdAt) {
@@ -70,7 +73,7 @@ const listing = `query Issues($filter: IssueFilter!, $after: String, $order: Pag
 }`;
 const detail = `query Issue($id: String!, $after: String) {
   issue(id: $id) {
-    ${fields} team { key } description reactions { emoji } comments${thread}
+    ${fields} team { key states(first: 100) { nodes { id name type position } } } description reactions { emoji } comments${thread}
     attachments(first: 50) { nodes { title url } }
     history(first: 100, orderBy: createdAt) {
       nodes {
@@ -87,11 +90,17 @@ const options = `query Team($key: String!) {
     nodes {
       id
       labels(first: 250) { pageInfo { hasNextPage } nodes { id name color } }
-      members(first: 250) { pageInfo { hasNextPage } nodes { displayName } }
+      members(first: 250) { pageInfo { hasNextPage } nodes { id displayName } }
     }
   }
   issueLabels(first: 250, filter: { team: { null: true } }) {
     pageInfo { hasNextPage } nodes { id name color }
+  }
+}`;
+
+const target = `query Target($id: String!) {
+  issue(id: $id) {
+    id team { key } labels { nodes { id name color } } assignee { id displayName }
   }
 }`;
 
@@ -109,7 +118,12 @@ const reactions: Record<string, string> = {
   eyes: "EYES",
 };
 const closed = ["completed", "canceled", "duplicate"];
-const isClosed = (state: State) => !!state && closed.includes(state.type);
+/** The order of a board. */
+const order = ["triage", "backlog", "unstarted", "started", ...closed];
+const standing = ({ type }: { type: string }): Pick<ServiceIssue, "state" | "stateReason"> =>
+  closed.includes(type)
+    ? { state: "CLOSED", stateReason: type === "completed" ? "COMPLETED" : "NOT_PLANNED" }
+    : { state: "OPEN", stateReason: null };
 const label = ({ name, color }: Label) => ({ name, color: color.replace("#", "") });
 /** The person, else the integration that acted for one. */
 const by = (user: User, bot: Bot) =>
@@ -117,12 +131,7 @@ const by = (user: User, bot: Bot) =>
 const row = (item: Issue): ServiceIssue => ({
   number: item.number,
   title: item.title,
-  state: isClosed(item.state) ? "CLOSED" : "OPEN",
-  stateReason: isClosed(item.state)
-    ? item.state.type === "completed"
-      ? "COMPLETED"
-      : "NOT_PLANNED"
-    : null,
+  ...standing(item.state),
   author: by(item.creator, item.botActor),
   createdAt: item.createdAt,
   updatedAt: item.updatedAt,
@@ -195,7 +204,7 @@ export function linearIssues({ api, site, host, repository }: ServiceContext): I
     type Team = {
       id: string;
       labels: Page<Label>;
-      members: Page<NonNullable<User>>;
+      members: Page<Member>;
     };
     const { teams, issueLabels } = await linear<{ teams: Nodes<Team>; issueLabels: Page<Label> }>(
       api,
@@ -264,9 +273,13 @@ export function linearIssues({ api, site, host, repository }: ServiceContext): I
         ...comments(item.comments),
         commentCount: item.comments.nodes.length,
         body: item.description ?? "",
-        can: [],
+        can: everything,
         status: item.state.name,
-        statuses: [],
+        statuses: item.team.states.nodes
+          .filter(({ id }) => id !== item.state.id)
+          .toSorted((a, b) => order.indexOf(a.type) - order.indexOf(b.type) || a.position - b.position)
+          .map((state) => ({ id: state.id, name: state.name, ...standing(state) })),
+        oneAssignee: true,
         // Linear's GitHub and GitLab integrations record pull requests as attachments.
         pulls: item.attachments.nodes.flatMap(({ title, url }) => {
           const ref = pullReference(url);
@@ -306,6 +319,47 @@ export function linearIssues({ api, site, host, repository }: ServiceContext): I
       );
       if (!issueCreate.success || !issueCreate.issue) throw Error("Linear did not create the issue.");
       return issueCreate.issue.number;
+    },
+    async change(number, change) {
+      type Target = {
+        id: string;
+        team: { key: string };
+        labels: Nodes<Label>;
+        assignee: Member | null;
+      };
+      const issue = await read<Target>(target, number);
+      if ("comment" in change) {
+        const { commentCreate } = await linear<{ commentCreate: { success: boolean } }>(
+          api,
+          "mutation Comment($input: CommentCreateInput!) { commentCreate(input: $input) { success } }",
+          { input: { issueId: issue.id, body: change.comment } },
+        );
+        if (!commentCreate.success) throw Error("Linear did not post the comment.");
+        return;
+      }
+      const none = (name: string) => `Linear does not offer "${name}" for this team.`;
+      const input = async () => {
+        if ("title" in change) return { title: change.title };
+        if ("body" in change) return { description: change.body };
+        if ("status" in change) return { stateId: change.status.id };
+        const { labels, members } = await scope();
+        if ("labels" in change)
+          return {
+            labelIds: idsOf(change.labels, issue.labels.nodes, labels, ({ name }) => name, none),
+          };
+        const has = issue.assignee ? [issue.assignee] : [];
+        const nameOf = ({ displayName }: Member) => displayName;
+        const [assigneeId = null] = idsOf(change.assignees, has, members.nodes, nameOf, none);
+        return { assigneeId };
+      };
+      const { issueUpdate } = await linear<{ issueUpdate: { success: boolean } }>(
+        api,
+        `mutation Update($id: String!, $input: IssueUpdateInput!) {
+          issueUpdate(id: $id, input: $input) { success }
+        }`,
+        { id: issue.id, input: await input() },
+      );
+      if (!issueUpdate.success) throw Error("Linear did not change the issue.");
     },
   };
 }

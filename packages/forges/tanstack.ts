@@ -1,7 +1,7 @@
 import { runState, together, webUrl } from "./checks";
 import { path, ServiceError, utc, type Api } from "./http";
 import type { ServiceContext } from "./index";
-import { openOrClosed, pageOf, type IssueService, type ServiceIssue } from "./issues";
+import { everything, openOrClosed, pageOf, type IssueService, type ServiceIssue } from "./issues";
 import { splitPatch } from "./patch";
 import type { PullEvent, PullService } from "./pulls";
 
@@ -335,7 +335,7 @@ export function tanstackIssues({ api, site, host, repository }: ServiceContext):
         ...page,
         labels: paint(talk.labels),
         body: talk.body ?? "",
-        can: [],
+        can: everything,
         ...openOrClosed(row(talk).state),
         pulls: (talk.fixedBy ?? []).map((pull) => ({
           host,
@@ -383,6 +383,18 @@ export function tanstackIssues({ api, site, host, repository }: ServiceContext):
           throw Error(`Issue #${number} was created without its labels. TanStack Source refused them.`);
         });
       return number;
+    },
+    async change(number, change) {
+      const issue = root + path`/issues/${number}`;
+      if ("comment" in change) await api.write("POST", issue + "/comments", { body: change.comment });
+      else if ("labels" in change) await api.write("PUT", issue + "/labels", change);
+      else if ("assignees" in change) await api.write("PUT", issue + "/assignees", change);
+      else
+        await api.write(
+          "PATCH",
+          issue,
+          "status" in change ? { state: change.status.state.toLowerCase() } : change,
+        );
     },
   };
 }

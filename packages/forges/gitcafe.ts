@@ -1,7 +1,8 @@
 import { runState, together, webUrl } from "./checks";
 import { path, ServiceError, utc, type Api } from "./http";
+import type { IssueStatus } from "../issues/types";
 import type { ServiceContext } from "./index";
-import { openOrClosed, pageOf, type IssueService, type ServiceIssue } from "./issues";
+import { allowed, idsOf, pageOf, type IssueService, type ServiceIssue } from "./issues";
 import type { PullEvent, PullService } from "./pulls";
 
 // Follows https://git.cafe/api/openapi/json, checked against the live answers for theo/t3code.
@@ -69,7 +70,12 @@ type Issue = {
   updatedAt: string;
   closedAt: string | null;
   labels: Label[];
-  assignees: { actor: Actor }[];
+  assignees: Person[];
+  version: number;
+  capabilities: Record<
+    "edit" | "comment" | "close" | "reopen" | "manageAssignees" | "manageLabels",
+    boolean
+  >;
   reactionCounts?: { items: { emojiValue?: string; count: number }[] };
 };
 type Page<T> = { items: T[]; next: string | null };
@@ -315,6 +321,12 @@ const reactions: Record<string, string> = {
   "👀": "EYES",
 };
 
+const closings: IssueStatus[] = [
+  { id: "completed", name: "Close as completed", state: "CLOSED", stateReason: null },
+  { id: "canceled", name: "Close as not planned", state: "CLOSED", stateReason: "NOT_PLANNED" },
+];
+const reopening: IssueStatus = { id: "open", name: "Reopen issue", state: "OPEN", stateReason: null };
+
 export function gitcafeIssues(context: ServiceContext): IssueService {
   const { api, site, host, repository, user } = context;
   const root = repo(repository);
@@ -394,6 +406,9 @@ export function gitcafeIssues(context: ServiceContext): IssueService {
       ]).catch((error) => {
         throw isMissing(error) ? Error("Issue not found. Check the number and your access.") : error;
       });
+      const { state, stateReason } = row(item);
+      const open = state === "OPEN";
+      const { edit, comment, close, reopen, manageLabels, manageAssignees } = item.capabilities;
       return {
         ...row(item),
         ...page,
@@ -407,8 +422,15 @@ export function gitcafeIssues(context: ServiceContext): IssueService {
           url: `${site}/${repository}/pulls/${pull.number}`,
         })),
         events: [],
-        can: [],
-        ...openOrClosed(row(item).state),
+        can: allowed({
+          status: open ? close : reopen,
+          edit,
+          comment,
+          labels: manageLabels,
+          assignees: manageAssignees,
+        }),
+        status: open ? "Open" : stateReason ? "Not planned" : "Closed",
+        statuses: open ? closings : [reopening],
         reactions: (item.reactionCounts?.items ?? []).flatMap(({ emojiValue = "", count }) => {
           const content = reactions[emojiValue.replaceAll("\uFE0F", "")];
           return content ? [{ content, count }] : [];
@@ -434,6 +456,28 @@ export function gitcafeIssues(context: ServiceContext): IssueService {
       });
       const made = await api.post<Issue>(root + "/issues/", { title, description: body, labelIds });
       return made.number;
+    },
+    async change(number, change) {
+      const issue = root + path`/issues/${number}`;
+      if ("comment" in change) return api.write("POST", issue + "/comments/", { body: change.comment });
+      const item = await api.get<Issue>(issue);
+      const none = (name: string) => `GitCafe does not offer "${name}" for this repository.`;
+      const send = (method: "POST" | "PUT" | "PATCH", at: string, input: object) =>
+        api.write(method, issue + at, { ...input, expectedVersion: item.version });
+      if ("labels" in change) {
+        const { items } = await labelsOf(api, root);
+        const labelIds = idsOf(change.labels, item.labels, items, ({ name }) => name, none);
+        await send("PUT", "/labels", { labelIds });
+      } else if ("assignees" in change) {
+        const { items } = await people();
+        const nameOf = ({ actor }: Person) => by(actor);
+        const actorIds = idsOf(change.assignees, item.assignees, items, nameOf, none);
+        await send("PUT", "/assignees", { actorIds });
+      } else if ("status" in change) {
+        const { id, state } = change.status;
+        if (state === "CLOSED") await send("POST", "/close", { state: id });
+        else await send("POST", "/reopen", {});
+      } else await send("PATCH", "", "title" in change ? change : { description: change.body });
     },
   };
 }

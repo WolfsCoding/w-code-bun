@@ -1,9 +1,8 @@
 import { afterAll, expect, test } from "bun:test";
-import { issueMethods } from "../issues";
 import { defaultFilters } from "../issues/types";
 import { adfToMarkdown, markdownToAdf } from "./adf";
 import { htmlToMarkdown } from "./html";
-import { connected, removeCheckouts } from "./fixtures/checkout";
+import { connected, issuePage as page, removeCheckouts } from "./fixtures/checkout";
 import { basic } from "./fixtures";
 import { fakeAzure } from "./fixtures/azure";
 import { fakeForgejo } from "./fixtures/forgejo";
@@ -14,18 +13,6 @@ import { fakeLinear } from "./fixtures/linear";
 import { fakeTanstack } from "./fixtures/tanstack";
 
 afterAll(removeCheckouts);
-
-type Connected = Awaited<ReturnType<typeof connected>>;
-/** The calls the Issues page makes, in a checkout that has no GitHub sign-in to fall back to. */
-const page = ({ root, store }: Connected) =>
-  issueMethods({
-    async provider(scope) {
-      const found = await store.issues(root, scope);
-      if (!found) throw Error("This would go to GitHub.");
-      return found;
-    },
-    sources: () => store.sources(),
-  });
 
 const host = "git.acme.com";
 const repository = "team/web/orbit";
@@ -63,7 +50,7 @@ test("lists, reads and creates GitLab issues", async () => {
   const detail = await issues.issueDetail({ ...scope, number: 12 });
   expect(detail).toMatchObject({
     service: "GitLab",
-    can: [],
+    can: ["status", "edit", "comment", "labels", "assignees"],
     comments: [{ author: "maya", body: "I can reproduce this with the keyboard alone." }],
     events: [{ actor: "maya", text: "added bug label" }],
     reactions: [{ content: "THUMBS_UP", count: 2 }],
@@ -345,7 +332,7 @@ test("lists, reads and creates Azure DevOps work items", async () => {
       (row) => row.number,
     );
   // The project calls its finished state "Shipped".
-  expect(await numbers({ status: "closed" })).toEqual([4]);
+  expect(await numbers({ status: "closed" })).toEqual([6, 4]);
   expect(await numbers({ who: "assigned", labels: ["bug"] })).toEqual([12]);
   expect(await numbers({ assignee: "Kai" })).toEqual([]);
   expect(await numbers({ q: "user's" })).toEqual([9]);

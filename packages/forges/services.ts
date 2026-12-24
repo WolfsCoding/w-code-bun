@@ -77,7 +77,10 @@ export const services: Record<ServiceId, Service> = {
     name: "GitCafe",
     offers: "Pull requests and issues on git.cafe.",
     site: "https://git.cafe",
-    token: { label: "Access token", hint: "Needs to read repositories and open pull requests." },
+    token: {
+      label: "Access token",
+      hint: "Needs to read repositories, and to write pull requests and issues.",
+    },
   },
   tanstack: {
     name: "TanStack Source",
@@ -94,7 +97,7 @@ export const services: Record<ServiceId, Service> = {
     offers: "Issues of a Linear workspace, for any project.",
     token: {
       label: "Personal API key",
-      hint: "Needs to read, and to create issues.",
+      hint: "Needs to read and write.",
       page: "https://linear.app/settings/account/security",
     },
   },

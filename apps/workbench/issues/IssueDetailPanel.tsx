@@ -227,6 +227,7 @@ export function IssueDetailPanel({
   const [editing, edit] = useState<"title" | "body" | null>(null);
   const [writing, setWriting] = useState(false);
   const [refused, refuse] = useState("");
+  const [toCustomer, address] = useState(false);
   const drafts = "w-code-issue:" + issueKey(issue);
   const comment = useDraftText(drafts, "comment");
   const [copied, copy] = useState("");
@@ -272,7 +273,10 @@ export function IssueDetailPanel({
     refuse("");
     try {
       await ws.call("issueAction", issue, action);
-      if (action.kind === "comment") writeDraft(drafts, "comment", "");
+      if (action.kind === "comment") {
+        writeDraft(drafts, "comment", "");
+        address(false);
+      }
       if (action.kind === "edit") edit(null);
       void read.refresh();
       refresh();
@@ -288,7 +292,7 @@ export function IssueDetailPanel({
   }
   const timeline = [...d.events, ...d.comments].sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   function post() {
-    if (comment.trim()) void write({ kind: "comment", body: comment.trim() });
+    if (comment.trim()) void write({ kind: "comment", body: comment.trim(), toCustomer });
   }
   return (
     <>
@@ -512,6 +516,7 @@ export function IssueDetailPanel({
                   <a href={item.url} target="_blank" rel="noopener noreferrer">
                     {age(Date.parse(item.createdAt))}
                   </a>
+                  {item.internal && <span className="is-internal">Internal note</span>}
                 </div>
                 <Body text={item.body} />
               </article>
@@ -539,7 +544,13 @@ export function IssueDetailPanel({
         >
           <textarea
             rows={2}
-            placeholder="Leave a comment"
+            placeholder={
+              !d.serviceDesk
+                ? "Leave a comment"
+                : toCustomer
+                  ? "Reply to the customer"
+                  : "Leave an internal note"
+            }
             aria-label="Add a comment"
             value={comment}
             disabled={busy === "write"}
@@ -557,9 +568,21 @@ export function IssueDetailPanel({
               }
             }}
           />
-          <button aria-label="Comment" disabled={!!busy || !comment.trim()}>
-            <ArrowUp />
-          </button>
+          <div className="row">
+            {d.serviceDesk && (
+              <div className="is-audience row" role="group" aria-label="Who sees this comment">
+                <button type="button" aria-pressed={!toCustomer} onClick={() => address(false)}>
+                  Internal note
+                </button>
+                <button type="button" aria-pressed={toCustomer} onClick={() => address(true)}>
+                  Reply to customer
+                </button>
+              </div>
+            )}
+            <button className="is-send" aria-label="Comment" disabled={!!busy || !comment.trim()}>
+              <ArrowUp />
+            </button>
+          </div>
         </form>
       )}
     </>

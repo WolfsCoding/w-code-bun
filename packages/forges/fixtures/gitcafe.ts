@@ -63,11 +63,24 @@ export function fakeGitcafe(repository: string) {
     labels: [labels[0]],
     assignees: [person("sam")],
     reactionCounts: { items: [{ emojiKind: "unicode", emojiValue: "❤️", count: 2 }] },
+    version: 5,
+    capabilities: {
+      edit: true,
+      comment: true,
+      close: true,
+      reopen: true,
+      manageAssignees: true,
+      manageLabels: true,
+    },
     ...more,
   });
   const issues = [
     issue(12, "Focus gets lost after clearing search"),
-    issue(9, "Document the search syntax", { labels: [labels[1]], assignees: [] }),
+    issue(9, "Document the search syntax", {
+      labels: [labels[1]],
+      assignees: [],
+      capabilities: { comment: true },
+    }),
     issue(4, "Links break with spaces", { stateType: "canceled", closedAt: ago(90) }),
   ];
   const comment = (id: string, author: object, minutes: number, body: string, more: object = {}) => ({
@@ -81,6 +94,7 @@ export function fakeGitcafe(repository: string) {
     resolvedAt: null,
     ...more,
   });
+  const added: (ReturnType<typeof comment> & { issue: number })[] = [];
   const list = (items: object[]) => ({ items, next: null });
   const line = (origin: string, content: string) => ({ origin, content });
 
@@ -90,7 +104,7 @@ export function fakeGitcafe(repository: string) {
       query.has(key) ? JSON.parse(query.get(key)!) : undefined;
     const route = `${request.method} ${url.pathname.replace(`/api/repos/${repository}`, "")}`;
     const number = Number(/\/(\d+)/.exec(route)?.[1]);
-    const input = request.method === "POST" ? await request.json() : {};
+    const input = request.method === "GET" ? {} : await request.json();
     switch (route) {
       case "GET /api/auth/principal":
         return { actorId: "act_sam", handle: "sam" };
@@ -237,6 +251,24 @@ export function fakeGitcafe(repository: string) {
           };
       }
     const opened = issues.find((item) => item.number === number);
+    if (opened && request.method !== "GET") {
+      if (route.endsWith("/comments/")) {
+        added.push({ ...comment("i9" + added.length, local("sam"), 0, input.body), issue: number });
+        return Response.json(added.at(-1), { status: 201 });
+      }
+      const { expectedVersion, ...change } = input;
+      if (expectedVersion !== opened.version) return refused("The issue changed since.", 409);
+      const people = ["sam", "kai", "maya"].map(person);
+      if (route.endsWith("/close")) opened.stateType = change.state;
+      else if (route.endsWith("/reopen")) opened.stateType = "unstarted";
+      else if (route.endsWith("/labels"))
+        opened.labels = labels.filter(({ id }) => change.labelIds.includes(id));
+      else if (route.endsWith("/assignees"))
+        opened.assignees = people.filter(({ id }) => change.actorIds.includes(id));
+      else Object.assign(opened, change);
+      opened.version++;
+      return opened;
+    }
     if (opened)
       switch (route.replace(/\d+/, "N")) {
         case "GET /issues/N":
@@ -244,6 +276,7 @@ export function fakeGitcafe(repository: string) {
         case "GET /issues/N/comments/":
           return list([
             comment("i1", local("maya"), 30, "I can reproduce this with the keyboard alone."),
+            ...added.filter((item) => item.issue === number),
           ]);
         case "GET /issues/N/links/":
           return list([{ number: 41, title: "Match tags in project search", state: "open" }]);

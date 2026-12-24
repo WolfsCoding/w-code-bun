@@ -83,6 +83,8 @@ export function fakeTanstack(repository: string) {
     ...more,
   });
 
+  const added: (ReturnType<typeof said> & { issue: number })[] = [];
+
   const answer: Fake = async (request, url) => {
     const query = url.searchParams;
     const route = `${request.method} ${url.pathname.replace(`/api/v1/repos/${repository}`, "")}`;
@@ -209,6 +211,16 @@ export function fakeTanstack(repository: string) {
               };
       }
     const issue = issues.find((one) => one.number === number);
+    if (issue && request.method !== "GET") {
+      const input = (await request.json()) as any;
+      if (route.endsWith("/comments")) {
+        added.push({ ...said(90 + added.length, "sam", 0, input.body), issue: number });
+        return Response.json({ id: added.at(-1)!.id }, { status: 201 });
+      }
+      Object.assign(issue, input, { updatedAt: ago(0) });
+      if (input.state) issue.closedAt = input.state === "closed" ? ago(0) : null;
+      return { number };
+    }
     if (issue && route === `GET /issues/${number}`)
       return {
         ...issue,
@@ -218,6 +230,7 @@ export function fakeTanstack(repository: string) {
           { event: "reopened", actor: "maya", at: ago(69) },
           { event: "head_updated", actor: "maya", at: ago(68) },
           said(3, "maya", 30, "I can reproduce this with the keyboard alone."),
+          ...added.filter((entry) => entry.issue === number),
         ],
         next: null,
         fixedBy: [{ number: 41, title: "Match tags in project search", state: "open" }],

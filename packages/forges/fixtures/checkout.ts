@@ -1,3 +1,4 @@
+import { issueMethods } from "../../issues";
 import { Database } from "bun:sqlite";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -51,3 +52,14 @@ export function branch(name: string, pushed: string[] = []): Branch {
     push: async (_, target = name) => void pushed.push(target),
   };
 }
+
+/** The calls the Issues page makes, in a checkout that has no GitHub sign-in to fall back to. */
+export const issuePage = ({ root, store }: Awaited<ReturnType<typeof connected>>) =>
+  issueMethods({
+    async provider(scope) {
+      const found = await store.issues(root, scope);
+      if (!found) throw Error("This would go to GitHub.");
+      return found;
+    },
+    sources: () => store.sources(),
+  });

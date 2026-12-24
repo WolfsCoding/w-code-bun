@@ -11,18 +11,29 @@ const labels = [
   { id: "l2", name: "Feature", color: "#BB87FC" },
 ];
 
+const states = [
+  { id: "s4", name: "Done", type: "completed", position: 3 },
+  { id: "s3", name: "In Review", type: "started", position: 9 },
+  { id: "s2", name: "In Progress", type: "started", position: 2 },
+  { id: "s1", name: "Backlog", type: "backlog", position: 0 },
+  { id: "s5", name: "Canceled", type: "canceled", position: 4 },
+];
+const stateOf = (name: string) => states.find((state) => state.name === name)!;
+const members = ["sam", "maya"].map((displayName) => ({ id: "u-" + displayName, displayName }));
+
 export function fakeLinear(): Fake {
   const issue = (number: number, title: string, more: object = {}) => ({
+    id: "i-" + number,
     number,
     title,
     createdAt: ago(6000 - number),
     updatedAt: ago(500 - number * 10),
     completedAt: null as string | null,
     canceledAt: null as string | null,
-    state: { name: "In Progress", type: "started" },
+    state: stateOf("In Progress"),
     creator: { displayName: "maya" } as { displayName: string } | null,
     botActor: null as object | null,
-    assignee: { displayName: "sam" } as { displayName: string } | null,
+    assignee: members[0] as (typeof members)[number] | null,
     labels: nodes(labels[0]),
     description: "Search drops the last letter when you type **fast**.",
     ...more,
@@ -35,8 +46,9 @@ export function fakeLinear(): Fake {
       creator: null,
       botActor: { name: "GitHub", userDisplayName: null },
     }),
-    issue(17, "Index tags", { state: { name: "Done", type: "completed" }, completedAt: ago(70) }),
+    issue(17, "Index tags", { state: stateOf("Done"), completedAt: ago(70) }),
   ];
+  const added: { issue: string; body: string }[] = [];
   const fits = (item: (typeof issues)[number], { and = [], state }: Filter) =>
     (!state ||
       (state.type.in
@@ -73,7 +85,7 @@ export function fakeLinear(): Fake {
               ? nodes({
                   id: "team-1",
                   labels: { pageInfo, ...nodes(labels[1]) },
-                  members: { pageInfo, ...nodes({ displayName: "sam" }, { displayName: "maya" }) },
+                  members: { pageInfo, ...nodes(...members) },
                 })
               : nodes(),
           issueLabels: { pageInfo, ...nodes(labels[0]) },
@@ -92,22 +104,39 @@ export function fakeLinear(): Fake {
           labels: nodes(...labels.filter(({ id }) => labelIds.includes(id))),
           creator: { displayName: "sam" },
           assignee: null,
-          state: { name: "Backlog", type: "backlog" },
+          state: stateOf("Backlog"),
           createdAt: ago(0),
           updatedAt: ago(0),
         }),
       );
       return { data: { issueCreate: { success: true, issue: { number: 25 } } } };
     }
+    if (query.startsWith("mutation Comment")) {
+      const { issueId, body } = v.input;
+      const success = issues.some(({ id }) => id === issueId);
+      if (success) added.push({ issue: issueId, body });
+      return { data: { commentCreate: { success } } };
+    }
+    if (query.startsWith("mutation Update")) {
+      const { stateId, labelIds, assigneeId, ...input } = v.input;
+      const changed = issues.find(({ id }) => id === v.id);
+      if (!changed) return { errors: [{ message: "Entity not found: Issue" }] };
+      Object.assign(changed, input, { updatedAt: ago(0) });
+      if (stateId) changed.state = states.find(({ id }) => id === stateId)!;
+      if (labelIds) changed.labels = nodes(...labels.filter(({ id }) => labelIds.includes(id)));
+      if (assigneeId !== undefined)
+        changed.assignee = members.find(({ id }) => id === assigneeId) ?? null;
+      return { data: { issueUpdate: { success: true } } };
+    }
     const found = issues.find((item) => "ENG-" + item.number === v.id);
     if (!found)
       return Response.json({ errors: [{ message: "Entity not found: Issue" }] }, { status: 400 });
-    const comment = (id: string, minutes: number, body: string) => ({
+    const comment = (id: string, minutes: number, body: string, by = "maya") => ({
       id,
       body,
       createdAt: ago(minutes),
       url: `https://linear.app/acme/issue/ENG-${found.number}#comment-${id}`,
-      user: { displayName: "maya" },
+      user: { displayName: by },
       botActor: null,
     });
     const entry = {
@@ -128,13 +157,17 @@ export function fakeLinear(): Fake {
       data: {
         issue: {
           ...found,
-          team: { key: "ENG" },
+          team: { key: "ENG", states: nodes(...states) },
           reactions: [{ emoji: "+1" }, { emoji: "+1" }, { emoji: "tada" }],
           comments: v.after
             ? { pageInfo, ...nodes(comment("c0", 900, "The first report of this.")) }
             : {
                 pageInfo: { hasNextPage: true, endCursor: "older" },
                 ...nodes(
+                  ...added
+                    .filter((item) => item.issue === found.id)
+                    .map(({ body }, at) => comment("n" + at, 0, body, "sam"))
+                    .reverse(),
                   comment("c2", 20, "Only on Windows, it seems."),
                   comment("c1", 40, "It happens at 60 words a minute."),
                 ),
