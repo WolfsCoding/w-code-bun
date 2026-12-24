@@ -1,6 +1,6 @@
 import type { Preferences } from "../../../packages/preferences";
 import type { FollowUp, Message, Thread } from "../../../packages/protocol";
-import { attachedFolders } from "./attachments";
+import { attachedFolders, hasContent } from "./attachments";
 import { isCommand } from "./commands";
 import { isUserStop } from "./work";
 
@@ -130,7 +130,7 @@ export function sendLabel(
 /** Moves the unsent message into the queue, where it waits until something starts it. */
 export function holdDraft(thread: Thread): Partial<Thread> {
   const { draft: text, attachments } = thread;
-  if (!text.trim()) return {};
+  if (!hasContent(text, attachments)) return {};
   return {
     ...enqueue(thread, { id: crypto.randomUUID(), text, attachments }),
     draft: "",

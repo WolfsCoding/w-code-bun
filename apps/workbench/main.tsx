@@ -83,7 +83,8 @@ import { delegatesOf } from "./chat/delegates";
 import { addAttachments } from "./chat/attachments";
 import { checkAttachments, copyPicture } from "./chat/files";
 import { isPending } from "./chat/display";
-import { useChatRuns } from "./chat/useChatRuns";
+import { useChatRuns, type SendMode } from "./chat/useChatRuns";
+import { useHeldSends } from "./chat/heldSends";
 import { holdDraft } from "./chat/queue";
 import { firstMessage } from "./chat/titles";
 import { useSnapShots } from "./chat/useSnapShots";
@@ -851,6 +852,9 @@ export function Workbench({ info }: { info: Info }) {
     sendQueued,
     notify,
   });
+  const sendDraft = (thread: Thread, how?: SendMode) =>
+    actionRuns.waiting(thread.id) ? patch(holdDraft, thread.id) : send(thread, how);
+  useHeldSends(state.threads, sendDraft);
   // The host starts a scheduled run and keeps its thread until a saved state holds it.
   const taskVersion = useTaskEvents(({ threads, activeTurns, continued }) => {
     const held = latestState.current.threads;
@@ -1998,11 +2002,7 @@ export function Workbench({ info }: { info: Info }) {
                     cancel: (id) => void call("cancel", id).catch(report),
                   }}
                   sendToModels={(picks) => sendToSeveral(chatThread, picks)}
-                  send={(how) =>
-                    actionRuns.waiting(chatThread.id)
-                      ? patch(holdDraft, chatThread.id)
-                      : send(chatThread, how)
-                  }
+                  send={(how) => sendDraft(chatThread, how)}
                   sendQueued={(item) => sendQueued(chatThread, item)}
                   resume={() => resume(chatThread)}
                   editorText={s?.file?.text}

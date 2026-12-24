@@ -1,4 +1,5 @@
 import type { Message, Thread, TurnChange, TurnSummary, WireEvent } from "../../../packages/protocol";
+import { attachedNames } from "../../../packages/protocol/transcript";
 import { addAttachments } from "./attachments";
 
 export type RewindTarget = {
@@ -90,7 +91,11 @@ export function pickerRows(
       if (!listed(message, index)) return [];
       const turn = sentHere(thread, message) && ordinal.get(message.turnId!);
       return [
-        [preview(message.text) || "Attachment", index, turn ? "Turn " + turn : "Inherited response"],
+        [
+          preview(message.text || attachedNames(message.attachments)) || "Attachment",
+          index,
+          turn ? "Turn " + turn : "Inherited response",
+        ],
       ];
     })
     .reverse();
@@ -115,7 +120,7 @@ export function rewindCopy(
         ? `Rewind “${thread.title}” by one turn?`
         : `Rewind “${thread.title}” by ${turns} turns?`,
     description: [
-      preview(target.message.text),
+      preview(target.message.text || attachedNames(target.message.attachments)),
       resumes
         ? "This removes the selected turn and all later turns from the conversation and provider history. External actions and separate provider memory remain."
         : `This removes the selected turn and all later turns from the conversation. ${

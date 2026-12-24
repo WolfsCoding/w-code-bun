@@ -25,6 +25,7 @@ import {
   GitFork,
   KeyRound,
   ListPlus,
+  LoaderCircle,
   Monitor,
   Paperclip,
   Pencil,
@@ -62,6 +63,7 @@ import { ModelPicker } from "./ModelPicker";
 import { effortGlyph, effortLabel, effortsOf, modelName, threadEffort, threadModel } from "./models";
 import { DraftAttachments } from "./AttachmentChips";
 import { AttachmentViewer, type Viewed } from "./AttachmentViewer";
+import { dropSend, holdSend, releaseSend, useHeld } from "./heldSends";
 import { loadModels, useLiveModels } from "./useModels";
 import { permissionModes } from "./permissions";
 import {
@@ -78,10 +80,18 @@ import { useSuggestions } from "./composer";
 import { commandBlock, isClear, isCommand, type Suggestion } from "./commands";
 import { useAgentCommands } from "./useAgentCommands";
 import { contextOf } from "./context";
-import { addAttachments, detectSecret } from "./attachments";
+import { addAttachments, detectSecret, hasContent } from "./attachments";
 import { recall, sentPrompts, type Recalled } from "./history";
 import { StashMenu, stashLimit } from "./Stash";
-import { attachFiles, checkAttachments, inlineText, pastedName, pathNote, useCopying } from "./files";
+import {
+  attachFiles,
+  checkAttachments,
+  droppedFiles,
+  inlineText,
+  pastedName,
+  pathNote,
+  useCopying,
+} from "./files";
 import { PromptEditor, type PromptHandle } from "./PromptEditor";
 import { tokenBefore } from "./mentions";
 import { useMentions } from "./useMentions";
@@ -175,6 +185,7 @@ export function Chat(props: ChatProps) {
   const [loading, load] = useState(false);
   const copying = useCopying(t.id);
   const reading = loading || !!copying;
+  const held = useHeld(t.id);
   const [error, warn] = useState("");
   const [token, suggest] = useState("");
   const [index, focus] = useState(0);
@@ -351,8 +362,11 @@ export function Chat(props: ChatProps) {
   const trouble = allowsProvider(info.policy, t.provider)
     ? accountTrouble(accounts, t)
     : accountLabel(accounts, t) + ": " + notAllowed(info.policy!);
-  const valid = !!t.draft.trim() && !trouble && !reading && !starting;
   const attachments = t.attachments ?? [];
+  // A message can be sent while its files are attached, and goes out with them.
+  const waits = !!copying && !t.editing && !several.length && !isCommand(t.draft);
+  const valid =
+    (hasContent(t.draft, attachments) || !!copying) && !trouble && !starting && (!reading || waits);
   const note = pathNote(attachments, t.provider);
   const permission = permissionModes[t.access];
   const context = contextOf(t);
@@ -432,7 +446,7 @@ export function Chat(props: ChatProps) {
     ? { name: "Save queued message" }
     : sendLabel(followUp(false), steerBlocked, queued);
   function submit(other = false) {
-    if (pending || !valid) return;
+    if (pending || !valid || held) return;
     close();
     if (t.editing) return finishEdit(true);
     warn("");
@@ -449,7 +463,9 @@ export function Chat(props: ChatProps) {
     const blocked = isCommand(t.draft) && !queued && commandBlock(t);
     if (blocked) return warn(blocked);
     if (several.length) return void startSeveral();
-    send(followUp(other) === "steer" ? "steer" : "send");
+    const how = followUp(other) === "steer" ? "steer" : "send";
+    if (copying) holdSend(t.id, how);
+    else send(how);
   }
   /** The next message then starts a new session. */
   function clear() {
@@ -485,10 +501,14 @@ export function Chat(props: ChatProps) {
       // This puts a new thread into the list, where the files find it.
       patch({ attachments });
       const { added, failed } = await attachFiles(t.id, picked, attachments, preferences.resizeImages);
-      latest.current.patch(
-        (thread) => ({ attachments: addAttachments(thread.attachments ?? [], added) }),
-        t.id,
+      flushSync(() =>
+        latest.current.patch(
+          (thread) => ({ attachments: addAttachments(thread.attachments ?? [], added) }),
+          t.id,
+        ),
       );
+      if (failed.length) dropSend(t.id);
+      else releaseSend(t.id);
       warn(failed.join("\n"));
     } catch (e) {
       warn(e instanceof Error ? e.message : String(e));
@@ -505,6 +525,20 @@ export function Chat(props: ChatProps) {
     } catch (e) {
       report(e);
     }
+  }
+  function chooseFolder(dropped?: string) {
+    if (info.desktop) {
+      void attachFolder();
+      if (dropped) warn(`A dropped folder does not say where it is. Choose “${dropped}” again.`);
+      return;
+    }
+    close();
+    show({
+      title: dropped ? `Where is “${dropped}”?` : "Attach folder",
+      placeholder: dropped ? `Full path of “${dropped}”` : "Full path of a folder on this computer",
+      items: [],
+      submit: (path) => void attachFolder(path),
+    });
   }
   function closeSecret() {
     // The page behind a modal dialog takes no focus, so it has to be gone first.
@@ -575,6 +609,7 @@ export function Chat(props: ChatProps) {
     function keys(e: KeyboardEvent) {
       // With a side chat open there are two composers. The keys are for the one in use.
       if (pending || !!document.activeElement?.closest(".side-chat") !== !!t.side) return;
+      if (e.key === "Escape" && !picker) dropSend(t.id);
       if (e.key === "Escape" && (picker || token || stashIndex !== undefined)) {
         e.preventDefault();
         close();
@@ -735,6 +770,19 @@ export function Chat(props: ChatProps) {
               </button>
             </Banner>
           )}
+          {held && (
+            <Banner
+              icon={<LoaderCircle className="spin" />}
+              title={
+                copying && copying.files > 1
+                  ? `Sending once ${copying.files} files are ready`
+                  : "Sending once the file is ready"
+              }
+              detail="Edit or press Esc to cancel"
+            >
+              <button onClick={() => dropSend(t.id)}>Cancel</button>
+            </Banner>
+          )}
           {request && <Request key={request.id} request={request} respond={respond} />}
           <div
             className={"composer" + (drag ? " drop" : "")}
@@ -747,9 +795,10 @@ export function Chat(props: ChatProps) {
             onDrop={(e) => {
               e.preventDefault();
               dragging(false);
-              if ([...e.dataTransfer.items].some((item) => item.webkitGetAsEntry()?.isDirectory))
-                return warn("A dropped folder does not say where it is. Use Attach folder… instead.");
-              void upload([...e.dataTransfer.files]);
+              const { files, folder } = droppedFiles(e.dataTransfer);
+              void upload(files);
+              // The page is not told where a dropped folder is.
+              if (folder) chooseFolder(folder);
             }}
           >
             {token && !picker && (
@@ -838,6 +887,7 @@ export function Chat(props: ChatProps) {
                 return true;
               }}
               onChange={(text, at) => {
+                dropSend(t.id);
                 patch({ draft: text });
                 warn("");
                 openStash(undefined);
@@ -948,7 +998,7 @@ export function Chat(props: ChatProps) {
                     <span className="chat-effort">{effortLabel(effort)}</span>
                   ))}
               </button>
-              {(!busy || !!t.draft.trim()) && (
+              {(!busy || hasContent(t.draft, attachments) || !!copying) && (
                 <button
                   className="submit"
                   data-tip={sending.tip ?? true}
@@ -956,7 +1006,7 @@ export function Chat(props: ChatProps) {
                   aria-keyshortcuts={
                     busy && !steerBlocked ? otherShortcut(preferences.sendShortcut) : undefined
                   }
-                  disabled={!valid}
+                  disabled={!valid || held}
                   onClick={(e) => submit(e.ctrlKey || e.metaKey)}
                 >
                   {t.editing ? <Check /> : steers ? <Redo2 /> : queued ? <ListPlus /> : <ArrowUp />}
@@ -1015,19 +1065,7 @@ export function Chat(props: ChatProps) {
                         }}
                       />
                     </label>
-                    <button
-                      className="item"
-                      onClick={() => {
-                        if (info.desktop) return void attachFolder();
-                        close();
-                        show({
-                          title: "Attach folder",
-                          placeholder: "Full path of a folder on this computer",
-                          items: [],
-                          submit: (path) => void attachFolder(path),
-                        });
-                      }}
-                    >
+                    <button className="item" onClick={() => chooseFolder()}>
                       <Folder />
                       Attach folder…
                     </button>

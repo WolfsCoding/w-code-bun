@@ -21,7 +21,7 @@ git("add", ".");
 git("commit", "-m", "Add project tags");
 await write("src/search.ts", search.replace("limit = 10", "limit = 20"));
 
-const ran = Promise.withResolvers<RunInput>();
+let ran = Promise.withResolvers<RunInput>();
 const host = startHost({
   ...project,
   assets: resolve("dist"),
@@ -151,6 +151,20 @@ try {
   await shot("opened");
   await viewer.getByLabel("Close").click();
   await shot("sent");
+
+  // A comment needs no message around it.
+  ran = Promise.withResolvers();
+  await rail("Source Control").click();
+  await panel.getByRole("button", { name: "Uncommitted", exact: true }).click();
+  await panel.getByRole("button", { name: "Show Changes src/search.ts" }).click();
+  await number("limit = 20", 12).click();
+  await text.fill("Is this enough?");
+  await button("Add to Message").click();
+  await rail("Conversation").click();
+  await page.locator(".submit").first().click();
+  const alone = (await ran.promise).prompt;
+  assert.match(alone, /Comment on src\/search\.ts:12\n[\s\S]*Is this enough\?$/);
+  assert.doesNotMatch(alone, /without additional text/);
   assert.deepEqual(errors, []);
   console.log("Verified comments on removed lines, ranges and commits, and what the agent reads.");
 } catch (error) {

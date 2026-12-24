@@ -3,7 +3,7 @@ import { Check, X, ArrowUp, ArrowDown, Paperclip, Pencil, Play, SendHorizontal }
 import { attachedNames } from "../../../packages/protocol/transcript";
 import { moveQueued, queueNotice, removeQueued, steerBlock } from "./queue";
 import type { AgentRequest } from "../../../packages/agents";
-import type { Thread, Provider } from "../../../packages/protocol";
+import type { FollowUp, Thread, Provider } from "../../../packages/protocol";
 import { allowsAccess } from "../../../packages/policy";
 import { notAllowed, usePolicy } from "../policy/Managed";
 import { SecretRequest } from "./SecretRequest";
@@ -231,6 +231,7 @@ export function Request({
   );
 }
 
+const labelOf = ({ text, attachments }: FollowUp) => plainMentions(text) || attachedNames(attachments);
 export function Queue({
   t,
   patch,
@@ -272,8 +273,8 @@ export function Queue({
       </div>
       {queue.map((item, i) => (
         <div className="row" key={item.id}>
-          <span className="clip fill" data-tip={plainMentions(item.text)}>
-            {plainMentions(item.text)}
+          <span className="clip fill" data-tip={labelOf(item)}>
+            {labelOf(item)}
           </span>
           {!!item.attachments?.length && (
             <small className="row chat-queue-files" data-tip={attachedNames(item.attachments)}>

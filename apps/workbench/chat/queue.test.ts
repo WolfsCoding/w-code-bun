@@ -170,5 +170,6 @@ test("a held message waits behind the queue with its files, and an empty one sta
   const held = holdDraft({ ...thread, queue: [item("a")] });
   expect(held).toMatchObject({ draft: "", attachments: [] });
   expect(held.queue?.[1]).toMatchObject({ text: "Fix it", attachments: thread.attachments });
-  expect(holdDraft({ ...thread, draft: " " })).toEqual({});
+  expect(holdDraft({ ...thread, draft: " " }).queue).toHaveLength(1);
+  expect(holdDraft({ ...thread, draft: " ", attachments: [] })).toEqual({});
 });

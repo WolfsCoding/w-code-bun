@@ -82,6 +82,19 @@ async function readText(file: File) {
   } catch {}
 }
 
+/** The files of a drop, and the name of the first folder in it. */
+export function droppedFiles({ items }: DataTransfer) {
+  const files: File[] = [];
+  let folder: string | undefined;
+  for (const item of items) {
+    const entry = item.webkitGetAsEntry();
+    const file = item.getAsFile();
+    if (entry?.isDirectory) folder ??= entry.name;
+    else if (file) files.push(file);
+  }
+  return { files, folder };
+}
+
 type Copying = { files: number; copied: number; total: number };
 const copying = new Map<string, Copying>();
 const listeners = new Set<() => void>();

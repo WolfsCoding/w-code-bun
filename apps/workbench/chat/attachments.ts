@@ -20,6 +20,10 @@ export function attachmentPrompt(attachment: Attachment) {
   return quoted[0];
 }
 
+/** Whether there is anything to send. Files need no text. */
+export const hasContent = (text: string, attachments?: Attachment[]) =>
+  !!text.trim() || !!attachments?.length;
+
 /** What the sent message lists. */
 export const attachmentLabel = ({ name, folder, secret, source, comment }: Attachment) =>
   comment !== undefined

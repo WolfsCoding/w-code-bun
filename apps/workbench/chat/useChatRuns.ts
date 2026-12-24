@@ -10,13 +10,18 @@ import type {
   Project,
   ProviderStatus,
 } from "../../../packages/protocol";
-import { appendReplyText, appendSteer, CONTINUE_PROMPT } from "../../../packages/protocol/transcript";
+import {
+  appendReplyText,
+  appendSteer,
+  attachedNames,
+  CONTINUE_PROMPT,
+} from "../../../packages/protocol/transcript";
 import { plainMentions } from "../../../packages/protocol/mentions";
 import { threadBusy } from "../../../packages/tasks";
 import { call, run } from "../app/api";
 import { isClosed, promptFor, titleSeed } from "../app/state";
 import { sidePrompt, sideRun } from "../threads/sideChats";
-import { attachedFolders, attachmentPrompt } from "./attachments";
+import { attachedFolders, attachmentPrompt, hasContent } from "./attachments";
 import { expandMentions } from "./mentions";
 import { completedText } from "./work";
 import { afterLimit, resumeTime, type LimitRules } from "./limitStop";
@@ -33,6 +38,9 @@ export type SendMode = "send" | "steer";
 /** What the user answers a request with. Secrets go to the host alone, by name. */
 export type RequestAnswer = AgentReply | { secrets: Record<string, string> };
 
+/** T3 Code's text for a message that holds only files. */
+const filesOnly =
+  "[User attached one or more files without additional text. Respond using the conversation context and the attached files.]";
 const images = (draft: FollowUp) =>
   draft.attachments?.flatMap((a) => (a.image ? [a.file ?? a.image] : []));
 
@@ -59,7 +67,8 @@ export function useChatRuns(
   /** The message as the provider reads it: the text, what it mentions and the attachments. */
   const draftPrompt = (draft: FollowUp) =>
     [
-      expandMentions(draft.text, state.threads, projects),
+      expandMentions(draft.text, state.threads, projects) ||
+        (draft.attachments?.every(({ comment }) => comment === undefined) && filesOnly),
       ...(draft.attachments ?? []).map(attachmentPrompt),
     ]
       .filter(Boolean)
@@ -123,6 +132,7 @@ export function useChatRuns(
       turnId,
       createdAt: now,
     };
+    const shownText = draft.text || attachedNames(draft.attachments);
     const assistant: Message = { role: "assistant", text: "", turnId, createdAt: now };
     let currentStatus = "";
     function working(text: string) {
@@ -151,8 +161,8 @@ export function useChatRuns(
         id,
       );
     else {
-      const title = titleSeed(user.text);
-      if (thread.title === "New thread") started({ ...thread, title }, plainMentions(user.text));
+      const title = titleSeed(shownText);
+      if (thread.title === "New thread") started({ ...thread, title }, plainMentions(shownText));
       patch(
         (t) => ({
           ...(from === "queue"
@@ -210,7 +220,7 @@ export function useChatRuns(
           forkSession: sessionId ? forkSession : undefined,
           resumeSessionAt: sessionId ? resumeSessionAt : undefined,
           prompt: thread.side ? sidePrompt(prompt, { sessionId, forkSession }) : prompt,
-          userText: draft.text,
+          userText: shownText,
           prepareWorkspace: !thread.messages.length && !sessionId,
           images: images(draft),
           folders,
@@ -391,7 +401,7 @@ export function useChatRuns(
 
   function send(t: Thread, how: SendMode = "send") {
     const draft: FollowUp = { id: crypto.randomUUID(), text: t.draft, attachments: t.attachments };
-    if (!draft.text.trim() || isClosed(t)) return;
+    if (!hasContent(draft.text, draft.attachments) || isClosed(t)) return;
     if (how === "steer" && active.current.has(t.id)) {
       patch({ draft: "", attachments: [] }, t.id);
       void steer(t.id, draft);
@@ -429,7 +439,7 @@ export function useChatRuns(
    */
   function sendQueued(t: Thread, item?: string) {
     const draft = item ? t.queue?.find((queued) => queued.id === item) : t.queue?.[0];
-    if (!draft?.text.trim() || isClosed(t)) return;
+    if (!draft || !hasContent(draft.text, draft.attachments) || isClosed(t)) return;
     if (!active.current.has(t.id)) {
       void launch(t, draft, "queue");
       return;
