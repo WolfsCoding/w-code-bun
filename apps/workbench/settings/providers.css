@@ -145,3 +145,11 @@
 .model-add {
   align-self: start;
 }
+/* The buttons of an account need more room beside its name than other settings do. */
+@container (width < 700px) {
+  .pref-provider .pref-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+}
