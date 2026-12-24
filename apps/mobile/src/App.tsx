@@ -7,6 +7,7 @@ import type { Session } from "./core/session";
 import { alerts } from "./platform/alerts";
 import { deviceName, platform } from "./platform/device";
 import { vault } from "./platform/vault";
+import { Browser } from "./screens/Browser";
 import { Changes } from "./screens/Changes";
 import { Conversation } from "./screens/Conversation";
 import { EditTask } from "./screens/EditTask";
@@ -38,6 +39,8 @@ function Open({ route, session }: { route: OfComputer; session: Session }) {
       return <Changes {...props} id={route.id} />;
     case "shells":
       return <Shells {...props} id={route.id} />;
+    case "browser":
+      return <Browser {...props} id={route.id} />;
     case "shell":
       return <ShellScreen {...props} shell={route.shell} />;
     case "files":

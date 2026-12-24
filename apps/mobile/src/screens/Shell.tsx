@@ -2,12 +2,10 @@ import { memo, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View as Box,
   VirtualizedList,
   type TextInputInstance,
@@ -24,8 +22,9 @@ import {
   type ShellRef,
   type Span,
 } from "../core/shell";
-import { Button, Header, kit, Label, press, Problem, Row, Sheet, useWork } from "../ui/kit";
-import { ansi, color, mono, TOUCH } from "../ui/theme";
+import { Cap, KeyField, showKeyboard } from "../ui/Keys";
+import { Button, Header, kit, Label, Problem, Row, Sheet, useWork } from "../ui/kit";
+import { ansi, color, mono } from "../ui/theme";
 import type { ScreenProps } from "./Threads";
 
 const FONT = 12;
@@ -304,56 +303,33 @@ function Keys({ shell, isReady }: { shell: OpenShell; isReady: boolean }) {
         )}
       </Box>
     );
-  const cap = (label: string, title: string, onPress: () => void, isOn?: boolean) => (
-    <Pressable
-      key={label}
-      role="button"
-      aria-label={label}
-      aria-pressed={isOn}
-      onPress={onPress}
-      style={press([styles.key, isOn && kit.main])}
-    >
-      <Label>{title}</Label>
-    </Pressable>
-  );
   return (
     <Box style={styles.bar}>
-      <TextInput
+      <KeyField
         ref={field}
-        aria-label="Type into the terminal"
+        label="Type into the terminal"
         autoFocus
-        value={text}
-        onChangeText={type}
-        onSubmitEditing={() => send("\r")}
-        onKeyPress={({ nativeEvent }) => {
-          if (nativeEvent.key === "Backspace" && !text) shell.input("\x7f");
-        }}
-        submitBehavior="submit"
-        autoCapitalize="none"
-        autoComplete="off"
-        autoCorrect={false}
-        spellCheck={false}
-        smartInsertDelete={false}
-        // The only one on Android that suggests no words.
-        keyboardType={Platform.OS === "android" ? "visible-password" : "default"}
-        caretHidden
-        style={styles.field}
+        text={text}
+        onText={type}
+        onEnter={() => send("\r")}
+        onErase={() => shell.input("\x7f")}
       />
       <ScrollView horizontal keyboardShouldPersistTaps="always" showsHorizontalScrollIndicator={false}>
-        {cap("Keyboard", "⌨", () => {
-          // Android keeps the focus of a keyboard that was put away.
-          field.current?.blur();
-          field.current?.focus();
-        })}
-        {cap("Control", "Ctrl", () => setControl(!isControl), isControl)}
-        {cap("Control C", "^C", () => send("\x03"))}
-        {keys.map(({ key, title }) =>
-          cap(key, title, () => {
-            shell.press(key, isControl);
-            setText("");
-            setControl(false);
-          }),
-        )}
+        <Cap label="Keyboard" title="⌨" onPress={() => showKeyboard(field.current)} />
+        <Cap label="Control" title="Ctrl" isOn={isControl} onPress={() => setControl(!isControl)} />
+        <Cap label="Control C" title="^C" onPress={() => send("\x03")} />
+        {keys.map(({ key, title }) => (
+          <Cap
+            key={key}
+            label={key}
+            title={title}
+            onPress={() => {
+              shell.press(key, isControl);
+              setText("");
+              setControl(false);
+            }}
+          />
+        ))}
       </ScrollView>
     </Box>
   );
@@ -373,13 +349,4 @@ const styles = StyleSheet.create({
     backgroundColor: color.bar,
   },
   bar: { backgroundColor: color.bar },
-  field: { position: "absolute", width: 1, height: 1, opacity: 0, fontSize: 16 },
-  key: {
-    minWidth: TOUCH,
-    height: TOUCH,
-    paddingHorizontal: 10,
-    alignItems: "center",
-    justifyContent: "center",
-    borderRadius: 8,
-  },
 });

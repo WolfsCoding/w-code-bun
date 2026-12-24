@@ -31,7 +31,7 @@ export type Route =
   | { name: "issue"; host: string; project: string; ref: IssueRef }
   /** `message` is the one to open the thread at, counted from its first. */
   | { name: "thread"; host: string; id: string; message?: number }
-  | { name: "changes" | "shells"; host: string; id: string }
+  | { name: "changes" | "shells" | "browser"; host: string; id: string }
   | { name: "shell"; host: string; id: string; shell: ShellRef }
   /** `id` is the thread whose folder it is, and `path` starts there. */
   | { name: "files"; host: string; id: string; path: string }

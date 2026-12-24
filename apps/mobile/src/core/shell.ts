@@ -62,14 +62,19 @@ export const newShell = ({ id }: Thread, profile: string, cwd: string): ShellRef
 const plain = (text: string) =>
   text.replace(/[“”„]/g, '"').replace(/[‘’‚]/g, "'").replace(/—/g, "--").replace(/–/g, "-");
 /**
- * What the shell has to hear when the keyboard turned `before` into `after`. Phone keyboards replace
- * whole words, so there are no single keys to pass on.
+ * What a phone's keyboard did to a text. It replaces whole words, so there are no single keys to
+ * pass on.
  */
-export function typed(before: string, after: string) {
-  const [old, now] = [[...plain(before)], [...plain(after)]];
+export function changeOf(before: string, after: string) {
+  const [old, now] = [[...before], [...after]];
   let same = 0;
   while (same < old.length && old[same] === now[same]) same++;
-  return "\x7f".repeat(old.length - same) + now.slice(same).join("");
+  return { removed: old.length - same, added: now.slice(same).join("") };
+}
+/** What the shell has to hear when the keyboard turned `before` into `after`. */
+export function typed(before: string, after: string) {
+  const { removed, added } = changeOf(plain(before), plain(after));
+  return "\x7f".repeat(removed) + added;
 }
 /** The control code of a letter. Other characters have none and stay as they are. */
 export const control = (text: string) =>

@@ -19,8 +19,13 @@ const headers = {
 };
 /** Answers a call in place of the host, or leaves it to it. */
 export type Stand = (method: string, args: any[]) => unknown;
-/** The network as a phone has it. Its apps are no page of another origin, and no browser rule stops them. */
-export function phoneNetwork(target: string, stand?: Stand) {
+/**
+ * The network as a phone has it. Its apps are no page of another origin, and no browser rule stops them.
+ * With `own`, the address of the host's own window, the built-in browser answers as if it were open to
+ * phones, which the host does not do yet.
+ */
+export function phoneNetwork(target: string, stand?: Stand, own?: string) {
+  const isOwn = (pathname: string) => !!own && pathname === "/api/browser";
   type Wire = { far: WebSocket; early?: (string | Uint8Array<ArrayBuffer>)[] };
   const seen: string[] = [];
   const server = Bun.serve<Wire>({
@@ -33,7 +38,9 @@ export function phoneNetwork(target: string, stand?: Stand) {
       if (request.method === "OPTIONS") return new Response(null, { headers });
       const protocols = request.headers.get("sec-websocket-protocol")?.split(", ");
       if (protocols) {
-        const far = new WebSocket(target.replace("http", "ws") + pathname + search, protocols);
+        const far = isOwn(pathname)
+          ? ownSocket(new URL(own!))
+          : new WebSocket(target.replace("http", "ws") + pathname + search, protocols);
         far.binaryType = "arraybuffer";
         const upgraded = server.upgrade(request, {
           data: { far, early: [] },
@@ -56,6 +63,8 @@ export function phoneNetwork(target: string, stand?: Stand) {
         body: request.method === "GET" ? undefined : body,
         signal: request.signal,
       });
+      if (own && pathname === "/api/init" && answer.ok)
+        return Response.json({ ...((await answer.json()) as object), browser: true }, { headers });
       return new Response(answer.body, {
         status: answer.status,
         headers: { ...Object.fromEntries(answer.headers), ...headers },
@@ -82,6 +91,19 @@ export function phoneNetwork(target: string, stand?: Stand) {
     },
   });
   return { seen, url: "http://127.0.0.1:" + server.port, close: () => server.stop(true) };
+}
+
+/** The line of the host's own window to the built-in browser, which signs in with its first message. */
+function ownSocket({ origin, hash }: URL) {
+  const Client = WebSocket as typeof WebSocket &
+    (new (url: string, options: Bun.WebSocketOptions) => WebSocket);
+  const socket = new Client(origin.replace("http", "ws") + "/api/browser", { headers: { origin } });
+  const send = socket.send.bind(socket);
+  socket.send = (data) => {
+    const isOpen = typeof data === "string" && JSON.parse(data).type === "open";
+    send(isOpen ? JSON.stringify({ ...JSON.parse(data), token: hash.slice(1) }) : data);
+  };
+  return socket;
 }
 
 /** A host with a project, which phones can reach over its own network. */
