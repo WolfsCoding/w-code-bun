@@ -411,7 +411,7 @@ export function PullInspector(props: Props) {
                 }}
               />
             ) : (
-              <Files key={item.sha} item={item} act={act} target={file} />
+              <Files key={item.sha} item={item} act={act} target={file} save={props.save} />
             )}
           </>
         )}

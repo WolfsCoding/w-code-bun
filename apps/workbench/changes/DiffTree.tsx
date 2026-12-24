@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type CSSProperties } from "react";
 import { FileTree, useFileTree } from "@pierre/trees/react";
 import type { GitStatus } from "@pierre/trees";
 import { W_PIERRE_ICONS } from "../explorer/icons";
@@ -12,6 +12,7 @@ const statuses: Record<string, GitStatus> = {
   D: "deleted",
   R: "renamed",
 };
+const ROW = 26;
 // The app's own color scheme applies, so the tree needs no theme.
 const style = { ...pierreTreeStyle("dark"), colorScheme: "inherit" };
 
@@ -28,7 +29,7 @@ export function DiffTree({ files, open }: { files: TreeFile[]; open: (path: stri
   const { model } = useFileTree({
     paths: [],
     density: "compact",
-    itemHeight: 26,
+    itemHeight: ROW,
     initialExpansion: "open",
     flattenEmptyDirectories: true,
     icons: W_PIERRE_ICONS,
@@ -52,15 +53,19 @@ export function DiffTree({ files, open }: { files: TreeFile[]; open: (path: stri
     }
     known.current = folders;
     model.setGitStatus(
-      placed.map(({ path, status = "M" }) => ({ path, status: statuses[status] ?? "modified" })),
+      placed.flatMap(({ path, status }) =>
+        status ? [{ path, status: statuses[status] ?? "modified" }] : [],
+      ),
     );
   }, [model, listed]);
+  // Where the tree does not fill its pane, it is as tall as its rows.
+  const rows = files.length + foldersOf(files.map((file) => file.path)).size;
   return (
     <FileTree
       model={model}
       aria-label="Changed files"
       className="diff-tree"
-      style={style}
+      style={{ ...style, "--tree-height": rows * ROW + 12 + "px" } as CSSProperties}
       onPointerOver={titleClippedPierreTreeRow}
       onClick={(event) => {
         // Its rows are in a shadow root. The keyboard clicks them too.

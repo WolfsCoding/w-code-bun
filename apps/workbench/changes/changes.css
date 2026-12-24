@@ -335,6 +335,9 @@
   background: var(--raised);
   border-block: 1px solid var(--edge);
 }
+.patch-file-title[hidden] {
+  display: none;
+}
 .patch-file-title button.fill {
   justify-content: flex-start;
 }

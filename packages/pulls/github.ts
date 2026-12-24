@@ -6,6 +6,7 @@ import type {
   NewPull,
   PullAction,
   PullComment,
+  PullCommit,
   PullDetail,
   PullDraft,
   PullFile,
@@ -63,7 +64,8 @@ const detail = `query WorkspacePull($owner: String!, $name: String!, $number: In
       reviews(last: 50) { totalCount nodes { id author { login } createdAt body state } }
       comments(last: 50) { totalCount nodes { id author { login } createdAt body } }
       reviewThreads(last: 100) { totalCount nodes {
-        id path line diffSide isResolved isOutdated viewerCanReply viewerCanResolve viewerCanUnresolve
+        id path line diffSide startLine startDiffSide
+        isResolved isOutdated viewerCanReply viewerCanResolve viewerCanUnresolve
         comments(last: 50) { totalCount nodes { id author { login } createdAt body } }
       } }
       commits(last: 1) { nodes { commit { statusCheckRollup {
@@ -107,6 +109,9 @@ type Thread = {
   path: string;
   line: number | null;
   diffSide: "LEFT" | "RIGHT";
+  /** Null when the conversation is on one line. */
+  startLine?: number | null;
+  startDiffSide?: "LEFT" | "RIGHT" | null;
   isResolved: boolean;
   isOutdated: boolean;
   viewerCanReply: boolean;
@@ -366,6 +371,10 @@ export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
       path: thread.path,
       side: thread.diffSide === "LEFT" ? "left" : "right",
       ...(thread.line && { line: thread.line }),
+      ...(thread.line &&
+        thread.startLine && {
+          start: { line: thread.startLine, side: thread.startDiffSide === "LEFT" ? "left" : "right" },
+        }),
       resolved: thread.isResolved,
       outdated: thread.isOutdated,
       canReply: thread.viewerCanReply,
@@ -412,13 +421,36 @@ export async function pull(client: GitHub, ref: PullRef): Promise<PullDetail> {
   };
 }
 
-export async function pullFiles(client: GitHub, ref: PullRef, page: number): Promise<PullFile[]> {
+export async function pullCommits(client: GitHub, ref: PullRef): Promise<PullCommit[]> {
+  validate(client, ref);
+  const commits: PullCommit[] = [];
+  // GitHub lists at most 250 commits of a pull request.
+  for (let page = 1; page <= 3; page++) {
+    const found = await client.get<{ sha: string; commit: { message: string } }[]>(
+      "pulls/" + ref.number + "/commits",
+      { per_page: "100", page: String(page) },
+    );
+    for (const { sha, commit } of found) commits.push({ sha, title: commit.message.split("\n")[0] });
+    if (found.length < 100) break;
+  }
+  return commits;
+}
+
+/** The files of the whole pull request, or of one of its commits. */
+export async function pullFiles(
+  client: GitHub,
+  ref: PullRef,
+  page: number,
+  commit?: string,
+): Promise<PullFile[]> {
   validate(client, ref);
   if (!Number.isInteger(page) || page < 1 || page > 100) throw Error("Invalid file page.");
-  const files = await client.get<(PullFile & { previous_filename?: string })[]>(
-    "pulls/" + ref.number + "/files",
-    { per_page: "30", page: String(page) },
-  );
+  if (commit && !/^[0-9a-f]{40}$/.test(commit)) throw Error("Invalid commit.");
+  type Files = (PullFile & { previous_filename?: string })[];
+  const query = { per_page: "30", page: String(page) };
+  const files = commit
+    ? ((await client.get<{ files?: Files }>("commits/" + commit, query)).files ?? [])
+    : await client.get<Files>("pulls/" + ref.number + "/files", query);
   return files.map(({ filename, additions, deletions, patch, previous_filename: from }) => ({
     filename,
     additions,

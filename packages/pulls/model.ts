@@ -101,7 +101,10 @@ export type PullOptions = {
 export const verdicts = ["comment", "approve", "request changes"] as const;
 export type ReviewVerdict = (typeof verdicts)[number];
 /** A line of the diff. Removed lines are on the left, added and unchanged ones on the right. */
-export type LineComment = { path: string; line: number; side: "left" | "right"; body: string };
+export type LinePlace = { line: number; side: "left" | "right" };
+/** `start` is the first of several lines, which all are in one hunk. */
+export type LineRange = LinePlace & { start?: LinePlace };
+export type LineComment = LineRange & { path: string; body: string };
 export type PullComment = { id: string; author: string; date: string; body: string };
 export type PullThread = {
   id: string;
@@ -109,6 +112,7 @@ export type PullThread = {
   side: LineComment["side"];
   /** Unset once the line left the diff. */
   line?: number;
+  start?: LinePlace;
   resolved: boolean;
   outdated: boolean;
   canReply: boolean;
@@ -180,6 +184,7 @@ export type PullDetail = PullRow & {
 };
 /** `from` is the earlier name of a renamed file. */
 export type PullFile = Stats & { filename: string; patch?: string; from?: string };
+export type PullCommit = { sha: string; title: string };
 export function pullRef({ repository, number, host }: PullRef): PullRef {
   return { repository, number, ...(host && { host }) };
 }

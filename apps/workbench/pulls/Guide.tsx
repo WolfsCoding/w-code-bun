@@ -3,8 +3,8 @@ import { ArrowRight, Check, ChevronDown, ChevronLeft, ChevronRight, FileText } f
 import type { GuideStop, ReviewGuide } from "../../../packages/pulls/guide";
 import { linkOf, pullRef, type PullDetail } from "../../../packages/pulls/model";
 import type { Act } from "./Actions";
-import { Diff } from "./Code";
 import { Menu, Time } from "./Controls";
+import { Excerpt } from "./Remarks";
 import { Content, reason, Refused } from "./Review";
 import type { PullProps } from "./index";
 import { useWorkspace } from "../app/workspace";
@@ -177,7 +177,7 @@ export function Guide({ item, act, open, thread, draft }: Props) {
             </button>
             {excerpt.caption}
           </figcaption>
-          <Diff path={excerpt.path} patch={excerpt.patch} item={shown} act={act} />
+          <Excerpt path={excerpt.path} patch={excerpt.patch} item={shown} act={act} />
           {excerpt.notes.map((note) => (
             <div className="pr-note" key={note.line + note.title}>
               <strong>

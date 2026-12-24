@@ -39,14 +39,20 @@ export function fakePull(number: number, title: string, author = viewer) {
     /** A team has a slash in its name. */
     requested: [] as string[],
     viewed: {} as Record<string, "VIEWED" | "DISMISSED">,
+    files: files as FakeFile[],
+    /** The oldest first. */
+    commits: [] as { sha: string; message: string; files: FakeFile[] }[],
   };
 }
 const colors: Record<string, string> = { bug: "d73a4a", search: "0e8a16", "needs tests": "fbca04" };
+export type FakeFile = { filename: string; additions: number; deletions: number; patch?: string };
 export type FakeRemark = { author: string; body: string; minutes: number };
 export type FakeThread = {
   path: string;
   line: number | null;
   side?: "LEFT" | "RIGHT";
+  startLine?: number;
+  startSide?: "LEFT" | "RIGHT";
   resolved?: boolean;
   comments: FakeRemark[];
 };
@@ -107,7 +113,7 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
       updatedAt: pull.updatedAt,
       additions: 86,
       deletions: 21,
-      changedFiles: 2,
+      changedFiles: pull.files.length,
       mergeable: pull.status === "DIRTY" ? "CONFLICTING" : "MERGEABLE",
       mergeStateStatus: pull.isDraft ? "DRAFT" : pull.status,
       reviewDecision: null,
@@ -131,6 +137,8 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
           path: thread.path,
           line: thread.line,
           diffSide: thread.side ?? "RIGHT",
+          startLine: thread.startLine ?? null,
+          startDiffSide: thread.startSide ?? null,
           isResolved: !!thread.resolved,
           isOutdated: thread.line === null,
           viewerCanReply: true,
@@ -256,7 +264,7 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
     }
     const pull = find(variables.number);
     if (name === "WorkspacePullViewed") {
-      const listed = files.map(({ filename }) => ({
+      const listed = pull!.files.map(({ filename }) => ({
         path: filename,
         viewerViewedState: pull!.viewed[filename] ?? "UNVIEWED",
       }));
@@ -337,8 +345,19 @@ export async function fakeGithub(profile: string, pulls: FakePull[]) {
   function rest(method: string, path: string, body: any): Answer {
     const stacked = stackRest(method, new URL(path, "https://api.github.com/"), body);
     if (stacked) return stacked;
-    if (method === "GET" && path.startsWith(`repos/${repository}/pulls/`) && path.includes("/files"))
-      return { json: files };
+    if (method === "GET") {
+      const [, number, part, commit] =
+        /\/(?:pulls\/(\d+)\/(files|commits)|commits\/(\w+))\?/.exec(path) ?? [];
+      if (part === "files") return { json: find(Number(number))!.files };
+      if (part)
+        return {
+          json: find(Number(number))!.commits.map(({ sha, message }) => ({ sha, commit: { message } })),
+        };
+      const found = pulls.flatMap((pull) => pull.commits).find(({ sha }) => sha === commit);
+      return found
+        ? { json: { sha: found.sha, files: found.files } }
+        : { refused: "Not Found", status: 404 };
+    }
     const name = method + " " + path.replace(`repos/${repository}/`, "");
     const [, number, list, entry] =
       /^(?:POST|DELETE) (?:issues|pulls)\/(\d+)\/(labels|assignees|requested_reviewers)(?:\/(.+))?$/.exec(

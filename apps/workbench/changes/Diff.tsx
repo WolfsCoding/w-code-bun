@@ -57,7 +57,6 @@ import {
   type Selection,
   type ChangePosition,
   type Line,
-  type Row,
 } from "./patch";
 import { wrapLine } from "./wrap";
 import {
@@ -329,7 +328,7 @@ export function FilePatch({
     write?: (comment?: LineComment) => void;
     comment?: Props["comment"];
     /** Writes the comment some other way than into the next message. */
-    compose?: (comment: LineComment, rows: Row[]) => ReactNode;
+    compose?: (comment: LineComment) => ReactNode;
     notes?: DiffNote[];
     /** More about the file, at the end of its title. */
     aside?: ReactNode;
@@ -675,7 +674,7 @@ export function FilePatch({
   }
   const commentBox =
     own && compose ? (
-      <div className="patch-note">{compose(own, rows)}</div>
+      <div className="patch-note">{compose(own)}</div>
     ) : (
       own &&
       comment &&

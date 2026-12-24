@@ -36,13 +36,15 @@ export function useDiffFiles<File extends TreeFile>(
   startsFolded: (path: string) => boolean,
   { hideWhitespace }: Pick<Preferences, "hideWhitespace">,
   save: (patch: PreferencePatch) => void,
+  /** A file to show even if it is a test, because someone asked for it. */
+  wanted?: string,
 ) {
   const [hideTests, setHideTests] = useStored("wcode.diff.hideTests");
   const [treeOpen, showTree] = useStored("wcode.diff.tree");
   const [folds, setFolds] = useState<Record<string, boolean>>({});
   // It also holds for files that load later.
   const [allFolded, foldAll] = useState<boolean>();
-  const tests = files.filter((file) => isTestFile(file.path));
+  const tests = files.filter((file) => file.path !== wanted && isTestFile(file.path));
   const shown = hideTests ? files.filter((file) => !tests.includes(file)) : files;
   const folded = (path: string) => folds[path] ?? allFolded ?? startsFolded(path);
   const fold = (path: string, value: boolean) => setFolds((old) => ({ ...old, [path]: value }));

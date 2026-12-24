@@ -54,7 +54,10 @@ await pullPage(
     assert.equal(await guide.getByText("Nowhere").count(), 0);
     // The code is the diff itself, with its threads and a comment button on each line.
     await guide.getByText("Nice", { exact: true }).waitFor();
-    await guide.locator(".pr-del").getByText("return project.name.includes(term);").waitFor();
+    await guide
+      .locator('.patch-line[data-sign="-"]')
+      .getByText("return project.name.includes(term);")
+      .waitFor();
     await shot("guide");
     await guide.getByRole("button", { name: "Comment on line 10", exact: true }).click();
     await guide.getByRole("textbox", { name: "Comment on line 10" }).fill("Why lower case?");
@@ -67,8 +70,10 @@ await pullPage(
     await shot("guide-files");
     // A file opens where it is in the whole diff.
     await button("src/search.test.ts").click();
-    const file = detail.locator(".pr-files details").filter({ hasText: "src/search.test.ts" });
-    await file.and(page.locator("[open]")).waitFor();
+    await detail
+      .getByRole("article", { name: "src/search.test.ts" })
+      .getByRole("button", { name: "src/search.test.ts", expanded: true })
+      .waitFor();
     await tab("Guide");
     await guide.getByText("Stop 2 of 2").waitFor();
     await tip(guide, "Stops").click();

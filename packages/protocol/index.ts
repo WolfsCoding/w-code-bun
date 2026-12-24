@@ -34,6 +34,7 @@ import type { ForgeAccount, SignIn } from "../forges/services";
 import type {
   NewPull,
   PullAction,
+  PullCommit,
   PullDetail,
   PullDraft,
   PullFile,
@@ -641,7 +642,10 @@ export type WorkspaceMethods = IssueMethods & {
   cancelPullText: (thread: string) => boolean;
   pulls: (filters: PullFilters, after: string | null) => PullPage;
   pull: (ref: PullRef) => PullDetail;
-  pullFiles: (ref: PullRef, page: number) => PullFile[];
+  /** The files of the whole pull request, or of one of its commits. */
+  pullFiles: (ref: PullRef, page: number, commit?: string) => PullFile[];
+  /** Empty where the service cannot show single commits. */
+  pullCommits: (ref: PullRef) => PullCommit[];
   pullViewed: (ref: PullRef) => ViewedFiles;
   /** Writes to a pull request. When the service refuses, the error is its own reason. */
   pullAction: (ref: PullRef, action: PullAction) => boolean;

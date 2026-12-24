@@ -1860,6 +1860,7 @@ export function Workbench({ info }: { info: Info }) {
                   choose={showPulls}
                   {...{ state, change, select, patch, thread: s.thread, sidebar }}
                   draft={s.pullDraft}
+                  save={(patch) => settings.write("device", patch)}
                 />
               )}
               {browser.shown && !page && (

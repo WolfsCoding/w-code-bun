@@ -4,6 +4,7 @@ import { target } from "./github";
 import { linkStack, mergeStack, rebaseStack } from "./githubStack";
 import {
   mergeMethods,
+  type LinePlace,
   type MergeMethod,
   type PullAction,
   type PullRef,
@@ -165,10 +166,19 @@ export async function act(
       const event = Object.hasOwn(events, action.verdict) && events[action.verdict];
       if (!event || !commit.test(sha) || typeof body !== "string" || !Array.isArray(comments))
         throw Error("Invalid review.");
-      const threads = comments.map(({ path, line, side, body }) => {
-        if (typeof path !== "string" || !path || !Number.isSafeInteger(line) || line < 1)
-          throw Error("Invalid line comment.");
-        return { path, line, side: side === "left" ? "LEFT" : "RIGHT", body: written(body) };
+      const place = ({ line, side }: LinePlace) => {
+        if (!Number.isSafeInteger(line) || line < 1) throw Error("Invalid line comment.");
+        return { line, side: side === "left" ? "LEFT" : "RIGHT" };
+      };
+      const threads = comments.map(({ path, start, body, ...end }) => {
+        if (typeof path !== "string" || !path) throw Error("Invalid line comment.");
+        const from = start && place(start);
+        return {
+          path,
+          ...place(end),
+          ...(from && { startLine: from.line, startSide: from.side }),
+          body: written(body),
+        };
       });
       const summary = body.trim() && { body: written(body) };
       if (event !== "APPROVE" && !summary && !threads.length)
