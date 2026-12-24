@@ -182,6 +182,9 @@ export function Conversation(props: ScreenProps & { id: string; message?: number
           open={[
             { title: "Changes", run: () => phone.go({ name: "changes", host, id }) },
             { title: "Files", run: () => phone.go({ name: "files", host, id, path: "" }) },
+            ...(view.info?.terminalProfiles?.length
+              ? [{ title: "Terminal", run: () => phone.go({ name: "shells", host, id }) }]
+              : []),
             ...(thread.pullRequests ?? []).map((link) => ({
               title: `Pull request #${link.number}: ${link.title}`,
               run: () => phone.go({ name: "pull", host, project: thread.project, ref: pullRef(link) }),

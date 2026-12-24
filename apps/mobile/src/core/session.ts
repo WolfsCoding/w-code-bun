@@ -20,6 +20,7 @@ import type {
   WorkspaceMethods,
 } from "../../../../packages/protocol";
 import { applyChanges, type SyncChanges } from "../../../../packages/protocol/sync";
+import type { TerminalState } from "../../../../packages/protocol/terminal";
 import { threadEffort, threadModel, type Live } from "../../../workbench/chat/models";
 import {
   enqueue,
@@ -32,7 +33,7 @@ import { createThread, isClosed, promptFor } from "../../../workbench/app/state"
 import type { Edit } from "../../../workbench/threadbar/model";
 import { whoIs, within, type Computer } from "./computers";
 import { imagesOf, messageOf, promptOf, withMore, type Picked } from "./files";
-import type { Answer, Net } from "./net";
+import type { Answer, Events, Net } from "./net";
 import {
   activityOf,
   applyEvent,
@@ -76,6 +77,7 @@ class Refusal extends Error {
 }
 type Turn = { id: string; thread: string; workspace: string; stop: AbortController };
 type Update = (thread: Thread) => Partial<Thread>;
+type Shells = TerminalState["sessions"];
 
 const SLOWEST = 15_000;
 /** The computer asks a service or a CLI for these, and a write must not look lost too early. */
@@ -553,6 +555,14 @@ export function openSession(computer: Computer, net: Net, deps: { ended: () => v
     },
     call,
     callIn,
+    socket: (path: string, events: Events) => net.listen(path, ["w-code", computer.token], events),
+    /** Keeps the list of running shells right until the computer sends it again. */
+    noteShells(change: (shells: Shells) => Shells) {
+      const { info } = view;
+      if (!info) return;
+      const { sessions = [], layouts = {} } = info.terminals ?? {};
+      show({ info: { ...info, terminals: { sessions: change(sessions), layouts } } });
+    },
     /** Reads everything again, with the threads that scheduled runs made and no page has saved. */
     reload,
     rootOf,

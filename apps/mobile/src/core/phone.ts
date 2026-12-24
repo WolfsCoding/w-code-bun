@@ -6,6 +6,7 @@ import { computerStore, pair, signOut, type Computer, type Vault } from "./compu
 import type { PairingLink } from "./link";
 import { reach, type Platform } from "./net";
 import { openSession, type Session, type View } from "./session";
+import type { ShellRef } from "./shell";
 
 /** What an alert carries: random ids, and nothing to act with. */
 export type AlertData = { host: string; thread: string };
@@ -30,7 +31,8 @@ export type Route =
   | { name: "issue"; host: string; project: string; ref: IssueRef }
   /** `message` is the one to open the thread at, counted from its first. */
   | { name: "thread"; host: string; id: string; message?: number }
-  | { name: "changes"; host: string; id: string }
+  | { name: "changes" | "shells"; host: string; id: string }
+  | { name: "shell"; host: string; id: string; shell: ShellRef }
   /** `id` is the thread whose folder it is, and `path` starts there. */
   | { name: "files"; host: string; id: string; path: string }
   | { name: "file"; host: string; id: string; path: string; line?: number };

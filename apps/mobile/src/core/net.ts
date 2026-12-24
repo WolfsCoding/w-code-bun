@@ -14,12 +14,18 @@ export type Request = {
   body?: string | Uint8Array<ArrayBuffer>;
   signal?: AbortSignal;
 };
-export type Events = { open: () => void; message: () => void; close: (code: number) => void };
+export type Events = {
+  open: () => void;
+  message: (data: string | Uint8Array) => void;
+  close: (code: number, reason?: string) => void;
+};
+/** Nothing can be sent before it is open, and what is sent after it closed gets lost. */
+export type Socket = { send: (text: string) => void; close: () => void };
 /** The way to one computer's gateway. The phone's own network, or a relay. */
 export type Net = {
   request: (request: Request) => Promise<Answer>;
-  /** Opens a socket that only ever says that something happened. */
-  listen: (path: string, protocols: string[], events: Events) => { close: () => void };
+  /** Opens a socket. It tells nothing more once this side closed it. */
+  listen: (path: string, protocols: string[], events: Events) => Socket;
 };
 export type Platform = {
   fetch: (url: string, init: RequestInit) => Promise<Response>;
@@ -62,10 +68,13 @@ function overHttp(base: string, { fetch, WebSocket }: Platform): Net {
     },
     listen(path, protocols, { open, message, close }) {
       const socket = new WebSocket(base.replace(/^http/, "ws") + path, protocols);
+      socket.binaryType = "arraybuffer";
       socket.onopen = open;
-      socket.onmessage = message;
-      socket.onclose = ({ code }) => close(code ?? 1006);
+      socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) =>
+        message(typeof data === "string" ? data : new Uint8Array(data));
+      socket.onclose = ({ code, reason }) => close(code ?? 1006, reason);
       return {
+        send: (text) => socket.send(text),
         close() {
           socket.onopen = socket.onmessage = socket.onclose = null;
           socket.close();

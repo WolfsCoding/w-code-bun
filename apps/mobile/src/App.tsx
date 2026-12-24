@@ -18,6 +18,7 @@ import { Pair } from "./screens/Pair";
 import { Pull } from "./screens/Pull";
 import { Pulls } from "./screens/Pulls";
 import { Settings } from "./screens/Settings";
+import { Shells, ShellScreen } from "./screens/Shell";
 import { Task, Tasks } from "./screens/Tasks";
 import { Threads } from "./screens/Threads";
 import { Usage } from "./screens/Usage";
@@ -35,6 +36,10 @@ function Open({ route, session }: { route: OfComputer; session: Session }) {
       return <Conversation {...props} id={route.id} message={route.message} />;
     case "changes":
       return <Changes {...props} id={route.id} />;
+    case "shells":
+      return <Shells {...props} id={route.id} />;
+    case "shell":
+      return <ShellScreen {...props} shell={route.shell} />;
     case "files":
       return <Files {...props} id={route.id} path={route.path} />;
     case "file":

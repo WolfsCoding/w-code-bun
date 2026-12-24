@@ -23,7 +23,9 @@ A thread takes messages, approvals, answers and **Stop**. A message sent while t
 
 **Menu → Scheduled tasks** makes, changes, pauses, runs and stops the tasks of a computer, and opens the threads their runs made. Webhook addresses and the steps of a workflow can only be changed on the computer. **Menu → Usage** shows what is left of each account's limits, uses a banked reset after asking, and counts tokens by agent, model and project.
 
-The app has no terminal and no settings of the computer. A secret an agent asks for has to be typed on the computer.
+**Menu → Terminal** in a thread starts a shell in the thread's folder, or opens one that runs already. A shell shows on one screen at a time, so opening it on the phone takes it from the computer's window, which can take it back. It runs on when the phone leaves, until **End** stops it. A shell the phone started also ends when the phone is revoked. The row above the keyboard has the keys phones lack, and **Ctrl** applies to the next key. **Menu → Select text** copies output.
+
+The app has no settings of the computer. A secret an agent asks for has to be typed on the computer.
 
 ## Encryption
 
@@ -90,4 +92,4 @@ Never commit these files. `apps/mobile/.gitignore` leaves out the usual ones.
 
 `bun test src` in `apps/mobile` pairs with a real host that has a fake agent, over loopback and over a real relay. It covers lost connections, a restarted host, two screens on one thread, two computers at once, attached files, revoking, and what an alert holds.
 
-After `bun run build:web` in the root and `bun run web` in `apps/mobile`, `bun scripts/checks/devices/mobile.ts` uses the app in a phone-sized browser from pairing to revoking, with a fake push service. `mobile-pages.ts` next to it does the same for the pages under **Menu**, with a GitHub in memory. Everything stays on this computer.
+After `bun run build:web` in the root and `bun run web` in `apps/mobile`, `bun scripts/checks/devices/mobile.ts` uses the app in a phone-sized browser from pairing to revoking, with a fake push service. `mobile-pages.ts` next to it does the same for the pages under **Menu**, with a GitHub in memory, and `mobile-terminal.ts` for the terminal with a real shell. Everything stays on this computer.

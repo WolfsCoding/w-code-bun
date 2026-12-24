@@ -71,7 +71,7 @@ export function phoneNetwork(target: string, stand?: Stand) {
         if (far.readyState === WebSocket.OPEN) pass();
         else far.onopen = pass;
         far.onmessage = ({ data }) => void near.send(data);
-        far.onclose = ({ code }) => near.close(code === 1006 ? 1011 : code);
+        far.onclose = ({ code, reason }) => near.close(code === 1006 ? 1011 : code, reason);
       },
       message({ data: { far, early } }, message) {
         const data = typeof message === "string" ? message : new Uint8Array(message);
