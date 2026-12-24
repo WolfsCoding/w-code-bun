@@ -135,10 +135,17 @@ test("a policy can name every agent, and settings never point at one it leaves o
     defaultProvider: "kiro",
     textProvider: "thread",
   });
-  const chosen = { defaultProvider: "codex", textProvider: "codex" };
+  const chosen = {
+    defaultProvider: "codex",
+    textProvider: "codex",
+    guideProvider: "codex",
+    guideModel: "gpt-test",
+  };
   expect(resolvePreferences(stored(["claude", "acp"], chosen))).toMatchObject({
     defaultProvider: "last",
     textProvider: "thread",
+    guideProvider: "text",
+    guideModel: "",
   });
 });
 

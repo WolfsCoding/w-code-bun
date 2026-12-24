@@ -112,6 +112,10 @@ export type Preferences = {
   commitStyle: "repository" | "conventional" | "custom";
   commitInstructions: string;
   pullInstructions: string;
+  /** Who writes review guides. `text` is whoever writes the other texts, with the same model. */
+  guideProvider: "text" | TextProvider;
+  guideModel: string;
+  guideInstructions: string;
   worktreeFolder: string;
   worktreeFromRemote: boolean;
   worktreeSubmodules: "none" | "top-level" | "recursive";
@@ -231,6 +235,9 @@ export const defaults: Preferences = {
   commitStyle: "repository",
   commitInstructions: "",
   pullInstructions: "",
+  guideProvider: "text",
+  guideModel: "",
+  guideInstructions: "",
   worktreeFolder: "",
   worktreeFromRemote: false,
   worktreeSubmodules: "none",
@@ -293,6 +300,9 @@ export const projectKeys = new Set<keyof Preferences>([
   "commitStyle",
   "commitInstructions",
   "pullInstructions",
+  "guideProvider",
+  "guideModel",
+  "guideInstructions",
   "worktreeFromRemote",
   "worktreeSubmodules",
   "worktreeCleanup",

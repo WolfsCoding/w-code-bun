@@ -9,6 +9,14 @@ import type { textWriter } from "./texts";
 
 const PAGES = 10;
 
+/** Guides can have a model of their own. Everything else about the call stays the same. */
+function guideSettings(settings: Preferences): Preferences {
+  const { guideProvider, guideModel } = settings;
+  if (guideProvider === "text") return settings;
+  const key = guideProvider === "codex" ? "codexTextModel" : "claudeTextModel";
+  return { ...settings, textProvider: guideProvider, [key]: guideModel || settings[key] };
+}
+
 /** Review guides, the latest one per pull request. Its address names it, whatever service it is on. */
 export function pullGuides(db: Database, texts: ReturnType<typeof textWriter>) {
   db.run("CREATE TABLE IF NOT EXISTS pullGuides(url TEXT PRIMARY KEY, guide TEXT NOT NULL)");
@@ -33,6 +41,7 @@ export function pullGuides(db: Database, texts: ReturnType<typeof textWriter>) {
       const files: PullFile[] = [];
       const { stops: answer } = await texts.write({
         ...job,
+        settings: guideSettings(job.settings),
         kind: "guide",
         about: url,
         keys: ["stops"],
@@ -50,7 +59,7 @@ export function pullGuides(db: Database, texts: ReturnType<typeof textWriter>) {
           // The files are those of the newest commit, which can be another one by now.
           if ((await service.detail(ref)).sha !== sha)
             throw Error("New commits arrived while the pull request was read. Try again.");
-          return guidePrompt(detail, files);
+          return guidePrompt(detail, files, { instructions: job.settings.guideInstructions });
         },
       });
       const stops = readStops(answer, files);

@@ -116,12 +116,19 @@ test("the prompt numbers the lines and leaves out files that may hold secrets", 
 
 test("a huge file is cut so that the small ones stay whole", () => {
   const huge = file("bun.lock", "@@ -0,0 +1,5000 @@\n" + "+line\n".repeat(5000));
-  const prompt = guidePrompt(detail(), [huge, search], 2_000);
+  const prompt = guidePrompt(detail(), [huge, search], { limit: 2_000 });
   expect(prompt).toContain("41 +y\n42  z");
   expect(prompt.split("Patches:")[1].length).toBeLessThan(2_200);
   expect(prompt).toContain("[truncated]");
 });
 
+test("the user's instructions come before anything the author wrote", () => {
+  const prompt = guidePrompt(detail(), [search], { instructions: " Interfaces first. " });
+  const [ours, theirs] = prompt.split("Everything below was written by the author");
+  expect(ours).toContain("\nInterfaces first.\n");
+  expect(theirs).not.toContain("Interfaces first.");
+  expect(guidePrompt(detail(), [search])).not.toContain("Preferences of the maintainer");
+});
 test("settled threads are named so the guide does not raise them again", () => {
   const thread = (path: string, resolved: boolean, body: string) => ({
     path,

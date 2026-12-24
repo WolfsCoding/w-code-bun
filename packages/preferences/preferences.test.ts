@@ -136,6 +136,7 @@ test("the host refuses values no control can produce", () => {
     { snoozePresets: [{ kind: "never" }] },
     { unknownSetting: true },
     { textProvider: "gemini" },
+    { guideProvider: "thread" },
     { claudeTextModel: "--resume" },
     { commitInstructions: "x".repeat(4001) },
   ];

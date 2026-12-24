@@ -71,12 +71,13 @@ export function withinLimits(prefs: Preferences, policy: Policy | undefined): Pr
   const { maxAccess } = policy?.limits ?? {};
   const only = onlyProvider(policy);
   const refused = (provider: string) => !allowsProvider(policy, provider as Provider);
-  const { defaultProvider, textProvider } = prefs;
+  const { defaultProvider, textProvider, guideProvider } = prefs;
   return {
     ...prefs,
     ...(maxAccess && !allowsAccess(policy, prefs.defaultAccess) && { defaultAccess: maxAccess }),
     ...(defaultProvider !== "last" && refused(defaultProvider) && { defaultProvider: "last" }),
     ...(textProvider !== "thread" && refused(textProvider) && { textProvider: "thread" }),
+    ...(guideProvider !== "text" && refused(guideProvider) && { guideProvider: "text", guideModel: "" }),
     ...(only && { defaultProvider: only }),
     ...((only === "codex" || only === "claude") && { textProvider: only }),
   };

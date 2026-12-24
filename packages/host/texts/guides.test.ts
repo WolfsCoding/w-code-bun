@@ -1,6 +1,6 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { defaults } from "../../preferences";
+import { defaults, textModels } from "../../preferences";
 import type { PullDetail } from "../../pulls/model";
 import type { PullProvider } from "../../pulls/provider";
 import { pullGuides } from "./guides";
@@ -16,6 +16,7 @@ const files = Array.from({ length: 31 }, (_, i) => ({
 }));
 function setup({ heads = ["one"], stops = '[{"title":"Everything"}]' } = {}) {
   const prompts: string[] = [];
+  const models: string[] = [];
   const read = async () => ({
     ...pull,
     title: "Search",
@@ -29,8 +30,9 @@ function setup({ heads = ["one"], stops = '[{"title":"Everything"}]' } = {}) {
     files: async (_, page) => files.slice((page - 1) * 30, page * 30),
   } as Partial<PullProvider> as PullProvider;
   const texts = textWriter(
-    async ({ prompt, keys }) => {
+    async ({ prompt, keys, provider, model }) => {
       prompts.push(prompt);
+      models.push(provider + " " + model);
       return Object.fromEntries(keys.map((key) => [key, stops])) as Record<
         (typeof keys)[number],
         string
@@ -38,8 +40,22 @@ function setup({ heads = ["one"], stops = '[{"title":"Everything"}]' } = {}) {
     },
     () => {},
   );
-  return { guides: pullGuides(new Database(":memory:"), texts), service, prompts };
+  return { guides: pullGuides(new Database(":memory:"), texts), service, prompts, models };
 }
+
+test("a guide uses the model and instructions set for guides, or those of the other texts", async () => {
+  const { guides, service, prompts, models } = setup();
+  const write = (patch: Partial<typeof defaults>) =>
+    guides.write(service, pull, {
+      ...job,
+      settings: { ...defaults, claudeTextModel: "small", ...patch },
+    });
+  await write({});
+  await write({ guideProvider: "claude" });
+  await write({ guideProvider: "claude", guideModel: "large", guideInstructions: "Tests last." });
+  expect(models).toEqual([`codex ${textModels.codex}`, "claude small", "claude large"]);
+  expect(prompts.map((prompt) => prompt.includes("Tests last."))).toEqual([false, false, true]);
+});
 
 test("a guide covers all pages of files and is kept until it is written again", async () => {
   const { guides, service, prompts } = setup();

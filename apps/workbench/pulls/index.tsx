@@ -177,7 +177,7 @@ export function PullRequests(props: PullProps) {
   }, [filters, request, everywhere]);
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (e.defaultPrevented || document.querySelector(".overlay, :popover-open")) return;
+      if (e.defaultPrevented || document.querySelector("dialog[open], .overlay, :popover-open")) return;
       if (e.key === "Escape") target ? back() : choose(undefined);
       if (commandOf(e) === "find") {
         e.preventDefault();

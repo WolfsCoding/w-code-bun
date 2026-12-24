@@ -101,7 +101,7 @@ export function parsePolicy(text: string): Policy {
     policy.settings[key]?.value;
   const access = setting("defaultAccess");
   if (access && !allowsAccess(policy, access)) throw Error('"defaultAccess" is above "maxAccess"');
-  for (const key of ["defaultProvider", "textProvider"] as const) {
+  for (const key of ["defaultProvider", "textProvider", "guideProvider"] as const) {
     const provider = setting(key);
     if (isProvider(provider) && !allowsProvider(policy, provider))
       throw Error(`"${key}" is not in "providers"`);
