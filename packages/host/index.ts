@@ -88,6 +88,7 @@ import { browserAgentTools } from "./agents/browserAgentTools";
 import { pullTools } from "./agents/pullTools";
 import { pullLinker } from "./agents/pullLinker";
 import { taskTools } from "./agents/taskTools";
+import { appTools } from "./agents/appTools";
 import { threadTools } from "./agents/threadTools";
 import { htmlRender } from "./pages/htmlRender";
 import type { Outcome } from "./agents/agentThreads";
@@ -1133,6 +1134,12 @@ export function startHost(options: HostOptions) {
         start: (thread, prompt, from) => agents.start(thread, prompt, from),
       }),
       ...taskTools({ ...forTools, providers: found, tasks: tasks.methods }),
+      ...appTools({
+        edits,
+        issues: issueProvider,
+        servers: () => mcpServers().entries(),
+        preferences: (project) => resolvePreferences(preferences.read(store.find(project ?? "")?.root)),
+      }),
       ...(options.agentTools ?? []),
     ],
   );

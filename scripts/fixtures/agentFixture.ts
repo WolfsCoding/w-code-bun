@@ -59,7 +59,7 @@ export function scriptedAgent() {
       const [, tool, args = "{}"] = /^(\S+) ?(.*)$/.exec(rest)!;
       const step = {
         id: crypto.randomUUID(),
-        name: `MCP tool ${tool} from w-code`,
+        name: `mcp__w-code__${tool}`,
         detail: args.replaceAll("$last", last),
       };
       emit({ type: "tool", value: { ...step, status: "running" } });

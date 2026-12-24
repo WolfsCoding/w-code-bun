@@ -1,5 +1,6 @@
 import type { ToolStep } from "../../../packages/agents";
 import type { Message } from "../../../packages/protocol";
+import { sentMessage } from "../../../packages/protocol/sent";
 import { isPreparation } from "./work";
 
 type WorkMessage = NonNullable<Message["workMessages"]>[number];
@@ -26,7 +27,8 @@ export function orderedWork(message: Message, inlineAnswer: boolean): WorkItem[]
 // wc-threads keeps failures first seen after the answer outside the work fold.
 // The final answer itself renders after all sections. An earlier tool's result
 // keeps its original index, even if the failure event came after the answer.
-// A message the user sent into the turn stays in the conversation as well.
+// A message the user sent into the turn stays in the conversation as well, and so
+// does one the agent sent with `send_to_user`.
 export function completedSections(items: WorkItem[], answerStepIndex?: number) {
   const sections: { items: WorkItem[]; fold: boolean }[] = [];
   let start = 0;
@@ -36,7 +38,12 @@ export function completedSections(items: WorkItem[], answerStepIndex?: number) {
       : Infinity;
   let toolIndex = 0;
   for (const [i, item] of items.entries()) {
-    if ("stepIndex" in item ? !item.steer : toolIndex++ < answered || item.status !== "failed") continue;
+    if (
+      "stepIndex" in item
+        ? !item.steer
+        : (toolIndex++ < answered || item.status !== "failed") && !sentMessage(item)
+    )
+      continue;
     if (i > start) sections.push({ items: items.slice(start, i), fold: true });
     sections.push({ items: [item], fold: false });
     start = i + 1;
@@ -50,9 +57,13 @@ export function completedSections(items: WorkItem[], answerStepIndex?: number) {
 export function groupSteps(steps: WorkItem[], separateFailures: boolean) {
   const groups: (ToolStep[] | WorkMessage)[] = [];
   let batch: ToolStep[] | undefined;
-  for (const step of steps) {
+  for (const [i, step] of steps.entries()) {
+    const sent = "stepIndex" in step ? undefined : sentMessage(step);
     if ("stepIndex" in step) {
       groups.push(step);
+      batch = undefined;
+    } else if (sent) {
+      groups.push({ stepIndex: i, text: sent });
       batch = undefined;
     } else if (isPreparation(step) || (separateFailures && step.status === "failed")) {
       groups.push([step]);

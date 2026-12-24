@@ -1,5 +1,6 @@
 import type { Preferences } from "../../../packages/preferences";
 import type { Message } from "../../../packages/protocol";
+import { saidDuring, sentMessage } from "../../../packages/protocol/sent";
 import { toolLabel, type WorkItem } from "./toolGroups";
 import { isPreparation, isUserStop } from "./work";
 
@@ -37,9 +38,12 @@ export function streamedMessage(
 /** The work items the tool call setting shows. */
 export function shownWork(items: WorkItem[], toolCalls: ToolCalls) {
   if (toolCalls === "showAll") return items;
-  if (toolCalls === "zen") return items.filter((item) => "stepIndex" in item && item.steer);
+  if (toolCalls === "zen")
+    return items.filter((item) => ("stepIndex" in item ? item.steer : sentMessage(item)));
   return items.filter((item) =>
-    "stepIndex" in item ? item.text : toolCalls === "hideSuccessful" && item.status !== "completed",
+    "stepIndex" in item
+      ? item.text
+      : (toolCalls === "hideSuccessful" && item.status !== "completed") || sentMessage(item),
   );
 }
 
@@ -55,10 +59,11 @@ export function announce(before: Moment, now: Moment, mode: Preferences["announc
   const old = earlier && earlier.turnId === reply?.turnId ? earlier : undefined;
   if (mode !== "status" && reply && (before.busy || now.busy)) {
     const done = (message?: Message) => {
-      const { text = "", steps = [], workMessages = [] } = message ?? {};
-      return workMessages.filter(
+      const { text = "", steps = [] } = message ?? {};
+      const said = saidDuring(message ?? {});
+      return said.filter(
         (item, i) =>
-          !item.steer && (i < workMessages.length - 1 || text || item.stepIndex < steps.length),
+          !item.steer && (item.sent || i < said.length - 1 || text || item.stepIndex < steps.length),
       );
     };
     const heard = done(old).length;
@@ -70,7 +75,9 @@ export function announce(before: Moment, now: Moment, mode: Preferences["announc
   }
   if (mode === "everything" && reply) {
     const settled = (message?: Message) =>
-      (message?.steps ?? []).filter((step) => step.status !== "running" && !isPreparation(step));
+      (message?.steps ?? []).filter(
+        (step) => step.status !== "running" && !isPreparation(step) && !sentMessage(step),
+      );
     const heard = new Set(settled(old).map((step) => step.id));
     for (const step of settled(reply)) {
       if (heard.has(step.id)) continue;

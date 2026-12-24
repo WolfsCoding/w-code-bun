@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import type { Message } from "../protocol";
+import { saidDuring } from "../protocol/sent";
 import { smallJson } from "./gateway";
 import { hashOf, newSecret, Refused, tries } from "./store";
 import type { GuestAction, GuestLink, GuestThread } from "./types";
@@ -88,23 +89,23 @@ export function guestLinks(db: Database, { thread, title, changed, now = Date.no
       mayAsk: !!row.messages,
       asked: (JSON.parse(row.proposed) as GuestLink["proposed"]).map((item) => item.text),
       // Named field by field, so nothing new in a message reaches a guest by itself.
-      messages: found.messages.map(({ role, text, workMessages, steps }) =>
-        role === "error"
-          ? { role, text: "" }
-          : {
-              role,
-              text,
-              ...(workMessages?.length
-                ? {
-                    progress: workMessages.map(({ text, steer }) => ({
-                      text,
-                      ...(steer ? { steer } : {}),
-                    })),
-                  }
-                : {}),
-              ...(steps?.length ? { steps: steps.length } : {}),
-            },
-      ),
+      messages: found.messages.map(({ role, text, workMessages, steps }) => {
+        if (role === "error") return { role, text: "" };
+        const said = saidDuring({ steps, workMessages });
+        return {
+          role,
+          text,
+          ...(said.length
+            ? {
+                progress: said.map(({ text, steer }) => ({
+                  text,
+                  ...(steer ? { steer } : {}),
+                })),
+              }
+            : {}),
+          ...(steps?.length ? { steps: steps.length } : {}),
+        };
+      }),
     };
     const version = Bun.hash(JSON.stringify(view)).toString(36);
     const next = { at: now(), version, view };

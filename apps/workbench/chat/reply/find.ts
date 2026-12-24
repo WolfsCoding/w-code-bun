@@ -1,4 +1,5 @@
 import type { Message } from "../../../../packages/protocol";
+import { saidDuring } from "../../../../packages/protocol/sent";
 
 /** Ignores case, and takes any run of spaces and line breaks for a space. */
 export function pattern(query: string) {
@@ -11,8 +12,9 @@ export function pattern(query: string) {
 }
 
 /** What people and agents wrote in a message. Tool calls are left out, as in the rendered search. */
-function written({ role, text, workMessages = [] }: Message) {
-  return role === "error" ? "" : [...workMessages.map((item) => item.text), text].join("\0");
+function written(message: Message) {
+  if (message.role === "error") return "";
+  return [...saidDuring(message).map((item) => item.text), message.text].join("\0");
 }
 /** Roughly the text Markdown shows, for messages that are not rendered yet. */
 const plain = (markdown: string) =>

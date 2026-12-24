@@ -51,10 +51,15 @@ test("work before an answer keeps its order, with what the user sent in between"
     name: "Read",
     status,
   });
+  const sent = {
+    ...step("sent"),
+    name: "mcp__w-code__send_to_user",
+    output: JSON.stringify({ sentMessage: "The draft." }),
+  };
   const message: Message = {
     role: "assistant",
     text: "Done",
-    steps: [step("workspace-preparation:1"), step("a"), step("b"), step("c")],
+    steps: [step("workspace-preparation:1"), step("a"), step("b"), step("c"), sent, step("d")],
     workMessages: [
       { stepIndex: 1, text: "First I look" },
       { stepIndex: 3, text: "also the tests", steer: true },
@@ -65,5 +70,7 @@ test("work before an answer keeps its order, with what the user sent in between"
     { steps: [step("a"), step("b")] },
     { text: "also the tests", steer: true },
     { steps: [step("c")] },
+    { text: "The draft." },
+    { steps: [step("d")] },
   ]);
 });
