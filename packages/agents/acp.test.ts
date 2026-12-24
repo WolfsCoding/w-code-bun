@@ -197,6 +197,27 @@ test("the model and level are set where the agent has them", async () => {
   expect(await agents.kiro.models(launch("kiro"))).toEqual([]);
 });
 
+test("a thread can set the other options of its agent", async () => {
+  const [model] = await agents.acp.models(launch("acp", "options"));
+  const named = ["build", "plan"].map((value) => ({
+    value,
+    name: value[0].toUpperCase() + value.slice(1),
+  }));
+  expect(model.options).toEqual([
+    { id: "style", name: "Style", value: "build", choices: named },
+    { id: "web", name: "Search the web", value: false },
+  ]);
+  const agentOptions = { style: "plan", web: true, gone: "x" };
+  const set = run("acp", "hi", { agentOptions }, "options");
+  expect(await set.text()).toStartWith("new with model large, effort low, style plan, web true.");
+  // A value it no longer has is left out, and the option that holds the mode is not on offer.
+  const old = run("acp", "hi", { agentOptions: { style: "gone" } }, "options");
+  expect(await old.text()).toStartWith("new with model large, effort low, style build, web false.");
+  const held = run("fx", "hi", { agentOptions: { mode: "full-access" } });
+  expect(await held.text()).toStartWith("new with mode ask.");
+  expect((await agents.fx.models(launch("fx")))[0]?.options).toBeUndefined();
+});
+
 test("commands come from the agent", async () => {
   const scope = {
     cwd: import.meta.dir,

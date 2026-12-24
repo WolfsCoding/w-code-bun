@@ -89,6 +89,7 @@ import { htmlRender } from "./pages/htmlRender";
 import type { Outcome } from "./agents/agentThreads";
 import { within, worktreeCleanup } from "./projects/worktreeCleanup";
 import { isRunAccess } from "../agents/access";
+import { isAgentOptions } from "../agents/agentOptions";
 import { createDevices, type Devices } from "../devices/host";
 import { deviceTools } from "../devices/tools";
 import type {
@@ -1657,7 +1658,7 @@ export function startHost(options: HostOptions) {
   }
   // `claim` records what started the turn. It saves with the turn or stops it from starting.
   async function run(body: Job, claim?: () => void) {
-    const { id, provider, prompt, access, model, sessionId, effort, folders } = body;
+    const { id, provider, prompt, access, model, sessionId, effort, folders, agentOptions } = body;
     if (
       !id ||
       typeof prompt !== "string" ||
@@ -1665,6 +1666,7 @@ export function startHost(options: HostOptions) {
       !isProvider(provider) ||
       (body.account !== undefined && typeof body.account !== "string") ||
       !isRunAccess(access) ||
+      (agentOptions && !isAgentOptions(agentOptions)) ||
       (folders && !(Array.isArray(folders) && folders.every((folder) => isAbsolute(folder))))
     )
       throw Error("Invalid job");
@@ -1870,6 +1872,7 @@ export function startHost(options: HostOptions) {
                 prompt: prompt + context,
                 access,
                 effort,
+                agentOptions,
                 model: model || undefined,
                 sessionId,
                 forkSession: body.forkSession === true,

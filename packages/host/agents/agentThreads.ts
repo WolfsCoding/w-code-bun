@@ -125,6 +125,7 @@ export function agentThreads(db: Database, deps: Deps) {
       account,
       model,
       effort,
+      agentOptions: thread.agentOptions,
       access,
       fresh,
       sessionId,

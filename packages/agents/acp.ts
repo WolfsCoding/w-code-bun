@@ -1,6 +1,7 @@
 import { tmpdir } from "node:os";
 import type { RunAccess } from "./access";
 import { readForm } from "./acpForm";
+import { changedOptions, type AgentOption, type OptionValue } from "./agentOptions";
 import { acpSubagents, type SubagentHints } from "./acpSubagents";
 import type { Change, ToolStep } from "./activity";
 import { connect, type Json } from "./appServer";
@@ -31,9 +32,11 @@ export type AcpAgent = {
   steer?: string;
 };
 
-type Choice = { value?: string; name?: string; options?: Choice[] };
+type Choice = { value?: string; name?: string; description?: string | null; options?: Choice[] };
 type Option = {
   id?: string;
+  name?: string;
+  description?: string | null;
   category?: string | null;
   type?: string;
   currentValue?: unknown;
@@ -41,7 +44,10 @@ type Option = {
 };
 type Setup = {
   sessionId?: string;
-  modes?: { currentModeId?: string; availableModes?: { id?: string }[] } | null;
+  modes?: {
+    currentModeId?: string;
+    availableModes?: { id?: string; name?: string; description?: string | null }[];
+  } | null;
   models?: { currentModelId?: string; availableModels?: { modelId?: string; name?: string }[] } | null;
   configOptions?: Option[] | null;
 };
@@ -165,8 +171,36 @@ const pick = (options: Option[], category: string, id = category) =>
 const effortOf = (options: Option[]) =>
   pick(options, "thought_level", "effort") ?? options.find((option) => option.id === "effortLevel");
 
-export function acpModels({ models, configOptions }: Setup): Model[] {
+/** The option for the modes of a session, which some agents list on their own. */
+const MODES = "session-mode";
+/** What the user can set in this session, without the option that holds the thread's mode. */
+function ownOptions({ configOptions, modes }: Setup, held?: string): AgentOption[] {
+  const all = configOptions ?? [];
+  const known = [pick(all, "model"), effortOf(all)];
+  const listed = all.filter((option) => !known.includes(option) && option.id !== held);
+  if (modes && held === undefined && !all.some(({ category }) => category === "mode"))
+    listed.push({
+      id: MODES,
+      name: "Mode",
+      currentValue: modes.currentModeId,
+      options: modes.availableModes?.map(({ id, ...mode }) => ({ ...mode, value: id })),
+    });
+  return listed.slice(0, 16).flatMap((option): AgentOption[] => {
+    const { id, name, description, currentValue: value, options } = option;
+    if (!id) return [];
+    const about = { id, name: name || id, ...(description && { description }) };
+    if (typeof value === "boolean") return [{ ...about, value }];
+    const choices = flat(options).flatMap(({ value, name, description }) =>
+      value ? [{ value, name: name || value, ...(description && { description }) }] : [],
+    );
+    return typeof value === "string" && choices.length > 1 ? [{ ...about, value, choices }] : [];
+  });
+}
+
+export function acpModels(setup: Setup, held?: string): Model[] {
+  const { models, configOptions } = setup;
   const options = configOptions ?? [];
+  const own = ownOptions(setup, held);
   // The levels are those of the current model. Another one may refuse a level, which is then left out.
   const efforts = flat(effortOf(options)?.options).flatMap(({ value }) =>
     value && EFFORT.test(value) ? [{ id: value }] : [],
@@ -179,7 +213,9 @@ export function acpModels({ models, configOptions }: Setup): Model[] {
   const current = option?.currentValue ?? models?.currentModelId;
   return (
     known
-      .flatMap(({ id, name }) => (id ? [{ id, name: name || id, efforts }] : []))
+      .flatMap(({ id, name }) =>
+        id ? [{ id, name: name || id, efforts, ...(own.length && { options: own }) }] : [],
+      )
       // The workbench takes the first one for the model of a thread that names none.
       .sort((a, b) => Number(b.id === current) - Number(a.id === current))
   );
@@ -251,6 +287,7 @@ async function start(
       clientCapabilities: {
         fs: { readTextFile: false, writeTextFile: false },
         terminal: false,
+        session: { configOptions: { boolean: {} } },
         ...(handlers.question && { elicitation: { form: {} } }),
       },
     });
@@ -273,10 +310,11 @@ async function start(
 type Agent = Awaited<ReturnType<typeof start>>;
 
 /** Sets one option and returns the state after it. The agent answers with every option. */
-async function setOption({ call }: Agent, setup: Setup, configId: string, value: string) {
+async function setOption({ call }: Agent, setup: Setup, configId: string, value: OptionValue) {
   const { configOptions } = await call<Setup>("session/set_config_option", {
     sessionId: setup.sessionId,
     configId,
+    ...(typeof value === "boolean" && { type: "boolean" }),
     value,
   });
   return configOptions ? { ...setup, configOptions } : setup;
@@ -311,8 +349,18 @@ async function holdMode(agent: AcpAgent, server: Agent, setup: Setup, access: Ru
   return ({ currentModeId }: Update) => currentModeId !== undefined && currentModeId !== value;
 }
 
-async function chooseModel(server: Agent, setup: Setup, { model, effort }: RunInput) {
+async function chooseModel(
+  server: Agent,
+  setup: Setup,
+  { model, effort, agentOptions }: RunInput,
+  held?: string,
+) {
   let next = setup;
+  const { sessionId } = setup;
+  // They come first, because one of them can decide which models there are.
+  for (const { id, value } of changedOptions(ownOptions(setup, held), agentOptions))
+    if (id === MODES) await server.call("session/set_mode", { sessionId, modeId: value });
+    else next = await setOption(server, next, id, value);
   // The picker offers "default" for an agent that lists no models.
   if (model && (model !== "default" || acpModels(setup).some(({ id }) => id === model))) {
     const option = pick(next.configOptions ?? [], "model");
@@ -483,7 +531,12 @@ async function run(agent: AcpAgent, input: RunInput, emit: Emit, launch: Launch)
     sessionId = opened.sessionId;
     if (!sessionId) throw Error(`${name} did not open a session.`);
     // The mode comes last, so nothing set before the prompt can change it again.
-    leaves = await holdMode(agent, server, await chooseModel(server, opened, input), access);
+    leaves = await holdMode(
+      agent,
+      server,
+      await chooseModel(server, opened, input, agent.mode?.option),
+      access,
+    );
     emit({ type: "session", value: sessionId });
     if (images.length && !about.agentCapabilities?.promptCapabilities?.image)
       throw Error(`${name} takes no images.`);
@@ -559,7 +612,14 @@ export function acpProvider(agent: AcpAgent): AgentProvider {
     cli: agent.cli,
     run: (input, emit, launch) => run(agent, input, emit, launch),
     models: (launch) =>
-      look(agent, launch, { cwd: tmpdir(), signal: AbortSignal.timeout(20000) }, acpModels),
+      look(agent, launch, { cwd: tmpdir(), signal: AbortSignal.timeout(20000) }, (setup) => {
+        const models = acpModels(setup, agent.mode?.option);
+        const options = ownOptions(setup, agent.mode?.option);
+        // The options are shown with a model, also when the agent names none.
+        return models.length || !options.length
+          ? models
+          : [{ id: "default", name: "Default model", efforts: [], options }];
+      }),
     commands: (scope, launch) =>
       look(agent, launch, scope, async (_, listed) => {
         // Agents list them right after the session opens, and one without any says nothing.

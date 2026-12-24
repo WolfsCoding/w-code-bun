@@ -4,6 +4,7 @@ type Json = Record<string, any>;
 
 const select = (id: string, category: string | undefined, values: string[], currentValue: string) => ({
   id,
+  name: id[0].toUpperCase() + id.slice(1),
   ...(category && { category }),
   type: "select",
   currentValue,
@@ -44,7 +45,14 @@ const form = {
 
 export async function fakeAcp(provider: string, mode: string, lines: AsyncIterator<string>) {
   const out = (frame: Json) => process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...frame }) + "\n");
-  const options = mode === "no-mode" ? [] : optionsOf[provider]();
+  const options: Json[] = mode === "no-mode" ? [] : optionsOf[provider]();
+  if (mode === "options")
+    options.push(select("style", "mode", ["build", "plan"], "build"), {
+      id: "web",
+      name: "Search the web",
+      type: "boolean",
+      currentValue: false,
+    });
   let current = "accept-edits";
   let session = "session-1";
   let signedIn = false;
@@ -142,7 +150,7 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
     }
     if (text.includes("leave the mode")) {
       const [option] = options;
-      const other = option.options.find(({ value }) => value !== option.currentValue)!.value;
+      const other = option.options.find(({ value }: Json) => value !== option.currentValue)!.value;
       update({
         sessionUpdate: "config_option_update",
         configOptions: [{ ...option, currentValue: other }],
@@ -211,6 +219,8 @@ export async function fakeAcp(provider: string, mode: string, lines: AsyncIterat
     }
     if (method === "session/set_config_option") {
       const option = options.find(({ id }) => id === params.configId)!;
+      if ((option.type === "boolean") !== (params.type === "boolean"))
+        throw { code: -32602, message: "Wrong type" };
       if (mode !== "stubborn") option.currentValue = params.value;
       return setup();
     }

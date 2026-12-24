@@ -6,6 +6,7 @@ import { allowsProvider } from "../../../packages/policy";
 import type { Thread } from "../../../packages/protocol";
 import { useAccounts } from "../agents/accounts";
 import { notAllowed, usePolicy } from "../policy/Managed";
+import { AgentOptions } from "./AgentOptions";
 import { Logo, Permissions } from "./Controls";
 import {
   effortLabel,
@@ -134,6 +135,7 @@ export function ModelPicker(props: {
       access,
       // A session belongs to the account that started it, with the permissions it started with.
       ...((accountId(choice) !== accountId(t) || access !== t.access) && { sessionId: undefined }),
+      ...(accountId(choice) !== accountId(t) && t.agentOptions && { agentOptions: undefined }),
       ...(t.effort &&
         !effortsOf(choice).some((level) => level.id === t.effort) && { effort: undefined }),
     });
@@ -409,6 +411,7 @@ export function ModelPicker(props: {
             ))}
             {!levels.length && <p>No effort levels</p>}
           </div>
+          <AgentOptions t={t} model={active.model} patch={patch} />
         </div>
       </div>
       <div className="chat-model-footer">

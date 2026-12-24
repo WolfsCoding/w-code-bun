@@ -21,6 +21,7 @@ import type {
   TokenUsage,
   ToolStep,
 } from "../agents";
+import type { AgentOptions } from "../agents/agentOptions";
 import type { AccountEntry, AccountInput } from "../agents/accounts";
 import type { CliInfo, CliRun } from "../agents/clis";
 import type { Found } from "../agents/providers";
@@ -148,6 +149,8 @@ export type Thread = {
   model: string;
   /** One of the reasoning levels the model's CLI reports. */
   effort?: string;
+  /** What the user set of the options an ACP agent lists. */
+  agentOptions?: AgentOptions;
   access: Access;
   sessionId?: string;
   /** The session belongs to another conversation. The next request copies it into one of its own. */
@@ -468,6 +471,7 @@ export type Job = Pick<
   | "account"
   | "model"
   | "effort"
+  | "agentOptions"
   | "sessionId"
   | "forkSession"
   | "resumeSessionAt"

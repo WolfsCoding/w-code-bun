@@ -4,12 +4,12 @@ import { delimiter, join, resolve } from "node:path";
 import { chromium } from "playwright";
 import { fakeProgram } from "../../../packages/agents/fixtures/program";
 import { fakeSource, withoutClis } from "../../../packages/agents/fixtures/source";
-import { startHost } from "../../../packages/host";
+import { startHost, type HostOptions } from "../../../packages/host";
 import { fixture } from "../../fixtures/fixture";
-import { tip } from "../../fixtures/ui";
+import { choose, tip } from "../../fixtures/ui";
 
 // Run after build:web. What ACP agents can do inside a turn, with fake agents on the PATH: they ask
-// questions with a form and show the agents they start. The home folder is an empty one.
+// questions with a form, show the agents they start and have options of their own. The home folder is an empty one.
 const project = await fixture();
 const shots = process.argv[2];
 if (shots) await mkdir(shots, { recursive: true });
@@ -20,14 +20,16 @@ withoutClis(home);
 const tools = join(project.profile, "tools");
 await fakeProgram(tools, "codex", "codex", "account");
 await fakeProgram(tools, "kiro-cli", "kiro", "account");
+const added = await fakeProgram(join(project.profile, "my tools"), "opencode", "acp", "options");
 process.env.PATH = tools + delimiter + process.env.PATH;
 const source = fakeSource();
-const host = startHost({
+const options: HostOptions = {
   ...project,
   assets: resolve("dist"),
   prices: async () => ({}),
   cliSource: source.redirect,
-});
+};
+let host = startHost(options);
 const errors: string[] = [];
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, colorScheme: "dark" });
 page.on("pageerror", (error) => errors.push(error.message));
@@ -50,15 +52,24 @@ try {
   await settings.getByRole("button", { name: "Providers", exact: true }).click();
   await settings.getByRole("switch", { name: "Use Kiro" }).click();
   await settings.getByText("Signed in as sam@example.com").waitFor();
+  await settings.getByRole("button", { name: "Add account…" }).click();
+  await choose(page.getByRole("dialog").getByRole("combobox", { name: "Provider" }), "acp");
+  const add = page.getByRole("dialog", { name: "Add agent", exact: true });
+  await add.getByLabel("Name", { exact: true }).fill("My agent");
+  await add.getByLabel("Program").fill(added);
+  await add.getByLabel("Launch arguments, one per line").fill("acp");
+  await add.getByRole("button", { name: "Add agent" }).click();
+  await add.waitFor({ state: "detached" });
   await page.keyboard.press("Escape");
-  await tip(page, "New Thread").first().click();
-  await tip(page, "Select agent and model").click();
   const picker = page.getByRole("dialog", { name: "Choose model" });
-  await picker
-    .getByRole("toolbar", { name: "Providers" })
-    .getByRole("button", { name: "Kiro", exact: true })
-    .click();
-  await picker.getByRole("option").filter({ hasText: "Default model" }).click();
+  async function pick(provider: string, model: string) {
+    await tip(page, "Select agent and model").click();
+    const rail = picker.getByRole("toolbar", { name: "Providers" });
+    await rail.getByRole("button", { name: provider, exact: true }).click();
+    await picker.getByRole("option").filter({ hasText: model }).click();
+  }
+  await tip(page, "New Thread").first().click();
+  await pick("Kiro", "Default model");
   await page.keyboard.press("Escape");
   const log = page.getByRole("log", { name: "Conversation" });
   async function send(text: string) {
@@ -89,8 +100,34 @@ try {
   await page.setViewportSize({ width: 420, height: 800 });
   await page.keyboard.press("Control+b");
   await shot("03-narrow");
+  await page.keyboard.press("Control+b");
+  await page.setViewportSize({ width: 1400, height: 900 });
+
+  // An agent's own options are below its reasoning levels, and the thread keeps them.
+  await tip(page, "New Thread").first().click();
+  await pick("My agent", "Large");
+  const own = picker.getByRole("group", { name: "Agent options" });
+  await choose(own.getByRole("combobox", { name: "Style" }), "plan");
+  await own.getByLabel("Search the web").check();
+  await shot("04-options");
+  await page.keyboard.press("Escape");
+  const saved = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/api/persist") &&
+      !!response.request().postData()?.includes("style plan, web true"),
+  );
+  await send("How are you set?");
+  await log.getByText("new with model large, effort low, style plan, web true.").waitFor();
+  await saved;
+  await host.close();
+  host = startHost(options);
+  await page.goto(host.url);
+  await send("And after a restart?");
+  await log.getByText("load with model large, effort low, style plan, web true.").waitFor();
   assert.deepEqual(errors, []);
-  console.log("ACP sessions passed: a form of questions and a subagent with its work.");
+  console.log(
+    "ACP sessions passed: a form of questions, a subagent with its work and an agent's own options.",
+  );
 } catch (error) {
   if (shots) await page.screenshot({ path: join(shots, "failure.png") });
   throw error;

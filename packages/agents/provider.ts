@@ -1,4 +1,5 @@
 import type { RunAccess } from "./access";
+import type { AgentOptions } from "./agentOptions";
 import type { ToolStep } from "./activity";
 import type { Model } from "./catalog";
 import type { CliSetup } from "./clis";
@@ -48,6 +49,8 @@ export type RunInput = {
   prompt: string;
   model?: string;
   effort?: string;
+  /** What the thread chose of the options its model lists. Only for ACP agents. */
+  agentOptions?: AgentOptions;
   sessionId?: string;
   /** Continue `sessionId` in a new session with its history. The session itself stays as it is. */
   forkSession?: boolean;
